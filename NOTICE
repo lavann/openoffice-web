@@ -1,0 +1,13 @@
+OpenOffice Calc in the browser, built from Wayfinder's understanding of it
+Copyright 2026 Harten Technologies
+
+The software in this repository is licensed under the Apache License, Version 2.0
+(see LICENSE).
+
+The two documents in the wayfinder/ folder are output of Harten's Wayfinder product.
+They are copyright Harten Technologies, all rights reserved, and are not covered by
+that licence.
+
+Apache OpenOffice is a trademark of the Apache Software Foundation. This project is
+not affiliated with or endorsed by the Apache Software Foundation. It contains no
+OpenOffice source code.

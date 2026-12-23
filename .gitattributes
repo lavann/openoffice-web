@@ -2,3 +2,5 @@
 *.py text eol=lf
 *.pdf binary
 *.wasm binary
+LICENSE text eol=lf
+NOTICE text eol=lf

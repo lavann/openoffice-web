@@ -183,3 +183,8 @@ Not done in this stage:
   text matches).
 
 Tests: 21. Page size: 767 KB.
+
+## 10. Licence
+
+- The software is now under the Apache License 2.0, the same licence as Apache OpenOffice, at
+  the operator's direction. The two Wayfinder documents remain all rights reserved.

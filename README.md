@@ -160,12 +160,17 @@ web, but it blocks all network access once loaded, so the files you open stay on
 Or download [calc/dist/calc.html](calc/dist/calc.html) and open it from disk. Type in a cell,
 build the demo sheet from the toolbar, or open any `.ods` file.
 
-## Rights
+## Licence
 
-No licence has been granted yet. The code and the two Wayfinder documents are copyright Harten
-Technologies, all rights reserved, and are published here to be read and tried. Apache
-OpenOffice is a trademark of the Apache Software Foundation; this project is not affiliated
-with or endorsed by it.
+The software is licensed under the [Apache License, Version 2.0](LICENSE), the same licence as
+Apache OpenOffice. Copyright 2026 Harten Technologies.
+
+The two documents in [wayfinder/](wayfinder) are output of the Wayfinder product. They are
+copyright Harten Technologies, all rights reserved, and are not covered by that licence; they
+are published here to be read.
+
+Apache OpenOffice is a trademark of the Apache Software Foundation; this project is not
+affiliated with or endorsed by it, and contains no OpenOffice source code. See [NOTICE](NOTICE).
 
 # Part two: how it was built
 
