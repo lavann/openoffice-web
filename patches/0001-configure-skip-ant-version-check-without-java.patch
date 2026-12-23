@@ -1,0 +1,20 @@
+diff --git a/main/configure.ac b/main/configure.ac
+index 9acde989..dc300d4a 100644
+--- a/main/configure.ac
++++ b/main/configure.ac
+@@ -7857,6 +7857,7 @@ if test "$ENABLE_MEDIAWIKI" = "YES"; then
+ fi
+ ant_minminor1=`echo $ant_minver | cut -d"." -f2`
+ 
++if test -n "$ANT"; then
+ AC_MSG_CHECKING([whether ant is >= $ant_minver])
+ ant_version=`$ANT -version | $AWK '{ print $4; }'`
+ ant_version_major=`echo $ant_version | cut -d. -f1`
+@@ -7871,6 +7872,7 @@ elif test "$ant_version_major" = "1" && test "$ant_version_minor" -ge "$ant_minm
+ else
+    AC_MSG_ERROR([no, you need at least ant >= $ant_minver])
+ fi
++fi
+ 
+ if test "$ENABLE_MEDIAWIKI" = "YES"; then
+ AC_MSG_CHECKING([whether ant supports mapper type="regexp"])

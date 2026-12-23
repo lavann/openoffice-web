@@ -1,0 +1,902 @@
+use crate::eval::{result_fmt, Ctx};
+use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW, SAME_SHEET};
+use crate::value::{self, err, Fmt, Value};
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+use std::rc::Rc;
+
+#[derive(Default)]
+pub struct Fx(u64);
+
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
+
+pub const MAX_SHEETS: usize = 256;
+const CLEAN: u8 = 0;
+const DIRTY: u8 = 1;
+const ON_STACK: u8 = 2;
+const NO_FORMULA: u32 = u32::MAX;
+const WIDE_BUCKETS: u64 = 20_000;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub sheet: u16,
+    pub r1: u32,
+    pub c1: u32,
+    pub r2: u32,
+    pub c2: u32,
+}
+
+impl Area {
+    pub fn is_cell(&self) -> bool {
+        self.r1 == self.r2 && self.c1 == self.c2
+    }
+    pub fn contains(&self, row: u32, col: u32) -> bool {
+        row >= self.r1 && row <= self.r2 && col >= self.c1 && col <= self.c2
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Cell {
+    Num(f64, Fmt),
+    Text(Rc<str>),
+    Formula(u32),
+}
+
+#[derive(Default)]
+pub struct Column {
+    pub rows: Vec<u32>,
+    pub cells: Vec<Cell>,
+}
+
+impl Column {
+    fn find(&self, row: u32) -> Result<usize, usize> {
+        match self.rows.last() {
+            Some(&last) if last < row => Err(self.rows.len()),
+            None => Err(0),
+            _ => self.rows.binary_search(&row),
+        }
+    }
+    pub fn get(&self, row: u32) -> Option<&Cell> {
+        self.find(row).ok().map(|i| &self.cells[i])
+    }
+    fn set(&mut self, row: u32, cell: Cell) -> Option<Cell> {
+        match self.find(row) {
+            Ok(i) => Some(std::mem::replace(&mut self.cells[i], cell)),
+            Err(i) => {
+                self.rows.insert(i, row);
+                self.cells.insert(i, cell);
+                None
+            }
+        }
+    }
+    fn remove(&mut self, row: u32) -> Option<Cell> {
+        let i = self.find(row).ok()?;
+        self.rows.remove(i);
+        Some(self.cells.remove(i))
+    }
+    pub fn slice(&self, r1: u32, r2: u32) -> (&[u32], &[Cell]) {
+        let a = self.rows.partition_point(|&r| r < r1);
+        let b = self.rows.partition_point(|&r| r <= r2);
+        (&self.rows[a..b], &self.cells[a..b])
+    }
+}
+
+struct Listener {
+    area: Area,
+    formula: u32,
+}
+
+pub struct Sheet {
+    pub name: String,
+    pub cols: Vec<Column>,
+    pub protected: bool,
+    pub protection_key: Option<String>,
+    listeners: Vec<Listener>,
+    buckets: FxMap<u64, Vec<u32>>,
+    wide: Vec<u32>,
+}
+
+impl Sheet {
+    fn new(name: &str) -> Sheet {
+        Sheet {
+            name: name.to_string(),
+            cols: Vec::new(),
+            protected: false,
+            protection_key: None,
+            listeners: Vec::new(),
+            buckets: FxMap::default(),
+            wide: Vec::new(),
+        }
+    }
+    pub fn get(&self, row: u32, col: u32) -> Option<&Cell> {
+        self.cols.get(col as usize).and_then(|c| c.get(row))
+    }
+    // Number of rows and columns in use.
+    pub fn extent(&self) -> (u32, u32) {
+        let mut rows = 0;
+        let mut cols = 0;
+        for (i, c) in self.cols.iter().enumerate() {
+            if let Some(&last) = c.rows.last() {
+                rows = rows.max(last + 1);
+                cols = i as u32 + 1;
+            }
+        }
+        (rows, cols)
+    }
+}
+
+pub struct FCell {
+    pub expr: Expr,
+    pub value: Value,
+    // Result stored in the file this formula was loaded from.
+    pub cached: Option<Value>,
+    // Text as typed, kept only when it did not compile.
+    pub src: Option<Box<str>>,
+    refs: Box<[Area]>,
+    pub sheet: u16,
+    pub row: u32,
+    pub col: u32,
+    pub fmt: Fmt,
+    // Recalculated since the workbook was opened, so the stored result in the file is stale.
+    pub touched: bool,
+    // Error decided when the formula was compiled, such as an undefined name.
+    fixed_error: u16,
+    state: u8,
+    circular: bool,
+    live: bool,
+}
+
+pub enum Input {
+    Empty,
+    Num(f64, Fmt),
+    Text(Rc<str>),
+    Formula(Expr, Option<Box<str>>),
+}
+
+// What a cell held before an edit, for undo.
+enum Snap {
+    Empty,
+    Value(Cell),
+    Formula { expr: Expr, src: Option<Box<str>>, fmt: Fmt },
+}
+
+struct Change {
+    sheet: u16,
+    row: u32,
+    col: u32,
+    before: Snap,
+}
+
+const MAX_UNDO_STEPS: usize = 200;
+const MAX_UNDO_CELLS: usize = 1_000_000;
+
+pub struct Workbook {
+    pub sheets: Vec<Sheet>,
+    pub formulas: Vec<FCell>,
+    free: Vec<u32>,
+    pub null_date: i64,
+    pub names: Vec<(String, Area)>,
+    // Names defined in a loaded file that this build cannot evaluate (upper case).
+    pub unsupported_names: Vec<String>,
+    name_index: FxMap<String, Area>,
+    cell_deps: FxMap<u64, Vec<u32>>,
+    pending: Vec<(u16, u32, u32)>,
+    dirty: Vec<u32>,
+    pub now: f64,
+    // Whether = < > on text distinguish upper and lower case (document setting).
+    pub case_sensitive: bool,
+    pub rng: std::cell::Cell<u64>,
+    // When set, edits are recorded for undo and for saving back into the original file.
+    pub tracking: bool,
+    edited: FxMap<u64, ()>,
+    current: Vec<Change>,
+    undo: Vec<Vec<Change>>,
+    redo: Vec<Vec<Change>>,
+}
+
+fn cell_key(sheet: u16, row: u32, col: u32) -> u64 {
+    (sheet as u64) << 32 | (col as u64) << 20 | row as u64
+}
+
+fn bucket_key(row: u32, col: u32) -> u64 {
+    ((row >> 7) as u64) << 16 | (col >> 4) as u64
+}
+
+impl Default for Workbook {
+    fn default() -> Self {
+        Workbook::new()
+    }
+}
+
+impl Workbook {
+    pub fn empty() -> Workbook {
+        Workbook {
+            sheets: Vec::new(),
+            formulas: Vec::new(),
+            free: Vec::new(),
+            null_date: value::NULL_DATE_1899,
+            names: Vec::new(),
+            unsupported_names: Vec::new(),
+            name_index: FxMap::default(),
+            cell_deps: FxMap::default(),
+            pending: Vec::new(),
+            dirty: Vec::new(),
+            now: 0.0,
+            case_sensitive: true,
+            rng: std::cell::Cell::new(0x9e37_79b9_7f4a_7c15),
+            tracking: false,
+            edited: FxMap::default(),
+            current: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    pub fn new() -> Workbook {
+        let mut wb = Workbook::empty();
+        wb.sheets.push(Sheet::new("Sheet1"));
+        wb.tracking = true;
+        wb
+    }
+
+    pub fn sheet_index(&self, name: &str) -> Option<u16> {
+        let lower = name.to_lowercase();
+        self.sheets.iter().position(|s| s.name.to_lowercase() == lower).map(|i| i as u16)
+    }
+
+    pub fn add_sheet(&mut self, name: &str) -> Result<u16, String> {
+        if self.sheets.len() >= MAX_SHEETS {
+            return Err(format!("A document can hold at most {} sheets.", MAX_SHEETS));
+        }
+        let name = name.trim();
+        if name.is_empty() || self.sheet_index(name).is_some() {
+            return Err("Sheet names must be unique and not empty.".to_string());
+        }
+        self.sheets.push(Sheet::new(name));
+        Ok(self.sheets.len() as u16 - 1)
+    }
+
+    pub fn add_default_sheet(&mut self) -> Result<u16, String> {
+        let mut n = self.sheets.len() + 1;
+        loop {
+            let name = format!("Sheet{}", n);
+            if self.sheet_index(&name).is_none() {
+                return self.add_sheet(&name);
+            }
+            n += 1;
+        }
+    }
+
+    pub fn define_name(&mut self, name: &str, area: Area) {
+        let key = name.to_uppercase();
+        if self.name_index.insert(key, area).is_none() {
+            self.names.push((name.to_string(), area));
+        }
+    }
+
+    pub fn named(&self, name: &str) -> Option<Area> {
+        if self.name_index.is_empty() {
+            return None;
+        }
+        self.name_index.get(&name.to_uppercase()).copied()
+    }
+
+    pub fn cell(&self, sheet: u16, row: u32, col: u32) -> Option<&Cell> {
+        self.sheets.get(sheet as usize).and_then(|s| s.get(row, col))
+    }
+
+    pub fn cell_value(&self, cell: &Cell) -> Value {
+        match cell {
+            Cell::Num(n, Fmt::Bool) => Value::Bool(*n != 0.0),
+            Cell::Num(n, _) => Value::Num(*n),
+            Cell::Text(s) => Value::Text(s.clone()),
+            Cell::Formula(f) => self.formulas[*f as usize].value.clone(),
+        }
+    }
+
+    pub fn value_at(&self, sheet: u16, row: u32, col: u32) -> Value {
+        match self.cell(sheet, row, col) {
+            Some(c) => self.cell_value(c),
+            None => Value::Empty,
+        }
+    }
+
+    // Display text and a kind: n number, t text, b boolean, e error.
+    pub fn display_cell(&self, cell: &Cell) -> (String, char) {
+        match cell {
+            Cell::Num(n, fmt) => {
+                (value::format_num(*n, *fmt, self.null_date), if *fmt == Fmt::Bool { 'b' } else { 'n' })
+            }
+            Cell::Text(s) => (s.to_string(), 't'),
+            Cell::Formula(f) => {
+                let fc = &self.formulas[*f as usize];
+                let kind = match &fc.value {
+                    Value::Num(_) => {
+                        if fc.fmt == Fmt::Bool {
+                            'b'
+                        } else {
+                            'n'
+                        }
+                    }
+                    Value::Bool(_) => 'b',
+                    Value::Err(_) => 'e',
+                    _ => 't',
+                };
+                (value::format_value(&fc.value, fc.fmt, self.null_date), kind)
+            }
+        }
+    }
+
+    pub fn formula_text(&self, f: &FCell, odf: bool) -> String {
+        if let Some(src) = &f.src {
+            return src.to_string();
+        }
+        let mut out = String::new();
+        formula::print(&f.expr, odf, &|i| self.sheets.get(i as usize).map(|s| s.name.clone()).unwrap_or_default(), &mut out);
+        out
+    }
+
+    // The text a user would type to produce this cell.
+    pub fn input_text(&self, sheet: u16, row: u32, col: u32) -> String {
+        match self.cell(sheet, row, col) {
+            None => String::new(),
+            Some(Cell::Num(n, fmt)) => match fmt {
+                Fmt::General | Fmt::Currency => n.to_string(),
+                Fmt::Percent => format!("{}%", value::fmt_general(n * 100.0)),
+                Fmt::DateTime => value::fmt_datetime(*n, self.null_date, ' '),
+                _ => value::format_num(*n, *fmt, self.null_date),
+            },
+            Some(Cell::Text(s)) => {
+                let as_typed = matches!(self.classify(sheet, s), Input::Text(t) if &*t == &**s);
+                if as_typed {
+                    s.to_string()
+                } else {
+                    format!("'{}", s)
+                }
+            }
+            Some(Cell::Formula(f)) => format!("={}", self.formula_text(&self.formulas[*f as usize], false)),
+        }
+    }
+
+    pub fn compile(&self, body: &str, odf: bool) -> Result<Expr, u16> {
+        formula::parse(body, odf, &|name| self.sheet_index(name))
+    }
+
+    // Formula-entry rule: '=' always starts a formula; '+' and '-' start one only
+    // when the text is not a number and compiles to something meaningful.
+    pub fn classify(&self, _sheet: u16, text: &str) -> Input {
+        if text.is_empty() {
+            return Input::Empty;
+        }
+        if let Some(rest) = text.strip_prefix('\'') {
+            return if rest.is_empty() { Input::Text(text.into()) } else { Input::Text(rest.into()) };
+        }
+        let first = text.as_bytes()[0];
+        if first == b'=' {
+            if text.len() == 1 {
+                return Input::Text(text.into());
+            }
+            return match self.compile(&text[1..], false) {
+                Ok(e) => Input::Formula(e, None),
+                Err(code) => Input::Formula(Expr::Err(code), Some(text[1..].into())),
+            };
+        }
+        if let Some((n, fmt)) = value::recognise(text, self.null_date) {
+            return Input::Num(n, fmt);
+        }
+        if first == b'+' || first == b'-' {
+            // A leading sign makes a formula only if the text compiles without any error.
+            if let Ok(e) = self.compile(text, false) {
+                let mut broken = false;
+                e.walk(&mut |x| {
+                    broken |= match x {
+                        Expr::Name(n) => self.named(n).is_none(),
+                        Expr::Unknown(..) | Expr::Unsupported(_) | Expr::Err(_) => true,
+                        _ => false,
+                    }
+                });
+                let text_only = matches!(&e, Expr::Neg(x) | Expr::Plus(x) if matches!(**x, Expr::Str(_)));
+                if !broken && !text_only {
+                    return Input::Formula(e, None);
+                }
+            }
+        }
+        Input::Text(text.into())
+    }
+
+    fn resolve(&self, r: &CRef, home: u16) -> Option<u16> {
+        let s = if r.sheet == SAME_SHEET { home as i32 } else { r.sheet };
+        if s >= 0 && (s as usize) < self.sheets.len() {
+            Some(s as u16)
+        } else {
+            None
+        }
+    }
+
+    pub fn area(&self, a: &CRef, b: &CRef, home: u16) -> Option<Area> {
+        let sheet = self.resolve(a, home)?;
+        Some(Area {
+            sheet,
+            r1: a.row.min(b.row),
+            c1: a.col.min(b.col),
+            r2: a.row.max(b.row),
+            c2: a.col.max(b.col),
+        })
+    }
+
+    fn collect_refs(&self, e: &Expr, home: u16, out: &mut Vec<Area>) {
+        match e {
+            Expr::Ref(r) => out.extend(self.area(r, r, home)),
+            Expr::Range(a, b) => out.extend(self.area(a, b, home)),
+            Expr::Name(n) => out.extend(self.named(n)),
+            Expr::Neg(x) | Expr::Plus(x) | Expr::Percent(x) | Expr::Paren(x) => self.collect_refs(x, home, out),
+            Expr::Bin(_, a, b) => {
+                self.collect_refs(a, home, out);
+                self.collect_refs(b, home, out);
+            }
+            Expr::RangeOp(a, b) => {
+                let start = out.len();
+                self.collect_refs(a, home, out);
+                self.collect_refs(b, home, out);
+                // The operator spans everything between its operands.
+                if let Some(first) = out.get(start).copied() {
+                    if out[start..].iter().all(|x| x.sheet == first.sheet) {
+                        let span = out[start..].iter().fold(first, |s, x| Area {
+                            sheet: s.sheet,
+                            r1: s.r1.min(x.r1),
+                            c1: s.c1.min(x.c1),
+                            r2: s.r2.max(x.r2),
+                            c2: s.c2.max(x.c2),
+                        });
+                        out.truncate(start);
+                        out.push(span);
+                    }
+                }
+            }
+            Expr::Func(_, args) | Expr::Unknown(_, args) => {
+                for a in args {
+                    self.collect_refs(a, home, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn register(&mut self, f: u32) {
+        let refs = std::mem::take(&mut self.formulas[f as usize].refs);
+        for a in refs.iter() {
+            if a.is_cell() {
+                self.cell_deps.entry(cell_key(a.sheet, a.r1, a.c1)).or_default().push(f);
+                continue;
+            }
+            let sh = &mut self.sheets[a.sheet as usize];
+            let id = sh.listeners.len() as u32;
+            sh.listeners.push(Listener { area: *a, formula: f });
+            let (br1, br2, bc1, bc2) = (a.r1 >> 7, a.r2 >> 7, a.c1 >> 4, a.c2 >> 4);
+            if (br2 - br1 + 1) as u64 * (bc2 - bc1 + 1) as u64 > WIDE_BUCKETS {
+                sh.wide.push(id);
+            } else {
+                for br in br1..=br2 {
+                    for bc in bc1..=bc2 {
+                        sh.buckets.entry((br as u64) << 16 | bc as u64).or_default().push(id);
+                    }
+                }
+            }
+        }
+        self.formulas[f as usize].refs = refs;
+    }
+
+    fn unregister(&mut self, f: u32) {
+        let refs = std::mem::take(&mut self.formulas[f as usize].refs);
+        for a in refs.iter() {
+            if a.is_cell() {
+                if let Some(list) = self.cell_deps.get_mut(&cell_key(a.sheet, a.r1, a.c1)) {
+                    if let Some(i) = list.iter().position(|&x| x == f) {
+                        list.swap_remove(i);
+                    }
+                }
+                continue;
+            }
+            let sh = &mut self.sheets[a.sheet as usize];
+            let Sheet { listeners, buckets, wide, .. } = sh;
+            let ids = buckets.get(&bucket_key(a.r1, a.c1)).map(|v| v.as_slice()).unwrap_or(&[]);
+            for &id in ids.iter().chain(wide.iter()) {
+                let l = &mut listeners[id as usize];
+                if l.formula == f && l.area == *a {
+                    l.formula = NO_FORMULA;
+                    break;
+                }
+            }
+        }
+    }
+
+    fn drop_formula(&mut self, f: u32) {
+        self.unregister(f);
+        let fc = &mut self.formulas[f as usize];
+        fc.live = false;
+        fc.state = CLEAN;
+        fc.expr = Expr::Missing;
+        fc.value = Value::Empty;
+        fc.cached = None;
+        fc.src = None;
+        self.free.push(f);
+    }
+
+    fn column_mut(&mut self, sheet: u16, col: u32) -> &mut Column {
+        let cols = &mut self.sheets[sheet as usize].cols;
+        if cols.len() <= col as usize {
+            cols.resize_with(col as usize + 1, Column::default);
+        }
+        &mut cols[col as usize]
+    }
+
+    fn store(&mut self, sheet: u16, row: u32, col: u32, cell: Option<Cell>) {
+        let old = match cell {
+            Some(c) => self.column_mut(sheet, col).set(row, c),
+            None => self.sheets[sheet as usize].cols.get_mut(col as usize).and_then(|c| c.remove(row)),
+        };
+        if let Some(Cell::Formula(f)) = old {
+            self.drop_formula(f);
+        }
+    }
+
+    pub fn put_value(&mut self, sheet: u16, row: u32, col: u32, cell: Cell) {
+        self.store(sheet, row, col, Some(cell));
+    }
+
+    pub fn put_formula(
+        &mut self,
+        sheet: u16,
+        row: u32,
+        col: u32,
+        expr: Expr,
+        src: Option<Box<str>>,
+        fmt: Fmt,
+        cached: Option<Value>,
+    ) {
+        let mut refs = Vec::new();
+        self.collect_refs(&expr, sheet, &mut refs);
+        let fixed_error = if self.has_undefined_name(&expr) { err::NO_NAME } else { 0 };
+        let fc = FCell {
+            expr,
+            value: Value::Empty,
+            cached,
+            src,
+            refs: refs.into_boxed_slice(),
+            sheet,
+            row,
+            col,
+            fmt,
+            touched: false,
+            fixed_error,
+            state: DIRTY,
+            circular: false,
+            live: true,
+        };
+        let f = match self.free.pop() {
+            Some(f) => {
+                self.formulas[f as usize] = fc;
+                f
+            }
+            None => {
+                self.formulas.push(fc);
+                self.formulas.len() as u32 - 1
+            }
+        };
+        self.store(sheet, row, col, Some(Cell::Formula(f)));
+        self.register(f);
+        self.dirty.push(f);
+    }
+
+    fn check_editable(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
+        let sh = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
+        if row >= MAX_ROW || col >= MAX_COL {
+            return Err("That cell is outside the sheet.".to_string());
+        }
+        if sh.protected {
+            return Err(format!("Sheet \"{}\" is protected; nothing was changed.", sh.name));
+        }
+        Ok(())
+    }
+
+    // Stores typed input without recalculating; call `finish_edit` afterwards.
+    pub fn set_deferred(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<(), String> {
+        self.check_editable(sheet, row, col)?;
+        self.record(sheet, row, col);
+        match self.classify(sheet, text) {
+            Input::Empty => self.store(sheet, row, col, None),
+            Input::Num(n, fmt) => {
+                // A cell already shown as a date, currency or the like keeps that format.
+                let kept = match self.cell(sheet, row, col) {
+                    Some(Cell::Num(_, old)) if *old != Fmt::General => *old,
+                    _ => fmt,
+                };
+                self.store(sheet, row, col, Some(Cell::Num(n, kept)))
+            }
+            Input::Text(s) => self.store(sheet, row, col, Some(Cell::Text(s))),
+            Input::Formula(expr, src) => {
+                let fmt = result_fmt(&expr);
+                self.put_formula(sheet, row, col, expr, src, fmt, None);
+            }
+        }
+        self.pending.push((sheet, row, col));
+        Ok(())
+    }
+
+    pub fn set_input(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
+        self.set_deferred(sheet, row, col, text)?;
+        Ok(self.finish_edit())
+    }
+
+    // Recalculates after one or more deferred edits and closes them as a single undo step.
+    pub fn finish_edit(&mut self) -> usize {
+        let n = self.recalc();
+        if self.current.len() > MAX_UNDO_CELLS {
+            self.current.clear();
+            self.undo.clear();
+            self.redo.clear();
+        } else if !self.current.is_empty() {
+            self.undo.push(std::mem::take(&mut self.current));
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        n
+    }
+
+    fn snapshot(&self, sheet: u16, row: u32, col: u32) -> Snap {
+        match self.cell(sheet, row, col) {
+            None => Snap::Empty,
+            Some(Cell::Formula(f)) => {
+                let fc = &self.formulas[*f as usize];
+                Snap::Formula { expr: fc.expr.clone(), src: fc.src.clone(), fmt: fc.fmt }
+            }
+            Some(c) => Snap::Value(c.clone()),
+        }
+    }
+
+    fn record(&mut self, sheet: u16, row: u32, col: u32) {
+        if !self.tracking {
+            return;
+        }
+        self.edited.insert(cell_key(sheet, row, col), ());
+        if self.current.len() <= MAX_UNDO_CELLS {
+            let before = self.snapshot(sheet, row, col);
+            self.current.push(Change { sheet, row, col, before });
+        }
+    }
+
+    // Puts back what each cell held, returning the changes that would reverse this.
+    fn apply(&mut self, step: Vec<Change>) -> Vec<Change> {
+        let mut inverse = Vec::with_capacity(step.len());
+        for ch in step.into_iter().rev() {
+            let Change { sheet, row, col, before } = ch;
+            inverse.push(Change { sheet, row, col, before: self.snapshot(sheet, row, col) });
+            self.edited.insert(cell_key(sheet, row, col), ());
+            match before {
+                Snap::Empty => self.store(sheet, row, col, None),
+                Snap::Value(c) => self.store(sheet, row, col, Some(c)),
+                Snap::Formula { expr, src, fmt } => self.put_formula(sheet, row, col, expr, src, fmt, None),
+            }
+            self.pending.push((sheet, row, col));
+        }
+        inverse
+    }
+
+    // Reverses the last edit; None when there is nothing to undo.
+    pub fn undo(&mut self) -> Option<usize> {
+        let step = self.undo.pop()?;
+        let inverse = self.apply(step);
+        self.redo.push(inverse);
+        Some(self.recalc())
+    }
+
+    pub fn redo(&mut self) -> Option<usize> {
+        let step = self.redo.pop()?;
+        let inverse = self.apply(step);
+        self.undo.push(inverse);
+        Some(self.recalc())
+    }
+
+    pub fn history(&self) -> (usize, usize) {
+        (self.undo.len(), self.redo.len())
+    }
+
+    // Cells changed since tracking began, as (sheet, row, column).
+    pub fn edited_cells(&self) -> impl Iterator<Item = (u16, u32, u32)> + '_ {
+        self.edited.keys().map(|k| ((k >> 32) as u16, (k & 0xf_ffff) as u32, ((k >> 20) & 0xfff) as u32))
+    }
+
+    pub fn clear_range(&mut self, a: Area) -> Result<usize, String> {
+        self.check_editable(a.sheet, a.r1, a.c1)?;
+        let mut hits = Vec::new();
+        let sh = &self.sheets[a.sheet as usize];
+        for c in a.c1..=a.c2.min(sh.cols.len().saturating_sub(1) as u32) {
+            if let Some(col) = sh.cols.get(c as usize) {
+                hits.extend(col.slice(a.r1, a.r2).0.iter().map(|&r| (r, c)));
+            }
+        }
+        for (r, c) in hits {
+            self.record(a.sheet, r, c);
+            self.store(a.sheet, r, c, None);
+            self.pending.push((a.sheet, r, c));
+        }
+        Ok(self.finish_edit())
+    }
+
+    // Dirty-state handling: marks every formula that depends on a changed cell.
+    fn propagate(&mut self) {
+        let Workbook { sheets, formulas, cell_deps, pending, dirty, .. } = self;
+        while let Some((s, r, c)) = pending.pop() {
+            let mut mark = |f: u32| {
+                let fc = &mut formulas[f as usize];
+                if fc.live && fc.state == CLEAN {
+                    fc.state = DIRTY;
+                    dirty.push(f);
+                    pending.push((fc.sheet, fc.row, fc.col));
+                }
+            };
+            if let Some(list) = cell_deps.get(&cell_key(s, r, c)) {
+                for &f in list {
+                    mark(f);
+                }
+            }
+            let sh = &sheets[s as usize];
+            let ids = sh.buckets.get(&bucket_key(r, c)).map(|v| v.as_slice()).unwrap_or(&[]);
+            for &id in ids.iter().chain(sh.wide.iter()) {
+                let l = &sh.listeners[id as usize];
+                if l.formula != NO_FORMULA && l.area.contains(r, c) {
+                    mark(l.formula);
+                }
+            }
+        }
+    }
+
+    fn pending_precedents(&self, f: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        for a in self.formulas[f as usize].refs.iter() {
+            let sh = &self.sheets[a.sheet as usize];
+            let last = (sh.cols.len() as u32).min(a.c2 + 1);
+            for c in a.c1..last {
+                for cell in sh.cols[c as usize].slice(a.r1, a.r2).1 {
+                    if let Cell::Formula(g) = cell {
+                        if self.formulas[*g as usize].state != CLEAN {
+                            out.push(*g);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    // Interprets every dirty formula after the formulas it depends on.
+    // Formulas on a reference cycle end with the circular-reference error.
+    pub fn recalc(&mut self) -> usize {
+        self.propagate();
+        let list = std::mem::take(&mut self.dirty);
+        let mut count = 0;
+        let mut stack: Vec<(u32, Vec<u32>, usize)> = Vec::new();
+        for &start in &list {
+            if self.formulas[start as usize].state != DIRTY || !self.formulas[start as usize].live {
+                continue;
+            }
+            self.formulas[start as usize].state = ON_STACK;
+            stack.push((start, self.pending_precedents(start), 0));
+            while let Some(top) = stack.last_mut() {
+                if top.2 < top.1.len() {
+                    let g = top.1[top.2];
+                    top.2 += 1;
+                    match self.formulas[g as usize].state {
+                        DIRTY => {
+                            self.formulas[g as usize].state = ON_STACK;
+                            let pre = self.pending_precedents(g);
+                            stack.push((g, pre, 0));
+                        }
+                        ON_STACK => {
+                            for frame in stack.iter().rev() {
+                                self.formulas[frame.0 as usize].circular = true;
+                                if frame.0 == g {
+                                    break;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                } else {
+                    let f = top.0;
+                    stack.pop();
+                    let v = if self.formulas[f as usize].circular {
+                        Value::Err(err::CIRCULAR)
+                    } else {
+                        self.interpret(f)
+                    };
+                    let fc = &mut self.formulas[f as usize];
+                    fc.value = v;
+                    fc.state = CLEAN;
+                    fc.circular = false;
+                    fc.touched |= self.tracking;
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    fn interpret(&self, f: u32) -> Value {
+        let fc = &self.formulas[f as usize];
+        if fc.fixed_error != 0 {
+            return Value::Err(fc.fixed_error);
+        }
+        Ctx { wb: self, sheet: fc.sheet, row: fc.row, col: fc.col }.final_value(&fc.expr)
+    }
+
+    // An undefined name fails the whole formula, except as an operand of the range operator.
+    fn has_undefined_name(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Name(n) => self.named(n).is_none(),
+            Expr::Neg(x) | Expr::Plus(x) | Expr::Percent(x) | Expr::Paren(x) => self.has_undefined_name(x),
+            Expr::Bin(_, a, b) => self.has_undefined_name(a) || self.has_undefined_name(b),
+            Expr::Func(_, args) | Expr::Unknown(_, args) => args.iter().any(|a| self.has_undefined_name(a)),
+            _ => false,
+        }
+    }
+
+    pub fn recalc_all(&mut self) -> usize {
+        for (i, fc) in self.formulas.iter_mut().enumerate() {
+            if fc.live && fc.state == CLEAN {
+                fc.state = DIRTY;
+                self.dirty.push(i as u32);
+            }
+        }
+        self.recalc()
+    }
+
+    pub fn formula_count(&self) -> usize {
+        self.formulas.len() - self.free.len()
+    }
+
+    pub fn live_formulas(&self) -> impl Iterator<Item = &FCell> {
+        self.formulas.iter().filter(|f| f.live)
+    }
+
+    pub fn is_live(&self, f: usize) -> bool {
+        self.formulas.get(f).map_or(false, |fc| fc.live)
+    }
+
+    // Flags every formula for which `seed` holds, plus everything that depends on one.
+    pub fn closure_of(&mut self, seed: &dyn Fn(&FCell) -> bool) -> Vec<bool> {
+        let mut flags = vec![false; self.formulas.len()];
+        for (i, f) in self.formulas.iter().enumerate() {
+            if f.live && seed(f) {
+                flags[i] = true;
+                self.pending.push((f.sheet, f.row, f.col));
+            }
+        }
+        self.propagate();
+        for f in std::mem::take(&mut self.dirty) {
+            flags[f as usize] = true;
+            self.formulas[f as usize].state = CLEAN;
+        }
+        flags
+    }
+
+    pub fn cell_count(&self) -> usize {
+        self.sheets.iter().map(|s| s.cols.iter().map(|c| c.rows.len()).sum::<usize>()).sum()
+    }
+}

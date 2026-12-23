@@ -1,0 +1,1272 @@
+use crate::formula::{CRef, Expr, Op, F};
+use crate::value::{self, err, Fmt, Value};
+use crate::workbook::{Area, Cell, Workbook};
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+const MAX_STRING: usize = 65535;
+
+pub enum Arg {
+    V(Value),
+    R(Area),
+}
+
+pub struct Ctx<'a> {
+    pub wb: &'a Workbook,
+    pub sheet: u16,
+    pub row: u32,
+    pub col: u32,
+}
+
+// Display format a formula result takes when the file does not say.
+pub fn result_fmt(e: &Expr) -> Fmt {
+    match e {
+        Expr::Func(F::Today | F::Date, _) => Fmt::Date,
+        Expr::Func(F::Now, _) => Fmt::DateTime,
+        Expr::Func(F::Time, _) => Fmt::Time,
+        Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
+        Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
+            (Fmt::General, f) | (f, Fmt::General) => f,
+            _ => Fmt::General,
+        },
+        _ => Fmt::General,
+    }
+}
+
+fn approx_eq(a: f64, b: f64) -> bool {
+    a == b || (a - b).abs() < a.abs().max(b.abs()) * 3.552713678800501e-15
+}
+
+fn truthy(n: f64) -> bool {
+    n != 0.0
+}
+
+fn num(v: f64) -> Result<Arg, u16> {
+    finite(v).map(|v| Arg::V(Value::Num(v)))
+}
+
+// Not-a-number becomes #VALUE!, overflow becomes #NUM!.
+fn finite(v: f64) -> Result<f64, u16> {
+    if v.is_finite() {
+        Ok(v)
+    } else if v.is_nan() {
+        Err(err::NO_VALUE)
+    } else {
+        Err(err::ILLEGAL_FP)
+    }
+}
+
+// Approximates the Unicode collation order the original uses, for ASCII text.
+fn collation_weight(c: char) -> u32 {
+    const PUNCTUATION: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    if let Some(i) = PUNCTUATION.find(c) {
+        return i as u32 + 1;
+    }
+    if c.is_ascii_digit() {
+        return 100 + (c as u32 - '0' as u32);
+    }
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    if lower.is_ascii_lowercase() {
+        200 + (lower as u32 - 'a' as u32)
+    } else {
+        1000 + lower as u32
+    }
+}
+
+fn collate(a: &str, b: &str, case_sensitive: bool) -> Ordering {
+    match a.chars().map(collation_weight).cmp(b.chars().map(collation_weight)) {
+        // Lower case sorts before upper case when all else is equal.
+        Ordering::Equal if case_sensitive => a.chars().map(char::is_uppercase).cmp(b.chars().map(char::is_uppercase)),
+        o => o,
+    }
+}
+
+fn boolean(b: bool) -> Result<Arg, u16> {
+    Ok(Arg::V(Value::Bool(b)))
+}
+
+fn text(s: String) -> Result<Arg, u16> {
+    if s.len() > MAX_STRING {
+        Err(err::STRING_OVERFLOW)
+    } else {
+        Ok(Arg::V(Value::Text(s.into())))
+    }
+}
+
+fn argc(a: &[Expr], min: usize, max: usize) -> Result<(), u16> {
+    if a.len() < min {
+        Err(err::PARAMETER_EXPECTED)
+    } else if a.len() > max {
+        Err(err::ILLEGAL_PARAMETER)
+    } else {
+        Ok(())
+    }
+}
+
+fn round_to(x: f64, digits: f64, mode: u8) -> f64 {
+    let p = 10f64.powi(digits.clamp(-300.0, 300.0) as i32);
+    let y = x * p;
+    // Nudge past binary representation noise so 2.675 rounds as the decimal it was typed as.
+    let nudge = (y.abs() * 8.9e-16).copysign(y);
+    let y = if mode == 1 { y - nudge } else { y + nudge };
+    let r = match mode {
+        0 => y.round(),
+        1 => {
+            if y >= 0.0 {
+                y.ceil()
+            } else {
+                y.floor()
+            }
+        }
+        _ => y.trunc(),
+    };
+    let out = r / p;
+    if out.is_finite() {
+        out
+    } else {
+        x
+    }
+}
+
+enum Crit {
+    Num(Op, f64),
+    Text(Op, String),
+}
+
+fn op_holds(op: Op, o: Ordering) -> bool {
+    match op {
+        Op::Eq => o == Ordering::Equal,
+        Op::Ne => o != Ordering::Equal,
+        Op::Lt => o == Ordering::Less,
+        Op::Gt => o == Ordering::Greater,
+        Op::Le => o != Ordering::Greater,
+        Op::Ge => o != Ordering::Less,
+        _ => false,
+    }
+}
+
+fn cmp_num(a: f64, b: f64) -> Ordering {
+    if approx_eq(a, b) {
+        Ordering::Equal
+    } else if a < b {
+        Ordering::Less
+    } else {
+        Ordering::Greater
+    }
+}
+
+impl<'a> Ctx<'a> {
+    // Finalisation: turns the interpreted result into the value stored in the cell.
+    pub fn final_value(&self, e: &Expr) -> Value {
+        match self.val(e) {
+            Value::Empty => Value::Num(0.0),
+            Value::Num(n) if !n.is_finite() => Value::Err(finite(n).err().unwrap_or(err::ILLEGAL_FP)),
+            v => v,
+        }
+    }
+
+    fn area(&self, a: &CRef, b: &CRef) -> Arg {
+        match self.wb.area(a, b, self.sheet) {
+            Some(area) => Arg::R(area),
+            None => Arg::V(Value::Err(err::NO_REF)),
+        }
+    }
+
+    pub fn eval(&self, e: &Expr) -> Arg {
+        match e {
+            Expr::Num(n) => Arg::V(Value::Num(*n)),
+            Expr::Str(s) => Arg::V(Value::Text(s.clone())),
+            Expr::Ref(r) => self.area(r, r),
+            Expr::Range(a, b) => self.area(a, b),
+            Expr::Name(n) => match self.wb.named(n) {
+                Some(area) => Arg::R(area),
+                None => Arg::V(Value::Err(err::NO_NAME)),
+            },
+            Expr::Paren(x) | Expr::Plus(x) => self.eval(x),
+            Expr::Neg(x) => Arg::V(match self.num(x) {
+                Ok(n) => Value::Num(-n),
+                Err(e) => Value::Err(e),
+            }),
+            Expr::Percent(x) => Arg::V(match self.num(x) {
+                Ok(n) => Value::Num(n / 100.0),
+                Err(e) => Value::Err(e),
+            }),
+            Expr::Bin(op, a, b) => Arg::V(match self.binary(*op, a, b) {
+                Ok(v) => v,
+                Err(e) => Value::Err(e),
+            }),
+            Expr::RangeOp(a, b) => match (self.eval(a), self.eval(b)) {
+                (Arg::R(x), Arg::R(y)) if x.sheet == y.sheet => Arg::R(Area {
+                    sheet: x.sheet,
+                    r1: x.r1.min(y.r1),
+                    c1: x.c1.min(y.c1),
+                    r2: x.r2.max(y.r2),
+                    c2: x.c2.max(y.c2),
+                }),
+                (Arg::V(Value::Err(e)), _) | (_, Arg::V(Value::Err(e))) => Arg::V(Value::Err(e)),
+                _ => Arg::V(Value::Err(err::NO_REF)),
+            },
+            Expr::Func(f, args) => match self.call(*f, args) {
+                Ok(a) => a,
+                Err(e) => Arg::V(Value::Err(e)),
+            },
+            Expr::Unknown(..) | Expr::Unsupported(_) => Arg::V(Value::Err(err::NO_NAME)),
+            Expr::Missing => Arg::V(Value::Empty),
+            Expr::Err(code) => Arg::V(Value::Err(*code)),
+        }
+    }
+
+    // A single value from an argument; a range is narrowed to the formula's own row or column.
+    fn scalar(&self, a: Arg) -> Value {
+        match a {
+            Arg::V(v) => v,
+            Arg::R(area) => {
+                if area.is_cell() {
+                    self.wb.value_at(area.sheet, area.r1, area.c1)
+                } else if area.c1 == area.c2 && self.row >= area.r1 && self.row <= area.r2 {
+                    self.wb.value_at(area.sheet, self.row, area.c1)
+                } else if area.r1 == area.r2 && self.col >= area.c1 && self.col <= area.c2 {
+                    self.wb.value_at(area.sheet, area.r1, self.col)
+                } else {
+                    Value::Err(err::NO_VALUE)
+                }
+            }
+        }
+    }
+
+    fn val(&self, e: &Expr) -> Value {
+        self.scalar(self.eval(e))
+    }
+
+    fn to_num(&self, v: &Value) -> Result<f64, u16> {
+        match v {
+            Value::Num(n) => Ok(*n),
+            Value::Bool(b) => Ok(*b as u8 as f64),
+            Value::Empty => Ok(0.0),
+            Value::Err(e) => Err(*e),
+            Value::Text(s) => {
+                // Only whole numbers (with an optional exponent), ISO dates and times convert.
+                let t = s.trim_matches(' ');
+                let whole = !t.contains('.');
+                value::parse_plain(t, false)
+                    .filter(|_| whole)
+                    .or_else(|| value::parse_iso_date(t, self.wb.null_date).map(|r| r.0))
+                    .or_else(|| value::parse_time(t))
+                    .ok_or(err::NO_VALUE)
+            }
+        }
+    }
+
+    fn to_text(&self, v: &Value) -> Result<Rc<str>, u16> {
+        match v {
+            Value::Text(s) => Ok(s.clone()),
+            Value::Num(n) => Ok(value::fmt_precise(*n).into()),
+            Value::Bool(b) => Ok((if *b { "1" } else { "0" }).into()),
+            Value::Empty => Ok("".into()),
+            Value::Err(e) => Err(*e),
+        }
+    }
+
+    fn num(&self, e: &Expr) -> Result<f64, u16> {
+        self.to_num(&self.val(e))
+    }
+
+    fn opt_num(&self, a: &[Expr], i: usize, default: f64) -> Result<f64, u16> {
+        match a.get(i) {
+            None | Some(Expr::Missing) => Ok(default),
+            Some(e) => self.num(e),
+        }
+    }
+
+    fn text(&self, e: &Expr) -> Result<Rc<str>, u16> {
+        self.to_text(&self.val(e))
+    }
+
+    fn range(&self, e: &Expr) -> Result<Area, u16> {
+        match self.eval(e) {
+            Arg::R(a) => Ok(a),
+            Arg::V(Value::Err(e)) => Err(e),
+            Arg::V(_) => Err(err::ILLEGAL_PARAMETER),
+        }
+    }
+
+    fn compare(&self, a: &Value, b: &Value, case_sensitive: bool) -> Result<Ordering, u16> {
+        if let Value::Err(e) = a {
+            return Err(*e);
+        }
+        if let Value::Err(e) = b {
+            return Err(*e);
+        }
+        let is_text = |v: &Value| matches!(v, Value::Text(_));
+        Ok(match (is_text(a), is_text(b)) {
+            (false, false) => cmp_num(self.to_num(a)?, self.to_num(b)?),
+            (true, true) => collate(&self.to_text(a)?, &self.to_text(b)?, case_sensitive),
+            (true, false) => {
+                if matches!(b, Value::Empty) {
+                    collate(&self.to_text(a)?, "", case_sensitive)
+                } else {
+                    Ordering::Greater
+                }
+            }
+            (false, true) => {
+                if matches!(a, Value::Empty) {
+                    collate("", &self.to_text(b)?, case_sensitive)
+                } else {
+                    Ordering::Less
+                }
+            }
+        })
+    }
+
+    fn binary(&self, op: Op, a: &Expr, b: &Expr) -> Result<Value, u16> {
+        match op {
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => {
+                let x = self.num(a);
+                let y = self.num(b);
+                let (x, y) = (x?, y?);
+                let r = match op {
+                    Op::Add => x + y,
+                    Op::Sub => x - y,
+                    Op::Mul => x * y,
+                    Op::Div => {
+                        if y == 0.0 {
+                            return Err(err::DIV_ZERO);
+                        }
+                        x / y
+                    }
+                    _ => {
+                        if x == 0.0 && y < 0.0 {
+                            return Err(err::DIV_ZERO);
+                        }
+                        x.powf(y)
+                    }
+                };
+                finite(r).map(Value::Num)
+            }
+            Op::Concat => {
+                let mut s = self.text(a)?.to_string();
+                s.push_str(&self.text(b)?);
+                if s.len() > MAX_STRING {
+                    return Err(err::STRING_OVERFLOW);
+                }
+                Ok(Value::Text(s.into()))
+            }
+            _ => {
+                let o = self.compare(&self.val(a), &self.val(b), self.wb.case_sensitive)?;
+                Ok(Value::Bool(op_holds(op, o)))
+            }
+        }
+    }
+
+    // Visits every non-empty cell of an area, column by column.
+    fn each_cell(&self, a: &Area, f: &mut dyn FnMut(u32, u32, &Cell) -> Result<(), u16>) -> Result<(), u16> {
+        let sh = &self.wb.sheets[a.sheet as usize];
+        let last = (sh.cols.len() as u32).min(a.c2 + 1);
+        for c in a.c1..last {
+            let (rows, cells) = sh.cols[c as usize].slice(a.r1, a.r2);
+            for (r, cell) in rows.iter().zip(cells) {
+                f(*r, c, cell)?;
+            }
+        }
+        Ok(())
+    }
+
+    // Numbers from arguments: text inside ranges is skipped, text given directly must convert.
+    fn each_num(&self, args: &[Expr], f: &mut dyn FnMut(f64)) -> Result<(), u16> {
+        for a in args {
+            match self.eval(a) {
+                Arg::V(Value::Empty) => {}
+                Arg::V(v) => f(self.to_num(&v)?),
+                Arg::R(area) => self.each_cell(&area, &mut |_, _, cell| {
+                    match cell {
+                        Cell::Num(n, _) => f(*n),
+                        Cell::Text(_) => {}
+                        Cell::Formula(i) => match &self.wb.formulas[*i as usize].value {
+                            Value::Num(n) => f(*n),
+                            Value::Bool(b) => f(*b as u8 as f64),
+                            Value::Err(e) => return Err(*e),
+                            _ => {}
+                        },
+                    }
+                    Ok(())
+                })?,
+            }
+        }
+        Ok(())
+    }
+
+    fn nums(&self, args: &[Expr]) -> Result<Vec<f64>, u16> {
+        let mut v = Vec::new();
+        self.each_num(args, &mut |n| v.push(n))?;
+        Ok(v)
+    }
+
+    fn criterion(&self, v: &Value) -> Result<Crit, u16> {
+        Ok(match v {
+            Value::Err(e) => return Err(*e),
+            Value::Num(n) => Crit::Num(Op::Eq, *n),
+            Value::Bool(b) => Crit::Num(Op::Eq, *b as u8 as f64),
+            Value::Empty => Crit::Num(Op::Eq, 0.0),
+            Value::Text(s) => {
+                let s: &str = s;
+                let (op, rest) = [("<=", Op::Le), (">=", Op::Ge), ("<>", Op::Ne), ("<", Op::Lt), (">", Op::Gt), ("=", Op::Eq)]
+                    .iter()
+                    .find_map(|(p, op)| s.strip_prefix(p).map(|r| (*op, r)))
+                    .unwrap_or((Op::Eq, s));
+                match value::recognise(rest, self.wb.null_date) {
+                    Some((n, _)) => Crit::Num(op, n),
+                    None => Crit::Text(op, rest.to_lowercase()),
+                }
+            }
+        })
+    }
+
+    fn crit_match(&self, c: &Crit, v: &Value) -> bool {
+        match (c, v) {
+            (Crit::Num(op, n), Value::Num(x)) => op_holds(*op, cmp_num(*x, *n)),
+            (Crit::Num(op, n), Value::Bool(b)) => op_holds(*op, cmp_num(*b as u8 as f64, *n)),
+            (Crit::Text(op, s), Value::Text(t)) => op_holds(*op, t.to_lowercase().as_str().cmp(s.as_str())),
+            (Crit::Num(op, _), _) | (Crit::Text(op, _), _) => *op == Op::Ne && !matches!(v, Value::Err(_)),
+        }
+    }
+
+    // Shared by SUMIF, COUNTIF and AVERAGEIF: returns (sum, count) of matching cells.
+    fn conditional(&self, a: &[Expr], with_sum: bool) -> Result<(f64, f64), u16> {
+        argc(a, 2, if with_sum { 3 } else { 2 })?;
+        let test = self.range(&a[0])?;
+        let crit = self.criterion(&self.val(&a[1]))?;
+        let target = match a.get(2) {
+            Some(e) if !matches!(e, Expr::Missing) => Some(self.range(e)?),
+            _ => None,
+        };
+        let (mut sum, mut count) = (0.0, 0.0);
+        self.each_cell(&test, &mut |r, c, cell| {
+            let v = self.wb.cell_value(cell);
+            if !self.crit_match(&crit, &v) {
+                return Ok(());
+            }
+            let picked = match &target {
+                None => v,
+                Some(t) => self.wb.value_at(t.sheet, t.r1 + (r - test.r1), t.c1 + (c - test.c1)),
+            };
+            match picked {
+                Value::Num(n) => {
+                    sum += n;
+                    count += 1.0;
+                }
+                Value::Bool(b) => {
+                    sum += b as u8 as f64;
+                    count += 1.0;
+                }
+                Value::Err(e) if with_sum => return Err(e),
+                _ => {
+                    if !with_sum {
+                        count += 1.0;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok((sum, count))
+    }
+
+    // Values of a one-dimensional area with their 1-based positions.
+    fn vector(&self, a: &Area) -> Result<Vec<(u32, Value)>, u16> {
+        if a.r1 != a.r2 && a.c1 != a.c2 {
+            return Err(err::NA);
+        }
+        let mut out = Vec::new();
+        self.each_cell(a, &mut |r, c, cell| {
+            out.push(((r - a.r1) + (c - a.c1) + 1, self.wb.cell_value(cell)));
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    // Position of `key` in a vector: exact match, or the last entry not above it when sorted.
+    fn lookup(&self, key: &Value, items: &[(u32, Value)], mode: i32) -> Result<u32, u16> {
+        let same_kind = |v: &Value| matches!(v, Value::Text(_)) == matches!(key, Value::Text(_)) && !matches!(v, Value::Err(_));
+        let mut found = None;
+        for (pos, v) in items {
+            if !same_kind(v) {
+                continue;
+            }
+            let o = self.compare(v, key, false)?;
+            match mode {
+                0 => {
+                    if o == Ordering::Equal {
+                        return Ok(*pos);
+                    }
+                }
+                1 => {
+                    if o == Ordering::Greater {
+                        break;
+                    }
+                    found = Some(*pos);
+                }
+                _ => {
+                    if o == Ordering::Less {
+                        break;
+                    }
+                    found = Some(*pos);
+                }
+            }
+        }
+        found.ok_or(err::NA)
+    }
+
+    fn table_lookup(&self, a: &[Expr], vertical: bool) -> Result<Arg, u16> {
+        argc(a, 3, 4)?;
+        let key = self.val(&a[0]);
+        if let Value::Err(e) = key {
+            return Err(e);
+        }
+        let t = self.range(&a[1])?;
+        let idx = self.num(&a[2])?.floor();
+        let span = if vertical { t.c2 - t.c1 } else { t.r2 - t.r1 } as f64 + 1.0;
+        if idx < 1.0 || idx > span {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let sorted = truthy(self.opt_num(a, 3, 1.0)?);
+        let first = if vertical { Area { c2: t.c1, ..t } } else { Area { r2: t.r1, ..t } };
+        let pos = self.lookup(&key, &self.vector(&first)?, sorted as i32)? - 1;
+        let off = idx as u32 - 1;
+        Ok(Arg::V(if vertical {
+            self.wb.value_at(t.sheet, t.r1 + pos, t.c1 + off)
+        } else {
+            self.wb.value_at(t.sheet, t.r1 + off, t.c1 + pos)
+        }))
+    }
+
+    fn serial_parts(&self, e: &Expr) -> Result<(i64, i64, i64), u16> {
+        value::serial_to_ymd(self.num(e)?, self.wb.null_date).ok_or(err::ILLEGAL_ARGUMENT)
+    }
+
+    fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        match f {
+            Sum => {
+                let mut s = 0.0;
+                self.each_num(a, &mut |n| s += n)?;
+                num(s)
+            }
+            Product => {
+                let (mut p, mut any) = (1.0, false);
+                self.each_num(a, &mut |n| {
+                    p *= n;
+                    any = true;
+                })?;
+                num(if any { p } else { 0.0 })
+            }
+            Average => {
+                let v = self.nums(a)?;
+                if v.is_empty() {
+                    return Err(err::DIV_ZERO);
+                }
+                num(v.iter().sum::<f64>() / v.len() as f64)
+            }
+            Min | Max => {
+                let v = self.nums(a)?;
+                let pick: fn(f64, f64) -> f64 = if f == Min { f64::min } else { f64::max };
+                num(v.into_iter().reduce(pick).unwrap_or(0.0))
+            }
+            Count => {
+                let mut n = 0.0;
+                for e in a {
+                    match self.eval(e) {
+                        Arg::V(v) => {
+                            if !matches!(v, Value::Empty | Value::Err(_)) && self.to_num(&v).is_ok() {
+                                n += 1.0;
+                            }
+                        }
+                        Arg::R(area) => self.each_cell(&area, &mut |_, _, cell| {
+                            if matches!(self.wb.cell_value(cell), Value::Num(_) | Value::Bool(_)) {
+                                n += 1.0;
+                            }
+                            Ok(())
+                        })?,
+                    }
+                }
+                num(n)
+            }
+            CountA => {
+                let mut n = 0.0;
+                for e in a {
+                    match self.eval(e) {
+                        Arg::V(Value::Empty) => {}
+                        Arg::V(_) => n += 1.0,
+                        Arg::R(area) => self.each_cell(&area, &mut |_, _, _| {
+                            n += 1.0;
+                            Ok(())
+                        })?,
+                    }
+                }
+                num(n)
+            }
+            CountBlank => {
+                argc(a, 1, 1)?;
+                let area = self.range(&a[0])?;
+                let mut filled = 0.0;
+                self.each_cell(&area, &mut |_, _, cell| {
+                    if !matches!(self.wb.cell_value(cell), Value::Text(s) if s.is_empty()) {
+                        filled += 1.0;
+                    }
+                    Ok(())
+                })?;
+                num((area.r2 - area.r1 + 1) as f64 * (area.c2 - area.c1 + 1) as f64 - filled)
+            }
+            SumIf => num(self.conditional(a, true)?.0),
+            CountIf => num(self.conditional(a, false)?.1),
+            AverageIf => {
+                let (s, n) = self.conditional(a, true)?;
+                if n == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                num(s / n)
+            }
+            SumProduct => {
+                argc(a, 1, 255)?;
+                let areas = a.iter().map(|e| self.range(e)).collect::<Result<Vec<_>, _>>()?;
+                let (rows, cols) = (areas[0].r2 - areas[0].r1, areas[0].c2 - areas[0].c1);
+                if areas.iter().any(|x| x.r2 - x.r1 != rows || x.c2 - x.c1 != cols) {
+                    return Err(err::NO_VALUE);
+                }
+                let mut total = 0.0;
+                self.each_cell(&areas[0], &mut |r, c, cell| {
+                    let mut p = match self.wb.cell_value(cell) {
+                        Value::Num(n) => n,
+                        Value::Bool(b) => b as u8 as f64,
+                        Value::Err(e) => return Err(e),
+                        _ => return Ok(()),
+                    };
+                    for x in &areas[1..] {
+                        match self.wb.value_at(x.sheet, x.r1 + (r - areas[0].r1), x.c1 + (c - areas[0].c1)) {
+                            Value::Num(n) => p *= n,
+                            Value::Bool(b) => p *= b as u8 as f64,
+                            Value::Err(e) => return Err(e),
+                            _ => p = 0.0,
+                        }
+                    }
+                    total += p;
+                    Ok(())
+                })?;
+                num(total)
+            }
+            SumSq => {
+                let mut s = 0.0;
+                self.each_num(a, &mut |n| s += n * n)?;
+                num(s)
+            }
+            Abs | Sqrt | Int | Exp | Ln | Log10 | Sin | Cos | Tan | Asin | Acos | Atan | Sign | Even | Odd | Fact
+            | Degrees | Radians => {
+                argc(a, 1, 1)?;
+                let x = self.num(&a[0])?;
+                let domain = |ok: bool| if ok { Ok(()) } else { Err(err::ILLEGAL_ARGUMENT) };
+                num(match f {
+                    Abs => x.abs(),
+                    Sqrt => {
+                        domain(x >= 0.0)?;
+                        x.sqrt()
+                    }
+                    Int => x.floor(),
+                    Exp => x.exp(),
+                    Ln => {
+                        domain(x > 0.0)?;
+                        x.ln()
+                    }
+                    Log10 => {
+                        domain(x > 0.0)?;
+                        x.log10()
+                    }
+                    Sin => x.sin(),
+                    Cos => x.cos(),
+                    Tan => x.tan(),
+                    Asin => {
+                        domain(x.abs() <= 1.0)?;
+                        x.asin()
+                    }
+                    Acos => {
+                        domain(x.abs() <= 1.0)?;
+                        x.acos()
+                    }
+                    Atan => x.atan(),
+                    Sign => {
+                        if x > 0.0 {
+                            1.0
+                        } else if x < 0.0 {
+                            -1.0
+                        } else {
+                            0.0
+                        }
+                    }
+                    Even => {
+                        let m = (x.abs() / 2.0).ceil() * 2.0;
+                        m.copysign(x)
+                    }
+                    Odd => {
+                        let m = ((x.abs() + 1.0) / 2.0).ceil() * 2.0 - 1.0;
+                        if x < 0.0 {
+                            -m
+                        } else {
+                            m
+                        }
+                    }
+                    Fact => {
+                        domain(x >= 0.0 && x <= 170.0)?;
+                        (1..=x.floor() as u32).fold(1.0, |p, i| p * i as f64)
+                    }
+                    Degrees => x.to_degrees(),
+                    _ => x.to_radians(),
+                })
+            }
+            Round | RoundUp | RoundDown | Trunc => {
+                argc(a, 1, 2)?;
+                let x = self.num(&a[0])?;
+                let d = self.opt_num(a, 1, 0.0)?.trunc();
+                num(round_to(x, d, match f {
+                    Round => 0,
+                    RoundUp => 1,
+                    _ => 2,
+                }))
+            }
+            Mod => {
+                argc(a, 2, 2)?;
+                let (x, y) = (self.num(&a[0])?, self.num(&a[1])?);
+                if y == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                num(x - y * (x / y).floor())
+            }
+            Power => {
+                argc(a, 2, 2)?;
+                Ok(Arg::V(self.binary(Op::Pow, &a[0], &a[1])?))
+            }
+            Log => {
+                argc(a, 1, 2)?;
+                let x = self.num(&a[0])?;
+                let base = self.opt_num(a, 1, 10.0)?;
+                if x <= 0.0 || base <= 0.0 || base == 1.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                num(x.ln() / base.ln())
+            }
+            Atan2 => {
+                argc(a, 2, 2)?;
+                let (x, y) = (self.num(&a[0])?, self.num(&a[1])?);
+                num(y.atan2(x))
+            }
+            Pi => {
+                argc(a, 0, 0)?;
+                num(std::f64::consts::PI)
+            }
+            Ceiling | Floor => {
+                argc(a, 1, 3)?;
+                let x = self.num(&a[0])?;
+                let sig = self.opt_num(a, 1, if x < 0.0 { -1.0 } else { 1.0 })?;
+                let mode = truthy(self.opt_num(a, 2, 0.0)?);
+                if x == 0.0 || sig == 0.0 {
+                    return num(0.0);
+                }
+                if (x < 0.0) != (sig < 0.0) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let q = x / sig;
+                let q = if approx_eq(q, q.round()) { q.round() } else { q };
+                let up = f == Ceiling;
+                // Without the mode flag, negative numbers round in the arithmetic direction, not by magnitude.
+                let steps = if x < 0.0 && !mode {
+                    if up {
+                        q.floor()
+                    } else {
+                        q.ceil()
+                    }
+                } else if up {
+                    q.ceil()
+                } else {
+                    q.floor()
+                };
+                num(steps * sig)
+            }
+            Median | StDev | StDevP | Var | VarP => {
+                let mut v = self.nums(a)?;
+                let n = v.len() as f64;
+                if f == Median {
+                    if v.is_empty() {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    v.sort_by(|x, y| x.partial_cmp(y).unwrap_or(Ordering::Equal));
+                    let mid = v.len() / 2;
+                    return num(if v.len() % 2 == 1 { v[mid] } else { (v[mid - 1] + v[mid]) / 2.0 });
+                }
+                let sample = matches!(f, StDev | Var);
+                if n < if sample { 2.0 } else { 1.0 } {
+                    return Err(err::DIV_ZERO);
+                }
+                let mean = v.iter().sum::<f64>() / n;
+                let ss = v.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>();
+                let var = ss / if sample { n - 1.0 } else { n };
+                num(if matches!(f, StDev | StDevP) { var.sqrt() } else { var })
+            }
+            Large | Small => {
+                argc(a, 2, 2)?;
+                let mut v = self.nums(&a[..1])?;
+                let k = self.num(&a[1])?.floor();
+                if k < 1.0 || k > v.len() as f64 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                v.sort_by(|x, y| x.partial_cmp(y).unwrap_or(Ordering::Equal));
+                let i = k as usize - 1;
+                num(if f == Small { v[i] } else { v[v.len() - 1 - i] })
+            }
+            If => {
+                argc(a, 1, 3)?;
+                if truthy(self.num(&a[0])?) {
+                    match a.get(1) {
+                        Some(e) => Ok(self.eval(e)),
+                        None => boolean(true),
+                    }
+                } else {
+                    match a.get(2) {
+                        Some(e) => Ok(self.eval(e)),
+                        None => boolean(false),
+                    }
+                }
+            }
+            And | Or => {
+                argc(a, 1, 255)?;
+                let want_all = f == And;
+                let (mut result, mut any) = (want_all, false);
+                self.each_num(a, &mut |n| {
+                    any = true;
+                    if want_all {
+                        result &= truthy(n);
+                    } else {
+                        result |= truthy(n);
+                    }
+                })?;
+                if !any {
+                    return Err(err::NO_VALUE);
+                }
+                boolean(result)
+            }
+            Not => {
+                argc(a, 1, 1)?;
+                boolean(!truthy(self.num(&a[0])?))
+            }
+            True | False => {
+                argc(a, 0, 0)?;
+                boolean(f == True)
+            }
+            IsNumber | IsText | IsNonText | IsError | IsErr | IsNa | IsLogical => {
+                argc(a, 1, 1)?;
+                let v = self.val(&a[0]);
+                boolean(match f {
+                    IsNumber => matches!(v, Value::Num(_) | Value::Bool(_)),
+                    IsText => matches!(v, Value::Text(_)),
+                    IsNonText => !matches!(v, Value::Text(_)),
+                    IsError => matches!(v, Value::Err(_)),
+                    IsErr => matches!(v, Value::Err(e) if e != err::NA),
+                    IsNa => matches!(v, Value::Err(err::NA)),
+                    _ => matches!(v, Value::Bool(_)),
+                })
+            }
+            IsBlank => {
+                argc(a, 1, 1)?;
+                boolean(matches!(self.val(&a[0]), Value::Empty))
+            }
+            IsFormula => {
+                argc(a, 1, 1)?;
+                let r = self.range(&a[0])?;
+                boolean(matches!(self.wb.cell(r.sheet, r.r1, r.c1), Some(Cell::Formula(_))))
+            }
+            IsEven | IsOdd => {
+                argc(a, 1, 1)?;
+                let even = self.num(&a[0])?.trunc().abs() % 2.0 == 0.0;
+                boolean(even == (f == IsEven))
+            }
+            Na => {
+                argc(a, 0, 0)?;
+                Err(err::NA)
+            }
+            N => {
+                argc(a, 1, 1)?;
+                match self.val(&a[0]) {
+                    Value::Text(_) => num(0.0),
+                    v => num(self.to_num(&v)?),
+                }
+            }
+            T => {
+                argc(a, 1, 1)?;
+                match self.val(&a[0]) {
+                    Value::Text(s) => Ok(Arg::V(Value::Text(s))),
+                    Value::Err(e) => Err(e),
+                    _ => text(String::new()),
+                }
+            }
+            Len => {
+                argc(a, 1, 1)?;
+                num(self.text(&a[0])?.chars().count() as f64)
+            }
+            Left | Right => {
+                argc(a, 1, 2)?;
+                let s = self.text(&a[0])?;
+                let n = self.opt_num(a, 1, 1.0)?;
+                if n < 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let len = s.chars().count();
+                let n = (n.floor() as usize).min(len);
+                text(if f == Left { s.chars().take(n).collect() } else { s.chars().skip(len - n).collect() })
+            }
+            Mid => {
+                argc(a, 3, 3)?;
+                let s = self.text(&a[0])?;
+                let (start, n) = (self.num(&a[1])?, self.num(&a[2])?);
+                if start < 1.0 || n < 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                text(s.chars().skip(start.floor() as usize - 1).take(n.floor().min(1e9) as usize).collect())
+            }
+            Upper => {
+                argc(a, 1, 1)?;
+                text(self.text(&a[0])?.to_uppercase())
+            }
+            Lower => {
+                argc(a, 1, 1)?;
+                text(self.text(&a[0])?.to_lowercase())
+            }
+            Proper => {
+                argc(a, 1, 1)?;
+                let mut start = true;
+                let mut out = String::new();
+                for c in self.text(&a[0])?.chars() {
+                    if start {
+                        out.extend(c.to_uppercase());
+                    } else {
+                        out.extend(c.to_lowercase());
+                    }
+                    start = !c.is_alphabetic();
+                }
+                text(out)
+            }
+            Trim => {
+                argc(a, 1, 1)?;
+                text(self.text(&a[0])?.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
+            }
+            Concatenate => {
+                argc(a, 1, 255)?;
+                let mut out = String::new();
+                for e in a {
+                    out.push_str(&self.text(e)?);
+                    if out.len() > MAX_STRING {
+                        return Err(err::STRING_OVERFLOW);
+                    }
+                }
+                text(out)
+            }
+            Find | Search => {
+                argc(a, 2, 3)?;
+                let (mut needle, mut hay) = (self.text(&a[0])?.to_string(), self.text(&a[1])?.to_string());
+                let start = self.opt_num(a, 2, 1.0)?;
+                if start < 1.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                if f == Search {
+                    needle = needle.to_lowercase();
+                    hay = hay.to_lowercase();
+                }
+                let chars: Vec<char> = hay.chars().collect();
+                let pat: Vec<char> = needle.chars().collect();
+                let from = start.floor() as usize - 1;
+                if from > chars.len() {
+                    return Err(err::NO_VALUE);
+                }
+                (from..=chars.len().saturating_sub(pat.len()))
+                    .find(|&i| chars[i..].starts_with(&pat))
+                    .filter(|_| pat.len() <= chars.len())
+                    .map(|i| num(i as f64 + 1.0))
+                    .unwrap_or(Err(err::NO_VALUE))
+            }
+            Substitute => {
+                argc(a, 3, 4)?;
+                let (s, old, new) = (self.text(&a[0])?, self.text(&a[1])?, self.text(&a[2])?);
+                if old.is_empty() {
+                    return Ok(Arg::V(Value::Text(s)));
+                }
+                match a.get(3) {
+                    None | Some(Expr::Missing) => text(s.replace(&*old, &new)),
+                    Some(e) => {
+                        let which = self.num(e)?.floor();
+                        if which < 1.0 {
+                            return Err(err::ILLEGAL_ARGUMENT);
+                        }
+                        match s.match_indices(&*old).nth(which as usize - 1) {
+                            Some((i, _)) => text(format!("{}{}{}", &s[..i], new, &s[i + old.len()..])),
+                            None => Ok(Arg::V(Value::Text(s))),
+                        }
+                    }
+                }
+            }
+            Replace => {
+                argc(a, 4, 4)?;
+                let s = self.text(&a[0])?;
+                let (pos, n) = (self.num(&a[1])?, self.num(&a[2])?);
+                let new = self.text(&a[3])?;
+                if pos < 1.0 || n < 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let chars: Vec<char> = s.chars().collect();
+                let start = (pos.floor() as usize - 1).min(chars.len());
+                let end = (start + n.floor().min(1e9) as usize).min(chars.len());
+                let mut out: String = chars[..start].iter().collect();
+                out.push_str(&new);
+                out.extend(chars[end..].iter());
+                text(out)
+            }
+            Rept => {
+                argc(a, 2, 2)?;
+                let s = self.text(&a[0])?;
+                let n = self.num(&a[1])?;
+                if n < 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                if n.floor() * s.len() as f64 > MAX_STRING as f64 {
+                    return Err(err::STRING_OVERFLOW);
+                }
+                text(s.repeat(n.floor() as usize))
+            }
+            Exact => {
+                argc(a, 2, 2)?;
+                boolean(self.text(&a[0])? == self.text(&a[1])?)
+            }
+            ValueFn => {
+                argc(a, 1, 1)?;
+                match self.val(&a[0]) {
+                    Value::Text(s) => {
+                        num(value::recognise(&s, self.wb.null_date).ok_or(err::NO_VALUE)?.0)
+                    }
+                    v => num(self.to_num(&v)?),
+                }
+            }
+            Char => {
+                argc(a, 1, 1)?;
+                let n = self.num(&a[0])?.floor();
+                if !(1.0..=255.0).contains(&n) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                text(char::from_u32(n as u32).map(String::from).unwrap_or_default())
+            }
+            Code => {
+                argc(a, 1, 1)?;
+                num(self.text(&a[0])?.chars().next().map(|c| c as u32 as f64).unwrap_or(0.0))
+            }
+            VLookup => self.table_lookup(a, true),
+            HLookup => self.table_lookup(a, false),
+            Match => {
+                argc(a, 2, 3)?;
+                let key = self.val(&a[0]);
+                if let Value::Err(e) = key {
+                    return Err(e);
+                }
+                let items = self.vector(&self.range(&a[1])?)?;
+                let mode = self.opt_num(a, 2, 1.0)?;
+                let mode = if mode > 0.0 {
+                    1
+                } else if mode < 0.0 {
+                    -1
+                } else {
+                    0
+                };
+                num(self.lookup(&key, &items, mode)? as f64)
+            }
+            Index => {
+                argc(a, 1, 3)?;
+                let t = self.range(&a[0])?;
+                let mut r = self.opt_num(a, 1, 0.0)?.floor();
+                let mut c = self.opt_num(a, 2, 0.0)?.floor();
+                if a.len() == 2 && t.r1 == t.r2 && t.c1 != t.c2 {
+                    c = r;
+                    r = 0.0;
+                }
+                let (rows, cols) = ((t.r2 - t.r1 + 1) as f64, (t.c2 - t.c1 + 1) as f64);
+                if r < 0.0 || c < 0.0 || r > rows || c > cols {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let (r, c) = (r as u32, c as u32);
+                Ok(Arg::R(Area {
+                    sheet: t.sheet,
+                    r1: if r == 0 { t.r1 } else { t.r1 + r - 1 },
+                    r2: if r == 0 { t.r2 } else { t.r1 + r - 1 },
+                    c1: if c == 0 { t.c1 } else { t.c1 + c - 1 },
+                    c2: if c == 0 { t.c2 } else { t.c1 + c - 1 },
+                }))
+            }
+            Choose => {
+                argc(a, 2, 255)?;
+                let i = self.num(&a[0])?.floor();
+                if i < 1.0 || i >= a.len() as f64 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                Ok(self.eval(&a[i as usize]))
+            }
+            Row | Column => {
+                argc(a, 0, 1)?;
+                let (r, c) = match a.first() {
+                    Some(e) if !matches!(e, Expr::Missing) => {
+                        let t = self.range(e)?;
+                        (t.r1, t.c1)
+                    }
+                    _ => (self.row, self.col),
+                };
+                num(if f == Row { r } else { c } as f64 + 1.0)
+            }
+            Rows | Columns => {
+                argc(a, 1, 1)?;
+                let t = self.range(&a[0])?;
+                num(if f == Rows { t.r2 - t.r1 } else { t.c2 - t.c1 } as f64 + 1.0)
+            }
+            Date => {
+                argc(a, 3, 3)?;
+                let (mut y, m, d) = (self.num(&a[0])?.floor(), self.num(&a[1])?.floor(), self.num(&a[2])?.floor());
+                if (0.0..100.0).contains(&y) {
+                    y += if y < 30.0 { 2000.0 } else { 1900.0 };
+                }
+                if !(0.0..=9999.0).contains(&y) || m.abs() > 120000.0 || d.abs() > 4.0e6 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let months = y as i64 * 12 + (m as i64 - 1);
+                let (yy, mm) = (months.div_euclid(12), months.rem_euclid(12) + 1);
+                let days = value::days_from_civil(yy, mm, 1) + d as i64 - 1;
+                let (cy, _, _) = value::civil_from_days(days);
+                if !(1..=9999).contains(&cy) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                num((days - self.wb.null_date) as f64)
+            }
+            Year | Month | Day => {
+                argc(a, 1, 1)?;
+                let (y, m, d) = self.serial_parts(&a[0])?;
+                num(match f {
+                    Year => y,
+                    Month => m,
+                    _ => d,
+                } as f64)
+            }
+            Today => {
+                argc(a, 0, 0)?;
+                num(self.wb.now.floor())
+            }
+            Now => {
+                argc(a, 0, 0)?;
+                num(self.wb.now)
+            }
+            Weekday => {
+                argc(a, 1, 2)?;
+                let serial = self.num(&a[0])?;
+                let kind = self.opt_num(a, 1, 1.0)?.floor();
+                if !serial.is_finite() || serial.abs() > 4.0e6 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                // 1970-01-01 was a Thursday; 0 = Monday here.
+                let monday0 = (serial.floor() as i64 + self.wb.null_date + 3).rem_euclid(7);
+                num(match kind as i64 {
+                    1 => (monday0 + 1) % 7 + 1,
+                    2 => monday0 + 1,
+                    3 => monday0,
+                    _ => return Err(err::ILLEGAL_ARGUMENT),
+                } as f64)
+            }
+            Hour | Minute | Second => {
+                argc(a, 1, 1)?;
+                let serial = self.num(&a[0])?;
+                if !serial.is_finite() || serial.abs() > 4.0e6 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let (_, h, m, s) = value::serial_to_dhms(serial);
+                num(match f {
+                    Hour => h,
+                    Minute => m,
+                    _ => s,
+                } as f64)
+            }
+            Time => {
+                argc(a, 3, 3)?;
+                let (h, m, s) = (self.num(&a[0])?, self.num(&a[1])?, self.num(&a[2])?);
+                num((h.trunc() * 3600.0 + m.trunc() * 60.0 + s.trunc()) / 86400.0)
+            }
+            Days => {
+                argc(a, 2, 2)?;
+                num(self.num(&a[0])? - self.num(&a[1])?)
+            }
+            Rank => {
+                argc(a, 2, 3)?;
+                let x = self.num(&a[0])?;
+                let data = self.nums(&a[1..2])?;
+                let ascending = truthy(self.opt_num(a, 2, 0.0)?);
+                if !data.iter().any(|&d| approx_eq(d, x)) {
+                    return Err(err::NA);
+                }
+                let ahead = data.iter().filter(|&&d| !approx_eq(d, x) && if ascending { d < x } else { d > x }).count();
+                num(ahead as f64 + 1.0)
+            }
+            Address => {
+                argc(a, 2, 5)?;
+                let (row, col) = (self.num(&a[0])?.floor(), self.num(&a[1])?.floor());
+                let kind = self.opt_num(a, 2, 1.0)?.floor();
+                if !(1.0..=crate::formula::MAX_ROW as f64).contains(&row)
+                    || !(1.0..=crate::formula::MAX_COL as f64).contains(&col)
+                    || !(1.0..=4.0).contains(&kind)
+                {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let mut out = String::new();
+                if let Some(e) = a.get(4).filter(|e| !matches!(e, Expr::Missing)) {
+                    out.push_str(&self.text(e)?);
+                    out.push('.');
+                }
+                let (abs_row, abs_col) = (kind == 1.0 || kind == 2.0, kind == 1.0 || kind == 3.0);
+                out.push_str(if abs_col { "$" } else { "" });
+                out.push_str(&crate::formula::col_name(col as u32 - 1));
+                out.push_str(if abs_row { "$" } else { "" });
+                out.push_str(&(row as u32).to_string());
+                text(out)
+            }
+            FormulaFn => {
+                argc(a, 1, 1)?;
+                let r = self.range(&a[0])?;
+                match self.wb.cell(r.sheet, r.r1, r.c1) {
+                    Some(Cell::Formula(i)) => text(format!("={}", self.wb.formula_text(&self.wb.formulas[*i as usize], false))),
+                    _ => Err(err::NA),
+                }
+            }
+            Hyperlink => {
+                argc(a, 1, 2)?;
+                Ok(Arg::V(self.val(a.get(1).filter(|e| !matches!(e, Expr::Missing)).unwrap_or(&a[0]))))
+            }
+            Unichar => {
+                argc(a, 1, 1)?;
+                let n = self.num(&a[0])?.floor();
+                match char::from_u32(n.clamp(0.0, 4.0e9) as u32).filter(|_| n >= 1.0) {
+                    Some(c) => text(c.to_string()),
+                    None => Err(err::ILLEGAL_ARGUMENT),
+                }
+            }
+            Unicode => {
+                argc(a, 1, 1)?;
+                match self.text(&a[0])?.chars().next() {
+                    Some(c) => num(c as u32 as f64),
+                    None => Err(err::ILLEGAL_ARGUMENT),
+                }
+            }
+            Rand => {
+                argc(a, 0, 0)?;
+                let mut x = self.wb.rng.get();
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                self.wb.rng.set(x);
+                num((x >> 11) as f64 / (1u64 << 53) as f64)
+            }
+        }
+    }
+}

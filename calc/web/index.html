@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calc</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header id="bar">
+  <strong id="brand">Calc</strong>
+  <button id="new" type="button">New</button>
+  <button id="open" type="button">Open&hellip;</button>
+  <button id="save" type="button">Save</button>
+  <span class="gap"></span>
+  <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
+  <span class="gap"></span>
+  <label for="demoRows">Demo</label>
+  <select id="demoRows">
+    <option value="10000">10,000 orders</option>
+    <option value="100000" selected>100,000 orders</option>
+    <option value="300000">300,000 orders</option>
+  </select>
+  <button id="demo" type="button">Build</button>
+  <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
+</header>
+<div id="fbar">
+  <input id="name" readonly aria-label="Selected cell" tabindex="-1">
+  <input id="formula" spellcheck="false" autocomplete="off" aria-label="Cell content">
+</div>
+<main id="gridwrap">
+  <canvas id="grid"></canvas>
+  <div id="scroller" tabindex="0"><div id="spacer"></div></div>
+  <input id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
+</main>
+<nav id="tabs" aria-label="Sheets"></nav>
+<footer id="status"><span id="msg">Loading&hellip;</span><span id="agg"></span></footer>
+<input type="file" id="file" accept=".ods,.ots,application/vnd.oasis.opendocument.spreadsheet" hidden>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

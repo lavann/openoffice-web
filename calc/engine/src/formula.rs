@@ -1,0 +1,896 @@
+use crate::value::err;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+pub const MAX_ROW: u32 = 1_048_576;
+pub const MAX_COL: u32 = 1024;
+const MAX_DEPTH: u32 = 64;
+
+pub const ABS_COL: u8 = 1;
+pub const ABS_ROW: u8 = 2;
+pub const ABS_SHEET: u8 = 4;
+pub const SAME_SHEET: i32 = -1;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CRef {
+    pub sheet: i32,
+    pub col: u32,
+    pub row: u32,
+    pub flags: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Pow,
+    Concat,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+}
+
+macro_rules! funcs {
+    ($($v:ident => $n:expr),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum F { $($v),* }
+        pub const FUNCS: &[(&str, F)] = &[ $(($n, F::$v)),* ];
+    };
+}
+
+funcs! {
+    Sum => "SUM", Product => "PRODUCT", Average => "AVERAGE", Min => "MIN", Max => "MAX",
+    Count => "COUNT", CountA => "COUNTA", CountBlank => "COUNTBLANK",
+    SumIf => "SUMIF", CountIf => "COUNTIF", AverageIf => "AVERAGEIF",
+    SumProduct => "SUMPRODUCT", SumSq => "SUMSQ",
+    Abs => "ABS", Sqrt => "SQRT", Int => "INT", Round => "ROUND", RoundUp => "ROUNDUP",
+    RoundDown => "ROUNDDOWN", Trunc => "TRUNC", Mod => "MOD", Power => "POWER", Exp => "EXP",
+    Ln => "LN", Log => "LOG", Log10 => "LOG10", Sin => "SIN", Cos => "COS", Tan => "TAN",
+    Asin => "ASIN", Acos => "ACOS", Atan => "ATAN", Atan2 => "ATAN2", Pi => "PI",
+    Sign => "SIGN", Ceiling => "CEILING", Floor => "FLOOR", Even => "EVEN", Odd => "ODD",
+    Fact => "FACT", Degrees => "DEGREES", Radians => "RADIANS",
+    Median => "MEDIAN", StDev => "STDEV", StDevP => "STDEVP", Var => "VAR", VarP => "VARP",
+    Large => "LARGE", Small => "SMALL",
+    If => "IF", And => "AND", Or => "OR", Not => "NOT", True => "TRUE", False => "FALSE",
+    IsNumber => "ISNUMBER", IsText => "ISTEXT", IsNonText => "ISNONTEXT", IsBlank => "ISBLANK",
+    IsError => "ISERROR", IsErr => "ISERR", IsNa => "ISNA", IsLogical => "ISLOGICAL",
+    IsFormula => "ISFORMULA", IsEven => "ISEVEN", IsOdd => "ISODD", Na => "NA", N => "N", T => "T",
+    Len => "LEN", Left => "LEFT", Right => "RIGHT", Mid => "MID", Upper => "UPPER",
+    Lower => "LOWER", Proper => "PROPER", Trim => "TRIM", Concatenate => "CONCATENATE",
+    Find => "FIND", Search => "SEARCH", Substitute => "SUBSTITUTE", Replace => "REPLACE",
+    Rept => "REPT", Exact => "EXACT", ValueFn => "VALUE", Char => "CHAR", Code => "CODE",
+    VLookup => "VLOOKUP", HLookup => "HLOOKUP", Index => "INDEX", Match => "MATCH",
+    Choose => "CHOOSE", Row => "ROW", Column => "COLUMN", Rows => "ROWS", Columns => "COLUMNS",
+    Date => "DATE", Year => "YEAR", Month => "MONTH", Day => "DAY", Today => "TODAY",
+    Now => "NOW", Weekday => "WEEKDAY", Hour => "HOUR", Minute => "MINUTE", Second => "SECOND",
+    Time => "TIME", Days => "DAYS",
+    Rank => "RANK", Address => "ADDRESS", FormulaFn => "FORMULA", Hyperlink => "HYPERLINK",
+    Unichar => "UNICHAR", Unicode => "UNICODE", Rand => "RAND",
+}
+
+thread_local! {
+    static BY_NAME: RefCell<HashMap<&'static str, F>> = RefCell::new(FUNCS.iter().cloned().collect());
+}
+
+pub fn func_by_name(upper: &str) -> Option<F> {
+    BY_NAME.with(|m| m.borrow().get(upper).copied())
+}
+
+pub fn func_name(f: F) -> &'static str {
+    FUNCS.iter().find(|x| x.1 == f).map(|x| x.0).unwrap_or("?")
+}
+
+#[derive(Clone, Debug)]
+pub enum Expr {
+    Num(f64),
+    Str(Rc<str>),
+    Ref(CRef),
+    Range(CRef, CRef),
+    Name(Rc<str>),
+    Neg(Box<Expr>),
+    Plus(Box<Expr>),
+    Percent(Box<Expr>),
+    Paren(Box<Expr>),
+    Bin(Op, Box<Expr>, Box<Expr>),
+    // The range operator between two reference expressions, e.g. `Name1:Name2`.
+    RangeOp(Box<Expr>, Box<Expr>),
+    Func(F, Vec<Expr>),
+    Unknown(Rc<str>, Vec<Expr>),
+    // Syntax this build does not evaluate; kept verbatim so it survives a save.
+    Unsupported(Rc<str>),
+    Missing,
+    Err(u16),
+}
+
+impl Expr {
+    pub fn walk(&self, visit: &mut dyn FnMut(&Expr)) {
+        visit(self);
+        match self {
+            Expr::Neg(e) | Expr::Plus(e) | Expr::Percent(e) | Expr::Paren(e) => e.walk(visit),
+            Expr::Bin(_, a, b) | Expr::RangeOp(a, b) => {
+                a.walk(visit);
+                b.walk(visit);
+            }
+            Expr::Func(_, args) | Expr::Unknown(_, args) => args.iter().for_each(|a| a.walk(visit)),
+            _ => {}
+        }
+    }
+
+    // True when the formula uses something this build cannot evaluate.
+    pub fn has_unsupported(&self) -> bool {
+        let mut found = false;
+        self.walk(&mut |e| found |= matches!(e, Expr::Unknown(..) | Expr::Unsupported(_)));
+        found
+    }
+
+    // True when the result legitimately changes between recalculations.
+    pub fn is_volatile(&self) -> bool {
+        let mut found = false;
+        self.walk(&mut |e| found |= matches!(e, Expr::Func(F::Today | F::Now | F::Rand, _)));
+        found
+    }
+}
+
+pub fn col_name(mut col: u32) -> String {
+    let mut s = Vec::new();
+    loop {
+        s.push(b'A' + (col % 26) as u8);
+        if col < 26 {
+            break;
+        }
+        col = col / 26 - 1;
+    }
+    s.reverse();
+    String::from_utf8(s).unwrap_or_default()
+}
+
+fn is_ident(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80
+}
+
+// Parses `$?LETTERS$?DIGITS` starting at `i`; returns the reference and the end offset.
+fn scan_cell(b: &[u8], mut i: usize) -> Option<(u32, u32, u8, usize)> {
+    let mut flags = 0;
+    if b.get(i) == Some(&b'$') {
+        flags |= ABS_COL;
+        i += 1;
+    }
+    let mut col: u32 = 0;
+    let mut n = 0;
+    while let Some(c) = b.get(i).filter(|c| c.is_ascii_alphabetic()) {
+        col = col * 26 + (c.to_ascii_uppercase() - b'A') as u32 + 1;
+        n += 1;
+        i += 1;
+        if n > 4 {
+            return None;
+        }
+    }
+    if n == 0 || col > MAX_COL {
+        return None;
+    }
+    if b.get(i) == Some(&b'$') {
+        flags |= ABS_ROW;
+        i += 1;
+    }
+    let mut row: u64 = 0;
+    let mut d = 0;
+    while let Some(c) = b.get(i).filter(|c| c.is_ascii_digit()) {
+        row = row * 10 + (c - b'0') as u64;
+        d += 1;
+        i += 1;
+        if d > 8 {
+            return None;
+        }
+    }
+    if d == 0 || row == 0 || row > MAX_ROW as u64 {
+        return None;
+    }
+    Some((col - 1, row as u32 - 1, flags, i))
+}
+
+pub fn parse_cell(s: &str) -> Option<(u32, u32, u8)> {
+    let b = s.as_bytes();
+    scan_cell(b, 0).filter(|r| r.3 == b.len()).map(|r| (r.0, r.1, r.2))
+}
+
+// A bare column name such as `B` or `amk`, as used in whole-column references.
+fn whole_column(e: &Expr) -> Option<u32> {
+    let Expr::Name(n) = e else { return None };
+    if n.is_empty() || n.len() > 4 || !n.bytes().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let col = n.bytes().fold(0u32, |a, c| a * 26 + (c.to_ascii_uppercase() - b'A') as u32 + 1);
+    (col <= MAX_COL).then(|| col - 1)
+}
+
+pub struct Parser<'a> {
+    src: &'a str,
+    b: &'a [u8],
+    pos: usize,
+    odf: bool,
+    depth: u32,
+    sheets: &'a dyn Fn(&str) -> Option<u16>,
+}
+
+pub fn parse(src: &str, odf: bool, sheets: &dyn Fn(&str) -> Option<u16>) -> Result<Expr, u16> {
+    let mut p = Parser { src, b: src.as_bytes(), pos: 0, odf, depth: 0, sheets };
+    let result = p.expr().and_then(|e| {
+        p.ws();
+        match p.peek() {
+            None => Ok(e),
+            Some(b')') => Err(err::PAIR),
+            Some(_) => Err(err::OPERATOR_EXPECTED),
+        }
+    });
+    // Union (~) and intersection (!) of references are not evaluated by this build.
+    if result.is_err() && has_reference_operator(src) {
+        return Ok(Expr::Unsupported(src.into()));
+    }
+    result
+}
+
+fn has_reference_operator(src: &str) -> bool {
+    let mut quote = 0u8;
+    for &c in src.as_bytes() {
+        if quote != 0 {
+            if c == quote {
+                quote = 0;
+            }
+        } else if c == b'"' || c == b'\'' {
+            quote = c;
+        } else if c == b'~' || c == b'!' {
+            return true;
+        }
+    }
+    false
+}
+
+// Parses an ODF cell range address such as `$Sheet1.$A$1:.$B$2`.
+pub fn parse_odf_address(addr: &str, sheets: &dyn Fn(&str) -> Option<u16>) -> Option<(CRef, CRef)> {
+    let p = Parser { src: addr, b: addr.as_bytes(), pos: 0, odf: true, depth: 0, sheets };
+    match p.odf_address(addr) {
+        Expr::Ref(a) => Some((a, a)),
+        Expr::Range(a, b) => Some((a, b)),
+        _ => None,
+    }
+}
+
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.b.get(self.pos).copied()
+    }
+
+    fn ws(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.pos += 1;
+        }
+    }
+
+    fn eat(&mut self, s: &str) -> bool {
+        if self.b[self.pos..].starts_with(s.as_bytes()) {
+            self.pos += s.len();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn enter(&mut self) -> Result<(), u16> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            Err(err::CODE_OVERFLOW)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn expr(&mut self) -> Result<Expr, u16> {
+        self.enter()?;
+        let mut l = self.concat()?;
+        loop {
+            self.ws();
+            let op = if self.eat("<=") {
+                Op::Le
+            } else if self.eat(">=") {
+                Op::Ge
+            } else if self.eat("<>") {
+                Op::Ne
+            } else if self.eat("<") {
+                Op::Lt
+            } else if self.eat(">") {
+                Op::Gt
+            } else if self.eat("=") {
+                Op::Eq
+            } else {
+                break;
+            };
+            let r = self.concat()?;
+            l = Expr::Bin(op, Box::new(l), Box::new(r));
+        }
+        self.depth -= 1;
+        Ok(l)
+    }
+
+    fn concat(&mut self) -> Result<Expr, u16> {
+        let mut l = self.add()?;
+        loop {
+            self.ws();
+            if !self.eat("&") {
+                return Ok(l);
+            }
+            let r = self.add()?;
+            l = Expr::Bin(Op::Concat, Box::new(l), Box::new(r));
+        }
+    }
+
+    fn add(&mut self) -> Result<Expr, u16> {
+        let mut l = self.mul()?;
+        loop {
+            self.ws();
+            let op = if self.eat("+") {
+                Op::Add
+            } else if self.eat("-") {
+                Op::Sub
+            } else {
+                return Ok(l);
+            };
+            let r = self.mul()?;
+            l = Expr::Bin(op, Box::new(l), Box::new(r));
+        }
+    }
+
+    fn mul(&mut self) -> Result<Expr, u16> {
+        let mut l = self.pow()?;
+        loop {
+            self.ws();
+            let op = if self.eat("*") {
+                Op::Mul
+            } else if self.eat("/") {
+                Op::Div
+            } else {
+                return Ok(l);
+            };
+            let r = self.pow()?;
+            l = Expr::Bin(op, Box::new(l), Box::new(r));
+        }
+    }
+
+    fn pow(&mut self) -> Result<Expr, u16> {
+        let mut l = self.unary()?;
+        loop {
+            self.ws();
+            if !self.eat("^") {
+                return Ok(l);
+            }
+            let r = self.unary()?;
+            l = Expr::Bin(Op::Pow, Box::new(l), Box::new(r));
+        }
+    }
+
+    fn unary(&mut self) -> Result<Expr, u16> {
+        self.ws();
+        if self.eat("-") {
+            self.enter()?;
+            let e = self.unary()?;
+            self.depth -= 1;
+            return Ok(Expr::Neg(Box::new(e)));
+        }
+        if self.eat("+") {
+            self.enter()?;
+            let e = self.unary()?;
+            self.depth -= 1;
+            return Ok(Expr::Plus(Box::new(e)));
+        }
+        let mut e = self.primary()?;
+        loop {
+            self.ws();
+            if self.eat(":") {
+                let rhs = self.primary()?;
+                e = match (whole_column(&e), whole_column(&rhs)) {
+                    (Some(a), Some(b)) => Expr::Range(
+                        CRef { sheet: SAME_SHEET, col: a, row: 0, flags: ABS_ROW },
+                        CRef { sheet: SAME_SHEET, col: b, row: MAX_ROW - 1, flags: ABS_ROW },
+                    ),
+                    _ => Expr::RangeOp(Box::new(e), Box::new(rhs)),
+                };
+            } else if self.eat("%") {
+                e = Expr::Percent(Box::new(e));
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+
+    fn primary(&mut self) -> Result<Expr, u16> {
+        self.ws();
+        let c = self.peek().ok_or(err::VARIABLE_EXPECTED)?;
+        match c {
+            b'(' => {
+                self.pos += 1;
+                let e = self.expr()?;
+                self.ws();
+                if !self.eat(")") {
+                    return Err(err::PAIR_EXPECTED);
+                }
+                Ok(Expr::Paren(Box::new(e)))
+            }
+            b'"' => self.string(),
+            b'0'..=b'9' => self.number(),
+            b'.' if matches!(self.b.get(self.pos + 1), Some(b'0'..=b'9')) => self.number(),
+            b'[' if self.odf => {
+                let start = self.pos + 1;
+                let mut i = start;
+                let mut quoted = false;
+                while i < self.b.len() && (quoted || self.b[i] != b']') {
+                    if self.b[i] == b'\'' {
+                        quoted = !quoted;
+                    }
+                    i += 1;
+                }
+                if i >= self.b.len() {
+                    return Err(err::PAIR_EXPECTED);
+                }
+                self.pos = i + 1;
+                Ok(self.odf_address(&self.src[start..i]))
+            }
+            b'{' => {
+                let start = self.pos;
+                let mut depth = 0;
+                let mut quoted = false;
+                while let Some(c) = self.peek() {
+                    self.pos += 1;
+                    match c {
+                        b'"' => quoted = !quoted,
+                        b'{' if !quoted => depth += 1,
+                        b'}' if !quoted => {
+                            depth -= 1;
+                            if depth == 0 {
+                                return Ok(Expr::Unsupported(self.src[start..self.pos].into()));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Err(err::PAIR_EXPECTED)
+            }
+            b'#' => {
+                let rest = self.src[self.pos..].to_ascii_uppercase();
+                for (lit, code) in [
+                    ("#N/A", err::NA),
+                    ("#REF!", err::NO_REF),
+                    ("#VALUE!", err::NO_VALUE),
+                    ("#DIV/0!", err::DIV_ZERO),
+                    ("#NAME?", err::NO_NAME),
+                    ("#NUM!", err::ILLEGAL_FP),
+                    ("#NULL!", err::NO_CODE),
+                ] {
+                    if rest.starts_with(lit) {
+                        self.pos += lit.len();
+                        return Ok(Expr::Err(code));
+                    }
+                }
+                Err(err::ILLEGAL_CHAR)
+            }
+            b')' | b';' | b',' | b'*' | b'/' | b'^' | b'&' | b'=' | b'<' | b'>' | b'%' => {
+                Err(err::VARIABLE_EXPECTED)
+            }
+            c if c == b'\'' || is_ident(c) => self.word(),
+            _ => Err(err::ILLEGAL_CHAR),
+        }
+    }
+
+    fn string(&mut self) -> Result<Expr, u16> {
+        self.pos += 1;
+        let mut out = String::new();
+        let mut start = self.pos;
+        loop {
+            match self.peek() {
+                None => return Err(err::PAIR_EXPECTED),
+                Some(b'"') => {
+                    out.push_str(&self.src[start..self.pos]);
+                    self.pos += 1;
+                    if self.peek() == Some(b'"') {
+                        out.push('"');
+                        self.pos += 1;
+                        start = self.pos;
+                    } else {
+                        return Ok(Expr::Str(out.into()));
+                    }
+                }
+                Some(_) => self.pos += 1,
+            }
+        }
+    }
+
+    fn number(&mut self) -> Result<Expr, u16> {
+        let start = self.pos;
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
+            self.pos += 1;
+        }
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            let mut j = self.pos + 1;
+            if matches!(self.b.get(j), Some(b'+' | b'-')) {
+                j += 1;
+            }
+            if matches!(self.b.get(j), Some(b'0'..=b'9')) {
+                while matches!(self.b.get(j), Some(b'0'..=b'9')) {
+                    j += 1;
+                }
+                self.pos = j;
+            }
+        }
+        self.src[start..self.pos]
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .map(Expr::Num)
+            .ok_or(err::ILLEGAL_FP)
+    }
+
+    fn quoted_name(&mut self) -> Result<String, u16> {
+        self.pos += 1;
+        let mut out = String::new();
+        let mut start = self.pos;
+        loop {
+            match self.peek() {
+                None => return Err(err::PAIR_EXPECTED),
+                Some(b'\'') => {
+                    out.push_str(&self.src[start..self.pos]);
+                    self.pos += 1;
+                    if self.peek() == Some(b'\'') {
+                        out.push('\'');
+                        self.pos += 1;
+                        start = self.pos;
+                    } else {
+                        return Ok(out);
+                    }
+                }
+                Some(_) => self.pos += 1,
+            }
+        }
+    }
+
+    // A cell reference at the current position, not followed by more identifier characters.
+    fn cell_here(&self, at: usize) -> Option<(u32, u32, u8, usize)> {
+        scan_cell(self.b, at).filter(|r| !matches!(self.b.get(r.3), Some(&c) if is_ident(c) || c == b'(' || c == b'.'))
+    }
+
+    fn sheet_ref(&mut self, name: &str, abs: bool) -> Result<Expr, u16> {
+        // Caller has positioned us just after the '.'.
+        let (col, row, flags, end) = self.cell_here(self.pos).ok_or(err::NO_REF)?;
+        self.pos = end;
+        match (self.sheets)(name) {
+            Some(s) => {
+                let r = CRef { sheet: s as i32, col, row, flags: flags | if abs { ABS_SHEET } else { 0 } };
+                self.range_tail(r)
+            }
+            None => {
+                // Consume a range tail so the whole reference becomes one error.
+                let dummy = CRef { sheet: SAME_SHEET, col, row, flags };
+                self.range_tail(dummy)?;
+                Ok(Expr::Err(err::NO_REF))
+            }
+        }
+    }
+
+    fn range_tail(&mut self, first: CRef) -> Result<Expr, u16> {
+        if self.peek() != Some(b':') {
+            return Ok(Expr::Ref(first));
+        }
+        let save = self.pos;
+        self.pos += 1;
+        let second = match self.peek() {
+            Some(c) if c == b'\'' || is_ident(c) => self.word(),
+            _ => Err(err::NO_REF),
+        };
+        match second {
+            Ok(Expr::Ref(mut second)) => {
+                if second.sheet == SAME_SHEET {
+                    second.sheet = first.sheet;
+                }
+                if second.sheet != first.sheet {
+                    return Ok(Expr::Unsupported(self.src[save..self.pos].into()));
+                }
+                Ok(Expr::Range(first, second))
+            }
+            Ok(Expr::Err(e)) => Ok(Expr::Err(e)),
+            _ => {
+                // Not a plain cell: leave the ':' for the general range operator.
+                self.pos = save;
+                Ok(Expr::Ref(first))
+            }
+        }
+    }
+
+    fn word(&mut self) -> Result<Expr, u16> {
+        let start = self.pos;
+        let abs = self.peek() == Some(b'$') && self.b.get(self.pos + 1) == Some(&b'\'');
+        if abs {
+            self.pos += 1;
+        }
+        if self.peek() == Some(b'\'') {
+            let name = self.quoted_name()?;
+            if !self.eat(".") {
+                return Err(err::NO_REF);
+            }
+            return self.sheet_ref(&name, abs);
+        }
+        while matches!(self.peek(), Some(c) if is_ident(c)) {
+            self.pos += 1;
+        }
+        if self.peek() == Some(b'.') {
+            if self.cell_here(self.pos + 1).is_some() {
+                let word = &self.src[start..self.pos];
+                let (name, abs) = match word.strip_prefix('$') {
+                    Some(n) => (n, true),
+                    None => (word, false),
+                };
+                self.pos += 1;
+                return self.sheet_ref(name, abs);
+            }
+            while matches!(self.peek(), Some(c) if is_ident(c) || c == b'.') {
+                self.pos += 1;
+            }
+        }
+        let word = &self.src[start..self.pos];
+        let after = self.pos;
+        self.ws();
+        if self.peek() == Some(b'(') {
+            self.pos += 1;
+            let args = self.args()?;
+            let upper = word.to_ascii_uppercase();
+            return Ok(match func_by_name(&upper) {
+                Some(f) => Expr::Func(f, args),
+                None => Expr::Unknown(upper.into(), args),
+            });
+        }
+        self.pos = after;
+        if let Some((col, row, flags)) = parse_cell(word) {
+            return self.range_tail(CRef { sheet: SAME_SHEET, col, row, flags });
+        }
+        if word.eq_ignore_ascii_case("TRUE") {
+            return Ok(Expr::Func(F::True, Vec::new()));
+        }
+        if word.eq_ignore_ascii_case("FALSE") {
+            return Ok(Expr::Func(F::False, Vec::new()));
+        }
+        Ok(Expr::Name(word.into()))
+    }
+
+    fn args(&mut self) -> Result<Vec<Expr>, u16> {
+        let mut args = Vec::new();
+        self.ws();
+        if self.eat(")") {
+            return Ok(args);
+        }
+        loop {
+            self.ws();
+            let c = self.peek().ok_or(err::PAIR_EXPECTED)?;
+            let is_sep = c == b';' || (c == b',' && !self.odf);
+            if is_sep || c == b')' {
+                args.push(Expr::Missing);
+            } else {
+                args.push(self.expr()?);
+            }
+            if args.len() > 255 {
+                return Err(err::ILLEGAL_PARAMETER);
+            }
+            self.ws();
+            match self.peek() {
+                Some(b';') => self.pos += 1,
+                Some(b',') if !self.odf => self.pos += 1,
+                Some(b')') => {
+                    self.pos += 1;
+                    return Ok(args);
+                }
+                // Two names in a row read as an unfinished call; anything else as a missing operator.
+                Some(c) if matches!(args.last(), Some(Expr::Name(_))) && c != b'[' && is_ident(c) => {
+                    return Err(err::PAIR_EXPECTED)
+                }
+                Some(_) => return Err(err::OPERATOR_EXPECTED),
+                None => return Err(err::PAIR_EXPECTED),
+            }
+        }
+    }
+
+    // Body of an ODF bracket reference: `.A1`, `.A1:.B2`, `$Sheet1.A1`, `'My sheet'.A1:.B2`.
+    fn odf_address(&self, inner: &str) -> Expr {
+        if inner.contains('#') {
+            return if inner.contains("#REF!") {
+                Expr::Err(err::NO_REF)
+            } else {
+                Expr::Unsupported(format!("[{}]", inner).into())
+            };
+        }
+        let mut quoted = false;
+        let mut split = None;
+        for (i, c) in inner.bytes().enumerate() {
+            match c {
+                b'\'' => quoted = !quoted,
+                b':' if !quoted => {
+                    split = Some(i);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let part = |s: &str| -> Option<CRef> {
+            let dot = s.rfind('.')?;
+            let (sheet, cell) = (&s[..dot], &s[dot + 1..]);
+            let (col, row, flags) = parse_cell(cell)?;
+            if sheet.is_empty() {
+                return Some(CRef { sheet: SAME_SHEET, col, row, flags });
+            }
+            let (sheet, abs) = match sheet.strip_prefix('$') {
+                Some(n) => (n, ABS_SHEET),
+                None => (sheet, 0),
+            };
+            let name = if sheet.len() >= 2 && sheet.starts_with('\'') && sheet.ends_with('\'') {
+                sheet[1..sheet.len() - 1].replace("''", "'")
+            } else {
+                sheet.to_string()
+            };
+            let idx = (self.sheets)(&name)?;
+            Some(CRef { sheet: idx as i32, col, row, flags: flags | abs })
+        };
+        match split {
+            None => part(inner).map(Expr::Ref).unwrap_or(Expr::Err(err::NO_REF)),
+            Some(i) => match (part(&inner[..i]), part(&inner[i + 1..])) {
+                (Some(a), Some(mut b)) => {
+                    if b.sheet == SAME_SHEET {
+                        b.sheet = a.sheet;
+                    }
+                    if a.sheet != b.sheet {
+                        Expr::Unsupported(format!("[{}]", inner).into())
+                    } else {
+                        Expr::Range(a, b)
+                    }
+                }
+                _ => Expr::Err(err::NO_REF),
+            },
+        }
+    }
+}
+
+fn sheet_prefix(name: &str, abs: bool, out: &mut String) {
+    if abs {
+        out.push('$');
+    }
+    let plain = !name.is_empty()
+        && !name.as_bytes()[0].is_ascii_digit()
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if plain {
+        out.push_str(name);
+    } else {
+        out.push('\'');
+        out.push_str(&name.replace('\'', "''"));
+        out.push('\'');
+    }
+}
+
+fn print_cell(r: &CRef, out: &mut String) {
+    if r.flags & ABS_COL != 0 {
+        out.push('$');
+    }
+    out.push_str(&col_name(r.col));
+    if r.flags & ABS_ROW != 0 {
+        out.push('$');
+    }
+    out.push_str(&(r.row + 1).to_string());
+}
+
+fn print_ref(r: &CRef, odf: bool, with_sheet: bool, names: &dyn Fn(u16) -> String, out: &mut String) {
+    if with_sheet && r.sheet >= 0 {
+        sheet_prefix(&names(r.sheet as u16), r.flags & ABS_SHEET != 0, out);
+        out.push('.');
+    } else if odf {
+        out.push('.');
+    }
+    print_cell(r, out);
+}
+
+fn op_str(op: Op) -> &'static str {
+    match op {
+        Op::Add => "+",
+        Op::Sub => "-",
+        Op::Mul => "*",
+        Op::Div => "/",
+        Op::Pow => "^",
+        Op::Concat => "&",
+        Op::Eq => "=",
+        Op::Ne => "<>",
+        Op::Lt => "<",
+        Op::Gt => ">",
+        Op::Le => "<=",
+        Op::Ge => ">=",
+    }
+}
+
+// Writes the formula body (without the leading '=') in display or ODF file grammar.
+pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut String) {
+    match e {
+        Expr::Num(n) => out.push_str(&n.to_string()),
+        Expr::Str(s) => {
+            out.push('"');
+            out.push_str(&s.replace('"', "\"\""));
+            out.push('"');
+        }
+        Expr::Ref(r) => {
+            if odf {
+                out.push('[');
+            }
+            print_ref(r, odf, true, names, out);
+            if odf {
+                out.push(']');
+            }
+        }
+        Expr::Range(a, b) => {
+            if odf {
+                out.push('[');
+            }
+            print_ref(a, odf, true, names, out);
+            out.push(':');
+            print_ref(b, odf, false, names, out);
+            if odf {
+                out.push(']');
+            }
+        }
+        Expr::Name(n) => out.push_str(n),
+        Expr::Neg(x) => {
+            out.push('-');
+            print(x, odf, names, out);
+        }
+        Expr::Plus(x) => {
+            out.push('+');
+            print(x, odf, names, out);
+        }
+        Expr::Percent(x) => {
+            print(x, odf, names, out);
+            out.push('%');
+        }
+        Expr::Paren(x) => {
+            out.push('(');
+            print(x, odf, names, out);
+            out.push(')');
+        }
+        Expr::Bin(op, a, b) => {
+            print(a, odf, names, out);
+            out.push_str(op_str(*op));
+            print(b, odf, names, out);
+        }
+        Expr::RangeOp(a, b) => {
+            print(a, odf, names, out);
+            out.push(':');
+            print(b, odf, names, out);
+        }
+        Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
+        Expr::Unknown(n, args) => print_call(n, args, odf, names, out),
+        Expr::Unsupported(raw) => out.push_str(raw),
+        Expr::Missing => {}
+        Expr::Err(code) => out.push_str(&crate::value::err_string(*code)),
+    }
+}
+
+fn print_call(name: &str, args: &[Expr], odf: bool, names: &dyn Fn(u16) -> String, out: &mut String) {
+    out.push_str(name);
+    out.push('(');
+    for (i, a) in args.iter().enumerate() {
+        if i > 0 {
+            out.push(';');
+        }
+        print(a, odf, names, out);
+    }
+    out.push(')');
+}

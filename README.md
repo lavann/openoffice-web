@@ -1,0 +1,252 @@
+# openoffice-web
+
+Working folder for one question: can Apache OpenOffice be made to run entirely in a browser,
+loaded from the web but working on local files, so that no cloud provider ever holds the documents?
+
+Purpose (Lavan, 23 Dec 2026): a showcase of what Wayfinder can do, not a competitor to existing
+browser office suites.
+
+Approach (Lavan, 23 Dec 2026): build from Wayfinder's two documents (documentation and
+specification) plus a target that Lavan and Hart decide together, not by compiling the original
+source. The original source is used only to validate the result. Target platform: WebAssembly in
+the browser, to show the art of the possible. First slice: Calc.
+
+Aim (Lavan, 23 Dec 2026): "a push towards full Calc. This shows what Wayfinder can do, and the
+output fed into an agent with minimal prompts from the operator: we have a quickly built
+application that runs locally on a machine even if it is served on a website."
+
+In this repository:
+
+- [wayfinder/](wayfinder) - the two Wayfinder documents the application was built from.
+- [calc/dist/calc.html](calc/dist/calc.html) - the application: download it and open it.
+- [CHANGELOG.md](CHANGELOG.md) - what was built in each section and how long each took.
+- [ROADMAP.md](ROADMAP.md) - the six stages to full Calc.
+
+![The demo sheet: 100,000 order lines](docs/demo-100k.png)
+
+![OpenOffice's own 20-sheet test workbook, opened and checked](docs/openoffice-test-workbook.png)
+
+## Calc (23 Dec 2026)
+
+Open [calc/dist/calc.html](calc/dist/calc.html) in a browser (double-click it). It is one 666 KB
+file: a new spreadsheet engine written in Rust and compiled to WebAssembly (481 KB), plus a canvas
+grid. There is no server and nothing to install. The page's own security policy forbids every
+network request, so a document cannot leave the machine.
+
+What it does:
+
+- Opens `.ods` files, including ones saved by OpenOffice; edits cells; saves `.ods`.
+- Saving a file that was opened keeps everything that was not edited: fonts, colours, column
+  widths, number formats, charts, drawings, comments. Checked by opening the result in OpenOffice.
+- Undo and redo (Ctrl+Z, Ctrl+Y), 200 steps.
+- Formulas with 115 functions, cross-sheet references, named ranges, error values.
+- Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
+- On open it recalculates every formula and tells you how many results agree with the values
+  stored in the file.
+- Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a
+  running sum, copy and paste of values, protected sheets refuse edits.
+- A demo button builds up to 300,000 order lines with dependent formulas.
+
+Measured on this desktop (WebAssembly engine; Edge and Node 24):
+
+| Action | Result |
+| --- | --- |
+| Build 100,000 order lines (300,006 formulas) | 0.5 s |
+| Edit the first quantity: 100,007 formulas recalculate | 60 to 80 ms |
+| Recalculate all 300,006 formulas | 66 ms |
+| Recalculate all 900,006 formulas (300,000 lines) | 212 ms |
+| Open OpenOffice's own 20-sheet test workbook (593,605 cells, 198,532 formulas) | 0.6 s |
+| Save 100,000 lines to `.ods` (4.8 MB) / reopen it | 1.4 s / 0.7 s |
+| Memory for 100,000 lines / 300,000 lines | 186 MB / 457 MB |
+
+### Where each part came from
+
+| Source | What it supplied |
+| --- | --- |
+| Wayfinder documentation and specification | The model and the rules: cell kinds, sheet/column/row addressing, the formula-entry rule, error values, date origins, calculation stages, protection, package checks, and the hazards to design out (partial imports, success reported after failure, bad numbers read as zero). |
+| Public OpenDocument standard and general spreadsheet knowledge | The `.ods` element names and what each function computes. The two Wayfinder documents do not contain these: the specification gives spreadsheets one paragraph, and its 1,460-page evidence index is file names and checksums. |
+| OpenOffice source tree | Validation only: its test spreadsheets as an oracle, and a few short passages read to settle specific behaviours (listed below). |
+
+Each Wayfinder-derived rule is a test in [calc/engine/tests/wayfinder.rs](calc/engine/tests/wayfinder.rs),
+named after its evidence reference. Wayfinder cites evidence in groups, so the ID in a name is one
+of the group cited for that paragraph.
+
+| Test | Wayfinder source |
+| --- | --- |
+| `e4928_formula_entry_rule` | Documentation ch. 2 and 5 (E4849, E4928) |
+| `e4849_representations_stay_distinct` | Documentation ch. 2 (E4849, E4928) |
+| `e4743_sheet_column_row_addressing` | Documentation ch. 6 (E4743, E4731, E4747) |
+| `e3221_formula_cells_carry_errors` | Documentation ch. 5 and 6 (E4928, E3221) |
+| `e3982_error_strings`, `e3982_date_origins` | Documentation ch. 11 (E3982 group) |
+| `e4046_bad_numbers_are_not_read_as_zero` | Documentation ch. 11 (E4046) |
+| `spec_dirty_state_recalculates_dependents_only`, `spec_circular_references_end_with_an_error` | Specification, "Calculation, charts, and presentation" (E4015, E4658, E4846) |
+| `spec_package_layout_and_duplicate_names_are_checked` | Specification, "State, persistence, and lifecycle" |
+| `e4788_protected_sheet_refuses_changes` | Documentation ch. 5 (E4788) and ch. 13 proposed test |
+| `e4075_encrypted_documents_are_refused` | Documentation ch. 6 (E4075) |
+| `e4731_stored_results_are_recalculated_and_compared` | Documentation ch. 13 and 16 (E4731, E4047) |
+| `e2981_save_reads_back_identically` | Documentation ch. 12 (E2981, E4389) |
+| `e2981_saving_an_opened_file_keeps_its_formatting`, `e2981_edited_cells_keep_their_number_format` | Documentation ch. 12 (E2981, E4389); the second records two defects found by opening saved files in OpenOffice |
+| `edits_can_be_undone_and_redone` | Documentation ch. 4 and 11 |
+
+The remaining two tests (`common_functions`, `demo_workbook_is_consistent`) are not from Wayfinder.
+
+### Validation against the original
+
+The 44 spreadsheets in the OpenOffice source tree were opened with the new engine and every
+formula recalculated and compared with the result OpenOffice had stored:
+
+- All 44 files open.
+- 198,510 formula results compared; 0 differ.
+- 880 formulas not compared: they use, or depend on, something not built yet (inline arrays,
+  `INDIRECT`, `TEXT`, `ROMAN`, `DGET`, complex-number and add-in functions, references across
+  files or across several sheets) or a value that changes every time (`RAND`, `TODAY`).
+- One workbook (`complex_19s.ods`) supplies 197,727 of the compared formulas, so this is strong
+  evidence for the operators and functions it exercises, not for all of Calc.
+
+The first run had 232 differences. Validation changed these behaviours:
+
+- Text comparison is case-sensitive by default and uses dictionary order for punctuation.
+- A number joined to text uses 15 significant digits; `TRUE` joined to text gives `1`.
+- Text converts to a number only when it is a whole number, an ISO date or a time.
+- An impossible power such as `(-2)^0.5` is `#VALUE!`; overflow is `#NUM!`.
+- The range operator works between ranges and names (`A1:A2:A5`, `Name1:Name2`).
+- An undefined name fails the whole formula; `COUNTA` counts a directly given error.
+- Input starting with `+` or `-` becomes a formula only if it compiles without any error.
+- Dates with years before 1000 load.
+
+Source passages read for validation: `sc/source/core/data/global.cxx` (error strings),
+`sc/inc/address.hxx` (sheet size), `sc/source/ui/view/viewfunc.cxx` (`+`/`-` entry rule),
+`sc/source/core/tool/interpr4.cxx` (text to number, number to text), `sc/inc/docoptio.hxx` and
+`sc/source/core/tool/docoptio.cxx` (case-sensitivity default).
+
+### Checked in OpenOffice itself
+
+Apache OpenOffice 4.1.17 (official Linux binaries, checksum verified, unpacked without installing)
+runs headless in WSL as the judge. `calc/validate/roundtrip.sh` saves a file with the new engine,
+opens the original and the saved copy in OpenOffice, and compares what OpenOffice reports for the
+first 60 rows and 26 columns of every sheet: content, number format, font weight, slant, size and
+colour, background, alignment, column widths, row heights, and the number of charts, drawings and
+comments. It then has OpenOffice recalculate and compares again.
+
+- Saved without edits, all 44 files: 0 formatting differences, 0 content changes, 0 stored results
+  that OpenOffice calculates differently (8,529 cells compared; four sheets that use `RAND` or
+  `NOW` are skipped because they change on every load).
+- Saved after edits, 7 test files and one altered copy, 37 edits (numbers, text, cleared cells,
+  new formulas, new rows, currency, dates and truth values, cells with charts beside them, the
+  198,532-formula workbook): only the edited cells and the formulas that depend on them changed,
+  and OpenOffice agrees with every stored result. One row became taller where text was typed
+  into it; the row is set to fit its content, and OpenOffice does the same.
+- The same 37 edits were then made by OpenOffice itself through its programming interface and
+  compared with the engine's file: 0 differences.
+- Not a like-for-like test, so not counted: a date or percentage typed into an unformatted cell.
+  The engine formats it as a date or percentage, as OpenOffice does when you type; OpenOffice's
+  programming interface leaves the bare number.
+- A workbook written from scratch (text, numbers, a date, a percentage, formulas, an error) opens
+  in OpenOffice showing and recalculating the same values.
+- The WebAssembly engine's saved file is byte-for-byte the file the checked native tool wrote.
+
+This check found two defects, both fixed and now tests:
+
+- A number typed into a currency or date cell lost that format in OpenOffice, which drops a
+  number format when the stored value type does not match it.
+- A number typed below a sheet's last row took on its column's default style. OpenOffice applies
+  a column's default style only to cells the file contains.
+
+### Not done
+
+- The page does not yet display number formats from a file: it shows `250` where OpenOffice
+  shows `$250.00`, and dates as `2026-12-23`. The formats are kept on save. Fonts, colours and
+  column widths are also kept on save but not drawn.
+- The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
+  columns of each sheet.
+- No fill or reference adjustment on paste, no inserting or deleting rows and columns, no
+  sorting or filtering, no charts on screen.
+- Iterative calculation, array formulas, `INDIRECT`, `OFFSET`, `TEXT` and references across
+  several sheets are not built (880 formulas in the test files).
+- The Save button's file picker was not exercised by the automated browser run; saving was
+  tested through the engine.
+- Encrypted documents are refused with a clear message.
+
+### Roadmap to full Calc
+
+| Stage | Content | State |
+| --- | --- | --- |
+| 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
+| 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Next |
+| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Not started |
+| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Not started |
+| 5 Scale | Less memory per cell; calculation off the main thread | Not started |
+| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Not started |
+
+Encrypted files and `.xlsx` import can be added at any stage.
+
+### Build
+
+- `calc/build.sh` (inside WSL) - runs the tests, the validation, and compiles the engine.
+- `node calc/bundle.mjs` (Windows) - writes `calc/dist/calc.html`.
+- `calc/validate/roundtrip.sh IN.ods [Sheet.A1=text ...]` (inside WSL) - the OpenOffice check
+  above, with `aoo_dump.py` (run by OpenOffice's own Python) and `compare.py`.
+- Toolchain added to the WSL user `aoo`: Rust 1.100 with the `wasm32-unknown-unknown` target
+  (remove with `rm -rf ~/.cargo ~/.rustup ~/calc-target`).
+- OpenOffice 4.1.17 for the check: download in `~/aoo-dl`, unpacked to `~/aoo-bin`, results in
+  `~/roundtrip`, profile in `~/.openoffice` (remove all four to undo). `program/javaldx` was made
+  non-executable because it hangs with the installed Java 21; Calc does not need it. The script
+  starts OpenOffice listening on 127.0.0.1 only; stop it with `pkill -f soffice.bin`.
+- `.venv` and `.work` (local only, not in this repository) hold a PDF reader, the extracted text
+  of the two Wayfinder documents and test artefacts; both can be deleted.
+
+## Earlier route, stopped: compiling the original source
+
+**Stopped at Lavan's direction.** Hart had misread the request as a port. Nothing is running.
+What follows is kept as a record. Sections 5 to 7 of the assessment describe this route and are
+superseded by the Calc work above.
+
+The stopped route: a native, headless-capable Linux build of OpenOffice `trunk`, intended as the
+reference for a WebAssembly build.
+
+| Stage | Goal | State |
+| --- | --- | --- |
+| 1 | Native build; headless `.odt` to PDF on Linux | Stopped after three failed attempts (last: `bean`, `sot`) |
+| 2 | Lowest runtime layers (UNO runtime) compiled to WebAssembly and loaded in a browser | Not started |
+| 3 | Headless Writer core in a browser tab, offline: open `.odt`, export PDF | Not started |
+
+Facts so far:
+
+- Source: `apache/openoffice` `trunk` at `19f6143912e9a1abfb022a8a274c3440ff0d3c68`, shallow clone.
+- Build host: WSL Ubuntu 24.04 on this desktop (8 cores, 32 GB), source at `/home/aoo/aoo`.
+  Remove with `wsl --unregister Ubuntu-24.04`.
+- `--without-java` is broken on `trunk` in at least three places:
+  - configure runs the Ant version check even when Java is off. Fixed by
+    `patches/0001-configure-skip-ant-version-check-without-java.patch` (2 lines).
+  - `ridljar` still calls Ant, and `jvmfwk` still needs `jni.h`. Not fixed; the first build
+    attempt failed here after nine minutes (`/home/aoo/logs/04-build-without-java-failed.log`).
+  - The native baseline therefore builds with Java on. The browser target must still be Java-free,
+    so these two modules are stage 2 work.
+- Upstream's Ubuntu 24.04 package list is missing `ant-optional`: `jurt` runs JUnit through Ant
+  during the build and failed without it (second attempt, eight minutes in, 73 modules delivered;
+  `/home/aoo/logs/04-build-attempt2-jurt-failed.log`). Added to `scripts/01-setup-root.sh`.
+- `configure.ac` has no cross-compile support, so stage 2 has to add a new target platform.
+
+### Reproduce the stopped route
+
+Run in order inside WSL (`01` as root, the rest as user `aoo`); logs are in `/home/aoo/logs`.
+
+- `scripts/01-setup-root.sh` - packages (upstream's own Ubuntu 24.04 list) and the build user.
+- `scripts/02-source.sh` - shallow clone of `trunk`.
+- `scripts/03-configure.sh` - applies `patches/`, then configure and bootstrap.
+- `scripts/04-build.sh` - full build.
+
+## Contents
+
+- [ASSESSMENT-2026-12-23.md](ASSESSMENT-2026-12-23.md) - review of the Wayfinder documentation
+  against the Apache OpenOffice source, and the browser / local-first feasibility assessment.
+
+## Inputs
+
+- Wayfinder documentation, publication `code-evidence-v3`, application `openoffice` (94-page PDF):
+  [wayfinder/harten-documentation-92a64fb4f39849a4838b45d5a722b19c.pdf](wayfinder/harten-documentation-92a64fb4f39849a4838b45d5a722b19c.pdf).
+- Wayfinder specification, publication `v9-atelier-specification-manifest/v2`, application
+  `openoffice` (1,566-page PDF: 94 pages of specification, then the evidence index and diagrams):
+  [wayfinder/harten-specification-92a64fb4f39849a4838b45d5a722b19c.pdf](wayfinder/harten-specification-92a64fb4f39849a4838b45d5a722b19c.pdf).
+- Source: <https://github.com/apache/openoffice>, branch `trunk`, read through the GitHub API on
+  23 December 2026; shallow clone at `19f6143912e9a1abfb022a8a274c3440ff0d3c68` used for validation.

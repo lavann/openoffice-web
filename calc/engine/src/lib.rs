@@ -1,0 +1,414 @@
+pub mod eval;
+pub mod formula;
+pub mod ods;
+pub mod value;
+pub mod workbook;
+pub mod xml;
+pub mod zip;
+
+use std::cell::RefCell;
+use workbook::{Area, Workbook};
+
+// Builds the demonstration workbook: `rows` order lines with dependent formulas.
+pub fn demo(rows: u32) -> Workbook {
+    let rows = rows.clamp(1, formula::MAX_ROW - 1);
+    let mut wb = Workbook::new();
+    wb.tracking = false;
+    wb.sheets[0].name = "Orders".to_string();
+    let mut set = |row: u32, col: u32, text: &str| {
+        let _ = wb.set_deferred(0, row, col, text);
+    };
+    for (c, title) in ["Order", "Quantity", "Unit price", "Line total", "Band", "Running total"].iter().enumerate() {
+        set(0, c as u32, title);
+    }
+    let mut seed: u32 = 12345;
+    let mut next = |modulus: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 8) % modulus
+    };
+    for i in 1..=rows {
+        let r = i + 1;
+        set(i, 0, &i.to_string());
+        set(i, 1, &(1 + next(100)).to_string());
+        set(i, 2, &(1 + next(500)).to_string());
+        set(i, 3, &format!("=B{r}*C{r}"));
+        set(i, 4, &format!("=IF(D{r}>12500;\"high\";\"low\")"));
+        if i == 1 {
+            set(i, 5, "=D2");
+        } else {
+            set(i, 5, &format!("=F{}+D{r}", r - 1));
+        }
+    }
+    let last = rows + 1;
+    let summary = [
+        ("Orders", format!("=COUNT(A2:A{last})")),
+        ("Total", format!("=SUM(D2:D{last})")),
+        ("Average", format!("=AVERAGE(D2:D{last})")),
+        ("Largest", format!("=MAX(D2:D{last})")),
+        ("High band", format!("=COUNTIF(E2:E{last};\"high\")")),
+        ("Total minus running total", format!("=I2-F{last}")),
+    ];
+    for (i, (label, f)) in summary.iter().enumerate() {
+        set(i as u32, 7, label);
+        set(i as u32, 8, f);
+    }
+    wb.recalc();
+    wb.tracking = true;
+    wb
+}
+
+struct LoadNote {
+    compared: usize,
+    differing: usize,
+    unsupported: usize,
+}
+
+thread_local! {
+    static WB: RefCell<Workbook> = RefCell::new(Workbook::new());
+    static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static NOTE: RefCell<Option<LoadNote>> = const { RefCell::new(None) };
+    static NOW: RefCell<f64> = const { RefCell::new(0.0) };
+    static ORIGINAL: RefCell<Option<ods::Original>> = const { RefCell::new(None) };
+}
+
+fn out(bytes: Vec<u8>) {
+    OUT.with(|o| *o.borrow_mut() = bytes);
+}
+
+fn json_string(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn area(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> Area {
+    Area { sheet: sheet as u16, r1: r1.min(r2), c1: c1.min(c2), r2: r1.max(r2), c2: c1.max(c2) }
+}
+
+unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a str {
+    if ptr.is_null() || len == 0 {
+        return "";
+    }
+    std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).unwrap_or("")
+}
+
+fn sync_now(wb: &mut Workbook) {
+    // Local wall-clock milliseconds since 1970 -> day serial for this workbook's date origin.
+    wb.now = NOW.with(|n| *n.borrow()) / 86_400_000.0 - wb.null_date as f64;
+}
+
+fn count_or_error(r: Result<usize, String>) -> i32 {
+    match r {
+        Ok(n) => n.min(i32::MAX as usize) as i32,
+        Err(msg) => {
+            out(msg.into_bytes());
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn calc_alloc(len: usize) -> *mut u8 {
+    let mut v = Vec::<u8>::with_capacity(len.max(1));
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// # Safety
+/// `ptr` and `len` must come from a matching `calc_alloc` call.
+#[no_mangle]
+pub unsafe extern "C" fn calc_free(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn out_ptr() -> *const u8 {
+    OUT.with(|o| o.borrow().as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn out_len() -> usize {
+    OUT.with(|o| o.borrow().len())
+}
+
+#[no_mangle]
+pub extern "C" fn wb_now(local_ms: f64) {
+    NOW.with(|n| *n.borrow_mut() = local_ms);
+}
+
+#[no_mangle]
+pub extern "C" fn wb_new() {
+    WB.with(|w| *w.borrow_mut() = Workbook::new());
+    NOTE.with(|n| *n.borrow_mut() = None);
+    ORIGINAL.with(|o| *o.borrow_mut() = None);
+}
+
+/// Opens an .ods file. On failure the current workbook is left untouched.
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
+    let bytes = if ptr.is_null() { &[][..] } else { std::slice::from_raw_parts(ptr, len) };
+    match ods::load(bytes) {
+        Ok(mut loaded) => {
+            sync_now(&mut loaded.wb);
+            if loaded.wb.live_formulas().any(|f| f.expr.is_volatile()) {
+                // Refreshing today's date is not an edit, so it is not tracked.
+                loaded.wb.tracking = false;
+                loaded.wb.recalc_all();
+                loaded.wb.tracking = true;
+            }
+            ORIGINAL.with(|o| {
+                *o.borrow_mut() = Some(ods::Original { package: bytes.to_vec(), sheets: loaded.wb.sheets.len() })
+            });
+            NOTE.with(|n| {
+                *n.borrow_mut() = Some(LoadNote {
+                    compared: loaded.compared,
+                    differing: loaded.differing,
+                    unsupported: loaded.unsupported,
+                })
+            });
+            WB.with(|w| *w.borrow_mut() = loaded.wb);
+            1
+        }
+        Err(msg) => {
+            out(msg.into_bytes());
+            0
+        }
+    }
+}
+
+/// Writes the workbook as an .ods file into the output buffer. A workbook opened from a
+/// file is saved into a copy of that file, so its formatting and other parts are kept.
+/// Returns 1 with the file bytes, or 0 with a message.
+#[no_mangle]
+pub extern "C" fn wb_save() -> i32 {
+    let result = WB.with(|w| {
+        ORIGINAL.with(|o| match o.borrow().as_ref() {
+            Some(original) => ods::save_patched(&mut w.borrow_mut(), original),
+            None => Ok(ods::save(&w.borrow())),
+        })
+    });
+    match result {
+        Ok(bytes) => {
+            out(bytes);
+            1
+        }
+        Err(msg) => {
+            out(msg.into_bytes());
+            0
+        }
+    }
+}
+
+fn step(result: Option<usize>) -> i32 {
+    result.map_or(-1, |n| n.min(i32::MAX as usize) as i32)
+}
+
+/// Reverses the last edit. Returns the number of formulas recalculated, or -1 if there was nothing to undo.
+#[no_mangle]
+pub extern "C" fn wb_undo() -> i32 {
+    step(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.undo()
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_redo() -> i32 {
+    step(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.redo()
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_info() {
+    let mut s = String::from("{\"sheets\":[");
+    WB.with(|w| {
+        let wb = w.borrow();
+        for (i, sh) in wb.sheets.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            let (rows, cols) = sh.extent();
+            s.push_str("{\"name\":");
+            json_string(&sh.name, &mut s);
+            s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}}}", rows, cols, sh.protected));
+        }
+        s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        let (undo, redo) = wb.history();
+        s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
+    });
+    s.push_str(&format!(",\"fromFile\":{}", ORIGINAL.with(|o| o.borrow().is_some())));
+    NOTE.with(|n| {
+        if let Some(n) = n.borrow().as_ref() {
+            s.push_str(&format!(
+                ",\"load\":{{\"compared\":{},\"differing\":{},\"unsupported\":{}}}",
+                n.compared, n.differing, n.unsupported
+            ));
+        }
+    });
+    s.push('}');
+    out(s.into_bytes());
+}
+
+/// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_set(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
+    let text = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_input(sheet as u16, row, col, text)
+    }))
+}
+
+/// Pastes tab-separated text with its top-left corner at the given cell.
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_paste(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
+    let text = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        let mut result = Ok(());
+        'lines: for (i, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
+            for (k, field) in line.trim_end_matches('\r').split('\t').enumerate() {
+                let (r, c) = (row.saturating_add(i as u32), col.saturating_add(k as u32));
+                if r >= formula::MAX_ROW || c >= formula::MAX_COL {
+                    continue;
+                }
+                result = wb.set_deferred(sheet as u16, r, c, field);
+                if result.is_err() {
+                    break 'lines;
+                }
+            }
+        }
+        let n = wb.finish_edit();
+        result.map(|_| n)
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_clear(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.clear_range(area(sheet, r1, c1, r2, c2))
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
+    out(WB.with(|w| w.borrow().input_text(sheet as u16, row, col)).into_bytes());
+}
+
+fn one_line(s: &str, limit: usize) -> String {
+    s.chars().take(limit).map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
+}
+
+/// Display text for a window of cells: one `row\tcol\tkind\ttext` line per filled cell.
+#[no_mangle]
+pub extern "C" fn wb_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
+    let mut s = String::new();
+    WB.with(|w| {
+        let wb = w.borrow();
+        let Some(sh) = wb.sheets.get(sheet as usize) else { return };
+        let last_row = row.saturating_add(rows.saturating_sub(1));
+        for c in col..col.saturating_add(cols).min(sh.cols.len() as u32) {
+            let (rs, cells) = sh.cols[c as usize].slice(row, last_row);
+            for (r, cell) in rs.iter().zip(cells) {
+                let (text, kind) = wb.display_cell(cell);
+                s.push_str(&format!("{}\t{}\t{}\t{}\n", r, c, kind, one_line(&text, 256)));
+            }
+        }
+    });
+    out(s.into_bytes());
+}
+
+/// Displayed values of a range as tab-separated text.
+#[no_mangle]
+pub extern "C" fn wb_copy(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
+    let a = area(sheet, r1, c1, r2, c2);
+    let mut s = String::new();
+    WB.with(|w| {
+        let wb = w.borrow();
+        let Some(sh) = wb.sheets.get(a.sheet as usize) else { return };
+        let (used_rows, used_cols) = sh.extent();
+        let (last_row, last_col) = (a.r2.min(used_rows.max(a.r1 + 1) - 1), a.c2.min(used_cols.max(a.c1 + 1) - 1));
+        for r in a.r1..=last_row {
+            for c in a.c1..=last_col {
+                if c > a.c1 {
+                    s.push('\t');
+                }
+                if let Some(cell) = sh.get(r, c) {
+                    s.push_str(&one_line(&wb.display_cell(cell).0, 65535));
+                }
+            }
+            s.push('\n');
+        }
+    });
+    out(s.into_bytes());
+}
+
+/// Sum and count of the numbers in a range, as `sum\tcount`.
+#[no_mangle]
+pub extern "C" fn wb_stat(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
+    let a = area(sheet, r1, c1, r2, c2);
+    let (mut sum, mut count) = (0.0, 0u64);
+    WB.with(|w| {
+        let wb = w.borrow();
+        let Some(sh) = wb.sheets.get(a.sheet as usize) else { return };
+        for c in a.c1..(a.c2.saturating_add(1)).min(sh.cols.len() as u32) {
+            for cell in sh.cols[c as usize].slice(a.r1, a.r2).1 {
+                if let value::Value::Num(n) = wb.cell_value(cell) {
+                    sum += n;
+                    count += 1;
+                }
+            }
+        }
+    });
+    out(format!("{}\t{}", value::fmt_general(sum), count).into_bytes());
+}
+
+#[no_mangle]
+pub extern "C" fn wb_add_sheet() -> i32 {
+    WB.with(|w| w.borrow_mut().add_default_sheet()).map(|i| i as i32).unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "C" fn wb_demo(rows: u32) -> i32 {
+    // Release the current workbook first so its memory is reused rather than added to.
+    wb_new();
+    let mut wb = demo(rows);
+    sync_now(&mut wb);
+    let n = wb.formula_count();
+    WB.with(|w| *w.borrow_mut() = wb);
+    NOTE.with(|n| *n.borrow_mut() = None);
+    n.min(i32::MAX as usize) as i32
+}
+
+#[no_mangle]
+pub extern "C" fn wb_recalc_all() -> i32 {
+    WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.recalc_all().min(i32::MAX as usize) as i32
+    })
+}

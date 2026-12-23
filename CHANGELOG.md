@@ -1,0 +1,114 @@
+# Change log
+
+Everything here happened on 23 December 2026, in one working session between one operator (Lavan)
+and one AI agent (Hart). Times are local.
+
+## How the times were measured
+
+Each time is wall-clock: from the end of the agent's previous reply to the end of the reply that
+finished the section. They come from the chat session's own turn records and agree with the
+creation times of the files. Each figure therefore includes the moment the operator spent typing
+the prompt and all time spent waiting on compilers and on OpenOffice. Nothing was timed with a
+stopwatch, and no figure has been adjusted.
+
+| # | Section | From | To | Time | Operator prompts | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Review of the Wayfinder output | 13:23 | 13:31 | 8 min | 1 | Assessment written |
+| 2 | Compiling the original source | 13:31 | 14:15 | 44 min | 6 | Stopped: wrong approach |
+| 3 | Change of approach | 14:15 | 14:22 | 7 min | 5 | Rule agreed |
+| 4 | Calc, first working version | 14:22 | 15:14 | 51 min | 1 | Working application |
+| 5 | Review and roadmap | 15:14 | 15:21 | 8 min | 6 | Six-stage roadmap |
+| 6 | Roadmap stage 1: safe to show | 15:21 | 17:10 | 1 h 49 min | 1 | Done, verified in OpenOffice |
+| 7 | Publication | 17:33 | 17:38 | about 5 min | 2 | This repository |
+
+From the first prompt to the end of stage 1: 3 hours 46 minutes. The two sections that built the
+application (4 and 6) took 2 hours 40 minutes and one prompt each.
+
+Roadmap stages 2 to 6 have not been started; see [ROADMAP.md](ROADMAP.md).
+
+## 1. Review of the Wayfinder output (8 min)
+
+- Read both Wayfinder documents for `apache/openoffice` and compared them with the source on GitHub.
+- Wrote [ASSESSMENT-2026-12-23.md](ASSESSMENT-2026-12-23.md): how the documentation stands
+  against the source, and whether a browser version that keeps files on the local machine is
+  feasible.
+
+## 2. Compiling the original source (44 min, stopped)
+
+The agent misread the request as a port of the existing code and began a native Linux build as a
+reference for a WebAssembly build. The operator stopped it. Kept as a record:
+
+- WSL Ubuntu 24.04 build host, shallow clone of `trunk` at `19f6143912e9`.
+- `scripts/01` to `04` and one two-line patch to `configure`.
+- Three build attempts failed (`--without-java` is broken on `trunk`; upstream's package list
+  lacks `ant-optional`). Findings are in the README under "Earlier route, stopped".
+
+## 3. Change of approach (7 min)
+
+Operator's direction, which has governed everything since:
+
+- Build from Wayfinder's documentation and specification, not from the source code.
+- The source code is used only to validate the result.
+- The agent and operator choose the target: WebAssembly in the browser. Calc first.
+
+## 4. Calc, first working version (51 min)
+
+Added:
+
+- A new spreadsheet engine in Rust (one small dependency), compiled to
+  WebAssembly with no imports: cell model, formula parser, 115 functions, dependency tracking,
+  recalculation of only what an edit affects, circular references ending in `Err:522`.
+- Reading and writing `.ods` with its own ZIP and XML readers.
+- A canvas grid in the browser: keyboard navigation, editing, range selection, copy and paste,
+  sheet tabs, protected sheets.
+- One self-contained page, `calc/dist/calc.html`, whose security policy blocks all network access.
+- 16 tests, each named after the Wayfinder evidence it comes from.
+
+Validated against the original:
+
+- All 44 spreadsheets in the OpenOffice source tree open.
+- 198,510 formula results recalculated and compared with the results OpenOffice had stored:
+  0 differ. The first run had 232 differences; eight behaviours were corrected.
+- 880 formulas not compared (features not built, or values that change every time).
+
+Measured: 100,000 order lines with 300,006 formulas built in 0.5 s; an edit that recalculates
+100,007 formulas takes 60 to 80 ms.
+
+## 5. Review and roadmap (8 min)
+
+- The operator opened the application and confirmed formulas work.
+- Discussed what the two Wayfinder documents supplied and what they did not.
+- The agent proposed a six-stage roadmap; the operator chose "a push towards full Calc".
+
+## 6. Roadmap stage 1: safe to show (1 h 49 min)
+
+Added:
+
+- Undo and redo, 200 steps (Ctrl+Z, Ctrl+Y).
+- Saving a file that was opened now rewrites only the edited cells and the formula results that
+  changed. Fonts, colours, column widths, number formats, charts, drawings and comments are
+  carried over untouched.
+- A check that uses Apache OpenOffice 4.1.17 itself as the judge (`calc/validate`).
+
+Verified in OpenOffice:
+
+- All 44 files saved unedited: 0 formatting differences, 0 content changes, 0 results
+  OpenOffice calculates differently (8,529 cells compared).
+- 37 edits across 8 files: only the edited cells and their dependants changed.
+- The same 37 edits made by OpenOffice itself: 0 differences from the engine's file.
+- A workbook written from scratch opens with the same values.
+
+Fixed (both found by the OpenOffice check):
+
+- A number typed into a currency or date cell lost that format when opened in OpenOffice.
+- A number typed below a sheet's last row took on its column's style.
+
+Also fixed: the check itself was slow (every call to OpenOffice waited about 40 ms), which cost
+part of this section's time before it was found.
+
+Tests: 19. Page size: 666 KB. Engine source: about 5,400 lines of Rust.
+
+## 7. Publication (about 5 min)
+
+- Repository created with the two Wayfinder documents in [wayfinder/](wayfinder), this change
+  log and the roadmap.

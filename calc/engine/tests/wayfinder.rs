@@ -1,0 +1,528 @@
+// Each test states a behaviour taken from the Wayfinder documentation or
+// specification for OpenOffice; the name carries the evidence reference.
+use calc_engine::formula::parse_cell;
+use calc_engine::value::Value;
+use calc_engine::workbook::{Cell, Workbook};
+use calc_engine::{demo, ods, zip};
+
+fn at(a: &str) -> (u32, u32) {
+    let (c, r, _) = parse_cell(a).expect("cell address");
+    (r, c)
+}
+
+fn set(wb: &mut Workbook, a: &str, text: &str) -> usize {
+    let (r, c) = at(a);
+    wb.set_input(0, r, c, text).expect("editable")
+}
+
+fn show(wb: &Workbook, a: &str) -> String {
+    let (r, c) = at(a);
+    wb.cell(0, r, c).map(|cell| wb.display_cell(cell).0).unwrap_or_default()
+}
+
+fn is_formula(wb: &Workbook, a: &str) -> bool {
+    let (r, c) = at(a);
+    matches!(wb.cell(0, r, c), Some(Cell::Formula(_)))
+}
+
+fn package(content: &str) -> Vec<u8> {
+    zip::write(&[
+        ("mimetype", &b"application/vnd.oasis.opendocument.spreadsheet"[..], true),
+        ("content.xml", content.as_bytes(), false),
+    ])
+}
+
+fn sheet_xml(rows: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><office:document-content><office:body><office:spreadsheet>\
+         <table:table table:name=\"Data\">{}</table:table></office:spreadsheet></office:body></office:document-content>",
+        rows
+    )
+}
+
+// Documentation ch.2 and ch.5 (E4849, E4928): input beginning with =, + or - is
+// only a formula candidate; number recognition decides.
+#[test]
+fn e4928_formula_entry_rule() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "+5");
+    set(&mut wb, "A2", "-5");
+    set(&mut wb, "A3", "=5");
+    set(&mut wb, "A4", "+A1");
+    set(&mut wb, "A5", "-A1*2");
+    set(&mut wb, "A6", "-abc");
+    set(&mut wb, "A7", "=");
+    set(&mut wb, "A8", "+44 20 7946 0000");
+    assert!(!is_formula(&wb, "A1") && show(&wb, "A1") == "5");
+    assert!(!is_formula(&wb, "A2") && show(&wb, "A2") == "-5");
+    assert!(is_formula(&wb, "A3"));
+    assert!(is_formula(&wb, "A4") && show(&wb, "A4") == "5");
+    assert!(is_formula(&wb, "A5") && show(&wb, "A5") == "-10");
+    assert!(!is_formula(&wb, "A6") && show(&wb, "A6") == "-abc");
+    assert!(!is_formula(&wb, "A7") && show(&wb, "A7") == "=");
+    assert!(!is_formula(&wb, "A8") && show(&wb, "A8") == "+44 20 7946 0000");
+}
+
+// Documentation ch.2 (E4849, E4928): text, number, Boolean, date, formula,
+// error and empty are different representations and are not interchangeable.
+#[test]
+fn e4849_representations_stay_distinct() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "5");
+    set(&mut wb, "A2", "'5");
+    set(&mut wb, "A3", "TRUE");
+    set(&mut wb, "A4", "2026-12-23");
+    set(&mut wb, "B1", "=ISNUMBER(A1)");
+    set(&mut wb, "B2", "=ISTEXT(A2)");
+    set(&mut wb, "B3", "=ISLOGICAL(A3)");
+    set(&mut wb, "B4", "=A4+1");
+    set(&mut wb, "B5", "=ISBLANK(A5)");
+    set(&mut wb, "B6", "=SUM(A1:A2)");
+    assert_eq!(show(&wb, "B1"), "TRUE");
+    assert_eq!(show(&wb, "B2"), "TRUE");
+    assert_eq!(show(&wb, "B3"), "TRUE");
+    assert_eq!(show(&wb, "A4"), "2026-12-23");
+    assert_eq!(show(&wb, "B4"), "46380");
+    assert_eq!(show(&wb, "B5"), "TRUE");
+    assert_eq!(show(&wb, "B6"), "5", "text that looks like a number is not summed");
+    assert_eq!(wb.input_text(0, 1, 0), "'5", "text keeps its text marker when edited again");
+}
+
+// Documentation ch.6 (E4743, E4731, E4747): a cell is addressed by sheet,
+// column and row; ranges are rectangles; sheet names are separate identifiers.
+#[test]
+fn e4743_sheet_column_row_addressing() {
+    let mut wb = Workbook::new();
+    let second = wb.add_sheet("Rates 2026").unwrap();
+    wb.set_input(second, 0, 0, "0.2").unwrap();
+    set(&mut wb, "A1", "100");
+    set(&mut wb, "B2", "50");
+    set(&mut wb, "C1", "=A1*'Rates 2026'.A1");
+    set(&mut wb, "C2", "=SUM(A1:B2)");
+    set(&mut wb, "C3", "=SUM(B2:A1)");
+    set(&mut wb, "C4", "=Missing.A1");
+    assert_eq!(show(&wb, "C1"), "20");
+    assert_eq!(show(&wb, "C2"), "150");
+    assert_eq!(show(&wb, "C3"), "150");
+    assert_eq!(show(&wb, "C4"), "#REF!");
+    assert_eq!(wb.input_text(0, 0, 2), "=A1*'Rates 2026'.A1");
+}
+
+// Documentation ch.5 and ch.6 (E4928, E3221): a formula error is kept in the
+// formula cell as an error value and flows to the cells that use it.
+#[test]
+fn e3221_formula_cells_carry_errors() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=1/0");
+    set(&mut wb, "A2", "=A1+1");
+    set(&mut wb, "A3", "=NOSUCHFUNCTION(1)");
+    set(&mut wb, "A4", "=SUM(1;2");
+    set(&mut wb, "A5", "=ISERROR(A1)");
+    assert_eq!(show(&wb, "A1"), "#DIV/0!");
+    assert_eq!(show(&wb, "A2"), "#DIV/0!");
+    assert_eq!(show(&wb, "A3"), "#NAME?");
+    assert_eq!(show(&wb, "A4"), "Err:508");
+    assert_eq!(show(&wb, "A5"), "TRUE");
+    assert_eq!(wb.input_text(0, 3, 0), "=SUM(1;2", "a formula that does not compile keeps its text");
+}
+
+// Documentation ch.11 (E3982 group): #N/A is a registered error; other codes
+// display as Err: followed by the code.
+#[test]
+fn e3982_error_strings() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=NA()");
+    set(&mut wb, "A2", "=ISNA(A1)");
+    set(&mut wb, "A3", "=VLOOKUP(9;B1:C2;2;0)");
+    set(&mut wb, "A4", "=SQRT(-1)");
+    assert_eq!(show(&wb, "A1"), "#N/A");
+    assert_eq!(show(&wb, "A2"), "TRUE");
+    assert_eq!(show(&wb, "A3"), "#N/A");
+    assert_eq!(show(&wb, "A4"), "Err:502");
+}
+
+// Documentation ch.11 (E3982 group): dates depend on an 1899 or 1904 origin.
+#[test]
+fn e3982_date_origins() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=DATE(1900;1;1)");
+    set(&mut wb, "A2", "=YEAR(A1)&\"-\"&MONTH(A1)&\"-\"&DAY(A1)");
+    assert_eq!(wb.value_at(0, 0, 0), Value::Num(2.0));
+    assert_eq!(show(&wb, "A2"), "1900-1-1");
+
+    let xml = sheet_xml(
+        "<table:table-row><table:table-cell office:value-type=\"date\" office:date-value=\"1904-01-02\"/>\
+         <table:table-cell table:formula=\"of:=YEAR([.A1])\" office:value-type=\"float\" office:value=\"1904\"/></table:table-row>",
+    )
+    .replace(
+        "<table:table ",
+        "<table:calculation-settings><table:null-date table:date-value=\"1904-01-01\"/></table:calculation-settings><table:table ",
+    );
+    let loaded = ods::load(&package(&xml)).unwrap();
+    assert_eq!(loaded.wb.value_at(0, 0, 0), Value::Num(1.0));
+    assert_eq!(loaded.wb.value_at(0, 0, 1), Value::Num(1904.0));
+    assert_eq!(loaded.differing, 0);
+}
+
+// Specification, "Calculation, charts, and presentation" (E4015, E4658, E4846):
+// dirty-state handling is its own stage - an edit recalculates its dependents only.
+#[test]
+fn spec_dirty_state_recalculates_dependents_only() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "1");
+    set(&mut wb, "B1", "=A1*2");
+    set(&mut wb, "C1", "=B1+1");
+    set(&mut wb, "D1", "=SUM(A1:C1)");
+    set(&mut wb, "A5", "10");
+    set(&mut wb, "B5", "=A5*2");
+    assert_eq!(set(&mut wb, "A1", "2"), 3, "B1, C1 and D1 depend on A1; B5 does not");
+    assert_eq!(show(&wb, "D1"), "11");
+    assert_eq!(set(&mut wb, "A9", "7"), 0);
+    assert_eq!(set(&mut wb, "A5", ""), 1);
+    assert_eq!(show(&wb, "B5"), "0");
+}
+
+// Specification, same section: "Iteration may not converge" - a circular
+// reference must end in an error, never in a hang.
+#[test]
+fn spec_circular_references_end_with_an_error() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=B1+1");
+    set(&mut wb, "B1", "=C1+1");
+    set(&mut wb, "C1", "=A1+1");
+    set(&mut wb, "D1", "=D1");
+    set(&mut wb, "E1", "=A1*2");
+    for a in ["A1", "B1", "C1", "D1", "E1"] {
+        assert_eq!(show(&wb, a), "Err:522", "{}", a);
+    }
+    set(&mut wb, "C1", "5");
+    assert_eq!(show(&wb, "A1"), "7");
+    assert_eq!(show(&wb, "E1"), "14");
+}
+
+// Documentation ch.5 (E4788) and ch.13 proposed test: on a protected sheet a
+// requested deletion or edit changes nothing and is reported as refused.
+#[test]
+fn e4788_protected_sheet_refuses_changes() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "keep");
+    wb.sheets[0].protected = true;
+    assert!(wb.set_input(0, 0, 0, "changed").is_err());
+    assert!(wb.clear_range(calc_engine::workbook::Area { sheet: 0, r1: 0, c1: 0, r2: 9, c2: 9 }).is_err());
+    assert_eq!(show(&wb, "A1"), "keep");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert!(reopened.sheets[0].protected, "protection survives a save");
+}
+
+// Specification, "State, persistence, and lifecycle" ([ZipFile.cxx]): normal
+// package parsing checks layout and duplicate names.
+#[test]
+fn spec_package_layout_and_duplicate_names_are_checked() {
+    let good = package(&sheet_xml("<table:table-row><table:table-cell/></table:table-row>"));
+    assert!(ods::load(&good).is_ok());
+
+    let twice = zip::write(&[("content.xml", &b"a"[..], true), ("content.xml", &b"b"[..], true)]);
+    assert!(ods::load(&twice).err().unwrap().contains("twice"));
+
+    let mut moved = good.clone();
+    let name_at = moved.windows(11).position(|w| w == b"content.xml").unwrap();
+    moved[name_at] = b'k';
+    assert!(ods::load(&moved).is_err(), "a local name that disagrees with the directory is refused");
+
+    assert!(ods::load(b"not a package at all").is_err());
+}
+
+// Documentation ch.6 (E4075): manifests record encryption data; an encrypted
+// document must be refused with a clear reason rather than misread.
+#[test]
+fn e4075_encrypted_documents_are_refused() {
+    let pkg = zip::write(&[
+        ("mimetype", &b"application/vnd.oasis.opendocument.spreadsheet"[..], true),
+        ("content.xml", &b"\x01\x02\x03"[..], false),
+        ("META-INF/manifest.xml", &b"<manifest:manifest><manifest:encryption-data/></manifest:manifest>"[..], false),
+    ]);
+    assert!(ods::load(&pkg).err().unwrap().contains("password"));
+}
+
+// Documentation ch.11 (E4046): the original can read incomplete numeric text
+// as zero. Here a value that is not a number fails the open instead.
+#[test]
+fn e4046_bad_numbers_are_not_read_as_zero() {
+    let xml = sheet_xml("<table:table-row><table:table-cell office:value-type=\"float\" office:value=\"12abc\"/></table:table-row>");
+    assert!(ods::load(&package(&xml)).err().unwrap().contains("12abc"));
+}
+
+// Documentation ch.13 and ch.16 (E4731, E4047): an import must not report
+// success after a failure, and stored formula results are not taken on trust.
+#[test]
+fn e4731_stored_results_are_recalculated_and_compared() {
+    let xml = sheet_xml(
+        "<table:table-row>\
+         <table:table-cell office:value-type=\"float\" office:value=\"2\"/>\
+         <table:table-cell office:value-type=\"float\" office:value=\"3\"/>\
+         <table:table-cell table:formula=\"of:=[.A1]+[.B1]\" office:value-type=\"float\" office:value=\"5\"/>\
+         <table:table-cell table:formula=\"of:=[.A1]*[.B1]\" office:value-type=\"float\" office:value=\"99\"/>\
+         <table:table-cell table:formula=\"oooc:=SUM([.A1:.B1])\" office:value-type=\"float\" office:value=\"5\"/>\
+         <table:table-cell table:formula=\"of:=FANCYNEWFUNCTION([.A1])\" office:value-type=\"float\" office:value=\"1\"/>\
+         </table:table-row>",
+    );
+    let loaded = ods::load(&package(&xml)).unwrap();
+    assert_eq!(loaded.wb.value_at(0, 0, 3), Value::Num(6.0), "the engine's own result is shown");
+    assert_eq!((loaded.compared, loaded.differing, loaded.unsupported), (3, 1, 1));
+
+    let truncated = &xml[..xml.len() - 60];
+    assert!(ods::load(&package(truncated)).is_err(), "a damaged document is a failed open");
+}
+
+// Documentation ch.12 (E2981, E4389): saving is a distinct, checkable step -
+// what was saved must read back as the same values, types and formulas.
+#[test]
+fn e2981_save_reads_back_identically() {
+    let mut wb = Workbook::new();
+    let inputs = [
+        ("A1", "1234.5"),
+        ("A2", "Text with  two spaces & <markup>"),
+        ("A3", "TRUE"),
+        ("A4", "2026-12-23"),
+        ("A5", "12.5%"),
+        ("A6", "=SUM(A1;A5)*2"),
+        ("A7", "=IF(A3;\"yes\";\"no\")&\" \"&A2"),
+        ("A8", "=A1/0"),
+        ("A9", "13:45:30"),
+        ("AMJ1048576", "last cell"),
+    ];
+    for (a, text) in inputs {
+        set(&mut wb, a, text);
+    }
+    wb.add_sheet("Second sheet").unwrap();
+    wb.set_input(1, 0, 0, "=Sheet1.A1*2").unwrap();
+
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(loaded.differing, 0);
+    let back = loaded.wb;
+    assert_eq!(back.sheets.len(), 2);
+    for (a, _) in inputs {
+        let (r, c) = at(a);
+        assert_eq!(back.input_text(0, r, c), wb.input_text(0, r, c), "input of {}", a);
+        assert_eq!(show(&back, a), show(&wb, a), "display of {}", a);
+    }
+    assert_eq!(back.value_at(1, 0, 0), Value::Num(2469.0));
+}
+
+// Documentation ch.12 (E2981, E3708): saving must not silently lose what it did not change.
+// A file opened and edited is saved into a copy of itself; styles, widths, comments and
+// merged cells survive, and only edited cells and stale formula results are rewritten.
+#[test]
+fn e2981_saving_an_opened_file_keeps_its_formatting() {
+    let xml = concat!(
+        "<?xml version=\"1.0\"?><office:document-content xmlns:office=\"o\" xmlns:style=\"s\" xmlns:number=\"n\" xmlns:of=\"f\">",
+        "<office:automatic-styles><style:style style:name=\"co1\" style:family=\"table-column\">",
+        "<style:table-column-properties style:column-width=\"4cm\"/></style:style></office:automatic-styles>",
+        "<office:body><office:spreadsheet><table:table table:name=\"Data\" table:style-name=\"ta1\">",
+        "<table:table-column table:style-name=\"co1\" table:number-columns-repeated=\"3\"/>",
+        "<table:table-row table:style-name=\"ro1\">",
+        "<table:table-cell table:style-name=\"ce1\" office:value-type=\"float\" office:value=\"10\">",
+        "<office:annotation><text:p>note</text:p></office:annotation><text:p>10</text:p></table:table-cell>",
+        "<table:table-cell table:style-name=\"ce1\" office:value-type=\"float\" office:value=\"20\"><text:p>20</text:p></table:table-cell>",
+        "<table:table-cell table:style-name=\"ce2\" table:formula=\"of:=[.A1]+[.B1]\" office:value-type=\"float\" office:value=\"30\">",
+        "<text:p>30</text:p></table:table-cell></table:table-row>",
+        "<table:table-row table:style-name=\"ro1\" table:number-rows-repeated=\"5\">",
+        "<table:table-cell table:style-name=\"ce9\" table:number-columns-repeated=\"3\"/></table:table-row>",
+        "<table:table-row table:style-name=\"ro2\"><table:table-cell table:number-columns-spanned=\"2\" office:value-type=\"string\">",
+        "<text:p>merged</text:p></table:table-cell><table:covered-table-cell/>",
+        "<table:table-cell table:formula=\"of:=NOSUCH([.A1])\" office:value-type=\"float\" office:value=\"7\"><text:p>7</text:p></table:table-cell>",
+        "</table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"
+    );
+    let package = package(xml);
+    let mut wb = ods::load(&package).unwrap().wb;
+    let original = ods::Original { package, sheets: 1 };
+    set(&mut wb, "A1", "15");
+    set(&mut wb, "B4", "hello");
+    set(&mut wb, "E10", "=A1*2");
+
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let pkg = zip::Zip::open(&saved).unwrap();
+    let out = String::from_utf8(pkg.read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    for kept in [
+        "<style:table-column-properties style:column-width=\"4cm\"/>",
+        "<table:table-column table:style-name=\"co1\" table:number-columns-repeated=\"3\"/>",
+        "table:style-name=\"ce1\" office:value-type=\"float\" office:value=\"15\"><office:annotation><text:p>note</text:p></office:annotation><text:p>15</text:p>",
+        "table:style-name=\"ce2\" table:formula=\"of:=[.A1]+[.B1]\" office:value-type=\"float\" office:value=\"35\"",
+        "table:style-name=\"ce9\" office:value-type=\"string\"><text:p>hello</text:p>",
+        "<table:table-row table:style-name=\"ro2\"><table:table-cell table:number-columns-spanned=\"2\" office:value-type=\"string\">",
+        "table:formula=\"of:=NOSUCH([.A1])\"></table:table-cell>",
+        "table:formula=\"of:=[.A1]*2\" office:value-type=\"float\" office:value=\"30\"",
+    ] {
+        assert!(out.contains(kept), "missing: {}\nin: {}", kept, out);
+    }
+    assert_eq!(out.matches("table:style-name=\"ro1\" table:number-rows-repeated=\"2\"").count(), 2, "{}", out);
+    assert!(!out.contains("ow_"), "no styles of our own were needed");
+
+    let reopened = ods::load(&saved).unwrap();
+    assert_eq!(reopened.differing, 0);
+    for (a, want) in [("A1", "15"), ("B1", "20"), ("C1", "35"), ("B4", "hello"), ("A7", "merged"), ("E10", "30")] {
+        assert_eq!(show(&reopened.wb, a), want, "{}", a);
+    }
+}
+
+// Found by opening saved files in OpenOffice 4.1.17: a cell styled as currency or a date
+// loses that format on loading unless its value is stored in the matching type.
+#[test]
+fn e2981_edited_cells_keep_their_number_format() {
+    let xml = concat!(
+        "<?xml version=\"1.0\"?><office:document-content xmlns:office=\"o\" xmlns:style=\"s\" xmlns:number=\"n\" xmlns:of=\"f\">",
+        "<office:automatic-styles>",
+        "<number:currency-style style:name=\"N1\"><number:currency-symbol>$</number:currency-symbol>",
+        "<number:number number:decimal-places=\"2\"/></number:currency-style>",
+        "<number:date-style style:name=\"N2\"><number:year/></number:date-style>",
+        "<style:style style:name=\"ce1\" style:family=\"table-cell\" style:parent-style-name=\"Default\" style:data-style-name=\"N1\"/>",
+        "<style:style style:name=\"ce2\" style:family=\"table-cell\" style:data-style-name=\"N2\"/>",
+        "<style:style style:name=\"ce3\" style:family=\"table-cell\" style:parent-style-name=\"ce1\"/>",
+        "</office:automatic-styles>",
+        "<office:body><office:spreadsheet><table:table table:name=\"Data\">",
+        "<table:table-column table:default-cell-style-name=\"ce1\"/>",
+        "<table:table-column table:number-columns-repeated=\"4\" table:default-cell-style-name=\"Default\"/>",
+        "<table:table-row>",
+        "<table:table-cell office:value-type=\"currency\" office:currency=\"USD\" office:value=\"200\"><text:p>$200.00</text:p></table:table-cell>",
+        "<table:table-cell table:style-name=\"ce3\" table:formula=\"of:=[.A1]*2\" office:value-type=\"currency\" office:currency=\"USD\" office:value=\"400\">",
+        "<text:p>$400.00</text:p></table:table-cell>",
+        "<table:table-cell table:style-name=\"ce2\" office:value-type=\"date\" office:date-value=\"2004-07-08\"><text:p>2004</text:p></table:table-cell>",
+        "<table:table-cell table:style-name=\"ce3\" office:value-type=\"string\"><text:p>label</text:p></table:table-cell>",
+        "</table:table-row>",
+        "<table:table-row><table:table-cell table:number-columns-repeated=\"4\"/></table:table-row>",
+        "</table:table></office:spreadsheet></office:body></office:document-content>"
+    );
+    let package = zip::write(&[
+        ("mimetype", &b"application/vnd.oasis.opendocument.spreadsheet"[..], true),
+        ("content.xml", xml.as_bytes(), false),
+        ("styles.xml", &b"<office:styles><style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles>"[..], false),
+    ]);
+    let mut wb = ods::load(&package).unwrap().wb;
+    let original = ods::Original { package, sheets: 1 };
+    set(&mut wb, "A1", "250");
+    set(&mut wb, "C1", "2026-12-25");
+    set(&mut wb, "D1", "7");
+    set(&mut wb, "A2", "5");
+    set(&mut wb, "E2", "2026-01-02");
+    set(&mut wb, "A5", "9");
+
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let pkg = zip::Zip::open(&saved).unwrap();
+    let out = String::from_utf8(pkg.read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    for kept in [
+        // Styled by its column: still currency, in the same currency.
+        "<table:table-cell office:currency=\"USD\" office:value-type=\"currency\" office:value=\"250\">",
+        // A formula that was not edited keeps the type of its stored result.
+        "table:style-name=\"ce3\" table:formula=\"of:=[.A1]*2\" office:currency=\"USD\" office:value-type=\"currency\" office:value=\"500\"",
+        "table:style-name=\"ce2\" office:value-type=\"date\" office:date-value=\"2026-12-25\"",
+        // A number typed over text in a currency cell, where the style is inherited.
+        "table:style-name=\"ce3\" office:value-type=\"currency\" office:value=\"7\"",
+        "<table:table-cell office:value-type=\"currency\" office:value=\"5\">",
+        // No format of its own or from its column: the date gets one of this writer's styles.
+        "table:style-name=\"ow_date\" office:value-type=\"date\" office:date-value=\"2026-01-02\"",
+        // OpenOffice applies a column's style only to cells the file contains: a number typed
+        // below them is plain, and has to say so once it is in the file.
+        "<table:table-row table:number-rows-repeated=\"2\"><table:table-cell table:style-name=\"Default\"/></table:table-row>",
+        "<table:table-cell table:style-name=\"Default\" office:value-type=\"float\" office:value=\"9\">",
+    ] {
+        assert!(out.contains(kept), "missing: {}\nin: {}", kept, out);
+    }
+    assert_eq!(ods::load(&saved).unwrap().differing, 0);
+}
+
+// Documentation ch.4 and ch.11: an edit is a recorded change that can be reversed as one step.
+#[test]
+fn edits_can_be_undone_and_redone() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "1");
+    set(&mut wb, "B1", "=A1*10");
+    set(&mut wb, "A1", "5");
+    assert_eq!(show(&wb, "B1"), "50");
+    assert_eq!(wb.undo(), Some(1));
+    assert_eq!((show(&wb, "A1"), show(&wb, "B1")), ("1".to_string(), "10".to_string()));
+    assert_eq!(wb.undo(), Some(0));
+    assert_eq!(show(&wb, "B1"), "", "the formula itself is undone");
+    assert_eq!(wb.redo(), Some(1));
+    assert_eq!(wb.redo(), Some(1));
+    assert_eq!(show(&wb, "B1"), "50");
+    assert_eq!(wb.redo(), None);
+    wb.clear_range(calc_engine::workbook::Area { sheet: 0, r1: 0, c1: 0, r2: 0, c2: 1 }).unwrap();
+    assert_eq!(wb.cell_count(), 0);
+    assert_eq!(wb.undo(), Some(1), "clearing a range is undone as one step");
+    assert_eq!(show(&wb, "B1"), "50");
+    assert_eq!(wb.input_text(0, 0, 1), "=A1*10");
+}
+
+// The demonstration workbook must be internally consistent at any size, and an
+// edit at the top must flow down the whole running-total chain.
+#[test]
+fn demo_workbook_is_consistent() {
+    let mut wb = demo(20_000);
+    assert_eq!(wb.formula_count(), 60_006);
+    assert_eq!(show(&wb, "I1"), "20000");
+    assert_eq!(show(&wb, "I6"), "0", "the SUM and the running total agree");
+    let before = wb.value_at(0, 20_000, 5);
+    let recalculated = set(&mut wb, "B2", "1000");
+    assert!(recalculated >= 20_000, "recalculated {}", recalculated);
+    assert_ne!(wb.value_at(0, 20_000, 5), before);
+    assert_eq!(show(&wb, "I6"), "0");
+}
+
+#[test]
+fn common_functions() {
+    let mut wb = Workbook::new();
+    for (i, v) in ["3", "1", "4", "1", "5", "apple", "Banana"].iter().enumerate() {
+        wb.set_input(0, i as u32, 0, v).unwrap();
+    }
+    let cases = [
+        ("=SUM(A1:A5)", "14"),
+        ("=AVERAGE(A1:A5)", "2.8"),
+        ("=MIN(A1:A5)&\"/\"&MAX(A1:A5)", "1/5"),
+        ("=COUNT(A1:A7)&\"/\"&COUNTA(A1:A7)", "5/7"),
+        ("=COUNTIF(A1:A5;\">1\")", "3"),
+        ("=SUMIF(A1:A5;1)", "2"),
+        ("=MEDIAN(A1:A5)", "3"),
+        ("=ROUND(2.675;2)", "2.68"),
+        ("=ROUND(-1.5)", "-2"),
+        ("=ROUNDUP(1.1;0)&ROUNDDOWN(2.3*100;0)", "2230"),
+        ("=INT(-1.5)&\"|\"&MOD(-7;3)", "-2|2"),
+        ("=-2^2", "4"),
+        ("=2^3^2", "64"),
+        ("=10%+1", "1.1"),
+        ("=1+2*3", "7"),
+        ("=(1+2)*3", "9"),
+        ("=\"a\"&1&TRUE()", "a11"),
+        ("=1=1", "TRUE"),
+        ("=\"abc\"=\"ABC\"", "FALSE"),
+        ("=\"A\">\"a\"", "TRUE"),
+        ("=\"@\"<\"&\"", "TRUE"),
+        ("=\"\"&PI()", "3.14159265358979"),
+        ("=(-2)^0.5", "#VALUE!"),
+        ("=COUNTA(A1:A2:A5)", "5"),
+        ("=RANK(4;A1:A5)", "2"),
+        ("=1<\"a\"", "TRUE"),
+        ("=IF(A1>2;\"big\";\"small\")", "big"),
+        ("=AND(A1>2;A2>2)", "FALSE"),
+        ("=LEN(A6)&UPPER(LEFT(A7;3))&MID(A6;2;3)&RIGHT(A6;2)", "5BANpplle"),
+        ("=FIND(\"an\";A7)&\"/\"&SEARCH(\"B\";A7)", "2/1"),
+        ("=SUBSTITUTE(A7;\"an\";\"AN\";2)", "BanANa"),
+        ("=TRIM(\"  a   b \")", "a b"),
+        ("=VLOOKUP(4;A1:A5;1;0)", "4"),
+        ("=MATCH(\"banana\";A1:A7;0)", "7"),
+        ("=INDEX(A1:A7;6)", "apple"),
+        ("=WEEKDAY(DATE(2026;12;23))", "4"),
+        ("=TEXTJOIN(1)", "#NAME?"),
+        ("=\"3\"+1", "4"),
+        ("=\"3.5\"+1", "#VALUE!"),
+        ("=\"x\"+1", "#VALUE!"),
+        ("=0.1+0.2", "0.3"),
+        ("=1/3", "0.3333333333"),
+        ("=1E+20*10", "1E+021"),
+        ("=sum(a1,a2)", "4"),
+    ];
+    for (i, (formula, want)) in cases.iter().enumerate() {
+        wb.set_input(0, i as u32, 2, formula).unwrap();
+        let got = wb.cell(0, i as u32, 2).map(|c| wb.display_cell(c).0).unwrap_or_default();
+        assert_eq!(&got, want, "{}", formula);
+    }
+}
