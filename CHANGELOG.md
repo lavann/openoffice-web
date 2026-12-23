@@ -26,6 +26,21 @@ application (4 and 6) took 2 hours 40 minutes and one prompt each.
 
 Roadmap stages 2 to 6 have not been started; see [ROADMAP.md](ROADMAP.md).
 
+## Before the session: Wayfinder (61 h 43 min)
+
+Wayfinder examined Apache OpenOffice (8,698,234 source lines in 33,086 paths) between
+26 November and 2 December 2026 and produced the two documents in [wayfinder/](wayfinder).
+
+| Stage | Start (UTC) | Finish (UTC) | Elapsed |
+| --- | --- | --- | --- |
+| Analysis, including planning | 26 Nov 10:40 | 27 Nov 01:38 | 14 h 58 min |
+| Documentation | 27 Nov 15:11 | 27 Nov 22:49 | 7 h 38 min |
+| Application specification | 30 Nov 15:44 | 2 Dec 06:51 | 39 h 07 min |
+| Total | | | 61 h 43 min |
+
+These figures are from Harten's own records of that run. They are elapsed times and include
+set-up, recovery and waiting inside each stage. Time between the stages is not counted.
+
 ## 1. Review of the Wayfinder output (8 min)
 
 - Read both Wayfinder documents for `apache/openoffice` and compared them with the source on GitHub.

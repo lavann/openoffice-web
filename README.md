@@ -42,6 +42,16 @@ We took Apache OpenOffice: an office suite whose code has evolved over decades a
 several owners. Wayfinder examined it and produced two documents, a documentation set and a
 specification. Both are in [wayfinder/](wayfinder), exactly as produced.
 
+| Wayfinder stage (26 November to 2 December 2026) | Elapsed |
+| --- | --- |
+| Analysis, including planning: 8,698,234 source lines in 33,086 paths | 14 h 58 min |
+| Documentation | 7 h 38 min |
+| Application specification | 39 h 07 min |
+| Total | 61 h 43 min |
+
+These are the recorded elapsed times of the three stages this work used, including set-up,
+recovery and waiting inside each stage. Time between the stages is not counted.
+
 We then gave those two documents to an AI agent with three rules:
 
 - Build from the two documents, not from the original source code.
@@ -53,6 +63,7 @@ We then gave those two documents to an AI agent with three rules:
 
 | | |
 | --- | --- |
+| Wayfinder: analysis, documentation and specification of 8.7 million source lines | 61 hours 43 minutes |
 | First working spreadsheet | 51 minutes, one prompt |
 | Undo, and saving that keeps the original's formatting | 1 hour 49 minutes, one prompt |
 | Formula results compared with those OpenOffice stored in its own 44 test files | 198,510 compared, 0 differ |
@@ -61,7 +72,7 @@ We then gave those two documents to an AI agent with three rules:
 | Size of the whole application | One 666 KB file; no server, no install |
 | Where documents go | Nowhere: the page blocks all network access |
 
-The times are wall-clock and include waiting on compilers. They are recorded, section by
+The build times are wall-clock and include waiting on compilers. They are recorded, section by
 section, in [CHANGELOG.md](CHANGELOG.md).
 
 ![The demo sheet: 100,000 order lines](docs/demo-100k.png)
@@ -83,7 +94,8 @@ It does not show a finished product:
 - Wayfinder supplied the model and the rules. The file format and the meaning of each
   spreadsheet function came from the public OpenDocument standard. Part two says exactly which
   part came from where.
-- The time Wayfinder itself took to examine OpenOffice is not part of the figures above.
+- Wayfinder's 61 hours 43 minutes is machine time for the whole of OpenOffice, not only Calc,
+  and is elapsed time rather than effort.
 
 ## Try it
 
