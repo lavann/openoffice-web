@@ -148,8 +148,18 @@ It does not show a finished product:
 
 ## Try it
 
-Download [calc/dist/calc.html](calc/dist/calc.html) and open it. Type in a cell, build the demo
-sheet from the toolbar, or open any `.ods` file.
+Open <https://lavann.github.io/openoffice-web/calc/dist/calc.html>. The page is served from the
+web, but it blocks all network access once loaded, so the files you open stay on your machine.
+
+Or download [calc/dist/calc.html](calc/dist/calc.html) and open it from disk. Type in a cell,
+build the demo sheet from the toolbar, or open any `.ods` file.
+
+## Rights
+
+No licence has been granted yet. The code and the two Wayfinder documents are copyright Harten
+Technologies, all rights reserved, and are published here to be read and tried. Apache
+OpenOffice is a trademark of the Apache Software Foundation; this project is not affiliated
+with or endorsed by it.
 
 # Part two: how it was built
 

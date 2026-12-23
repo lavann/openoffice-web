@@ -137,3 +137,11 @@ Tests: 19. Page size: 666 KB. Engine source: about 5,400 lines of Rust.
 
 - Repository created with the two Wayfinder documents in [wayfinder/](wayfinder), this change
   log and the roadmap.
+
+## 8. After publication (17:38 to 18:35, not timed by section)
+
+- README split into a part for decision makers and a technical part.
+- Wayfinder's own recorded times added, and the statement that it runs asynchronously.
+- The operator's prompts added verbatim, and the four things that made the result possible.
+- The application served from a public link through GitHub Pages.
+- Rights stated: no licence granted yet.
