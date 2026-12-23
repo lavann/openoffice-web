@@ -571,8 +571,7 @@
       const b = box(), at = rows ? b.r1 : b.c1, n = (rows ? b.r2 - b.r1 : b.c2 - b.c1) + 1;
       const what = `${int(n)} ${rows ? 'row' : 'column'}${n === 1 ? '' : 's'}`;
       if (n > 10000) { say(`That is ${what}. Select fewer; nothing was changed.`, true); return; }
-      const done = run(`${insert ? 'Inserted' : 'Deleted'} ${what}`, () => wasm.wb_lines(sheet, rows, at, n, insert));
-      if (done >= 0 && info.fromFile) say(msg.textContent + ' Note: this file cannot be saved with its formatting until that is undone.');
+      run(`${insert ? 'Inserted' : 'Deleted'} ${what}`, () => wasm.wb_lines(sheet, rows, at, n, insert));
       scroller.focus();
     });
   }

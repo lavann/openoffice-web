@@ -78,11 +78,7 @@ fn run() -> Result<(), String> {
         let n = wb.set_input(s, r, c, text)?;
         println!("{} <- {:?}: {} formulas recalculated", target, text, n);
     }
-    let rebuilt = fresh || wb.structure_changed();
-    if rebuilt && !fresh {
-        println!("rows or columns changed: written as a new file, without the original's formatting");
-    }
-    let out = if rebuilt { ods::save(&wb) } else { ods::save_patched(&mut wb, &original)? };
+    let out = if fresh { ods::save(&wb) } else { ods::save_patched(&mut wb, &original)? };
     std::fs::write(&args[1], &out).map_err(|e| format!("{}: {}", args[1], e))?;
     println!("wrote {} ({} bytes; original {} bytes)", args[1], out.len(), original.package.len());
     Ok(())

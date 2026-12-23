@@ -909,6 +909,13 @@ fn print_cell(r: &CRef, out: &mut String) {
     }
 }
 
+// A cell address as text, such as `$B$3`.
+pub fn cell_text(r: &CRef) -> String {
+    let mut out = String::new();
+    print_cell(r, &mut out);
+    out
+}
+
 fn print_ref(r: &CRef, odf: bool, with_sheet: bool, names: &dyn Fn(u16) -> String, out: &mut String) {
     if with_sheet && r.sheet >= 0 {
         sheet_prefix(&names(r.sheet as u16), r.flags & ABS_SHEET != 0, out);

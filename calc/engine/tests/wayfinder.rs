@@ -522,6 +522,66 @@ fn spec_reference_updates_on_insert_and_delete() {
     assert!(!wb.structure_changed());
 }
 
+// Documentation ch.12 (E2981): a save must write what the user sees. After rows and columns
+// are inserted or deleted, the saved file keeps its formatting and its addresses follow.
+// The rules for what an inserted row or column looks like were read off OpenOffice 4.1.17.
+#[test]
+fn e2981_saving_follows_inserted_and_deleted_rows_and_columns() {
+    use calc_engine::workbook::LineOp;
+    let xml = concat!(
+        "<?xml version=\"1.0\"?><office:document-content xmlns:office=\"o\" xmlns:style=\"s\" xmlns:number=\"n\" xmlns:of=\"f\">",
+        "<office:body><office:spreadsheet><table:table table:name=\"Data\" table:print-ranges=\"Data.A1:Data.C2\">",
+        "<table:table-column table:style-name=\"narrow\"/><table:table-column table:style-name=\"wide\" table:number-columns-repeated=\"2\"/>",
+        "<table:table-row table:style-name=\"ro1\">",
+        "<table:table-cell table:style-name=\"ce1\" office:value-type=\"float\" office:value=\"10\"><text:p>10</text:p></table:table-cell>",
+        "<table:table-cell table:style-name=\"ce1\" office:value-type=\"float\" office:value=\"20\"><text:p>20</text:p></table:table-cell>",
+        "<table:table-cell table:style-name=\"ce2\" table:formula=\"of:=[.A1]+[.B1]\" office:value-type=\"float\" office:value=\"30\">",
+        "<text:p>30</text:p></table:table-cell></table:table-row>",
+        "<table:table-row table:style-name=\"ro2\">",
+        "<table:table-cell office:value-type=\"string\"><text:p>gone</text:p><draw:frame draw:name=\"chart\"/></table:table-cell>",
+        "<table:table-cell table:number-columns-repeated=\"2\"/></table:table-row>",
+        "<table:table-row table:style-name=\"ro3\">",
+        "<table:table-cell table:formula=\"of:=SUM([.A1:.A2])\" office:value-type=\"float\" office:value=\"10\"><text:p>10</text:p></table:table-cell>",
+        "<table:table-cell table:number-columns-repeated=\"2\"/></table:table-row>",
+        "</table:table></office:spreadsheet></office:body></office:document-content>"
+    );
+    let package = package(xml);
+    let mut wb = ods::load(&package).unwrap().wb;
+    let original = ods::Original { package, sheets: 1 };
+    let line = |rows: bool, at: u32, n: u32, insert: bool| LineOp { sheet: 0, rows, at, n, insert };
+    wb.edit_lines(line(false, 1, 1, true)).unwrap(); // a column before B
+    wb.edit_lines(line(true, 1, 1, false)).unwrap(); // delete row 2
+    wb.edit_lines(line(true, 1, 2, true)).unwrap(); // two rows above the new row 2
+
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let pkg = zip::Zip::open(&saved).unwrap();
+    let out = String::from_utf8(pkg.read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    for kept in [
+        // The print range follows the cells.
+        "table:print-ranges=\"Data.A1:Data.D1\"",
+        // The new column has the width of the column it pushed along.
+        "<table:table-column table:style-name=\"narrow\"/><table:table-column table:style-name=\"wide\"/>\
+         <table:table-column table:style-name=\"wide\" table:number-columns-repeated=\"2\"/>",
+        // Its cells are formatted like the cell to their left, and formulas are updated.
+        "office:value=\"10\"><text:p>10</text:p></table:table-cell><table:table-cell table:style-name=\"ce1\"/>",
+        "table:style-name=\"ce2\" table:formula=\"of:=[.A1]+[.C1]\" office:value-type=\"float\" office:value=\"30\"",
+        // The new rows are formatted like the row above them.
+        "<table:table-row table:style-name=\"ro1\" table:number-rows-repeated=\"2\">\
+         <table:table-cell table:style-name=\"ce1\"/><table:table-cell table:style-name=\"ce1\"/>\
+         <table:table-cell table:style-name=\"ce1\"/><table:table-cell table:style-name=\"ce2\"/></table:table-row>",
+        // The chart anchored in the deleted row moves to the row that took its place.
+        "table:formula=\"of:=SUM([.A1:.A1])\" office:value-type=\"float\" office:value=\"10\"><text:p>10</text:p><draw:frame draw:name=\"chart\"/>",
+    ] {
+        assert!(out.contains(kept), "missing: {}\nin: {}", kept, out);
+    }
+    assert!(!out.contains("gone"));
+    let reopened = ods::load(&saved).unwrap();
+    assert_eq!(reopened.differing, 0);
+    for (a, want) in [("A1", "10"), ("C1", "20"), ("D1", "30"), ("A4", "10"), ("B1", "")] {
+        assert_eq!(show(&reopened.wb, a), want, "{}", a);
+    }
+}
+
 // Documentation ch.4 and ch.11: an edit is a recorded change that can be reversed as one step.
 #[test]
 fn edits_can_be_undone_and_redone() {

@@ -42,6 +42,21 @@ def plain(v):
     return v.value if hasattr(v, "value") else v
 
 
+def listed(container, describe):
+    # Name -> description of each member. An empty list of names comes back as a non-tuple.
+    names = container.getElementNames()
+    out = {}
+    for n in names if isinstance(names, tuple) else ():
+        if n.startswith("unnamed"):
+            # OpenOffice's own scratch range, created by some operations; not part of the file.
+            continue
+        try:
+            out[n] = describe(container.getByName(n))
+        except Exception:
+            out[n] = "unreadable"
+    return out
+
+
 def snapshot(doc, with_format):
     out = {}
     formats = doc.NumberFormats
@@ -68,6 +83,7 @@ def snapshot(doc, with_format):
                     if key not in names:
                         names[key] = formats.getByKey(key).FormatString
                     values["NumberFormat"] = names[key]
+                    values["Merged"] = bool(cell.getIsMerged())
                     entry["p"] = values
                 cells[col_name(c) + str(r + 1)] = entry
         info = {"used": [used.EndRow + 1, used.EndColumn + 1], "cells": cells}
@@ -79,6 +95,12 @@ def snapshot(doc, with_format):
             info["shapes"] = sh.DrawPage.Count
             info["notes"] = sh.Annotations.Count
             info["protected"] = bool(sh.isProtected())
+            # Addresses kept outside formulas, which must follow inserted and deleted lines.
+            area = lambda a: [a.Sheet, a.StartColumn, a.StartRow, a.EndColumn, a.EndRow]
+            info["print"] = [area(a) for a in sh.getPrintAreas()]
+            info["chartRanges"] = [[area(a) for a in sh.Charts.getByIndex(k).getRanges()] for k in range(sh.Charts.Count)]
+            info["names"] = listed(doc.NamedRanges, lambda x: x.Content)
+            info["dbRanges"] = listed(doc.DatabaseRanges, lambda x: area(x.DataArea))
         out[sh.Name] = info
     return out
 

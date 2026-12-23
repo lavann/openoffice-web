@@ -225,7 +225,7 @@ impl LineOp {
 
     // Where a span of rows or columns ends up: it grows when lines are inserted inside it
     // and shrinks when some of it is deleted. None when all of it is deleted.
-    fn span(&self, lo: u32, hi: u32) -> Option<(u32, u32)> {
+    pub fn span(&self, lo: u32, hi: u32) -> Option<(u32, u32)> {
         let last = self.max() - 1;
         if self.insert {
             return Some((self.index(lo)?, if hi == last { last } else { self.index(hi)? }));
@@ -246,7 +246,7 @@ impl LineOp {
     }
 
     // What becomes of a reference held by a formula on sheet `home`.
-    fn moved(&self, home: u16, a: &CRef, b: &CRef) -> Moved {
+    pub fn moved(&self, home: u16, a: &CRef, b: &CRef) -> Moved {
         let sheet = if a.sheet == SAME_SHEET { home as i32 } else { a.sheet };
         let bad = if self.rows { formula::BAD_ROW } else { formula::BAD_COL };
         if sheet != self.sheet as i32 || (a.flags | b.flags) & bad != 0 {
@@ -325,8 +325,8 @@ pub struct Workbook {
     current: Vec<Change>,
     undo: Vec<Step>,
     redo: Vec<Step>,
-    // Rows or columns inserted or deleted, net of undo, since the workbook was opened.
-    lines_changed: i32,
+    // Rows and columns inserted or deleted since the workbook was opened, net of undo.
+    line_ops: Vec<LineOp>,
 }
 
 fn sort_number(v: &Value) -> f64 {
@@ -370,7 +370,7 @@ impl Workbook {
             tracking: false,
             edited: FxMap::default(),
             style_from: FxMap::default(),
-            lines_changed: 0,
+            line_ops: Vec::new(),
             current: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -895,15 +895,45 @@ impl Workbook {
                 self.apply(restore);
                 self.edited = edited;
                 self.style_from = styles;
-                self.lines_changed += direction;
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1 }, self.recalc_all())
+                if direction < 0 {
+                    self.line_ops.pop();
+                } else {
+                    self.line_ops.push(back);
+                }
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1 }, self.recalc_moved())
             }
         }
     }
 
     // True when rows or columns have been inserted or deleted since the workbook was opened.
     pub fn structure_changed(&self) -> bool {
-        self.lines_changed != 0
+        !self.line_ops.is_empty()
+    }
+
+    pub fn line_ops(&self) -> &[LineOp] {
+        &self.line_ops
+    }
+
+    // Formulas kept as text because this build cannot read them. Their references cannot
+    // be updated when rows or columns move.
+    pub fn unreadable_formulas(&self) -> usize {
+        let unreadable = |e: &Expr| {
+            let mut found = false;
+            e.walk(&mut |x| found |= matches!(x, Expr::Unsupported(text) if !text.starts_with('{')));
+            found
+        };
+        self.live_formulas().filter(|fc| fc.src.is_some() || unreadable(&fc.expr)).count()
+    }
+
+    // Recalculates everything after cells have moved. A stored result that did not change
+    // stays marked as untouched, so saving leaves it exactly as the file had it.
+    fn recalc_moved(&mut self) -> usize {
+        let before: Vec<(bool, Value)> = self.formulas.iter().map(|fc| (fc.touched, fc.value.clone())).collect();
+        let n = self.recalc_all();
+        for (fc, (touched, value)) in self.formulas.iter_mut().zip(before) {
+            fc.touched = touched || fc.value != value;
+        }
+        n
     }
 
     // Inserts or deletes whole rows or columns. References everywhere follow the cells.
@@ -922,14 +952,14 @@ impl Workbook {
         let (edited, styles) = (self.edited.clone(), self.style_from.clone());
         let restore = self.do_lines(op);
         if self.tracking {
-            self.lines_changed += 1;
+            self.line_ops.push(op);
             self.undo.push(Step::Lines { op, restore, edited, styles });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
             }
         }
-        Ok(self.recalc_all())
+        Ok(self.recalc_moved())
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:

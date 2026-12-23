@@ -74,7 +74,7 @@ We then gave those two documents to an AI agent with three rules:
 | Formula results compared with those OpenOffice stored in its own 44 test files | 198,510 compared, 0 differ |
 | Files saved by the new application, opened in OpenOffice 4.1.17 | 44 files and 37 edits, 0 differences |
 | An edit that recalculates 100,007 formulas | 60 to 80 milliseconds |
-| Size of the whole application | One 767 KB file; no server, no install |
+| Size of the whole application | One 852 KB file; no server, no install |
 | Where documents go | Nowhere: the page blocks all network access |
 
 The build times are wall-clock and include waiting on compilers. They are recorded, section by
@@ -143,7 +143,7 @@ its evidence.
 
 It does not show a finished product:
 
-- This is Calc only: the first two of seven steps towards full Calc, and most of the third. See
+- This is Calc only: the first three of seven steps towards full Calc. See
   [ROADMAP.md](ROADMAP.md).
 - It is a showcase of Wayfinder, not a competitor to existing browser office suites.
 - Wayfinder supplied the model and the rules. The file format and the meaning of each
@@ -202,8 +202,8 @@ In this repository:
 
 ## Calc (23 Dec 2026)
 
-Open [calc/dist/calc.html](calc/dist/calc.html) in a browser (double-click it). It is one 767 KB
-file: a new spreadsheet engine written in Rust and compiled to WebAssembly (552 KB), plus a canvas
+Open [calc/dist/calc.html](calc/dist/calc.html) in a browser (double-click it). It is one 852 KB
+file: a new spreadsheet engine written in Rust and compiled to WebAssembly (616 KB), plus a canvas
 grid. There is no server and nothing to install. The page's own security policy forbids every
 network request, so a document cannot leave the machine.
 
@@ -217,6 +217,8 @@ What it does:
   paste moves cells and every reference to them follows. Fill down and right (Ctrl+D, Ctrl+R).
 - Sort rows by a column, either direction. Insert and delete rows and columns; formulas
   everywhere are updated. Formats travel with copied, moved and sorted cells.
+- Saving after rows or columns have moved keeps the file's formatting, and the charts, print
+  ranges and named ranges in it follow the cells.
 - Column widths can be dragged.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
@@ -267,6 +269,7 @@ of the group cited for that paragraph.
 | `e2981_saving_an_opened_file_keeps_its_formatting`, `e2981_edited_cells_keep_their_number_format` | Documentation ch. 12 (E2981, E4389); the second records two defects found by opening saved files in OpenOffice |
 | `edits_can_be_undone_and_redone` | Documentation ch. 4 and 11 |
 | `spec_reference_updates_on_copy_move_and_sort`, `spec_reference_updates_on_insert_and_delete` | Specification, "Calculation, charts, and presentation": reference updates are a distinct stage (E4015, E4658, E4846). The specification names the stage; what each update must produce was established against OpenOffice |
+| `e2981_saving_follows_inserted_and_deleted_rows_and_columns` | Documentation ch. 12 (E2981, E4389); the look of an inserted row or column was read off OpenOffice |
 
 The remaining two tests (`common_functions`, `demo_workbook_is_consistent`) are not from Wayfinder.
 
@@ -341,6 +344,11 @@ and the two results compared: formulas, displayed values and formats.
   OpenOffice's formatted test files. 0 differences.
 - Insert and delete rows and columns: 5 cases, 9 operations. 0 differences in formulas and
   values.
+- The same on formatted files, saved back with their formatting: 17 cases, 46 operations, on
+  eight of OpenOffice's test files with merged cells, charts, print ranges, named ranges, a
+  database range and conditional formats. Compared with OpenOffice doing the same: formulas,
+  values, cell formats, merged cells, column widths, row heights, the number of charts and
+  drawings, chart data ranges, print ranges, named ranges and database ranges. 0 differences.
 - Undoing a mix of these (rows inserted, a column deleted, typing, a sort) returns a formatted
   file to one OpenOffice cannot tell from the original.
 - Inserting a row in the 198,532-formula workbook updates and recalculates every formula in
@@ -351,8 +359,15 @@ the sheet) the formula text matches OpenOffice (`=#REF!1*2`), but the engine sho
 OpenOffice shows `#VALUE!` or `Err:522`. OpenOffice itself shows `#NAME?` for the same formula
 once the file is saved and reopened.
 
-This check found one more defect, fixed and now a test: a sorted, copied or moved cell kept
-the format of the cell it landed on. In OpenOffice the format travels with the cell.
+This check found more defects, all fixed and now tests:
+
+- A sorted, copied or moved cell kept the format of the cell it landed on. In OpenOffice the
+  format travels with the cell.
+- A chart anchored in a deleted row was lost. OpenOffice keeps it.
+- An inserted column took the width of the column to its left. In OpenOffice it takes the
+  width of the column it pushes along, and the cell format of the column to its left.
+- A chart whose data column was deleted lost all its data ranges. In OpenOffice the range
+  shrinks onto the place the cells were.
 
 ### Not done
 
@@ -361,10 +376,12 @@ the format of the cell it landed on. In OpenOffice the format travels with the c
   column widths are also kept on save but not drawn.
 - The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
   columns of each sheet.
-- A file that was opened cannot be saved after rows or columns have been inserted or deleted
-  in it. Save refuses and says so, because the formatting-preserving save cannot yet follow
-  cells that have moved; undoing those steps makes it savable again. New workbooks are not
-  affected.
+- After rows or columns have been inserted or deleted, a file is refused for saving if it
+  contains formulas this build cannot read (unions, intersections, formulas that failed to
+  compile), because their references could not be updated. One of the 44 test files is
+  affected (32 such formulas). Undoing the row and column steps makes it savable again.
+- After rows or columns move, conditional-format and validation conditions that mention cells
+  are not updated, and a chart or image anchored to the page stays where it was.
 - Sorting uses one column and has no options. Column widths you drag are not saved. Cutting
   to another sheet pastes values only. No filtering, no charts on screen.
 - Iterative calculation, array formulas, `INDIRECT`, `OFFSET`, `TEXT` and references across
@@ -378,7 +395,7 @@ the format of the cell it landed on. In OpenOffice the format travels with the c
 | Stage | Content | State |
 | --- | --- | --- |
 | 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
-| 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Built and checked, with one gap: saving an opened file after its rows or columns change |
+| 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Not started |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Not started |
 | 5 Scale | Less memory per cell; calculation off the main thread | Not started |

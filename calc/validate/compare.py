@@ -21,9 +21,9 @@ for sheet in sorted(set(before) | set(after)):
         for i, (x, y) in enumerate(zip(a[key], b[key])):
             if x != y:
                 format_diffs.append(f"{sheet}: {label} {i + 1}: {x} -> {y}")
-    for key in ("charts", "shapes", "notes", "protected"):
-        if a[key] != b[key]:
-            format_diffs.append(f"{sheet}: {key} {a[key]} -> {b[key]}")
+    for key in ("charts", "shapes", "notes", "protected", "print", "chartRanges", "names", "dbRanges"):
+        if a.get(key) != b.get(key):
+            format_diffs.append(f"{sheet}: {key} {a.get(key)} -> {b.get(key)}")
     for name in sorted(set(a["cells"]) | set(b["cells"])):
         cells += 1
         x, y = a["cells"].get(name), b["cells"].get(name)
@@ -68,6 +68,9 @@ if len(sys.argv) > 3:
             for i, (x, y) in enumerate(zip(a[key], b[key])):
                 if x != y:
                     diffs.append(f"{sheet}: {label} {i + 1}: OpenOffice {x}, engine {y}")
+        for key in ("print", "chartRanges", "names", "dbRanges"):
+            if a.get(key) != b.get(key):
+                diffs.append(f"{sheet}: {key}: OpenOffice {a.get(key)}, engine {b.get(key)}")
         for name in sorted(set(a["cells"]) | set(b["cells"])):
             x, y = a["cells"].get(name), b["cells"].get(name)
             if x is None or y is None:

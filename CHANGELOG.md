@@ -22,9 +22,11 @@ stopwatch, and no figure has been adjusted.
 | 7 | Publication | 17:33 | 17:38 | about 5 min | 2 | This repository |
 | 8 | After publication | 17:38 | 18:35 | not timed by section | 22 | README, prompts, public link |
 | 9 | Roadmap stage 2: everyday editing | 18:35 | 19:15 | about 40 min | 1 | Built and checked, one gap |
+| 10 | Licence, status report | 19:16 | 19:35 | not timed | 2 | Apache-2.0 |
+| 11 | Stage 2 gap: saving after rows and columns move | 19:35 | 20:20 | about 45 min | 1 | Done, verified in OpenOffice |
 
-From the first prompt to the end of stage 1: 3 hours 46 minutes. The three sections that built
-the application (4, 6 and 9) took about 3 hours 20 minutes and one prompt each.
+From the first prompt to the end of stage 1: 3 hours 46 minutes. The four sections that built
+the application (4, 6, 9 and 11) took about 4 hours 5 minutes and one prompt each.
 
 Roadmap stages 3 to 6 have not been started; see [ROADMAP.md](ROADMAP.md).
 
@@ -188,3 +190,36 @@ Tests: 21. Page size: 767 KB.
 
 - The software is now under the Apache License 2.0, the same licence as Apache OpenOffice, at
   the operator's direction. The two Wayfinder documents remain all rights reserved.
+
+## 11. Stage 2 gap: saving after rows and columns move (about 45 min)
+
+Prompt, verbatim: "address the gaqp"
+
+Added:
+
+- A file that was opened can now be saved after rows or columns have been inserted or deleted
+  in it, with its formatting kept. Rows, cells and column declarations of the original are
+  written in their new places; inserted rows and columns are formatted as OpenOffice formats
+  them; merged areas grow and shrink.
+- Addresses kept outside formulas follow the cells: chart data ranges (including inside the
+  embedded chart documents), print ranges, named ranges, database ranges, anchors of drawings.
+- Stored formula results that did not change are left exactly as the file had them.
+
+Verified against OpenOffice doing the same operations: 17 cases, 46 operations, on eight
+formatted test files. 0 differences in formulas, values, formats, merged cells, column widths,
+row heights, chart data ranges, print ranges, named ranges and database ranges. Everything
+from earlier stages re-run with no change.
+
+Fixed (each found by the OpenOffice check):
+
+- A chart anchored in a deleted row was lost.
+- An inserted column took its width from the wrong neighbour.
+- A chart whose data column was deleted lost all its data ranges.
+
+Not done:
+
+- Save is refused, with an explanation, when rows or columns have moved in a file containing
+  formulas this build cannot read (one of the 44 test files).
+- Conditional-format and validation conditions that mention cells are not updated.
+
+Tests: 22. Page size: 852 KB.

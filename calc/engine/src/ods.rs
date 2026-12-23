@@ -1,10 +1,11 @@
 // OpenDocument Spreadsheet (.ods) reading and writing.
 use crate::eval::result_fmt;
-use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
+use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{Area, Cell, Workbook};
+use crate::workbook::{Area, Cell, LineOp, Workbook};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
@@ -1033,6 +1034,301 @@ fn stored_kind(attrs: &str) -> Option<Fmt> {
     })
 }
 
+// A stretch of a sheet's rows (or columns) after rows have been inserted and deleted:
+// either lines of the original file, or newly inserted ones.
+#[derive(Clone, Copy, PartialEq)]
+enum Run {
+    Orig(u32, u32),
+    New(u32),
+}
+
+impl Run {
+    fn len(&self) -> u32 {
+        match self {
+            Run::Orig(_, n) | Run::New(n) => *n,
+        }
+    }
+}
+
+fn split_runs(runs: Vec<Run>, at: u32) -> (Vec<Run>, Vec<Run>) {
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    let mut pos = 0u32;
+    for run in runs {
+        let n = run.len();
+        if pos + n <= at {
+            before.push(run);
+        } else if pos >= at {
+            after.push(run);
+        } else {
+            let k = at - pos;
+            match run {
+                Run::Orig(start, _) => {
+                    before.push(Run::Orig(start, k));
+                    after.push(Run::Orig(start + k, n - k));
+                }
+                Run::New(_) => {
+                    before.push(Run::New(k));
+                    after.push(Run::New(n - k));
+                }
+            }
+        }
+        pos += n;
+    }
+    (before, after)
+}
+
+// How a sheet's original rows (or columns) are laid out after the operations on it.
+fn layout(ops: &[LineOp], sheet: u16, rows: bool) -> Vec<Run> {
+    let max = if rows { MAX_ROW } else { MAX_COL };
+    let mut runs = vec![Run::Orig(0, max)];
+    for op in ops.iter().filter(|o| o.sheet == sheet && o.rows == rows) {
+        let (before, rest) = split_runs(runs, op.at);
+        runs = before;
+        if op.insert {
+            runs.push(Run::New(op.n));
+            runs.extend(rest);
+            runs = split_runs(runs, max).0;
+        } else {
+            runs.extend(split_runs(rest, op.n).1);
+        }
+    }
+    runs
+}
+
+fn unmoved(runs: &[Run]) -> bool {
+    runs.len() == 1 && matches!(runs[0], Run::Orig(0, _))
+}
+
+// What to write for part of an original element: `at` is its place in the new numbering.
+enum Piece {
+    New { at: u32, n: u32 },
+    Kept { orig: u32, at: u32, n: u32 },
+}
+
+// Walks a layout alongside the original elements, which arrive in their original order.
+struct Cursor<'r> {
+    runs: &'r [Run],
+    i: usize,
+    used: u32,
+    next: u32,
+}
+
+impl<'r> Cursor<'r> {
+    fn new(runs: &'r [Run]) -> Cursor<'r> {
+        Cursor { runs, i: 0, used: 0, next: 0 }
+    }
+
+    // Pieces for original lines `from..to`: the lines that survive, with any inserted
+    // lines that come before or between them. Deleted lines produce nothing.
+    fn take(&mut self, from: u32, to: u32) -> Vec<Piece> {
+        let mut out = Vec::new();
+        while let Some(run) = self.runs.get(self.i) {
+            match *run {
+                Run::New(n) => {
+                    out.push(Piece::New { at: self.next, n: n - self.used });
+                    self.next += n - self.used;
+                    self.i += 1;
+                    self.used = 0;
+                }
+                Run::Orig(start, n) => {
+                    let cur = start + self.used;
+                    if cur >= to {
+                        break;
+                    }
+                    let first = cur.max(from);
+                    let k = (start + n).min(to) - first;
+                    out.push(Piece::Kept { orig: first, at: self.next + (first - cur), n: k });
+                    self.next += first - cur + k;
+                    self.used += first - cur + k;
+                    if self.used < n {
+                        break;
+                    }
+                    self.i += 1;
+                    self.used = 0;
+                    if start + n >= to {
+                        // Lines inserted just after this element are written with the next
+                        // one, which is their neighbour on the other side.
+                        break;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+// Attributes outside cell formulas that hold cell addresses: chart data, named ranges,
+// print ranges, database ranges, validation and conditional-format base cells, anchors.
+const ADDRESS_ATTRS: &[&str] = &[
+    "table:cell-range-address",
+    "table:base-cell-address",
+    "table:target-range-address",
+    "table:target-cell-address",
+    "table:source-cell-range-addresses",
+    "table:print-ranges",
+    "table:end-cell-address",
+    "table:cell-address",
+    "style:base-cell-address",
+    "draw:notify-on-update-of-ranges",
+    "chart:values-cell-range-address",
+    "chart:label-cell-address",
+];
+
+fn split_outside_quotes(text: &str, sep: char) -> Vec<&str> {
+    let (mut parts, mut start, mut quoted) = (Vec::new(), 0, false);
+    for (i, ch) in text.char_indices() {
+        if ch == '\'' {
+            quoted = !quoted;
+        } else if ch == sep && !quoted {
+            parts.push(&text[start..i]);
+            start = i + ch.len_utf8();
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+// One address such as `$Sheet1.$A$1:.$B$3`, moved by the row and column operations.
+// With `collapse`, an area whose cells are all deleted shrinks onto the place they were,
+// as OpenOffice does for chart data and print ranges; otherwise it becomes #REF!.
+fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
+    let parts = split_outside_quotes(entry, ':');
+    if parts.len() > 2 {
+        return None;
+    }
+    let read = |part: &str| -> Option<(usize, Option<u16>, CRef)> {
+        let dot = split_outside_quotes(part, '.').last().map(|cell| part.len() - cell.len())?;
+        let (col, row, flags) = formula::parse_cell(&part[dot..])?;
+        let name = part[..dot].trim_end_matches('.').trim_start_matches('$');
+        let name = name.strip_prefix('\'').and_then(|n| n.strip_suffix('\'')).map_or(name.to_string(), |n| n.replace("''", "'"));
+        let sheet = if name.is_empty() { None } else { Some(wb.sheet_index(&name)?) };
+        Some((dot, sheet, CRef { sheet: 0, col, row, flags }))
+    };
+    let (dot1, sheet1, mut a) = read(parts[0])?;
+    let sheet = sheet1?;
+    let second = match parts.get(1) {
+        Some(part) => {
+            let (dot2, sheet2, b) = read(part)?;
+            if sheet2.map_or(false, |s| s != sheet) {
+                return None;
+            }
+            Some((dot2, b))
+        }
+        None => None,
+    };
+    let mut b = second.map_or(a, |(_, b)| b);
+    (a.sheet, b.sheet) = (sheet as i32, sheet as i32);
+    let mut changed = false;
+    for op in wb.line_ops().iter().filter(|op| op.sheet == sheet) {
+        if collapse {
+            let (lo, hi) = if op.rows { (a.row.min(b.row), a.row.max(b.row)) } else { (a.col.min(b.col), a.col.max(b.col)) };
+            let (new_lo, new_hi) = op.span(lo, hi).unwrap_or((op.at, op.at));
+            changed |= (new_lo, new_hi) != (lo, hi);
+            if op.rows {
+                (a.row, b.row) = (new_lo, new_hi);
+            } else {
+                (a.col, b.col) = (new_lo, new_hi);
+            }
+        } else if let formula::Moved::To(x, y) = op.moved(sheet, &a, &b) {
+            (a, b, changed) = (x, y, true);
+        }
+    }
+    if !changed {
+        return None;
+    }
+    let mut out = format!("{}{}", &parts[0][..dot1], formula::cell_text(&a));
+    if let Some((dot2, _)) = second {
+        out.push(':');
+        out.push_str(&parts[1][..dot2]);
+        out.push_str(&formula::cell_text(&b));
+    }
+    Some(out)
+}
+
+// Updates every address-holding attribute of a document for the rows and columns that moved.
+// `chart` is true for an embedded chart's own document.
+fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, str> {
+    // Drawings anchored to the page, not to a cell, stay where they are.
+    let mut page_anchored: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0;
+    while let Some(i) = xml[from..].find("<table:shapes") {
+        let end = xml[from + i..].find("</table:shapes>").map_or(xml.len(), |e| from + i + e);
+        page_anchored.push((from + i, end));
+        from = end;
+    }
+    let mut spots: Vec<(usize, usize, bool)> = Vec::new();
+    for name in ADDRESS_ATTRS {
+        // Named ranges and base cells behave like formula references.
+        let collapse = chart || !name.ends_with("cell-range-address") && !name.ends_with("base-cell-address");
+        let pattern = format!(" {}=\"", name);
+        let mut from = 0;
+        while let Some(i) = xml[from..].find(&pattern) {
+            let start = from + i + pattern.len();
+            let Some(len) = xml[start..].find('"') else { break };
+            if !(*name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
+                spots.push((start, start + len, collapse));
+            }
+            from = start + len;
+        }
+    }
+    spots.sort_unstable();
+    let mut out = String::new();
+    let mut copied = 0;
+    for (start, end, collapse) in spots {
+        let value = xml::unescape(&xml[start..end]);
+        let entries = split_outside_quotes(&value, ' ');
+        let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, collapse)).collect();
+        if mapped.iter().all(|m| m.is_none()) {
+            continue;
+        }
+        let joined: Vec<&str> = mapped.iter().zip(&entries).map(|(m, e)| m.as_deref().unwrap_or(e)).collect();
+        out.push_str(&xml[copied..start]);
+        xml::escape(&joined.join(" "), &mut out);
+        copied = end;
+    }
+    if copied == 0 {
+        return Cow::Borrowed(xml);
+    }
+    out.push_str(&xml[copied..]);
+    Cow::Owned(out)
+}
+
+// The charts, images and shapes anchored in a cell, as raw XML.
+fn drawings(cell_inner: &str) -> String {
+    let mut found = String::new();
+    if cell_inner.contains("<draw:") || cell_inner.contains("<dr3d:") {
+        let mut rd = Reader::new(cell_inner);
+        loop {
+            let at = rd.pos();
+            let Ok(Some(ev)) = rd.next() else { break };
+            if let Ev::Start { name, empty, .. } = ev {
+                if !empty && rd.skip().is_err() {
+                    break;
+                }
+                if name.starts_with("draw:") || name.starts_with("dr3d:") {
+                    found.push_str(&cell_inner[at..rd.pos()]);
+                }
+            }
+        }
+    }
+    found
+}
+
+// Adds child elements to the single cell element written at `out[start..]`.
+fn inject(out: &mut String, start: usize, extra: &str) {
+    if out.ends_with("/>") {
+        let name: String = out[start + 1..].chars().take_while(|c| !c.is_whitespace() && *c != '/' && *c != '>').collect();
+        out.truncate(out.len() - 2);
+        out.push('>');
+        out.push_str(extra);
+        out.push_str("</");
+        out.push_str(&name);
+        out.push('>');
+    } else if let Some(close) = out[start..].rfind("</") {
+        out.insert_str(start + close, extra);
+    }
+}
+
 struct Patch<'a> {
     wb: &'a Workbook,
     excluded: &'a [bool],
@@ -1047,6 +1343,11 @@ struct Patch<'a> {
     has_default: bool,
     // Style of each cell of the original file whose format has travelled to another cell.
     origin_styles: HashMap<u64, String>,
+    // Per sheet: how its rows and columns are laid out after insertions and deletions.
+    row_runs: Vec<Vec<Run>>,
+    col_runs: Vec<Vec<Run>>,
+    // Merged areas of the current sheet in the new numbering: (row, last row, column, last column).
+    merges: RefCell<Vec<(u32, u32, u32, u32)>>,
 }
 
 impl<'a> Patch<'a> {
@@ -1082,6 +1383,297 @@ impl<'a> Patch<'a> {
             columns: RefCell::new(Vec::new()),
             has_default: styles.contains("style:name=\"Default\""),
             origin_styles: collect_styles(xml, wb),
+            row_runs: (0..wb.sheets.len()).map(|s| layout(wb.line_ops(), s as u16, true)).collect(),
+            col_runs: (0..wb.sheets.len()).map(|s| layout(wb.line_ops(), s as u16, false)).collect(),
+            merges: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn moved(&self, sheet: usize) -> bool {
+        self.row_runs.get(sheet).map_or(false, |r| !unmoved(r)) || self.col_runs.get(sheet).map_or(false, |c| !unmoved(c))
+    }
+
+    // A merged cell's attributes with its spans adjusted for rows and columns inserted
+    // into, or deleted from, the merged area.
+    fn respan<'t>(&self, attrs: &'t str, sheet: usize, orow: Option<u32>, ocol: u32, r: u32, c: u32) -> Cow<'t, str> {
+        if !attrs.contains("-spanned") {
+            return Cow::Borrowed(attrs);
+        }
+        let count = |name: &str| -> u32 { xml::attr(attrs, name).and_then(|v| v.parse().ok()).unwrap_or(1).max(1) };
+        let after = |rows: bool, lo: u32, n: u32| -> u32 {
+            let ops = self.wb.line_ops().iter().filter(|o| o.sheet == sheet as u16 && o.rows == rows);
+            ops.fold(Some((lo, lo + n - 1)), |span, op| span.and_then(|(a, b)| op.span(a, b))).map_or(1, |(a, b)| b - a + 1)
+        };
+        let across = after(false, ocol, count("table:number-columns-spanned"));
+        let down = orow.map_or(count("table:number-rows-spanned"), |o| after(true, o, count("table:number-rows-spanned")));
+        if across > 1 || down > 1 {
+            self.merges.borrow_mut().push((r, r + down - 1, c, c + across - 1));
+        }
+        let mut out = String::new();
+        start_tag("", attrs, &|k| k == "table:number-columns-spanned" || k == "table:number-rows-spanned", &mut out);
+        out.remove(0);
+        if across > 1 || attrs.contains("table:number-columns-spanned") {
+            attr("table:number-columns-spanned", &across.to_string(), &mut out);
+        }
+        if down > 1 || attrs.contains("table:number-rows-spanned") {
+            attr("table:number-rows-spanned", &down.to_string(), &mut out);
+        }
+        Cow::Owned(out)
+    }
+
+    // Empty cells, styled like a neighbour, for inserted rows and columns. Cells inside a
+    // merged area are written as covered.
+    fn blank_cells(&self, r: u32, c: u32, n: u32, style: &str, out: &mut String) {
+        let merges = self.merges.borrow();
+        let covered = |col: u32| merges.iter().any(|m| r >= m.0 && r <= m.1 && col >= m.2 && col <= m.3 && (r, col) != (m.0, m.2));
+        let mut at = c;
+        while at < c + n {
+            let kind = covered(at);
+            let mut end = if merges.is_empty() { c + n } else { at + 1 };
+            while end < c + n && covered(end) == kind {
+                end += 1;
+            }
+            out.push_str(if kind { "<table:covered-table-cell" } else { "<table:table-cell" });
+            out.push_str(style);
+            repeat_attr("table:number-columns-repeated", end - at, out);
+            out.push_str("/>");
+            at = end;
+        }
+    }
+
+    // Inserted cells at new columns `c..c+n`, formatted like `like` (a style and the
+    // original column it belongs to); planned edits among them are written in place.
+    #[allow(clippy::too_many_arguments)]
+    fn new_cells(
+        &self,
+        sheet: usize,
+        r: u32,
+        c: u32,
+        n: u32,
+        like: Option<&(Option<String>, u32)>,
+        changes: &mut std::iter::Peekable<std::collections::btree_map::Iter<'_, u32, Mode>>,
+        extra: &mut BTreeMap<u32, String>,
+        out: &mut String,
+    ) -> Result<(), String> {
+        let mut style = String::new();
+        if let Some(name) = like.and_then(|(s, _)| s.as_deref()) {
+            attr("table:style-name", name, &mut style);
+        }
+        let ocol = like.map(|(_, o)| *o);
+        let mut next = c;
+        loop {
+            let planned = changes.peek().map(|(&k, _)| k).filter(|&k| k < c + n);
+            let anchored = extra.range(next..c + n).next().map(|(&k, _)| k);
+            let Some(col) = planned.into_iter().chain(anchored).min() else { break };
+            if col > next {
+                self.blank_cells(r, next, col - next, &style, out);
+            }
+            let start = out.len();
+            match changes.next_if(|(k, _)| **k == col) {
+                Some((_, &mode)) => self.patch_cell("table:table-cell", &style, "", sheet, r, col, mode, ocol, out)?,
+                None => self.blank_cells(r, col, 1, &style, out),
+            }
+            if let Some(x) = extra.remove(&col) {
+                inject(out, start, &x);
+            }
+            next = col + 1;
+        }
+        if next < c + n {
+            self.blank_cells(r, next, c + n - next, &style, out);
+        }
+        Ok(())
+    }
+
+    // Writes one original row (or `repeat` identical ones) of a sheet whose rows or columns
+    // have moved, at new row `r`. With `blank`, writes an inserted row instead: empty
+    // cells formatted like the given row, which is the one above it.
+    #[allow(clippy::too_many_arguments)]
+    fn moved_row(
+        &self,
+        row_attrs: &str,
+        inner: &str,
+        sheet: usize,
+        orow: Option<u32>,
+        r: u32,
+        plan: Option<&BTreeMap<u32, Mode>>,
+        repeat: u32,
+        blank: bool,
+        // Drawings to anchor in this row, by new column: those of deleted rows above it.
+        mut extra: BTreeMap<u32, String>,
+        out: &mut String,
+    ) -> Result<(), String> {
+        start_tag("table:table-row", row_attrs, &|k| k == "table:number-rows-repeated", out);
+        repeat_attr("table:number-rows-repeated", repeat, out);
+        out.push('>');
+        let none = BTreeMap::new();
+        let mut changes = plan.unwrap_or(&none).iter().peekable();
+        let mut cursor = Cursor::new(&self.col_runs[sheet]);
+        let mut col = 0u32;
+        let mut left: Option<(Option<String>, u32)> = None;
+        let before = out.len();
+        let mut rd = Reader::new(inner);
+        loop {
+            let at = rd.pos();
+            let Some(ev) = rd.next()? else { break };
+            let Ev::Start { name, attrs, empty } = ev else { continue };
+            let body = rd.pos();
+            if !empty {
+                rd.skip()?;
+            }
+            let end = rd.pos();
+            if name != "table:table-cell" && name != "table:covered-table-cell" {
+                if !blank {
+                    out.push_str(&inner[at..end]);
+                }
+                continue;
+            }
+            let cell_inner = element_body(inner, body, end, empty);
+            let width: u32 = xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+            let style = xml::attr(attrs, "table:style-name").map(|s| s.into_owned());
+            let pieces = cursor.take(col, col.saturating_add(width));
+            if !blank && !pieces.iter().any(|p| matches!(p, Piece::Kept { orig, .. } if *orig == col)) {
+                // The cell's column was deleted: what was anchored in it moves to the cell
+                // that takes its place.
+                let anchored = drawings(cell_inner);
+                if !anchored.is_empty() {
+                    let to = pieces.iter().find_map(|p| if let Piece::Kept { at, .. } = p { Some(*at) } else { None });
+                    extra.entry(to.unwrap_or(cursor.next)).or_default().push_str(&anchored);
+                }
+            }
+            for piece in pieces {
+                match piece {
+                    Piece::New { at: c, n } => self.new_cells(sheet, r, c, n, left.as_ref(), &mut changes, &mut extra, out)?,
+                    Piece::Kept { orig, at: c, n } if blank => {
+                        self.new_cells(sheet, r, c, n, Some(&(style.clone(), orig)), &mut changes, &mut extra, out)?;
+                        left = Some((style.clone(), orig + n - 1));
+                    }
+                    Piece::Kept { orig, at: c, n } => {
+                        let attrs = self.respan(attrs, sheet, orow, orig, r, c);
+                        let mut next = c;
+                        loop {
+                            let planned = changes.peek().map(|(&k, _)| k).filter(|&k| k < c + n);
+                            let anchored = extra.range(next..c + n).next().map(|(&k, _)| k);
+                            let Some(stop) = planned.into_iter().chain(anchored).min() else { break };
+                            if stop > next {
+                                copy_cell(name, &attrs, cell_inner, empty, stop - next, out);
+                            }
+                            let start = out.len();
+                            match changes.next_if(|(k, _)| **k == stop) {
+                                Some((_, &mode)) => {
+                                    self.patch_cell(name, &attrs, cell_inner, sheet, r, stop, mode, Some(orig + (stop - c)), out)?
+                                }
+                                None => copy_cell(name, &attrs, cell_inner, empty, 1, out),
+                            }
+                            if let Some(x) = extra.remove(&stop) {
+                                inject(out, start, &x);
+                            }
+                            next = stop + 1;
+                        }
+                        if next < c + n {
+                            copy_cell(name, &attrs, cell_inner, empty, c + n - next, out);
+                        }
+                        left = Some((style.clone(), orig + n - 1));
+                    }
+                }
+            }
+            col = col.saturating_add(width);
+        }
+        // Cells beyond the row's last one: planned edits, and anything still to anchor.
+        let mut next = cursor.next;
+        loop {
+            let planned = changes.peek().map(|(&k, _)| k);
+            let anchored = extra.keys().next().copied();
+            let Some(c) = planned.into_iter().chain(anchored).min() else { break };
+            if c > next {
+                self.filler(c - next, out);
+            }
+            let start = out.len();
+            match changes.next_if(|(k, _)| **k == c) {
+                Some((_, &mode)) => self.patch_cell("table:table-cell", "", "", sheet, r, c, mode, None, out)?,
+                None => self.filler(1, out),
+            }
+            if let Some(x) = extra.remove(&c) {
+                inject(out, start, &x);
+            }
+            next = c.max(next) + 1;
+        }
+        if out.len() == before {
+            self.filler(1, out);
+        }
+        out.push_str("</table:table-row>");
+        Ok(())
+    }
+
+    // Writes new rows `at..at+n` from one original row element: either that row itself
+    // (`orig` is its first original row) or, with `blank`, inserted rows formatted like it.
+    #[allow(clippy::too_many_arguments)]
+    fn moved_rows(
+        &self,
+        attrs: &str,
+        inner: &str,
+        sheet: usize,
+        orig: Option<u32>,
+        at: u32,
+        n: u32,
+        blank: bool,
+        // Drawings to anchor in the first of these rows, by new column.
+        mut extra: BTreeMap<u32, String>,
+        out: &mut String,
+    ) -> Result<(), String> {
+        // A row with no moved columns and no merged cells can be copied as it stands.
+        let as_is = !blank && unmoved(&self.col_runs[sheet]) && !inner.contains("-spanned");
+        let orow = |r: u32| orig.map(|o| o + (r - at));
+        let mut next = at;
+        loop {
+            let planned = self.plan[sheet].range(next..at + n).next();
+            let first = if extra.is_empty() { None } else { Some(next) };
+            let Some(r) = planned.map(|(&r, _)| r).into_iter().chain(first).min() else { break };
+            if r > next {
+                if as_is {
+                    copy_row(attrs, r - next, inner, out);
+                } else {
+                    self.moved_row(attrs, inner, sheet, orow(next), next, None, r - next, blank, BTreeMap::new(), out)?;
+                }
+            }
+            let cols = planned.filter(|(&p, _)| p == r).map(|(_, cols)| cols);
+            self.moved_row(attrs, inner, sheet, orow(r), r, cols, 1, blank, std::mem::take(&mut extra), out)?;
+            next = r + 1;
+        }
+        if next < at + n {
+            if as_is {
+                copy_row(attrs, at + n - next, inner, out);
+            } else {
+                self.moved_row(attrs, inner, sheet, orow(next), next, None, at + n - next, blank, BTreeMap::new(), out)?;
+            }
+        }
+        Ok(())
+    }
+
+    // What is anchored in the cells of a deleted row, by the new column it moves to.
+    fn row_drawings(&self, inner: &str, sheet: usize, into: &mut BTreeMap<u32, String>) {
+        if !inner.contains("<draw:") && !inner.contains("<dr3d:") {
+            return;
+        }
+        let mut cursor = Cursor::new(&self.col_runs[sheet]);
+        let mut col = 0u32;
+        let mut rd = Reader::new(inner);
+        while let Ok(Some(ev)) = rd.next() {
+            let Ev::Start { name, attrs, empty } = ev else { continue };
+            let body = rd.pos();
+            if !empty && rd.skip().is_err() {
+                return;
+            }
+            if name != "table:table-cell" && name != "table:covered-table-cell" {
+                continue;
+            }
+            let width: u32 = xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+            let pieces = cursor.take(col, col.saturating_add(width));
+            let anchored = drawings(element_body(inner, body, rd.pos(), empty));
+            if !anchored.is_empty() {
+                let to = pieces.iter().find_map(|p| if let Piece::Kept { at, .. } = p { Some(*at) } else { None });
+                into.entry(to.unwrap_or(cursor.next)).or_default().push_str(&anchored);
+            }
+            col = col.saturating_add(width);
         }
     }
 
@@ -1196,7 +1788,7 @@ impl<'a> Patch<'a> {
                 if c > next {
                     copy_cell(name, attrs, cell_inner, empty, c - next, out);
                 }
-                self.patch_cell(name, attrs, cell_inner, sheet, r, c, mode, true, out)?;
+                self.patch_cell(name, attrs, cell_inner, sheet, r, c, mode, Some(c), out)?;
                 next = c + 1;
             }
             if next == col {
@@ -1210,7 +1802,7 @@ impl<'a> Patch<'a> {
             if c > col {
                 self.filler(c - col, out);
             }
-            self.patch_cell("table:table-cell", "", "", sheet, r, c, mode, false, out)?;
+            self.patch_cell("table:table-cell", "", "", sheet, r, c, mode, None, out)?;
             col = c + 1;
         }
         out.push_str("</table:table-row>");
@@ -1228,11 +1820,12 @@ impl<'a> Patch<'a> {
         r: u32,
         c: u32,
         mode: Mode,
-        // Whether the original file has a cell here. OpenOffice applies a column's default
-        // style only to the cells a file contains, not to ones added outside them.
-        in_file: bool,
+        // The cell's column in the original file, or None when the file has no cell here.
+        // OpenOffice applies a column's default style only to the cells a file contains.
+        ocol: Option<u32>,
         out: &mut String,
     ) -> Result<(), String> {
+        let in_file = ocol.is_some();
         let cell = self.wb.cell(sheet as u16, r, c);
         let replace_formula = mode == Mode::Edited || !matches!(cell, Some(Cell::Formula(_)));
         // A cell whose content was copied, moved or sorted here takes the format of the
@@ -1260,7 +1853,7 @@ impl<'a> Patch<'a> {
             Some(None) => (None, false),
             None => (kept.as_deref(), in_file),
         };
-        let styled_as = if in_file { self.style_kind(own_style, c) } else { Fmt::General };
+        let styled_as = if in_file { self.style_kind(own_style, ocol.unwrap_or(c)) } else { Fmt::General };
         let mut value = String::new();
         match (mode, cell) {
             (Mode::Strip, Some(Cell::Formula(_))) | (_, None) => value.push('>'),
@@ -1338,6 +1931,17 @@ fn patch_content(
     let mut row = 0u32;
     // Where rows added below the existing ones go: just after the last row or row group.
     let mut rows_end: Option<usize> = None;
+    // For a sheet whose rows or columns have moved: where we are in its new layout, the
+    // last original row and column written (inserted ones are formatted like them).
+    let mut row_cursor = Cursor::new(&[]);
+    let mut col_cursor = Cursor::new(&[]);
+    let mut above: (&str, &str) = ("", "");
+    let mut left_column: &str = "";
+    let mut declared = 0u32;
+    // Drawings anchored in deleted rows, waiting for the next row to be written.
+    let mut adrift: BTreeMap<u32, String> = BTreeMap::new();
+    // The current sheet's column declarations: (first column after the group, attributes).
+    let mut declarations: Vec<(u32, &str)> = Vec::new();
     loop {
         let at = rd.pos();
         let Some(ev) = rd.next()? else { break };
@@ -1355,6 +1959,28 @@ fn patch_content(
                 row = 0;
                 rows_end = None;
                 p.columns.borrow_mut().clear();
+                p.merges.borrow_mut().clear();
+                row_cursor = Cursor::new(p.row_runs.get(idx).map_or(&[], |r| r.as_slice()));
+                col_cursor = Cursor::new(p.col_runs.get(idx).map_or(&[], |c| c.as_slice()));
+                (above, left_column, declared) = (("", ""), "", 0);
+                declarations.clear();
+                if !empty && p.col_runs.get(idx).map_or(false, |c| !unmoved(c)) {
+                    // Read this sheet's column declarations ahead: an inserted column takes
+                    // the width of the column it pushes along, which may be declared later.
+                    let mut ahead = Reader::new(&xml[rd.pos()..]);
+                    while let Ok(Some(ev)) = ahead.next() {
+                        match ev {
+                            Ev::Start { name: "table:table-column", attrs, .. } => {
+                                let n: u32 =
+                                    xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+                                let end = declarations.last().map_or(0, |d: &(u32, &str)| d.0).saturating_add(n);
+                                declarations.push((end, attrs));
+                            }
+                            Ev::Start { name: "table:table-row", .. } | Ev::End { name: "table:table" } => break,
+                            _ => {}
+                        }
+                    }
+                }
                 if !empty {
                     sheet = Some(idx);
                 } else {
@@ -1369,13 +1995,91 @@ fn patch_content(
                     table_done = true;
                 }
             }
-            Ev::Start { name: "table:table-column", attrs, .. } if sheet.is_some() => {
+            Ev::Start { name: "table:table-column", attrs, empty } if sheet.is_some() => {
                 let repeat: u32 =
                     xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
                 let style = xml::attr(attrs, "table:default-cell-style-name").map_or(String::new(), |s| s.into_owned());
-                let mut columns = p.columns.borrow_mut();
-                let end = columns.last().map_or(0, |c| c.0).saturating_add(repeat);
-                columns.push((end, style));
+                {
+                    let mut columns = p.columns.borrow_mut();
+                    let end = columns.last().map_or(0, |c| c.0).saturating_add(repeat);
+                    columns.push((end, style));
+                }
+                if !unmoved(&p.col_runs[sheet.unwrap_or(0)]) {
+                    // Columns were inserted or deleted: declare them again in their new order.
+                    // An inserted column takes its width from the column it pushed along and
+                    // its cell format from the column to its left, as in OpenOffice.
+                    if !empty {
+                        rd.skip()?;
+                    }
+                    out.push_str(&xml[copied..at]);
+                    let pieces = col_cursor.take(declared, declared.saturating_add(repeat));
+                    for (j, piece) in pieces.iter().enumerate() {
+                        match *piece {
+                            Piece::New { n, .. } => {
+                                // The original column these new ones were inserted before.
+                                let pushed = pieces[j..].iter().find_map(|p| if let Piece::Kept { orig, .. } = p { Some(*orig) } else { None });
+                                let width_of = |i: u32| -> &str {
+                                    let col = pushed.unwrap_or(declared).saturating_add(i);
+                                    declarations.iter().find(|d| col < d.0).or(declarations.last()).map_or(attrs, |d| d.1)
+                                };
+                                let own = |k: &str| k == "table:number-columns-repeated" || k == "table:default-cell-style-name";
+                                let mut i = 0;
+                                while i < n {
+                                    let like = width_of(i);
+                                    let mut k = 1;
+                                    while i + k < n && width_of(i + k) == like {
+                                        k += 1;
+                                    }
+                                    start_tag("table:table-column", like, &own, &mut out);
+                                    if let Some(format) = xml::attr(left_column, "table:default-cell-style-name") {
+                                        attr("table:default-cell-style-name", &format, &mut out);
+                                    }
+                                    repeat_attr("table:number-columns-repeated", k, &mut out);
+                                    out.push_str("/>");
+                                    i += k;
+                                }
+                            }
+                            Piece::Kept { n, .. } => {
+                                left_column = attrs;
+                                start_tag("table:table-column", attrs, &|k| k == "table:number-columns-repeated", &mut out);
+                                repeat_attr("table:number-columns-repeated", n, &mut out);
+                                out.push_str("/>");
+                            }
+                        }
+                    }
+                    copied = rd.pos();
+                }
+                declared = declared.saturating_add(repeat);
+            }
+            Ev::Start { name: "table:table-row", attrs, empty } if sheet.is_some() && p.moved(sheet.unwrap_or(0)) => {
+                let s = sheet.unwrap_or(0);
+                let repeat: u32 =
+                    xml::attr(attrs, "table:number-rows-repeated").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+                let body = rd.pos();
+                if !empty {
+                    rd.skip()?;
+                }
+                let end = rd.pos();
+                let inner = element_body(xml, body, end, empty);
+                out.push_str(&xml[copied..at]);
+                let pieces = row_cursor.take(row, row.saturating_add(repeat));
+                if !pieces.iter().any(|p| matches!(p, Piece::Kept { .. })) {
+                    // The row was deleted: what was anchored in it moves to the next row.
+                    p.row_drawings(inner, s, &mut adrift);
+                }
+                for piece in pieces {
+                    match piece {
+                        // An inserted row is formatted like the row above it.
+                        Piece::New { at: r, n } => p.moved_rows(above.0, above.1, s, None, r, n, true, BTreeMap::new(), &mut out)?,
+                        Piece::Kept { orig, at: r, n } => {
+                            p.moved_rows(attrs, inner, s, Some(orig), r, n, false, std::mem::take(&mut adrift), &mut out)?;
+                            above = (attrs, inner);
+                        }
+                    }
+                }
+                copied = end;
+                row = row.saturating_add(repeat);
+                rows_end = Some(end);
             }
             Ev::Start { name: "table:table-row", attrs, empty } if sheet.is_some() => {
                 let s = sheet.unwrap_or(0);
@@ -1414,10 +2118,20 @@ fn patch_content(
             }
             Ev::End { name: "table:table" } if sheet.is_some() => {
                 let s = sheet.take().unwrap_or(0);
-                if p.has_rows_from(s, row) {
+                // First row, in the new numbering, that the file's rows did not reach.
+                let tail = if p.moved(s) { row_cursor.next } else { row };
+                if !adrift.is_empty() || p.has_rows_from(s, tail) {
                     let insert_at = rows_end.unwrap_or(at).max(copied);
                     out.push_str(&xml[copied..insert_at]);
-                    p.new_rows(s, row, &mut out)?;
+                    let mut from = tail;
+                    if !adrift.is_empty() {
+                        // No row followed the deleted ones: the drawings go in the next row.
+                        p.moved_row("", "", s, None, tail, p.plan[s].get(&tail), 1, true, std::mem::take(&mut adrift), &mut out)?;
+                        from = tail + 1;
+                    }
+                    if p.has_rows_from(s, from) {
+                        p.new_rows(s, from, &mut out)?;
+                    }
                     copied = insert_at;
                 }
                 table_done = true;
@@ -1445,12 +2159,14 @@ fn patch_content(
 // Saves into a copy of the original package: every part other than the edited cells,
 // including styles, column widths, charts and images, is carried over unchanged.
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
-    if wb.structure_changed() {
-        // The saved file is the original with edited cells replaced in place, and that cannot
-        // yet follow rows or columns that have moved. Refusing is better than a wrong file.
-        return Err("Rows or columns have been inserted or deleted in this file, and saving that while \
-                    keeping the file's formatting is not built yet. Undo those steps to save."
-            .to_string());
+    let moved = wb.structure_changed();
+    if moved && wb.unreadable_formulas() > 0 {
+        // Their references cannot be updated, so the saved file would calculate wrongly.
+        return Err(format!(
+            "Rows or columns have been inserted or deleted, and this file has {} formulas this build cannot \
+             read and so cannot update to match. Undo those steps to save.",
+            wb.unreadable_formulas()
+        ));
     }
     let pkg = zip::Zip::open(&original.package).map_err(|e| format!("The original file can no longer be read: {}.", e))?;
     let content = pkg.read("content.xml", MAX_XML)?.ok_or("The original file has no content.xml.")?;
@@ -1459,12 +2175,22 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let styles = pkg.read("styles.xml", MAX_XML)?.unwrap_or_default();
     let styles = std::str::from_utf8(&styles).unwrap_or("");
     let excluded = not_comparable(wb);
-    let mut patched = Some(patch_content(xml, styles, wb, &excluded, original.sheets)?.into_bytes());
+    // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
+    let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
+    let mut patched = Some(patch_content(&xml, styles, wb, &excluded, original.sheets)?.into_bytes());
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {
         let data = match name {
             "content.xml" => patched.take().unwrap_or_default(),
+            // Embedded charts keep the addresses of their data in their own content.
+            _ if moved && name.ends_with("/content.xml") => {
+                let data = pkg.read(name, MAX_XML)?.unwrap_or_default();
+                match std::str::from_utf8(&data).map(|text| rewrite_addresses(text, wb, true)) {
+                    Ok(Cow::Owned(text)) => text.into_bytes(),
+                    _ => data,
+                }
+            }
             _ => pkg.read(name, MAX_XML)?.unwrap_or_default(),
         };
         let entry = (name.to_string(), data, name == "mimetype");
