@@ -67,7 +67,12 @@ Operator's direction, which has governed everything since:
 - The source code is used only to validate the result.
 - The agent and operator choose the target: WebAssembly in the browser. Calc first.
 
+The five prompts, verbatim, are in the README under "The prompts".
+
 ## 4. Calc, first working version (51 min)
+
+Prompt, verbatim: "the rule is use those two files and only source code as validation not source
+code for everything"
 
 Added:
 
@@ -97,6 +102,10 @@ Measured: 100,000 order lines with 300,006 formulas built in 0.5 s; an edit that
 - The agent proposed a six-stage roadmap; the operator chose "a push towards full Calc".
 
 ## 6. Roadmap stage 1: safe to show (1 h 49 min)
+
+Prompt, verbatim: "a push towards full cal, this shows what wayfinder can do and the output fed
+into an agent with minimal prompts from the operator, we have a a quickly built application that
+runs locally on a machine even if it is served on a website"
 
 Added:
 

@@ -83,6 +83,35 @@ section, in [CHANGELOG.md](CHANGELOG.md).
 
 ![OpenOffice's own 20-sheet test workbook, opened and checked](docs/openoffice-test-workbook.png)
 
+## The prompts
+
+These are the operator's messages exactly as typed, spelling included.
+
+Setting the direction, five messages in six minutes (14:16 to 14:22):
+
+> i;m not asking you tyo build from source code. but from the docuementation and the specification that wayfinder has done the esam qustion from those two docuemnts can we build it
+
+> you and i decide the target. we could do web assembly - highly performant that runs in brwoser. it's to show the art of the possilbe
+
+> why do you need them. do calc first use those two documents
+
+> you could use the source code as vlaidation right
+
+> as you always have access to code. so like wayfinder is rapid application understanding and usng agentic ai to move quickly
+
+The prompt that produced the first working spreadsheet, 51 minutes later:
+
+> the rule is use those two files and only source code as validation not source code for everything
+
+The prompt that produced undo and formatting-preserving save, verified in OpenOffice, 1 hour
+49 minutes later:
+
+> a push towards full cal, this shows what wayfinder can do and the output fed into an agent with minimal prompts from the operator, we have a a quickly built application that runs locally on a machine even if it is served on a website
+
+The agent's instructions also included the two Wayfinder documents and standing rules on
+how to work and report. The other prompts in the session were questions and are counted in
+[CHANGELOG.md](CHANGELOG.md).
+
 ## What this shows, and what it does not
 
 It shows that once the behaviour and rules of an old application are written down and traceable,
