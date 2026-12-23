@@ -10,6 +10,9 @@ const MAX_DEPTH: u32 = 64;
 pub const ABS_COL: u8 = 1;
 pub const ABS_ROW: u8 = 2;
 pub const ABS_SHEET: u8 = 4;
+// The column or row part no longer exists; shown as #REF! in its place.
+pub const BAD_COL: u8 = 8;
+pub const BAD_ROW: u8 = 16;
 pub const SAME_SHEET: i32 = -1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,6 +140,91 @@ impl Expr {
     }
 }
 
+// What became of a reference after cells were copied, moved, inserted or deleted.
+pub enum Moved {
+    Same,
+    To(CRef, CRef),
+    Gone,
+}
+
+// Rebuilds an expression, passing every cell and range reference through `f`.
+// Returns None when nothing changed. A reference that is gone becomes #REF!.
+pub fn rewrite(e: &Expr, f: &mut dyn FnMut(&CRef, &CRef) -> Moved) -> Option<Expr> {
+    let gone = || Some(Expr::Err(crate::value::err::NO_REF));
+    match e {
+        Expr::Ref(r) => match f(r, r) {
+            Moved::Same => None,
+            Moved::To(a, _) => Some(Expr::Ref(a)),
+            Moved::Gone => gone(),
+        },
+        Expr::Range(a, b) => match f(a, b) {
+            Moved::Same => None,
+            Moved::To(x, y) => Some(Expr::Range(x, y)),
+            Moved::Gone => gone(),
+        },
+        Expr::Neg(x) => rewrite(x, f).map(|n| Expr::Neg(Box::new(n))),
+        Expr::Plus(x) => rewrite(x, f).map(|n| Expr::Plus(Box::new(n))),
+        Expr::Percent(x) => rewrite(x, f).map(|n| Expr::Percent(Box::new(n))),
+        Expr::Paren(x) => rewrite(x, f).map(|n| Expr::Paren(Box::new(n))),
+        Expr::Bin(_, a, b) | Expr::RangeOp(a, b) => {
+            let (x, y) = (rewrite(a, f), rewrite(b, f));
+            if x.is_none() && y.is_none() {
+                return None;
+            }
+            let (x, y) = (Box::new(x.unwrap_or_else(|| (**a).clone())), Box::new(y.unwrap_or_else(|| (**b).clone())));
+            Some(match e {
+                Expr::Bin(op, ..) => Expr::Bin(*op, x, y),
+                _ => Expr::RangeOp(x, y),
+            })
+        }
+        Expr::Func(_, args) | Expr::Unknown(_, args) => {
+            let new: Vec<Option<Expr>> = args.iter().map(|a| rewrite(a, f)).collect();
+            if new.iter().all(|n| n.is_none()) {
+                return None;
+            }
+            let args: Vec<Expr> = new.into_iter().zip(args).map(|(n, old)| n.unwrap_or_else(|| old.clone())).collect();
+            Some(match e {
+                Expr::Func(fun, _) => Expr::Func(*fun, args),
+                Expr::Unknown(name, _) => Expr::Unknown(name.clone(), args),
+                _ => unreachable!(),
+            })
+        }
+        _ => None,
+    }
+}
+
+// Moves the relative parts of a reference, as when a formula is copied to another cell.
+// A part that would leave the sheet is marked as gone.
+fn shift_ref(r: &CRef, rows: i64, cols: i64) -> CRef {
+    let mut out = *r;
+    if r.flags & (ABS_ROW | BAD_ROW) == 0 {
+        match u32::try_from(r.row as i64 + rows).ok().filter(|&v| v < MAX_ROW) {
+            Some(v) => out.row = v,
+            None => out.flags |= BAD_ROW,
+        }
+    }
+    if r.flags & (ABS_COL | BAD_COL) == 0 {
+        match u32::try_from(r.col as i64 + cols).ok().filter(|&v| v < MAX_COL) {
+            Some(v) => out.col = v,
+            None => out.flags |= BAD_COL,
+        }
+    }
+    out
+}
+
+// The expression as it reads when its formula is copied `rows` down and `cols` across.
+pub fn shifted(e: &Expr, rows: i64, cols: i64) -> Expr {
+    rewrite(e, &mut |a, b| {
+        let (x, y) = (shift_ref(a, rows, cols), shift_ref(b, rows, cols));
+        if x == *a && y == *b {
+            Moved::Same
+        } else {
+            Moved::To(x, y)
+        }
+    })
+    .unwrap_or_else(|| e.clone())
+}
+
 pub fn col_name(mut col: u32) -> String {
     let mut s = Vec::new();
     loop {
@@ -154,7 +242,12 @@ fn is_ident(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80
 }
 
+fn gone_here(b: &[u8], i: usize) -> bool {
+    b.len() >= i + 5 && b[i..i + 5].eq_ignore_ascii_case(b"#REF!")
+}
+
 // Parses `$?LETTERS$?DIGITS` starting at `i`; returns the reference and the end offset.
+// Either part may be `#REF!`, as OpenOffice writes a reference to a deleted column or row.
 fn scan_cell(b: &[u8], mut i: usize) -> Option<(u32, u32, u8, usize)> {
     let mut flags = 0;
     if b.get(i) == Some(&b'$') {
@@ -163,7 +256,13 @@ fn scan_cell(b: &[u8], mut i: usize) -> Option<(u32, u32, u8, usize)> {
     }
     let mut col: u32 = 0;
     let mut n = 0;
-    while let Some(c) = b.get(i).filter(|c| c.is_ascii_alphabetic()) {
+    if gone_here(b, i) {
+        flags |= BAD_COL;
+        col = 1;
+        n = 1;
+        i += 5;
+    }
+    while let Some(c) = b.get(i).filter(|c| c.is_ascii_alphabetic() && flags & BAD_COL == 0) {
         col = col * 26 + (c.to_ascii_uppercase() - b'A') as u32 + 1;
         n += 1;
         i += 1;
@@ -180,7 +279,13 @@ fn scan_cell(b: &[u8], mut i: usize) -> Option<(u32, u32, u8, usize)> {
     }
     let mut row: u64 = 0;
     let mut d = 0;
-    while let Some(c) = b.get(i).filter(|c| c.is_ascii_digit()) {
+    if gone_here(b, i) {
+        flags |= BAD_ROW;
+        row = 1;
+        d = 1;
+        i += 5;
+    }
+    while let Some(c) = b.get(i).filter(|c| c.is_ascii_digit() && flags & BAD_ROW == 0) {
         row = row * 10 + (c - b'0') as u64;
         d += 1;
         i += 1;
@@ -460,6 +565,11 @@ impl<'a> Parser<'a> {
                 Err(err::PAIR_EXPECTED)
             }
             b'#' => {
+                // `#REF!9`: a reference whose column no longer exists.
+                if let Some((col, row, flags, end)) = self.cell_here(self.pos) {
+                    self.pos = end;
+                    return self.range_tail(CRef { sheet: SAME_SHEET, col, row, flags });
+                }
                 let rest = self.src[self.pos..].to_ascii_uppercase();
                 for (lit, code) in [
                     ("#N/A", err::NA),
@@ -784,11 +894,19 @@ fn print_cell(r: &CRef, out: &mut String) {
     if r.flags & ABS_COL != 0 {
         out.push('$');
     }
-    out.push_str(&col_name(r.col));
+    if r.flags & BAD_COL != 0 {
+        out.push_str("#REF!");
+    } else {
+        out.push_str(&col_name(r.col));
+    }
     if r.flags & ABS_ROW != 0 {
         out.push('$');
     }
-    out.push_str(&(r.row + 1).to_string());
+    if r.flags & BAD_ROW != 0 {
+        out.push_str("#REF!");
+    } else {
+        out.push_str(&(r.row + 1).to_string());
+    }
 }
 
 fn print_ref(r: &CRef, odf: bool, with_sheet: bool, names: &dyn Fn(u16) -> String, out: &mut String) {

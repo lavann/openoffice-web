@@ -367,6 +367,77 @@ pub extern "C" fn wb_copy(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
     out(s.into_bytes());
 }
 
+/// Copies or moves a block of cells. Relative references are adjusted as in OpenOffice.
+#[no_mangle]
+pub extern "C" fn wb_copy_cells(
+    sheet: u32,
+    r1: u32,
+    c1: u32,
+    r2: u32,
+    c2: u32,
+    to_sheet: u32,
+    dr1: u32,
+    dc1: u32,
+    dr2: u32,
+    dc2: u32,
+    cut: u32,
+) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        let src = area(sheet, r1, c1, r2, c2);
+        if cut != 0 {
+            wb.move_range(src, dr1, dc1)
+        } else {
+            wb.copy_range(src, area(to_sheet, dr1, dc1, dr2, dc2))
+        }
+    }))
+}
+
+/// Fills a selection from its first row (down) or first column (right). A selection one
+/// row high or one column wide is filled from the cells just before it.
+#[no_mangle]
+pub extern "C" fn wb_fill(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, right: u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        let a = area(sheet, r1, c1, r2, c2);
+        if (right == 0 && a.r2 == 0) || (right != 0 && a.c2 == 0) {
+            return Ok(0);
+        }
+        let (src, dst) = if right == 0 {
+            let first = if a.r1 == a.r2 { a.r1.saturating_sub(1) } else { a.r1 };
+            (Area { r1: first, r2: first, ..a }, Area { r1: first + 1, r2: a.r2.max(first + 1), ..a })
+        } else {
+            let first = if a.c1 == a.c2 { a.c1.saturating_sub(1) } else { a.c1 };
+            (Area { c1: first, c2: first, ..a }, Area { c1: first + 1, c2: a.c2.max(first + 1), ..a })
+        };
+        wb.copy_range(src, dst)
+    }))
+}
+
+/// Sorts the rows of a range by one column.
+#[no_mangle]
+pub extern "C" fn wb_sort(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, key_col: u32, ascending: u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.sort_range(area(sheet, r1, c1, r2, c2), key_col, ascending != 0)
+    }))
+}
+
+/// The block of filled cells around a cell, as `r1\tc1\tr2\tc2\theading`, where heading is 1
+/// when the block's first row looks like column headings.
+#[no_mangle]
+pub extern "C" fn wb_region(sheet: u32, row: u32, col: u32) {
+    let (a, heading) = WB.with(|w| {
+        let wb = w.borrow();
+        let a = wb.region(sheet as u16, row, col);
+        (a, wb.has_heading(a))
+    });
+    out(format!("{}\t{}\t{}\t{}\t{}", a.r1, a.c1, a.r2, a.c2, heading as u8).into_bytes());
+}
+
 /// Sum and count of the numbers in a range, as `sum\tcount`.
 #[no_mangle]
 pub extern "C" fn wb_stat(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {

@@ -430,6 +430,58 @@ fn e2981_edited_cells_keep_their_number_format() {
     assert_eq!(ods::load(&saved).unwrap().differing, 0);
 }
 
+fn ar(range: &str) -> calc_engine::workbook::Area {
+    let (a, b) = range.split_once(':').unwrap_or((range, range));
+    let ((r1, c1), (r2, c2)) = (at(a), at(b));
+    calc_engine::workbook::Area { sheet: 0, r1, c1, r2, c2 }
+}
+
+fn typed(wb: &Workbook, a: &str) -> String {
+    let (r, c) = at(a);
+    wb.input_text(0, r, c)
+}
+
+// Specification, "Calculation, charts, and presentation": reference updates are a distinct
+// stage. Each expectation below was confirmed by OpenOffice 4.1.17 doing the same operation.
+#[test]
+fn spec_reference_updates_on_copy_move_and_sort() {
+    let mut wb = Workbook::new();
+    for (a, v) in [
+        ("A1", "5"), ("A2", "3"), ("A3", "9"),
+        ("B1", "=A1*2"), ("B2", "=$A$1+A2"), ("B3", "=SUM(A1:A3)"),
+        ("C1", "=A1+A2"), ("C2", "x"), ("C3", "=A3"),
+    ] {
+        set(&mut wb, a, v);
+    }
+    // Copying moves relative references and leaves absolute ones.
+    wb.copy_range(ar("B1:B2"), ar("D1")).unwrap();
+    assert_eq!((typed(&wb, "D1"), typed(&wb, "D2")), ("=C1*2".to_string(), "=$A$1+C2".to_string()));
+    // Filling a larger destination repeats the source.
+    wb.copy_range(ar("B1"), ar("B5:B7")).unwrap();
+    assert_eq!(typed(&wb, "B7"), "=A7*2");
+    // A reference pushed off the sheet keeps its shape and becomes an error.
+    wb.copy_range(ar("B1"), ar("A9")).unwrap();
+    assert_eq!((typed(&wb, "A9"), show(&wb, "A9")), ("=#REF!9*2".to_string(), "#REF!".to_string()));
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "A9"), "");
+
+    // Moving cells: references to them follow; a range only partly moved does not.
+    wb.move_range(ar("A1:A2"), 0, 5).unwrap();
+    assert_eq!((typed(&wb, "C1"), show(&wb, "C1")), ("=F1+F2".to_string(), "8".to_string()));
+    assert_eq!((typed(&wb, "B1"), typed(&wb, "B2")), ("=F1*2".to_string(), "=$F$1+F2".to_string()));
+    assert_eq!((typed(&wb, "B3"), show(&wb, "B3")), ("=SUM(A1:A3)".to_string(), "9".to_string()));
+    wb.undo().unwrap();
+    assert_eq!((typed(&wb, "C1"), show(&wb, "B3")), ("=A1+A2".to_string(), "17".to_string()));
+
+    // Sorting rows: numbers ascending, formulas keep pointing at their own row.
+    wb.sort_range(ar("A1:C3"), 0, true).unwrap();
+    assert_eq!((show(&wb, "A1"), show(&wb, "A2"), show(&wb, "A3")), ("3".to_string(), "5".to_string(), "9".to_string()));
+    assert_eq!((typed(&wb, "B2"), show(&wb, "C1")), ("=A2*2".to_string(), "x".to_string()));
+    wb.sort_range(ar("A1:C3"), 2, false).unwrap();
+    assert_eq!(show(&wb, "C1"), "x", "text sorts after numbers, so first when descending");
+    assert_eq!(wb.region(0, 1, 1), ar("A1:D3"));
+}
+
 // Documentation ch.4 and ch.11: an edit is a recorded change that can be reversed as one step.
 #[test]
 fn edits_can_be_undone_and_redone() {

@@ -1,9 +1,44 @@
 // Applies edits to an .ods file through the engine and saves it back into a copy of the
-// original, keeping its formatting. Usage: edit IN.ods OUT.ods [Sheet.A1=text ...]
-// With --new in place of IN.ods the edits go into a new, empty workbook.
+// original, keeping its formatting. Usage: edit IN.ods OUT.ods [EDIT ...]
+// With --new in place of IN.ods the edits go into a new, empty workbook. An EDIT is one of:
+//   Sheet.A1=text              type into a cell
+//   @copy=Sheet.A1:B2>D5:E9    copy a block (the destination may be a multiple of it)
+//   @move=Sheet.A1:B2>D5       move a block
+//   @sort=Sheet.A1:E10>C+      sort rows by column C, ascending (+) or descending (-)
 use calc_engine::formula::parse_cell;
 use calc_engine::ods;
-use calc_engine::workbook::Workbook;
+use calc_engine::workbook::{Area, Workbook};
+
+fn range(sheet: u16, text: &str) -> Result<Area, String> {
+    let (a, b) = text.split_once(':').unwrap_or((text, text));
+    let (c1, r1, _) = parse_cell(a).ok_or_else(|| format!("not a cell: {}", a))?;
+    let (c2, r2, _) = parse_cell(b).ok_or_else(|| format!("not a cell: {}", b))?;
+    Ok(Area { sheet, r1: r1.min(r2), c1: c1.min(c2), r2: r1.max(r2), c2: c1.max(c2) })
+}
+
+fn operation(wb: &mut Workbook, name: &str, spec: &str) -> Result<usize, String> {
+    let (source, target) = spec.split_once('>').ok_or_else(|| format!("no '>' in: {}", spec))?;
+    let (sheet, cells) = source.split_once('.').ok_or_else(|| format!("no sheet in: {}", source))?;
+    let s = wb.sheet_index(sheet).ok_or_else(|| format!("no sheet named {}", sheet))?;
+    let src = range(s, cells)?;
+    match name {
+        "@copy" => {
+            let dst = range(s, target)?;
+            wb.copy_range(src, dst)
+        }
+        "@move" => {
+            let dst = range(s, target)?;
+            wb.move_range(src, dst.r1, dst.c1)
+        }
+        "@sort" => {
+            let ascending = !target.ends_with('-');
+            let column = target.trim_end_matches(['+', '-']);
+            let (key, _, _) = parse_cell(&format!("{}1", column)).ok_or_else(|| format!("not a column: {}", column))?;
+            wb.sort_range(src, key, ascending)
+        }
+        _ => Err(format!("unknown operation: {}", name)),
+    }
+}
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -16,6 +51,11 @@ fn run() -> Result<(), String> {
     let original = ods::Original { package: bytes, sheets: wb.sheets.len() };
     for edit in &args[2..] {
         let (target, text) = edit.split_once('=').ok_or_else(|| format!("not an edit: {}", edit))?;
+        if target.starts_with('@') {
+            let n = operation(&mut wb, target, text)?;
+            println!("{} {}: {} formulas recalculated", target, text, n);
+            continue;
+        }
         let (sheet, cell) = target.rsplit_once('.').ok_or_else(|| format!("no sheet in: {}", target))?;
         let s = wb.sheet_index(sheet).ok_or_else(|| format!("no sheet named {}", sheet))?;
         let (c, r, _) = parse_cell(cell).ok_or_else(|| format!("not a cell: {}", cell))?;

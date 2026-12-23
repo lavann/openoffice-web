@@ -1,5 +1,5 @@
 use crate::eval::{result_fmt, Ctx};
-use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW, SAME_SHEET};
+use crate::formula::{self, CRef, Expr, Moved, MAX_COL, MAX_ROW, SAME_SHEET};
 use crate::value::{self, err, Fmt, Value};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -168,6 +168,7 @@ pub enum Input {
 }
 
 // What a cell held before an edit, for undo.
+#[derive(Clone)]
 enum Snap {
     Empty,
     Value(Cell),
@@ -179,6 +180,8 @@ struct Change {
     row: u32,
     col: u32,
     before: Snap,
+    // The cell's entry in `style_from` before the edit (None: it had none).
+    style: Option<Option<u64>>,
 }
 
 const MAX_UNDO_STEPS: usize = 200;
@@ -203,12 +206,23 @@ pub struct Workbook {
     // When set, edits are recorded for undo and for saving back into the original file.
     pub tracking: bool,
     edited: FxMap<u64, ()>,
+    // Formatting travels with copied, moved and sorted cells. For a cell whose content came
+    // from elsewhere: the cell of the opened file whose format it now has (None: no format).
+    style_from: FxMap<u64, Option<u64>>,
     current: Vec<Change>,
     undo: Vec<Vec<Change>>,
     redo: Vec<Vec<Change>>,
 }
 
-fn cell_key(sheet: u16, row: u32, col: u32) -> u64 {
+fn sort_number(v: &Value) -> f64 {
+    match v {
+        Value::Num(n) => *n,
+        Value::Bool(true) => 1.0,
+        _ => 0.0,
+    }
+}
+
+pub fn cell_key(sheet: u16, row: u32, col: u32) -> u64 {
     (sheet as u64) << 32 | (col as u64) << 20 | row as u64
 }
 
@@ -240,6 +254,7 @@ impl Workbook {
             rng: std::cell::Cell::new(0x9e37_79b9_7f4a_7c15),
             tracking: false,
             edited: FxMap::default(),
+            style_from: FxMap::default(),
             current: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -428,6 +443,9 @@ impl Workbook {
     }
 
     pub fn area(&self, a: &CRef, b: &CRef, home: u16) -> Option<Area> {
+        if (a.flags | b.flags) & (formula::BAD_COL | formula::BAD_ROW) != 0 {
+            return None;
+        }
         let sheet = self.resolve(a, home)?;
         Some(Area {
             sheet,
@@ -677,17 +695,52 @@ impl Workbook {
         self.edited.insert(cell_key(sheet, row, col), ());
         if self.current.len() <= MAX_UNDO_CELLS {
             let before = self.snapshot(sheet, row, col);
-            self.current.push(Change { sheet, row, col, before });
+            let style = self.style_from.get(&cell_key(sheet, row, col)).copied();
+            self.current.push(Change { sheet, row, col, before, style });
         }
+    }
+
+    // Which cell of the opened file a cell's format comes from.
+    fn origin(&self, sheet: u16, row: u32, col: u32) -> Option<u64> {
+        let key = cell_key(sheet, row, col);
+        self.style_from.get(&key).copied().unwrap_or(Some(key))
+    }
+
+    fn restyle(&mut self, sheet: u16, row: u32, col: u32, origin: Option<u64>) {
+        if !self.tracking || row >= MAX_ROW || col >= MAX_COL {
+            return;
+        }
+        self.record(sheet, row, col);
+        let key = cell_key(sheet, row, col);
+        if origin == Some(key) {
+            self.style_from.remove(&key);
+        } else {
+            self.style_from.insert(key, origin);
+        }
+    }
+
+    // For saving: Some(origin) when the cell's format came from another cell of the file.
+    pub fn style_origin(&self, sheet: u16, row: u32, col: u32) -> Option<Option<u64>> {
+        self.style_from.get(&cell_key(sheet, row, col)).copied()
+    }
+
+    pub fn style_origins(&self) -> impl Iterator<Item = u64> + '_ {
+        self.style_from.values().filter_map(|v| *v)
     }
 
     // Puts back what each cell held, returning the changes that would reverse this.
     fn apply(&mut self, step: Vec<Change>) -> Vec<Change> {
         let mut inverse = Vec::with_capacity(step.len());
         for ch in step.into_iter().rev() {
-            let Change { sheet, row, col, before } = ch;
-            inverse.push(Change { sheet, row, col, before: self.snapshot(sheet, row, col) });
-            self.edited.insert(cell_key(sheet, row, col), ());
+            let Change { sheet, row, col, before, style } = ch;
+            let key = cell_key(sheet, row, col);
+            let style_now = self.style_from.get(&key).copied();
+            inverse.push(Change { sheet, row, col, before: self.snapshot(sheet, row, col), style: style_now });
+            match style {
+                Some(origin) => self.style_from.insert(key, origin),
+                None => self.style_from.remove(&key),
+            };
+            self.edited.insert(key, ());
             match before {
                 Snap::Empty => self.store(sheet, row, col, None),
                 Snap::Value(c) => self.store(sheet, row, col, Some(c)),
@@ -737,6 +790,246 @@ impl Workbook {
             self.pending.push((a.sheet, r, c));
         }
         Ok(self.finish_edit())
+    }
+
+    // Filled cells of an area as (row offset, column offset, content).
+    fn lift(&self, a: Area) -> Vec<(u32, u32, Snap)> {
+        let mut at = Vec::new();
+        if let Some(sh) = self.sheets.get(a.sheet as usize) {
+            for c in a.c1..=a.c2.min(sh.cols.len().saturating_sub(1) as u32) {
+                if let Some(col) = sh.cols.get(c as usize) {
+                    at.extend(col.slice(a.r1, a.r2).0.iter().map(|&r| (r, c)));
+                }
+            }
+        }
+        at.into_iter().map(|(r, c)| (r - a.r1, c - a.c1, self.snapshot(a.sheet, r, c))).collect()
+    }
+
+    fn wipe(&mut self, a: Area) {
+        for (r, c, _) in self.lift(a) {
+            let (r, c) = (a.r1 + r, a.c1 + c);
+            self.record(a.sheet, r, c);
+            self.store(a.sheet, r, c, None);
+            self.pending.push((a.sheet, r, c));
+        }
+    }
+
+    // Writes lifted content with its top-left corner at the given cell.
+    fn drop_at(&mut self, sheet: u16, row: u32, col: u32, cells: &[(u32, u32, Snap)], adjust: &dyn Fn(&Expr, u32, u32) -> Expr) {
+        for (dr, dc, snap) in cells {
+            let (r, c) = (row.saturating_add(*dr), col.saturating_add(*dc));
+            if r >= MAX_ROW || c >= MAX_COL {
+                continue;
+            }
+            self.record(sheet, r, c);
+            match snap {
+                Snap::Empty => self.store(sheet, r, c, None),
+                Snap::Value(cell) => self.store(sheet, r, c, Some(cell.clone())),
+                Snap::Formula { expr, src, fmt } => {
+                    let expr = if src.is_some() { expr.clone() } else { adjust(expr, *dr, *dc) };
+                    self.put_formula(sheet, r, c, expr, src.clone(), *fmt, None);
+                }
+            }
+            self.pending.push((sheet, r, c));
+        }
+    }
+
+    // Copies cells; relative references move with them. A destination that is a whole
+    // multiple of the source is filled by repeating it.
+    pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
+        self.check_editable(dst.sheet, dst.r1, dst.c1)?;
+        let (h, w) = (src.r2 - src.r1 + 1, src.c2 - src.c1 + 1);
+        let (dh, dw) = (dst.r2 - dst.r1 + 1, dst.c2 - dst.c1 + 1);
+        let down = if dh % h == 0 { dh / h } else { 1 };
+        let across = if dw % w == 0 { dw / w } else { 1 };
+        let cells = self.lift(src);
+        if h as u64 * w as u64 * down as u64 * across as u64 > 5_000_000 {
+            return Err("That would fill more than five million cells; nothing was changed.".to_string());
+        }
+        let origins = self.origins(src);
+        for i in 0..down {
+            for k in 0..across {
+                let (r, c) = (dst.r1 + i * h, dst.c1 + k * w);
+                if r >= MAX_ROW || c >= MAX_COL {
+                    continue;
+                }
+                self.wipe(Area { sheet: dst.sheet, r1: r, c1: c, r2: (r + h - 1).min(MAX_ROW - 1), c2: (c + w - 1).min(MAX_COL - 1) });
+                let (rows, cols) = (r as i64 - src.r1 as i64, c as i64 - src.c1 as i64);
+                self.drop_at(dst.sheet, r, c, &cells, &|e, _, _| formula::shifted(e, rows, cols));
+                self.restyle_block(dst.sheet, r, c, w, &origins);
+            }
+        }
+        Ok(self.finish_edit())
+    }
+
+    // Format origins of every cell of an area, row by row; empty when nothing is tracked.
+    fn origins(&self, a: Area) -> Vec<Option<u64>> {
+        if !self.tracking {
+            return Vec::new();
+        }
+        (a.r1..=a.r2).flat_map(|r| (a.c1..=a.c2).map(move |c| (r, c))).map(|(r, c)| self.origin(a.sheet, r, c)).collect()
+    }
+
+    fn restyle_block(&mut self, sheet: u16, row: u32, col: u32, width: u32, origins: &[Option<u64>]) {
+        for (i, origin) in origins.iter().enumerate() {
+            self.restyle(sheet, row + i as u32 / width, col + i as u32 % width, *origin);
+        }
+    }
+
+    // Moves cells within a sheet. References to the moved cells follow them, wherever
+    // the formula is; the moved formulas otherwise keep pointing where they did.
+    pub fn move_range(&mut self, src: Area, row: u32, col: u32) -> Result<usize, String> {
+        self.check_editable(src.sheet, row, col)?;
+        let (rows, cols) = (row as i64 - src.r1 as i64, col as i64 - src.c1 as i64);
+        if (rows, cols) == (0, 0) {
+            return Ok(0);
+        }
+        let follow = |home: u16, a: &CRef, b: &CRef| -> Moved {
+            let sheet = if a.sheet == SAME_SHEET { home as i32 } else { a.sheet };
+            let inside = sheet == src.sheet as i32 && src.contains(a.row, a.col) && src.contains(b.row, b.col);
+            if !inside {
+                return Moved::Same;
+            }
+            let to = |r: &CRef| CRef { row: (r.row as i64 + rows) as u32, col: (r.col as i64 + cols) as u32, ..*r };
+            Moved::To(to(a), to(b))
+        };
+        let cells = self.lift(src);
+        let origins = self.origins(src);
+        let width = src.c2 - src.c1 + 1;
+        self.rewrite_formulas(Some(src), &follow);
+        self.wipe(src);
+        // The cells left behind lose their format, as in OpenOffice.
+        self.restyle_block(src.sheet, src.r1, src.c1, width, &vec![None; origins.len()]);
+        let dst = Area {
+            sheet: src.sheet,
+            r1: row,
+            c1: col,
+            r2: (row + (src.r2 - src.r1)).min(MAX_ROW - 1),
+            c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
+        };
+        self.wipe(dst);
+        let home = src.sheet;
+        self.drop_at(home, row, col, &cells, &|e, _, _| {
+            formula::rewrite(e, &mut |a, b| follow(home, a, b)).unwrap_or_else(|| e.clone())
+        });
+        self.restyle_block(home, row, col, width, &origins);
+        Ok(self.finish_edit())
+    }
+
+    // Passes every reference of every formula outside `skip` through `f`.
+    fn rewrite_formulas(&mut self, skip: Option<Area>, f: &dyn Fn(u16, &CRef, &CRef) -> Moved) {
+        let mut changed = Vec::new();
+        for fc in self.formulas.iter().filter(|fc| fc.live && fc.src.is_none()) {
+            if skip.map_or(false, |a| a.sheet == fc.sheet && a.contains(fc.row, fc.col)) {
+                continue;
+            }
+            if let Some(expr) = formula::rewrite(&fc.expr, &mut |a, b| f(fc.sheet, a, b)) {
+                changed.push((fc.sheet, fc.row, fc.col, expr, fc.fmt));
+            }
+        }
+        for (sheet, row, col, expr, fmt) in changed {
+            self.record(sheet, row, col);
+            self.put_formula(sheet, row, col, expr, None, fmt, None);
+            self.pending.push((sheet, row, col));
+        }
+    }
+
+    // Sorts the rows of an area by one of its columns. Numbers come before text and
+    // empty cells last, in either direction.
+    pub fn sort_range(&mut self, a: Area, key_col: u32, ascending: bool) -> Result<usize, String> {
+        self.check_editable(a.sheet, a.r1, a.c1)?;
+        let (used, used_cols) = self.sheets[a.sheet as usize].extent();
+        if used == 0 || a.r1 >= used || a.c1 >= used_cols {
+            return Ok(0);
+        }
+        let a = Area { r2: a.r2.min(used - 1), c2: a.c2.min(used_cols - 1), ..a };
+        let width = a.c2 - a.c1 + 1;
+        if (a.r2 - a.r1 + 1) as u64 * width as u64 > 5_000_000 {
+            return Err("That is more than five million cells to sort; nothing was changed.".to_string());
+        }
+        let rank = |v: &Value| match v {
+            Value::Empty => 2,
+            Value::Text(_) => 1,
+            _ => 0,
+        };
+        let mut order: Vec<(u32, Value)> = (a.r1..=a.r2).map(|r| (r, self.value_at(a.sheet, r, key_col))).collect();
+        order.sort_by(|(_, x), (_, y)| {
+            let (rx, ry) = (rank(x), rank(y));
+            if rx == 2 || ry == 2 {
+                return rx.cmp(&ry);
+            }
+            let by_value = match (x, y) {
+                (Value::Text(p), Value::Text(q)) => crate::eval::collate(p, q, false),
+                (Value::Text(_), _) | (_, Value::Text(_)) => rx.cmp(&ry),
+                _ => sort_number(x).partial_cmp(&sort_number(y)).unwrap_or(std::cmp::Ordering::Equal),
+            };
+            if ascending {
+                by_value
+            } else {
+                by_value.reverse()
+            }
+        });
+        // Read every row that moves before writing any of them.
+        let moves: Vec<(u32, u32, Vec<(u32, u32, Snap)>, Vec<Option<u64>>)> = order
+            .iter()
+            .enumerate()
+            .map(|(i, (from, _))| (a.r1 + i as u32, *from))
+            .filter(|(to, from)| to != from)
+            .map(|(to, from)| {
+                let line = Area { r1: from, r2: from, ..a };
+                (to, from, self.lift(line), self.origins(line))
+            })
+            .collect();
+        for (to, from, cells, origins) in &moves {
+            self.wipe(Area { r1: *to, r2: *to, ..a });
+            let moved = *to as i64 - *from as i64;
+            self.drop_at(a.sheet, *to, a.c1, cells, &|e, _, _| formula::shifted(e, moved, 0));
+            self.restyle_block(a.sheet, *to, a.c1, width, origins);
+        }
+        Ok(self.finish_edit())
+    }
+
+    // The block of filled cells around a cell: grown until a blank row and column surround it.
+    pub fn region(&self, sheet: u16, row: u32, col: u32) -> Area {
+        let mut a = Area { sheet, r1: row, c1: col, r2: row, c2: col };
+        let Some(sh) = self.sheets.get(sheet as usize) else { return a };
+        let filled = |r1: u32, c1: u32, r2: u32, c2: u32| {
+            (c1..=c2).any(|c| sh.cols.get(c as usize).map_or(false, |col| !col.slice(r1, r2).0.is_empty()))
+        };
+        loop {
+            let before = a;
+            let (left, right) = (a.c1.saturating_sub(1), (a.c2 + 1).min(MAX_COL - 1));
+            let (up, down) = (a.r1.saturating_sub(1), (a.r2 + 1).min(MAX_ROW - 1));
+            if a.r1 > 0 && filled(up, left, up, right) {
+                a.r1 = up;
+            }
+            if a.r2 + 1 < MAX_ROW && filled(down, left, down, right) {
+                a.r2 = down;
+            }
+            if a.c1 > 0 && filled(a.r1, left, a.r2, left) {
+                a.c1 = left;
+            }
+            if a.c2 + 1 < MAX_COL && filled(a.r1, right, a.r2, right) {
+                a.c2 = right;
+            }
+            if a == before {
+                return a;
+            }
+        }
+    }
+
+    // A first row of text above a row that is not all text is taken to be column headings.
+    pub fn has_heading(&self, a: Area) -> bool {
+        if a.r1 == a.r2 {
+            return false;
+        }
+        let kinds = |row: u32| -> (usize, usize) {
+            let values: Vec<Value> = (a.c1..=a.c2).map(|c| self.value_at(a.sheet, row, c)).collect();
+            let text = values.iter().filter(|v| matches!(v, Value::Text(_))).count();
+            (text, values.iter().filter(|v| !matches!(v, Value::Empty)).count())
+        };
+        let (first, second) = (kinds(a.r1), kinds(a.r1 + 1));
+        first.1 > 0 && first.0 == first.1 && second.0 < second.1
     }
 
     // Dirty-state handling: marks every formula that depends on a changed cell.

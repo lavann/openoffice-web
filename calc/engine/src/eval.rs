@@ -73,7 +73,7 @@ fn collation_weight(c: char) -> u32 {
     }
 }
 
-fn collate(a: &str, b: &str, case_sensitive: bool) -> Ordering {
+pub(crate) fn collate(a: &str, b: &str, case_sensitive: bool) -> Ordering {
     match a.chars().map(collation_weight).cmp(b.chars().map(collation_weight)) {
         // Lower case sorts before upper case when all else is equal.
         Ordering::Equal if case_sensitive => a.chars().map(char::is_uppercase).cmp(b.chars().map(char::is_uppercase)),

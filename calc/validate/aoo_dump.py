@@ -2,6 +2,7 @@
 # OpenOffice and writes what OpenOffice sees - contents and formatting - as JSON.
 # Usage: aoo_dump.py IN.ods OUT.json [Sheet.A1=text ...]   or   aoo_dump.py --quit
 import json
+import os
 import sys
 import time
 
@@ -89,6 +90,42 @@ def arg(name, value):
     return p
 
 
+def operate(doc, name, spec):
+    # The same operations as the engine's edit tool, done by OpenOffice.
+    source, target = spec.split(">", 1)
+    sheet_name, cells = source.split(".", 1)
+    sh = doc.Sheets.getByName(sheet_name)
+    src = sh.getCellRangeByName(cells)
+    if name == "@sort":
+        from com.sun.star.table import TableSortField
+        field = TableSortField()
+        column = sh.getCellRangeByName(target.rstrip("+-") + "1").CellAddress.Column
+        field.Field = column - src.RangeAddress.StartColumn
+        field.IsAscending = not target.endswith("-")
+        field.IsCaseSensitive = False
+        desc = list(src.createSortDescriptor())
+        for p in desc:
+            if p.Name == "SortFields":
+                p.Value = uno.Any("[]com.sun.star.table.TableSortField", (field,))
+            elif p.Name == "ContainsHeader":
+                p.Value = False
+        uno.invoke(src, "sort", (uno.Any("[]com.sun.star.beans.PropertyValue", tuple(desc)),))
+        return
+    dst = sh.getCellRangeByName(target).RangeAddress
+    a = src.RangeAddress
+    if name == "@move":
+        sh.moveRange(sh.getCellByPosition(dst.StartColumn, dst.StartRow).CellAddress, a)
+        return
+    # Copy, repeating the block when the destination is a whole multiple of it.
+    h, w = a.EndRow - a.StartRow + 1, a.EndColumn - a.StartColumn + 1
+    dh, dw = dst.EndRow - dst.StartRow + 1, dst.EndColumn - dst.StartColumn + 1
+    down = dh // h if dh % h == 0 else 1
+    across = dw // w if dw % w == 0 else 1
+    for i in range(down):
+        for k in range(across):
+            sh.copyRange(sh.getCellByPosition(dst.StartColumn + k * w, dst.StartRow + i * h).CellAddress, a)
+
+
 def main():
     ctx = connect()
     desktop = ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
@@ -106,8 +143,14 @@ def main():
     # Optional edits (Sheet.A1=text), made by OpenOffice itself as a reference.
     for edit in sys.argv[3:]:
         target, text = edit.split("=", 1)
+        if target.startswith("@"):
+            operate(doc, target, text)
+            continue
         sheet, cell = target.rsplit(".", 1)
         doc.Sheets.getByName(sheet).getCellRangeByName(cell).setFormula(text)
+    if os.environ.get("AOO_SAVE"):
+        # Keep OpenOffice's own version of the edited file, to see how it writes things.
+        doc.storeToURL(uno.systemPathToFileUrl(os.environ["AOO_SAVE"]), ())
     result = {"loaded": snapshot(doc, True)}
     doc.calculateAll()
     result["recalculated"] = snapshot(doc, False)

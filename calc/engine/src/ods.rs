@@ -935,6 +935,91 @@ fn style_kinds(sources: &[&str]) -> HashMap<String, Fmt> {
     kinds
 }
 
+// Finds the cell style (its own, or its column's default) of each cell of the original file
+// whose format now belongs to another cell.
+fn collect_styles(xml: &str, wb: &Workbook) -> HashMap<u64, String> {
+    let mut wanted: HashMap<u16, BTreeMap<u32, Vec<u32>>> = HashMap::new();
+    for key in wb.style_origins() {
+        let (s, r, c) = ((key >> 32) as u16, (key & 0xf_ffff) as u32, ((key >> 20) & 0xfff) as u32);
+        wanted.entry(s).or_default().entry(r).or_default().push(c);
+    }
+    let mut found = HashMap::new();
+    if wanted.is_empty() {
+        return found;
+    }
+    let mut rd = Reader::new(xml);
+    let mut sheet: Option<u16> = None;
+    let mut seen = 0u16;
+    let mut row = 0u32;
+    let mut columns: Vec<(u32, String)> = Vec::new();
+    let repeated = |attrs: &str, name: &str| -> u32 { xml::attr(attrs, name).and_then(|v| v.parse().ok()).unwrap_or(1).max(1) };
+    while let Ok(Some(ev)) = rd.next() {
+        match ev {
+            Ev::Start { name: "table:table", empty, .. } => {
+                if sheet.is_some() {
+                    if !empty && rd.skip().is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                if !empty {
+                    sheet = Some(seen);
+                }
+                seen += 1;
+                row = 0;
+                columns.clear();
+            }
+            Ev::End { name: "table:table" } => sheet = None,
+            Ev::Start { name: "table:table-column", attrs, .. } if sheet.is_some() => {
+                let end = columns.last().map_or(0, |c| c.0).saturating_add(repeated(attrs, "table:number-columns-repeated"));
+                columns.push((end, xml::attr(attrs, "table:default-cell-style-name").map_or(String::new(), |s| s.into_owned())));
+            }
+            Ev::Start { name: "table:table-row", attrs, empty } if sheet.is_some() => {
+                let repeat = repeated(attrs, "table:number-rows-repeated");
+                let body = rd.pos();
+                if !empty && rd.skip().is_err() {
+                    break;
+                }
+                let last = row.saturating_add(repeat - 1);
+                let rows = wanted.get(&sheet.unwrap_or(0)).filter(|rows| rows.range(row..=last).next().is_some());
+                if let Some(rows) = rows {
+                    // (first column after the cell, its own style)
+                    let mut cells: Vec<(u32, Option<String>)> = Vec::new();
+                    let mut inner = Reader::new(element_body(xml, body, rd.pos(), empty));
+                    while let Ok(Some(ev)) = inner.next() {
+                        let Ev::Start { name, attrs, empty } = ev else { continue };
+                        if !empty && inner.skip().is_err() {
+                            break;
+                        }
+                        if name == "table:table-cell" || name == "table:covered-table-cell" {
+                            let end = cells.last().map_or(0, |c| c.0).saturating_add(repeated(attrs, "table:number-columns-repeated"));
+                            cells.push((end, xml::attr(attrs, "table:style-name").map(|s| s.into_owned())));
+                        }
+                    }
+                    for (&r, cols) in rows.range(row..=last) {
+                        for &c in cols {
+                            // Only a cell the file contains has a format; see `patch_cell`.
+                            let Some((_, own)) = cells.iter().find(|(end, _)| c < *end) else { continue };
+                            let style = own.as_deref().or_else(|| columns.iter().find(|(end, _)| c < *end).map(|(_, s)| s.as_str()));
+                            if let Some(style) = style.filter(|s| !s.is_empty()) {
+                                found.insert(crate::workbook::cell_key(sheet.unwrap_or(0), r, c), style.to_string());
+                            }
+                        }
+                    }
+                }
+                row = row.saturating_add(repeat);
+            }
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => {
+                if rd.skip().is_err() {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 // The type the original file stored for a cell's value.
 fn stored_kind(attrs: &str) -> Option<Fmt> {
     Some(match xml::attr(attrs, "office:value-type")?.as_ref() {
@@ -960,6 +1045,8 @@ struct Patch<'a> {
     // The current sheet's columns: (first column after this group, default cell style).
     columns: RefCell<Vec<(u32, String)>>,
     has_default: bool,
+    // Style of each cell of the original file whose format has travelled to another cell.
+    origin_styles: HashMap<u64, String>,
 }
 
 impl<'a> Patch<'a> {
@@ -994,6 +1081,7 @@ impl<'a> Patch<'a> {
             kinds: style_kinds(&[styles, &xml[..xml.find("<office:body").unwrap_or(xml.len())]]),
             columns: RefCell::new(Vec::new()),
             has_default: styles.contains("style:name=\"Default\""),
+            origin_styles: collect_styles(xml, wb),
         }
     }
 
@@ -1147,9 +1235,32 @@ impl<'a> Patch<'a> {
     ) -> Result<(), String> {
         let cell = self.wb.cell(sheet as u16, r, c);
         let replace_formula = mode == Mode::Edited || !matches!(cell, Some(Cell::Formula(_)));
-        start_tag(name, attrs, &|k| VALUE_ATTRS.contains(&k) || (replace_formula && FORMULA_ATTRS.contains(&k)), out);
-        let own_style = xml::attr(attrs, "table:style-name");
-        let styled_as = if in_file { self.style_kind(own_style.as_deref(), c) } else { Fmt::General };
+        // A cell whose content was copied, moved or sorted here takes the format of the
+        // cell it came from, as in OpenOffice.
+        let carried: Option<Option<&str>> = self
+            .wb
+            .style_origin(sheet as u16, r, c)
+            .map(|origin| origin.and_then(|k| self.origin_styles.get(&k)).map(|s| s.as_str()));
+        start_tag(
+            name,
+            attrs,
+            &|k| {
+                VALUE_ATTRS.contains(&k)
+                    || (replace_formula && FORMULA_ATTRS.contains(&k))
+                    || (carried.is_some() && k == "table:style-name")
+            },
+            out,
+        );
+        let kept = xml::attr(attrs, "table:style-name");
+        let (own_style, in_file): (Option<&str>, bool) = match carried {
+            Some(Some(style)) => {
+                attr("table:style-name", style, out);
+                (Some(style), true)
+            }
+            Some(None) => (None, false),
+            None => (kept.as_deref(), in_file),
+        };
+        let styled_as = if in_file { self.style_kind(own_style, c) } else { Fmt::General };
         let mut value = String::new();
         match (mode, cell) {
             (Mode::Strip, Some(Cell::Formula(_))) | (_, None) => value.push('>'),

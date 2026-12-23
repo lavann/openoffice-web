@@ -42,6 +42,25 @@
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
   let editing = false, editCell = null, editInitial = '', dragging = false, drawQueued = false;
   let headW = 46, rowScale = 1;
+  // Column widths the user has dragged, per sheet; not saved with the file.
+  const widths = new Map();
+  let resizing = null, clip = null;
+  const W = c => widths.get(sheet + ':' + c) || COL_W;
+  // Left edge of a column on screen; columns far off screen get a far-off answer.
+  function colX(c) {
+    if (c <= left) return headW - (left - c) * COL_W;
+    let x = headW;
+    for (let i = left; i < c; i++) {
+      x += W(i);
+      if (x > 1e5) break;
+    }
+    return x;
+  }
+  function colAt(x) {
+    let c = left, edge = headW + W(c);
+    while (x >= edge && c < MAX_COL - 1) edge += W(++c);
+    return c;
+  }
 
   function colName(c) {
     let s = '';
@@ -49,7 +68,11 @@
     return s;
   }
   const fullRows = () => Math.max(1, Math.floor((scroller.clientHeight - HEAD_H) / ROW_H));
-  const fullCols = () => Math.max(1, Math.floor((scroller.clientWidth - headW) / COL_W));
+  const fullCols = () => {
+    let n = 0;
+    for (let x = headW + W(left); x <= scroller.clientWidth && n < 200; x += W(left + n)) n++;
+    return Math.max(1, n);
+  };
 
   function refresh() {
     wasm.wb_info();
@@ -103,7 +126,8 @@
 
   function ensureVisible(r, c) {
     if (r < top) top = r; else if (r >= top + fullRows()) top = r - fullRows() + 1;
-    if (c < left) left = c; else if (c >= left + fullCols()) left = c - fullCols() + 1;
+    if (c < left) left = c;
+    else while (left < c && colX(c) + W(c) > scroller.clientWidth) left++;
     layout();
   }
 
@@ -123,8 +147,9 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const rows = Math.ceil((h - HEAD_H) / ROW_H);
     headW = Math.max(46, 16 + 8 * String(top + rows).length);
-    const cols = Math.ceil((w - headW) / COL_W);
-    const X = c => headW + (c - left) * COL_W, Y = r => HEAD_H + (r - top) * ROW_H;
+    let cols = 0;
+    for (let x = headW; x < w && left + cols < MAX_COL; x += W(left + cols)) cols++;
+    const X = colX, Y = r => HEAD_H + (r - top) * ROW_H;
     const r1 = Math.min(sel.r, sel.r2), r2 = Math.max(sel.r, sel.r2), c1 = Math.min(sel.c, sel.c2), c2 = Math.max(sel.c, sel.c2);
 
     ctx.fillStyle = '#fff';
@@ -145,7 +170,7 @@
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = 0; i <= rows; i++) { ctx.moveTo(headW, HEAD_H + i * ROW_H + 0.5); ctx.lineTo(w, HEAD_H + i * ROW_H + 0.5); }
-    for (let i = 0; i <= cols; i++) { ctx.moveTo(headW + i * COL_W + 0.5, HEAD_H); ctx.lineTo(headW + i * COL_W + 0.5, h); }
+    for (let i = 0; i <= cols; i++) { const x = X(left + i) + 0.5; ctx.moveTo(x, HEAD_H); ctx.lineTo(x, h); }
     ctx.stroke();
 
     wasm.wb_view(sheet, top, left, rows, cols);
@@ -156,22 +181,22 @@
       const a = line.indexOf('\t'), b = line.indexOf('\t', a + 1), c = line.indexOf('\t', b + 1);
       const row = +line.slice(0, a), col = +line.slice(a + 1, b), kind = line.slice(b + 1, c);
       let text = line.slice(c + 1);
-      const x = X(col), y = Y(row), mid = y + ROW_H / 2 + 1;
+      const x = X(col), y = Y(row), mid = y + ROW_H / 2 + 1, cw = W(col);
       ctx.save();
       ctx.beginPath();
-      ctx.rect(x + 1, y + 1, COL_W - 2, ROW_H - 2);
+      ctx.rect(x + 1, y + 1, cw - 2, ROW_H - 2);
       ctx.clip();
       ctx.fillStyle = kind === 'e' ? '#b3261e' : '#1f1f1f';
       if (kind === 'n') {
-        if (ctx.measureText(text).width > COL_W - 8) text = '###';
+        if (ctx.measureText(text).width > cw - 8) text = '###';
         ctx.textAlign = 'right';
-        ctx.fillText(text, x + COL_W - 5, mid);
+        ctx.fillText(text, x + cw - 5, mid);
       } else if (kind === 't') {
         ctx.textAlign = 'left';
         ctx.fillText(text, x + 5, mid);
       } else {
         ctx.textAlign = 'center';
-        ctx.fillText(text, x + COL_W / 2, mid);
+        ctx.fillText(text, x + cw / 2, mid);
       }
       ctx.restore();
     }
@@ -179,7 +204,7 @@
     ctx.strokeStyle = '#1a73e8';
     if (r1 !== r2 || c1 !== c2) { ctx.lineWidth = 1; ctx.strokeRect(sx + 0.5, sy + 0.5, sw, sh); }
     ctx.lineWidth = 2;
-    ctx.strokeRect(X(sel.c) + 1, Y(sel.r) + 1, COL_W - 1, ROW_H - 1);
+    ctx.strokeRect(X(sel.c) + 1, Y(sel.r) + 1, W(sel.c) - 1, ROW_H - 1);
     ctx.restore();
 
     ctx.fillStyle = '#f5f5f5';
@@ -192,11 +217,12 @@
     ctx.font = FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (let i = 0; i < cols && left + i < MAX_COL; i++) ctx.fillText(colName(left + i), headW + i * COL_W + COL_W / 2, HEAD_H / 2 + 1);
+    for (let i = 0; i < cols && left + i < MAX_COL; i++) ctx.fillText(colName(left + i), X(left + i) + W(left + i) / 2, HEAD_H / 2 + 1);
     for (let i = 0; i < rows && top + i < MAX_ROW; i++) ctx.fillText(String(top + i + 1), headW / 2, HEAD_H + i * ROW_H + ROW_H / 2 + 1);
     ctx.strokeStyle = '#cfcfcf';
     ctx.lineWidth = 1;
     ctx.beginPath();
+    for (let i = 1; i <= cols; i++) { const x = X(left + i) + 0.5; ctx.moveTo(x, 4); ctx.lineTo(x, HEAD_H - 4); }
     ctx.moveTo(0, HEAD_H + 0.5); ctx.lineTo(w, HEAD_H + 0.5);
     ctx.moveTo(headW + 0.5, 0); ctx.lineTo(headW + 0.5, h);
     ctx.stroke();
@@ -230,13 +256,13 @@
 
   function placeEditor() {
     if (!editing || editor.hidden) return;
-    const x = headW + (editCell.c - left) * COL_W, y = HEAD_H + (editCell.r - top) * ROW_H;
+    const x = colX(editCell.c), y = HEAD_H + (editCell.r - top) * ROW_H;
     const visible = x >= headW && y >= HEAD_H && x < scroller.clientWidth && y < scroller.clientHeight;
     editor.style.visibility = visible ? 'visible' : 'hidden';
     editor.style.left = x + 'px';
     editor.style.top = y + 'px';
     editor.style.height = (ROW_H + 1) + 'px';
-    editor.style.width = Math.max(COL_W + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
+    editor.style.width = Math.max(W(editCell.c) + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
   }
 
   function startEdit(text, inBar) {
@@ -304,13 +330,21 @@
   function cellAt(e) {
     const b = scroller.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
     if (x >= scroller.clientWidth || y >= scroller.clientHeight) return null;
-    return { r: top + Math.floor((y - HEAD_H) / ROW_H), c: left + Math.floor((x - headW) / COL_W), colHead: y < HEAD_H, rowHead: x < headW };
+    const c = colAt(Math.max(x, headW));
+    // Within a few pixels of a column's right edge, in the header: that edge can be dragged.
+    let edge = -1;
+    if (y < HEAD_H && x >= headW) {
+      if (Math.abs(colX(c) + W(c) - x) <= 4) edge = c;
+      else if (c > left && Math.abs(colX(c) - x) <= 4) edge = c - 1;
+    }
+    return { r: top + Math.floor((y - HEAD_H) / ROW_H), c, colHead: y < HEAD_H, rowHead: x < headW, edge, x };
   }
 
   scroller.addEventListener('mousedown', e => {
     const at = cellAt(e);
     if (!at || e.button !== 0) return;
     finishEdit();
+    if (at.edge >= 0) { resizing = { c: at.edge, x: at.x, w: W(at.edge) }; e.preventDefault(); return; }
     if (at.colHead && at.rowHead) sel = { r: 0, c: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1 };
     else if (at.colHead) sel = { r: 0, c: at.c, r2: MAX_ROW - 1, c2: at.c };
     else if (at.rowHead) sel = { r: at.r, c: 0, r2: at.r, c2: MAX_COL - 1 };
@@ -319,11 +353,22 @@
     requestDraw();
   });
   window.addEventListener('mousemove', e => {
-    if (!dragging) return;
+    if (resizing) {
+      const x = e.clientX - scroller.getBoundingClientRect().left;
+      widths.set(sheet + ':' + resizing.c, clamp(Math.round(resizing.w + x - resizing.x), 24, 800));
+      placeEditor();
+      requestDraw();
+      return;
+    }
+    if (!dragging) {
+      const at = scroller.contains(e.target) ? cellAt(e) : null;
+      scroller.style.cursor = at && at.edge >= 0 ? 'col-resize' : '';
+      return;
+    }
     const at = cellAt(e);
     if (at && (at.r !== sel.r2 || at.c !== sel.c2)) select(Math.max(at.r, top), Math.max(at.c, left), true, false);
   });
-  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mouseup', () => { dragging = false; resizing = null; });
   scroller.addEventListener('dblclick', e => {
     const at = cellAt(e);
     if (at && !at.colHead && !at.rowHead) startEdit(null, false);
@@ -346,6 +391,37 @@
     if (n < 0) say(redo ? 'Nothing to redo.' : 'Nothing to undo.');
     else say(`${redo ? 'Redone' : 'Undone'}; recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.`);
     refresh();
+  }
+
+  // Runs an engine operation and reports how many formulas it recalculated, or why it refused.
+  function run(verb, op) {
+    finishEdit();
+    clock();
+    const t0 = performance.now();
+    const n = op();
+    if (n < 0) say(outText(), true);
+    else say(`${verb}; recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.`);
+    refresh();
+    return n;
+  }
+  const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });
+
+  function fill(right) {
+    const b = box();
+    run(right ? 'Filled right' : 'Filled down', () => wasm.wb_fill(sheet, b.r1, b.c1, b.r2, b.c2, right ? 1 : 0));
+  }
+
+  function sort(ascending) {
+    let b = box();
+    if (b.r1 === b.r2 && b.c1 === b.c2) {
+      // One cell: sort the block of data around it, leaving a heading row in place.
+      wasm.wb_region(sheet, b.r1, b.c1);
+      const [r1, c1, r2, c2, header] = outText().split('\t').map(Number);
+      b = { r1: r1 + header, c1, r2, c2 };
+    }
+    if (b.r1 >= b.r2) { say('Nothing to sort: select the rows to sort, or a cell inside a block of data.'); return; }
+    run(`Sorted rows ${int(b.r1 + 1)} to ${int(Math.min(b.r2, info.sheets[sheet].rows - 1) + 1)} by column ${colName(sel.c)}`,
+      () => wasm.wb_sort(sheet, b.r1, b.c1, b.r2, b.c2, sel.c, ascending ? 1 : 0));
   }
 
   document.addEventListener('keydown', e => {
@@ -372,38 +448,50 @@
     else if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); $('file').click(); }
     else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); step(e.shiftKey); }
     else if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); step(true); }
+    else if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); fill(false); }
+    else if (ctrl && e.key.toLowerCase() === 'r') { e.preventDefault(); fill(true); }
     else if (!ctrl && !e.altKey && e.key.length === 1) { e.preventDefault(); startEdit(e.key, false); }
   });
 
-  document.addEventListener('copy', e => {
+  // Copying remembers where the cells came from, so that pasting inside this workbook
+  // brings formulas with adjusted references. Other programs get the displayed text.
+  function copyOut(e, cut) {
     if (editing || document.activeElement === fbar) return;
-    wasm.wb_copy(sheet, sel.r, sel.c, sel.r2, sel.c2);
-    e.clipboardData.setData('text/plain', outText());
+    const b = box();
+    wasm.wb_copy(sheet, b.r1, b.c1, b.r2, b.c2);
+    const text = outText();
+    const used = info.sheets[sheet];
+    clip = { sheet, r1: b.r1, c1: b.c1, r2: Math.min(b.r2, Math.max(used.rows - 1, b.r1)), c2: Math.min(b.c2, Math.max(used.cols - 1, b.c1)), text, cut };
+    e.clipboardData.setData('text/plain', text);
     e.preventDefault();
-  });
-  document.addEventListener('cut', e => {
-    if (editing || document.activeElement === fbar) return;
-    wasm.wb_copy(sheet, sel.r, sel.c, sel.r2, sel.c2);
-    e.clipboardData.setData('text/plain', outText());
-    e.preventDefault();
-    clearSelection();
-  });
+    say(cut ? 'Cut: the cells move when you paste.' : 'Copied.');
+  }
+  document.addEventListener('copy', e => copyOut(e, false));
+  document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', e => {
     if (editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
-    clock();
-    const t0 = performance.now();
-    const n = withText(text, (p, l) => wasm.wb_paste(sheet, Math.min(sel.r, sel.r2), Math.min(sel.c, sel.c2), p, l));
-    if (n < 0) say(outText(), true);
-    else say(`Pasted; recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.`);
-    refresh();
+    const b = box();
+    if (clip && clip.text === text) {
+      // Still the cells we copied, and unchanged since? Then paste the cells themselves.
+      wasm.wb_copy(clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
+      if (outText() === text && (!clip.cut || clip.sheet === sheet)) {
+        const from = clip;
+        if (from.cut) clip = null;
+        run(from.cut ? 'Moved' : 'Pasted', () => wasm.wb_copy_cells(from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
+        return;
+      }
+    }
+    run('Pasted', () => withText(text, (p, l) => wasm.wb_paste(sheet, b.r1, b.c1, p, l)));
   });
 
   function reset(name) {
     fileName = name;
     fileHandle = null;
+    clip = null;
+    widths.clear();
     sheet = 0;
     top = left = 0;
     sel = { r: 0, c: 0, r2: 0, c2: 0 };
@@ -475,6 +563,9 @@
   $('save').addEventListener('click', save);
   $('undo').addEventListener('click', () => { step(false); scroller.focus(); });
   $('redo').addEventListener('click', () => { step(true); scroller.focus(); });
+  $('sortAsc').addEventListener('click', () => { sort(true); scroller.focus(); });
+  $('sortDesc').addEventListener('click', () => { sort(false); scroller.focus(); });
+  $('fillDown').addEventListener('click', () => { fill(false); scroller.focus(); });
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
