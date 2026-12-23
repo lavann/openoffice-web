@@ -1,7 +1,101 @@
-# openoffice-web
+# OpenOffice Calc in the browser, built from Wayfinder's understanding of it
 
-Working folder for one question: can Apache OpenOffice be made to run entirely in a browser,
-loaded from the web but working on local files, so that no cloud provider ever holds the documents?
+A working spreadsheet that opens, calculates and saves OpenOffice files in a browser tab, built
+in an afternoon from two documents that Wayfinder produced about Apache OpenOffice.
+
+- **Part one** is for anyone deciding how to modernise an application: what was tested and what
+  happened.
+- **Part two** is for engineers: how it was built, how it was checked, and what is not done.
+
+# Part one: why this matters
+
+## Application modernisation
+
+Understanding an existing application can be one of the most time-consuming aspects of
+modernisation.
+
+Complex applications have often evolved over decades, through successive engineering teams,
+changing business requirements and multiple generations of technology. Understanding how they
+work, the business rules they implement and how they interact with other systems requires
+considerable investigation.
+
+Much of that investigation falls to an organisation's most experienced engineers. These are also
+some of its scarcest resources and the people best placed to work with customers, challenge
+requirements, shape the architecture and lead delivery.
+
+At Harten Technologies, we specialise in application modernisation. We built **Wayfinder**
+because we wanted to give our engineers that understanding much sooner.
+
+Wayfinder examines the existing application, reconstructs its behaviour and business rules, and
+identifies the relationships between its components and other systems. Engineers can examine the
+findings, trace them back to the implementation and establish what still needs to be resolved
+with the customer.
+
+We use Wayfinder in our own consultancy work and make it available to enterprise engineering
+teams and delivery partners.
+
+## The test
+
+If the understanding arrives sooner, how quickly can a working, modern application follow?
+
+We took Apache OpenOffice: an office suite whose code has evolved over decades and through
+several owners. Wayfinder examined it and produced two documents, a documentation set and a
+specification. Both are in [wayfinder/](wayfinder), exactly as produced.
+
+We then gave those two documents to an AI agent with three rules:
+
+- Build from the two documents, not from the original source code.
+- Use the original only to check the result.
+- Target something the original never ran on: WebAssembly, in a browser, with every file staying
+  on the user's machine.
+
+## The result
+
+| | |
+| --- | --- |
+| First working spreadsheet | 51 minutes, one prompt |
+| Undo, and saving that keeps the original's formatting | 1 hour 49 minutes, one prompt |
+| Formula results compared with those OpenOffice stored in its own 44 test files | 198,510 compared, 0 differ |
+| Files saved by the new application, opened in OpenOffice 4.1.17 | 44 files and 37 edits, 0 differences |
+| An edit that recalculates 100,007 formulas | 60 to 80 milliseconds |
+| Size of the whole application | One 666 KB file; no server, no install |
+| Where documents go | Nowhere: the page blocks all network access |
+
+The times are wall-clock and include waiting on compilers. They are recorded, section by
+section, in [CHANGELOG.md](CHANGELOG.md).
+
+![The demo sheet: 100,000 order lines](docs/demo-100k.png)
+
+![OpenOffice's own 20-sheet test workbook, opened and checked](docs/openoffice-test-workbook.png)
+
+## What this shows, and what it does not
+
+It shows that once the behaviour and rules of an old application are written down and traceable,
+a new implementation on a different platform can follow in hours, and can be checked against the
+original rather than taken on trust. Every rule taken from Wayfinder is a named test that cites
+its evidence.
+
+It does not show a finished product:
+
+- This is Calc only, and the first two of seven steps towards full Calc. See
+  [ROADMAP.md](ROADMAP.md).
+- It is a showcase of Wayfinder, not a competitor to existing browser office suites.
+- Wayfinder supplied the model and the rules. The file format and the meaning of each
+  spreadsheet function came from the public OpenDocument standard. Part two says exactly which
+  part came from where.
+- The time Wayfinder itself took to examine OpenOffice is not part of the figures above.
+
+## Try it
+
+Download [calc/dist/calc.html](calc/dist/calc.html) and open it. Type in a cell, build the demo
+sheet from the toolbar, or open any `.ods` file.
+
+# Part two: how it was built
+
+## The brief
+
+The question: can Apache OpenOffice be made to run entirely in a browser, loaded from the web but
+working on local files, so that no cloud provider ever holds the documents?
 
 Purpose (Lavan, 23 Dec 2026): a showcase of what Wayfinder can do, not a competitor to existing
 browser office suites.
@@ -15,16 +109,14 @@ Aim (Lavan, 23 Dec 2026): "a push towards full Calc. This shows what Wayfinder c
 output fed into an agent with minimal prompts from the operator: we have a quickly built
 application that runs locally on a machine even if it is served on a website."
 
+Hart is the AI agent; Lavan is the operator.
+
 In this repository:
 
 - [wayfinder/](wayfinder) - the two Wayfinder documents the application was built from.
-- [calc/dist/calc.html](calc/dist/calc.html) - the application: download it and open it.
+- [calc/dist/calc.html](calc/dist/calc.html) - the application.
 - [CHANGELOG.md](CHANGELOG.md) - what was built in each section and how long each took.
-- [ROADMAP.md](ROADMAP.md) - the six stages to full Calc.
-
-![The demo sheet: 100,000 order lines](docs/demo-100k.png)
-
-![OpenOffice's own 20-sheet test workbook, opened and checked](docs/openoffice-test-workbook.png)
+- [ROADMAP.md](ROADMAP.md) - the stages to full Calc.
 
 ## Calc (23 Dec 2026)
 
