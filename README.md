@@ -112,6 +112,22 @@ The agent's instructions also included the two Wayfinder documents and standing 
 how to work and report. The other prompts in the session were questions and are counted in
 [CHANGELOG.md](CHANGELOG.md).
 
+## What made it work
+
+Four things, and it needed all of them:
+
+- **Wayfinder documentation and specification:** what to build. The model, the rules, and the
+  hazards to design out.
+- **The Hart framework:** how to work. Hart is the agent framework we use at Harten. It acts on
+  a decision without asking again, checks before claiming, and reports what is not done. That is
+  why two prompts were enough and why this README lists its own gaps.
+- **Something to check against:** OpenOffice's own test files and a running copy of OpenOffice.
+  The "source code only as validation" rule turned that into the pass/fail test. It caught 232
+  formula differences and two save defects that neither the documents nor the framework would
+  have revealed.
+- **The public OpenDocument standard:** the file format and what each function computes, which
+  the Wayfinder documents did not contain.
+
 ## What this shows, and what it does not
 
 It shows that once the behaviour and rules of an old application are written down and traceable,
