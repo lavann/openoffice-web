@@ -95,6 +95,16 @@ def operate(doc, name, spec):
     source, target = spec.split(">", 1)
     sheet_name, cells = source.split(".", 1)
     sh = doc.Sheets.getByName(sheet_name)
+    if name in ("@insrows", "@delrows", "@inscols", "@delcols"):
+        if name.endswith("rows"):
+            lines, at = sh.Rows, int(cells) - 1
+        else:
+            lines, at = sh.Columns, sh.getCellRangeByName(cells + "1").CellAddress.Column
+        if name.startswith("@ins"):
+            lines.insertByIndex(at, int(target))
+        else:
+            lines.removeByIndex(at, int(target))
+        return
     src = sh.getCellRangeByName(cells)
     if name == "@sort":
         from com.sun.star.table import TableSortField

@@ -482,6 +482,46 @@ fn spec_reference_updates_on_copy_move_and_sort() {
     assert_eq!(wb.region(0, 1, 1), ar("A1:D3"));
 }
 
+// Specification, "Calculation, charts, and presentation": reference updates when rows and
+// columns are inserted or deleted. Formula texts confirmed against OpenOffice 4.1.17.
+#[test]
+fn spec_reference_updates_on_insert_and_delete() {
+    use calc_engine::workbook::LineOp;
+    let line = |rows: bool, at: u32, n: u32, insert: bool| LineOp { sheet: 0, rows, at, n, insert };
+    let mut wb = Workbook::new();
+    for (a, v) in [("A1", "1"), ("A2", "2"), ("A3", "3"), ("A4", "4"), ("B1", "=SUM(A1:A4)"), ("B2", "=A3*10"), ("C1", "=A4"), ("D1", "=$A$2")] {
+        set(&mut wb, a, v);
+    }
+    // Rows inserted inside a range widen it; references below move down.
+    wb.edit_lines(line(true, 1, 2, true)).unwrap();
+    assert_eq!((typed(&wb, "B1"), show(&wb, "B1")), ("=SUM(A1:A6)".to_string(), "10".to_string()));
+    assert_eq!((typed(&wb, "B4"), typed(&wb, "C1"), typed(&wb, "D1")), ("=A5*10".to_string(), "=A6".to_string(), "=$A$4".to_string()));
+    wb.undo().unwrap();
+    assert_eq!((typed(&wb, "B1"), typed(&wb, "B2")), ("=SUM(A1:A4)".to_string(), "=A3*10".to_string()));
+
+    // Deleting rows narrows ranges; a reference to a deleted cell becomes #REF!.
+    wb.edit_lines(line(true, 1, 2, false)).unwrap();
+    assert_eq!((typed(&wb, "B1"), show(&wb, "B1")), ("=SUM(A1:A2)".to_string(), "5".to_string()));
+    assert_eq!((typed(&wb, "C1"), typed(&wb, "D1"), show(&wb, "D1")), ("=A2".to_string(), "=$A$#REF!".to_string(), "#REF!".to_string()));
+    assert_eq!(show(&wb, "B2"), "", "the formula in a deleted row is gone");
+    wb.undo().unwrap();
+    assert_eq!((typed(&wb, "B2"), show(&wb, "B2"), typed(&wb, "D1")), ("=A3*10".to_string(), "30".to_string(), "=$A$2".to_string()));
+    wb.redo().unwrap();
+    assert_eq!(typed(&wb, "B1"), "=SUM(A1:A2)");
+    assert!(wb.structure_changed());
+
+    // Columns behave the same way.
+    wb.edit_lines(line(false, 0, 1, true)).unwrap();
+    assert_eq!((typed(&wb, "C1"), show(&wb, "B2")), ("=SUM(B1:B2)".to_string(), "4".to_string()));
+    wb.edit_lines(line(false, 0, 1, false)).unwrap();
+    assert_eq!((typed(&wb, "B1"), show(&wb, "B1")), ("=SUM(A1:A2)".to_string(), "5".to_string()));
+    for _ in 0..3 {
+        wb.undo().unwrap();
+    }
+    assert_eq!((typed(&wb, "B1"), show(&wb, "B1"), show(&wb, "A4")), ("=SUM(A1:A4)".to_string(), "10".to_string(), "4".to_string()));
+    assert!(!wb.structure_changed());
+}
+
 // Documentation ch.4 and ch.11: an edit is a recorded change that can be reversed as one step.
 #[test]
 fn edits_can_be_undone_and_redone() {

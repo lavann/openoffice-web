@@ -20,11 +20,13 @@ stopwatch, and no figure has been adjusted.
 | 5 | Review and roadmap | 15:14 | 15:21 | 8 min | 6 | Six-stage roadmap |
 | 6 | Roadmap stage 1: safe to show | 15:21 | 17:10 | 1 h 49 min | 1 | Done, verified in OpenOffice |
 | 7 | Publication | 17:33 | 17:38 | about 5 min | 2 | This repository |
+| 8 | After publication | 17:38 | 18:35 | not timed by section | 22 | README, prompts, public link |
+| 9 | Roadmap stage 2: everyday editing | 18:35 | 19:15 | about 40 min | 1 | Built and checked, one gap |
 
-From the first prompt to the end of stage 1: 3 hours 46 minutes. The two sections that built the
-application (4 and 6) took 2 hours 40 minutes and one prompt each.
+From the first prompt to the end of stage 1: 3 hours 46 minutes. The three sections that built
+the application (4, 6 and 9) took about 3 hours 20 minutes and one prompt each.
 
-Roadmap stages 2 to 6 have not been started; see [ROADMAP.md](ROADMAP.md).
+Roadmap stages 3 to 6 have not been started; see [ROADMAP.md](ROADMAP.md).
 
 ## Before the session: Wayfinder (61 h 43 min)
 
@@ -145,3 +147,39 @@ Tests: 19. Page size: 666 KB. Engine source: about 5,400 lines of Rust.
 - The operator's prompts added verbatim, and the four things that made the result possible.
 - The application served from a public link through GitHub Pages.
 - Rights stated: no licence granted yet.
+
+## 9. Roadmap stage 2: everyday editing (about 40 min)
+
+Prompt, verbatim: "ok cool. move to next piece4"
+
+Added:
+
+- Copy and paste inside the workbook carries formulas, with relative references adjusted and
+  absolute ones left. A destination that is a multiple of the source is filled by repeating it.
+- Fill down and fill right (Ctrl+D, Ctrl+R).
+- Cut and paste moves cells; references to them, anywhere in the workbook, follow.
+- Sort rows by a column, ascending or descending; a heading row is left in place.
+- Insert and delete rows and columns. Ranges grow and shrink, references move, and a reference
+  to something deleted becomes `#REF!` in the same form OpenOffice writes it (`$A$#REF!`).
+- All of the above can be undone and redone.
+- Column widths can be dragged.
+- `calc/validate/regress.sh`: every OpenOffice-judged check in one run.
+
+Verified against OpenOffice doing the same operation:
+
+- Copy, fill, move, sort: 18 operations in 9 cases, 0 differences.
+- Insert and delete rows and columns: 9 operations in 5 cases, 0 differences.
+- Everything from stage 1 re-run: 43 files unedited, 28 typed edits, the 198,532-formula
+  workbook; no change.
+
+Fixed (found by the OpenOffice check): a sorted, copied or moved cell kept the format of the
+cell it landed on, where OpenOffice moves the format with the cell.
+
+Not done in this stage:
+
+- A file that was opened cannot be saved after its rows or columns have been inserted or
+  deleted. Save refuses with an explanation; undoing makes the file savable again.
+- The error shown for a broken reference differs from OpenOffice's in some cases (the formula
+  text matches).
+
+Tests: 21. Page size: 767 KB.

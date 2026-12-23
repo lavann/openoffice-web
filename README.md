@@ -70,10 +70,11 @@ We then gave those two documents to an AI agent with three rules:
 | Wayfinder: analysis, documentation and specification of 8.7 million source lines | 61 hours 43 minutes |
 | First working spreadsheet | 51 minutes, one prompt |
 | Undo, and saving that keeps the original's formatting | 1 hour 49 minutes, one prompt |
+| Copy, fill, move, sort, and inserting and deleting rows and columns, with every formula adjusted | about 40 minutes, one prompt |
 | Formula results compared with those OpenOffice stored in its own 44 test files | 198,510 compared, 0 differ |
 | Files saved by the new application, opened in OpenOffice 4.1.17 | 44 files and 37 edits, 0 differences |
 | An edit that recalculates 100,007 formulas | 60 to 80 milliseconds |
-| Size of the whole application | One 666 KB file; no server, no install |
+| Size of the whole application | One 767 KB file; no server, no install |
 | Where documents go | Nowhere: the page blocks all network access |
 
 The build times are wall-clock and include waiting on compilers. They are recorded, section by
@@ -108,6 +109,11 @@ The prompt that produced undo and formatting-preserving save, verified in OpenOf
 
 > a push towards full cal, this shows what wayfinder can do and the output fed into an agent with minimal prompts from the operator, we have a a quickly built application that runs locally on a machine even if it is served on a website
 
+The prompt that produced everyday editing (copy, fill, move, sort, rows and columns), about 40
+minutes later:
+
+> ok cool. move to next piece4
+
 The agent's instructions also included the two Wayfinder documents and standing rules on
 how to work and report. The other prompts in the session were questions and are counted in
 [CHANGELOG.md](CHANGELOG.md).
@@ -137,7 +143,7 @@ its evidence.
 
 It does not show a finished product:
 
-- This is Calc only, and the first two of seven steps towards full Calc. See
+- This is Calc only: the first two of seven steps towards full Calc, and most of the third. See
   [ROADMAP.md](ROADMAP.md).
 - It is a showcase of Wayfinder, not a competitor to existing browser office suites.
 - Wayfinder supplied the model and the rules. The file format and the meaning of each
@@ -191,8 +197,8 @@ In this repository:
 
 ## Calc (23 Dec 2026)
 
-Open [calc/dist/calc.html](calc/dist/calc.html) in a browser (double-click it). It is one 666 KB
-file: a new spreadsheet engine written in Rust and compiled to WebAssembly (481 KB), plus a canvas
+Open [calc/dist/calc.html](calc/dist/calc.html) in a browser (double-click it). It is one 767 KB
+file: a new spreadsheet engine written in Rust and compiled to WebAssembly (552 KB), plus a canvas
 grid. There is no server and nothing to install. The page's own security policy forbids every
 network request, so a document cannot leave the machine.
 
@@ -202,12 +208,17 @@ What it does:
 - Saving a file that was opened keeps everything that was not edited: fonts, colours, column
   widths, number formats, charts, drawings, comments. Checked by opening the result in OpenOffice.
 - Undo and redo (Ctrl+Z, Ctrl+Y), 200 steps.
+- Copy and paste inside the workbook carries formulas and adjusts their references; cut and
+  paste moves cells and every reference to them follows. Fill down and right (Ctrl+D, Ctrl+R).
+- Sort rows by a column, either direction. Insert and delete rows and columns; formulas
+  everywhere are updated. Formats travel with copied, moved and sorted cells.
+- Column widths can be dragged.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
 - On open it recalculates every formula and tells you how many results agree with the values
   stored in the file.
 - Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a
-  running sum, copy and paste of values, protected sheets refuse edits.
+  running sum, protected sheets refuse edits.
 - A demo button builds up to 300,000 order lines with dependent formulas.
 
 Measured on this desktop (WebAssembly engine; Edge and Node 24):
@@ -220,7 +231,7 @@ Measured on this desktop (WebAssembly engine; Edge and Node 24):
 | Recalculate all 900,006 formulas (300,000 lines) | 212 ms |
 | Open OpenOffice's own 20-sheet test workbook (593,605 cells, 198,532 formulas) | 0.6 s |
 | Save 100,000 lines to `.ods` (4.8 MB) / reopen it | 1.4 s / 0.7 s |
-| Memory for 100,000 lines / 300,000 lines | 186 MB / 457 MB |
+| Memory for 100,000 lines / 300,000 lines | 192 MB / 465 MB |
 
 ### Where each part came from
 
@@ -250,6 +261,7 @@ of the group cited for that paragraph.
 | `e2981_save_reads_back_identically` | Documentation ch. 12 (E2981, E4389) |
 | `e2981_saving_an_opened_file_keeps_its_formatting`, `e2981_edited_cells_keep_their_number_format` | Documentation ch. 12 (E2981, E4389); the second records two defects found by opening saved files in OpenOffice |
 | `edits_can_be_undone_and_redone` | Documentation ch. 4 and 11 |
+| `spec_reference_updates_on_copy_move_and_sort`, `spec_reference_updates_on_insert_and_delete` | Specification, "Calculation, charts, and presentation": reference updates are a distinct stage (E4015, E4658, E4846). The specification names the stage; what each update must produce was established against OpenOffice |
 
 The remaining two tests (`common_functions`, `demo_workbook_is_consistent`) are not from Wayfinder.
 
@@ -315,6 +327,28 @@ This check found two defects, both fixed and now tests:
 - A number typed below a sheet's last row took on its column's default style. OpenOffice applies
   a column's default style only to cells the file contains.
 
+#### Everyday editing (stage 2)
+
+Each operation was done by the engine and, separately, by OpenOffice itself on the same file,
+and the two results compared: formulas, displayed values and formats.
+
+- Copy, fill, move and sort: 9 cases, 18 operations, on a purpose-made workbook and two of
+  OpenOffice's formatted test files. 0 differences.
+- Insert and delete rows and columns: 5 cases, 9 operations. 0 differences in formulas and
+  values.
+- Undoing a mix of these (rows inserted, a column deleted, typing, a sort) returns a formatted
+  file to one OpenOffice cannot tell from the original.
+- Inserting a row in the 198,532-formula workbook updates and recalculates every formula in
+  about 50 ms.
+
+One known difference: when a reference is broken (its column deleted, or copied off the edge of
+the sheet) the formula text matches OpenOffice (`=#REF!1*2`), but the engine shows `#REF!` where
+OpenOffice shows `#VALUE!` or `Err:522`. OpenOffice itself shows `#NAME?` for the same formula
+once the file is saved and reopened.
+
+This check found one more defect, fixed and now a test: a sorted, copied or moved cell kept
+the format of the cell it landed on. In OpenOffice the format travels with the cell.
+
 ### Not done
 
 - The page does not yet display number formats from a file: it shows `250` where OpenOffice
@@ -322,8 +356,12 @@ This check found two defects, both fixed and now tests:
   column widths are also kept on save but not drawn.
 - The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
   columns of each sheet.
-- No fill or reference adjustment on paste, no inserting or deleting rows and columns, no
-  sorting or filtering, no charts on screen.
+- A file that was opened cannot be saved after rows or columns have been inserted or deleted
+  in it. Save refuses and says so, because the formatting-preserving save cannot yet follow
+  cells that have moved; undoing those steps makes it savable again. New workbooks are not
+  affected.
+- Sorting uses one column and has no options. Column widths you drag are not saved. Cutting
+  to another sheet pastes values only. No filtering, no charts on screen.
 - Iterative calculation, array formulas, `INDIRECT`, `OFFSET`, `TEXT` and references across
   several sheets are not built (880 formulas in the test files).
 - The Save button's file picker was not exercised by the automated browser run; saving was
@@ -335,7 +373,7 @@ This check found two defects, both fixed and now tests:
 | Stage | Content | State |
 | --- | --- | --- |
 | 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
-| 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Next |
+| 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Built and checked, with one gap: saving an opened file after its rows or columns change |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Not started |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Not started |
 | 5 Scale | Less memory per cell; calculation off the main thread | Not started |
@@ -347,6 +385,7 @@ Encrypted files and `.xlsx` import can be added at any stage.
 
 - `calc/build.sh` (inside WSL) - runs the tests, the validation, and compiles the engine.
 - `node calc/bundle.mjs` (Windows) - writes `calc/dist/calc.html`.
+- `calc/validate/regress.sh` (inside WSL) - every OpenOffice-judged check in one run.
 - `calc/validate/roundtrip.sh IN.ods [Sheet.A1=text ...]` (inside WSL) - the OpenOffice check
   above, with `aoo_dump.py` (run by OpenOffice's own Python) and `compare.py`.
 - Toolchain added to the WSL user `aoo`: Rust 1.100 with the `wasm32-unknown-unknown` target

@@ -566,6 +566,16 @@
   $('sortAsc').addEventListener('click', () => { sort(true); scroller.focus(); });
   $('sortDesc').addEventListener('click', () => { sort(false); scroller.focus(); });
   $('fillDown').addEventListener('click', () => { fill(false); scroller.focus(); });
+  for (const [id, rows, insert] of [['insRow', 1, 1], ['delRow', 1, 0], ['insCol', 0, 1], ['delCol', 0, 0]]) {
+    $(id).addEventListener('click', () => {
+      const b = box(), at = rows ? b.r1 : b.c1, n = (rows ? b.r2 - b.r1 : b.c2 - b.c1) + 1;
+      const what = `${int(n)} ${rows ? 'row' : 'column'}${n === 1 ? '' : 's'}`;
+      if (n > 10000) { say(`That is ${what}. Select fewer; nothing was changed.`, true); return; }
+      const done = run(`${insert ? 'Inserted' : 'Deleted'} ${what}`, () => wasm.wb_lines(sheet, rows, at, n, insert));
+      if (done >= 0 && info.fromFile) say(msg.textContent + ' Note: this file cannot be saved with its formatting until that is undone.');
+      scroller.focus();
+    });
+  }
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;

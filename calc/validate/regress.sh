@@ -51,6 +51,16 @@ case_ "$t/testgui/data/bvt/sort.ods" '@sort=Sheet1.A1:E10>A+'
 case_ "$t/testgui/data/bvt/sort.ods" '@sort=Sheet1.A1:E10>C-' '@copy=Sheet1.A1:E2>A14' '@move=Sheet1.E1:E10>G1'
 case_ "$src/main/odk/examples/basic/sheet/adapting_to_euroland.ods" '@copy=Tabelle1.A3:E5>A9' '@move=Tabelle1.A3:B4>G3' '@sort=Tabelle1.A9:E11>A-'
 
+echo "== insert and delete rows and columns (formulas and values; the file is rewritten, so formatting is not compared)"
+case_ "$b" '@insrows=Sheet1.3>2'
+case_ "$b" '@delrows=Sheet1.2>2'
+case_ "$b" '@inscols=Sheet1.B>1'
+case_ "$b" '@delrows=Sheet1.1>6'
+case_ "$b" '@insrows=Sheet1.1>1' '@delcols=Sheet1.C>2' '@inscols=Sheet1.A>3' '@delrows=Sheet1.4>1' 'Sheet1.A1==SUM(D2:D7)'
+echo "== known difference: the formulas match, but OpenOffice shows a different error for a broken reference"
+case_ "$b" '@delcols=Sheet1.A>1'
+case_ "$b" '@copy=Sheet1.C2>A9'
+
 if [ "${1:-}" != quick ]; then
   echo "== the 198,532-formula workbook"
   case_ "$t/testgui/data/pvt/complex_19s.ods" 'BinaryArithmeticOperator.A13=7' 'BinaryArithmeticOperator.A16=-3.5'

@@ -187,6 +187,119 @@ struct Change {
 const MAX_UNDO_STEPS: usize = 200;
 const MAX_UNDO_CELLS: usize = 1_000_000;
 
+// Inserting or deleting whole rows or columns.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineOp {
+    pub sheet: u16,
+    pub rows: bool,
+    pub at: u32,
+    pub n: u32,
+    pub insert: bool,
+}
+
+impl LineOp {
+    fn inverse(self) -> LineOp {
+        LineOp { insert: !self.insert, ..self }
+    }
+
+    fn max(&self) -> u32 {
+        if self.rows {
+            MAX_ROW
+        } else {
+            MAX_COL
+        }
+    }
+
+    // Where a row or column ends up; None when it is deleted or pushed off the sheet.
+    fn index(&self, v: u32) -> Option<u32> {
+        if v < self.at {
+            Some(v)
+        } else if self.insert {
+            v.checked_add(self.n).filter(|&x| x < self.max())
+        } else if v >= self.at + self.n {
+            Some(v - self.n)
+        } else {
+            None
+        }
+    }
+
+    // Where a span of rows or columns ends up: it grows when lines are inserted inside it
+    // and shrinks when some of it is deleted. None when all of it is deleted.
+    fn span(&self, lo: u32, hi: u32) -> Option<(u32, u32)> {
+        let last = self.max() - 1;
+        if self.insert {
+            return Some((self.index(lo)?, if hi == last { last } else { self.index(hi)? }));
+        }
+        let end = self.at + self.n;
+        if lo >= self.at && hi < end {
+            return None;
+        }
+        let lo2 = if lo >= self.at && lo < end { self.at } else { self.index(lo)? };
+        let hi2 = if hi == last {
+            last
+        } else if hi >= self.at && hi < end {
+            self.at - 1
+        } else {
+            self.index(hi)?
+        };
+        Some((lo2, hi2))
+    }
+
+    // What becomes of a reference held by a formula on sheet `home`.
+    fn moved(&self, home: u16, a: &CRef, b: &CRef) -> Moved {
+        let sheet = if a.sheet == SAME_SHEET { home as i32 } else { a.sheet };
+        let bad = if self.rows { formula::BAD_ROW } else { formula::BAD_COL };
+        if sheet != self.sheet as i32 || (a.flags | b.flags) & bad != 0 {
+            return Moved::Same;
+        }
+        let get = |r: &CRef| if self.rows { r.row } else { r.col };
+        let put = |r: &CRef, v: Option<u32>| {
+            let mut out = *r;
+            match v {
+                Some(v) if self.rows => out.row = v,
+                Some(v) => out.col = v,
+                None => out.flags |= bad,
+            }
+            out
+        };
+        let (va, vb) = (get(a), get(b));
+        let (x, y) = if a == b {
+            let v = self.index(va);
+            (put(a, v), put(b, v))
+        } else {
+            match self.span(va.min(vb), va.max(vb)) {
+                Some((lo, hi)) if va <= vb => (put(a, Some(lo)), put(b, Some(hi))),
+                Some((lo, hi)) => (put(a, Some(hi)), put(b, Some(lo))),
+                None => (put(a, None), put(b, None)),
+            }
+        };
+        if x == *a && y == *b {
+            Moved::Same
+        } else {
+            Moved::To(x, y)
+        }
+    }
+
+    fn key(&self, key: u64) -> Option<u64> {
+        let (s, r, c) = ((key >> 32) as u16, (key & 0xf_ffff) as u32, ((key >> 20) & 0xfff) as u32);
+        if s != self.sheet {
+            Some(key)
+        } else if self.rows {
+            self.index(r).map(|r| cell_key(s, r, c))
+        } else {
+            self.index(c).map(|c| cell_key(s, r, c))
+        }
+    }
+}
+
+// One undoable step.
+enum Step {
+    Cells(Vec<Change>),
+    // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
+    // destroyed or rewrote (`restore`), and restore the record of edited cells.
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>> },
+}
+
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
     pub formulas: Vec<FCell>,
@@ -210,8 +323,10 @@ pub struct Workbook {
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
     current: Vec<Change>,
-    undo: Vec<Vec<Change>>,
-    redo: Vec<Vec<Change>>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    // Rows or columns inserted or deleted, net of undo, since the workbook was opened.
+    lines_changed: i32,
 }
 
 fn sort_number(v: &Value) -> f64 {
@@ -255,6 +370,7 @@ impl Workbook {
             tracking: false,
             edited: FxMap::default(),
             style_from: FxMap::default(),
+            lines_changed: 0,
             current: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -668,7 +784,7 @@ impl Workbook {
             self.undo.clear();
             self.redo.clear();
         } else if !self.current.is_empty() {
-            self.undo.push(std::mem::take(&mut self.current));
+            self.undo.push(Step::Cells(std::mem::take(&mut self.current)));
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -754,16 +870,173 @@ impl Workbook {
     // Reverses the last edit; None when there is nothing to undo.
     pub fn undo(&mut self) -> Option<usize> {
         let step = self.undo.pop()?;
-        let inverse = self.apply(step);
+        let (inverse, n) = self.reverse(step, -1);
         self.redo.push(inverse);
-        Some(self.recalc())
+        Some(n)
     }
 
     pub fn redo(&mut self) -> Option<usize> {
         let step = self.redo.pop()?;
-        let inverse = self.apply(step);
+        let (inverse, n) = self.reverse(step, 1);
         self.undo.push(inverse);
-        Some(self.recalc())
+        Some(n)
+    }
+
+    fn reverse(&mut self, step: Step, direction: i32) -> (Step, usize) {
+        match step {
+            Step::Cells(changes) => {
+                let inverse = self.apply(changes);
+                (Step::Cells(inverse), self.recalc())
+            }
+            Step::Lines { op, restore, edited, styles } => {
+                let back = op.inverse();
+                let now = (self.edited.clone(), self.style_from.clone());
+                let again = self.do_lines(back);
+                self.apply(restore);
+                self.edited = edited;
+                self.style_from = styles;
+                self.lines_changed += direction;
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1 }, self.recalc_all())
+            }
+        }
+    }
+
+    // True when rows or columns have been inserted or deleted since the workbook was opened.
+    pub fn structure_changed(&self) -> bool {
+        self.lines_changed != 0
+    }
+
+    // Inserts or deletes whole rows or columns. References everywhere follow the cells.
+    pub fn edit_lines(&mut self, op: LineOp) -> Result<usize, String> {
+        self.check_editable(op.sheet, 0, 0)?;
+        let what = if op.rows { "rows" } else { "columns" };
+        if op.n == 0 || op.at >= op.max() {
+            return Err(format!("There are no such {}.", what));
+        }
+        let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
+        let (used_rows, used_cols) = self.sheets[op.sheet as usize].extent();
+        let used = if op.rows { used_rows } else { used_cols };
+        if op.insert && used > op.at && used + op.n > op.max() {
+            return Err(format!("Inserting those {} would push filled cells off the sheet; nothing was changed.", what));
+        }
+        let (edited, styles) = (self.edited.clone(), self.style_from.clone());
+        let restore = self.do_lines(op);
+        if self.tracking {
+            self.lines_changed += 1;
+            self.undo.push(Step::Lines { op, restore, edited, styles });
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(self.recalc_all())
+    }
+
+    // Carries out a row or column operation and returns what is needed to reverse it:
+    // the cells it destroyed and the formulas it rewrote, as they were, at their old places.
+    fn do_lines(&mut self, op: LineOp) -> Vec<Change> {
+        let s = op.sheet as usize;
+        let mut restore = Vec::new();
+        if !op.insert {
+            let (rows, cols) = self.sheets[s].extent();
+            let gone = if op.rows {
+                Area { sheet: op.sheet, r1: op.at, r2: op.at + op.n - 1, c1: 0, c2: cols.saturating_sub(1) }
+            } else {
+                Area { sheet: op.sheet, r1: 0, r2: rows.saturating_sub(1), c1: op.at, c2: op.at + op.n - 1 }
+            };
+            for (dr, dc, before) in self.lift(gone) {
+                let (row, col) = (gone.r1 + dr, gone.c1 + dc);
+                let style = self.style_from.get(&cell_key(op.sheet, row, col)).copied();
+                restore.push(Change { sheet: op.sheet, row, col, before, style });
+                self.store(op.sheet, row, col, None);
+            }
+        }
+        let mut rewritten = Vec::new();
+        for (i, fc) in self.formulas.iter().enumerate().filter(|(_, fc)| fc.live && fc.src.is_none()) {
+            if let Some(expr) = formula::rewrite(&fc.expr, &mut |a, b| op.moved(fc.sheet, a, b)) {
+                rewritten.push((i, expr));
+            }
+        }
+        for (i, expr) in &mut rewritten {
+            let fc = &mut self.formulas[*i];
+            let old = std::mem::replace(&mut fc.expr, std::mem::replace(expr, Expr::Missing));
+            let style = self.style_from.get(&cell_key(fc.sheet, fc.row, fc.col)).copied();
+            let before = Snap::Formula { expr: old, src: None, fmt: fc.fmt };
+            restore.push(Change { sheet: fc.sheet, row: fc.row, col: fc.col, before, style });
+        }
+        // Move the cells.
+        let columns = &mut self.sheets[s].cols;
+        if op.rows {
+            for column in columns.iter_mut() {
+                for r in column.rows.iter_mut() {
+                    *r = op.index(*r).unwrap_or(*r);
+                }
+            }
+        } else if op.insert {
+            if (op.at as usize) < columns.len() {
+                for _ in 0..op.n {
+                    columns.insert(op.at as usize, Column::default());
+                }
+                columns.truncate(MAX_COL as usize);
+            }
+        } else {
+            let from = (op.at as usize).min(columns.len());
+            let to = ((op.at + op.n) as usize).min(columns.len());
+            columns.drain(from..to);
+        }
+        for fc in self.formulas.iter_mut().filter(|fc| fc.live && fc.sheet == op.sheet) {
+            if op.rows {
+                fc.row = op.index(fc.row).unwrap_or(fc.row);
+            } else {
+                fc.col = op.index(fc.col).unwrap_or(fc.col);
+            }
+        }
+        // Named ranges follow their cells too.
+        let follow = |a: &mut Area| {
+            if a.sheet != op.sheet {
+                return;
+            }
+            if op.rows {
+                if let Some((lo, hi)) = op.span(a.r1, a.r2) {
+                    (a.r1, a.r2) = (lo, hi);
+                }
+            } else if let Some((lo, hi)) = op.span(a.c1, a.c2) {
+                (a.c1, a.c2) = (lo, hi);
+            }
+        };
+        self.names.iter_mut().for_each(|(_, a)| follow(a));
+        self.name_index.values_mut().for_each(follow);
+        // The record of edited cells is kept by position, so it moves as well.
+        self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
+        self.style_from = self.style_from.iter().filter_map(|(k, v)| op.key(*k).map(|k| (k, *v))).collect();
+        if self.tracking {
+            for (i, _) in &rewritten {
+                let fc = &self.formulas[*i];
+                self.edited.insert(cell_key(fc.sheet, fc.row, fc.col), ());
+            }
+        }
+        self.pending.clear();
+        self.rebuild_deps();
+        restore
+    }
+
+    // Recomputes which cells every formula depends on, after cells have moved.
+    fn rebuild_deps(&mut self) {
+        self.cell_deps.clear();
+        for sh in &mut self.sheets {
+            sh.listeners.clear();
+            sh.buckets.clear();
+            sh.wide.clear();
+        }
+        for f in 0..self.formulas.len() {
+            if !self.formulas[f].live {
+                continue;
+            }
+            let mut refs = Vec::new();
+            self.collect_refs(&self.formulas[f].expr, self.formulas[f].sheet, &mut refs);
+            self.formulas[f].refs = refs.into_boxed_slice();
+            self.register(f as u32);
+        }
     }
 
     pub fn history(&self) -> (usize, usize) {

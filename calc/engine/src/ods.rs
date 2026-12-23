@@ -1445,6 +1445,13 @@ fn patch_content(
 // Saves into a copy of the original package: every part other than the edited cells,
 // including styles, column widths, charts and images, is carried over unchanged.
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
+    if wb.structure_changed() {
+        // The saved file is the original with edited cells replaced in place, and that cannot
+        // yet follow rows or columns that have moved. Refusing is better than a wrong file.
+        return Err("Rows or columns have been inserted or deleted in this file, and saving that while \
+                    keeping the file's formatting is not built yet. Undo those steps to save."
+            .to_string());
+    }
     let pkg = zip::Zip::open(&original.package).map_err(|e| format!("The original file can no longer be read: {}.", e))?;
     let content = pkg.read("content.xml", MAX_XML)?.ok_or("The original file has no content.xml.")?;
     let xml = std::str::from_utf8(&content).map_err(|_| "The original content is not valid UTF-8.")?;
