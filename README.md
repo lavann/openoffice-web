@@ -52,6 +52,10 @@ specification. Both are in [wayfinder/](wayfinder), exactly as produced.
 These are the recorded elapsed times of the three stages this work used, including set-up,
 recovery and waiting inside each stage. Time between the stages is not counted.
 
+Wayfinder runs asynchronously. Once a stage is started it needs nobody watching it, so those
+61 hours are machine time: the engineers are free to work on other things until the findings
+are ready to examine.
+
 We then gave those two documents to an AI agent with three rules:
 
 - Build from the two documents, not from the original source code.

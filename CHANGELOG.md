@@ -40,6 +40,7 @@ Wayfinder examined Apache OpenOffice (8,698,234 source lines in 33,086 paths) be
 
 These figures are from Harten's own records of that run. They are elapsed times and include
 set-up, recovery and waiting inside each stage. Time between the stages is not counted.
+Wayfinder runs asynchronously, so this is machine time, not engineers' time.
 
 ## 1. Review of the Wayfinder output (8 min)
 
