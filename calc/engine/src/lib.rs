@@ -377,6 +377,13 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{},{},{},{}]", edit.sheet, edit.start, edit.end, edit.hidden));
         }
         s.push(']');
+        s.push_str(",\"rowOutlines\":[");
+        for (i, group) in wb.row_outlines.iter().enumerate() {
+            if i != 0 { s.push(','); }
+            s.push_str(&format!("[{},{},{},{},{},{},{}]", group.sheet, group.index, group.start,
+                group.end, group.level, group.saved_collapsed, group.collapsed));
+        }
+        s.push(']');
         s.push_str(",\"insertedCharts\":[");
         let mut charts: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| {
             Some((change.source?.sheet, path.strip_suffix("/content.xml")?, change.title.as_deref()))
@@ -514,6 +521,12 @@ pub extern "C" fn wb_show_rows(sheet: u32, start: u32, end: u32, hidden: u32) ->
         sync_now(&mut wb);
         wb.set_row_visibility(sheet as u16, start, end, hidden != 0)
     }))
+}
+
+/// Expands or collapses a row outline loaded from the original spreadsheet.
+#[no_mangle]
+pub extern "C" fn wb_set_row_outline(sheet: u32, index: u32, collapsed: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().set_row_outline(sheet.min(u16::MAX as u32) as u16, index, collapsed != 0)))
 }
 
 /// # Safety

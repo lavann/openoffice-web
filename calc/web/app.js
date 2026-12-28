@@ -117,10 +117,11 @@
     updateWidths();
     const rowOps = ops.filter(op => op[1]);
     const visibility = (info.rowVisibility || []).filter(edit => edit[0] === sheet);
+    const outlines = (info.rowOutlines || []).filter(group => group[0] === sheet);
     const filter = info.gridFilters?.find(entry => entry[0] === sheet);
     const heights = new Map((info.rowHeights || []).filter(entry => entry[0] === sheet)
       .map(([, row, height]) => [row, height]));
-    const signature = JSON.stringify([rowOps, visibility, filter, Array.from(heights)]);
+    const signature = JSON.stringify([rowOps, visibility, outlines, filter, Array.from(heights)]);
     if (rowMetricsDisplay === display && rowMetricsSheet === sheet && rowMetricsOps === signature) return;
     rowMetricsDisplay = display;
     rowMetricsSheet = sheet;
@@ -132,6 +133,7 @@
       if (insert) boundaries.push(at + count);
     }
     boundaries.push(...visibility.flatMap(edit => [edit[1], edit[2]]));
+    for (const [, , start, end] of outlines) boundaries.push(start, end);
     for (const row of heights.keys()) boundaries.push(row, row + 1);
     if (filter) {
       const [, start, matches, , , original] = filter;
@@ -149,9 +151,14 @@
       const previousFilter = filter?.[5];
       const inPreviousFilter = previousFilter && previousFilter[0] <= row && row < previousFilter[1];
       const matches = filter?.[2][row - filter[1]] ?? (inPreviousFilter ? '1' : undefined);
-      const reveal = override?.[3] === false || (matches === '1' && display?.rowIsFiltered(sheet, original));
+      const coveringOutlines = outlines.filter(([, , start, end]) => start <= row && row < end);
+      const hiddenByOutline = coveringOutlines.some(group => group[6]);
+      const outlineExpanded = !hiddenByOutline && coveringOutlines.some(group => group[5]);
+      const originallyFiltered = display?.rowIsFiltered(sheet, original);
+      const reveal = override?.[3] === false || (matches === '1' && originallyFiltered)
+        || (outlineExpanded && !originallyFiltered);
       const savedHeight = display?.rowHeightAt(sheet, original, reveal);
-      const height = matches === '0' || override?.[3] || savedHeight === 0
+      const height = matches === '0' || hiddenByOutline || override?.[3] || savedHeight === 0
         ? 0 : heights.get(row) ?? savedHeight ?? ROW_H;
       const segment = { row, height, offset };
       offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
@@ -299,6 +306,8 @@
     pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
+    $('rowOutlines').hidden = !info.rowOutlines?.some(([index]) => index === sheet);
+    $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !display?.pivots.length;
     $('insertChart').disabled = info.sheets[sheet].protected;
     $('charts').hidden = !chartObjects(sheet).length;
@@ -1130,7 +1139,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     if (e.key === 'F9' && !e.altKey && ctrl === e.shiftKey) {
       e.preventDefault();
@@ -1214,7 +1223,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     const cached = copyCache;
@@ -1244,7 +1253,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -2189,6 +2198,48 @@
       scroller.focus();
     });
   }
+
+  $('rowOutlines').addEventListener('click', async () => {
+    await finishEdit();
+    const source = sheet, version = documentVersion;
+    const dialog = $('rowOutlineDialog'), list = $('rowOutlineList'), status = $('rowOutlineStatus');
+    const render = () => {
+      const groups = info.rowOutlines.filter(([index]) => index === source);
+      const items = groups.map(([, index, start, end, level, , collapsed]) => {
+        const item = document.createElement('li'), button = document.createElement('button');
+        const verb = collapsed ? 'Expand' : 'Collapse';
+        const rows = start + 1 === end ? `row ${end}` : `rows ${start + 1}–${end}`;
+        item.style.marginInlineStart = Math.min(8, level - 1) + 'rem';
+        button.type = 'button';
+        button.textContent = `${verb} ${rows}`;
+        button.setAttribute('aria-expanded', String(!collapsed));
+        button.dataset.group = index;
+        button.onclick = async () => {
+          if (list.inert || version !== documentVersion || source !== sheet) return;
+          list.inert = true;
+          try {
+            const result = await run(`${collapsed ? 'Expanded' : 'Collapsed'} ${rows}`,
+              () => call('wb_set_row_outline', source, index, Number(!collapsed)));
+            if (!dialog.open || version !== documentVersion || source !== sheet) return;
+            status.textContent = msg.textContent;
+            if (result >= 0) {
+              if (rowHeight(sel.r) === 0) select(nextVisibleRow(sel.r, 1), sel.c, false, true);
+              render();
+            }
+          } finally {
+            list.inert = false;
+            if (dialog.open) list.querySelector(`[data-group="${index}"]`)?.focus();
+          }
+        };
+        item.append(button);
+        return item;
+      });
+      list.replaceChildren(...items);
+    };
+    status.textContent = '';
+    render();
+    dialog.showModal();
+  });
 
   $('comment').addEventListener('click', async () => {
     await finishEdit();
