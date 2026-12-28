@@ -49,6 +49,7 @@ impl Area {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct NativeArray {
     pub area: Area,
     pub evaluated: bool,
@@ -328,6 +329,7 @@ impl GridFilter {
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
+    ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     Validation(Vec<(u64, Option<Rc<str>>)>),
@@ -878,15 +880,19 @@ impl Workbook {
     }
 
     // Stores typed input without recalculating; call `finish_edit` afterwards.
-    /// Place a live, indexed formula at each position of a matrix result.
+    /// Place a native ODS array. Its members share the anchor expression and recalculate live.
     /// Preflight the entire target before writing so a collision cannot partially fill it.
     pub fn fill_matrix(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
         self.check_editable(sheet, row, col)?;
         let source = text.strip_prefix('=').ok_or("Enter a matrix formula beginning with =.")?;
         let expr = self.compile(source, false).map_err(|e| value::err_string(e))?;
         let ctx = Ctx { wb: self, sheet, row, col };
-        let matrix = ctx.matrix(&expr).map_err(value::err_string)?
-            .ok_or("Enter an array constant, TRANSPOSE, MMULT or MINVERSE formula.")?;
+        let matrix = if matches!(expr, Expr::Ref(_) | Expr::Range(..) | Expr::Name(_)) {
+            ctx.matrix_argument(&expr).map_err(value::err_string)?
+        } else {
+            ctx.matrix(&expr).map_err(value::err_string)?
+                .ok_or("Enter a matrix expression or a sheet range.")?
+        };
         let height = matrix.len() as u32;
         let width = matrix[0].len() as u32;
         // Each output is a live formula. Bound the repeated matrix evaluation.
@@ -911,6 +917,11 @@ impl Workbook {
                 }
             }
         }
+        let before = self.native_arrays.clone();
+        self.native_arrays.push(NativeArray {
+            area: Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 },
+            evaluated: true,
+        });
         for r in 0..height {
             for c in 0..width {
                 let cell_row = row + r;
@@ -923,9 +934,10 @@ impl Workbook {
                 self.pending.push((sheet, cell_row, cell_col));
             }
         }
-        Ok(self.finish_edit())
+        Ok(self.finish_cells(Some(before)))
     }
 
+    // Sets a cell without recalculating or closing the undo step. Use `finish_edit` afterwards.
     pub fn set_deferred(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
         self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row, c2: col })?;
@@ -957,13 +969,21 @@ impl Workbook {
 
     // Recalculates after one or more deferred edits and closes them as a single undo step.
     pub fn finish_edit(&mut self) -> usize {
+        self.finish_cells(None)
+    }
+
+    fn finish_cells(&mut self, array_before: Option<Vec<NativeArray>>) -> usize {
         let n = self.recalc();
         if self.current.len() > MAX_UNDO_CELLS {
             self.current.clear();
             self.undo.clear();
             self.redo.clear();
         } else if !self.current.is_empty() {
-            self.undo.push(Step::Cells(std::mem::take(&mut self.current)));
+            let changes = std::mem::take(&mut self.current);
+            self.undo.push(match array_before {
+                Some(before) => Step::ArrayCells { changes, before },
+                None => Step::Cells(changes),
+            });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1180,6 +1200,11 @@ impl Workbook {
 
     fn reverse(&mut self, step: Step, direction: i32) -> (Step, usize) {
         match step {
+            Step::ArrayCells { changes, before } => {
+                let previous = std::mem::replace(&mut self.native_arrays, before);
+                let inverse = self.apply(changes);
+                (Step::ArrayCells { changes: inverse, before: previous }, self.recalc())
+            }
             Step::Cells(changes) => {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
@@ -1515,7 +1540,19 @@ impl Workbook {
 
     pub fn clear_range(&mut self, a: Area) -> Result<usize, String> {
         self.check_editable(a.sheet, a.r1, a.c1)?;
-        self.check_array_edit(a)?;
+        let overlaps = self.native_arrays.iter().filter(|native| areas_overlap(native.area, a));
+        let mut removes = false;
+        for native in overlaps {
+            let array = native.area;
+            if !a.contains(array.r1, array.c1) || !a.contains(array.r2, array.c2) {
+                return Err("Select the entire native array before clearing it.".into());
+            }
+            removes = true;
+        }
+        let before = removes.then(|| self.native_arrays.clone());
+        if removes {
+            self.native_arrays.retain(|native| !areas_overlap(native.area, a));
+        }
         let mut hits = Vec::new();
         let sh = &self.sheets[a.sheet as usize];
         for c in a.c1..=a.c2.min(sh.cols.len().saturating_sub(1) as u32) {
@@ -1528,7 +1565,7 @@ impl Workbook {
             self.store(a.sheet, r, c, None);
             self.pending.push((a.sheet, r, c));
         }
-        Ok(self.finish_edit())
+        Ok(self.finish_cells(before))
     }
 
     // Filled cells of an area as (row offset, column offset, content).

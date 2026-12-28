@@ -615,7 +615,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn matrix_argument(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+    pub(crate) fn matrix_argument(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
         if let Some(matrix) = self.matrix(expr)? {
             return Ok(matrix);
         }

@@ -1235,7 +1235,7 @@ fn native_array_roundtrip_keeps_anchor_and_live_members() {
     let mut wb = loaded.wb;
     assert_eq!(wb.input_text(0, 0, 3), "=TRANSPOSE(A1:B1)");
     assert!(wb.set_input(0, 1, 3, "100").is_err());
-    let touching = Area {sheet:0,r1:0,c1:2,r2:1,c2:3};
+    let touching = Area {sheet:0,r1:0,c1:2,r2:0,c2:3};
     assert!(wb.clear_range(touching).is_err());
     assert!(wb.edit_lines(LineOp {sheet:0,rows:true,at:1,n:1,insert:true}).is_err());
     wb.edit_lines(LineOp {sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
@@ -1250,4 +1250,30 @@ fn native_array_roundtrip_keeps_anchor_and_live_members() {
     assert_eq!(reopened.differing, 0);
     assert_eq!(show(&reopened.wb, "D3"), "9");
     assert_eq!(reopened.wb.input_text(0, 1, 3), "=TRANSPOSE(A2:B2)");
+}
+
+#[test]
+fn authored_array_saves_as_a_native_block_and_clears_as_one_edit() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "B1", "3");
+    wb.fill_matrix(0, 0, 3, "=TRANSPOSE(A1:B1)").unwrap();
+    let bytes = ods::save(&wb);
+    let archive = zip::Zip::open(&bytes).unwrap();
+    let xml = String::from_utf8(archive.read("content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("table:formula=").count(), 1);
+    assert!(xml.contains(r#"table:number-matrix-rows-spanned="2""#));
+    assert!(xml.contains("TRANSPOSE"));
+    let area = Area {sheet:0,r1:0,c1:3,r2:1,c2:3};
+    assert!(wb.clear_range(Area {r2:0,..area}).is_err());
+    wb.clear_range(area).unwrap();
+    assert_eq!(show(&wb, "D2"), "");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "D2"), "3");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb, "D2"), "");
+    let mut reopened = ods::load(&bytes).unwrap().wb;
+    set(&mut reopened, "B1", "8");
+    assert_eq!(show(&reopened,"D2"), "8");
 }
