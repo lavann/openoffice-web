@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-mxmkOPGYWUrEwu0F70FWCrh9tRObjlIRHdvR2eYenpI=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-mpa+PZM532+IgP1pWM3f7Tt1z56mnAX8WrDf0XJNmro=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -458,7 +458,7 @@ const CalcDisplay = (() => {
         const align = attr(part, 'fo', 'text-align');
         if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
       } else if (is(part, 'style', 'map')) {
-        const condition = numericCellCondition(attr(part, 'style', 'condition'));
+        const condition = numericCellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
         const name = attr(part, 'style', 'apply-style-name');
         if (condition && name) (props.conditions ||= []).push({ ...condition, name });
       }
@@ -750,9 +750,10 @@ const CalcDisplay = (() => {
   const cellLiteral = '([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)';
   const cellComparison = new RegExp('^cell-content\\(\\)\\s*(<=|>=|!=|<>|=|<|>)\\s*' + cellLiteral + '\\s*$', 'i');
   const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
-  const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+\$[a-z]+\$\d+)\]\s*$/i;
+  const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+)\]\s*$/i;
+  const referenceAxes = /(?:^|\.)(\$?)[a-z]+(\$?)\d+$/i;
 
-  function numericCellCondition(condition) {
+  function numericCellCondition(condition, base) {
     const expression = condition.replace(/^(?:of|oooc):/, '');
     const relation = cellComparison.exec(expression);
     if (relation && Number.isFinite(+relation[2])) {
@@ -764,7 +765,12 @@ const CalcDisplay = (() => {
     }
     const reference = cellReference.exec(expression);
     if (reference) {
-      return { address: reference[2], test: (value, limit) => Number.isFinite(limit) && compare[reference[1]](value, limit) };
+      const axes = referenceAxes.exec(reference[2]);
+      if (!axes || ((!axes[1] || !axes[2]) && !base)) return null;
+      return {
+        address: reference[2], base, relativeColumn: !axes[1], relativeRow: !axes[2],
+        test: (value, limit) => Number.isFinite(limit) && compare[reference[1]](value, limit),
+      };
     }
     return null;
   }
@@ -1618,33 +1624,53 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell, thresholds);
   }
 
+  function conditionalTarget(rule, row, column) {
+    const target = currentLocalRange(rule.address);
+    if (target.width !== 1 || target.height !== 1) return null;
+    if (rule.relativeRow || rule.relativeColumn) {
+      const base = currentLocalRange(rule.base);
+      if (base.source !== sheet || target.source !== sheet || base.width !== 1 || base.height !== 1) return null;
+      if (rule.relativeRow) target.r += row - base.r;
+      if (rule.relativeColumn) target.c += column - base.c;
+    }
+    return target.r >= 0 && target.r < MAX_ROW && target.c >= 0 && target.c < MAX_COL ? target : null;
+  }
+
   async function readConditionalThresholds(cells) {
-    const references = new Set();
+    const thresholds = new Map(), requests = new Map(), pending = [];
     for (const [key, cell] of cells) {
       if (cell.kind !== 'n') continue;
-      const style = styleAt(Math.floor(key / MAX_COL), key % MAX_COL, { origin: cell.origin });
+      const row = Math.floor(key / MAX_COL), column = key % MAX_COL;
+      const style = styleAt(row, column, { origin: cell.origin });
+      let limits;
       for (const rule of style.conditions || []) {
-        if (rule.address) references.add(rule.address);
+        if (!rule.address) continue;
+        let target;
+        try {
+          target = conditionalTarget(rule, row, column);
+        } catch {
+          continue;
+        }
+        if (!target) continue;
+        const address = target.r * MAX_COL + target.c;
+        const visible = target.source === sheet ? cells.get(address) : undefined;
+        if (!limits) thresholds.set(key, limits = new Map());
+        if (visible) {
+          if (visible.kind === 'n' && visible.raw !== '') limits.set(rule.address, Number(visible.raw));
+          continue;
+        }
+        const requestKey = target.source + ':' + address;
+        if (!requests.has(requestKey)) {
+          const values = new Map();
+          requests.set(requestKey, screenCells(target.source, target.r, target.c, 1, 1, values)
+            .then(() => values.get(address)));
+        }
+        pending.push(requests.get(requestKey).then(value => {
+          if (value?.kind === 'n' && value.raw !== '') limits.set(rule.address, Number(value.raw));
+        }));
       }
     }
-    const thresholds = new Map();
-    await Promise.all([...references].map(async address => {
-      let range;
-      try {
-        range = currentLocalRange(address);
-      } catch {
-        return;
-      }
-      if (range.width !== 1 || range.height !== 1) return;
-      const key = range.r * MAX_COL + range.c;
-      let cell = range.source === sheet ? cells.get(key) : undefined;
-      if (!cell) {
-        const response = new Map();
-        await screenCells(range.source, range.r, range.c, 1, 1, response);
-        cell = response.get(key);
-      }
-      if (cell?.kind === 'n' && cell.raw !== '') thresholds.set(address, Number(cell.raw));
-    }));
+    await Promise.all(pending);
     return thresholds;
   }
 
@@ -1871,7 +1897,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           const shaded = ranged && selection.r1 < endRow && selection.r2 >= anchorRow
             && selection.c1 < endCol && selection.c2 >= anchorCol;
           const active = sel.r >= anchorRow && sel.r < endRow && sel.c >= anchorCol && sel.c < endCol;
-          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds);
+          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key));
           const x = xAt(anchorCol), y = yAt(anchorRow);
           paintCell(x, y, xAt(endCol) - x, yAt(endRow) - y, appearance, cell, shaded, active);
           if (cellDetails(anchorRow, anchorCol).comment) {

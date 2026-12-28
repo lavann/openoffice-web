@@ -81,7 +81,7 @@ const CalcDisplay = (() => {
         const align = attr(part, 'fo', 'text-align');
         if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
       } else if (is(part, 'style', 'map')) {
-        const condition = numericCellCondition(attr(part, 'style', 'condition'));
+        const condition = numericCellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
         const name = attr(part, 'style', 'apply-style-name');
         if (condition && name) (props.conditions ||= []).push({ ...condition, name });
       }
@@ -373,9 +373,10 @@ const CalcDisplay = (() => {
   const cellLiteral = '([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)';
   const cellComparison = new RegExp('^cell-content\\(\\)\\s*(<=|>=|!=|<>|=|<|>)\\s*' + cellLiteral + '\\s*$', 'i');
   const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
-  const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+\$[a-z]+\$\d+)\]\s*$/i;
+  const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+)\]\s*$/i;
+  const referenceAxes = /(?:^|\.)(\$?)[a-z]+(\$?)\d+$/i;
 
-  function numericCellCondition(condition) {
+  function numericCellCondition(condition, base) {
     const expression = condition.replace(/^(?:of|oooc):/, '');
     const relation = cellComparison.exec(expression);
     if (relation && Number.isFinite(+relation[2])) {
@@ -387,7 +388,12 @@ const CalcDisplay = (() => {
     }
     const reference = cellReference.exec(expression);
     if (reference) {
-      return { address: reference[2], test: (value, limit) => Number.isFinite(limit) && compare[reference[1]](value, limit) };
+      const axes = referenceAxes.exec(reference[2]);
+      if (!axes || ((!axes[1] || !axes[2]) && !base)) return null;
+      return {
+        address: reference[2], base, relativeColumn: !axes[1], relativeRow: !axes[2],
+        test: (value, limit) => Number.isFinite(limit) && compare[reference[1]](value, limit),
+      };
     }
     return null;
   }

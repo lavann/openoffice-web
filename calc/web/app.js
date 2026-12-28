@@ -364,33 +364,53 @@
     return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell, thresholds);
   }
 
+  function conditionalTarget(rule, row, column) {
+    const target = currentLocalRange(rule.address);
+    if (target.width !== 1 || target.height !== 1) return null;
+    if (rule.relativeRow || rule.relativeColumn) {
+      const base = currentLocalRange(rule.base);
+      if (base.source !== sheet || target.source !== sheet || base.width !== 1 || base.height !== 1) return null;
+      if (rule.relativeRow) target.r += row - base.r;
+      if (rule.relativeColumn) target.c += column - base.c;
+    }
+    return target.r >= 0 && target.r < MAX_ROW && target.c >= 0 && target.c < MAX_COL ? target : null;
+  }
+
   async function readConditionalThresholds(cells) {
-    const references = new Set();
+    const thresholds = new Map(), requests = new Map(), pending = [];
     for (const [key, cell] of cells) {
       if (cell.kind !== 'n') continue;
-      const style = styleAt(Math.floor(key / MAX_COL), key % MAX_COL, { origin: cell.origin });
+      const row = Math.floor(key / MAX_COL), column = key % MAX_COL;
+      const style = styleAt(row, column, { origin: cell.origin });
+      let limits;
       for (const rule of style.conditions || []) {
-        if (rule.address) references.add(rule.address);
+        if (!rule.address) continue;
+        let target;
+        try {
+          target = conditionalTarget(rule, row, column);
+        } catch {
+          continue;
+        }
+        if (!target) continue;
+        const address = target.r * MAX_COL + target.c;
+        const visible = target.source === sheet ? cells.get(address) : undefined;
+        if (!limits) thresholds.set(key, limits = new Map());
+        if (visible) {
+          if (visible.kind === 'n' && visible.raw !== '') limits.set(rule.address, Number(visible.raw));
+          continue;
+        }
+        const requestKey = target.source + ':' + address;
+        if (!requests.has(requestKey)) {
+          const values = new Map();
+          requests.set(requestKey, screenCells(target.source, target.r, target.c, 1, 1, values)
+            .then(() => values.get(address)));
+        }
+        pending.push(requests.get(requestKey).then(value => {
+          if (value?.kind === 'n' && value.raw !== '') limits.set(rule.address, Number(value.raw));
+        }));
       }
     }
-    const thresholds = new Map();
-    await Promise.all([...references].map(async address => {
-      let range;
-      try {
-        range = currentLocalRange(address);
-      } catch {
-        return;
-      }
-      if (range.width !== 1 || range.height !== 1) return;
-      const key = range.r * MAX_COL + range.c;
-      let cell = range.source === sheet ? cells.get(key) : undefined;
-      if (!cell) {
-        const response = new Map();
-        await screenCells(range.source, range.r, range.c, 1, 1, response);
-        cell = response.get(key);
-      }
-      if (cell?.kind === 'n' && cell.raw !== '') thresholds.set(address, Number(cell.raw));
-    }));
+    await Promise.all(pending);
     return thresholds;
   }
 
@@ -617,7 +637,7 @@
           const shaded = ranged && selection.r1 < endRow && selection.r2 >= anchorRow
             && selection.c1 < endCol && selection.c2 >= anchorCol;
           const active = sel.r >= anchorRow && sel.r < endRow && sel.c >= anchorCol && sel.c < endCol;
-          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds);
+          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key));
           const x = xAt(anchorCol), y = yAt(anchorRow);
           paintCell(x, y, xAt(endCol) - x, yAt(endRow) - y, appearance, cell, shaded, active);
           if (cellDetails(anchorRow, anchorCol).comment) {

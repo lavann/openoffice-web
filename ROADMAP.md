@@ -26,8 +26,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   the title's font and merge, selected number formats, and pinned rows and columns.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles.
-  Numeric conditional styles with literal thresholds and absolute cell references
-  were checked before and after an edit and in the saved file. The grid uses installed fonts and saved row heights where available. Exact default
+  Numeric conditional styles with literal thresholds and absolute or sheet-local
+  relative references were checked before and after an edit and in the saved file. The grid uses installed fonts and saved row heights where available. Exact default
   row sizing and wider custom number-format coverage remain open. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.

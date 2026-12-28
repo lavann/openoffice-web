@@ -444,7 +444,8 @@ This check found more defects, all fixed and now tests:
   merged cells and frozen panes. A paired Chromium and graphical OpenOffice check
   covered those properties on a styled workbook, including panes after scrolling.
   Existing numeric conditional styles follow live cell results when the rule uses
-  a literal threshold or an absolute reference to a local cell. Exact default row
+  a literal threshold or a reference to a local cell. Mixed references can use a
+  different threshold for each styled row or column. Exact default row
   sizing and wider custom number-format coverage remain
   open. The separate batch property check samples the first 60 rows and 26 columns
   of each sheet.
