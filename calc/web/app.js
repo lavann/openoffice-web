@@ -798,15 +798,23 @@
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
     if (text !== editInitial && !(editInitial === null && text === '')) {
-      const error = validationError(cellDetails(r, c).validation, text, true);
+      const validation = cellDetails(r, c).validation;
+      const error = validationError(validation, text, true);
       if (error) {
         say(error, true);
         endEdit();
         return;
       }
       const t0 = performance.now();
-      send('wb_set', enc.encode(text), sheet, r, c).then(({ result, text: error }) => {
-        if (result < 0) say(error, true);
+      const source = validityRange(validation);
+      const bytes = enc.encode(text);
+      const edit = source ? send('wb_set_in_range_list', bytes, sheet, r, c,
+        source.source, source.r, source.c, source.r + source.height - 1,
+        source.c + source.width - 1, Number(validation.allowEmpty))
+        : send('wb_set', bytes, sheet, r, c);
+      edit.then(({ result, text: error }) => {
+        if (result < 0) say(source && error === 'Enter a value from the allowed range.'
+          ? validation.message || error : error, true);
         else say(result ? `Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.` : 'Ready.');
       });
     }
@@ -1260,12 +1268,23 @@
     return { source, r, c, height, width };
   }
 
-  function currentPivotRange(address) {
+  function currentLocalRange(address) {
     const { source, r, c, height, width } = localRange(address);
     const changes = info.lineOps.filter(([sheetIndex]) => sheetIndex === source);
     const rows = mapSpan(r, r + height, true, changes), cols = mapSpan(c, c + width, false, changes);
-    if (!rows || !cols) throw new Error('The pivot range no longer exists.');
+    if (!rows || !cols) throw new Error('The referenced range no longer exists.');
     return { source, r: rows[0], c: cols[0], height: rows[1] - rows[0], width: cols[1] - cols[0] };
+  }
+
+  function validityRange(validation) {
+    if (!validation?.stop) return null;
+    const range = /^cell-content-is-in-list\(\s*\[([^\[\]]+)\]\s*\)$/i.exec(validation.rule)?.[1];
+    if (!range || !range.split(':').every(ref => /\$[a-z]+\$\d+$/i.test(ref))) return null;
+    try {
+      return currentLocalRange(range);
+    } catch {
+      return null;
+    }
   }
 
   async function refreshPivotValues(target, headers, rows, current) {
@@ -1644,9 +1663,9 @@
   $('refreshPivot').addEventListener('click', async () => {
     try {
       const pivot = display.pivots[Number($('pivots').value)];
-      const { source, r, c, height, width } = currentPivotRange(pivot.source);
+      const { source, r, c, height, width } = currentLocalRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
-      let outputRange = pivot.target && currentPivotRange(pivot.target);
+      let outputRange = pivot.target && currentLocalRange(pivot.target);
       if (outputRange && (info.sheets[outputRange.source].protected ||
         (source === outputRange.source && r < outputRange.r + outputRange.height && outputRange.r < r + height
           && c < outputRange.c + outputRange.width && outputRange.c < c + width))) {

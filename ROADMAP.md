@@ -14,7 +14,7 @@ running copy of OpenOffice are used only to check the result.
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Each operation compared with OpenOffice doing the same operation | Done | about 40 min, then about 45 min for saving after row and column changes |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Verified on representative files | |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | Recheck the 880 previously excluded formulas in OpenOffice's test files | In progress | |
-| 5 Scale | Reduce memory per cell and keep the interface responsive during calculation | Measured on the 300,000-line demo and a full-size sheet | In progress | |
+| 5 Scale | Reduce memory per cell and keep the interface responsive during calculation | Measured on the 300,000-line demo and a full-size sheet | Verified on target workloads | |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | In progress | |
 
 Can be added at any stage: opening encrypted files, and importing `.xlsx`.
@@ -34,9 +34,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   after edits remain open. Supported two-axis pivots can update result cells in place
   when headings and groups are unchanged, and export a new layout otherwise. Column,
   bar and line charts export as native ODS objects. Whole-number and decimal Stop
-  rules match OpenOffice's direct formula entry behavior. Literal chart titles can
-  be edited in place. Editing pivot layouts, chart axes and series, dynamic rules
-  and checking recalculated values remain open. Stage 6.
+  rules match OpenOffice's direct formula entry behavior. Imported absolute-range
+  Stop lists use live worksheet values. Literal chart titles can be edited in place.
+  Editing pivot layouts, chart axes and series, formula criteria and checking
+  recalculated values remain open. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Ctrl+Shift+Enter writes a native ODS
   array block. Supported native arrays reopen with live results and retain their anchor

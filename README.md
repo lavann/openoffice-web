@@ -280,7 +280,9 @@ What it does:
 - Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
   editor checks common literal Stop rules on direct entry and plain-text paste. Direct
   formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.
-  Formula-derived criteria, recalculated values and internal copies still need coverage.
+  An imported Stop list with an absolute local cell range checks the live source
+  values, including on another sheet. More complex formula criteria, recalculated
+  values and internal copies still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
 - A dedicated worker runs the embedded WebAssembly engine. Its code comes from the
   same HTML file. If a worker cannot start, the engine runs on the page. XML style

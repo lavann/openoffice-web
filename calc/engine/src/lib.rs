@@ -502,6 +502,21 @@ pub unsafe extern "C" fn wb_set(sheet: u32, row: u32, col: u32, ptr: *const u8, 
     }))
 }
 
+/// Enters a value present in a live local validity list.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
+    source: u32, r1: u32, c1: u32, r2: u32, c2: u32, allow_empty: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let text = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_input_in_range_list(sheet as u16, row, col, text, area(source, r1, c1, r2, c2), allow_empty != 0)
+    }))
+}
+
 /// Pastes tab-separated text with its top-left corner at the given cell.
 /// # Safety
 /// `ptr` must point to `len` readable bytes.

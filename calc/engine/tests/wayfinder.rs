@@ -1449,3 +1449,21 @@ fn replacing_a_reopened_filter_reveals_its_former_rows() {
     wb.set_grid_filter(0, 0, Vec::new()).unwrap();
     assert_eq!(show(&wb, "D1"), "33");
 }
+
+#[test]
+fn range_list_validation_uses_live_values_and_refuses_formula_entries() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    let sheet = wb.add_sheet("Allowed Values").unwrap();
+    wb.set_input(sheet, 0, 0, "Blue").unwrap();
+    wb.set_input(sheet, 1, 0, "Amber").unwrap();
+    let source = Area { sheet, r1: 0, r2: 1, c1: 0, c2: 0 };
+    wb.set_input_in_range_list(0, 0, 2, "blue", source, true).unwrap();
+    assert!(wb.set_input_in_range_list(0, 0, 2, "Green", source, true).is_err());
+    assert!(wb.set_input_in_range_list(0, 0, 2, r#"="Blue""#, source, true).is_err());
+    assert_eq!(show(&wb, "C1"), "blue");
+    wb.set_input(sheet, 0, 0, "Green").unwrap();
+    wb.set_input_in_range_list(0, 0, 2, "Green", source, true).unwrap();
+    assert!(wb.set_input_in_range_list(0, 0, 2, "", source, false).is_err());
+    assert_eq!(show(&wb, "C1"), "Green");
+}

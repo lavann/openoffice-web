@@ -1053,6 +1053,31 @@ impl Workbook {
         Ok(self.finish_edit())
     }
 
+    pub fn set_input_in_range_list(&mut self, sheet: u16, row: u32, col: u32, text: &str,
+        list: Area, allow_empty: bool,
+    ) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        let input = self.classify(sheet, text);
+        if matches!(input, Input::Empty) && allow_empty {
+            return self.set_input(sheet, row, col, text);
+        }
+        let source = self.sheets.get(list.sheet as usize).ok_or("The list sheet is missing.")?;
+        let folded = if let Input::Text(text) = &input { text.to_lowercase() } else { String::new() };
+        let end = (list.c2 + 1).min(source.cols.len() as u32);
+        let found = (list.c1..end).any(|column| {
+            let (_, values) = source.cols[column as usize].slice(list.r1, list.r2);
+            values.iter().any(|cell| match (&input, self.cell_value(cell)) {
+                (Input::Text(_), Value::Text(candidate)) => folded == candidate.to_lowercase(),
+                (Input::Num(a, _), Value::Num(b)) => *a == b,
+                _ => false,
+            })
+        });
+        if !found {
+            return Err("Enter a value from the allowed range.".into());
+        }
+        self.set_input(sheet, row, col, text)
+    }
+
     // Recalculates after one or more deferred edits and closes them as a single undo step.
     pub fn finish_edit(&mut self) -> usize {
         self.finish_cells(None)
