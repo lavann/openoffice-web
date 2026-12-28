@@ -42,7 +42,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Copy skips filtered-out rows and adjusts formulas to the pasted positions.
   Subtotals can sort a table by one field, insert live group and grand-total
   formulas for several columns, and undo the whole worksheet operation at once.
-  Multi-level groups, saved subtotal settings and collapsible outlines remain open.
+  The ODS saves the grouping, calculations, sort direction and case setting in
+  a native database range. Multi-level groups and collapsible outlines remain open.
   Nested criteria and filter outputs to other ranges remain open. Supported
   two-axis pivots update values, labels and
   aggregation in place, can exchange row and column fields, and resize when the

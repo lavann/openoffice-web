@@ -533,10 +533,45 @@ pub(crate) struct PivotEdit {
     pub swapped_axes: bool,
 }
 
+#[derive(Clone)]
+pub(crate) struct SubtotalSettings {
+    pub database_area: Area,
+    pub result_area: Area,
+    pub group: u32,
+    pub columns: Vec<(u32, u8)>,
+    pub ascending: bool,
+    pub case_sensitive: bool,
+}
+
+impl SubtotalSettings {
+    fn follow_lines(&mut self, op: LineOp) -> Option<()> {
+        if self.result_area.sheet != op.sheet {
+            return Some(());
+        }
+        if op.rows {
+            for area in [&mut self.database_area, &mut self.result_area] {
+                (area.r1, area.r2) = op.span(area.r1, area.r2)?;
+            }
+        } else {
+            for area in [&mut self.database_area, &mut self.result_area] {
+                (area.c1, area.c2) = op.span(area.c1, area.c2)?;
+            }
+            self.group = op.index(self.group)?;
+            self.columns.retain_mut(|(col, _)| {
+                let Some(new_col) = op.index(*col) else { return false };
+                *col = new_col;
+                true
+            });
+        }
+        (!self.columns.is_empty() && self.result_area.r1 < self.result_area.r2).then_some(())
+    }
+}
+
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
     Group(Vec<Step>),
+    SubtotalSettings(Vec<SubtotalSettings>),
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
@@ -548,7 +583,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -641,6 +676,7 @@ pub struct Workbook {
     pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
     pub(crate) database_range_names: Vec<String>,
+    pub(crate) subtotal_settings: Vec<SubtotalSettings>,
     pub validations: FxMap<u64, Rc<ValidationRule>>,
     current: Vec<Change>,
     undo: Vec<Step>,
@@ -722,6 +758,7 @@ impl Workbook {
             native_arrays: Vec::new(),
             grid_filters: FxMap::default(),
             database_range_names: Vec::new(),
+            subtotal_settings: Vec::new(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
@@ -1739,6 +1776,10 @@ impl Workbook {
                 }
                 (Step::Group(inverse), recalculated)
             }
+            Step::SubtotalSettings(settings) => {
+                let before = std::mem::replace(&mut self.subtotal_settings, settings);
+                (Step::SubtotalSettings(before), 0)
+            }
             Step::Filter { sheet, before } => {
                 let previous = match before {
                     Some(filter) => self.grid_filters.insert(sheet, filter),
@@ -1795,7 +1836,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
@@ -1804,6 +1845,7 @@ impl Workbook {
                 let current_heights = self.heights.clone();
                 let current_pivots = self.resized_pivots.clone();
                 let current_charts = self.chart_changes.clone();
+                let current_subtotals = self.subtotal_settings.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1818,12 +1860,13 @@ impl Workbook {
                 self.heights = heights;
                 self.resized_pivots = pivots;
                 self.chart_changes = charts;
+                self.subtotal_settings = subtotals;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals }, self.recalc_moved())
             }
         }
     }
@@ -1937,11 +1980,12 @@ impl Workbook {
         let heights = self.heights.clone();
         let pivots = self.resized_pivots.clone();
         let charts = self.chart_changes.clone();
+        let subtotals = self.subtotal_settings.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
         }
-        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts })
+        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals })
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -2020,6 +2064,7 @@ impl Workbook {
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
         self.resized_pivots.values_mut().for_each(|edit| follow(&mut edit.area));
+        self.subtotal_settings.retain_mut(|settings| settings.follow_lines(op).is_some());
         for chart in self.chart_changes.values_mut() {
             if let Some(source) = chart.source.as_mut().or(chart.data_range.as_mut()) {
                 follow(source);
@@ -2423,6 +2468,9 @@ impl Workbook {
         if cell_count > MAX_UNDO_CELLS / 3 {
             return Err("The selected data is too large to subtotal in one undoable operation.".into());
         }
+        if self.subtotal_settings.iter().any(|settings| areas_overlap(settings.result_area, data)) {
+            return Err("Select data outside existing subtotal groups.".into());
+        }
         if self.live_formulas().any(|fc| fc.sheet == data.sheet && data.contains(fc.row, fc.col)
             && matches!(fc.expr, Expr::Func(formula::F::Subtotal, _)))
         {
@@ -2491,8 +2539,20 @@ impl Workbook {
             let label = format!("{group_label} {suffix}");
             self.write_subtotal_row(data.sheet, end + offset, start + offset, group, &label, columns);
         }
-        self.write_subtotal_row(data.sheet, data.r2 + groups.len() as u32 + 1, data.r1, group, "Grand Total", columns);
+        let last = data.r2 + groups.len() as u32 + 1;
+        self.write_subtotal_row(data.sheet, last, data.r1, group, "Grand Total", columns);
         steps.push(Step::Cells(std::mem::take(&mut self.current)));
+        steps.push(Step::SubtotalSettings(self.subtotal_settings.clone()));
+        self.subtotal_settings.push(SubtotalSettings {
+            // The existing range already follows the data during the insertions.
+            // It ends before the final group subtotal and grand total rows.
+            database_area: Area { r2: last - 2, ..area },
+            result_area: Area { r2: last, ..area },
+            group,
+            columns: columns.to_vec(),
+            ascending,
+            case_sensitive,
+        });
         if self.tracking {
             self.undo.push(Step::Group(steps));
             self.redo.clear();
