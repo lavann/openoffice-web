@@ -1110,3 +1110,23 @@ fn grid_filter_recalculates_subtotals_and_roundtrips_filtered_rows() {
     let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
     assert_eq!(show(&reopened, "B1"), "2");
 }
+
+#[test]
+fn matrix_fill_is_atomic_recalculates_and_undoes_as_one_edit() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "B1", "3");
+    set(&mut wb, "D2", "occupied");
+    assert!(wb.fill_matrix(0, 0, 3, "=TRANSPOSE(A1:B1)").is_err());
+    assert_eq!(show(&wb, "D1"), "");
+    set(&mut wb, "D2", "");
+    wb.fill_matrix(0, 0, 3, "=TRANSPOSE(A1:B1)").unwrap();
+    assert_eq!(show(&wb, "D2"), "3");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "D1"), "");
+    assert_eq!(show(&wb, "D2"), "");
+    wb.redo().unwrap();
+    set(&mut wb, "B1", "9");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "D2"), "9");
+}

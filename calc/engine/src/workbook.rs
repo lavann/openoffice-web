@@ -838,6 +838,53 @@ impl Workbook {
     }
 
     // Stores typed input without recalculating; call `finish_edit` afterwards.
+    /// Place a live, indexed formula at each position of a matrix result.
+    /// Preflight the entire target before writing so a collision cannot partially fill it.
+    pub fn fill_matrix(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        let source = text.strip_prefix('=').ok_or("Enter a matrix formula beginning with =.")?;
+        let expr = self.compile(source, false).map_err(|e| value::err_string(e))?;
+        let ctx = Ctx { wb: self, sheet, row, col };
+        let matrix = ctx.matrix(&expr).map_err(value::err_string)?
+            .ok_or("Enter an array constant, TRANSPOSE or MMULT formula.")?;
+        let height = matrix.len() as u32;
+        let width = matrix[0].len() as u32;
+        // Each output is a live formula. Bound the repeated matrix evaluation.
+        if height * width > 256 {
+            return Err("This matrix fill supports up to 256 live result cells.".into());
+        }
+        if row + height > MAX_ROW || col + width > MAX_COL {
+            return Err("The matrix result extends beyond the sheet.".into());
+        }
+        let mut refs = Vec::new();
+        self.collect_refs(&expr, sheet, &mut refs);
+        if refs.iter().any(|a| a.sheet == sheet && a.r1 < row + height && a.r2 >= row
+            && a.c1 < col + width && a.c2 >= col)
+        {
+            return Err("The result would overwrite a referenced cell.".into());
+        }
+        for r in row..row + height {
+            for c in col..col + width {
+                if self.cell(sheet, r, c).is_some() {
+                    return Err("Clear the matrix output area before filling it.".into());
+                }
+            }
+        }
+        for r in 0..height {
+            for c in 0..width {
+                let cell_row = row + r;
+                let cell_col = col + c;
+                let formula = Expr::Func(formula::F::Index, vec![
+                    expr.clone(), Expr::Num((r + 1) as f64), Expr::Num((c + 1) as f64),
+                ]);
+                self.record(sheet, cell_row, cell_col);
+                self.put_formula(sheet, cell_row, cell_col, formula, None, Fmt::General, None);
+                self.pending.push((sheet, cell_row, cell_col));
+            }
+        }
+        Ok(self.finish_edit())
+    }
+
     pub fn set_deferred(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
         self.record(sheet, row, col);

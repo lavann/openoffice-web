@@ -256,6 +256,10 @@ What it does:
   local objects only. The chart's own layout is kept on save.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
+- To place live matrix results in a blank block, type a TRANSPOSE or MMULT formula
+  and press **Ctrl+Shift+Enter**. Each result cell stores an INDEX formula. The block
+  can be undone in one step, and the formulas keep recalculating after ODS reopen.
+  The fill supports matrices of up to 256 cells.
 - On open it recalculates every formula and tells you how many results agree with the values
   stored in the file.
 - Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a

@@ -542,7 +542,7 @@ impl<'a> Ctx<'a> {
 
     // Evaluate matrix expressions used as arguments without changing scalar or
     // reference behaviour for callers that work directly with a sheet range.
-    fn matrix(&self, expr: &Expr) -> Result<Option<Vec<Vec<Value>>>, u16> {
+    pub(crate) fn matrix(&self, expr: &Expr) -> Result<Option<Vec<Vec<Value>>>, u16> {
         match expr {
             Expr::Paren(inner) => self.matrix(inner),
             Expr::Array(raw) => crate::formula::constant_array(raw).map(Some).ok_or(err::ILLEGAL_ARGUMENT),

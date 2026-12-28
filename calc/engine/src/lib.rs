@@ -438,6 +438,13 @@ pub unsafe extern "C" fn wb_grid_filter(sheet: u32, row: u32, ptr: *const u8, le
     }))
 }
 
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_fill_matrix(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().fill_matrix(sheet as u16, row, col, input(ptr, len))))
+}
+
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.
 /// # Safety
 /// `ptr` must point to `len` readable bytes.

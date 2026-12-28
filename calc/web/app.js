@@ -761,7 +761,13 @@
     // The grid's own key handler must not see the key that ended the edit.
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === 'Enter') finishEdit([e.shiftKey ? -1 : 1, 0]);
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
+      const formula = editor.hidden ? fbar.value : editor.value;
+      const { r, c } = editCell;
+      const target = sheet;
+      endEdit();
+      run('Filled matrix results', () => send('wb_fill_matrix', enc.encode(formula), target, r, c));
+    } else if (e.key === 'Enter') finishEdit([e.shiftKey ? -1 : 1, 0]);
     else if (e.key === 'Tab') finishEdit([0, e.shiftKey ? -1 : 1]);
     else cancelEdit();
   }
