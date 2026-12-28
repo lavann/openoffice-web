@@ -46,6 +46,30 @@ fn num(v: f64) -> Result<Arg, u16> {
     finite(v).map(|v| Arg::V(Value::Num(v)))
 }
 
+#[derive(Default)]
+struct PairedStats {
+    count: usize,
+    mean_x: f64,
+    mean_y: f64,
+    xx: f64,
+    yy: f64,
+    xy: f64,
+}
+
+impl PairedStats {
+    fn push(&mut self, x: f64, y: f64) {
+        self.count += 1;
+        let n = self.count as f64;
+        let dx = x - self.mean_x;
+        let dy = y - self.mean_y;
+        self.mean_x += dx / n;
+        self.mean_y += dy / n;
+        self.xx += dx * (x - self.mean_x);
+        self.yy += dy * (y - self.mean_y);
+        self.xy += dx * (y - self.mean_y);
+    }
+}
+
 fn days_360(start: (i64, i64, i64), end: (i64, i64, i64), european: bool) -> i64 {
     let (first_year, first_month, first_day) = start;
     let (last_year, last_month, last_day) = end;
@@ -761,6 +785,66 @@ impl<'a> Ctx<'a> {
             return Ok(matrix);
         }
         self.matrix_range(self.range(expr)?)
+    }
+
+    fn paired_statistic(&self, function: F, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        let count = if function == Forecast { 3 } else { 2 };
+        argc(args, count, count)?;
+        let target = if function == Forecast { self.num(&args[0])? } else { 0.0 };
+        let values = |expr: &Expr| -> Result<Vec<Vec<Value>>, u16> {
+            if let Some(matrix) = self.matrix(expr)? {
+                return Ok(matrix);
+            }
+            match self.eval(expr) {
+                Arg::R(area) => self.matrix_range(area),
+                Arg::V(value) => Ok(vec![vec![value]]),
+            }
+        };
+        let ys = values(&args[count - 2])?;
+        let xs = values(&args[count - 1])?;
+        if ys.len() != xs.len() || ys.first().map(Vec::len) != xs.first().map(Vec::len) {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let number = |value| match value {
+            Value::Num(value) => Ok(Some(value)),
+            Value::Bool(value) => Ok(Some(value as u8 as f64)),
+            Value::Err(code) => Err(code),
+            _ => Ok(None),
+        };
+        let mut stats = PairedStats::default();
+        for (y, x) in ys.into_iter().flatten().zip(xs.into_iter().flatten()) {
+            if let (Some(y), Some(x)) = (number(y)?, number(x)?) {
+                stats.push(x, y);
+            }
+        }
+        if stats.count == 0 || (function == Steyx && stats.count < 3) {
+            return Err(err::NO_VALUE);
+        }
+        if function == Covar {
+            return num(stats.xy / stats.count as f64);
+        }
+        if stats.xx == 0.0 {
+            return Err(err::DIV_ZERO);
+        }
+        if matches!(function, Correl | Pearson | Rsq) {
+            if stats.yy == 0.0 {
+                return Err(err::DIV_ZERO);
+            }
+            let r = finite(stats.xy / stats.xx.sqrt() / stats.yy.sqrt())?.clamp(-1.0, 1.0);
+            return num(if function == Rsq { r * r } else { r });
+        }
+        let slope = stats.xy / stats.xx;
+        num(match function {
+            Slope => slope,
+            Intercept => stats.mean_y - slope * stats.mean_x,
+            Forecast => stats.mean_y + slope * (target - stats.mean_x),
+            Steyx => {
+                let residual = finite(stats.yy - slope * stats.xy)?;
+                (residual.max(0.0) / (stats.count - 2) as f64).sqrt()
+            }
+            _ => unreachable!("paired statistic"),
+        })
     }
 
     fn matrix_range(&self, area: Area) -> Result<Vec<Vec<Value>>, u16> {
@@ -1928,6 +2012,8 @@ impl<'a> Ctx<'a> {
                 };
                 num(steps * sig)
             }
+            Slope | Intercept | Forecast | Steyx | Correl | Pearson | Rsq | Covar =>
+                self.paired_statistic(f, a),
             Median | StDev | StDevP | Var | VarP => {
                 let mut v = self.nums(a)?;
                 let n = v.len() as f64;

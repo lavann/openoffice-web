@@ -1939,3 +1939,27 @@ fn native_chart_axis_titles_preserve_literal_spaces_and_series_links() {
     assert!(chart.contains("<text:p>Revenue &amp; cost</text:p>"));
     assert!(chart.contains("Analysis.B2:.B2"));
 }
+
+#[test]
+fn paired_statistics_use_numeric_pairs_and_openoffice_shape_rules() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "1"), ("A2", "2"), ("A3", "4"), ("A4", "missing"),
+        ("B1", "2"), ("B2", "3"), ("B3", "7"), ("B4", "12"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    set(&mut wb, "C1", "=SLOPE(B1:B4;A1:A4)");
+    let slope = show(&wb, "C1").parse::<f64>().unwrap();
+    assert!((slope - 12.0 / 7.0).abs() < 1e-9);
+    set(&mut wb, "C2", "=FORECAST(4;{3;5;7};{1;2;3})");
+    assert_eq!(show(&wb, "C2"), "9");
+    set(&mut wb, "C3", "=COVAR(B1:B2;A1:A3)");
+    assert_eq!(show(&wb, "C3"), "Err:502");
+    set(&mut wb, "C4", "=STEYX(B1:B2;A1:A2)");
+    assert_eq!(show(&wb, "C4"), "#VALUE!");
+    set(&mut wb, "C5", "=SLOPE(2;1)");
+    assert_eq!(show(&wb, "C5"), "#DIV/0!");
+    set(&mut wb, "C6", "=COVAR(TRUE();9)");
+    assert_eq!(show(&wb, "C6"), "0");
+}
