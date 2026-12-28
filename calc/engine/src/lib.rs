@@ -585,6 +585,25 @@ pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
     }))
 }
 
+/// Checks a numeric edit against two local cell addresses or literal bounds.
+/// # Safety
+/// The buffer contains UTF-8 in lower-bound-newline-upper-bound-newline-input order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_set_in_numeric_bounds(
+    sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let mut fields = data.splitn(3, '\n');
+        let lower = fields.next().ok_or("The lower bound is missing.")?;
+        let upper = fields.next().ok_or("The upper bound is missing.")?;
+        let text = fields.next().ok_or("The edited value is missing.")?;
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_input_in_numeric_bounds(sheet as u16, row, col, text, lower, upper, whole != 0, allow_empty != 0)
+    }))
+}
+
 /// Resize and refresh an existing native pivot from tab-separated typed results.
 /// # Safety
 /// The input buffer must contain len readable UTF-8 bytes in name-newline-results order.

@@ -891,14 +891,22 @@
     if (changed) {
       const t0 = performance.now();
       const source = validityRange(validation);
-      const bytes = enc.encode(text);
-      const edit = source ? send('wb_set_in_range_list', bytes, sheet, r, c,
-        source.source, source.r, source.c, source.r + source.height - 1,
-        source.c + source.width - 1, Number(validation.allowEmpty))
-        : send('wb_set', bytes, sheet, r, c);
+      const bounds = validityNumericBounds(validation);
+      let edit;
+      if (source) {
+        edit = send('wb_set_in_range_list', enc.encode(text), sheet, r, c, source.source,
+          source.r, source.c, source.r + source.height - 1, source.c + source.width - 1, Number(validation.allowEmpty));
+      } else if (bounds) {
+        edit = send('wb_set_in_numeric_bounds', enc.encode([...bounds, text].join('\n')), sheet, r, c,
+          Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty));
+      } else {
+        edit = send('wb_set', enc.encode(text), sheet, r, c);
+      }
       edit.then(({ result, text: error }) => {
-        if (result < 0) say(source && error === 'Enter a value from the allowed range.'
-          ? validation.message || error : error, true);
+        if (result < 0) {
+          const refused = error === 'Enter a value from the allowed range.' || error === 'Enter a number within the allowed bounds.';
+          say(refused ? validation.message || error : error, true);
+        }
         else say(result ? `Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.` : 'Ready.');
       });
     }
@@ -1387,9 +1395,34 @@
     if (r < 0 || c < 0 || r + height > MAX_ROW || c + width > MAX_COL) {
       throw new Error('The allowed cells are outside the sheet.');
     }
+    return absoluteCellAddress(source, r, c) + ':.$' + colName(c + width - 1) + '$' + (r + height);
+  }
+
+  function absoluteCellAddress(source, row, column) {
     const name = info.sheets[source].name.replaceAll("'", "''");
-    const absolute = (row, col) => '$' + colName(col) + '$' + (row + 1);
-    return "$'" + name + "'." + absolute(r, c) + ':.' + absolute(r + height - 1, c + width - 1);
+    return "$'" + name + "'.$" + colName(column) + '$' + (row + 1);
+  }
+
+  function validityNumericBounds(validation) {
+    if (!validation?.stop || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
+    const number = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?`;
+    const bound = String.raw`(\[[^\[\]]+\]|${number})`;
+    const between = new RegExp(String.raw`cell-content-is-between\(\s*${bound}\s*[,;]\s*${bound}\s*\)`, 'i');
+    const limits = between.exec(validation.rule)?.slice(1);
+    const references = limits?.filter(limit => limit.startsWith('['));
+    if (!references?.length || references.some(reference => !/^\[(?:(?:\$?'(?:[^']|'')*'|\$?[^.:[\]]+)?\.)?\$[a-z]+\$\d+\]$/i.test(reference))) {
+      return null;
+    }
+    return limits.map(limit => {
+      if (!limit.startsWith('[')) return limit;
+      const address = limit.slice(1, -1);
+      try {
+        const { source, r, c, width, height } = validation.authored ? localRange(address) : currentLocalRange(address);
+        return width === 1 && height === 1 ? absoluteCellAddress(source, r, c) : '';
+      } catch {
+        return '';
+      }
+    });
   }
 
   function validityRange(validation) {

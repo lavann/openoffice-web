@@ -456,7 +456,8 @@ This check found more defects, all fixed and now tests:
   of each sheet.
 - Saving after structural edits requires readable formula references. When a formula
   could not be parsed, undo those structural edits before saving.
-- Saved absolute range lists follow their source cells when rows or columns move.
+- Saved absolute range lists and imported numeric Stop bounds follow the cells
+  they refer to when rows or columns move.
   Structural updates for conditional formatting and other formula-based validation
   criteria remain open. For a whole-number or decimal rule, **Validation** can
   save a Stop, Warning, Information or disabled alert with a custom title and

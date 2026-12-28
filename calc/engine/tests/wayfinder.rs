@@ -1963,3 +1963,21 @@ fn paired_statistics_use_numeric_pairs_and_openoffice_shape_rules() {
     set(&mut wb, "C6", "=COVAR(TRUE();9)");
     assert_eq!(show(&wb, "C6"), "0");
 }
+
+
+#[test]
+fn authored_numeric_limits_follow_inserted_columns() {
+    use calc_engine::workbook::{Area, LineOp};
+
+    let mut wb = Workbook::new();
+    let condition = "cell-content-is-whole-number() and cell-content-is-between([Sheet1.$B$1],[Sheet1.$C$1])";
+    let target = Area { sheet: 0, r1: 0, c1: 0, r2: 0, c2: 0 };
+    wb.set_validation(target, condition).unwrap();
+    set(&mut wb, "B1", "1");
+    set(&mut wb, "C1", "10");
+    wb.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
+    assert_eq!(wb.validations[&0].condition,
+        "cell-content-is-whole-number() and cell-content-is-between([Sheet1.$C$1],[Sheet1.$D$1])");
+    wb.undo().unwrap();
+    assert_eq!(wb.validations[&0].condition, condition);
+}

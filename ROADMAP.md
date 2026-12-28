@@ -43,8 +43,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   and Information alerts offer a choice before committing an invalid direct edit.
   Numeric rules can be created with Stop, Warning, Information or no alert,
   including a saved title and multiline message.
-  Absolute-range Stop lists
-  can be opened or created in the browser and use live worksheet values. Literal
+  Absolute-range Stop lists can be opened or created in the browser and use live
+  worksheet values. Imported numeric Stop rules can use absolute cell references
+  for their minimum and maximum. Literal
   chart titles, category and value axis titles, and column, horizontal bar or line
   presentation can be edited in place. Editing pivot layouts, other chart axis
   settings and series, formula criteria and checking

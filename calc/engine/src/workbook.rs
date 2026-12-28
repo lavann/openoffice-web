@@ -1198,6 +1198,38 @@ impl Workbook {
         self.set_input(sheet, row, col, text)
     }
 
+    pub(crate) fn set_input_in_numeric_bounds(
+        &mut self, sheet: u16, row: u32, col: u32, text: &str, lower: &str, upper: &str,
+        whole: bool, allow_empty: bool,
+    ) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        let input = self.classify(sheet, text);
+        if matches!(input, Input::Empty) && allow_empty {
+            return self.set_input(sheet, row, col, text);
+        }
+        let bound = |raw: &str| -> Option<f64> {
+            if let Ok(value) = raw.parse::<f64>() {
+                return value.is_finite().then_some(value);
+            }
+            let (first, last) = formula::parse_odf_address(raw, &|name| self.sheet_index(name))?;
+            let source = self.area(&first, &last, sheet)?;
+            if !source.is_cell() {
+                return None;
+            }
+            match self.value_at(source.sheet, source.r1, source.c1) {
+                Value::Num(value) => Some(value),
+                Value::Bool(value) => Some(value as u8 as f64),
+                _ => None,
+            }
+        };
+        if let (Input::Num(value, _), Some(min), Some(max)) = (input, bound(lower), bound(upper)) {
+            if (!whole || value.fract() == 0.0) && min <= value && value <= max {
+                return self.set_input(sheet, row, col, text);
+            }
+        }
+        Err("Enter a number within the allowed bounds.".into())
+    }
+
     // Recalculates after one or more deferred edits and closes them as a single undo step.
     pub fn finish_edit(&mut self) -> usize {
         self.finish_cells(None)
@@ -1893,7 +1925,7 @@ impl Workbook {
         self.validations = edits.into_iter().filter_map(|(key, rule)| {
             let key = op.key(key)?;
             let applied = mapped_rules.entry(rule.clone()).or_insert_with(|| {
-                match crate::ods::map_validation_list(&rule.condition, self, std::slice::from_ref(&op)) {
+                match crate::ods::map_validation_references(&rule.condition, None, self, std::slice::from_ref(&op)) {
                     Some(condition) => Rc::new(ValidationRule { condition, ..(*rule).clone() }),
                     None => rule,
                 }
