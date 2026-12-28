@@ -1796,3 +1796,54 @@ fn business_days_count_weekdays_and_unique_holidays_in_both_directions() {
     assert_eq!(show(&wb,"D2"),"45301");
     assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"D4"),"7");
 }
+
+#[test]
+fn inserted_charts_survive_save_and_follow_structural_edits() {
+    use calc_engine::workbook::{Area, LineOp};
+
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address, value) in [
+        ("A1", "Category"), ("B1", "Value"), ("A2", "North"), ("B2", "12"),
+        ("A3", "South"), ("B3", "9"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 1 };
+    assert!(ods::insert_chart(None, &mut wb, Area { r2: 0, ..source }, 1, "").is_err());
+    ods::insert_chart(None, &mut wb, source, 1, "Sales & volume").unwrap();
+    assert!(ods::read_chart(None, &wb, "HartChart1").is_ok());
+    wb.undo().unwrap();
+    assert!(ods::read_chart(None, &wb, "HartChart1").is_err());
+    wb.redo().unwrap();
+    let blank_saved = ods::save(&wb);
+    let pkg = zip::Zip::open(&blank_saved).unwrap();
+    let before = pkg.read("HartChart1/content.xml", 100_000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&before).unwrap().contains("Sales &amp; volume"));
+    assert!(std::str::from_utf8(&before).unwrap().contains("Analysis.B2:.B3"));
+
+    let original = ods::Original { package: blank_saved, sheets: 1 };
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    ods::insert_chart(Some(&original), &mut loaded, source, 2, "Count").unwrap();
+    let op = LineOp { sheet: 0, rows: true, at: 0, n: 1, insert: true };
+    assert!(loaded.edit_lines(LineOp { insert: false, ..op }).is_err());
+    loaded.edit_lines(op).unwrap();
+    let preview = String::from_utf8(ods::read_chart(&original, &loaded, "HartChart2").unwrap()).unwrap();
+    assert!(preview.contains("Analysis.B3:.B4"));
+    loaded.undo().unwrap();
+    assert!(String::from_utf8(ods::read_chart(&original, &loaded, "HartChart2").unwrap()).unwrap().contains("Analysis.B2:.B3"));
+    loaded.redo().unwrap();
+
+    let saved = ods::save_patched(&mut loaded, &original).unwrap();
+    let pkg = zip::Zip::open(&saved).unwrap();
+    for path in ["HartChart1/content.xml", "HartChart2/content.xml"] {
+        let chart = pkg.read(path, 100_000).unwrap().unwrap();
+        assert!(std::str::from_utf8(&chart).unwrap().contains("Analysis.B3:.B4"));
+    }
+    let content = pkg.read("content.xml", 100_000).unwrap().unwrap();
+    let content = std::str::from_utf8(&content).unwrap();
+    assert_eq!(content.matches("<table:shapes>").count(), 1);
+    assert!(content.contains("./HartChart1") && content.contains("./HartChart2"));
+    let manifest = pkg.read("META-INF/manifest.xml", 100_000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&manifest).unwrap().contains("HartChart2/content.xml"));
+}

@@ -412,7 +412,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, Area> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, Area>, charts: FxMap<String, ChartChanges> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -464,6 +464,7 @@ pub(crate) enum ChartKind {
 pub(crate) struct ChartChanges {
     pub title: Option<String>,
     pub kind: Option<ChartKind>,
+    pub source: Option<Area>,
 }
 
 pub struct Workbook {
@@ -1255,6 +1256,16 @@ impl Workbook {
         self.edit_chart(part, |change| change.kind = Some(kind));
     }
 
+    pub(crate) fn insert_chart(&mut self, part: String, source: Area, kind: ChartKind, title: &str) {
+        self.edit_chart(part, |change| {
+            change.source = Some(source);
+            change.kind = Some(kind);
+            if !title.is_empty() {
+                change.title = Some(title.to_owned());
+            }
+        });
+    }
+
     fn edit_chart(&mut self, part: String, edit: impl FnOnce(&mut ChartChanges)) {
         let before = self.chart_changes.get(&part).cloned();
         let mut change = before.clone().unwrap_or_default();
@@ -1501,7 +1512,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
@@ -1509,6 +1520,7 @@ impl Workbook {
                 let current_filters = self.grid_filters.clone();
                 let current_heights = self.heights.clone();
                 let current_pivots = self.resized_pivots.clone();
+                let current_charts = self.chart_changes.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1522,12 +1534,13 @@ impl Workbook {
                 self.grid_filters = filters;
                 self.heights = heights;
                 self.resized_pivots = pivots;
+                self.chart_changes = charts;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts }, self.recalc_moved())
             }
         }
     }
@@ -1607,6 +1620,14 @@ impl Workbook {
         }) {
             return Err("This row or column change would split or remove a native array formula.".into());
         }
+        if self.chart_changes.values().filter_map(|change| change.source)
+            .filter(|source| source.sheet == op.sheet).any(|source| {
+                let (first, last) = if op.rows { (source.r1, source.r2) } else { (source.c1, source.c2) };
+                op.index(first).is_none() || !op.span(first, last).is_some_and(|(lo, hi)| lo < hi)
+            })
+        {
+            return Err("This change would remove the headers or data range of a new chart.".into());
+        }
         let (used_rows, used_cols) = self.sheets[op.sheet as usize].extent();
         let used = if op.rows { used_rows } else { used_cols };
         if op.insert && used > op.at && used + op.n > op.max() {
@@ -1620,10 +1641,11 @@ impl Workbook {
         let filters = self.grid_filters.clone();
         let heights = self.heights.clone();
         let pivots = self.resized_pivots.clone();
+        let charts = self.chart_changes.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1708,6 +1730,7 @@ impl Workbook {
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
         self.resized_pivots.values_mut().for_each(follow);
+        self.chart_changes.values_mut().filter_map(|change| change.source.as_mut()).for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
         if let Some(filter) = self.grid_filters.get_mut(&op.sheet) {

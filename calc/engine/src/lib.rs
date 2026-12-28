@@ -370,6 +370,22 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{},{},{},{}]", edit.sheet, edit.start, edit.end, edit.hidden));
         }
         s.push(']');
+        s.push_str(",\"insertedCharts\":[");
+        let mut charts: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| {
+            Some((change.source?.sheet, path.strip_suffix("/content.xml")?, change.title.as_deref()))
+        }).collect();
+        charts.sort_unstable_by_key(|(sheet, path, _)| (*sheet, *path));
+        for (i, (sheet, path, title)) in charts.into_iter().enumerate() {
+            if i != 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},"));
+            json_string(path, &mut s);
+            s.push(',');
+            json_string(title.unwrap_or(""), &mut s);
+            s.push(']');
+        }
+        s.push(']');
         s.push_str(",\"resizedPivots\":[");
         for (i, (name, area)) in wb.resized_pivots.iter().enumerate() {
             if i > 0 {
@@ -629,7 +645,20 @@ pub extern "C" fn wb_display_xml(part: u32) -> i32 {
     }
 }
 
-/// Read only local chart XML from an embedded object in the original archive.
+/// Insert a column, horizontal bar or line chart over a local cell range.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_insert_chart(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, kind: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        let source = Area { sheet, r1, c1, r2, c2 };
+        WB.with(|wb| ods::insert_chart(original.as_ref(), &mut wb.borrow_mut(), source, kind, input(ptr, len)))
+    }))
+}
+
+/// Read only local chart XML from a new or existing embedded object.
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.
 #[no_mangle]
@@ -637,7 +666,7 @@ pub unsafe extern "C" fn wb_chart_xml(ptr: *const u8, len: usize) -> i32 {
     let path = input(ptr, len);
     let data = ORIGINAL.with(|original| {
         let original = original.borrow();
-        WB.with(|wb| ods::read_chart(original.as_ref()?, &wb.borrow(), path).ok())
+        WB.with(|wb| ods::read_chart(original.as_ref(), &wb.borrow(), path).ok())
     });
     if let Some(bytes) = data {
         out(bytes);
@@ -657,9 +686,8 @@ pub unsafe extern "C" fn wb_chart_title(sheet: u32, ptr: *const u8, len: usize) 
     };
     count_or_error(ORIGINAL.with(|original| {
         let original = original.borrow();
-        let original = original.as_ref().ok_or("This sheet has no embedded chart.")?;
         let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
-        WB.with(|wb| ods::set_chart_title(original, &mut wb.borrow_mut(), sheet, path, title))
+        WB.with(|wb| ods::set_chart_title(original.as_ref(), &mut wb.borrow_mut(), sheet, path, title))
     }))
 }
 
@@ -671,9 +699,8 @@ pub unsafe extern "C" fn wb_chart_kind(sheet: u32, kind: u32, ptr: *const u8, le
     let path = input(ptr, len);
     count_or_error(ORIGINAL.with(|original| {
         let original = original.borrow();
-        let original = original.as_ref().ok_or("This sheet has no embedded chart.")?;
         let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
-        WB.with(|wb| ods::set_chart_kind(original, &mut wb.borrow_mut(), sheet, path, kind))
+        WB.with(|wb| ods::set_chart_kind(original.as_ref(), &mut wb.borrow_mut(), sheet, path, kind))
     }))
 }
 

@@ -24,6 +24,7 @@
   <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
   <select id="pivots" aria-label="Workbook pivots" hidden></select>
   <button id="refreshPivot" type="button" hidden>Refresh pivot</button>
+  <button id="insertChart" type="button">Insert chart</button>
   <button id="charts" type="button" hidden>Charts</button>
   <button id="clearGridFilter" type="button" hidden>Clear grid filter</button>
   <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
@@ -56,6 +57,17 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="insertChartDialog" aria-labelledby="insertChartTitle">
+  <form method="dialog">
+    <strong id="insertChartTitle">Insert chart</strong>
+    <p id="insertChartRange"></p>
+    <label>Title <input id="insertChartName" maxlength="255" autocomplete="off"></label>
+    <label>Type <select id="insertChartKind">
+      <option value="0">Column</option><option value="2">Horizontal bar</option><option value="1">Line</option>
+    </select></label>
+    <div><button value="cancel">Cancel</button><button value="insert">Insert</button></div>
+  </form>
+</dialog>
 <dialog id="chartDialog" aria-labelledby="chartTitle">
   <form method="dialog"><strong id="chartTitle">Chart data</strong><button>Close</button></form>
   <label>Embedded object <select id="chartChoice"></select></label>

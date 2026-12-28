@@ -1609,7 +1609,9 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
     let content = apply_row_layout(content, "", wb).expect("generated ODS XML");
     let content = apply_filter_definitions(content, wb).expect("generated ODS XML");
-    package_content(&content)
+    let charts = inserted_charts(wb);
+    let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
+    package_with_charts(&content, &charts)
 }
 
 pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
@@ -1643,35 +1645,46 @@ pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
 }
 
 fn package_content(content: &str) -> Vec<u8> {
-    package_with_chart(content, None)
+    package_with_charts(content, &[])
 }
 
-// The range and every series refer to cells in this workbook. OpenOffice can
-// update the chart after the recipient changes the exported numeric results.
-pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
-    let (class, vertical) = match kind {
-        0 => ("bar", false),
-        1 => ("bar", true),
-        2 => ("line", false),
-        _ => return Err("Unknown chart type.".into()),
-    };
-    let (height, width) = wb.sheets[0].extent();
-    if height < 2 || width < 2 {
-        return Err("Select categories and at least one numeric series.".into());
+struct ChartPart {
+    path: String,
+    sheet: u16,
+    frame: String,
+    content: String,
+}
+
+fn chart_kind(kind: u32) -> Result<ChartKind, String> {
+    match kind {
+        0 => Ok(ChartKind::Column),
+        1 => Ok(ChartKind::Line),
+        2 => Ok(ChartKind::HorizontalBar),
+        _ => Err("Choose a column, bar or line chart.".into()),
     }
-    let mut content = apply_widths(content_xml(wb), wb)?;
-    let table = content.find("<table:table ").ok_or("Missing analysis sheet.")?;
-    let start = table + content[table..].find('>').ok_or("Missing sheet header.")? + 1;
-    let last = formula::col_name(width - 1);
-    let range = format!("Analysis.A1:.{last}{height}");
-    let frame = format!(r#"<table:shapes xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
-            xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
-            xmlns:xlink="http://www.w3.org/1999/xlink">
-        <draw:frame draw:name="Analysis chart" svg:x="12cm" svg:y="0.5cm" svg:width="16cm" svg:height="9cm">
-            <draw:object xlink:href="./Chart1" xlink:type="simple" xlink:show="embed"
-                xlink:actuate="onLoad" draw:notify-on-update-of-ranges="{range}"/>
-        </draw:frame></table:shapes>"#);
-    content.insert_str(start, &frame);
+}
+
+fn chart_address(wb: &Workbook, source: Area, single: bool) -> String {
+    let sheet = &wb.sheets[source.sheet as usize].name;
+    let name = if sheet.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+        sheet.clone()
+    } else {
+        format!("'{}'", sheet.replace('\'', "''"))
+    };
+    let first = format!("{name}.{}{}", formula::col_name(source.c1), source.r1 + 1);
+    if single {
+        first
+    } else {
+        format!("{first}:.{}{}", formula::col_name(source.c2), source.r2 + 1)
+    }
+}
+
+fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str) -> String {
+    let (class, vertical) = match kind {
+        ChartKind::Column => ("bar", false),
+        ChartKind::HorizontalBar => ("bar", true),
+        ChartKind::Line => ("line", false),
+    };
     let mut chart = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
       <office:document-content{NAMESPACES} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
         xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
@@ -1682,23 +1695,150 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
         </office:automatic-styles>
         <office:body><office:chart>
           <chart:chart chart:class="chart:{class}" svg:width="16cm" svg:height="9cm">
-            <chart:legend chart:legend-position="end"/>
-            <chart:plot-area chart:style-name="plot" table:cell-range-address="{range}" chart:data-source-has-labels="both">
-              <chart:axis chart:dimension="x" chart:name="primary-x">
-                <chart:categories table:cell-range-address="Analysis.A2:.A{height}"/>
-              </chart:axis>
-              <chart:axis chart:dimension="y" chart:name="primary-y"/>
     "#);
-    for col in 1..width {
-        let name = formula::col_name(col);
-        chart.push_str(&format!(r#"<chart:series chart:class="chart:{class}" chart:label-cell-address="Analysis.{name}1"
-            chart:values-cell-range-address="Analysis.{name}2:.{name}{height}"/>"#));
+    if !title.is_empty() {
+        chart.push_str("<chart:title><text:p>");
+        xml::escape(title, &mut chart);
+        chart.push_str("</text:p></chart:title>");
+    }
+    chart.push_str(r#"<chart:legend chart:legend-position="end"/>
+        <chart:plot-area chart:style-name="plot" chart:data-source-has-labels="both""#);
+    attr("table:cell-range-address", &chart_address(wb, source, false), &mut chart);
+    chart.push_str(r#"><chart:axis chart:dimension="x" chart:name="primary-x"><chart:categories"#);
+    let categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
+    attr("table:cell-range-address", &chart_address(wb, categories, false), &mut chart);
+    chart.push_str(r#"/></chart:axis><chart:axis chart:dimension="y" chart:name="primary-y"/>"#);
+    for col in source.c1 + 1..=source.c2 {
+        let label = Area { c1: col, c2: col, r2: source.r1, ..source };
+        let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
+        chart.push_str("<chart:series");
+        attr("chart:class", &format!("chart:{class}"), &mut chart);
+        attr("chart:label-cell-address", &chart_address(wb, label, true), &mut chart);
+        attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut chart);
+        chart.push_str("/>");
     }
     chart.push_str("</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
-    Ok(package_with_chart(&content, Some(&chart)))
+    chart
 }
 
-fn package_with_chart(content: &str, chart: Option<&str>) -> Vec<u8> {
+fn chart_part_document(wb: &Workbook, path: &str, source: Area, kind: ChartKind, title: &str, name: &str, order: usize) -> ChartPart {
+    let object = path.strip_suffix("/content.xml").expect("chart part name");
+    let mut frame = String::from(r#"<draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+        xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+        xmlns:xlink="http://www.w3.org/1999/xlink" svg:width="16cm" svg:height="9cm""#);
+    attr("draw:name", name, &mut frame);
+    attr("svg:x", &format!("{}cm", ((source.c2 + 2) * 3).max(12)), &mut frame);
+    attr("svg:y", &format!("{}.5cm", order * 10), &mut frame);
+    frame.push_str(r#"><draw:object xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#);
+    attr("xlink:href", &format!("./{object}"), &mut frame);
+    attr("draw:notify-on-update-of-ranges", &chart_address(wb, source, false), &mut frame);
+    frame.push_str("/></draw:frame>");
+    ChartPart { path: path.into(), sheet: source.sheet, frame, content: chart_content(wb, source, kind, title) }
+}
+
+fn inserted_charts(wb: &Workbook) -> Vec<ChartPart> {
+    let mut authored: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| Some((path, change, change.source?, change.kind?))).collect();
+    authored.sort_unstable_by_key(|(path, _, area, _)| (area.sheet, path.as_str()));
+    let mut by_sheet = HashMap::<u16, usize>::new();
+    authored.into_iter().map(|(path, change, source, kind)| {
+        let order = by_sheet.entry(source.sheet).or_default();
+        let name = path.trim_end_matches("/content.xml");
+        let part = chart_part_document(wb, path, source, kind, change.title.as_deref().unwrap_or(""), name, *order);
+        *order += 1;
+        part
+    }).collect()
+}
+
+fn apply_chart_frames(xml: String, charts: &[ChartPart]) -> Result<String, String> {
+    if charts.is_empty() {
+        return Ok(xml);
+    }
+    let mut output = String::with_capacity(xml.len());
+    let mut reader = Reader::new(&xml);
+    let mut copied = 0;
+    let mut sheet = 0;
+    let mut frames = String::new();
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", attrs, empty } => {
+                for chart in charts.iter().filter(|chart| chart.sheet == sheet) {
+                    frames.push_str(&chart.frame);
+                }
+                sheet += 1;
+                if frames.is_empty() && !empty {
+                    reader.skip()?;
+                } else if !frames.is_empty() && empty {
+                    output.push_str(&xml[copied..start]);
+                    start_tag("table:table", attrs, &|_| false, &mut output);
+                    output.push_str("><table:shapes>");
+                    output.push_str(&std::mem::take(&mut frames));
+                    output.push_str("</table:shapes></table:table>");
+                    copied = reader.pos();
+                }
+            }
+            Ev::Start { name: "table:shapes", attrs, empty } if !frames.is_empty() => {
+                output.push_str(&xml[copied..start]);
+                start_tag("table:shapes", attrs, &|_| false, &mut output);
+                output.push('>');
+                output.push_str(&std::mem::take(&mut frames));
+                if empty {
+                    output.push_str("</table:shapes>");
+                }
+                copied = reader.pos();
+            }
+            Ev::Start { name: "table:table-column" | "table:table-columns" | "table:table-header-columns"
+                | "table:table-column-group" | "table:table-row" | "table:table-rows"
+                | "table:table-header-rows" | "table:table-row-group", .. }
+            | Ev::End { name: "table:table" } if !frames.is_empty() => {
+                output.push_str(&xml[copied..start]);
+                output.push_str("<table:shapes>");
+                output.push_str(&std::mem::take(&mut frames));
+                output.push_str("</table:shapes>");
+                copied = start;
+            }
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
+fn add_chart_manifest(manifest: &str, charts: &[ChartPart]) -> Result<String, String> {
+    if charts.is_empty() {
+        return Ok(manifest.into());
+    }
+    let end = manifest.rfind("</manifest:manifest>").ok_or("Missing manifest root for embedded charts.")?;
+    let mut result = String::with_capacity(manifest.len());
+    result.push_str(&manifest[..end]);
+    for chart in charts {
+        result.push_str("<manifest:file-entry");
+        let object = chart.path.strip_suffix("content.xml").expect("chart part name");
+        attr("manifest:full-path", object, &mut result);
+        result.push_str(r#" manifest:media-type="application/vnd.oasis.opendocument.chart"/><manifest:file-entry"#);
+        attr("manifest:full-path", &chart.path, &mut result);
+        result.push_str(r#" manifest:media-type="text/xml"/>"#);
+    }
+    result.push_str(&manifest[end..]);
+    Ok(result)
+}
+
+// Export an Analysis sheet with one chart using the same writer as Insert chart.
+pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
+    let kind = chart_kind(match kind { 1 => 2, 2 => 1, other => other })?;
+    let (height, width) = wb.sheets[0].extent();
+    if height < 2 || width < 2 {
+        return Err("Select categories and at least one numeric series.".into());
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
+    let charts = [chart_part_document(wb, "Chart1/content.xml", source, kind, "", "Analysis chart", 0)];
+    let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
+    Ok(package_with_charts(&content, &charts))
+}
+
+fn package_with_charts(content: &str, charts: &[ChartPart]) -> Vec<u8> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>",
@@ -1719,14 +1859,7 @@ fn package_with_chart(content: &str, chart: Option<&str>) -> Vec<u8> {
          </manifest:manifest>",
         MIME
     );
-    let manifest = if chart.is_some() {
-        manifest.replace("</manifest:manifest>", concat!(
-            r#"<manifest:file-entry manifest:full-path="Chart1/" manifest:media-type="application/vnd.oasis.opendocument.chart"/>"#,
-            r#"<manifest:file-entry manifest:full-path="Chart1/content.xml" manifest:media-type="text/xml"/>"#,
-            "</manifest:manifest>"))
-    } else {
-        manifest
-    };
+    let manifest = add_chart_manifest(&manifest, charts).expect("generated ODS manifest");
     let mut entries = vec![
         ("mimetype", MIME.as_bytes(), true),
         ("content.xml", content.as_bytes(), false),
@@ -1734,9 +1867,7 @@ fn package_with_chart(content: &str, chart: Option<&str>) -> Vec<u8> {
         ("meta.xml", meta.as_bytes(), false),
         ("META-INF/manifest.xml", manifest.as_bytes(), false),
     ];
-    if let Some(chart) = chart {
-        entries.push(("Chart1/content.xml", chart.as_bytes(), false));
-    }
+    entries.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     zip::write(&entries)
 }
 
@@ -3183,8 +3314,14 @@ fn chart_part(path: &str) -> Option<String> {
     Some(format!("{path}/content.xml"))
 }
 
-pub fn read_chart(original: &Original, wb: &Workbook, object: &str) -> Result<Vec<u8>, String> {
+pub fn read_chart<'a>(original: impl Into<Option<&'a Original>>, wb: &Workbook, object: &str) -> Result<Vec<u8>, String> {
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    if let Some(change) = wb.chart_changes.get(&part) {
+        if let (Some(source), Some(kind)) = (change.source, change.kind) {
+            return Ok(chart_content(wb, source, kind, change.title.as_deref().unwrap_or("")).into_bytes());
+        }
+    }
+    let original = original.into().ok_or("Embedded chart not found.")?;
     let package = zip::Zip::open(&original.package)?;
     let data = package.read(&part, 16 << 20)?.ok_or("Embedded chart not found.")?;
     match wb.chart_changes.get(&part) {
@@ -3193,11 +3330,41 @@ pub fn read_chart(original: &Original, wb: &Workbook, object: &str) -> Result<Ve
     }
 }
 
-pub fn set_chart_title(original: &Original, wb: &mut Workbook, sheet: u16, object: &str, title: &str) -> Result<usize, String> {
-    wb.check_editable(sheet, 0, 0)?;
+fn check_chart_title(title: &str) -> Result<(), String> {
     if title.chars().count() > 255 || title.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}')) {
         return Err("Use a chart title of up to 255 printable characters.".into());
     }
+    Ok(())
+}
+
+pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area, kind: u32, title: &str) -> Result<usize, String> {
+    wb.check_editable(source.sheet, source.r1, source.c1)?;
+    wb.check_editable(source.sheet, source.r2, source.c2)?;
+    let kind = chart_kind(kind)?;
+    check_chart_title(title)?;
+    if source.r2 <= source.r1 || source.c2 <= source.c1 {
+        return Err("Select headings, categories and at least one series of values.".into());
+    }
+    if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
+        return Err("Select up to 500 categories and 24 series.".into());
+    }
+    let package = original.map(|file| zip::Zip::open(&file.package)).transpose()?;
+    for index in 1..=1000 {
+        let object = format!("HartChart{index}/");
+        let part = format!("{object}content.xml");
+        if !wb.chart_changes.contains_key(&part)
+            && !package.as_ref().is_some_and(|zip| zip.names().any(|name| name.starts_with(&object)))
+        {
+            wb.insert_chart(part, source, kind, title);
+            return Ok(0);
+        }
+    }
+    Err("This workbook has reached the chart insertion limit.".into())
+}
+
+pub fn set_chart_title<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Workbook, sheet: u16, object: &str, title: &str) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    check_chart_title(title)?;
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
     let existing = read_chart(original, wb, object)?;
     rewrite_chart_title(&existing, title)?;
@@ -3205,14 +3372,9 @@ pub fn set_chart_title(original: &Original, wb: &mut Workbook, sheet: u16, objec
     Ok(0)
 }
 
-pub fn set_chart_kind(original: &Original, wb: &mut Workbook, sheet: u16, object: &str, kind: u32) -> Result<usize, String> {
+pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Workbook, sheet: u16, object: &str, kind: u32) -> Result<usize, String> {
     wb.check_editable(sheet, 0, 0)?;
-    let kind = match kind {
-        0 => ChartKind::Column,
-        1 => ChartKind::Line,
-        2 => ChartKind::HorizontalBar,
-        _ => return Err("Choose a column, bar or line chart.".into()),
-    };
+    let kind = chart_kind(kind)?;
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
     let existing = read_chart(original, wb, object)?;
     rewrite_chart_kind(&existing, kind)?;
@@ -3545,12 +3707,22 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_widths(content, wb)?;
     let content = apply_row_layout(content, styles, wb)?;
     let content = apply_pivot_targets(content, wb)?;
-    let mut patched = Some(apply_filter_definitions(content, wb)?.into_bytes());
+    let charts = inserted_charts(wb);
+    let content = apply_chart_frames(apply_filter_definitions(content, wb)?, &charts)?;
+    let mut patched = Some(content.into_bytes());
+    if !charts.is_empty() && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
+        return Err("The workbook has no manifest for new embedded charts.".into());
+    }
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {
         let data = match name {
             "content.xml" => patched.take().unwrap_or_default(),
+            "META-INF/manifest.xml" if !charts.is_empty() => {
+                let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
+                let manifest = std::str::from_utf8(&bytes).map_err(|_| "The manifest is not valid UTF-8.")?;
+                add_chart_manifest(manifest, &charts)?.into_bytes()
+            }
             // Embedded charts keep the addresses of their data in their own content.
             _ if name.ends_with("/content.xml") && (moved || wb.chart_changes.contains_key(name)) => {
                 let data = pkg.read(name, MAX_XML)?.unwrap_or_default();
@@ -3577,6 +3749,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
             entries.push(entry);
         }
     }
-    let refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
+    let mut refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
+    refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     Ok(zip::write(&refs))
 }

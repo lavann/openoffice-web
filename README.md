@@ -263,7 +263,12 @@ What it does:
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
   title, or **Apply type** to choose columns, horizontal bars or lines. These edits
-  are undoable and save into the original chart object.
+  are undoable and save into the original chart object. To add a chart to the
+  current workbook, select a range with series headings across the first row
+  and category labels down the first column, then choose **Insert chart**. The
+  chart is available under **Charts**, can be undone, and stays linked to its
+  cells in the saved ODS. OpenOffice reopened inserted charts in new and existing
+  workbooks, including a chart whose source moved after a row insertion.
 - Spreadsheet functions, cross-sheet references, named ranges and error values.
 - Recalculates only what depends on an edit. Circular references return `Err:522` by
   default. With imported iteration enabled, loops through direct references or

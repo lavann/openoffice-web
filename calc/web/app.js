@@ -295,7 +295,8 @@
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshPivot').hidden = !display?.pivots.length;
-    $('charts').hidden = !display?.sheets[sheet]?.objects.length;
+    $('insertChart').disabled = info.sheets[sheet].protected;
+    $('charts').hidden = !chartObjects(sheet).length;
     $('undo').disabled = !info.undo;
     $('redo').disabled = !info.redo;
     layout();
@@ -1019,7 +1020,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -1088,7 +1089,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     if (copyCache) {
@@ -1111,7 +1112,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -1440,10 +1441,39 @@
     return values;
   }
 
+  function chartObjects(index) {
+    const authored = info.insertedCharts.filter(([target]) => target === index).map(([, path, title]) => ({
+      path, name: title || 'Chart ' + path.slice('HartChart'.length),
+    }));
+    return [...(display?.sheets[index]?.objects || []), ...authored];
+  }
+
+  $('insertChart').addEventListener('click', async () => {
+    await finishEdit();
+    const area = box(), target = sheet, version = documentVersion;
+    if (area.c1 === area.c2 || area.r1 === area.r2) {
+      say('Select a range with column headings, categories and at least one series of values.', true);
+      return;
+    }
+    const dialog = $('insertChartDialog');
+    const name = $('insertChartName'), kind = $('insertChartKind');
+    $('insertChartRange').textContent = colName(area.c1) + (area.r1 + 1) + ':' + colName(area.c2) + (area.r2 + 1);
+    name.value = '';
+    kind.value = '0';
+    dialog.returnValue = 'cancel';
+    dialog.onclose = () => {
+      if (dialog.returnValue === 'insert' && version === documentVersion) {
+        run('Inserted chart', () => send('wb_insert_chart', enc.encode(name.value), target,
+          area.r1, area.c1, area.r2, area.c2, Number(kind.value)));
+      }
+    };
+    dialog.showModal();
+  });
+
   $('charts').addEventListener('click', async () => {
     await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
-    const status = $('chartStatus'), objects = display.sheets[sheet].objects;
+    const status = $('chartStatus'), objects = chartObjects(sheet);
     const chartSheet = sheet;
     const editTools = $('chartEditTools');
     const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText');
