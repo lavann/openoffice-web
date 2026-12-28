@@ -1299,8 +1299,10 @@
     const filterSeed = restore && ['r1', 'r2', 'c1', 'c2'].every(key => restore[key] === range[key])
       ? { field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3], operator: saved[4][4], caseSensitive: saved[4][5] }
       : null;
-    range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
-    range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
+    if (!filterSeed) {
+      range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
+      range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
+    }
     if (range.r2 <= range.r1 || range.c2 < range.c1) {
       say('Select a table with a heading row and at least one data row.', true);
       return;

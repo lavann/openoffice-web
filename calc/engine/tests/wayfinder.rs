@@ -2036,3 +2036,36 @@ fn linest_fits_multiple_predictors_in_both_orientations() {
     set(&mut wb, "K2", "=LINEST(C1:C6;D1:E6)");
     assert_eq!(show(&wb, "K2"), "#VALUE!");
 }
+
+
+#[test]
+fn clearing_an_imported_filter_preserves_the_named_database_range() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "Region");
+    set(&mut wb, "A2", "North");
+    set(&mut wb, "A3", "West");
+    wb.set_grid_filter_criteria(0, 1, vec![true, false], (0, 0), Some(0), "North").unwrap();
+    let source = ods::save(&wb);
+    let zip = zip::Zip::open(&source).unwrap();
+    let content = zip.read("content.xml", 1 << 20).unwrap().unwrap();
+    let content = String::from_utf8(content).unwrap()
+        .replace("HartOffice_Filter_1", "SalesData")
+        .replace("</table:database-range>", r#"<table:sort table:bind-styles-to-content="true"/></table:database-range>"#);
+    let original = ods::Original {
+        package: zip::write(&[
+            ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet", true),
+            ("content.xml", content.as_bytes(), false),
+        ]),
+        sheets: 1,
+    };
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    assert_eq!(loaded.grid_filters[&0].at(2), Some(false));
+    loaded.set_grid_filter(0, 0, Vec::new()).unwrap();
+    let saved = ods::save_patched(&mut loaded, &original).unwrap();
+    let zip = zip::Zip::open(&saved).unwrap();
+    let content = zip.read("content.xml", 1 << 20).unwrap().unwrap();
+    let content = std::str::from_utf8(&content).unwrap();
+    assert!(content.contains(r#"table:name="SalesData""#));
+    assert!(content.contains(r#"<table:sort table:bind-styles-to-content="true"/>"#));
+    assert!(!content.contains("<table:filter-condition"));
+}
