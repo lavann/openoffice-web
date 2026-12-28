@@ -537,6 +537,7 @@ pub(crate) struct PivotEdit {
 pub(crate) struct SubtotalSettings {
     pub database_area: Area,
     pub result_area: Area,
+    pub detail_groups: Vec<(u32, u32)>,
     pub group: u32,
     pub columns: Vec<(u32, u8)>,
     pub ascending: bool,
@@ -552,6 +553,11 @@ impl SubtotalSettings {
             for area in [&mut self.database_area, &mut self.result_area] {
                 (area.r1, area.r2) = op.span(area.r1, area.r2)?;
             }
+            self.detail_groups.retain_mut(|(start, end)| {
+                let Some((first, last)) = op.span(*start, *end - 1) else { return false };
+                (*start, *end) = (first, last + 1);
+                true
+            });
         } else {
             for area in [&mut self.database_area, &mut self.result_area] {
                 (area.c1, area.c2) = op.span(area.c1, area.c2)?;
@@ -2548,6 +2554,9 @@ impl Workbook {
             // It ends before the final group subtotal and grand total rows.
             database_area: Area { r2: last - 2, ..area },
             result_area: Area { r2: last, ..area },
+            detail_groups: groups.iter().enumerate().map(|(offset, &(start, end, _))| {
+                (start + offset as u32, end + offset as u32)
+            }).collect(),
             group,
             columns: columns.to_vec(),
             ascending,
