@@ -2226,6 +2226,8 @@ fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
     assert!(grouped.contains("table:case-sensitive=\"true\""));
     assert!(grouped.contains("table:field-number=\"1\" table:function=\"sum\""));
     assert!(grouped.contains("table:field-number=\"2\" table:function=\"countnums\""));
+    assert_eq!(grouped.matches("<table:table-row-group>").count(), 3);
+    assert!(grouped.contains("<table:table-row-group><table:table-row-group>"));
 
     named.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
     let shifted = content(&ods::save_patched(&mut named, &original).unwrap());
@@ -2236,9 +2238,11 @@ fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
     named.undo().unwrap();
     let restored = content(&ods::save_patched(&mut named, &original).unwrap());
     assert!(!restored.contains("<table:subtotal-rules"));
+    assert!(!restored.contains("<table:table-row-group"));
     named.redo().unwrap();
     let redone = content(&ods::save_patched(&mut named, &original).unwrap());
     assert!(redone.contains("table:field-number=\"1\" table:function=\"sum\""));
+    assert_eq!(redone.matches("<table:table-row-group>").count(), 3);
 
     wb.insert_group_subtotals(range, 0, &[(1, 9)], true, false).unwrap();
     let fresh = content(&ods::save(&wb));
