@@ -2159,6 +2159,64 @@ fn copying_visible_rows_compacts_values_and_shifts_formulas() {
 }
 
 #[test]
+fn filter_copy_and_native_destination_undo_together() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Review").unwrap();
+    for (cell, value) in [("A1", "Region"), ("B1", "Revenue"), ("A2", "North"), ("B2", "5"),
+        ("A3", "East"), ("B3", "15")]
+    {
+        set(&mut wb, cell, value);
+    }
+    let content = |file: &[u8]| {
+        let pkg = zip::Zip::open(file).unwrap();
+        String::from_utf8(pkg.read("content.xml", 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    let source = content(&ods::save(&wb)).replace("</office:spreadsheet>", concat!(
+        r#"<table:database-ranges><table:database-range table:name="SalesData" table:target-range-address="Sheet1.A1:Sheet1.B3">"#,
+        r#"<table:sort table:bind-styles-to-content="true"/></table:database-range></table:database-ranges></office:spreadsheet>"#));
+    let package = |content: &str| zip::write(&[
+        ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet", true),
+        ("content.xml", content.as_bytes(), false),
+    ]);
+    let load = |file: &[u8]| assert_eq!(unsafe { calc_engine::wb_load(file.as_ptr(), file.len()) }, 1);
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let request = b"1\t>=\tfalse\t10\n\n101";
+    let copy = || assert!(unsafe {
+        calc_engine::wb_copy_saved_filter(0, 0, 0, 2, 1, 1, 1, 1, 0, request.as_ptr(), request.len())
+    } >= 0);
+
+    load(&package(&source));
+    copy();
+    let saved = save();
+    let xml = content(&saved);
+    assert_eq!(xml.matches("<table:database-range ").count(), 1);
+    assert!(xml.contains("table:name=\"SalesData\""));
+    assert!(xml.contains("<table:filter table:target-range-address=\"$'Review'.$B$2\">"));
+    assert!(xml.contains("</table:filter><table:sort table:bind-styles-to-content=\"true\"/>"));
+    assert_eq!(ods::load(&saved).unwrap().wb.input_text(1, 2, 1), "East");
+    assert!(calc_engine::wb_undo() >= 0);
+    let undone = save();
+    assert!(!content(&undone).contains("<table:filter "));
+    assert_eq!(ods::load(&undone).unwrap().wb.input_text(1, 2, 1), "");
+    assert!(calc_engine::wb_redo() >= 0);
+    assert!(calc_engine::wb_lines(1, 1, 1, 1, 1) >= 0);
+    assert!(content(&save()).contains("<table:filter table:target-range-address=\"$'Review'.$B$3\">"));
+
+    let in_place = source.replace("<table:sort", concat!("<table:filter>",
+        r#"<table:filter-condition table:field-number="1" table:data-type="number" table:value="4" table:operator="&gt;"/>"#,
+        "</table:filter><table:sort"));
+    load(&package(&in_place));
+    copy();
+    let saved = content(&save());
+    assert_eq!(saved.matches("<table:database-range ").count(), 2);
+    assert!(saved.contains("table:name=\"HartOffice_FilterOutput_1\""));
+    assert!(saved.contains("table:value=\"4\""));
+}
+
+#[test]
 fn grouped_subtotals_recalculate_and_undo_as_one_edit() {
     let mut wb = Workbook::new();
     for (cell, value) in [

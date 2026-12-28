@@ -16,13 +16,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const exportChart = $('exportChart');
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
   const copyControls = $('filterCopyOutput'), copySheet = $('filterCopySheet'), copyCell = $('filterCopyCell');
-  const copyButton = $('copyFilterResults');
+  const copyButton = $('copyFilterResults'), rememberCopy = $('rememberFilterCopy');
   copyControls.hidden = !copyFilter;
   if (copyFilter) {
     copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
     const current = copyFilter.sheets.find(({ index }) => index === copyFilter.source);
     copySheet.value = String(current?.index ?? copyFilter.sheets[0].index);
     copyCell.value = '';
+    rememberCopy.checked = false;
   }
   applyPivot.hidden = !preset?.writePivot;
   function pivotAxisSwap() {
@@ -218,22 +219,25 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     render();
   }
 
+  function selectedClauses() {
+    return conditions.map(({ field, comparison, query, matchCase }) => ({
+      field: Number(field.value), operator: comparison.value, query: query.value,
+      caseSensitive: textFilter(comparison.value) && matchCase.checked,
+    }));
+  }
   filterButton.onclick = async () => {
     if (!applyFilter || filterButton.disabled) return;
     const mask = currentMask;
     dialog.close();
-    const clauses = conditions.map(({ field, comparison, query, matchCase }) => ({
-      field: Number(field.value), operator: comparison.value, query: query.value,
-      caseSensitive: textFilter(comparison.value) && matchCase.checked,
-    }));
-    await applyFilter({ mask, clauses, join: join.value });
+    await applyFilter({ mask, clauses: selectedClauses(), join: join.value });
   };
   copyButton.onclick = async () => {
     if (!copyFilter || copyButton.disabled || copyControls.inert) return;
     const run = generation;
     copyControls.inert = true;
     try {
-      await copyFilter.copy(Number(copySheet.value), copyCell.value.trim(), currentMask);
+      await copyFilter.copy(Number(copySheet.value), copyCell.value.trim(), currentMask,
+        rememberCopy.checked ? selectedClauses() : null, join.value);
       if (run === generation && dialog.open) dialog.close();
     } catch (error) {
       if (run === generation && dialog.open) status.textContent = error.message;

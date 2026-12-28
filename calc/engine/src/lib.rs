@@ -589,6 +589,23 @@ pub unsafe extern "C" fn wb_grid_filter_criteria(
     }))
 }
 
+fn read_filter_clauses(wire: &str, allow_all_columns: bool) -> Result<Vec<FilterClause>, &'static str> {
+    wire.lines().map(|line| {
+        let mut parts = line.splitn(4, '\t');
+        let (Some(column), Some(operator), Some(case), Some(query)) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+            return Err("Invalid filter condition.");
+        };
+        let field = if column == "-1" && allow_all_columns {
+            None
+        } else {
+            Some(column.parse::<u32>().map_err(|_| "Choose a filter column.")?)
+        };
+        let operator = FilterOperator::parse(operator).ok_or("Invalid filter operator.")?;
+        let case_sensitive = case.parse::<bool>().map_err(|_| "Invalid filter case setting.")?;
+        Ok(FilterClause { field, operator, case_sensitive, query: query.into() })
+    }).collect()
+}
+
 /// Saves a group of worksheet filter conditions and their resulting row visibility.
 /// # Safety
 /// The buffer contains tab-separated conditions and a mask after a blank delimiter line.
@@ -602,21 +619,30 @@ pub unsafe extern "C" fn wb_grid_filter_clauses(
         if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
             return Err("Invalid row filter data.".into());
         }
-        let clauses = rules.lines().map(|line| {
-            let parts: Vec<_> = line.splitn(4, '\t').collect();
-            let [column, operator, case, query] = parts.as_slice() else {
-                return Err("Invalid filter condition.");
-            };
-            let field = Some(column.parse::<u32>().map_err(|_| "Choose a filter column.")?);
-            let operator = FilterOperator::parse(operator).ok_or("Invalid filter operator.")?;
-            let case_sensitive = case.parse::<bool>().map_err(|_| "Invalid filter case setting.")?;
-            Ok(FilterClause { field, operator, case_sensitive, query: (*query).into() })
-        }).collect::<Result<_, _>>()?;
+        let clauses = read_filter_clauses(rules, false)?;
         let join = if any == 0 { FilterJoin::All } else { FilterJoin::Any };
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.set_grid_filter_clauses(sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
             (first, last), clauses, join)
+    }))
+}
+
+/// Copies a filter result and retains the native destination settings in the workbook.
+/// # Safety
+/// The buffer contains tab-separated conditions and the header-inclusive row mask.
+#[no_mangle]
+pub unsafe extern "C" fn wb_copy_saved_filter(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    target: u32, row: u32, col: u32, any: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let (rules, mask) = data.split_once("\n\n").ok_or("Invalid filter data.")?;
+        let clauses = read_filter_clauses(rules, true)?;
+        let join = if any == 0 { FilterJoin::All } else { FilterJoin::Any };
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.copy_saved_filter_output(area(sheet, r1, c1, r2, c2), area(target, row, col, row, col), mask, clauses, join)
     }))
 }
 
