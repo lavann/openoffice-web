@@ -70,6 +70,10 @@ impl PairedStats {
     }
 }
 
+fn linest_unavailable() -> Value {
+    Value::Text("#N/A".into())
+}
+
 fn days_360(start: (i64, i64, i64), end: (i64, i64, i64), european: bool) -> i64 {
     let (first_year, first_month, first_day) = start;
     let (last_year, last_month, last_day) = end;
@@ -701,7 +705,7 @@ impl<'a> Ctx<'a> {
 
     pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
         match expr {
-            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency, _) => true,
+            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency | F::Linest, _) => true,
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow, a, b) =>
@@ -760,6 +764,7 @@ impl<'a> Ctx<'a> {
             }
             Expr::Func(F::Frequency, args) => Ok(Some(self.frequency(args)?.into_iter()
                 .map(|count| vec![Value::Num(count as f64)]).collect())),
+            Expr::Func(F::Linest, args) => self.linest(args).map(Some),
             Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
             Expr::Func(F::MInverse, args) => {
                 let (_, inverse) = self.square_matrix(args, true)?;
@@ -787,22 +792,23 @@ impl<'a> Ctx<'a> {
         self.matrix_range(self.range(expr)?)
     }
 
+    fn statistic_values(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+        if let Some(matrix) = self.matrix(expr)? {
+            return Ok(matrix);
+        }
+        match self.eval(expr) {
+            Arg::R(area) => self.matrix_range(area),
+            Arg::V(value) => Ok(vec![vec![value]]),
+        }
+    }
+
     fn paired_statistic(&self, function: F, args: &[Expr]) -> Result<Arg, u16> {
         use F::*;
         let count = if function == Forecast { 3 } else { 2 };
         argc(args, count, count)?;
         let target = if function == Forecast { self.num(&args[0])? } else { 0.0 };
-        let values = |expr: &Expr| -> Result<Vec<Vec<Value>>, u16> {
-            if let Some(matrix) = self.matrix(expr)? {
-                return Ok(matrix);
-            }
-            match self.eval(expr) {
-                Arg::R(area) => self.matrix_range(area),
-                Arg::V(value) => Ok(vec![vec![value]]),
-            }
-        };
-        let ys = values(&args[count - 2])?;
-        let xs = values(&args[count - 1])?;
+        let ys = self.statistic_values(&args[count - 2])?;
+        let xs = self.statistic_values(&args[count - 1])?;
         if ys.len() != xs.len() || ys.first().map(Vec::len) != xs.first().map(Vec::len) {
             return Err(err::ILLEGAL_ARGUMENT);
         }
@@ -845,6 +851,89 @@ impl<'a> Ctx<'a> {
             }
             _ => unreachable!("paired statistic"),
         })
+    }
+
+    fn linest(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 1, 4)?;
+        let fit_intercept = truthy(self.opt_num(args, 2, 1.0)?);
+        let verbose = truthy(self.opt_num(args, 3, 0.0)?);
+        let ys = self.statistic_values(&args[0])?;
+        let shape = (ys.len(), ys.first().map_or(0, Vec::len));
+        if shape.0 > 1 && shape.1 > 1 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let xm = match args.get(1) {
+            None | Some(Expr::Missing) => None,
+            Some(expr) => {
+                let matrix = self.statistic_values(expr)?;
+                if (matrix.len(), matrix.first().map_or(0, Vec::len)) != shape {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                Some(matrix)
+            }
+        };
+
+        let number = |value| match value {
+            Value::Num(number) => Ok(number),
+            Value::Bool(flag) => Ok(flag as u8 as f64),
+            Value::Err(code) => Err(code),
+            _ => Err(err::ILLEGAL_ARGUMENT),
+        };
+        let ys: Vec<f64> = ys.into_iter().flatten().map(number).collect::<Result<_, _>>()?;
+        let xs: Vec<f64> = match xm {
+            Some(matrix) => matrix.into_iter().flatten().map(number).collect::<Result<_, _>>()?,
+            None => (1..=ys.len()).map(|i| i as f64).collect(),
+        };
+        let parameters = if fit_intercept { 2 } else { 1 };
+        if ys.len() < parameters {
+            return Err(err::ILLEGAL_PARAMETER);
+        }
+
+        let mut stats = PairedStats::default();
+        for (&x, &y) in xs.iter().zip(&ys) {
+            stats.push(x, y);
+        }
+        let count = stats.count as f64;
+        let (xx, xy) = if fit_intercept {
+            (stats.xx, stats.xy)
+        } else {
+            (stats.xx + count * stats.mean_x.powi(2), stats.xy + count * stats.mean_x * stats.mean_y)
+        };
+        if xx == 0.0 {
+            return Err(err::NO_VALUE);
+        }
+        let slope = finite(xy / xx)?;
+        let intercept = if fit_intercept { finite(stats.mean_y - slope * stats.mean_x)? } else { 0.0 };
+        let mut result = vec![vec![Value::Num(slope), Value::Num(intercept)]];
+        if !verbose {
+            return Ok(result);
+        }
+
+        let fitted_sum = finite(slope * xy)?;
+        let residual = finite(xs.iter().zip(&ys).map(|(&x, &y)| {
+            let error = if fit_intercept {
+                (y - stats.mean_y) - slope * (x - stats.mean_x)
+            } else {
+                y - slope * x
+            };
+            error * error
+        }).sum())?;
+        let residual = if approx_eq(fitted_sum + residual, fitted_sum) { 0.0 } else { residual };
+        let df = stats.count - parameters;
+        let variance = if df == 0 { 0.0 } else { residual / df as f64 };
+        let standard_error = variance.sqrt();
+        let r_squared = if residual == 0.0 { 1.0 } else { fitted_sum / (fitted_sum + residual) };
+        let f_value = if variance == 0.0 { linest_unavailable() } else { Value::Num(fitted_sum / variance) };
+        result.push(vec![Value::Num(standard_error / xx.sqrt()),
+            if fit_intercept {
+                Value::Num(standard_error * (1.0 / count + stats.mean_x.powi(2) / xx).sqrt())
+            } else {
+                linest_unavailable()
+            }]);
+        result.push(vec![Value::Num(r_squared), Value::Num(standard_error)]);
+        result.push(vec![f_value, Value::Num(df as f64)]);
+        result.push(vec![Value::Num(fitted_sum), Value::Num(residual)]);
+        Ok(result)
     }
 
     fn matrix_range(&self, area: Area) -> Result<Vec<Vec<Value>>, u16> {
@@ -2320,6 +2409,7 @@ impl<'a> Ctx<'a> {
             }
             MDeterm => num(self.square_matrix(a, false)?.0),
             Frequency => num(self.frequency(a)?[0] as f64),
+            Linest => Ok(Arg::V(self.linest(a)?[0][0].clone())),
             Transpose => {
                 let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
                 Ok(Arg::V(matrix.into_iter().next().unwrap().into_iter().next().unwrap()))

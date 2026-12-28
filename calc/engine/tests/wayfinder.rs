@@ -1981,3 +1981,26 @@ fn authored_numeric_limits_follow_inserted_columns() {
     wb.undo().unwrap();
     assert_eq!(wb.validations[&0].condition, condition);
 }
+
+#[test]
+fn linest_records_native_two_column_statistics() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "1"), ("A2", "2"), ("A3", "4"), ("A4", "8"),
+        ("B1", "2"), ("B2", "3"), ("B3", "7"), ("B4", "16"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    wb.fill_matrix(0, 0, 3, "=LINEST(B1:B4;A1:A4;1;1)").unwrap();
+    assert_eq!(show(&wb, "D1"), "2.052173913");
+    assert_eq!(show(&wb, "E4"), "2");
+    let saved = ods::save(&wb);
+    let reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "D2"), "0.1266106068");
+    assert_eq!(show(&reopened, "E5"), "0.9217391304");
+    wb.fill_matrix(0, 0, 6, "=LINEST(B1:B2;A1:A2;1;1)").unwrap();
+    assert_eq!(show(&wb, "G4"), "#N/A");
+    assert_eq!(show(&wb, "H4"), "0");
+    set(&mut wb, "I1", "=ISTEXT(G4)");
+    assert_eq!(show(&wb, "I1"), "TRUE");
+}

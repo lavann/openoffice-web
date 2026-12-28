@@ -65,7 +65,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   supports the U.S. and European month-end conventions. `YEARFRAC` supports all
   five OpenOffice day-count bases, including actual/actual leap-year boundaries.
   Paired statistical functions cover slope, intercept, prediction, covariance,
-  correlation, R-squared and the standard error of the estimate. Imported
+  correlation, R-squared and the standard error of the estimate. Single-predictor
+  `LINEST` writes coefficients and regression statistics as a native ODS array. Imported
   iteration settings run circular formulas through direct references and computed
   addresses with fixed inputs. Wider matrix expression coverage and cycles with
   formula-derived address selectors remain open. Stage 4.
@@ -79,7 +80,11 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   frame interval. In two runs per build on the same styled workbook, the browser's
   sampled proportional memory increase divided by populated cells fell from about
   1,050 to 475–481 bytes per cell. This includes workbook opening and rendering.
-  The XML parser still runs synchronously, taking 109 ms on the sampled file. Stage 5.
+  The XML parser still runs synchronously, taking 109 ms on the sampled file.
+  A later build repeated these checks on the same VM. It opened the styled workbook
+  in 2.46 s with a 100 ms maximum frame interval, built 300,000 rows in 3.09 s and
+  reached row 1,048,576 in 18.80 s. The full-height edit took 2.35 s with a 17 ms
+  maximum frame interval. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.

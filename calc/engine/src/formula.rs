@@ -73,7 +73,7 @@ funcs! {
     Sign => "SIGN", Ceiling => "CEILING", Floor => "FLOOR", Even => "EVEN", Odd => "ODD",
     Fact => "FACT", Degrees => "DEGREES", Radians => "RADIANS",
     Median => "MEDIAN", StDev => "STDEV", StDevP => "STDEVP", Var => "VAR", VarP => "VARP",
-    Slope => "SLOPE", Intercept => "INTERCEPT", Forecast => "FORECAST", Steyx => "STEYX",
+    Slope => "SLOPE", Intercept => "INTERCEPT", Forecast => "FORECAST", Steyx => "STEYX", Linest => "LINEST",
     Correl => "CORREL", Pearson => "PEARSON", Rsq => "RSQ", Covar => "COVAR",
     Large => "LARGE", Small => "SMALL",
     If => "IF", And => "AND", Or => "OR", Not => "NOT", True => "TRUE", False => "FALSE",
