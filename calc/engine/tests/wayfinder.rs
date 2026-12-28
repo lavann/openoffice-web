@@ -1915,3 +1915,27 @@ fn volatile_cells_and_dependants_recalculate_after_an_unrelated_edit() {
     assert_eq!(set(&mut wb, "D1", "10"), 2);
     assert_eq!(wb.value_at(0, 0, 1), Value::Num(34.0));
 }
+
+
+#[test]
+fn native_chart_axis_titles_preserve_literal_spaces_and_series_links() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address, value) in [("A1", "Period"), ("B1", "Revenue"), ("A2", "Q1"), ("B2", "4")] {
+        set(&mut wb, address, value);
+    }
+    let package = ods::save_chart(&wb, 0).unwrap();
+    assert_eq!(unsafe { calc_engine::wb_load(package.as_ptr(), package.len()) }, 1);
+    let labels = b"Chart1\nCalendar  quarter\nRevenue & cost";
+    assert_eq!(unsafe { calc_engine::wb_chart_axes(0, labels.as_ptr(), labels.len()) }, 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe {
+        std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec()
+    };
+    let package = zip::Zip::open(&saved).unwrap();
+    let data = package.read("Chart1/content.xml", 100_000).unwrap().unwrap();
+    let chart = std::str::from_utf8(&data).unwrap();
+    assert!(chart.contains("<text:p>Calendar  quarter</text:p>"));
+    assert!(chart.contains("<text:p>Revenue &amp; cost</text:p>"));
+    assert!(chart.contains("Analysis.B2:.B2"));
+}

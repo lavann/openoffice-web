@@ -745,6 +745,22 @@ pub unsafe extern "C" fn wb_chart_title(sheet: u32, ptr: *const u8, len: usize) 
     }))
 }
 
+/// Edit the literal category and value titles of a local chart.
+/// # Safety
+/// The input buffer contains the path, category title and value title on separate lines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_axes(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
+    let [path, category, value] = fields.as_slice() else {
+        return count_or_error(Err("Invalid chart axis titles.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_axis_titles(original.as_ref(), &mut wb.borrow_mut(), sheet, path, [category, value]))
+    }))
+}
+
 /// Change a local chart between bar and line presentation.
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.

@@ -264,7 +264,8 @@ What it does:
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
-  title, or **Apply type** to choose columns, horizontal bars or lines. These edits
+  title, **Apply axis titles** to change its category and value labels, or
+  **Apply type** to choose columns, horizontal bars or lines. These edits
   are undoable and save into the original chart object. To add a chart to the
   current workbook, select a range with series headings across the first row
   and category labels down the first column, then choose **Insert chart**. The

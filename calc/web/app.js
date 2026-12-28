@@ -1505,6 +1505,7 @@
     const editTools = $('chartEditTools');
     const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText');
     const kindTools = $('chartKindTools'), kindInput = $('chartKind');
+    const axesTools = $('chartAxesTools'), categoryTitle = $('chartCategoryTitle'), valueTitle = $('chartValueTitle');
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
@@ -1530,8 +1531,10 @@
         const protectedSheet = info.sheets[chartSheet].protected;
         titleTools.hidden = !chart.titleEditable || protectedSheet;
         kindTools.hidden = !chart.kindEditable || protectedSheet;
-        editTools.hidden = titleTools.hidden && kindTools.hidden;
+        axesTools.hidden = !chart.axesEditable || protectedSheet;
+        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden;
         titleInput.value = chart.title;
+        [categoryTitle.value, valueTitle.value] = chart.axisTitles;
         kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
         const min = Math.min(0, ...values), max = Math.max(0, ...values);
@@ -1542,7 +1545,8 @@
           const canvas = document.createElement('canvas');
           canvas.className = 'line-chart';
           canvas.setAttribute('role', 'img');
-          canvas.setAttribute('aria-label', chart.title || object.name || (columns ? 'Column chart' : 'Line chart'));
+          canvas.setAttribute('aria-label', [chart.title || object.name || (columns ? 'Column chart' : 'Line chart'),
+            ...chart.axisTitles].filter(Boolean).join(', '));
           canvas.width = 640;
           canvas.height = 260;
           const context = canvas.getContext('2d');
@@ -1562,7 +1566,7 @@
           bars.append(canvas, legend);
           const data = document.createElement('table');
           const header = data.insertRow();
-          for (const column of ['Category', ...series.map(item => item.label)]) {
+          for (const column of [chart.axisTitles[0] || 'Category', ...series.map(item => item.label)]) {
             const th = document.createElement('th');
             th.textContent = column;
             header.append(th);
@@ -1602,8 +1606,25 @@
             });
             context.stroke();
           });
+          context.fillStyle = '#263140';
+          context.font = '13px system-ui';
+          context.textAlign = 'center';
+          context.textBaseline = 'middle';
+          if (chart.axisTitles[0]) context.fillText(chart.axisTitles[0], 330, 249, 580);
+          if (chart.axisTitles[1]) {
+            context.save();
+            context.translate(17, 130);
+            context.rotate(-Math.PI / 2);
+            context.fillText(chart.axisTitles[1], 0, 0, 212);
+            context.restore();
+          }
           status.textContent = (columns ? 'Column' : 'Line') + ' preview of the first 500 points per series, up to 24 series.';
           return;
+        }
+        if (chart.axisTitles[0]) {
+          const label = document.createElement('p');
+          label.textContent = chart.axisTitles[0];
+          bars.append(label);
         }
         for (let i = 0; i < count; i++) {
           const section = document.createElement('section');
@@ -1631,6 +1652,11 @@
           });
           bars.append(section);
         }
+        if (chart.axisTitles[1]) {
+          const label = document.createElement('p');
+          label.textContent = chart.axisTitles[1];
+          bars.append(label);
+        }
         status.textContent = 'Bar preview of the first 500 points per series, up to 24 series.';
       } catch (error) {
         if (current === request) status.textContent = error.message;
@@ -1639,16 +1665,22 @@
     $('chartEditForm').onsubmit = async event => {
       event.preventDefault();
       const button = event.submitter;
-      const kind = button?.value === 'kind';
-      if (!button || (kind ? kindTools.hidden : titleTools.hidden) || button.disabled) return;
+      const tool = { kind: kindTools, title: titleTools, axes: axesTools }[button?.value];
+      if (!tool || tool.hidden || button.disabled) return;
       const current = request;
       const object = objects[Number(choice.value)];
       const path = decodeURIComponent(object.path);
       button.disabled = true;
       try {
-        const result = kind
-          ? await run('Updated chart type', () => send('wb_chart_kind', enc.encode(path), chartSheet, Number(kindInput.value)))
-          : await run('Updated chart title', () => send('wb_chart_title', enc.encode(path + '\n' + titleInput.value), chartSheet));
+        let result;
+        if (button.value === 'kind') {
+          result = await run('Updated chart type', () => send('wb_chart_kind', enc.encode(path), chartSheet, Number(kindInput.value)));
+        } else if (button.value === 'axes') {
+          const bytes = enc.encode([path, categoryTitle.value, valueTitle.value].join('\n'));
+          result = await run('Updated chart axis titles', () => send('wb_chart_axes', bytes, chartSheet));
+        } else {
+          result = await run('Updated chart title', () => send('wb_chart_title', enc.encode(path + '\n' + titleInput.value), chartSheet));
+        }
         if (dialog.open && current === request) {
           if (result < 0) status.textContent = msg.textContent;
           else await choice.onchange();

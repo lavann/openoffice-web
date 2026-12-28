@@ -601,17 +601,24 @@ const CalcDisplay = (() => {
     return { text: sign + parts.join(''), foreground: fmt.ink };
   }
 
+  function chartTitleText(title) {
+    for (const space of all(title, 'text', 's')) {
+      space.replaceWith(' '.repeat(integer(attr(space, 'text', 'c'), 1, 1, 255)));
+    }
+    return title?.textContent || '';
+  }
+
   function readChart(text) {
     const doc = xml(text);
     const chart = all(doc, 'chart', 'chart')[0];
     if (!chart) return null;
     const categories = all(chart, 'chart', 'categories')[0];
     const title = elements(chart).find(node => is(node, 'chart', 'title'));
-    for (const space of all(title, 'text', 's')) {
-      space.replaceWith(' '.repeat(integer(attr(space, 'text', 'c'), 1, 1, 255)));
-    }
     const chartClass = attr(chart, 'chart', 'class');
     const plot = all(chart, 'chart', 'plot-area')[0];
+    const axes = ['x', 'y'].map(dimension => elements(plot).find(node => is(node, 'chart', 'axis')
+      && attr(node, 'chart', 'dimension') === dimension && !attr(node, 'chart', 'name').startsWith('secondary-')));
+    const axisTitles = axes.map(axis => elements(axis).find(node => is(node, 'chart', 'title')));
     const plotStyle = plot && attr(plot, 'chart', 'style-name');
     const style = plotStyle && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === plotStyle);
     const properties = elements(style).find(item => is(item, 'style', 'chart-properties'));
@@ -622,8 +629,11 @@ const CalcDisplay = (() => {
       label: attr(node, 'chart', 'label-cell-address'),
     })).filter(item => item.values);
     return {
-      title: title?.textContent || '',
+      title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
+      axisTitles: axisTitles.map(chartTitleText),
+      axesEditable: ['chart:bar', 'chart:line'].includes(chartClass) && axes.every(Boolean)
+        && axisTitles.every(item => !item || !attr(item, 'table', 'cell-range')),
       kind: columns ? 'column' : chartClass.split(':').at(-1),
       kindEditable: ['chart:bar', 'chart:line'].includes(chartClass)
         && seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass),

@@ -45,8 +45,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   including a saved title and multiline message.
   Absolute-range Stop lists
   can be opened or created in the browser and use live worksheet values. Literal
-  chart titles and column, horizontal bar or line presentation can be edited in place.
-  Editing pivot layouts, chart axes and series, formula criteria and checking
+  chart titles, category and value axis titles, and column, horizontal bar or line
+  presentation can be edited in place. Editing pivot layouts, other chart axis
+  settings and series, formula criteria and checking
   recalculated values remain open. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Live edits refresh `RAND`, `NOW`

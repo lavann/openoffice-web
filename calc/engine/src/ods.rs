@@ -1711,7 +1711,21 @@ fn chart_address(wb: &Workbook, source: Area, single: bool) -> String {
     }
 }
 
-fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str) -> String {
+fn write_chart_title(title: &str, chart: &mut String) {
+    if !title.is_empty() {
+        chart.push_str(r#"<chart:title xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">"#);
+        write_chart_paragraph(title, chart);
+        chart.push_str("</chart:title>");
+    }
+}
+
+fn write_chart_paragraph(title: &str, chart: &mut String) {
+    chart.push_str("<text:p>");
+    xml::escape(title, chart);
+    chart.push_str("</text:p>");
+}
+
+fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes: Option<&[String; 2]>) -> String {
     let (class, vertical) = match kind {
         ChartKind::Column => ("bar", false),
         ChartKind::HorizontalBar => ("bar", true),
@@ -1728,18 +1742,18 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str) -> S
         <office:body><office:chart>
           <chart:chart chart:class="chart:{class}" svg:width="16cm" svg:height="9cm">
     "#);
-    if !title.is_empty() {
-        chart.push_str("<chart:title><text:p>");
-        xml::escape(title, &mut chart);
-        chart.push_str("</text:p></chart:title>");
-    }
+    write_chart_title(title, &mut chart);
     chart.push_str(r#"<chart:legend chart:legend-position="end"/>
         <chart:plot-area chart:style-name="plot" chart:data-source-has-labels="both""#);
     attr("table:cell-range-address", &chart_address(wb, source, false), &mut chart);
-    chart.push_str(r#"><chart:axis chart:dimension="x" chart:name="primary-x"><chart:categories"#);
+    chart.push_str(r#"><chart:axis chart:dimension="x" chart:name="primary-x">"#);
+    if let Some(titles) = axes { write_chart_title(&titles[0], &mut chart); }
+    chart.push_str("<chart:categories");
     let categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
     attr("table:cell-range-address", &chart_address(wb, categories, false), &mut chart);
-    chart.push_str(r#"/></chart:axis><chart:axis chart:dimension="y" chart:name="primary-y"/>"#);
+    chart.push_str(r#"/></chart:axis><chart:axis chart:dimension="y" chart:name="primary-y">"#);
+    if let Some(titles) = axes { write_chart_title(&titles[1], &mut chart); }
+    chart.push_str("</chart:axis>");
     for col in source.c1 + 1..=source.c2 {
         let label = Area { c1: col, c2: col, r2: source.r1, ..source };
         let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
@@ -1753,7 +1767,7 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str) -> S
     chart
 }
 
-fn chart_part_document(wb: &Workbook, path: &str, source: Area, kind: ChartKind, title: &str, name: &str, order: usize) -> ChartPart {
+fn chart_part_document(wb: &Workbook, path: &str, source: Area, content: String, name: &str, order: usize) -> ChartPart {
     let object = path.strip_suffix("/content.xml").expect("chart part name");
     let mut frame = String::from(r#"<draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
         xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
@@ -1765,7 +1779,7 @@ fn chart_part_document(wb: &Workbook, path: &str, source: Area, kind: ChartKind,
     attr("xlink:href", &format!("./{object}"), &mut frame);
     attr("draw:notify-on-update-of-ranges", &chart_address(wb, source, false), &mut frame);
     frame.push_str("/></draw:frame>");
-    ChartPart { path: path.into(), sheet: source.sheet, frame, content: chart_content(wb, source, kind, title) }
+    ChartPart { path: path.into(), sheet: source.sheet, frame, content }
 }
 
 fn inserted_charts(wb: &Workbook) -> Vec<ChartPart> {
@@ -1775,7 +1789,8 @@ fn inserted_charts(wb: &Workbook) -> Vec<ChartPart> {
     authored.into_iter().map(|(path, change, source, kind)| {
         let order = by_sheet.entry(source.sheet).or_default();
         let name = path.trim_end_matches("/content.xml");
-        let part = chart_part_document(wb, path, source, kind, change.title.as_deref().unwrap_or(""), name, *order);
+        let content = chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref());
+        let part = chart_part_document(wb, path, source, content, name, *order);
         *order += 1;
         part
     }).collect()
@@ -1865,7 +1880,8 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
         return Err("Select categories and at least one numeric series.".into());
     }
     let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
-    let charts = [chart_part_document(wb, "Chart1/content.xml", source, kind, "", "Analysis chart", 0)];
+    let content = chart_content(wb, source, kind, "", None);
+    let charts = [chart_part_document(wb, "Chart1/content.xml", source, content, "Analysis chart", 0)];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
     Ok(package_with_charts(&content, &charts))
 }
@@ -3350,7 +3366,7 @@ pub fn read_chart<'a>(original: impl Into<Option<&'a Original>>, wb: &Workbook, 
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
     if let Some(change) = wb.chart_changes.get(&part) {
         if let (Some(source), Some(kind)) = (change.source, change.kind) {
-            return Ok(chart_content(wb, source, kind, change.title.as_deref().unwrap_or("")).into_bytes());
+            return Ok(chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref()).into_bytes());
         }
     }
     let original = original.into().ok_or("Embedded chart not found.")?;
@@ -3404,6 +3420,18 @@ pub fn set_chart_title<'a>(original: impl Into<Option<&'a Original>>, wb: &mut W
     Ok(0)
 }
 
+pub(crate) fn set_chart_axis_titles(
+    original: Option<&Original>, wb: &mut Workbook, sheet: u16, object: &str, titles: [&str; 2],
+) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    for title in titles { check_chart_title(title)?; }
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_axes(&existing, titles)?;
+    wb.set_chart_axis_titles(part, titles);
+    Ok(0)
+}
+
 pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Workbook, sheet: u16, object: &str, kind: u32) -> Result<usize, String> {
     wb.check_editable(sheet, 0, 0)?;
     let kind = chart_kind(kind)?;
@@ -3420,6 +3448,9 @@ fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges) -> Result<Vec<u
     }
     if let Some(title) = &change.title {
         data = rewrite_chart_title(&data, title)?.into_bytes();
+    }
+    if let Some(titles) = &change.axis_titles {
+        data = rewrite_chart_axes(&data, [&titles[0], &titles[1]])?.into_bytes();
     }
     Ok(data)
 }
@@ -3581,6 +3612,10 @@ fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
             None => return Err("This object is not a readable local chart.".into()),
         }
     }
+    rewrite_title_below(xml, &mut reader, "chart:chart", title)
+}
+
+fn rewrite_title_below(xml: &str, reader: &mut Reader<'_>, parent: &str, title: &str) -> Result<String, String> {
     let insert = reader.pos();
     let mut range = insert..insert;
     let mut old_attrs = "";
@@ -3599,7 +3634,7 @@ fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
                 break;
             }
             Ev::Start { empty: false, .. } => reader.skip()?,
-            Ev::End { name: "chart:chart" } => break,
+            Ev::End { name } if name == parent => break,
             _ => {}
         }
     }
@@ -3609,11 +3644,54 @@ fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
         start_tag("chart:title", old_attrs, &|key| key == "xmlns:text", &mut result);
         attr("xmlns:text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0", &mut result);
         result.push('>');
-        write_text(title, &mut result);
+        if parent == "chart:axis" {
+            write_chart_paragraph(title, &mut result);
+        } else {
+            write_text(title, &mut result);
+        }
         result.push_str("</chart:title>");
     }
     result.push_str(&xml[range.end..]);
     Ok(result)
+}
+
+fn rewrite_chart_axis(xml: &str, dimension: &str, title: &str) -> Result<String, String> {
+    let mut reader = Reader::new(xml);
+    let Some((start, attrs, empty)) = (loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break None };
+        if let Ev::Start { name: "chart:axis", attrs, empty } = event {
+            let name = xml::attr(attrs, "chart:name");
+            if xml::attr(attrs, "chart:dimension").as_deref() == Some(dimension)
+                && !name.as_deref().is_some_and(|name| name.starts_with("secondary-"))
+            {
+                break Some((start, attrs, empty));
+            }
+        }
+    }) else {
+        return Err("The chart has no editable primary axis.".into());
+    };
+    if !empty {
+        return rewrite_title_below(xml, &mut reader, "chart:axis", title);
+    }
+    if title.is_empty() {
+        return Ok(xml.into());
+    }
+    let mut output = String::with_capacity(xml.len() + title.len());
+    output.push_str(&xml[..start]);
+    start_tag("chart:axis", attrs, &|_| false, &mut output);
+    output.push('>');
+    write_chart_title(title, &mut output);
+    output.push_str("</chart:axis>");
+    output.push_str(&xml[reader.pos()..]);
+    Ok(output)
+}
+
+fn rewrite_chart_axes(bytes: &[u8], titles: [&str; 2]) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let category = rewrite_chart_axis(xml, "x", titles[0])?;
+    rewrite_chart_axis(&category, "y", titles[1])
 }
 
 pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,

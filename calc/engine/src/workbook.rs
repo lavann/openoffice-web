@@ -551,6 +551,7 @@ pub(crate) struct ChartChanges {
     pub title: Option<String>,
     pub kind: Option<ChartKind>,
     pub source: Option<Area>,
+    pub axis_titles: Option<[String; 2]>,
 }
 
 pub struct Workbook {
@@ -1344,6 +1345,10 @@ impl Workbook {
 
     pub(crate) fn set_chart_title(&mut self, part: String, title: &str) {
         self.edit_chart(part, |change| change.title = Some(title.to_owned()));
+    }
+
+    pub(crate) fn set_chart_axis_titles(&mut self, part: String, titles: [&str; 2]) {
+        self.edit_chart(part, |change| change.axis_titles = Some(titles.map(str::to_owned)));
     }
 
     pub(crate) fn set_chart_kind(&mut self, part: String, kind: ChartKind) {

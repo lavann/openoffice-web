@@ -69,6 +69,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 #chartDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; width: min(780px, 90vw); }
 #chartDialog form { display: flex; justify-content: space-between; margin-bottom: 12px; }
+#chartDialog #chartEditForm { flex-wrap: wrap; gap: 8px; }
 #chartDialog::backdrop { background: rgba(20,33,52,.3); }
 #chartBars { overflow: auto; max-height: 62vh; }
 #chartBars section { padding: 8px 0; border-top: 1px solid #d9d9d9; }
