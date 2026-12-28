@@ -1,6 +1,6 @@
 'use strict';
 
-function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter) {
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), query = $('filterText'), group = $('groupColumn');
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
@@ -25,7 +25,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter) {
   pivot.value = '-1';
   columns(value);
   value.selectedIndex = headings.length - 1;
-  query.value = '';
+  filter.value = String(filterSeed?.field ?? -1);
+  query.value = filterSeed?.query ?? '';
   operation.selectedIndex = 0;
   $('analysisTitle').textContent = preset ? 'Refreshed pivot · ' + preset.name : 'Analyse selection';
   if (preset) {
@@ -152,7 +153,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter) {
     if (!applyFilter || filterButton.disabled) return;
     const mask = currentMask;
     dialog.close();
-    await applyFilter(mask);
+    await applyFilter({ mask, field: Number(filter.value), query: query.value });
   };
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };

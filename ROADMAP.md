@@ -25,10 +25,11 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   screenshots and wider coverage of custom number formats are pending. Row-height edits save and undo. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
-- Analyse filters the grid and groups tables, including two-axis summaries. Filtered row
-  visibility persists in ODS. The filter criteria are session-only. Supported pivots
-  refresh and export. Column, bar and line charts export as native ODS objects. In-place
-  editing of existing pivot and chart layouts, dynamic rules and formula-result validation
+- Analyse filters the grid and groups tables, including two-axis summaries. Its text
+  filter criteria and resulting row visibility persist as a native ODS database filter
+  and can be reopened and cleared. Advanced imported filters and automatic refresh
+  after edits remain open. Supported pivots refresh and export. Column, bar and line
+  charts export as native ODS objects. In-place editing of existing pivot and chart layouts, dynamic rules and formula-result validation
   remain open. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Ctrl+Shift+Enter writes a native ODS

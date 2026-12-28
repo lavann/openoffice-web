@@ -1315,3 +1315,29 @@ fn iterative_ods_cycles_converge_and_propagate_to_dependants() {
     let Value::Num(total) = reopened.wb.value_at(0, 0, 2) else {panic!("numeric result expected")};
     assert!((total - 10.0).abs() < 1e-8);
 }
+
+#[test]
+fn saved_filter_criterion_reopens_and_can_be_cleared_without_unhiding_collapsed_rows() {
+    let base = sheet_xml(r#"
+       <table:table-row><table:table-cell office:value-type="string"><text:p>Header</text:p></table:table-cell></table:table-row>
+       <table:table-row><table:table-cell office:value-type="string"><text:p>Keep + item</text:p></table:table-cell></table:table-row>
+       <table:table-row><table:table-cell office:value-type="string"><text:p>Skip item</text:p></table:table-cell></table:table-row>
+       <table:table-row table:visibility="collapse"><table:table-cell office:value-type="string"><text:p>Keep + item</text:p></table:table-cell></table:table-row>
+       "#);
+    let source = package(&base);
+    let mut wb = ods::load(&source).unwrap().wb;
+    wb.set_grid_filter_criteria(0, 1, vec![true,false,true], (0,0), Some(0), "Keep +").unwrap();
+    let bytes = ods::save_patched(&mut wb, &ods::Original { package: source, sheets: 1 }).unwrap();
+    let mut reopened = ods::load(&bytes).unwrap().wb;
+    let filter = reopened.grid_filters.get(&0).unwrap();
+    assert_eq!(filter.matches, vec![true,false,true]);
+    assert_eq!(filter.criteria.as_ref().unwrap().query, "Keep +");
+    reopened.set_grid_filter(0,0,Vec::new()).unwrap();
+    let cleared = ods::save_patched(&mut reopened, &ods::Original { package: bytes, sheets: 1 }).unwrap();
+    assert!(ods::load(&cleared).unwrap().wb.grid_filters.is_empty());
+    let xml = zip::Zip::open(&cleared).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let xml = String::from_utf8(xml).unwrap();
+    assert!(!xml.contains("table:filter-condition"));
+    assert!(!xml.contains(r#"table:visibility="filter""#));
+    assert!(xml.contains(r#"table:visibility="collapse""#));
+}

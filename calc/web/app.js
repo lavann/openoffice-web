@@ -290,7 +290,7 @@
     display?.pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
     pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
-    $('clearGridFilter').hidden = !info.gridFilters?.some(([index]) => index === sheet);
+    $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshPivot').hidden = !display?.pivots.length;
     $('charts').hidden = !display?.sheets[sheet]?.objects.length;
     $('undo').disabled = !info.undo;
@@ -1157,10 +1157,22 @@
     const version = documentVersion;
     const source = preset?.sourceSheet ?? sheet;
     const range = preset?.range || box();
+    const saved = !preset && info.gridFilters?.find(([index, , , active, criteria]) => index === source && active && criteria);
+    const restore = saved ? {
+      r1: saved[1] - 1, r2: saved[1] + saved[2].length - 1, c1: saved[4][0], c2: saved[4][1],
+    } : null;
     if (range.r1 === range.r2 && range.c1 === range.c2) {
-      const { text } = await call('wb_region', source, range.r1, range.c1);
-      [range.r1, range.c1, range.r2, range.c2] = text.split('\t').map(Number);
+      if (restore && restore.r1 <= range.r1 && range.r1 <= restore.r2
+        && restore.c1 <= range.c1 && range.c1 <= restore.c2) {
+        Object.assign(range, restore);
+      } else {
+        const { text } = await call('wb_region', source, range.r1, range.c1);
+        [range.r1, range.c1, range.r2, range.c2] = text.split('\t').map(Number);
+      }
     }
+    const filterSeed = restore && ['r1', 'r2', 'c1', 'c2'].every(key => restore[key] === range[key])
+      ? { field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3] }
+      : null;
     range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
     range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
     if (range.r2 <= range.r1 || range.c2 < range.c1) {
@@ -1206,10 +1218,12 @@
       link.download = method?.chart !== undefined ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    }, preset && { indices, method: preset.method, name: preset.name }, preset ? null : async mask => {
+    }, preset && { indices, method: preset.method, name: preset.name }, preset ? null : async ({ mask, field, query }) => {
       if (version !== documentVersion) return;
-      await run('Applied grid filter', () => send('wb_grid_filter', enc.encode(mask), source, range.r1 + 1));
-    });
+      const column = field < 0 ? -1 : range.c1 + field;
+      await run('Applied grid filter', () => send('wb_grid_filter_criteria',
+        enc.encode(query + '\n' + mask), source, range.r1 + 1, range.c1, range.c2, column));
+    }, filterSeed);
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values

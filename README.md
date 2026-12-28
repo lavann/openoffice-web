@@ -246,9 +246,11 @@ What it does:
   Both changes can be undone and are saved in ODS.
 - Select a table including its headings and choose **Analyse**. Filter by text, group by a
   column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot.
-  **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The saved file keeps the
-  resulting row visibility. Clear a current filter in the toolbar, or use Show rows after reopening. With a single
-  cell selected, Calc uses the surrounding block. **Save pivot with filtered source**
+  **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The ODS keeps
+  the text criterion and row visibility as a native database filter. Choose **Analyse**
+  within the filtered range to see the saved criterion, or **Clear grid filter** to
+  remove it. With a single cell selected elsewhere, Calc uses the surrounding block.
+  **Save pivot with filtered source**
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.
   On reopening a supported two-axis pivot, choose **Refresh pivot** to read its current

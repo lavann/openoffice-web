@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, FCell, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, FCell, FilterCriteria, GridFilter, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -489,6 +489,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
         let fmt = if p.fmt == Fmt::General { result_fmt(&expr) } else { p.fmt };
         wb.put_formula(p.sheet, p.row, p.col, expr, src, fmt, p.cached);
     }
+    load_filter_definitions(text, &mut wb)?;
     wb.recalc_all();
 
     let (mut compared, mut differing, mut unsupported) = (0, 0, 0);
@@ -750,6 +751,209 @@ fn add_validations(xml: &mut String, wb: &Workbook) {
             xml.insert_str(i, &wrapper);
         }
     }
+}
+
+const FILTER_NAME_PREFIX: &str = "HartOffice_Filter_";
+const REGEX_META: &str = ".^$*+?()[]{}|";
+const BACKSLASH: char = 92 as char;
+
+fn filter_pattern(query: &str) -> String {
+    let mut pattern = String::from(".*");
+    for ch in query.chars() {
+        if REGEX_META.contains(ch) || ch == BACKSLASH {
+            pattern.push(BACKSLASH);
+        }
+        pattern.push(ch);
+    }
+    pattern.push_str(".*");
+    pattern
+}
+
+fn literal_substring(pattern: &str) -> Option<String> {
+    let mut body = pattern.strip_prefix(".*")?.strip_suffix(".*")?.chars();
+    let mut query = String::new();
+    while let Some(ch) = body.next() {
+        if ch == BACKSLASH {
+            let escaped = body.next()?;
+            if !REGEX_META.contains(escaped) && escaped != BACKSLASH {
+                return None;
+            }
+            query.push(escaped);
+        } else if REGEX_META.contains(ch) {
+            return None;
+        } else {
+            query.push(ch);
+        }
+    }
+    if query.is_empty() || query.len() > 4096 { None } else { Some(query) }
+}
+
+fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
+    let Some(start) = xml.find("<table:database-ranges") else { return Ok(()) };
+    let mut reader = Reader::new(&xml[start..]);
+    if matches!(reader.next()?, Some(Ev::Start { empty: true, .. })) {
+        return Ok(());
+    }
+    while let Some(event) = reader.next()? {
+        match event {
+            Ev::Start { name: "table:database-range", attrs, empty } => {
+                let body = reader.pos();
+                if !empty {
+                    reader.skip()?;
+                }
+                let Some(name) = xml::attr(attrs, "table:name").map(Cow::into_owned) else { continue };
+                wb.database_range_names.push(name.clone());
+                if empty || !name.starts_with(FILTER_NAME_PREFIX) {
+                    continue;
+                }
+                let Some(address) = xml::attr(attrs, "table:target-range-address") else { continue };
+                let Some((start_ref, end_ref)) = formula::parse_odf_address(&address, &|name| wb.sheet_index(name)) else { continue };
+                if start_ref.sheet < 0 || (end_ref.sheet >= 0 && end_ref.sheet != start_ref.sheet) {
+                    continue;
+                }
+                let sheet = start_ref.sheet as u16;
+                let Some(area) = wb.area(&start_ref, &end_ref, sheet) else { continue };
+                if area.r1 == area.r2 || wb.grid_filters.contains_key(&sheet) {
+                    continue;
+                }
+                let mut filter = Reader::new(element_body(&xml[start..], body, reader.pos(), empty));
+                let (mut query, mut fields, mut disjunction, mut supported) = (None, Vec::new(), false, true);
+                while let Some(child) = filter.next()? {
+                    match child {
+                        Ev::Start { name: "table:filter-or", .. } => disjunction = true,
+                        Ev::Start { name: "table:filter-and", .. } => { supported = false; break; }
+                        Ev::Start { name: "table:filter-condition", attrs, .. } => {
+                            if xml::attr(attrs, "table:operator").as_deref() != Some("match")
+                                || xml::attr(attrs, "table:case-sensitive").as_deref() == Some("true")
+                            {
+                                supported = false;
+                                break;
+                            }
+                            let field = xml::attr(attrs, "table:field-number").and_then(|s| s.parse::<u32>().ok());
+                            let term = xml::attr(attrs, "table:value").and_then(|s| literal_substring(&s));
+                            match (field, term) {
+                                (Some(field), Some(term)) if field <= area.c2 - area.c1
+                                    && query.as_ref().is_none_or(|old| *old == term) =>
+                                {
+                                    fields.push(area.c1 + field);
+                                    query = Some(term);
+                                }
+                                _ => { supported = false; break; }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if !supported || fields.is_empty() {
+                    continue;
+                }
+                fields.sort_unstable();
+                fields.dedup();
+                let field = if fields.len() == 1 {
+                    fields.first().copied()
+                } else if disjunction && fields.iter().copied().eq(area.c1..=area.c2) {
+                    None
+                } else {
+                    continue;
+                };
+                let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
+                wb.grid_filters.insert(sheet, GridFilter {
+                    start: area.r1 + 1, matches, active: true,
+                    criteria: Some(FilterCriteria {
+                        name, first_col: area.c1, last_col: area.c2, field, query: query.unwrap(),
+                    }),
+                });
+            }
+            Ev::End { name: "table:database-ranges" } => break,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, String> {
+    let mut filters: Vec<_> = wb.grid_filters.iter().filter_map(|(&sheet, filter)| {
+        filter.criteria.as_ref().map(|criteria| (sheet, filter, criteria))
+    }).collect();
+    if filters.is_empty() {
+        return Ok(xml);
+    }
+    filters.sort_unstable_by_key(|(sheet, _, _)| *sheet);
+    let mut entries = String::new();
+    for &(sheet, filter, criteria) in &filters {
+        if !filter.active || filter.start == 0 || criteria.query.is_empty() || filter.matches.is_empty() {
+            continue;
+        }
+        let header = filter.start - 1;
+        let last = header + filter.matches.len() as u32;
+        let mut target = String::new();
+        address(wb, &Area {sheet, r1:header, r2:header, c1:criteria.first_col, c2:criteria.first_col}, &mut target);
+        target.push(':');
+        address(wb, &Area {sheet, r1:last, r2:last, c1:criteria.last_col, c2:criteria.last_col}, &mut target);
+        entries.push_str("<table:database-range");
+        attr("table:name", &criteria.name, &mut entries);
+        attr("table:target-range-address", &target, &mut entries);
+        attr("table:display-filter-buttons", "true", &mut entries);
+        entries.push_str("><table:filter>");
+        let first = criteria.field.unwrap_or(criteria.first_col);
+        let last = criteria.field.unwrap_or(criteria.last_col);
+        if first < last { entries.push_str("<table:filter-or>"); }
+        let pattern = filter_pattern(&criteria.query);
+        for col in first..=last {
+            entries.push_str("<table:filter-condition");
+            attr("table:field-number", &(col - criteria.first_col).to_string(), &mut entries);
+            attr("table:data-type", "text", &mut entries);
+            attr("table:case-sensitive", "false", &mut entries);
+            attr("table:operator", "match", &mut entries);
+            attr("table:value", &pattern, &mut entries);
+            entries.push_str("/>");
+        }
+        if first < last { entries.push_str("</table:filter-or>"); }
+        entries.push_str("</table:filter></table:database-range>");
+    }
+    if let Some(start) = xml.find("<table:database-ranges") {
+        let header = &xml[start..];
+        let mut reader = Reader::new(header);
+        let Some(Ev::Start { attrs, empty, .. }) = reader.next()? else {
+            return Err("Invalid database ranges".into());
+        };
+        let body = reader.pos();
+        let mut retained = String::new();
+        if !empty {
+            let mut copied = body;
+            loop {
+                let next = reader.pos();
+                match reader.next()?.ok_or("Unterminated database ranges")? {
+                    Ev::Start { name: "table:database-range", attrs, empty } => {
+                        if !empty { reader.skip()?; }
+                        if let Some(name) = xml::attr(attrs, "table:name") {
+                            if filters.iter().any(|(_, _, criteria)| criteria.name == name) {
+                                retained.push_str(&header[copied..next]);
+                                copied = reader.pos();
+                            }
+                        }
+                    }
+                    Ev::End { name: "table:database-ranges" } => {
+                        retained.push_str(&header[copied..next]);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut replacement = String::new();
+        start_tag("table:database-ranges", attrs, &|_| false, &mut replacement);
+        replacement.push('>');
+        replacement.push_str(&retained);
+        replacement.push_str(&entries);
+        replacement.push_str("</table:database-ranges>");
+        xml.replace_range(start..start+reader.pos(), &replacement);
+    } else if !entries.is_empty() {
+        let at = xml.find("<table:data-pilot-tables").or_else(|| xml.rfind("</office:spreadsheet>"))
+            .ok_or("Spreadsheet body missing")?;
+        xml.insert_str(at, &format!("<table:database-ranges>{entries}</table:database-ranges>"));
+    }
+    Ok(xml)
 }
 
 fn write_comment(text: &str, out: &mut String) {
@@ -1321,6 +1525,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
 pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
     let content = apply_row_layout(content, "", wb).expect("generated ODS XML");
+    let content = apply_filter_definitions(content, wb).expect("generated ODS XML");
     package_content(&content)
 }
 
@@ -2886,7 +3091,8 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
     let content = apply_widths(content, wb)?;
-    let mut patched = Some(apply_row_layout(content, styles, wb)?.into_bytes());
+    let content = apply_row_layout(content, styles, wb)?;
+    let mut patched = Some(apply_filter_definitions(content, wb)?.into_bytes());
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {

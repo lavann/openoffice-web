@@ -379,7 +379,16 @@ pub extern "C" fn wb_info() {
             for matches in &filter.matches {
                 s.push(if *matches { '1' } else { '0' });
             }
-            s.push_str("\"]");
+            s.push_str(&format!("\",{},", filter.active));
+            if let Some(criteria) = &filter.criteria {
+                s.push_str(&format!("[{},{},{},", criteria.first_col, criteria.last_col,
+                    criteria.field.map_or(-1, |col| col as i32)));
+                json_string(&criteria.query, &mut s);
+                s.push(']');
+            } else {
+                s.push_str("null");
+            }
+            s.push(']');
         }
         s.push(']');
         s.push_str(",\"rowHeights\":[");
@@ -456,6 +465,25 @@ pub unsafe extern "C" fn wb_fill_matrix(sheet: u32, row: u32, col: u32, ptr: *co
 #[no_mangle]
 pub extern "C" fn wb_resize_row(sheet: u32, row: u32, pixels: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().resize_row(sheet as u16, row, pixels)))
+}
+
+/// # Safety
+/// The input buffer must contain len bytes in query-newline-mask order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_grid_filter_criteria(
+    sheet: u32, start: u32, first: u32, last: u32, field: i32, ptr: *const u8, len: usize,
+) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let (query, mask) = data.split_once('\n').ok_or("Invalid filter data.")?;
+        if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
+            return Err("Invalid row filter data.".into());
+        }
+        w.borrow_mut().set_grid_filter_criteria(
+            sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
+            (first, last), u32::try_from(field).ok(), query,
+        )
+    }))
 }
 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.

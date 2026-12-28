@@ -315,15 +315,80 @@ pub struct RowVisibility {
 }
 
 #[derive(Clone)]
+pub struct FilterCriteria {
+    pub name: String,
+    pub first_col: u32,
+    pub last_col: u32,
+    pub field: Option<u32>,
+    pub query: String,
+}
+
+#[derive(Clone)]
 pub struct GridFilter {
     pub start: u32,
     pub matches: Vec<bool>,
+    pub active: bool,
+    pub criteria: Option<FilterCriteria>,
 }
 
 impl GridFilter {
     pub fn at(&self, row: u32) -> Option<bool> {
         let index = row.checked_sub(self.start)? as usize;
         self.matches.get(index).copied()
+    }
+
+    fn clear(&mut self) {
+        self.active = false;
+        self.matches.fill(true);
+    }
+
+    fn edit_lines(&mut self, op: LineOp) {
+        if self.matches.is_empty() {
+            return;
+        }
+        if !op.rows {
+            if let Some(criteria) = &mut self.criteria {
+                let columns = op.span(criteria.first_col, criteria.last_col);
+                let field = match criteria.field {
+                    Some(col) => op.index(col).map(Some),
+                    None => Some(None),
+                };
+                if let (Some((first, last)), Some(field)) = (columns, field) {
+                    (criteria.first_col, criteria.last_col, criteria.field) = (first, last, field);
+                } else {
+                    self.clear();
+                }
+            }
+            return;
+        }
+        let old_start = self.start;
+        let Some((lo, hi)) = op.span(old_start, old_start + self.matches.len() as u32 - 1) else {
+            self.matches.clear();
+            self.active = false;
+            return;
+        };
+        if self.criteria.is_some() {
+            match old_start.checked_sub(1).and_then(|header| op.index(header)) {
+                Some(row) => self.start = row + 1,
+                None => {
+                    self.start = lo;
+                    self.clear();
+                }
+            }
+        } else {
+            self.start = lo;
+        }
+        if hi < self.start {
+            self.matches.clear();
+            self.active = false;
+            return;
+        }
+        let previous = std::mem::replace(&mut self.matches, vec![true; (hi - self.start + 1) as usize]);
+        for (offset, visible) in previous.into_iter().enumerate() {
+            if let Some(row) = op.index(old_start + offset as u32).filter(|r| *r >= self.start && *r <= hi) {
+                self.matches[(row - self.start) as usize] = visible;
+            }
+        }
     }
 }
 
@@ -403,6 +468,7 @@ pub struct Workbook {
     pub row_visibility: Vec<RowVisibility>,
     pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
+    pub(crate) database_range_names: Vec<String>,
     pub validations: FxMap<u64, Rc<str>>,
     current: Vec<Change>,
     undo: Vec<Step>,
@@ -460,6 +526,7 @@ impl Workbook {
             row_visibility: Vec::new(),
             native_arrays: Vec::new(),
             grid_filters: FxMap::default(),
+            database_range_names: Vec::new(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
@@ -1118,14 +1185,48 @@ impl Workbook {
     }
 
     pub fn set_grid_filter(&mut self, sheet: u16, start: u32, matches: Vec<bool>) -> Result<usize, String> {
+        self.change_grid_filter(sheet, start, matches, None)
+    }
+
+    pub fn set_grid_filter_criteria(
+        &mut self, sheet: u16, start: u32, matches: Vec<bool>,
+        columns: (u32, u32), field: Option<u32>, query: &str,
+    ) -> Result<usize, String> {
+        let (first_col, last_col) = columns;
+        if start == 0 || first_col > last_col || last_col >= MAX_COL
+            || field.is_some_and(|col| col < first_col || col > last_col) || query.len() > 4096
+        {
+            return Err("Invalid filter criteria.".into());
+        }
+        let name = self.grid_filters.get(&sheet).and_then(|filter| filter.criteria.as_ref())
+            .map(|saved| saved.name.clone()).unwrap_or_else(|| {
+                let stem = format!("HartOffice_Filter_{}", sheet as u32 + 1);
+                let mut name = stem.clone();
+                let mut suffix = 2;
+                while self.database_range_names.contains(&name) {
+                    name = format!("{stem}_{suffix}");
+                    suffix += 1;
+                }
+                name
+            });
+        let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into() };
+        self.change_grid_filter(sheet, start, matches, Some(criteria))
+    }
+
+    fn change_grid_filter(
+        &mut self, sheet: u16, start: u32, matches: Vec<bool>, criteria: Option<FilterCriteria>,
+    ) -> Result<usize, String> {
         self.check_editable(sheet, start, 0)?;
         if matches.len() > (MAX_ROW - start) as usize {
             return Err("The filter extends beyond the sheet.".into());
         }
         let before = if matches.is_empty() {
-            self.grid_filters.remove(&sheet)
+            let Some(filter) = self.grid_filters.get_mut(&sheet) else { return Ok(0) };
+            let before = Some(filter.clone());
+            filter.clear();
+            before
         } else {
-            self.grid_filters.insert(sheet, GridFilter { start, matches })
+            self.grid_filters.insert(sheet, GridFilter { start, matches, active: true, criteria })
         };
         self.undo.push(Step::Filter { sheet, before });
         self.redo.clear();
@@ -1465,18 +1566,8 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
-        if op.rows {
-            if let Some(filter) = self.grid_filters.remove(&op.sheet) {
-                if let Some((start, last)) = op.span(filter.start, filter.start + filter.matches.len() as u32 - 1) {
-                    let mut matches = vec![true; (last - start + 1) as usize];
-                    for (i, visible) in filter.matches.into_iter().enumerate() {
-                        if let Some(row) = op.index(filter.start + i as u32).filter(|r| *r >= start && *r <= last) {
-                            matches[(row - start) as usize] = visible;
-                        }
-                    }
-                    self.grid_filters.insert(op.sheet, GridFilter { start, matches });
-                }
-            }
+        if let Some(filter) = self.grid_filters.get_mut(&op.sheet) {
+            filter.edit_lines(op);
         }
         if op.rows {
             self.heights = std::mem::take(&mut self.heights).into_iter().filter_map(|((sheet, row), height)| {
