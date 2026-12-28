@@ -82,3 +82,4 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationForm input, #validationList { display: block; font: inherit; margin-top: 4px; padding: 5px; }
 #validationStatus { max-width: 340px; color: #b3261e; margin: 0; }
 #validationDialog::backdrop { background: rgba(20,33,52,.3); }
+#chartExportOptions[hidden] { display: none; }

@@ -58,7 +58,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter) {
     previous.disabled = page === 0;
     next.disabled = (page + 1) * size >= output.length;
     exportOds.disabled = download.disabled = !output.length;
-    exportChart.hidden = !output.length || group.value === '-1';
+    exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1';
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
     exportChart.disabled = exportPivot.disabled = false;
     table.parentElement.scrollTop = 0;
@@ -174,7 +174,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter) {
       }).join('\t');
       const data = [encode(headers, -1), ...output.map(encode)].join('\n');
       if (!withSource) {
-        await saveOds(data, chart ? 'chart' : undefined);
+        await saveOds(data, chart ? { chart: Number($('chartExportType').value || '0') } : undefined);
         return;
       }
       const indices = [Number(group.value), Number(pivot.value), Number(value.value)];

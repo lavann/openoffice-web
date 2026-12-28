@@ -1136,13 +1136,14 @@
       }
     };
     return openAnalysis(headings, readRows, $, async (data, method) => {
-      const command = method === 'chart' ? 'wb_export_chart' : 'wb_export_table';
-      const reply = typeof method === 'number' ? await send('wb_export_pivot', enc.encode(data), method)
-        : await send(command, enc.encode(data));
+      const bytes = enc.encode(data);
+      const reply = typeof method === 'number' ? await send('wb_export_pivot', bytes, method)
+        : method?.chart !== undefined ? await send('wb_export_chart', bytes, method.chart)
+        : await send('wb_export_table', bytes);
       if (!reply.result) throw new Error(reply.text);
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([reply.bytes], { type: MIME }));
-      link.download = method === 'chart' ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
+      link.download = method?.chart !== undefined ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && { indices, method: preset.method, name: preset.name }, preset ? null : async mask => {

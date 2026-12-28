@@ -195,7 +195,7 @@ pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
 /// The input buffer must contain len readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_export_table(ptr: *const u8, len: usize) -> i32 {
-    export_analysis(input(ptr, len), None, false)
+    export_analysis(input(ptr, len), None, None)
 }
 
 /// Export a refreshable two-axis DataPilot table plus the filtered source fields.
@@ -205,17 +205,17 @@ pub unsafe extern "C" fn wb_export_table(ptr: *const u8, len: usize) -> i32 {
 pub unsafe extern "C" fn wb_export_pivot(method: u32, ptr: *const u8, len: usize) -> i32 {
     let data = input(ptr, len);
     let Some((summary, source)) = data.split_once('\u{c}') else { return 0 };
-    export_analysis(summary, Some((method, source)), false)
+    export_analysis(summary, Some((method, source)), None)
 }
 
 /// # Safety
 /// The input buffer must contain len readable bytes of tab-separated chart data.
 #[no_mangle]
-pub unsafe extern "C" fn wb_export_chart(ptr: *const u8, len: usize) -> i32 {
-    export_analysis(input(ptr, len), None, true)
+pub unsafe extern "C" fn wb_export_chart(kind: u32, ptr: *const u8, len: usize) -> i32 {
+    export_analysis(input(ptr, len), None, Some(kind))
 }
 
-fn export_analysis(summary: &str, pivot: Option<(u32, &str)>, chart: bool) -> i32 {
+fn export_analysis(summary: &str, pivot: Option<(u32, &str)>, chart: Option<u32>) -> i32 {
     let mut book = Workbook::new();
     book.tracking = false;
     book.sheets[0].name = "Analysis".into();
@@ -224,8 +224,8 @@ fn export_analysis(summary: &str, pivot: Option<(u32, &str)>, chart: bool) -> i3
             let sheet = book.add_sheet("Source")?;
             populate_table(&mut book, sheet, source)?;
             ods::save_pivot(&book, method)
-        } else if chart {
-            ods::save_chart(&book)
+        } else if let Some(kind) = chart {
+            ods::save_chart(&book, kind)
         } else {
             Ok(ods::save(&book))
         }

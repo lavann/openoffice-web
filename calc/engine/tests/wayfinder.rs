@@ -930,7 +930,7 @@ fn chart_export_embeds_a_local_series_with_live_cell_addresses() {
     set(&mut wb, "B1", "Value");
     set(&mut wb, "A2", "North");
     set(&mut wb, "B2", "12");
-    let package = ods::save_chart(&wb).unwrap();
+    let package = ods::save_chart(&wb, 0).unwrap();
     let archive = zip::Zip::open(&package).unwrap();
     let chart = String::from_utf8(archive.read("Chart1/content.xml", 100000).unwrap().unwrap()).unwrap();
     assert!(chart.contains("Analysis.B2:.B2"));

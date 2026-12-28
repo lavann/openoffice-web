@@ -1175,7 +1175,13 @@ fn package_content(content: &str) -> Vec<u8> {
 
 // The range and every series refer to cells in this workbook. OpenOffice can
 // update the chart after the recipient changes the exported numeric results.
-pub fn save_chart(wb: &Workbook) -> Result<Vec<u8>, String> {
+pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
+    let (class, vertical) = match kind {
+        0 => ("bar", false),
+        1 => ("bar", true),
+        2 => ("line", false),
+        _ => return Err("Unknown chart type.".into()),
+    };
     let (height, width) = wb.sheets[0].extent();
     if height < 2 || width < 2 {
         return Err("Select categories and at least one numeric series.".into());
@@ -1198,11 +1204,11 @@ pub fn save_chart(wb: &Workbook) -> Result<Vec<u8>, String> {
         xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
         <office:automatic-styles>
           <style:style style:name="plot" style:family="chart">
-            <style:chart-properties chart:series-source="columns"/>
+            <style:chart-properties chart:series-source="columns" chart:vertical="{vertical}"/>
           </style:style>
         </office:automatic-styles>
         <office:body><office:chart>
-          <chart:chart chart:class="chart:bar" svg:width="16cm" svg:height="9cm">
+          <chart:chart chart:class="chart:{class}" svg:width="16cm" svg:height="9cm">
             <chart:legend chart:legend-position="end"/>
             <chart:plot-area chart:style-name="plot" table:cell-range-address="{range}" chart:data-source-has-labels="both">
               <chart:axis chart:dimension="x" chart:name="primary-x">
@@ -1212,7 +1218,7 @@ pub fn save_chart(wb: &Workbook) -> Result<Vec<u8>, String> {
     "#);
     for col in 1..width {
         let name = formula::col_name(col);
-        chart.push_str(&format!(r#"<chart:series chart:class="chart:bar" chart:label-cell-address="Analysis.{name}1"
+        chart.push_str(&format!(r#"<chart:series chart:class="chart:{class}" chart:label-cell-address="Analysis.{name}1"
             chart:values-cell-range-address="Analysis.{name}2:.{name}{height}"/>"#));
     }
     chart.push_str("</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
