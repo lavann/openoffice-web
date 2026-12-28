@@ -259,3 +259,7 @@ Tests: 22. Page size: 852 KB.
 - Analyse now pivots on two fields and exports a separate static spreadsheet. The
   region-by-quarter example opened and recalculated in OpenOffice with the four
   expected totals. The 36 engine tests and both calculation paths passed.
+- Added a separate refreshable pivot export with the three filtered source fields.
+  OpenOffice recognised AnalysisPivot and refreshed all four totals. After changing
+  one input from 10 to 100, North/Q1 changed from 15 to 105. The other totals stayed
+  at 12, 7 and 6.

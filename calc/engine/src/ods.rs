@@ -901,6 +901,40 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
 
 pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
+    package_content(&content)
+}
+
+pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
+    let aggregate = ["sum", "countnums", "average", "min", "max"]
+        .get(method as usize).ok_or("No such aggregation.")?;
+    let (height, width) = wb.sheets[0].extent();
+    let (source_rows, source_cols) = wb.sheets[1].extent();
+    if height < 2 || width < 2 || source_rows < 2 || source_cols != 3 {
+        return Err("Select a row field, column field and numeric values to export a pivot.".into());
+    }
+    let mut content = apply_widths(content_xml(wb), wb)?;
+    let mut pivot = String::from("<table:data-pilot-tables><table:data-pilot-table table:name=\"AnalysisPivot\" table:grand-total=\"none\" table:show-filter-button=\"false\"");
+    attr("table:target-range-address", &format!("Analysis.A1:.{}{height}", formula::col_name(width - 1)), &mut pivot);
+    pivot.push_str("><table:source-cell-range");
+    attr("table:cell-range-address", &format!("Source.A1:.C{source_rows}"), &mut pivot);
+    pivot.push_str("/>");
+    for (col, orientation) in ["row", "column", "data"].iter().enumerate() {
+        pivot.push_str("<table:data-pilot-field");
+        attr("table:source-field-name", &wb.input_text(1, 0, col as u32), &mut pivot);
+        attr("table:orientation", orientation, &mut pivot);
+        if col == 2 {
+            attr("table:function", aggregate, &mut pivot);
+        }
+        pivot.push_str("><table:data-pilot-level table:show-empty=\"false\"/></table:data-pilot-field>");
+    }
+    pivot.push_str("<table:data-pilot-field table:is-data-layout-field=\"true\" table:orientation=\"row\"/>");
+    pivot.push_str("</table:data-pilot-table></table:data-pilot-tables>");
+    let index = content.rfind("</office:spreadsheet>").ok_or("Missing spreadsheet body.")?;
+    content.insert_str(index, &pivot);
+    Ok(package_content(&content))
+}
+
+fn package_content(content: &str) -> Vec<u8> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>",

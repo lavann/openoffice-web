@@ -195,15 +195,44 @@ pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
 /// The input buffer must contain len readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_export_table(ptr: *const u8, len: usize) -> i32 {
+    export_analysis(input(ptr, len), None)
+}
+
+/// Export a refreshable two-axis DataPilot table plus the filtered source fields.
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_export_pivot(method: u32, ptr: *const u8, len: usize) -> i32 {
+    let data = input(ptr, len);
+    let Some((summary, source)) = data.split_once('\u{c}') else { return 0 };
+    export_analysis(summary, Some((method, source)))
+}
+
+fn export_analysis(summary: &str, pivot: Option<(u32, &str)>) -> i32 {
     let mut book = Workbook::new();
     book.tracking = false;
     book.sheets[0].name = "Analysis".into();
+    let result = populate_table(&mut book, 0, summary).and_then(|()| {
+        if let Some((method, source)) = pivot {
+            let sheet = book.add_sheet("Source")?;
+            populate_table(&mut book, sheet, source)?;
+            ods::save_pivot(&book, method)
+        } else {
+            Ok(ods::save(&book))
+        }
+    });
+    match result {
+        Ok(bytes) => { out(bytes); 1 }
+        Err(error) => { out(error.into_bytes()); 0 }
+    }
+}
+
+fn populate_table(book: &mut Workbook, sheet: u16, data: &str) -> Result<(), String> {
     let mut widths = Vec::new();
-    for (row, line) in input(ptr, len).split('\n').enumerate() {
+    for (row, line) in data.split('\n').enumerate() {
         for (col, field) in line.split('\t').enumerate() {
             if row >= formula::MAX_ROW as usize || col >= formula::MAX_COL as usize {
-                out(b"The analysis exceeds the sheet size.".to_vec());
-                return 0;
+                return Err("The analysis exceeds the sheet size.".into());
             }
             if widths.len() <= col {
                 widths.resize(col + 1, 96);
@@ -218,17 +247,13 @@ pub unsafe extern "C" fn wb_export_table(ptr: *const u8, len: usize) -> i32 {
             } else {
                 format!("'{content}")
             };
-            if let Err(error) = book.set_deferred(0, row as u32, col as u32, &entry) {
-                out(error.into_bytes());
-                return 0;
-            }
+            book.set_deferred(sheet, row as u32, col as u32, &entry)?;
         }
     }
     for (col, width) in widths.into_iter().enumerate() {
-        book.widths.insert((0, col as u32), width);
+        book.widths.insert((sheet, col as u32), width);
     }
-    out(ods::save(&book));
-    1
+    Ok(())
 }
 
 /// Writes the workbook as an .ods file into the output buffer. A workbook opened from a

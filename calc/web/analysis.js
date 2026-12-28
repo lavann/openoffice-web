@@ -6,7 +6,7 @@ function openAnalysis(headings, readRows, $, saveOds) {
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
-  const exportOds = $('exportOds');
+  const exportOds = $('exportOds'), exportPivot = $('exportPivot');
   const size = 100;
   let page = 0, generation = 0, output = [], headers = [], largest = 0;
   let numericValues = new Map();
@@ -49,6 +49,8 @@ function openAnalysis(headings, readRows, $, saveOds) {
     previous.disabled = page === 0;
     next.disabled = (page + 1) * size >= output.length;
     exportOds.disabled = download.disabled = !output.length;
+    exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
+    exportPivot.disabled = false;
     table.parentElement.scrollTop = 0;
   }
 
@@ -59,7 +61,7 @@ function openAnalysis(headings, readRows, $, saveOds) {
     const grouped = groupIndex >= 0;
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
-    previous.disabled = next.disabled = exportOds.disabled = download.disabled = true;
+    previous.disabled = next.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     const groups = new Map(), rows = [], categories = new Set();
     let scanned = 0, matched = 0;
     const numbers = new Map();
@@ -136,8 +138,8 @@ function openAnalysis(headings, readRows, $, saveOds) {
   for (const select of [filter, group, pivot, value, operation]) select.onchange = update;
   query.oninput = update;
   dialog.onclose = () => { generation++; output = []; numericValues.clear(); table.replaceChildren(); };
-  exportOds.onclick = async () => {
-    exportOds.disabled = true;
+  async function exportSpreadsheet(withSource) {
+    exportPivot.disabled = exportOds.disabled = true;
     const run = generation;
     try {
       const grouped = group.value !== '-1';
@@ -147,16 +149,42 @@ function openAnalysis(headings, readRows, $, saveOds) {
         }
         if (field === '') return '';
         const type = grouped && row >= 0 && i > 0 ? 'n' : 't';
-        return type + field.replace(/[\r\n\t]/g, ' ');
+        return type + field.replace(/[\r\n\t\f]/g, ' ');
       }).join('\t');
       const data = [encode(headers, -1), ...output.map(encode)].join('\n');
-      await saveOds(data);
+      if (!withSource) {
+        await saveOds(data);
+        return;
+      }
+      const indices = [Number(group.value), Number(pivot.value), Number(value.value)];
+      const sourceHeaders = indices.map((index, i) => headings[index] || ['Row', 'Column', 'Value'][i]);
+      const reserved = new Set();
+      for (let i = 0; i < sourceHeaders.length; i++) {
+        const name = sourceHeaders[i];
+        let suffix = 2;
+        while (reserved.has(sourceHeaders[i].toLowerCase())) sourceHeaders[i] = name + ' ' + suffix++;
+        reserved.add(sourceHeaders[i].toLowerCase());
+      }
+      const source = [encode(sourceHeaders, -1)];
+      const needle = query.value.toLowerCase(), filterIndex = Number(filter.value);
+      const method = ['Sum', 'Count', 'Average', 'Min', 'Max'].indexOf(operation.value);
+      for await (const row of readRows()) {
+        if (generation !== run) return;
+        if (needle && !row.some((cell, i) => (filterIndex < 0 || filterIndex === i)
+          && cell.text.toLowerCase().includes(needle))) continue;
+        const [rowField, columnField, measure] = indices.map(index => row[index]);
+        const labels = encode([rowField.text, columnField.text], -1);
+        source.push(labels + '\t' + (measure.number === null ? '' : 'n' + measure.number));
+      }
+      await saveOds(data + '\f' + source.join('\n'), method);
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      if (generation === run) exportOds.disabled = false;
+      if (generation === run) exportPivot.disabled = exportOds.disabled = false;
     }
-  };
+  }
+  exportOds.onclick = () => exportSpreadsheet(false);
+  exportPivot.onclick = () => exportSpreadsheet(true);
   download.onclick = () => {
     const csv = fields => fields.map(field => {
       const safe = /^[=+@-]/.test(field) && !Number.isFinite(Number(field)) ? "'" + field : field;

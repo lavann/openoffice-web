@@ -222,7 +222,9 @@ What it does:
 - Drag column boundaries to resize. Width changes can be undone and are saved in ODS.
 - Select a table including its headings and choose **Analyse**. Filter by text, group by a
   column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot. With a single
-  cell selected, Calc uses the surrounding block. The analysis is a temporary view.
+  cell selected, Calc uses the surrounding block. **Save pivot with filtered source**
+  writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
+  Source sheet. The latter contains the three selected fields for matching rows.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
 - On open it recalculates every formula and tells you how many results agree with the values
@@ -392,8 +394,7 @@ This check found more defects, all fixed and now tests:
   affected (32 such formulas). Undoing the row and column steps makes it savable again.
 - After rows or columns move, conditional-format and validation conditions that mention cells
   are not updated, and a chart or image anchored to the page stays where it was.
-- Cutting to another sheet pastes values only. The analysis view produces static results.
-  Native pivot objects and embedded chart editing remain open.
+- Cutting to another sheet pastes values only. Editing existing native pivot layouts and embedded charts remains open.
 - Iterative calculation and general spilling arrays remain open. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet aggregates and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
