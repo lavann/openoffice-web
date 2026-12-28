@@ -734,6 +734,7 @@ impl<'a> Ctx<'a> {
         let mut count = 0;
         let mut total = 0.0;
         let mut selected = None;
+        let mut samples = Vec::new();
         let end = db.r2.min(self.wb.sheets[db.sheet as usize].extent().0.saturating_sub(1));
         for row in db.r1 + 1..=end {
             if !alternatives.is_empty() && !alternatives.values().any(|conditions| {
@@ -753,6 +754,9 @@ impl<'a> Ctx<'a> {
                 _ if f == DCountA => count += 1,
                 Value::Err(e) if f != DCount => return Err(e),
                 Value::Num(x) => {
+                    if matches!(f, DStDev | DStDevP | DVar | DVarP) {
+                        samples.push(Expr::Num(x));
+                    }
                     total = match f {
                         DMin | DMax | DProduct if count == 0 => x,
                         DMin => f64::min(total, x),
@@ -766,6 +770,10 @@ impl<'a> Ctx<'a> {
             }
         }
         match f {
+            DStDev => self.call(StDev, &samples),
+            DStDevP => self.call(StDevP, &samples),
+            DVar => self.call(Var, &samples),
+            DVarP => self.call(VarP, &samples),
             DGet => selected.map(Arg::V).ok_or(err::NO_VALUE),
             DCount | DCountA => num(count as f64),
             DAverage if count == 0 => Err(err::DIV_ZERO),
@@ -956,7 +964,7 @@ impl<'a> Ctx<'a> {
                 let (c1, c2) = axis(base.c1, base.c2, self.num(&a[2])?, 4, crate::formula::MAX_COL)?;
                 Ok(Arg::R(Area { sheet: base.sheet, r1, r2, c1, c2 }))
             }
-            DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet => self.database(f, a),
+            DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet | DStDev | DStDevP | DVar | DVarP => self.database(f, a),
             Pv | Fv | Pmt | Nper => self.annuity(f, a),
             Npv => {
                 argc(a, 2, 255)?;

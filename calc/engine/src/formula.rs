@@ -64,6 +64,7 @@ funcs! {
     Indirect => "INDIRECT", Offset => "OFFSET",
     Pv => "PV", Fv => "FV", Pmt => "PMT", Nper => "NPER", Npv => "NPV", Sln => "SLN", Syd => "SYD",
     DSum => "DSUM", DCount => "DCOUNT", DCountA => "DCOUNTA", DAverage => "DAVERAGE",
+    DStDev => "DSTDEV", DStDevP => "DSTDEVP", DVar => "DVAR", DVarP => "DVARP",
     DMin => "DMIN", DMax => "DMAX", DProduct => "DPRODUCT", DGet => "DGET",
     Abs => "ABS", Sqrt => "SQRT", Int => "INT", Round => "ROUND", RoundUp => "ROUNDUP",
     RoundDown => "ROUNDDOWN", Trunc => "TRUNC", Mod => "MOD", Power => "POWER", Exp => "EXP",
