@@ -83,3 +83,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationStatus { max-width: 340px; color: #b3261e; margin: 0; }
 #validationDialog::backdrop { background: rgba(20,33,52,.3); }
 #chartExportOptions[hidden] { display: none; }
+
+#chartBars .line-chart { height: auto; aspect-ratio: 640 / 260; }
+#chartBars table { border-collapse: collapse; width: 100%; }
+#chartBars th, #chartBars td { text-align: left; border-bottom: 1px solid #d9d9d9; padding: 4px 8px; }

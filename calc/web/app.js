@@ -645,12 +645,12 @@
       });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
         const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
+        agg.textContent = `Sum ${sum} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
@@ -1052,7 +1052,7 @@
   }
 
   async function loadFile(file, version) {
-    say(`Opening ${file.name}ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦`);
+    say(`Opening ${file.name}ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
@@ -1225,7 +1225,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      status.textContent = 'Reading dataÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦';
+      status.textContent = 'Reading dataÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦';
       try {
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
@@ -1242,6 +1242,59 @@
         const min = Math.min(0, ...values), max = Math.max(0, ...values);
         const x = value => Math.round((value - min) * 480 / (max - min || 1));
         const count = Math.max(...series.map(s => s.values.length));
+        if (chart.kind === 'line' && values.length) {
+          const canvas = document.createElement('canvas');
+          canvas.className = 'line-chart';
+          canvas.setAttribute('role', 'img');
+          canvas.setAttribute('aria-label', chart.title || object.name || 'Line chart');
+          canvas.width = 640;
+          canvas.height = 260;
+          const context = canvas.getContext('2d');
+          const minY = Math.min(...values), maxY = Math.max(...values);
+          const y = n => 236 - (n - minY) * 212 / (maxY - minY || 1);
+          const pointX = i => 40 + i * 580 / Math.max(1, count - 1);
+          context.strokeStyle = '#aab4c2';
+          context.beginPath();
+          context.moveTo(40, 20);
+          context.lineTo(40, 236);
+          context.lineTo(620, 236);
+          context.stroke();
+          const legend = document.createElement('p');
+          legend.textContent = series.map(item => item.label).join(' · ');
+          bars.append(canvas, legend);
+          const data = document.createElement('table');
+          const header = data.insertRow();
+          for (const column of ['Category', ...series.map(item => item.label)]) {
+            const th = document.createElement('th');
+            th.textContent = column;
+            header.append(th);
+          }
+          for (let i = 0; i < count; i++) {
+            const row = data.insertRow();
+            row.insertCell().textContent = categories[i]?.text || String(i + 1);
+            for (const item of series) row.insertCell().textContent = item.values[i]?.text || '';
+          }
+          bars.append(data);
+          series.forEach(({ values }, index) => {
+            context.strokeStyle = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
+            context.lineWidth = 2;
+            context.beginPath();
+            let connected = false;
+            values.forEach((point, i) => {
+              if (!point?.raw) {
+                connected = false;
+                return;
+              }
+              const px = pointX(i), py = y(Number(point.raw));
+              if (connected) context.lineTo(px, py);
+              else context.moveTo(px, py);
+              connected = true;
+            });
+            context.stroke();
+          });
+          status.textContent = 'Line preview of the first 500 points per series, up to 24 series.';
+          return;
+        }
         for (let i = 0; i < count; i++) {
           const section = document.createElement('section');
           const title = document.createElement('strong');
@@ -1302,7 +1355,7 @@
     second.append(new Option('None', String(MAX_COL)));
     for (let col = range.c1; col <= range.c2; col++) {
       const cell = cells.get(range.r1 * MAX_COL + col);
-      const label = colName(col) + (cell?.text ? ' ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + cell.text : '');
+      const label = colName(col) + (cell?.text ? ' ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + cell.text : '');
       first.append(new Option(label, String(col)));
       second.append(new Option(label, String(col)));
     }
@@ -1467,7 +1520,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('BuildingÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦');
+    say('BuildingÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦');
     replaceDocument(async version => {
       const t0 = performance.now();
       const { result: formulas } = await call('wb_demo', rows);

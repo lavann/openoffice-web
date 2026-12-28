@@ -496,6 +496,7 @@ const CalcDisplay = (() => {
     })).filter(item => item.values);
     return {
       title: title?.textContent || '',
+      kind: attr(chart, 'chart', 'class').split(':').at(-1),
       categories: categories ? attr(categories, 'table', 'cell-range-address') : '',
       series,
     };
