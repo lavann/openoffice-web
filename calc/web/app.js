@@ -676,12 +676,12 @@
       });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells \u00b7 ${int(info.formulas)} formulas` : '';
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
         const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
+        agg.textContent = `Sum ${sum} \u00b7 ${int(count)} numbers`;
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
@@ -1083,7 +1083,7 @@
   }
 
   async function loadFile(file, version) {
-    say(`Opening ${file.name}ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦`);
+    say(`Opening ${file.name}\u2026`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
@@ -1270,7 +1270,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      status.textContent = 'Reading dataÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦';
+      status.textContent = 'Reading data\u2026';
       try {
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
@@ -1400,7 +1400,7 @@
     second.append(new Option('None', String(MAX_COL)));
     for (let col = range.c1; col <= range.c2; col++) {
       const cell = cells.get(range.r1 * MAX_COL + col);
-      const label = colName(col) + (cell?.text ? ' ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + cell.text : '');
+      const label = colName(col) + (cell?.text ? ' \u00b7 ' + cell.text : '');
       first.append(new Option(label, String(col)));
       second.append(new Option(label, String(col)));
     }
@@ -1596,7 +1596,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('BuildingÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦');
+    say('Building\u2026');
     replaceDocument(async version => {
       const t0 = performance.now();
       const { result: formulas } = await call('wb_demo', rows);
