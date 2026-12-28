@@ -80,6 +80,10 @@ const CalcDisplay = (() => {
       } else if (is(part, 'style', 'paragraph-properties')) {
         const align = attr(part, 'fo', 'text-align');
         if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
+      } else if (is(part, 'style', 'map')) {
+        const condition = numericCellCondition(attr(part, 'style', 'condition'));
+        const name = attr(part, 'style', 'apply-style-name');
+        if (condition && name) (props.conditions ||= []).push({ condition, name });
       }
     }
     return props;
@@ -281,14 +285,19 @@ const CalcDisplay = (() => {
         const cell = record && runAt(record.cells, col);
         return { comment: cell?.comment || '', validation: validations.get(cell?.validation) };
       },
-      styleAt(sheet, row, col) {
+      styleAt(sheet, row, col, cell) {
         const sh = sheetList[sheet];
         if (!sh) return emptyStyle;
         const run = runAt(sh.rows, row);
         const column = runAt(sh.columns, col);
         const cellStyle = run && runAt(run.cells, col)?.style;
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
-        return resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
+        const style = resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
+        if (!style.conditions || cell?.kind !== 'n' || cell.raw === '') return style;
+        const value = Number(cell.raw);
+        if (!Number.isFinite(value)) return style;
+        const selected = style.conditions.find(rule => definitions.has('table-cell:' + rule.name) && rule.condition(value));
+        return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
       },
       rowIsFiltered(sheet, row) {
         return !!runAt(sheetList[sheet]?.rowStyles || [], row)?.filtered;
@@ -354,6 +363,23 @@ const CalcDisplay = (() => {
     '<': (a, b) => a < b, '>': (a, b) => a > b, '<=': (a, b) => a <= b, '>=': (a, b) => a >= b,
     '=': (a, b) => a === b, '!=': (a, b) => a !== b, '<>': (a, b) => a !== b,
   };
+  const cellLiteral = '([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)';
+  const cellComparison = new RegExp('^cell-content\\(\\)\\s*(<=|>=|!=|<>|=|<|>)\\s*' + cellLiteral + '\\s*$', 'i');
+  const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
+
+  function numericCellCondition(condition) {
+    const expression = condition.replace(/^(?:of|oooc):/, '');
+    const relation = cellComparison.exec(expression);
+    if (relation && Number.isFinite(+relation[2])) {
+      return value => compare[relation[1]](value, +relation[2]);
+    }
+    const interval = cellBetween.exec(expression);
+    if (interval && Number.isFinite(+interval[2]) && Number.isFinite(+interval[3])) {
+      return value => (value >= +interval[2] && value <= +interval[3]) !== !!interval[1];
+    }
+    return null;
+  }
+
   const numberCache = new Map(), dateCache = new Map();
   function intl(cache, constructor, locale, options) {
     const key = JSON.stringify([locale, options]);

@@ -24,7 +24,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - Chromium and graphical OpenOffice 4.1.17 were captured side by side with the same
   styled ODS, before and after scrolling. The check covered saved widths, colours,
   the title's font and merge, selected number formats, and pinned rows and columns.
-  The grid uses installed fonts and saved row heights where available. Exact default
+  Literal numeric conditional styles were also checked before and after an edit and
+  in the saved file. The grid uses installed fonts and saved row heights where available. Exact default
   row sizing and wider custom number-format coverage remain open. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.

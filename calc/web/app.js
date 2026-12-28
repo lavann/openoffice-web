@@ -358,9 +358,9 @@
     if (!display || cell?.origin === '-') return {};
     if (cell?.origin) {
       const key = Number(cell.origin);
-      return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096);
+      return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096, cell);
     }
-    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true));
+    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell);
   }
 
   function cellDetails(r, c) {
@@ -1218,7 +1218,7 @@
             const col = range.c1 + index;
             const cell = batch.get(r * MAX_COL + col);
             if (!cell) return { text: '', number: null };
-            const formatted = display?.formatted(source === sheet ? styleAt(r, col, cell) : display.styleAt(source, r, col), cell.raw, cell.kind, cell.text, info.nullDate);
+            const formatted = display?.formatted(source === sheet ? styleAt(r, col, cell) : display.styleAt(source, r, col, cell), cell.raw, cell.kind, cell.text, info.nullDate);
             return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw) };
           });
         }

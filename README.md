@@ -435,8 +435,10 @@ This check found more defects, all fixed and now tests:
 - The grid draws common ODS number formats, cell fonts and colours, saved column widths,
   merged cells and frozen panes. A paired Chromium and graphical OpenOffice check
   covered those properties on a styled workbook, including panes after scrolling.
-  Exact default row sizing and wider custom number-format coverage remain open.
-  The separate batch property check samples the first 60 rows and 26 columns of each sheet.
+  Existing numeric conditional styles with literal thresholds follow live cell
+  results. Exact default row sizing and wider custom number-format coverage remain
+  open. The separate batch property check samples the first 60 rows and 26 columns
+  of each sheet.
 - Saving after structural edits requires readable formula references. When a formula
   could not be parsed, undo those structural edits before saving.
 - Saved absolute range lists follow their source cells when rows or columns move.
