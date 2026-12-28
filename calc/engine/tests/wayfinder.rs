@@ -936,3 +936,23 @@ fn chart_export_embeds_a_local_series_with_live_cell_addresses() {
     assert!(chart.contains("Analysis.B2:.B2"));
     assert_eq!(show(&ods::load(&package).unwrap().wb, "B2"), "12");
 }
+
+#[test]
+fn validation_on_empty_cells_roundtrips_and_can_be_removed() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    let range = Area { sheet: 0, r1: 1, r2: 3, c1: 1, c2: 1 };
+    wb.set_validation(range, "cell-content-is-whole-number() and cell-content-is-between(1;10)").unwrap();
+    wb.undo().unwrap();
+    assert!(wb.validations.is_empty());
+    wb.redo().unwrap();
+    let bytes = ods::save(&wb);
+    let mut book = ods::load(&bytes).unwrap().wb;
+    book.set_validation(Area { r2: 1, ..range }, "").unwrap();
+    set(&mut book, "B2", "8");
+    let saved = ods::save_patched(&mut book, &ods::Original { package: bytes, sheets: 1 }).unwrap();
+    let content = zip::Zip::open(&saved).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let text = String::from_utf8(content).unwrap();
+    assert_eq!(text.matches("table:content-validation-name=").count(), 2);
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "B2"), "8");
+}

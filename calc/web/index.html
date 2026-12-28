@@ -20,6 +20,7 @@
   <button id="sortAsc" type="button" title="Sort the selected rows by the active cell's column, smallest first. With one cell selected, sorts the block of data around it.">Sort A&rarr;Z</button>
   <button id="sortDesc" type="button" title="Sort the selected rows by the active cell's column, largest first">Sort Z&rarr;A</button>
   <button id="sortOptions" type="button">Sort options</button>
+  <button id="validation" type="button">Validation</button>
   <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
   <select id="pivots" aria-label="Workbook pivots" hidden></select>
   <button id="refreshPivot" type="button" hidden>Refresh pivot</button>
@@ -67,6 +68,27 @@
       <select id="secondDirection" aria-label="Second direction"><option value="1">Ascending</option><option value="0">Descending</option></select></div>
     <label><input type="checkbox" id="matchCase"> Case sensitive</label>
     <div><button value="cancel">Cancel</button> <button value="sort">Sort</button></div>
+  </form>
+</dialog>
+<dialog id="validationDialog" aria-labelledby="validationTitle">
+  <form method="dialog" id="validationForm">
+    <strong id="validationTitle">Data validation</strong>
+    <label>Allow <select id="validationType">
+      <option value="whole">Whole numbers</option>
+      <option value="decimal">Decimal numbers</option>
+      <option value="list">Values from a list</option>
+    </select></label>
+    <div id="validationBounds">
+      <label>Minimum <input type="number" step="any" id="validationMin"></label>
+      <label>Maximum <input type="number" step="any" id="validationMax"></label>
+    </div>
+    <label id="validationListLabel" hidden>One value per line
+      <textarea id="validationList" rows="5" cols="30" maxlength="4000"></textarea>
+    </label>
+    <p id="validationStatus" role="alert"></p>
+    <div><button value="cancel" formnovalidate>Cancel</button>
+      <button value="remove" formnovalidate>Remove</button>
+      <button value="apply">Apply</button></div>
   </form>
 </dialog>
 <dialog id="commentDialog" aria-labelledby="commentTitle">

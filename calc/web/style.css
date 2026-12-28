@@ -76,3 +76,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartBars span { overflow-wrap: anywhere; }
 #chartBars span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 #chartBars canvas { width: 100%; height: 22px; }
+
+#validationDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; max-width: 94vw; }
+#validationForm { display: grid; gap: 12px; }
+#validationForm input, #validationList { display: block; font: inherit; margin-top: 4px; padding: 5px; }
+#validationStatus { max-width: 340px; color: #b3261e; margin: 0; }
+#validationDialog::backdrop { background: rgba(20,33,52,.3); }

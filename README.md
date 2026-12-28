@@ -1,7 +1,9 @@
 # OpenOffice Calc in the browser, built from Wayfinder's understanding of it
 
-A working spreadsheet that opens, calculates and saves OpenOffice files in a browser tab, built
-in an afternoon from two documents that Wayfinder produced about Apache OpenOffice.
+Calc opens, recalculates and saves OpenOffice spreadsheets in a browser tab. The first working
+version took 51 minutes on 23 December 2026. The 28 December build adds spreadsheet formatting,
+background calculation, more formulas, comments, validation, pivots and charts. Both builds use
+the two Wayfinder documents in this repository.
 
 - **Part one** is for anyone deciding how to modernise an application: what was tested and what
   happened.
@@ -63,7 +65,26 @@ We then gave those two documents to an AI agent with three rules:
 - Target something the original never ran on: WebAssembly, in a browser, with every file staying
   on the user's machine.
 
-## The result
+## The result on 28 December 2026
+
+[Download the current Calc HTML file](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
+and open it locally. The application is one self-contained file of about 1.1 MB.
+
+| Check | Observed result |
+| --- | --- |
+| Apache OpenOffice sample workbooks | All 44 opened |
+| Formula results | 199,052 matched the stored values. Four more agreed with a fresh OpenOffice calculation. |
+| Formulas outside that comparison | 44 directly unsupported, 140 volatile and 150 dependent |
+| Full-height sheet in the Node worker harness | 1,048,575 orders plus a heading. Editing the first quantity recalculated 1,048,582 formulas in 1.95 seconds. |
+| Pivot export | OpenOffice refreshed the report after a source edit. North/Q1 changed from 15 to 105. |
+| Chart export | OpenOffice read both series, both categories and the revised values after a save. |
+
+The 28 December checks exercise the bundled WebAssembly engine, the worker and the grid's
+drawing commands. Browser screenshots, frame timing and file-picker behaviour are still open.
+One large sample accounts for most formula comparisons. See [the roadmap](ROADMAP.md) for
+the remaining work.
+
+## Original build and measurements, 23 December 2026
 
 | | |
 | --- | --- |
@@ -143,8 +164,8 @@ its evidence.
 
 It does not show a finished product:
 
-- This is Calc only: the first three of seven steps towards full Calc. See
-  [ROADMAP.md](ROADMAP.md).
+- The initial session completed stages 0–2. The continuation covers features from stages
+  3–6. Each stage still has open checks or capabilities in [ROADMAP.md](ROADMAP.md).
 - It is a showcase of Wayfinder, not a competitor to existing browser office suites.
 - Wayfinder supplied the model and the rules. The file format and the meaning of each
   spreadsheet function came from the public OpenDocument standard. Part two says exactly which
@@ -154,11 +175,14 @@ It does not show a finished product:
 
 ## Try it
 
-Open <https://lavann.github.io/openoffice-web/calc/dist/calc.html>. The page is served from the
-web, but it blocks all network access once loaded, so the files you open stay on your machine.
+1. [Download the roadmap build](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
+   or open [the bundled file](calc/dist/calc.html) from this checkout.
+2. Open the saved HTML file in a browser. Build the demo or open an ODS file.
+3. Select the order data and choose **Analyse**. Group by Band, choose Line total
+   as the value and select Sum. Add another field under Pivot columns or export a chart.
 
-Or download [calc/dist/calc.html](calc/dist/calc.html) and open it from disk. Type in a cell,
-build the demo sheet from the toolbar, or open any `.ods` file.
+The [GitHub Pages demo](https://lavann.github.io/openoffice-web/calc/dist/calc.html) is the
+earlier published version. The download above follows the roadmap branch.
 
 ## Licence
 
@@ -200,12 +224,11 @@ In this repository:
 - [CHANGELOG.md](CHANGELOG.md) - what was built in each section and how long each took.
 - [ROADMAP.md](ROADMAP.md) - the stages to full Calc.
 
-## Calc (23 Dec 2026)
+## Calc as of 28 December 2026
 
-Open [calc/dist/calc.html](calc/dist/calc.html) in a browser (double-click it). It is one 852 KB
-file: a new spreadsheet engine written in Rust and compiled to WebAssembly (616 KB), plus a canvas
-grid. There is no server and nothing to install. The page's own security policy forbids every
-network request, so a document cannot leave the machine.
+The [offline bundle](calc/dist/calc.html) contains the Rust engine compiled to WebAssembly,
+a local calculation worker, the canvas grid and the analysis tools. Its content security
+policy blocks network connections and allows the embedded worker to run from a local blob.
 
 What it does:
 
@@ -239,14 +262,15 @@ What it does:
   running sum, protected sheets refuse edits.
 - Use **Comment** to read, add, edit or remove cell notes. Edits are undoable and saved
   with the workbook. Editing a note replaces it with plain text.
-- The editor offers imported literal list choices and checks common Stop constraints for
-  manual entries. Formula results and pasted blocks still need validation coverage.
+- Use **Validation** to create whole-number, decimal or list rules for a selection. The
+  editor checks common literal Stop rules on direct entry and plain-text paste. Formula
+  results, internal formula copies and complex criteria still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
 - A dedicated worker runs the embedded WebAssembly engine. Its code comes from the
   same HTML file. If a worker cannot start, the engine runs on the page. XML style
   parsing, drawing and interaction remain on the page.
 
-Measured on this desktop (WebAssembly engine; Edge and Node 24):
+Measurements from 23 December 2026 using Edge and Node 24
 
 | Action | Result |
 | --- | --- |
@@ -291,7 +315,7 @@ of the group cited for that paragraph.
 
 The remaining two tests (`common_functions`, `demo_workbook_is_consistent`) are not from Wayfinder.
 
-### Validation against the original
+### Original validation on 23 December 2026
 
 The 44 spreadsheets in the OpenOffice source tree were opened with the new engine and every
 formula recalculated and compared with the result OpenOffice had stored:
@@ -320,7 +344,7 @@ Source passages read for validation: `sc/source/core/data/global.cxx` (error str
 `sc/source/core/tool/interpr4.cxx` (text to number, number to text), `sc/inc/docoptio.hxx` and
 `sc/source/core/tool/docoptio.cxx` (case-sensitivity default).
 
-### Checked in OpenOffice itself
+### Original OpenOffice checks on 23 December 2026
 
 Apache OpenOffice 4.1.17 (official Linux binaries, checksum verified, unpacked without installing)
 runs headless in WSL as the judge. `calc/validate/roundtrip.sh` saves a file with the new engine,

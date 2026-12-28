@@ -272,3 +272,7 @@ Tests: 22. Page size: 852 KB.
 - Reopened the native pivot, edited its Source sheet and refreshed it in the offline
   app. OpenOffice read 105 for North/Q1 in the new report and changed it back to 15
   after another source edit and refresh.
+- Added whole-number, decimal and list validation for selected cells, undo/redo,
+  and checks before plain-text paste. OpenOffice initially read a numeric rule as
+  unrestricted. Using a comma between its bounds fixed the export. OpenOffice then
+  read WHOLE with limits 1 and 10, and LIST with Yes and No. All 38 engine tests passed.

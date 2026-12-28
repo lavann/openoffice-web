@@ -352,6 +352,16 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{sheet},{col},{width}]"));
         }
         s.push(']');
+        s.push_str(",\"validations\":{");
+        for (i, (key, condition)) in wb.validations.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            json_string(&key.to_string(), &mut s);
+            s.push(':');
+            json_string(condition, &mut s);
+        }
+        s.push('}');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -378,6 +388,16 @@ pub unsafe extern "C" fn wb_comment(sheet: u32, row: u32, col: u32, ptr: *const 
 #[no_mangle]
 pub extern "C" fn wb_resize(sheet: u32, col: u32, pixels: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().resize_column(sheet as u16, col, pixels)))
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_validation(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let condition = input(ptr, len);
+    count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
 }
 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.

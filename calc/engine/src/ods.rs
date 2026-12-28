@@ -643,6 +643,50 @@ fn address(wb: &Workbook, a: &Area, out: &mut String) {
     }
 }
 
+fn validation_name(condition: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    condition.hash(&mut hash);
+    format!("ow_rule_{:016x}", hash.finish())
+}
+
+fn validation_attr(wb: &Workbook, key: u64, out: &mut String) {
+    if let Some(rule) = wb.validations.get(&key).filter(|s| !s.is_empty()) {
+        attr("table:content-validation-name", &validation_name(rule), out);
+    }
+}
+
+fn add_validations(xml: &mut String, wb: &Workbook) {
+    if wb.validations.is_empty() {
+        return;
+    }
+    let rules: std::collections::BTreeSet<_> = wb.validations.values().filter(|s| !s.is_empty()).collect();
+    let mut definitions = String::new();
+    for rule in rules {
+        let name = validation_name(rule);
+        if xml.contains(&format!("table:name=\"{name}\"")) {
+            continue;
+        }
+        definitions.push_str("<table:content-validation");
+        attr("table:name", &name, &mut definitions);
+        attr("table:condition", &format!("of:{rule}"), &mut definitions);
+        definitions.push_str(r#" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" table:allow-empty-cell="true" table:display-list="unsorted"><table:error-message table:display="true" table:message-type="stop"><text:p>Enter a permitted value.</text:p></table:error-message></table:content-validation>"#);
+    }
+    if definitions.is_empty() {
+        return;
+    }
+    if let Some(i) = xml.find("</table:content-validations>") {
+        xml.insert_str(i, &definitions);
+    } else {
+        let wrapper = format!("<table:content-validations>{definitions}</table:content-validations>");
+        if let Some(i) = xml.find("<table:content-validations/>") {
+            xml.replace_range(i..i + "<table:content-validations/>".len(), &wrapper);
+        } else if let Some(i) = xml.find("<table:table ").or_else(|| xml.find("<table:table>")) {
+            xml.insert_str(i, &wrapper);
+        }
+    }
+}
+
 fn write_comment(text: &str, out: &mut String) {
     if !text.is_empty() {
         out.push_str("<office:annotation>");
@@ -697,6 +741,13 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
             cells.push((r, c, None));
         }
     }
+    for (&key, condition) in &wb.validations {
+        let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+        if key >> 32 == sheet as u64 && !condition.is_empty() && sh.get(r, c).is_none()
+            && !wb.comments.get(&key).is_some_and(|text| !text.is_empty()) {
+            cells.push((r, c, None));
+        }
+    }
     cells.sort_by_key(|x| (x.0, x.1));
 
     let mut next_row = 0;
@@ -717,6 +768,7 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
                 out.push_str(&format!("<table:table-cell table:number-columns-repeated=\"{}\"/>", c - next_col));
             }
             out.push_str("<table:table-cell");
+            validation_attr(wb, crate::workbook::cell_key(sheet as u16, r, c), out);
             let start = out.len();
             if let Some(cell) = cell {
                 write_cell(wb, cell, prefix, true, true, out);
@@ -802,6 +854,7 @@ fn content_xml(wb: &Workbook) -> String {
         out.push_str("</table:named-expressions>");
     }
     out.push_str("</office:spreadsheet></office:body></office:document-content>");
+    add_validations(&mut out, wb);
     out
 }
 
@@ -1034,7 +1087,7 @@ pub struct Original {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
-    Comment,
+    Metadata,
     // The user changed the cell: replace its content.
     Edited,
     // A formula whose result changed: keep the formula, store the new result.
@@ -1613,9 +1666,9 @@ impl<'a> Patch<'a> {
                 plan[f.sheet as usize].entry(f.row).or_default().entry(f.col).or_insert(mode);
             }
         }
-        for &key in wb.comments.keys() {
+        for &key in wb.comments.keys().chain(wb.validations.keys()) {
             let (sheet, r, c) = ((key >> 32) as usize, (key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
-            plan[sheet].entry(r).or_default().entry(c).or_insert(Mode::Comment);
+            plan[sheet].entry(r).or_default().entry(c).or_insert(Mode::Metadata);
         }
         // Formulas are written in whichever formula namespace the document already declares.
         let prefix = if xml.contains("xmlns:of=") {
@@ -2087,8 +2140,11 @@ impl<'a> Patch<'a> {
         } else {
             inner
         };
-        if mode == Mode::Comment {
-            start_tag(name, attrs, &|k| k == "table:number-columns-repeated", out);
+        let changed_rule = self.wb.validations.contains_key(&key);
+        if mode == Mode::Metadata {
+            start_tag(name, attrs, &|k| k == "table:number-columns-repeated"
+                || (changed_rule && k == "table:content-validation-name"), out);
+            validation_attr(self.wb, key, out);
             out.push('>');
             write_comment(comment.map_or("", String::as_str), out);
             out.push_str(inner);
@@ -2111,11 +2167,13 @@ impl<'a> Patch<'a> {
             attrs,
             &|k| {
                 VALUE_ATTRS.contains(&k)
+                    || (changed_rule && k == "table:content-validation-name")
                     || (replace_formula && FORMULA_ATTRS.contains(&k))
                     || (carried.is_some() && k == "table:style-name")
             },
             out,
         );
+        validation_attr(self.wb, key, out);
         let kept = xml::attr(attrs, "table:style-name");
         let (own_style, in_file): (Option<&str>, bool) = match carried {
             Some(Some(style)) => {
@@ -2425,6 +2483,7 @@ fn patch_content(
         }
     }
     out.push_str(&xml[copied..]);
+    add_validations(&mut out, wb);
     if p.styled.get() && p.can_style {
         add_style_defs(&mut out);
     }

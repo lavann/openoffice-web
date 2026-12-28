@@ -275,7 +275,15 @@
   function cellDetails(r, c) {
     const key = sheet * 2 ** 32 + c * MAX_ROW + r;
     const details = display?.details(sheet, originalIndex(r, true), originalIndex(c, false, true));
-    return { comment: info.comments?.[key] ?? details?.comment ?? '', validation: details?.validation };
+    const condition = info.validations?.[key];
+    let validation = details?.validation;
+    if (condition !== undefined) {
+      validation = condition ? {
+        rule: condition, allowEmpty: true, stop: true,
+        entries: Array.from(condition.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')),
+      } : undefined;
+    }
+    return { comment: info.comments?.[key] ?? details?.comment ?? '', validation };
   }
 
   // Apply the imported Stop rule for manual entries that have a literal constraint.
@@ -287,7 +295,7 @@
     const value = Number(input);
     if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
     if (rule.rule.includes('cell-content-is-decimal-number()') && !Number.isFinite(value)) return error;
-    const between = /cell-content-is-(not-)?between\(\s*(-?[\d.]+)\s*;\s*(-?[\d.]+)\s*\)/.exec(rule.rule);
+    const between = /cell-content-is-(not-)?between\(\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*[,;]\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*\)/.exec(rule.rule);
     if (between) {
       const inside = value >= Number(between[2]) && value <= Number(between[3]);
       if (!Number.isFinite(value) || inside === !!between[1]) return error;
@@ -743,7 +751,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -812,7 +820,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     if (copyCache) {
@@ -835,7 +843,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -850,6 +858,17 @@
         if (from.cut) clip = null;
         run(from.cut ? 'Moved' : 'Pasted', () => call('wb_copy_cells', from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
         return;
+      }
+    }
+    const rows = text.replace(/\r?\n$/, '').split(/\r?\n/);
+    for (let r = 0; r < rows.length; r++) {
+      const fields = rows[r].split('\t');
+      for (let c = 0; c < fields.length; c++) {
+        const error = validationError(cellDetails(b.r1 + r, b.c1 + c).validation, fields[c]);
+        if (error) {
+          say(colName(b.c1 + c) + (b.r1 + r + 1) + ': ' + error, true);
+          return;
+        }
       }
     }
     run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
@@ -1136,6 +1155,58 @@
       await run('Sorted rows', () => call('wb_sort_keys', target, topRow, range.c1, range.r2, range.c2,
         Number(first.value), Number($('firstDirection').value), Number(second.value),
         Number($('secondDirection').value), Number($('matchCase').checked)));
+      scroller.focus();
+    };
+    dialog.showModal();
+  });
+
+  $('validation').addEventListener('click', () => {
+    finishEdit();
+    const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
+    const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
+    const range = box(), target = sheet, version = documentVersion;
+    const current = cellDetails(sel.r, sel.c).validation;
+    const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
+    $('validationTitle').textContent = 'Validation for ' + nameBox.value;
+    type.value = current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
+    list.value = current?.entries?.join('\n') || '';
+    min.value = limits?.[1] || '';
+    max.value = limits?.[2] || '';
+    status.textContent = '';
+    type.onchange = () => {
+      $('validationBounds').hidden = type.value === 'list';
+      $('validationListLabel').hidden = type.value !== 'list';
+      min.disabled = max.disabled = type.value === 'list';
+    };
+    type.onchange();
+    dialog.returnValue = 'cancel';
+    let rule = '';
+    $('validationForm').onsubmit = event => {
+      if (event.submitter?.value !== 'apply') return;
+      if (type.value === 'list') {
+        const entries = list.value.split(/\r?\n/).filter(Boolean);
+        if (!entries.length) {
+          status.textContent = 'Enter at least one allowed value.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
+      } else {
+        const low = Number(min.value), high = Number(max.value);
+        if (min.value === '' || max.value === '' || !Number.isFinite(low) || !Number.isFinite(high) || low > high
+          || (type.value === 'whole' && (!Number.isInteger(low) || !Number.isInteger(high)))) {
+          status.textContent = 'Enter a valid minimum and maximum for this number type.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-' + type.value + '-number() and cell-content-is-between(' + low + ',' + high + ')';
+      }
+    };
+    dialog.onclose = async () => {
+      if (dialog.returnValue === 'cancel' || version !== documentVersion) return;
+      if (dialog.returnValue === 'remove') rule = '';
+      await run(rule ? 'Applied validation' : 'Removed validation',
+        () => send('wb_validation', enc.encode(rule), target, range.r1, range.c1, range.r2, range.c2));
       scroller.focus();
     };
     dialog.showModal();

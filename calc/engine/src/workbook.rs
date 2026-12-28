@@ -295,11 +295,12 @@ impl LineOp {
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
+    Validation(Vec<(u64, Option<Rc<str>>)>),
     Comment { key: u64, before: Option<String> },
     Width { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -350,6 +351,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
     pub widths: FxMap<(u16, u32), u32>,
+    pub validations: FxMap<u64, Rc<str>>,
     current: Vec<Change>,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -401,6 +403,7 @@ impl Workbook {
             style_from: FxMap::default(),
             comments: FxMap::default(),
             widths: FxMap::default(),
+            validations: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
             undo: Vec::new(),
@@ -924,6 +927,29 @@ impl Workbook {
         inverse
     }
 
+    pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
+        self.check_editable(area.sheet, area.r1, area.c1)?;
+        self.check_editable(area.sheet, area.r2, area.c2)?;
+        let count = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
+        if count > 100000 || condition.len() > 4096 {
+            return Err("Choose up to 100,000 cells and a validation rule up to 4,096 bytes.".into());
+        }
+        let condition: Rc<str> = condition.into();
+        let mut changes = Vec::with_capacity(count as usize);
+        for r in area.r1..=area.r2 {
+            for c in area.c1..=area.c2 {
+                let key = cell_key(area.sheet, r, c);
+                changes.push((key, self.validations.insert(key, condition.clone())));
+            }
+        }
+        self.undo.push(Step::Validation(changes));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(0)
+    }
+
     pub fn resize_column(&mut self, sheet: u16, col: u32, pixels: u32) -> Result<usize, String> {
         self.check_editable(sheet, 0, col)?;
         if !(1..=8192).contains(&pixels) {
@@ -978,6 +1004,15 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
             }
+            Step::Validation(mut changes) => {
+                for (key, value) in &mut changes {
+                    *value = match value.take() {
+                        Some(rule) => self.validations.insert(*key, rule),
+                        None => self.validations.remove(key),
+                    };
+                }
+                (Step::Validation(changes), 0)
+            }
             Step::Width { key, before } => {
                 let previous = match before {
                     Some(width) => self.widths.insert(key, width),
@@ -992,9 +1027,10 @@ impl Workbook {
                 };
                 (Step::Comment { key, before: previous }, 0)
             }
-            Step::Lines { op, restore, edited, styles, comments, widths } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
+                let current_validations = self.validations.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1003,12 +1039,13 @@ impl Workbook {
                 self.style_from = styles;
                 self.comments = comments;
                 self.widths = widths;
+                self.validations = validations;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations }, self.recalc_moved())
             }
         }
     }
@@ -1060,10 +1097,11 @@ impl Workbook {
         let (edited, styles) = (self.edited.clone(), self.style_from.clone());
         let comments = self.comments.clone();
         let widths = self.widths.clone();
+        let validations = self.validations.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1154,6 +1192,8 @@ impl Workbook {
                 Some(((sheet, moved), width))
             }).collect();
         }
+        self.validations = std::mem::take(&mut self.validations).into_iter()
+            .filter_map(|(key, rule)| op.key(key).map(|moved| (moved, rule))).collect();
         self.comments = std::mem::take(&mut self.comments).into_iter()
             .filter_map(|(key, text)| op.key(key).map(|moved| (moved, text))).collect();
         self.style_from = self.style_from.iter().filter_map(|(k, v)| op.key(*k).map(|k| (k, *v))).collect();
