@@ -538,7 +538,7 @@ impl<'a> Ctx<'a> {
 
     pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
         match expr {
-            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse, _) => true,
+            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency, _) => true,
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow, a, b) =>
@@ -595,6 +595,8 @@ impl<'a> Ctx<'a> {
                 }).collect()).collect();
                 Ok(Some(result))
             }
+            Expr::Func(F::Frequency, args) => Ok(Some(self.frequency(args)?.into_iter()
+                .map(|count| vec![Value::Num(count as f64)]).collect())),
             Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
             Expr::Func(F::MInverse, args) => {
                 let (_, inverse) = self.square_matrix(args, true)?;
@@ -626,6 +628,43 @@ impl<'a> Ctx<'a> {
         }
         Ok((area.r1..=area.r2).map(|r| (area.c1..=area.c2)
             .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect())
+    }
+
+    fn frequency_numbers(&self, expr: &Expr) -> Result<Vec<f64>, u16> {
+        let Some(matrix) = self.matrix(expr)? else {
+            return self.nums(std::slice::from_ref(expr));
+        };
+        let mut result = Vec::new();
+        for cell in matrix.into_iter().flatten() {
+            match cell {
+                Value::Num(number) => result.push(number),
+                Value::Bool(logical) => result.push(logical as u8 as f64),
+                Value::Err(error) => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(result)
+    }
+
+    fn frequency(&self, args: &[Expr]) -> Result<Vec<usize>, u16> {
+        argc(args, 2, 2)?;
+        let data = self.frequency_numbers(&args[0])?;
+        let bins = self.frequency_numbers(&args[1])?;
+        // OpenOffice reports a value error when either sequence has no numeric entries.
+        if data.is_empty() || bins.is_empty() {
+            return Err(err::NO_VALUE);
+        }
+        let overflow = bins.len();
+        let mut bins: Vec<_> = bins.into_iter().enumerate().collect();
+        bins.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+        let mut counts = vec![0; overflow + 1];
+        for value in data {
+            let bin = bins.partition_point(|&(_, upper)| cmp_num(upper, value) == Ordering::Less);
+            // Count in sorted order while leaving the result in the caller's bin order.
+            let target = bins.get(bin).map_or(overflow, |&(original, _)| original);
+            counts[target] += 1;
+        }
+        Ok(counts)
     }
 
     fn numeric_matrix(&self, expr: &Expr) -> Result<Vec<Vec<f64>>, u16> {
@@ -1832,6 +1871,7 @@ impl<'a> Ctx<'a> {
                 Ok(Arg::V(inverse.ok_or(err::ILLEGAL_ARGUMENT)?[0][0].clone()))
             }
             MDeterm => num(self.square_matrix(a, false)?.0),
+            Frequency => num(self.frequency(a)?[0] as f64),
             Transpose => {
                 let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
                 Ok(Arg::V(matrix.into_iter().next().unwrap().into_iter().next().unwrap()))

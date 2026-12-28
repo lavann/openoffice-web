@@ -39,8 +39,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Ctrl+Shift+Enter writes a native ODS
   array block. Supported native arrays reopen with live results and retain their anchor
-  formula on save. Imported iteration settings run static circular formulas. General
-  spilling arrays and iteration through computed references remain open. Stage 4.
+  formula on save. `FREQUENCY` follows OpenOffice's bin order, including duplicate
+  bins and overflow. Imported iteration settings run static circular formulas. Wider
+  matrix expression coverage and iteration through computed references remain open. Stage 4.
 - Chromium on a two-vCPU Ubuntu VM opened the formatting-heavy OpenOffice
   fixture `complex_19s.ods` in 2.54 s, down from 3.83 s after reducing display XML
   from 23.2 million to 4.4 million characters. The longest measured frame interval

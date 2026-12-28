@@ -938,6 +938,31 @@ fn chart_export_embeds_a_local_series_with_live_cell_addresses() {
 }
 
 #[test]
+fn frequency_preserves_bin_order_and_recalculates_the_native_array() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "-1"), ("A2", "2"), ("A3", "2"), ("A4", "4"),
+        ("A5", "7"), ("A6", "9"), ("A7", "Skip"), ("A9", "=TRUE()"),
+        ("B1", "5"), ("B2", "2"), ("B3", "5"), ("B4", "8"), ("B5", "Skip bin"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    wb.fill_matrix(0, 0, 3, "=FREQUENCY(A1:A9;B1:B5)").unwrap();
+    let result = |wb: &Workbook| ["D1", "D2", "D3", "D4", "D5"].map(|address| show(wb, address));
+    assert_eq!(result(&wb), ["1", "4", "0", "1", "1"]);
+    set(&mut wb, "A4", "9");
+    assert_eq!(result(&wb), ["0", "4", "0", "1", "2"]);
+    let bytes = ods::save(&wb);
+    assert_eq!(result(&ods::load(&bytes).unwrap().wb), ["0", "4", "0", "1", "2"]);
+    set(&mut wb, "E1", "=INDEX(FREQUENCY({0;5;8};{5;2;5});2)");
+    assert_eq!(show(&wb, "E1"), "1");
+    set(&mut wb, "E2", "=FREQUENCY(A15:A19;B1:B4)");
+    assert_eq!(show(&wb, "E2"), "#VALUE!");
+    set(&mut wb, "A8", "=1/0");
+    assert_eq!(result(&wb), ["#DIV/0!"; 5]);
+}
+
+#[test]
 fn chart_title_edit_is_undoable_and_preserves_linked_series() {
     let mut wb = Workbook::new();
     wb.sheets[0].name = "Analysis".into();
