@@ -414,7 +414,7 @@ This check found more defects, all fixed and now tests:
 ### Not done
 
 - The grid draws common ODS number formats, cell fonts and colours, saved column widths,
-  merged cells and frozen panes. It uses installed fonts and fixed row heights. Side-by-side
+  merged cells and frozen panes. It uses installed fonts and saved row heights where available. Side-by-side
   screenshots and wider coverage of custom number formats are pending.
 - The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
   columns of each sheet.

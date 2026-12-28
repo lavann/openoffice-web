@@ -21,7 +21,7 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 
 ## Known gaps today
 
-- The grid uses the installed fonts and its existing fixed row heights. Side-by-side
+- The grid uses installed fonts and saved row heights where available. Side-by-side
   screenshots and wider coverage of custom number formats are pending. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.

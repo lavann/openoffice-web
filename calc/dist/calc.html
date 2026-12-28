@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-37Mz78/jQaVTd1e8Vix08ADbtsEVc/ccbnLGE+1AL1Y=' 'wasm-unsafe-eval'; style-src 'sha256-zQx1pjEfanORs//KVrfvV63UixVTJv24t+sHhnGCH7U='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-bWgm2KdN9D3vc0N5BeSsozgXfNDglazkGQD8jCHcRIE=' 'wasm-unsafe-eval'; style-src 'sha256-zQx1pjEfanORs//KVrfvV63UixVTJv24t+sHhnGCH7U='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -354,6 +354,9 @@ const CalcDisplay = (() => {
       if (is(part, 'style', 'table-column-properties')) {
         const width = measure(attr(part, 'style', 'column-width'));
         if (width !== undefined) props.width = Math.max(1, Math.min(8192, width));
+      } else if (is(part, 'style', 'table-row-properties')) {
+        const height = measure(attr(part, 'style', 'row-height'));
+        if (height !== undefined) props.height = Math.max(1, Math.min(8192, height));
       } else if (is(part, 'style', 'table-cell-properties')) {
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
@@ -395,7 +398,7 @@ const CalcDisplay = (() => {
   }
 
   function readSheet(table) {
-    const rows = [], columns = [], merges = [];
+    const rows = [], columns = [], merges = [], rowStyles = [];
     let rowIndex = 0, colIndex = 0;
     function readEntries(node) {
       for (const child of elements(node)) {
@@ -406,6 +409,8 @@ const CalcDisplay = (() => {
           colIndex = end;
         } else if (is(child, 'table', 'table-row') && rowIndex < maxRows) {
           const end = Math.min(maxRows, rowIndex + repeat(child, 'rows', maxRows));
+          const rowStyle = attr(child, 'table', 'style-name');
+          if (rowStyle) rowStyles.push({ start: rowIndex, end, style: rowStyle });
           const cellStyle = attr(child, 'table', 'default-cell-style-name');
           const cells = [];
           let c = 0;
@@ -450,7 +455,7 @@ const CalcDisplay = (() => {
       name: attr(node.parentNode, 'draw', 'name'),
       path: attr(node, 'xlink', 'href'),
     })).filter(item => /^(?:\.\/)?[^:/\\]+$/.test(item.path));
-    return { name: attr(table, 'table', 'name'), rows, columns, merges, objects };
+    return { name: attr(table, 'table', 'name'), rows, columns, merges, rowStyles, objects };
   }
 
   function readFreeze(settings) {
@@ -557,6 +562,9 @@ const CalcDisplay = (() => {
         const cellStyle = run && runAt(run.cells, col)?.style;
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
         return resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
+      },
+      rowHeightAt(sheet, row) {
+        return resolve('table-row', runAt(sheetList[sheet]?.rowStyles || [], row)?.style || '').height;
       },
       widthAt(sheet, col) {
         const sh = sheetList[sheet];
@@ -1059,7 +1067,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
   let resizing = null, clip = null;
   let display = null, ops = [], merges = [], freezeRows = 0, freezeCols = 0;
   const columnEdges = new Float64Array(MAX_COL + 1);
-  let widthSheet = -1;
+  let widthSheet = -1, rowMetrics = [], rowMetricsDisplay, rowMetricsSheet = -1, rowMetricsOps = "";
 
   // Read original coordinates for formatting after an insert/delete. Inserted rows inherit
   // from above, while column widths inherit from the column being pushed to the right.
@@ -1113,6 +1121,26 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
       } : null;
     }).filter(Boolean);
     updateWidths();
+    const rowOps = ops.filter(op => op[1]);
+    const signature = JSON.stringify(rowOps);
+    if (rowMetricsDisplay === display && rowMetricsSheet === sheet && rowMetricsOps === signature) return;
+    rowMetricsDisplay = display;
+    rowMetricsSheet = sheet;
+    rowMetricsOps = signature;
+    let boundaries = [0, ...(display?.sheets[sheet]?.rowStyles || []).flatMap(run => [run.start, run.end])];
+    for (const [, , at, count, insert] of rowOps) {
+      boundaries = boundaries.map(row => row < at ? row : insert ? row + count : Math.max(at, row - count));
+      boundaries.push(at);
+      if (insert) boundaries.push(at + count);
+    }
+    boundaries = [...new Set([0, ...boundaries])].filter(row => row < MAX_ROW).sort((a, b) => a - b);
+    let offset = 0;
+    rowMetrics = boundaries.map((row, i) => {
+      const height = display?.rowHeightAt(sheet, originalIndex(row, true)) ?? ROW_H;
+      const segment = { row, height, offset };
+      offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
+      return segment;
+    });
   }
 
   function updateWidths() {
@@ -1125,13 +1153,31 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
 
   const W = c => columnEdges[c + 1] - columnEdges[c];
   const pinX = () => headW + columnEdges[freezeCols];
-  const pinY = () => HEAD_H + freezeRows * ROW_H;
+  function segmentAt(value, property) {
+    let low = 0, high = rowMetrics.length;
+    while (low + 1 < high) {
+      const middle = (low + high) >>> 1;
+      if (rowMetrics[middle][property] <= value) low = middle;
+      else high = middle;
+    }
+    return rowMetrics[low] || { row: 0, height: ROW_H, offset: 0 };
+  }
+  function rowOffset(row) {
+    const segment = segmentAt(row, 'row');
+    return segment.offset + (row - segment.row) * segment.height;
+  }
+  function rowAtOffset(offset) {
+    const segment = segmentAt(offset, 'offset');
+    return clamp(segment.row + Math.floor((offset - segment.offset) / segment.height), 0, MAX_ROW - 1);
+  }
+  const rowHeight = r => rowOffset(r + 1) - rowOffset(r);
+  const pinY = () => HEAD_H + rowOffset(freezeRows);
   const firstCol = () => freezeCols + left;
   const firstRow = () => freezeRows + top;
   const colX = c => c < freezeCols
     ? headW + columnEdges[c]
     : pinX() + columnEdges[c] - columnEdges[firstCol()];
-  const rowY = r => r < freezeRows ? HEAD_H + r * ROW_H : pinY() + (r - firstRow()) * ROW_H;
+  const rowY = r => r < freezeRows ? HEAD_H + rowOffset(r) : pinY() + rowOffset(r) - rowOffset(firstRow());
 
   function columnAtOffset(offset) {
     let lo = 0, hi = MAX_COL;
@@ -1143,9 +1189,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
     return lo;
   }
   const colAt = x => columnAtOffset(x < pinX() ? x - headW : x - pinX() + columnEdges[firstCol()]);
-  const rowAt = y => Math.min(MAX_ROW - 1, y < pinY()
-    ? Math.max(0, Math.floor((y - HEAD_H) / ROW_H))
-    : firstRow() + Math.floor((y - pinY()) / ROW_H));
+  const rowAt = y => rowAtOffset(y < pinY() ? y - HEAD_H : y - pinY() + rowOffset(firstRow()));
+  const scrollY = () => rowOffset(firstRow()) - rowOffset(freezeRows);
   const scrollX = () => columnEdges[firstCol()] - columnEdges[freezeCols];
 
   function mergeAt(r, c, candidates = merges) {
@@ -1164,7 +1209,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
     for (c += 1; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + (c - 1) % 26) + s;
     return s;
   }
-  const fullRows = () => Math.max(1, Math.floor((scroller.clientHeight - pinY()) / ROW_H));
+  const fullRows = () => Math.max(1, rowAt(scroller.clientHeight) - firstRow());
   const fullCols = () => {
     let n = 0;
     for (let c = firstCol(); c < MAX_COL && colX(c) + W(c) <= scroller.clientWidth; c++) n++;
@@ -1218,19 +1263,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
   function layout() {
     const used = info.sheets[sheet];
     const rows = Math.min(MAX_ROW, Math.max(used.rows, Math.min(sel.r, sel.r2), firstRow()) + fullRows() + 300);
-    rowScale = Math.max(1, rows * ROW_H / MAX_SCROLL);
-    spacer.style.height = (HEAD_H + rows * ROW_H / rowScale) + 'px';
+    rowScale = Math.max(1, rowOffset(rows) / MAX_SCROLL);
+    spacer.style.height = (HEAD_H + rowOffset(rows) / rowScale) + 'px';
     const cols = Math.min(MAX_COL, Math.max(used.cols, Math.min(sel.c, sel.c2), firstCol()) + fullCols() + 20);
     spacer.style.width = (headW + columnEdges[cols]) + 'px';
-    scroller.scrollTop = Math.round(top * ROW_H / rowScale);
+    scroller.scrollTop = Math.round(scrollY() / rowScale);
     scroller.scrollLeft = scrollX();
     requestDraw();
   }
 
   scroller.addEventListener('scroll', () => {
     // Ignore the echo of a position we set ourselves, so rounding cannot move the view.
-    const y = Math.round(top * ROW_H / rowScale), x = Math.round(scrollX());
-    if (Math.abs(scroller.scrollTop - y) >= 1) top = clamp(Math.floor(scroller.scrollTop * rowScale / ROW_H), 0, MAX_ROW - 1 - freezeRows);
+    const y = Math.round(scrollY() / rowScale), x = Math.round(scrollX());
+    if (Math.abs(scroller.scrollTop - y) >= 1) top = clamp(rowAtOffset(scroller.scrollTop * rowScale + rowOffset(freezeRows) + 0.5 * rowScale) - freezeRows, 0, MAX_ROW - 1 - freezeRows);
     if (Math.abs(scroller.scrollLeft - x) >= 1) left = columnAtOffset(scroller.scrollLeft + columnEdges[freezeCols]) - freezeCols;
     const nearEnd = scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 200
       || scroller.scrollLeft + scroller.clientWidth > scroller.scrollWidth - 200;
@@ -1378,13 +1423,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
       canvas.style.height = h + 'px';
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const visibleRows = Math.max(0, Math.ceil((h - HEAD_H) / ROW_H));
+    const visibleRows = Math.max(0, rowAtOffset(h - HEAD_H - 0.01) + 1);
     headW = Math.max(46, 16 + 8 * String(Math.min(MAX_ROW, top + visibleRows)).length);
     const vx = Math.min(w, pinX()), vy = Math.min(h, pinY());
     const rows = [], cols = [];
     if (freezeRows) rows.push({ begin: 0, end: Math.min(freezeRows, visibleRows), edge: HEAD_H, limit: vy });
     if (vy < h) rows.push({
-      begin: firstRow(), end: Math.min(MAX_ROW, firstRow() + Math.ceil((h - vy) / ROW_H)), edge: vy, limit: h,
+      begin: firstRow(), end: rowAt(h - 0.01) + 1, edge: vy, limit: h,
     });
     if (freezeCols) cols.push({ begin: 0, end: Math.min(freezeCols, columnAtOffset(vx - headW) + 1), edge: headW, limit: vx });
     if (vx < w) cols.push({
@@ -1414,7 +1459,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
       clipRect(cc.edge, rr.edge, cc.limit - cc.edge, rr.limit - rr.edge);
       // Project the entire merge into each pane, then clip at the frozen boundary.
       const xAt = c => cc.edge + columnEdges[c] - columnEdges[cc.begin];
-      const yAt = r => rr.edge + (r - rr.begin) * ROW_H;
+      const yAt = r => rr.edge + rowOffset(r) - rowOffset(rr.begin);
       const paneMerges = merges.filter(m => m.r < rr.end && m.c < cc.end
         && m.re + m.down - 1 > rr.begin && m.ce + m.across - 1 > cc.begin);
       const painted = new Set();
@@ -1489,10 +1534,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
         const y = rowY(r);
         if (r >= selection.r1 && r <= selection.r2) {
           ctx.fillStyle = '#dbe7fb';
-          ctx.fillRect(0, y, headW, ROW_H);
+          ctx.fillRect(0, y, headW, rowHeight(r));
         }
         ctx.fillStyle = '#555';
-        ctx.fillText(String(r + 1), headW / 2, y + ROW_H / 2 + 1);
+        ctx.fillText(String(r + 1), headW / 2, y + rowHeight(r) / 2 + 1);
       }
       ctx.restore();
     }
@@ -1568,7 +1613,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
     editor.style.visibility = visible ? 'visible' : 'hidden';
     editor.style.left = x + 'px';
     editor.style.top = y + 'px';
-    editor.style.height = (ROW_H * (merge?.down || 1) + 1) + 'px';
+    editor.style.height = (rowOffset(editCell.r + (merge?.down || 1)) - rowOffset(editCell.r) + 1) + 'px';
     editor.style.width = Math.max(cw + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
   }
 

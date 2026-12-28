@@ -54,6 +54,9 @@ const CalcDisplay = (() => {
       if (is(part, 'style', 'table-column-properties')) {
         const width = measure(attr(part, 'style', 'column-width'));
         if (width !== undefined) props.width = Math.max(1, Math.min(8192, width));
+      } else if (is(part, 'style', 'table-row-properties')) {
+        const height = measure(attr(part, 'style', 'row-height'));
+        if (height !== undefined) props.height = Math.max(1, Math.min(8192, height));
       } else if (is(part, 'style', 'table-cell-properties')) {
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
@@ -95,7 +98,7 @@ const CalcDisplay = (() => {
   }
 
   function readSheet(table) {
-    const rows = [], columns = [], merges = [];
+    const rows = [], columns = [], merges = [], rowStyles = [];
     let rowIndex = 0, colIndex = 0;
     function readEntries(node) {
       for (const child of elements(node)) {
@@ -106,6 +109,8 @@ const CalcDisplay = (() => {
           colIndex = end;
         } else if (is(child, 'table', 'table-row') && rowIndex < maxRows) {
           const end = Math.min(maxRows, rowIndex + repeat(child, 'rows', maxRows));
+          const rowStyle = attr(child, 'table', 'style-name');
+          if (rowStyle) rowStyles.push({ start: rowIndex, end, style: rowStyle });
           const cellStyle = attr(child, 'table', 'default-cell-style-name');
           const cells = [];
           let c = 0;
@@ -150,7 +155,7 @@ const CalcDisplay = (() => {
       name: attr(node.parentNode, 'draw', 'name'),
       path: attr(node, 'xlink', 'href'),
     })).filter(item => /^(?:\.\/)?[^:/\\]+$/.test(item.path));
-    return { name: attr(table, 'table', 'name'), rows, columns, merges, objects };
+    return { name: attr(table, 'table', 'name'), rows, columns, merges, rowStyles, objects };
   }
 
   function readFreeze(settings) {
@@ -257,6 +262,9 @@ const CalcDisplay = (() => {
         const cellStyle = run && runAt(run.cells, col)?.style;
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
         return resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
+      },
+      rowHeightAt(sheet, row) {
+        return resolve('table-row', runAt(sheetList[sheet]?.rowStyles || [], row)?.style || '').height;
       },
       widthAt(sheet, col) {
         const sh = sheetList[sheet];
