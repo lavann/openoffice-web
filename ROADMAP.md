@@ -89,8 +89,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Collinear predictors return `#VALUE!`. OpenOffice 4.1.17 returned unstable
   coefficients for the collinear test fixture. Imported
   iteration settings run circular formulas through direct references and computed
-  addresses with fixed inputs. Wider matrix expression coverage and cycles with
-  formula-derived address selectors remain open. Stage 4.
+  addresses whose selectors use fixed references. Wider matrix expression coverage
+  and address selectors that depend on changing references remain open. Stage 4.
 - Chromium on a two-vCPU Ubuntu VM opened the formatting-heavy OpenOffice
   fixture `complex_19s.ods` in 2.54 s, down from 3.83 s after reducing display XML
   from 23.2 million to 4.4 million characters. The longest measured frame interval

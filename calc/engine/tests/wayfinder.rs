@@ -1623,6 +1623,36 @@ fn iterative_cycles_follow_computed_addresses_with_fixed_inputs() {
 }
 
 #[test]
+fn iterative_references_use_recalculated_formula_selectors() {
+    use calc_engine::workbook::IterationSettings;
+    let mut wb = Workbook::new();
+    wb.iteration = Some(IterationSettings { steps: 200, tolerance: 1e-9 });
+    for (address, value) in [
+        ("D1", "10"), ("F1", "1"), ("H1", "18"), ("G1", "=F1+0"),
+        ("E1", r#"=IF(G1>0;"B1";"H1")"#), ("A1", "=(INDIRECT(E1)+D1)/2"),
+        ("B1", "=A1/2"), ("C1", "=A1+B1"),
+        ("D2", "10"), ("F2", "0"), ("H2", "18"), ("G2", "=F2+0"), ("E2", "=G2+1"),
+        ("A2", "=(OFFSET(A2;0;E2)+D2)/2"), ("B2", "=A2/2"), ("C2", "=A2+B2"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let check = |wb: &Workbook, address: &str, expected: f64| {
+        let (r, c) = at(address);
+        let actual = wb.value_at(0, r, c);
+        assert!(matches!(actual, Value::Num(n) if (n - expected).abs() < 1e-7), "{address}: {actual:?}");
+    };
+    for address in ["A1", "A2"] { check(&wb, address, 20.0 / 3.0); }
+    set(&mut wb, "F1", "0");
+    set(&mut wb, "F2", "6");
+    for address in ["A1", "A2"] { check(&wb, address, 14.0); }
+    for address in ["C1", "C2"] { check(&wb, address, 21.0); }
+    let mut reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut reopened, "F1", "1");
+    set(&mut reopened, "F2", "0");
+    for address in ["A1", "A2"] { check(&reopened, address, 20.0 / 3.0); }
+}
+
+#[test]
 fn changing_a_chart_type_preserves_the_title_and_data_and_can_be_undone() {
     let mut wb = Workbook::new();
     wb.sheets[0].name = "Analysis".into();
