@@ -212,6 +212,16 @@ fn matrix_item(values: &[Vec<Value>], row: usize, col: usize) -> Value {
     values.get(row).and_then(|items| items.get(col)).cloned().unwrap_or(Value::Err(err::NA))
 }
 
+fn concatenate_text(left: &str, right: &str) -> Result<Value, u16> {
+    if left.len().saturating_add(right.len()) > MAX_STRING {
+        return Err(err::STRING_OVERFLOW);
+    }
+    let mut joined = String::with_capacity(left.len() + right.len());
+    joined.push_str(left);
+    joined.push_str(right);
+    Ok(Value::Text(joined.into()))
+}
+
 fn solve_return(flows: &[f64], period: impl Fn(usize) -> f64,
     guess: impl FnOnce() -> Result<f64, u16>,
 ) -> Result<Arg, u16> {
@@ -618,12 +628,9 @@ impl<'a> Ctx<'a> {
                 self.arithmetic(op, x?, y?).map(Value::Num)
             }
             Op::Concat => {
-                let mut s = self.text(a)?.to_string();
-                s.push_str(&self.text(b)?);
-                if s.len() > MAX_STRING {
-                    return Err(err::STRING_OVERFLOW);
-                }
-                Ok(Value::Text(s.into()))
+                let left = self.text(a)?;
+                let right = self.text(b)?;
+                concatenate_text(&left, &right)
             }
             _ => {
                 let o = self.compare(&self.val(a), &self.val(b), self.wb.case_sensitive)?;
@@ -1073,7 +1080,7 @@ impl<'a> Ctx<'a> {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_) | Expr::Func(F::If, _) => true,
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_native_matrix_expression(inner),
-            Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+            Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Concat |
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, a, b) =>
                 Self::is_native_matrix_expression(a) || Self::is_native_matrix_expression(b),
             _ => false,
@@ -1096,7 +1103,7 @@ impl<'a> Ctx<'a> {
                 }
                 Ok(values)
             }
-            Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+            Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Concat |
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge), left, right) => {
                 let left = self.native_matrix(left)?;
                 let right = self.native_matrix(right)?;
@@ -1108,11 +1115,13 @@ impl<'a> Ctx<'a> {
                 Ok((0..rows).map(|row| (0..cols).map(|col| {
                     let a = matrix_item(&left, row, col);
                     let b = matrix_item(&right, row, col);
-                    let result = if matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow) {
-                        self.to_num(&a).and_then(|a| self.to_num(&b)
-                            .and_then(|b| self.arithmetic(*op, a, b))).map(Value::Num)
-                    } else {
-                        self.compare(&a, &b, self.wb.case_sensitive).map(|order| Value::Bool(op_holds(*op, order)))
+                    let result = match op {
+                        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow =>
+                            self.to_num(&a).and_then(|a| self.to_num(&b)
+                                .and_then(|b| self.arithmetic(*op, a, b))).map(Value::Num),
+                        Op::Concat => self.to_text(&a).and_then(|a| self.to_text(&b)
+                            .and_then(|b| concatenate_text(&a, &b))),
+                        _ => self.compare(&a, &b, self.wb.case_sensitive).map(|order| Value::Bool(op_holds(*op, order))),
                     };
                     result.unwrap_or_else(Value::Err)
                 }).collect()).collect())
@@ -2036,7 +2045,7 @@ impl<'a> Ctx<'a> {
                         operation = inner;
                     }
                     let matrix = match operation {
-                        Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+                        Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Concat |
                             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, _, _) =>
                             Some(self.native_matrix(operation)?),
                         _ => self.matrix(expr)?,

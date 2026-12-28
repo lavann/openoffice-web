@@ -71,7 +71,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   and `TODAY` and their dependants, and the current results are cached on save.
   Ctrl+Shift+Enter writes a native ODS
   array block. Supported native arrays reopen with live results and retain their anchor
-  formula on save. `FREQUENCY` follows OpenOffice's bin order, including duplicate
+  formula on save. The concatenation operator can join text element by element
+  in a matrix formula or within a `SUMPRODUCT` condition. `FREQUENCY` follows
+  OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
   settings. Irregular cash flows support `XIRR` and `XNPV`. The legacy OpenOffice
   `WEEKNUM` calculation and its ODS compatibility name are supported, alongside
