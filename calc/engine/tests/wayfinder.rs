@@ -1206,3 +1206,10 @@ fn irr_handles_positive_and_negative_rates_and_displays_percent() {
     assert_eq!(show(&wb, "A1"), "10.00%");
     assert_eq!(show(&wb, "A2"), "-19.00%");
 }
+
+#[test]
+fn matrix_unary_operations_apply_to_each_element() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "D2", "=SUM(-({1;2|3;4}%))");
+    assert_eq!(show(&wb, "D2"), "-0.1");
+}

@@ -539,7 +539,8 @@ impl<'a> Ctx<'a> {
     fn is_matrix_expression(expr: &Expr) -> bool {
         match expr {
             Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse, _) => true,
-            Expr::Paren(inner) => Self::is_matrix_expression(inner),
+            Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
+                Self::is_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow, a, b) =>
                 Self::is_matrix_expression(a) || Self::is_matrix_expression(b),
             _ => false,
@@ -552,6 +553,23 @@ impl<'a> Ctx<'a> {
         match expr {
             Expr::Paren(inner) => self.matrix(inner),
             Expr::Array(raw) => crate::formula::constant_array(raw).map(Some).ok_or(err::ILLEGAL_ARGUMENT),
+            Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) if Self::is_matrix_expression(inner) => {
+                let factor = match expr {
+                    Expr::Neg(_) => -1.0,
+                    Expr::Percent(_) => 0.01,
+                    _ => 1.0,
+                };
+                let mut matrix = self.matrix(inner)?.ok_or(err::NO_VALUE)?;
+                for row in &mut matrix {
+                    for cell in row {
+                        *cell = match self.to_num(cell).and_then(|n| finite(n * factor)) {
+                            Ok(value) => Value::Num(value),
+                            Err(code) => Value::Err(code),
+                        };
+                    }
+                }
+                Ok(Some(matrix))
+            }
             Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow), a, b)
                 if Self::is_matrix_expression(expr) =>
             {
