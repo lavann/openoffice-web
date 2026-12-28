@@ -149,15 +149,46 @@
       if (rowMetrics[middle][property] <= value) low = middle;
       else high = middle;
     }
-    return rowMetrics[low] || { row: 0, height: ROW_H, offset: 0 };
+    return low;
   }
   function rowOffset(row) {
-    const segment = segmentAt(row, 'row');
+    const segment = rowMetrics[segmentAt(row, 'row')] || { row: 0, height: ROW_H, offset: 0 };
     return segment.offset + (row - segment.row) * segment.height;
   }
   function rowAtOffset(offset) {
-    const segment = segmentAt(offset, 'offset');
+    if (offset < 0) return 0;
+    const segment = rowMetrics[segmentAt(offset, 'offset')] || { row: 0, height: ROW_H, offset: 0 };
+    if (!segment.height) return Math.max(0, segment.row - 1);
     return clamp(segment.row + Math.floor((offset - segment.offset) / segment.height), 0, MAX_ROW - 1);
+  }
+  function visibleRanges(begin, end) {
+    if (!rowMetrics.length) return [[begin, end]];
+    const ranges = [];
+    for (let index = segmentAt(begin, 'row'); begin < end; index++) {
+      const segment = rowMetrics[index];
+      const stop = Math.min(end, rowMetrics[index + 1]?.row ?? MAX_ROW);
+      if (segment.height && stop > begin) {
+        const last = ranges.at(-1);
+        if (last?.[1] === begin) last[1] = stop;
+        else ranges.push([begin, stop]);
+      }
+      begin = stop;
+    }
+    return ranges;
+  }
+  function nextVisibleRow(row, direction) {
+    if (rowHeight(row) || !rowMetrics.length) return row;
+    const index = segmentAt(row, 'row');
+    if (direction > 0) {
+      for (const segment of rowMetrics.slice(index + 1)) {
+        if (segment.height) return segment.row;
+      }
+    } else {
+      for (let i = index - 1; i >= 0; i--) {
+        if (rowMetrics[i].height) return rowMetrics[i + 1].row - 1;
+      }
+    }
+    return row;
   }
   const rowHeight = r => rowOffset(r + 1) - rowOffset(r);
   const pinY = () => HEAD_H + rowOffset(freezeRows);
@@ -424,12 +455,15 @@
     if (vx < w) cols.push({
       begin: firstCol(), end: columnAtOffset(columnEdges[firstCol()] + w - vx) + 1, edge: vx, limit: w,
     });
+    for (const pane of rows) pane.visible = visibleRanges(pane.begin, pane.end);
     const selection = box();
     const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
     for (const rr of rows) for (const cc of cols) {
-      windows.push(screenCells(sheet, rr.begin, cc.begin, rr.end - rr.begin, cc.end - cc.begin, cells));
+      for (const [begin, end] of rr.visible) {
+        windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells));
+      }
       for (const m of merges) {
         if (m.r >= rr.end || m.c >= cc.end || m.re + m.down - 1 <= rr.begin || m.ce + m.across - 1 <= cc.begin) continue;
         if (m.r < rr.begin || m.c < cc.begin) {
@@ -452,7 +486,7 @@
       const paneMerges = merges.filter(m => m.r < rr.end && m.c < cc.end
         && m.re + m.down - 1 > rr.begin && m.ce + m.across - 1 > cc.begin);
       const painted = new Set();
-      for (let r = rr.begin; r < rr.end; r++) {
+      for (const [begin, end] of rr.visible) for (let r = begin; r < end; r++) {
         for (let c = cc.begin; c < cc.end; c++) {
           const merge = mergeAt(r, c, paneMerges);
           const anchorRow = merge?.r ?? r;
@@ -519,7 +553,7 @@
       if (rr.limit <= rr.edge) continue;
       ctx.save();
       clipRect(0, rr.edge, headW, rr.limit - rr.edge);
-      for (let r = rr.begin; r < rr.end; r++) {
+      for (const [begin, end] of rr.visible) for (let r = begin; r < end; r++) {
         const y = rowY(r);
         if (r >= selection.r1 && r <= selection.r2) {
           ctx.fillStyle = '#dbe7fb';
@@ -628,7 +662,7 @@
     const cw = columnEdges[editCell.c + (merge?.across || 1)] - columnEdges[editCell.c];
     const visible = (editCell.c < freezeCols || editCell.c >= firstCol())
       && (editCell.r < freezeRows || editCell.r >= firstRow())
-      && x < scroller.clientWidth && y < scroller.clientHeight;
+      && rowHeight(editCell.r) > 0 && x < scroller.clientWidth && y < scroller.clientHeight;
     editor.style.visibility = visible ? 'visible' : 'hidden';
     editor.style.left = x + 'px';
     editor.style.top = y + 'px';
@@ -834,8 +868,8 @@
     const below = merge ? merge.r + merge.down : r + 1;
     const right = merge ? merge.c + merge.across : c + 1;
     switch (e.key) {
-      case 'ArrowDown': return go(ctrl ? Math.max(used.rows - 1, 0) : below, c);
-      case 'ArrowUp': return go(ctrl ? 0 : r - 1, c);
+      case 'ArrowDown': return go(nextVisibleRow(Math.min(MAX_ROW - 1, ctrl ? Math.max(used.rows - 1, 0) : below), 1), c);
+      case 'ArrowUp': return go(nextVisibleRow(Math.max(0, ctrl ? 0 : r - 1), -1), c);
       case 'ArrowRight': return go(r, ctrl ? Math.max(used.cols - 1, 0) : right);
       case 'ArrowLeft': return go(r, ctrl ? 0 : c - 1);
       case 'PageDown': return go(r + fullRows(), c);
