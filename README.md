@@ -432,7 +432,8 @@ This check found more defects, all fixed and now tests:
 - Advanced pivot layouts and native chart layout editing remain open. Simple two-axis
   pivots can be refreshed and re-exported. The chart preview uses current data and a
   common bar layout.
-- Iterative calculation and general spilling arrays remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
+- Imported ODS iteration settings run static circular formulas within the saved convergence tolerance.
+  Cycles involving computed addresses and general spilling arrays remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
 - The 28 December tests exercise save and reopen with the bundled engine. The actual

@@ -1293,3 +1293,25 @@ fn native_array_over_256_cells_recalculates_and_roundtrips() {
     assert_eq!(reopened.compared, 512);
     assert_eq!(show(&reopened.wb, "B512"), "2048");
 }
+
+#[test]
+fn iterative_ods_cycles_converge_and_propagate_to_dependants() {
+    let xml = sheet_xml(r#"<table:table-row>
+        <table:table-cell table:formula="of:=([.B1]+10)/2"/>
+        <table:table-cell table:formula="of:=[.A1]/2"/>
+        <table:table-cell table:formula="of:=[.A1]+[.B1]"/>
+        <table:table-cell table:formula="of:=[.D1]+1"/>
+        </table:table-row>"#)
+        .replace("<office:spreadsheet>", r#"<office:spreadsheet><table:calculation-settings>
+           <table:iteration table:status="enable" table:steps="200" table:maximum-difference="0.000000001"/>
+          </table:calculation-settings>"#);
+    let loaded = ods::load(&package(&xml)).unwrap();
+    let Value::Num(total) = loaded.wb.value_at(0, 0, 2) else {panic!("numeric result expected")};
+    assert!((total - 10.0).abs() < 1e-8);
+    assert_eq!(show(&loaded.wb, "D1"), "Err:523");
+    let saved = ods::save(&loaded.wb);
+    let reopened = ods::load(&saved).unwrap();
+    assert_eq!(reopened.wb.iteration.unwrap().steps, 200);
+    let Value::Num(total) = reopened.wb.value_at(0, 0, 2) else {panic!("numeric result expected")};
+    assert!((total - 10.0).abs() < 1e-8);
+}

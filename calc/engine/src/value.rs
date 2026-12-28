@@ -15,6 +15,7 @@ pub mod err {
     pub const NO_VALUE: u16 = 519;
     pub const NO_CODE: u16 = 521;
     pub const CIRCULAR: u16 = 522;
+    pub const NO_CONVERGENCE: u16 = 523;
     pub const NO_REF: u16 = 524;
     pub const NO_NAME: u16 = 525;
     pub const DIV_ZERO: u16 = 532;

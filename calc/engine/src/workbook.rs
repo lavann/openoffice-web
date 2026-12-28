@@ -365,6 +365,12 @@ impl Dependents {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct IterationSettings {
+    pub steps: u32,
+    pub tolerance: f64,
+}
+
 type MatrixResults = FxMap<u64, Result<Vec<Vec<Value>>, u16>>;
 
 pub struct Workbook {
@@ -372,6 +378,7 @@ pub struct Workbook {
     pub formulas: Vec<FCell>,
     free: Vec<u32>,
     pub null_date: i64,
+    pub iteration: Option<IterationSettings>,
     pub names: Vec<(String, Area)>,
     // Names defined in a loaded file that this build cannot evaluate (upper case).
     pub unsupported_names: Vec<String>,
@@ -433,6 +440,7 @@ impl Workbook {
             formulas: Vec::new(),
             free: Vec::new(),
             null_date: value::NULL_DATE_1899,
+            iteration: None,
             names: Vec::new(),
             unsupported_names: Vec::new(),
             name_index: FxMap::default(),
@@ -1931,6 +1939,18 @@ impl Workbook {
     pub fn recalc(&mut self) -> usize {
         self.propagate();
         let list = std::mem::take(&mut self.dirty);
+        if let Some(settings) = self.iteration {
+            let dynamic = list.iter().any(|&id| {
+                let mut found = false;
+                self.formulas[id as usize].expr.walk(&mut |e| {
+                    found |= matches!(e, Expr::Func(formula::F::Indirect | formula::F::Offset, _));
+                });
+                found
+            });
+            if !dynamic {
+                return self.recalc_iterative_static(&list, settings);
+            }
+        }
         let mut matrix_results = MatrixResults::default();
         let mut count = 0;
         let mut stack: Vec<(u32, Vec<u32>, usize)> = Vec::new();
@@ -1983,6 +2003,136 @@ impl Workbook {
             }
         }
         count
+    }
+
+    // Tarjan's walk visits dependencies first and evaluates each strongly connected
+    // component on exit. Use an explicit stack so long workbook chains are safe.
+    fn recalc_iterative_static(&mut self, dirty: &[u32], settings: IterationSettings) -> usize {
+        const UNSEEN: usize = usize::MAX;
+        struct Frame {
+            id: u32,
+            precedents: Vec<u32>,
+            next: usize,
+        }
+        struct Walk {
+            sequence: usize,
+            order: Vec<usize>,
+            low: Vec<usize>,
+            on_stack: Vec<bool>,
+            active: Vec<u32>,
+            frames: Vec<Frame>,
+        }
+        impl Walk {
+            fn enter(&mut self, id: u32, precedents: Vec<u32>) {
+                let cell = id as usize;
+                self.order[cell] = self.sequence;
+                self.low[cell] = self.sequence;
+                self.sequence += 1;
+                self.on_stack[cell] = true;
+                self.active.push(id);
+                self.frames.push(Frame { id, precedents, next: 0 });
+            }
+        }
+        let count = self.formulas.len();
+        let mut walk = Walk {
+            sequence: 0, order: vec![UNSEEN; count], low: vec![0; count],
+            on_stack: vec![false; count], active: Vec::new(), frames: Vec::new(),
+        };
+        let mut recalculated = 0;
+        let mut matrices = MatrixResults::default();
+        for &id in dirty {
+            let index = id as usize;
+            if walk.order[index] != UNSEEN || !self.formulas[index].live || self.formulas[index].state != DIRTY {
+                continue;
+            }
+            walk.enter(id, self.pending_precedents(id));
+            while let Some(frame) = walk.frames.last_mut() {
+                let index = frame.id as usize;
+                if let Some(&target) = frame.precedents.get(frame.next) {
+                    frame.next += 1;
+                    let dependency = target as usize;
+                    if walk.order[dependency] == UNSEEN {
+                        walk.enter(target, self.pending_precedents(target));
+                    } else if walk.on_stack[dependency] {
+                        walk.low[index] = walk.low[index].min(walk.order[dependency]);
+                    }
+                    continue;
+                }
+                let frame = walk.frames.pop().unwrap();
+                if walk.low[index] == walk.order[index] {
+                    let mut group = Vec::new();
+                    loop {
+                        let member = walk.active.pop().unwrap();
+                        walk.on_stack[member as usize] = false;
+                        group.push(member);
+                        if member == frame.id {
+                            break;
+                        }
+                    }
+                    if group.len() > 1 || frame.precedents.contains(&frame.id) {
+                        self.calculate_cycle(&mut group, settings);
+                    } else {
+                        let result = self.interpret(frame.id, &mut matrices);
+                        self.formulas[index].value = result;
+                    }
+                    for member in &group {
+                        let formula = &mut self.formulas[*member as usize];
+                        formula.state = CLEAN;
+                        formula.touched |= self.tracking;
+                    }
+                    recalculated += group.len();
+                }
+                if let Some(parent) = walk.frames.last() {
+                    let parent = parent.id as usize;
+                    walk.low[parent] = walk.low[parent].min(walk.low[index]);
+                }
+            }
+        }
+        recalculated
+    }
+
+    fn calculate_cycle(&mut self, group: &mut [u32], settings: IterationSettings) {
+        if group.iter().any(|&id| {
+            let f = &self.formulas[id as usize];
+            self.evaluated_array_at(f.sheet, f.row, f.col).is_some()
+        }) {
+            for &id in group.iter() {
+                self.formulas[id as usize].value = Value::Err(err::CIRCULAR);
+            }
+            return;
+        }
+        group.sort_unstable_by_key(|&id| {
+            let f = &self.formulas[id as usize];
+            (f.sheet, f.row, f.col)
+        });
+        for &id in group.iter() {
+            let f = &mut self.formulas[id as usize];
+            if !matches!(f.value, Value::Num(_) | Value::Bool(_)) {
+                f.value = match &f.cached {
+                    Some(value @ (Value::Num(_) | Value::Bool(_))) => value.clone(),
+                    _ => Value::Num(0.0),
+                };
+            }
+        }
+        let mut matrices = MatrixResults::default();
+        for _ in 0..settings.steps {
+            let mut stable = true;
+            for &id in group.iter() {
+                let next = self.interpret(id, &mut matrices);
+                let f = &mut self.formulas[id as usize];
+                stable &= match (&f.value, &next) {
+                    (Value::Num(a), Value::Num(b)) => (a - b).abs() <= settings.tolerance,
+                    (a, b) => a == b && !matches!(a, Value::Err(_)),
+                };
+                f.value = next;
+            }
+            if stable {
+                return;
+            }
+        }
+        for &id in group.iter() {
+            self.formulas[id as usize].value = Value::Err(err::NO_CONVERGENCE);
+        }
     }
 
     fn interpret(&self, f: u32, matrices: &mut MatrixResults) -> Value {

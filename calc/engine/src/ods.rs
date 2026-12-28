@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, FCell, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, FCell, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -314,6 +314,17 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                 }
                 "table:calculation-settings" => {
                     wb.case_sensitive = xml::attr(attrs, "table:case-sensitive").as_deref() != Some("false");
+                }
+                "table:iteration" if sheet.is_none() => {
+                    if xml::attr(attrs, "table:status").as_deref() == Some("enable") {
+                        let steps = xml::attr(attrs, "table:steps").and_then(|s| s.parse::<u32>().ok()).unwrap_or(100);
+                        let tolerance = xml::attr(attrs, "table:maximum-difference")
+                            .and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.001);
+                        if !(1..=10000).contains(&steps) || !tolerance.is_finite() || tolerance < 0.0 {
+                            return Err("Invalid iterative calculation settings.".into());
+                        }
+                        wb.iteration = Some(IterationSettings { steps, tolerance });
+                    }
                 }
                 "table:table" => {
                     if sheet.is_some() {
@@ -897,7 +908,15 @@ fn content_xml(wb: &Workbook) -> String {
     out.push_str("><table:null-date");
     let (y, m, d) = value::civil_from_days(wb.null_date);
     attr("table:date-value", &format!("{:04}-{:02}-{:02}", y, m, d), &mut out);
-    out.push_str("/></table:calculation-settings>");
+    out.push_str("/>");
+    if let Some(iteration) = wb.iteration {
+        out.push_str("<table:iteration");
+        attr("table:status", "enable", &mut out);
+        attr("table:steps", &iteration.steps.to_string(), &mut out);
+        attr("table:maximum-difference", &iteration.tolerance.to_string(), &mut out);
+        out.push_str("/>");
+    }
+    out.push_str("</table:calculation-settings>");
 
     for s in 0..wb.sheets.len() {
         write_table(wb, s, "of:=", &mut out);
