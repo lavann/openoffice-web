@@ -458,7 +458,7 @@ pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
 #[no_mangle]
 pub extern "C" fn wb_display_xml(part: u32) -> i32 {
     let name = match part {
-        0 => "content.xml",
+        0 | 3 => "content.xml",
         1 => "styles.xml",
         2 => "settings.xml",
         _ => return 0,
@@ -469,7 +469,13 @@ pub extern "C" fn wb_display_xml(part: u32) -> i32 {
         pkg.read(name, ods::MAX_XML).ok()?
     });
     if let Some(bytes) = data {
-        out(bytes);
+        if part == 3 {
+            let Ok(xml) = std::str::from_utf8(&bytes) else { return 0 };
+            let Ok(metadata) = ods::display_content(xml) else { return 0 };
+            out(metadata);
+        } else {
+            out(bytes);
+        }
         1
     } else {
         0

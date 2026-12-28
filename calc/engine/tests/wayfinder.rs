@@ -1049,3 +1049,17 @@ fn matrix_multiplication_supports_rectangles_and_nested_consumers() {
     set(&mut wb, "A2", "=SUMPRODUCT(MMULT({1;2|3;4};{1;0|0;1});{4;3|2;1})");
     assert_eq!(show(&wb, "A2"), "20");
 }
+
+#[test]
+fn display_metadata_compacts_plain_cells_and_preserves_notes_and_styles() {
+    let source = sheet_xml(r#"<table:table-row>
+        <table:table-cell office:value="1"><text:p>discard</text:p></table:table-cell>
+        <table:table-cell/>
+        <table:table-cell table:style-name="keep"><office:annotation><text:p>note</text:p></office:annotation></table:table-cell>
+        </table:table-row>"#);
+    let compact = String::from_utf8(ods::display_content(&source).unwrap()).unwrap();
+    assert!(compact.contains(r#"table:number-columns-repeated="2""#));
+    assert!(compact.contains(r#"table:style-name="keep""#));
+    assert!(compact.contains("<text:p>note</text:p>"));
+    assert!(!compact.contains("discard"));
+}

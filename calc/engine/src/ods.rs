@@ -865,6 +865,90 @@ fn content_xml(wb: &Workbook) -> String {
     out
 }
 
+// Extract the sheet metadata consumed by the grid. Cell values remain in WebAssembly.
+pub fn display_content(xml: &str) -> Result<Vec<u8>, String> {
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    let mut output = String::new();
+    let mut copied = 0;
+    let mut in_row = false;
+    let mut plain = 0u32;
+    let flush = |plain: &mut u32, out: &mut String| {
+        if *plain == 0 {
+            return;
+        }
+        out.push_str("<table:table-cell");
+        repeat_attr("table:number-columns-repeated", *plain, out);
+        out.push_str("/>");
+        *plain = 0;
+    };
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table-row", empty, .. } => in_row = !empty,
+            Ev::End { name: "table:table-row" } => {
+                flush(&mut plain, &mut output);
+                in_row = false;
+            }
+            Ev::Start { name: name @ ("table:table-cell" | "table:covered-table-cell"), attrs, empty } if in_row => {
+                let body_start = reader.pos();
+                let mut metadata = String::new();
+                if !empty {
+                    loop {
+                        let start = reader.pos();
+                        match reader.next()?.ok_or("Incomplete cell")? {
+                            Ev::End { name: end } if end == name => break,
+                            Ev::Start { name, empty, .. } => {
+                                if !empty {
+                                    reader.skip()?;
+                                }
+                                if !name.starts_with("text:") {
+                                    metadata.push_str(&xml[start..reader.pos()]);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                let keep = |key: &str| matches!(key,
+                    "table:style-name" | "table:content-validation-name" |
+                    "table:number-rows-spanned" | "table:number-columns-spanned" |
+                    "table:number-columns-repeated") || key.starts_with("xmlns");
+                let plain_cell = name == "table:table-cell" && metadata.is_empty()
+                    && !xml::attrs(attrs).any(|(key, _)| keep(key) && key != "table:number-columns-repeated");
+                if copied <= start && (plain == 0 || !xml[copied..start].trim().is_empty()) {
+                    flush(&mut plain, &mut output);
+                    output.push_str(&xml[copied..start]);
+                }
+                if plain_cell {
+                    let count = xml::attr(attrs, "table:number-columns-repeated")
+                        .and_then(|s| s.parse().ok()).unwrap_or(1u32).max(1);
+                    plain = plain.saturating_add(count);
+                } else {
+                    flush(&mut plain, &mut output);
+                    if metadata.is_empty() {
+                        start_tag(name, attrs, &|key| !keep(key), &mut output);
+                        output.push_str("/>");
+                    } else {
+                        // Keep local declarations used by the metadata subtree.
+                        output.push_str(&xml[start..body_start]);
+                        output.push_str(&metadata);
+                        output.push_str("</");
+                        output.push_str(name);
+                        output.push('>');
+                    }
+                }
+                copied = reader.pos();
+            }
+            _ => {}
+        }
+    }
+    flush(&mut plain, &mut output);
+    output.push_str(&xml[copied..]);
+    Ok(output.into_bytes())
+}
+
 // Split only column runs affected by a manual resize. The cell defaults, column
 // visibility and all unaffected columns remain as written by the normal save path.
 fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {

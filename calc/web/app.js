@@ -949,7 +949,7 @@
       say(`Could not open ${file.name}. ${error} The workbook on screen is unchanged.`, true);
       return;
     }
-    const streams = await Promise.all([0, 1, 2].map(part => call('wb_display_xml', part)));
+    const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
     if (version !== documentVersion) return;
     display = null;
     try {
