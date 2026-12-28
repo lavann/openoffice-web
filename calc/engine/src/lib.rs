@@ -421,6 +421,7 @@ pub extern "C" fn wb_info() {
                 json_string(&criteria.query, &mut s);
                 s.push(',');
                 json_string(criteria.operator.symbol(), &mut s);
+                s.push_str(if criteria.case_sensitive { ",true" } else { ",false" });
                 s.push(']');
             } else {
                 s.push_str("null");
@@ -536,7 +537,7 @@ pub extern "C" fn wb_resize_row(sheet: u32, row: u32, pixels: u32) -> i32 {
 }
 
 /// # Safety
-/// The buffer contains the query, optional operator and row mask, separated by newlines.
+/// The buffer contains the query, optional operator and case flag, and row mask, separated by newlines.
 #[no_mangle]
 pub unsafe extern "C" fn wb_grid_filter_criteria(
     sheet: u32, start: u32, first: u32, last: u32, field: i32, ptr: *const u8, len: usize,
@@ -544,7 +545,13 @@ pub unsafe extern "C" fn wb_grid_filter_criteria(
     let data = input(ptr, len);
     count_or_error(WB.with(|w| {
         let (query, rest) = data.split_once('\n').ok_or("Invalid filter data.")?;
-        let (operator, mask) = rest.split_once('\n').unwrap_or(("match", rest));
+        let (operator, rest) = rest.split_once('\n').unwrap_or(("match", rest));
+        let (case_sensitive, mask) = match rest.split_once('\n') {
+            Some(("true", mask)) => (true, mask),
+            Some(("false", mask)) => (false, mask),
+            Some(_) => return Err("Invalid filter case setting.".into()),
+            None => (false, rest),
+        };
         let operator = FilterOperator::parse(operator).ok_or("Invalid filter operator.")?;
         if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
             return Err("Invalid row filter data.".into());
@@ -553,7 +560,7 @@ pub unsafe extern "C" fn wb_grid_filter_criteria(
         sync_now(&mut wb);
         wb.set_grid_filter_rule(
             sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
-            (first, last), u32::try_from(field).ok(), operator, query,
+            (first, last), u32::try_from(field).ok(), operator, query, case_sensitive,
         )
     }))
 }
