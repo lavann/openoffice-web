@@ -1440,6 +1440,7 @@
         }
       }
     };
+    const copySheets = info.sheets.flatMap(({ name, protected: locked }, index) => locked ? [] : [{ name, index }]);
     return openAnalysis(headings, readRows, $, async (data, method) => {
       const bytes = enc.encode(data);
       const reply = typeof method === 'number' ? await send('wb_export_pivot', bytes, method)
@@ -1469,7 +1470,33 @@
         await run('Applied grid filter', () => send('wb_grid_filter_clauses',
           enc.encode(filters + '\n\n' + mask), ...area, Number(join === 'or')));
       }
-    }, filterSeed);
+    }, filterSeed, !preset && copySheets.length ? {
+      sheets: copySheets,
+      source,
+      copy: async (target, address, mask) => {
+        if (version !== documentVersion) return;
+        if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
+          throw new Error('Enter a starting cell such as A1.');
+        }
+        let start;
+        try { start = localRange(address); } catch {
+          throw new Error('Enter a starting cell within the destination sheet.');
+        }
+        const { r, c } = start;
+        let height = 1;
+        for (const row of mask) if (row === '1') height++;
+        const lastRow = r + height - 1, lastCol = c + range.c2 - range.c1;
+        if (lastRow >= MAX_ROW || lastCol >= MAX_COL) {
+          throw new Error('The copied results would extend past the destination sheet.');
+        }
+        if (target === source && r <= range.r2 && range.r1 <= lastRow && c <= range.c2 && range.c1 <= lastCol) {
+          throw new Error('Choose a destination outside the original table.');
+        }
+        const result = await run('Copied matching rows', () => send('wb_copy_masked_cells', enc.encode('1' + mask),
+          source, range.r1, range.c1, range.r2, range.c2, target, r, c, lastRow, lastCol));
+        if (result < 0) throw new Error(msg.textContent);
+      },
+    } : null);
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values

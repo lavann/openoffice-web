@@ -257,6 +257,11 @@
     <button id="exportOds" type="button">Save results as ODS</button>
     <button id="exportSummary" type="button">Save results as CSV</button>
   </div>
+  <div id="filterCopyOutput" class="controls" hidden>
+    <label>Destination sheet <select id="filterCopySheet"></select></label>
+    <label>Starting cell <input id="filterCopyCell" type="text" placeholder="A1" autocomplete="off" spellcheck="false"></label>
+    <button id="copyFilterResults" type="button">Copy matching rows</button>
+  </div>
 </dialog>
 <nav id="tabs" aria-label="Sheets"></nav>
 <footer id="status"><span id="msg">Loading&hellip;</span><span id="agg"></span></footer>

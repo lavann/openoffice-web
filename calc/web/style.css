@@ -45,6 +45,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #analysis { width: min(960px, 94vw); padding: 20px; border: 1px solid #c4c4c4; border-radius: 8px; color: inherit; }
 #analysis::backdrop { background: rgba(20, 33, 52, .3); }
 #analysis form, #analysis .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+#analysis .controls[hidden] { display: none; }
 #analysis form { justify-content: space-between; font-size: 16px; }
 #analysis .controls { margin-top: 16px; }
 #analysis label { display: grid; gap: 4px; }

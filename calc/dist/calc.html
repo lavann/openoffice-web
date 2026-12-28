@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-YmlGjlFuEaOG1J0nCV8p8Y/XU0lNxXbVRkr5ct7JO1o=' 'wasm-unsafe-eval'; style-src 'sha256-ZwCUByuCO7zuR84HyHtUvn5oK4H01d3lG5HzXUxTw/0='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-wiYxFzsH1QLptuvYUmTOKW2RFuHidAVf52XQiKY3p8s=' 'wasm-unsafe-eval'; style-src 'sha256-u550vYuC7noyYk03gJLxRuiI65orcZRM8jrPeR6jJbU='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -52,6 +52,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #analysis { width: min(960px, 94vw); padding: 20px; border: 1px solid #c4c4c4; border-radius: 8px; color: inherit; }
 #analysis::backdrop { background: rgba(20, 33, 52, .3); }
 #analysis form, #analysis .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+#analysis .controls[hidden] { display: none; }
 #analysis form { justify-content: space-between; font-size: 16px; }
 #analysis .controls { margin-top: 16px; }
 #analysis label { display: grid; gap: 4px; }
@@ -363,6 +364,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <button id="exportPivot" type="button" hidden>Save pivot with filtered source</button>
     <button id="exportOds" type="button">Save results as ODS</button>
     <button id="exportSummary" type="button">Save results as CSV</button>
+  </div>
+  <div id="filterCopyOutput" class="controls" hidden>
+    <label>Destination sheet <select id="filterCopySheet"></select></label>
+    <label>Starting cell <input id="filterCopyCell" type="text" placeholder="A1" autocomplete="off" spellcheck="false"></label>
+    <button id="copyFilterResults" type="button">Copy matching rows</button>
   </div>
 </dialog>
 <nav id="tabs" aria-label="Sheets"></nav>
@@ -1117,7 +1123,7 @@ const CalcDisplay = (() => {
 
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 
-function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed) {
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
   const matchCase = $('filterMatchCase');
@@ -1130,6 +1136,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
   const exportChart = $('exportChart');
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
+  const copyControls = $('filterCopyOutput'), copySheet = $('filterCopySheet'), copyCell = $('filterCopyCell');
+  const copyButton = $('copyFilterResults');
+  copyControls.hidden = !copyFilter;
+  if (copyFilter) {
+    copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
+    const current = copyFilter.sheets.find(({ index }) => index === copyFilter.source);
+    copySheet.value = String(current?.index ?? copyFilter.sheets[0].index);
+    copyCell.value = '';
+  }
   applyPivot.hidden = !preset?.writePivot;
   function pivotAxisSwap() {
     if (!preset?.writePivot || conditions.length > 1 || query.value || Number(value.value) !== preset.indices[2]) return undefined;
@@ -1241,7 +1256,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
-    filterButton.disabled = applyPivot.disabled = true;
+    filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
     if (!matchesRow) {
       status.textContent = conditions.length > 1 ? 'Choose a column and value for each condition.'
         : 'Choose a column and enter a number.';
@@ -1287,6 +1302,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     currentMask = mask.join('');
     filterButton.disabled = !applyFilter || !currentMask;
+    copyButton.disabled = !copyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
     if (columns.length > 1024 || groups.size * columns.length > 5000000) {
@@ -1332,6 +1348,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       caseSensitive: textFilter(comparison.value) && matchCase.checked,
     }));
     await applyFilter({ mask, clauses, join: join.value });
+  };
+  copyButton.onclick = async () => {
+    if (!copyFilter || copyButton.disabled || copyControls.inert) return;
+    const run = generation;
+    copyControls.inert = true;
+    try {
+      await copyFilter.copy(Number(copySheet.value), copyCell.value.trim(), currentMask);
+      if (run === generation && dialog.open) dialog.close();
+    } catch (error) {
+      if (run === generation && dialog.open) status.textContent = error.message;
+    } finally {
+      copyControls.inert = false;
+    }
   };
   applyPivot.onclick = async () => {
     if (applyPivot.disabled) return;
@@ -2897,6 +2926,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
       }
     };
+    const copySheets = info.sheets.flatMap(({ name, protected: locked }, index) => locked ? [] : [{ name, index }]);
     return openAnalysis(headings, readRows, $, async (data, method) => {
       const bytes = enc.encode(data);
       const reply = typeof method === 'number' ? await send('wb_export_pivot', bytes, method)
@@ -2926,7 +2956,33 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         await run('Applied grid filter', () => send('wb_grid_filter_clauses',
           enc.encode(filters + '\n\n' + mask), ...area, Number(join === 'or')));
       }
-    }, filterSeed);
+    }, filterSeed, !preset && copySheets.length ? {
+      sheets: copySheets,
+      source,
+      copy: async (target, address, mask) => {
+        if (version !== documentVersion) return;
+        if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
+          throw new Error('Enter a starting cell such as A1.');
+        }
+        let start;
+        try { start = localRange(address); } catch {
+          throw new Error('Enter a starting cell within the destination sheet.');
+        }
+        const { r, c } = start;
+        let height = 1;
+        for (const row of mask) if (row === '1') height++;
+        const lastRow = r + height - 1, lastCol = c + range.c2 - range.c1;
+        if (lastRow >= MAX_ROW || lastCol >= MAX_COL) {
+          throw new Error('The copied results would extend past the destination sheet.');
+        }
+        if (target === source && r <= range.r2 && range.r1 <= lastRow && c <= range.c2 && range.c1 <= lastCol) {
+          throw new Error('Choose a destination outside the original table.');
+        }
+        const result = await run('Copied matching rows', () => send('wb_copy_masked_cells', enc.encode('1' + mask),
+          source, range.r1, range.c1, range.r2, range.c2, target, r, c, lastRow, lastCol));
+        if (result < 0) throw new Error(msg.textContent);
+      },
+    } : null);
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values
