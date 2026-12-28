@@ -2149,12 +2149,27 @@ impl Workbook {
     // Copies cells; relative references move with them. A destination that is a whole
     // multiple of the source is filled by repeating it.
     pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
+        self.copy_range_rows(src, dst, None)
+    }
+
+    pub(crate) fn copy_masked_range(&mut self, src: Area, dst: Area, mask: &str) -> Result<usize, String> {
+        if mask.len() != (src.r2 - src.r1 + 1) as usize || !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
+            return Err("The copied row selection is invalid.".into());
+        }
+        let rows: Vec<_> = mask.bytes().enumerate().filter_map(|(index, byte)| (byte == b'1').then_some(index as u32)).collect();
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        self.copy_range_rows(src, dst, Some(&rows))
+    }
+
+    fn copy_range_rows(&mut self, src: Area, dst: Area, rows: Option<&[u32]>) -> Result<usize, String> {
         self.check_editable(dst.sheet, dst.r1, dst.c1)?;
-        let (h, w) = (src.r2 - src.r1 + 1, src.c2 - src.c1 + 1);
+        let source_height = src.r2 - src.r1 + 1;
+        let (h, w) = (rows.map_or(source_height, |rows| rows.len() as u32), src.c2 - src.c1 + 1);
         let (dh, dw) = (dst.r2 - dst.r1 + 1, dst.c2 - dst.c1 + 1);
         let down = if dh % h == 0 { dh / h } else { 1 };
         let across = if dw % w == 0 { dw / w } else { 1 };
-        let cells = self.lift(src);
         if h as u64 * w as u64 * down as u64 * across as u64 > 5_000_000 {
             return Err("That would fill more than five million cells; nothing was changed.".to_string());
         }
@@ -2163,7 +2178,25 @@ impl Workbook {
             c2: (dst.c1 + across * w - 1).min(MAX_COL - 1),
             ..dst
         })?;
-        let origins = self.origins(src);
+        let cells = self.lift(src);
+        let (cells, origins) = if let Some(rows) = rows {
+            let mut positions = vec![None; source_height as usize];
+            for (index, &row) in rows.iter().enumerate() {
+                positions[row as usize] = Some(index as u32);
+            }
+            let cells = cells.into_iter().filter_map(|(row, col, snap)| {
+                Some((positions[row as usize]?, col, snap))
+            }).collect();
+            let origins = if self.tracking {
+                rows.iter().flat_map(|row| (src.c1..=src.c2).map(move |col| (src.r1 + row, col)))
+                    .map(|(row, col)| self.origin(src.sheet, row, col)).collect()
+            } else {
+                Vec::new()
+            };
+            (cells, origins)
+        } else {
+            (cells, self.origins(src))
+        };
         for i in 0..down {
             for k in 0..across {
                 let (r, c) = (dst.r1 + i * h, dst.c1 + k * w);
@@ -2171,8 +2204,11 @@ impl Workbook {
                     continue;
                 }
                 self.wipe(Area { sheet: dst.sheet, r1: r, c1: c, r2: (r + h - 1).min(MAX_ROW - 1), c2: (c + w - 1).min(MAX_COL - 1) });
-                let (rows, cols) = (r as i64 - src.r1 as i64, c as i64 - src.c1 as i64);
-                self.drop_at(dst.sheet, r, c, &cells, &|e, _, _| formula::shifted(e, rows, cols));
+                let columns = c as i64 - src.c1 as i64;
+                self.drop_at(dst.sheet, r, c, &cells, &|expr, offset, _| {
+                    let source_row = src.r1 + rows.map_or(offset, |rows| rows[offset as usize]);
+                    formula::shifted(expr, (r + offset) as i64 - source_row as i64, columns)
+                });
                 self.restyle_block(dst.sheet, r, c, w, &origins);
             }
         }

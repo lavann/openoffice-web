@@ -2099,3 +2099,31 @@ fn compound_filter_conditions_survive_native_save_and_reopen() {
     assert_eq!(filter.matches, [false, true, false]);
     assert_eq!(filter.criteria.as_ref().unwrap().query(), "North");
 }
+
+
+#[test]
+fn copying_visible_rows_compacts_values_and_shifts_formulas() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "10"), ("A2", "50"), ("A3", "30"),
+        ("B1", "=A1*2"), ("B2", "=A2*2"), ("B3", "=A3*2"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    let original = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(original.as_ptr(), original.len()) }, 1);
+    let mask = b"101";
+    assert!(unsafe {
+        calc_engine::wb_copy_masked_cells(0, 0, 0, 2, 1, 0, 0, 3, 0, 3, mask.as_ptr(), mask.len())
+    } >= 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe {
+        std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec()
+    };
+    let copied = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&copied, "D1"), "10");
+    assert_eq!(show(&copied, "D2"), "30");
+    assert_eq!(show(&copied, "E1"), "20");
+    assert_eq!(show(&copied, "E2"), "60");
+    assert_eq!(show(&copied, "D3"), "");
+}
