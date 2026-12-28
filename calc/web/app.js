@@ -1346,8 +1346,8 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name,
-      writePivot: preset.outputRange ? (headers, rows, method, current) =>
-        refreshPivotValues(preset, headers, rows, method, () => current() && version === documentVersion) : null,
+      writePivot: preset.outputRange ? (headers, rows, method, swapAxes, current) =>
+        refreshPivotValues(preset, headers, rows, method, swapAxes, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, field, operator, query }) => {
       if (version !== documentVersion) return;
       const column = field < 0 ? -1 : range.c1 + field;
@@ -1441,21 +1441,21 @@
       .sort((a, b) => compare(a.label, b.label));
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, current) {
+  async function refreshPivotValues(preset, headers, rows, method, swapAxes, current) {
     const { source, r, c, height, width } = preset.outputRange;
     const labels = new Map();
     await screenCells(source, r, c, Math.min(2, height), width, labels);
     const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
-    const header = [r, r + 1].find(row => row < r + height && cell(row, c) === headers[0]);
+    const header = [r, r + 1].find(row => row < r + height && cell(row, c) === preset.fields[0]);
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
     if (!current()) return;
     const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
     const sortedColumns = pivotSortColumns(headers, sortLabels.compare);
     const changedMethod = method !== preset.method;
-    if (changedMethod || width !== headers.length || (r + height - header - 1) !== rows.length) {
+    if (swapAxes || changedMethod || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const measure = header > r && !changedMethod ? cell(r, c) : method + ' - ' + preset.fields[2];
-      const axis = header > r ? cell(r, c + 1) : preset.fields[1];
+      const axis = swapAxes ? preset.fields[0] : (header > r ? cell(r, c + 1) : preset.fields[1]);
       const text = value => value ? 't' + value : '';
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
       const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
@@ -1466,9 +1466,15 @@
       const data = preset.name + '\n' + [caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
       const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
       const bytes = enc.encode(data);
-      const result = changedMethod
-        ? await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, pivotMethods.indexOf(method)))
-        : await run('Resized pivot', () => send('wb_resize_pivot', bytes, ...coordinates));
+      let result;
+      if (swapAxes) {
+        result = await run('Swapped pivot axes', () => send('wb_pivot_axes', bytes,
+          ...coordinates, pivotMethods.indexOf(method), Number(!preset.swappedAxes)));
+      } else if (changedMethod) {
+        result = await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, pivotMethods.indexOf(method)));
+      } else {
+        result = await run('Resized pivot', () => send('wb_resize_pivot', bytes, ...coordinates));
+      }
       if (result < 0) throw new Error(msg.textContent);
       return;
     }
@@ -2003,7 +2009,9 @@
         outputRange = null;
       }
       const method = pivotMethods[edited?.[6]] || pivot.method;
-      await analyse({ ...pivot, method, sourceSheet: source, range, outputRange });
+      const swappedAxes = !!edited?.[7];
+      const fields = swappedAxes ? [pivot.fields[1], pivot.fields[0], pivot.fields[2]] : pivot.fields;
+      await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange });
     } catch (error) {
       reportError(error);
     }

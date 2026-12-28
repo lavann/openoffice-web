@@ -12,9 +12,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const exportChart = $('exportChart');
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
   applyPivot.hidden = !preset?.writePivot;
-  function usesSavedPivotFields() {
-    return !!preset?.writePivot && !query.value
-      && [group, pivot, value].every((control, i) => Number(control.value) === preset.indices[i]);
+  function pivotAxisSwap() {
+    if (!preset?.writePivot || query.value || Number(value.value) !== preset.indices[2]) return undefined;
+    const row = Number(group.value), column = Number(pivot.value);
+    const [savedRow, savedColumn] = preset.indices;
+    if (row === savedRow && column === savedColumn) return false;
+    if (row === savedColumn && column === savedRow) return true;
+    return undefined;
   }
   filterButton.hidden = !applyFilter;
   let currentMask = '';
@@ -71,7 +75,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1';
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
     exportChart.disabled = exportPivot.disabled = false;
-    applyPivot.disabled = !output.length || !usesSavedPivotFields();
+    applyPivot.disabled = !output.length || pivotAxisSwap() === undefined;
     table.parentElement.scrollTop = 0;
   }
 
@@ -194,7 +198,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot(headers, output, operation.value, () => generation === run);
+      await preset.writePivot(headers, output, operation.value, pivotAxisSwap(), () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
       if (generation === run) {

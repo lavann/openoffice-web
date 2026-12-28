@@ -3904,11 +3904,11 @@ fn rewrite_chart_axes(bytes: &[u8], titles: [&str; 2]) -> Result<String, String>
 pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
     data: &str,
 ) -> Result<usize, String> {
-    update_pivot(original, wb, name, old, new, data, None)
+    update_pivot(original, wb, name, old, new, data, None, None)
 }
 
 pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
-    data: &str, method: Option<u32>,
+    data: &str, method: Option<u32>, swapped_axes: Option<bool>,
 ) -> Result<usize, String> {
     if method.is_some_and(|index| index as usize >= PIVOT_METHODS.len()) {
         return Err("No such pivot aggregation.".into());
@@ -3946,28 +3946,37 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                     }
                     let contents = element_body(&xml[start..], body, reader.pos(), empty);
                     let mut children = Reader::new(contents);
-                    let mut data_fields = 0;
+                    let (mut data_fields, mut rows, mut columns) = (0, 0, 0);
                     while let Some(child) = children.next()? {
                         if let Ev::Start { name, attrs, empty } = child {
                             if name == "table:source-cell-range" {
                                 source_area = xml::attr(attrs, "table:cell-range-address")
                                     .and_then(|raw| resolve(&raw, false));
-                                if method.is_none() { break; }
+                                if method.is_none() && swapped_axes.is_none() { break; }
                             } else if name == "table:data-pilot-field"
-                                && xml::attr(attrs, "table:orientation").as_deref() == Some("data")
                                 && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
                             {
-                                let aggregate = xml::attr(attrs, "table:function");
-                                if !aggregate.as_deref().is_some_and(|name| PIVOT_METHODS.contains(&name)) {
-                                    return Err("This native pivot uses an unsupported aggregation.".into());
+                                match xml::attr(attrs, "table:orientation").as_deref() {
+                                    Some("row") => rows += 1,
+                                    Some("column") => columns += 1,
+                                    Some("data") => {
+                                        let aggregate = xml::attr(attrs, "table:function");
+                                        if !aggregate.as_deref().is_some_and(|name| PIVOT_METHODS.contains(&name)) {
+                                            return Err("This native pivot uses an unsupported aggregation.".into());
+                                        }
+                                        data_fields += 1;
+                                    }
+                                    _ => {}
                                 }
-                                data_fields += 1;
                             }
                             if !empty { children.skip()?; }
                         }
                     }
                     if method.is_some() && data_fields != 1 {
                         return Err("Changing the aggregation requires one numeric pivot field.".into());
+                    }
+                    if swapped_axes.is_some() && (rows, columns, data_fields) != (1, 1, 1) {
+                        return Err("Exchanging axes requires one pivot field on each axis and one value field.".into());
                     }
                 } else if areas_overlap(target, footprint) {
                     return Err("The resized report would overlap another pivot.".into());
@@ -3984,7 +3993,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     if areas_overlap(source, footprint) {
         return Err("The resized report would overlap its source range.".into());
     }
-    wb.resize_pivot(name, old, new, data, method)
+    wb.resize_pivot(name, old, new, data, method, swapped_axes)
 }
 
 fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
@@ -4014,20 +4023,36 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                     copied = start + reader.pos();
                 }
                 if !empty {
-                    if let Some(method) = edit.and_then(|edit| edit.method) {
+                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.swapped_axes) {
                         loop {
                             let child = start + reader.pos();
                             match reader.next()? {
                                 Some(Ev::Start { name, attrs, empty }) => {
                                     if name == "table:data-pilot-field"
-                                        && xml::attr(attrs, "table:orientation").as_deref() == Some("data")
                                         && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
                                     {
-                                        output.push_str(&xml[copied..child]);
-                                        start_tag(name, attrs, &|key| key == "table:function", &mut output);
-                                        attr("table:function", PIVOT_METHODS[method as usize], &mut output);
-                                        output.push_str(if empty { "/>" } else { ">" });
-                                        copied = start + reader.pos();
+                                        let old_axis = xml::attr(attrs, "table:orientation");
+                                        let new_axis = match (edit.swapped_axes, old_axis.as_deref()) {
+                                            (true, Some("row")) => Some("column"),
+                                            (true, Some("column")) => Some("row"),
+                                            _ => None,
+                                        };
+                                        let method = edit.method.filter(|_| old_axis.as_deref() == Some("data"));
+                                        if new_axis.is_some() || method.is_some() {
+                                            output.push_str(&xml[copied..child]);
+                                            start_tag(name, attrs, &|key| {
+                                                (new_axis.is_some() && key == "table:orientation")
+                                                    || (method.is_some() && key == "table:function")
+                                            }, &mut output);
+                                            if let Some(axis) = new_axis {
+                                                attr("table:orientation", axis, &mut output);
+                                            }
+                                            if let Some(method) = method {
+                                                attr("table:function", PIVOT_METHODS[method as usize], &mut output);
+                                            }
+                                            output.push_str(if empty { "/>" } else { ">" });
+                                            copied = start + reader.pos();
+                                        }
                                     }
                                     if !empty { reader.skip()?; }
                                 }

@@ -401,7 +401,8 @@ pub extern "C" fn wb_info() {
             s.push('[');
             json_string(name, &mut s);
             let area = edit.area;
-            s.push_str(&format!(",{},{},{},{},{},{}]", area.sheet, area.r1, area.c1, area.r2, area.c2, edit.method.map_or(-1, |m| m as i32)));
+            s.push_str(&format!(",{},{},{},{},{},{},{}]",
+                area.sheet, area.r1, area.c1, area.r2, area.c2, edit.method.map_or(-1, |m| m as i32), edit.swapped_axes));
         }
         s.push(']');
         s.push_str(",\"gridFilters\":[");
@@ -611,7 +612,7 @@ pub unsafe extern "C" fn wb_set_in_numeric_bounds(
 pub unsafe extern "C" fn wb_resize_pivot(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
     new_r2: u32, new_c2: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), None)
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), None, None)
 }
 
 /// Change the aggregation and update the cached report of a native two-axis pivot.
@@ -621,10 +622,21 @@ pub unsafe extern "C" fn wb_resize_pivot(sheet: u32, row: u32, col: u32, old_r2:
 pub unsafe extern "C" fn wb_pivot_aggregate(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
     new_r2: u32, new_c2: u32, method: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), Some(method))
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), Some(method), None)
 }
 
-fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>) -> i32 {
+/// Exchanges the axes of a saved pivot and replaces its cached report.
+/// # Safety
+/// The buffer contains UTF-8 in name-newline-results order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_axes(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, method: u32, swapped_axes: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2),
+        input(ptr, len), Some(method), Some(swapped_axes != 0))
+}
+
+fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, swapped_axes: Option<bool>) -> i32 {
     let Some((name, results)) = input.split_once('\n') else {
         return count_or_error(Err("Invalid pivot results.".into()));
     };
@@ -634,7 +646,7 @@ fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>) 
         WB.with(|w| {
             let mut wb = w.borrow_mut();
             sync_now(&mut wb);
-            ods::update_pivot(original, &mut wb, name, old, new, results, method)
+            ods::update_pivot(original, &mut wb, name, old, new, results, method, swapped_axes)
         })
     }))
 }

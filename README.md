@@ -259,7 +259,8 @@ What it does:
   current source values. **Update pivot in this workbook** updates its values and
   labels and resizes the report when the new output area is clear. Choose Sum,
   Count, Average, Min or Max to change the saved aggregation while keeping the
-  same fields. The edit saves with the native pivot and can be undone in one step.
+  same fields. Exchange the row and column fields to turn the report around.
+  The edit saves with the native pivot and can be undone in one step.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a

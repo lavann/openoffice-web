@@ -482,6 +482,7 @@ impl ValidationRule {
 pub(crate) struct PivotEdit {
     pub area: Area,
     pub method: Option<u32>,
+    pub swapped_axes: bool,
 }
 
 // One undoable step.
@@ -1260,7 +1261,9 @@ impl Workbook {
         n
     }
 
-    pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str, method: Option<u32>) -> Result<usize, String> {
+    pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str,
+        method: Option<u32>, swapped_axes: Option<bool>,
+    ) -> Result<usize, String> {
         if (old.sheet, old.r1, old.c1) != (new.sheet, new.r1, new.c1) {
             return Err("Refresh the pivot at its current anchor cell.".into());
         }
@@ -1297,8 +1300,10 @@ impl Workbook {
                 }
             }
         }
-        let method = method.or_else(|| self.resized_pivots.get(name).and_then(|edit| edit.method));
-        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method });
+        let current = self.resized_pivots.get(name);
+        let method = method.or_else(|| current.and_then(|edit| edit.method));
+        let swapped_axes = swapped_axes.unwrap_or_else(|| current.is_some_and(|edit| edit.swapped_axes));
+        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method, swapped_axes });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
     }
 
