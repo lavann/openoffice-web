@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 fn main() {
     let (mut files, mut failed, mut compared, mut differing, mut unsupported) = (0, 0, 0, 0, 0);
+    let mut reasons = [0usize; 3];
     let mut missing: BTreeMap<String, usize> = BTreeMap::new();
     let limit: usize = std::env::var("SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
     for path in std::env::args().skip(1) {
@@ -28,7 +29,7 @@ fn main() {
             }
         };
         println!(
-            "{:8} {}: {} cells, {} formulas, {} compared, {} differ, {} unsupported, {:.0} ms",
+            "{:8} {}: {} cells, {} formulas, {} compared, {} differ, {} excluded, {:.0} ms",
             if loaded.differing == 0 { "OK" } else { "DIFFERS" },
             path,
             loaded.wb.cell_count(),
@@ -44,6 +45,21 @@ fn main() {
         let mut shown = 0;
         let excluded = ods::not_comparable(&mut loaded.wb);
         for (i, f) in loaded.wb.formulas.iter().enumerate() {
+            if excluded[i] {
+                let mut unsupported_name = false;
+                f.expr.walk(&mut |expr| {
+                    if let Expr::Name(name) = expr {
+                        unsupported_name |= loaded.wb.unsupported_names.contains(&name.to_uppercase());
+                    }
+                });
+                if f.expr.has_unsupported() || unsupported_name {
+                    reasons[0] += 1;
+                } else if f.expr.is_volatile() {
+                    reasons[1] += 1;
+                } else {
+                    reasons[2] += 1;
+                }
+            }
             f.expr.walk(&mut |e| match e {
                 Expr::Unknown(name, _) => *missing.entry(name.to_string()).or_default() += 1,
                 Expr::Unsupported(raw) => {
@@ -71,9 +87,11 @@ fn main() {
         }
     }
     println!(
-        "\n{} files, {} failed to open; {} formulas compared, {} differ, {} use unsupported features",
+        "\n{} files, {} failed to open; {} formulas compared, {} differ, {} excluded",
         files, failed, compared, differing, unsupported
     );
+    println!("Excluded formulas: {} unsupported directly, {} volatile, {} dependent",
+        reasons[0], reasons[1], reasons[2]);
     if !missing.is_empty() {
         let mut list: Vec<_> = missing.into_iter().collect();
         list.sort_by(|a, b| b.1.cmp(&a.1));

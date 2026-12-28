@@ -678,3 +678,66 @@ fn common_functions() {
         assert_eq!(&got, want, "{}", formula);
     }
 }
+
+#[test]
+fn financial_formulas_recalculate_and_roundtrip() {
+    let mut wb = Workbook::new();
+    for (cell, formula, expected) in [
+        ("A1", "=PMT(0;12;1200)", "-100"),
+        ("A2", "=FV(0.1;2;-100;0;1)", "231"),
+        ("A3", "=PV(0.1;2;0;-121)", "100"),
+        ("A4", "=NPER(0;A1;1200)", "12"),
+        ("A5", "=NPV(0.1;110;121)", "200"),
+        ("A6", "=SLN(1000;100;3)", "300"),
+        ("A7", "=SYD(1000;100;3;1)", "450"),
+    ] {
+        set(&mut wb, cell, formula);
+        assert_eq!(show(&wb, cell), expected, "{formula}");
+    }
+    set(&mut wb, "A1", "-200");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "A4"), "6");
+    assert_eq!(loaded.differing, 0);
+}
+
+#[test]
+fn database_criteria_combine_fields_and_alternative_rows() {
+    let mut wb = Workbook::new();
+    for (cell, input) in [
+        ("A1", "Type"), ("B1", "Amount"), ("A2", "Red"), ("B2", "2"),
+        ("A3", "Red"), ("B3", "7"), ("A4", "Blue"), ("B4", "12"),
+        ("D1", "Type"), ("E1", "Amount"), ("D2", "Red"), ("E2", ">3"), ("D3", "Blue"),
+        ("F1", "=DSUM(A1:B4;2;D1:E3)"), ("F2", r#"=DGET(A1:B4;"Amount";D1:E2)"#),
+        ("F3", "=DAVERAGE(A1:B4;2;D1:E3)"), ("F4", "=DCOUNT(A1:B4;2;D1:E3)"),
+    ] {
+        set(&mut wb, cell, input);
+    }
+    assert_eq!(show(&wb, "F1"), "19");
+    assert_eq!(show(&wb, "F2"), "7");
+    assert_eq!(show(&wb, "F3"), "9.5");
+    assert_eq!(show(&wb, "F4"), "2");
+    set(&mut wb, "E2", ">0");
+    assert_eq!(show(&wb, "F1"), "21");
+    assert_eq!(show(&wb, "F4"), "3");
+}
+
+#[test]
+fn computed_references_follow_address_and_target_edits() {
+    let mut wb = Workbook::new();
+    for (cell, input) in [
+        ("A1", "3"), ("A2", "5"), ("A3", "7"), ("B1", "A2"), ("B2", "1"),
+        ("C1", "=INDIRECT(B1)"), ("C2", "=SUM(OFFSET(A1;B2;0;2;1))"), ("C3", "=C1+C2"),
+    ] {
+        set(&mut wb, cell, input);
+    }
+    assert_eq!(show(&wb, "C3"), "17");
+    set(&mut wb, "A2", "10");
+    assert_eq!(show(&wb, "C3"), "27");
+    set(&mut wb, "B1", "A3");
+    set(&mut wb, "B2", "0");
+    assert_eq!(show(&wb, "C3"), "20");
+    set(&mut wb, "A3", "9");
+    assert_eq!(show(&wb, "C3"), "22");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "C3"), "22");
+}

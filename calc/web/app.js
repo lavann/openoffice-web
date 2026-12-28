@@ -767,7 +767,7 @@
         ? ` ${int(check.differing)} of ${int(check.compared)} recalculated results differ from the values stored in the file.`
         : ` All ${int(check.compared)} recalculated results match the values stored in the file.`;
     }
-    if (check.unsupported) note += ` ${int(check.unsupported)} formulas were not checked (features not supported yet, or values that change every time).`;
+    if (check.unsupported) note += ` ${int(check.unsupported)} formulas were not checked (unsupported features, changing values or their dependants).`;
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
 

@@ -1363,6 +1363,34 @@ impl Workbook {
         }
     }
 
+    // Resolve computed addresses after their arguments have recalculated. Register the
+    // selected ranges so edits to those cells also invalidate the referring formula.
+    fn update_dynamic_refs(&mut self, f: u32) -> bool {
+        let fc = &self.formulas[f as usize];
+        let ctx = Ctx { wb: self, sheet: fc.sheet, row: fc.row, col: fc.col };
+        let mut dynamic = false;
+        let mut refs = Vec::new();
+        fc.expr.walk(&mut |expr| {
+            if matches!(expr, Expr::Func(formula::F::Indirect | formula::F::Offset, _)) {
+                dynamic = true;
+                if let crate::eval::Arg::R(area) = ctx.eval(expr) {
+                    refs.push(area);
+                }
+            }
+        });
+        if !dynamic {
+            return false;
+        }
+        self.collect_refs(&fc.expr, fc.sheet, &mut refs);
+        if fc.refs.as_ref() == refs {
+            return false;
+        }
+        self.unregister(f);
+        self.formulas[f as usize].refs = refs.into_boxed_slice();
+        self.register(f);
+        true
+    }
+
     fn pending_precedents(&self, f: u32) -> Vec<u32> {
         let mut out = Vec::new();
         for a in self.formulas[f as usize].refs.iter() {
@@ -1416,6 +1444,11 @@ impl Workbook {
                     }
                 } else {
                     let f = top.0;
+                    if !self.formulas[f as usize].circular && self.update_dynamic_refs(f) {
+                        top.1 = self.pending_precedents(f);
+                        top.2 = 0;
+                        continue;
+                    }
                     stack.pop();
                     let v = if self.formulas[f as usize].circular {
                         Value::Err(err::CIRCULAR)

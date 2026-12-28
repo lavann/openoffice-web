@@ -542,9 +542,171 @@ impl<'a> Ctx<'a> {
         value::serial_to_ymd(self.num(e)?, self.wb.null_date).ok_or(err::ILLEGAL_ARGUMENT)
     }
 
+    fn database(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        argc(args, 3, 3)?;
+        let db = self.range(&args[0])?;
+        let criteria = self.range(&args[2])?;
+        if db.r1 == db.r2 || criteria.r1 == criteria.r2 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let header = |name: &Value| {
+            (db.c1..=db.c2).find(|&col| {
+                self.compare(&self.wb.value_at(db.sheet, db.r1, col), name, false) == Ok(Ordering::Equal)
+            }).ok_or(err::ILLEGAL_ARGUMENT)
+        };
+        let field = match self.val(&args[1]) {
+            Value::Num(n) if n >= 1.0 && n <= (db.c2 - db.c1 + 1) as f64 => db.c1 + n as u32 - 1,
+            Value::Text(name) => header(&Value::Text(name))?,
+            Value::Err(e) => return Err(e),
+            _ => return Err(err::ILLEGAL_ARGUMENT),
+        };
+        // Conditions on one row are ANDed. Each further row is an alternative.
+        let mut alternatives = std::collections::BTreeMap::<u32, Vec<(u32, Crit)>>::new();
+        self.each_cell(&criteria, &mut |row, col, cell| {
+            if row != criteria.r1 {
+                let field = header(&self.wb.value_at(criteria.sheet, criteria.r1, col))?;
+                alternatives.entry(row).or_default().push((field, self.criterion(&self.wb.cell_value(cell))?));
+            }
+            Ok(())
+        })?;
+        let mut count = 0;
+        let mut total = 0.0;
+        let mut selected = None;
+        let end = db.r2.min(self.wb.sheets[db.sheet as usize].extent().0.saturating_sub(1));
+        for row in db.r1 + 1..=end {
+            if !alternatives.is_empty() && !alternatives.values().any(|conditions| {
+                conditions.iter().all(|(col, test)| self.crit_match(test, &self.wb.value_at(db.sheet, row, *col)))
+            }) {
+                continue;
+            }
+            let value = self.wb.value_at(db.sheet, row, field);
+            if f == DGet {
+                if selected.replace(value).is_some() {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                continue;
+            }
+            match value {
+                Value::Empty => {}
+                _ if f == DCountA => count += 1,
+                Value::Err(e) if f != DCount => return Err(e),
+                Value::Num(x) => {
+                    total = match f {
+                        DMin | DMax | DProduct if count == 0 => x,
+                        DMin => f64::min(total, x),
+                        DMax => f64::max(total, x),
+                        DProduct => total * x,
+                        _ => total + x,
+                    };
+                    count += 1;
+                }
+                _ => {}
+            }
+        }
+        match f {
+            DGet => selected.map(Arg::V).ok_or(err::NO_VALUE),
+            DCount | DCountA => num(count as f64),
+            DAverage if count == 0 => Err(err::DIV_ZERO),
+            DAverage => num(total / count as f64),
+            _ => num(total),
+        }
+    }
+
+    fn annuity(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 3, 5)?;
+        let rate = self.num(&args[0])?;
+        let second = self.num(&args[1])?;
+        let third = self.num(&args[2])?;
+        let fourth = self.opt_num(args, 3, 0.0)?;
+        let timing = if self.opt_num(args, 4, 0.0)? == 0.0 { 1.0 } else { 1.0 + rate };
+        if f == F::Nper {
+            if rate == 0.0 {
+                return if second == 0.0 { Err(err::DIV_ZERO) } else { num(-(third + fourth) / second) };
+            }
+            let payment = second * timing;
+            return num(((payment - fourth * rate) / (payment + third * rate)).ln() / rate.ln_1p());
+        }
+        let growth = (1.0 + rate).powf(second);
+        let factor = if rate == 0.0 {
+            second
+        } else if rate > -1.0 {
+            (second * rate.ln_1p()).exp_m1() / rate
+        } else {
+            (growth - 1.0) / rate
+        } * timing;
+        match f {
+            F::Fv => num(-(fourth * growth + third * factor)),
+            F::Pv if growth == 0.0 => Err(err::DIV_ZERO),
+            F::Pv => num(-(fourth + third * factor) / growth),
+            _ if factor == 0.0 => Err(err::DIV_ZERO),
+            _ => num(-(fourth + third * growth) / factor),
+        }
+    }
+
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
         use F::*;
         match f {
+            Indirect => {
+                argc(a, 1, 2)?;
+                let address = self.text(&a[0])?;
+                if self.opt_num(a, 1, 1.0)? == 0.0 {
+                    return Err(err::NO_REF);
+                }
+                let target = self.wb.compile(address.trim(), false).map_err(|_| err::NO_REF)?;
+                match target {
+                    Expr::Ref(_) | Expr::Range(..) | Expr::Name(_) => {
+                        self.range(&target).map(Arg::R).map_err(|_| err::NO_REF)
+                    }
+                    _ => Err(err::NO_REF),
+                }
+            }
+            Offset => {
+                argc(a, 3, 5)?;
+                let base = self.range(&a[0])?;
+                let axis = |first: u32, last: u32, delta: f64, size: usize, limit: u32| {
+                    let start = first as f64 + delta.trunc();
+                    let length = self.opt_num(a, size, (last - first + 1) as f64)?.trunc();
+                    if start < 0.0 || length < 1.0 || start + length > limit as f64 {
+                        return Err(err::NO_REF);
+                    }
+                    Ok((start as u32, (start + length - 1.0) as u32))
+                };
+                let (r1, r2) = axis(base.r1, base.r2, self.num(&a[1])?, 3, crate::formula::MAX_ROW)?;
+                let (c1, c2) = axis(base.c1, base.c2, self.num(&a[2])?, 4, crate::formula::MAX_COL)?;
+                Ok(Arg::R(Area { sheet: base.sheet, r1, r2, c1, c2 }))
+            }
+            DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet => self.database(f, a),
+            Pv | Fv | Pmt | Nper => self.annuity(f, a),
+            Npv => {
+                argc(a, 2, 255)?;
+                let base = 1.0 + self.num(&a[0])?;
+                if base == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                let mut discount = 1.0;
+                let mut total = 0.0;
+                self.each_num(&a[1..], &mut |cash| {
+                    discount /= base;
+                    total += cash * discount;
+                })?;
+                num(total)
+            }
+            Sln | Syd => {
+                let size = if f == Sln { 3 } else { 4 };
+                argc(a, size, size)?;
+                let amount = self.num(&a[0])? - self.num(&a[1])?;
+                let life = self.num(&a[2])?;
+                if life == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                if f == Sln {
+                    num(amount / life)
+                } else {
+                    let period = self.num(&a[3])?;
+                    num(amount * 2.0 * (life - period + 1.0) / (life * (life + 1.0)))
+                }
+            }
             Sum => {
                 let mut s = 0.0;
                 self.each_num(a, &mut |n| s += n)?;

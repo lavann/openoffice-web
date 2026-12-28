@@ -384,8 +384,10 @@ This check found more defects, all fixed and now tests:
   are not updated, and a chart or image anchored to the page stays where it was.
 - Sorting uses one column and has no options. Column widths you drag are not saved. Cutting
   to another sheet pastes values only. No filtering, no charts on screen.
-- Iterative calculation, array formulas, `INDIRECT`, `OFFSET`, `TEXT` and references across
-  several sheets are not built (880 formulas in the test files).
+- Iterative calculation, array formulas, `TEXT`, R1C1 indirect addresses and ranges spanning
+  several sheets remain open. Stage 4 now covers A1-style `INDIRECT`, `OFFSET`, database
+  criteria and common financial functions. The original 880 exclusions included volatile
+  values and dependent formulas.
 - The Save button's file picker was not exercised by the automated browser run; saving was
   tested through the engine.
 - Encrypted documents are refused with a clear message.
@@ -396,8 +398,8 @@ This check found more defects, all fixed and now tests:
 | --- | --- | --- |
 | 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
-| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Implemented locally; visual comparison pending |
-| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Not started |
+| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Implemented, visual comparison pending |
+| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | In progress |
 | 5 Scale | Less memory per cell; calculation off the main thread | Not started |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Not started |
 
