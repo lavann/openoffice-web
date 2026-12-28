@@ -2728,28 +2728,19 @@ impl Workbook {
         true
     }
 
-    fn iteration_address_input_is_fixed(&self, expr: &Expr, sheet: u16) -> bool {
+    fn is_static_selector_expression(expr: &Expr) -> bool {
         let mut stable = true;
         expr.walk(&mut |part| {
             stable &= !matches!(part,
                 Expr::Func(formula::F::Indirect | formula::F::Offset | formula::F::Rand |
                     formula::F::Today | formula::F::Now, _) | Expr::Unknown(..) | Expr::Unsupported(_));
         });
-        if !stable {
-            return false;
-        }
-        let mut refs = Vec::new();
-        self.collect_refs(expr, sheet, &mut refs);
-        refs.iter().all(|area| {
-            let sheet = &self.sheets[area.sheet as usize];
-            let end = (area.c2 + 1).min(sheet.cols.len() as u32);
-            (area.c1..end).all(|column| !sheet.cols[column as usize].slice(area.r1, area.r2).1
-                .iter().any(|cell| matches!(cell, Cell::Formula(_))))
-        })
+        stable
     }
 
-    fn prepare_iteration_references(&mut self, dirty: &[u32]) -> bool {
+    fn prepare_iteration_references(&mut self, dirty: &[u32], settings: IterationSettings) -> Option<usize> {
         let mut computed = Vec::new();
+        let mut selector_ranges = Vec::new();
         for &id in dirty {
             let cell = &self.formulas[id as usize];
             let mut dynamic = false;
@@ -2767,39 +2758,55 @@ impl Workbook {
                     _ => return,
                 };
                 dynamic = true;
-                stable &= args.iter().all(|arg| self.iteration_address_input_is_fixed(arg, cell.sheet));
+                for arg in args {
+                    stable &= Self::is_static_selector_expression(arg);
+                    self.collect_refs(arg, cell.sheet, &mut selector_ranges);
+                }
             });
             if !stable {
-                return false;
+                return None;
             }
             if dynamic {
                 computed.push(id);
             }
         }
-        // Select the actual targets before evaluating the dependency graph. Their
-        // selectors depend only on inputs that cannot change during iteration.
+        // Select addresses after their inputs have been calculated. A selector
+        // can depend on formulas whose own dependency graph has fixed references.
+        let mut unchecked: Vec<_> = self.formula_precedents(&selector_ranges).collect();
+        let mut seen = FxMap::default();
+        let mut dirty_selectors = Vec::new();
+        while let Some(id) = unchecked.pop() {
+            if seen.insert(id, ()).is_some() { continue; }
+            let formula = &self.formulas[id as usize];
+            if formula.src.is_some() || !Self::is_static_selector_expression(&formula.expr) {
+                return None;
+            }
+            if formula.state != CLEAN {
+                dirty_selectors.push(id);
+            }
+            unchecked.extend(self.formula_precedents(&formula.refs));
+        }
+        let recalculated = if dirty_selectors.is_empty() { 0 }
+            else { self.recalc_iterative_static(&dirty_selectors, settings) };
         for id in computed {
             self.update_dynamic_refs(id);
         }
-        true
+        Some(recalculated)
+    }
+
+    fn formula_precedents<'a>(&'a self, ranges: &'a [Area]) -> impl Iterator<Item = u32> + 'a {
+        ranges.iter().flat_map(move |a| {
+            let sh = &self.sheets[a.sheet as usize];
+            let end = sh.cols.len().min(a.c2 as usize + 1);
+            sh.cols[(a.c1 as usize).min(end)..end].iter()
+                .flat_map(move |column| column.slice(a.r1, a.r2).1)
+                .filter_map(|cell| match cell { Cell::Formula(id) => Some(*id), _ => None })
+        })
     }
 
     fn pending_precedents(&self, f: u32) -> Vec<u32> {
-        let mut out = Vec::new();
-        for a in self.formulas[f as usize].refs.iter() {
-            let sh = &self.sheets[a.sheet as usize];
-            let last = (sh.cols.len() as u32).min(a.c2 + 1);
-            for c in a.c1..last {
-                for cell in sh.cols[c as usize].slice(a.r1, a.r2).1 {
-                    if let Cell::Formula(g) = cell {
-                        if self.formulas[*g as usize].state != CLEAN {
-                            out.push(*g);
-                        }
-                    }
-                }
-            }
-        }
-        out
+        self.formula_precedents(&self.formulas[f as usize].refs)
+            .filter(|&id| self.formulas[id as usize].state != CLEAN).collect()
     }
 
     // Interprets every dirty formula after the formulas it depends on.
@@ -2816,8 +2823,8 @@ impl Workbook {
         self.propagate();
         let list = std::mem::take(&mut self.dirty);
         if let Some(settings) = self.iteration {
-            if self.prepare_iteration_references(&list) {
-                return self.recalc_iterative_static(&list, settings);
+            if let Some(prepared) = self.prepare_iteration_references(&list, settings) {
+                return prepared + self.recalc_iterative_static(&list, settings);
             }
         }
         let mut matrix_results = MatrixResults::default();
