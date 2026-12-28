@@ -2288,3 +2288,33 @@ fn reopening_an_outline_keeps_children_collapsed_and_totals_live() {
     let reopened = ods::load(&expanded_again).unwrap().wb;
     assert_eq!(show(&reopened, "B8"), "32");
 }
+
+#[test]
+fn explicit_arrays_join_text_using_native_shapes_and_errors() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [("A2", "North"), ("B2", "One"), ("C2", "5"), ("B3", "Two"),
+        ("C3", "7"), ("A4", "5"), ("C4", "11"), ("A5", "=1/0"), ("B5", "Late"), ("C5", "13")]
+    {
+        set(&mut wb, cell, value);
+    }
+    for (anchor, formula) in [("D2", "=A2:A5&\"/\"&B2:B5"), ("F2", "=A2:A3&{\"x\";\"y\"}"),
+        ("I2", "=\"id=\"&A2:A5"), ("K2", "=A2:A5&B2:C5")]
+    {
+        let (r, c) = at(anchor);
+        wb.fill_matrix(0, r, c, formula).unwrap();
+    }
+    set(&mut wb, "N2", "=SUMPRODUCT((A2:A4&\"/\"&B2:B4)=\"North/One\";C2:C4)");
+    for (cell, expected) in [("D2", "North/One"), ("D3", "/Two"), ("D4", "5/"), ("D5", "#DIV/0!"),
+        ("F2", "Northx"), ("G2", "Northy"), ("F3", "x"), ("G3", "y"), ("I3", "id="),
+        ("K4", "5"), ("L4", "511"), ("L5", "#DIV/0!"), ("N2", "5")]
+    {
+        assert_eq!(show(&wb, cell), expected, "{cell}");
+    }
+    set(&mut wb, "B2", "New");
+    assert_eq!(show(&wb, "D2"), "North/New");
+    assert_eq!(show(&wb, "N2"), "0");
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "D2"), "North/New");
+    assert_eq!(show(&reopened.wb, "L5"), "#DIV/0!");
+}

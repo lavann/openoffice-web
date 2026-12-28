@@ -45,6 +45,7 @@ struct RowCell {
     col: u32,
     repeat: u32,
     matrix: Option<(u32, u32)>,
+    displayed_number_error: Option<u16>,
     data: Data,
 }
 
@@ -282,8 +283,15 @@ fn read_row(rd: &mut Reader, null_date: i64) -> Result<Vec<RowCell>, String> {
                     }
                 }
                 let text = if empty { String::new() } else { read_cell_text(rd)? };
+                let displayed_number_error = if a.formula.is_none() && a.kind == Some("float") && a.value == Some("0")
+                    && matches!(text.as_bytes().first(), Some(b'#' | b'E' | b'e'))
+                {
+                    value::err_from_string(&text)
+                } else {
+                    None
+                };
                 if let Some(data) = build(&a, text, null_date)? {
-                    out.push(RowCell { col, repeat: a.repeat, matrix: matrix_rows.zip(matrix_cols), data });
+                    out.push(RowCell { col, repeat: a.repeat, matrix: matrix_rows.zip(matrix_cols), displayed_number_error, data });
                 }
                 col = col.saturating_add(a.repeat);
             }
@@ -299,6 +307,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
     let mut wb = Workbook::empty();
     let mut rd = Reader::new(text);
     let mut pending: Vec<Pending> = Vec::new();
+    let mut displayed_number_errors = HashMap::new();
     let mut names: Vec<(String, String)> = Vec::new();
     let mut sheet: Option<u16> = None;
     let mut row: u32 = 0;
@@ -394,7 +403,12 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                                         ));
                                     }
                                     match &rc.data {
-                                        Data::Value(cell) => wb.put_value(s, r, c, cell.clone()),
+                                        Data::Value(cell) => {
+                                            wb.put_value(s, r, c, cell.clone());
+                                            if let Some(code) = rc.displayed_number_error {
+                                                displayed_number_errors.insert(crate::workbook::cell_key(s, r, c), code);
+                                            }
+                                        }
                                         Data::Formula { body, odf, fmt, cached } => pending.push(Pending {
                                             sheet: s,
                                             row: r,
@@ -500,6 +514,9 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                     for (r, c) in positions() {
                         let (fmt, cached) = if (r, c) == (p.row, p.col) {
                             (p.fmt, p.cached.clone())
+                        } else if let Some(&code) = displayed_number_errors.get(&crate::workbook::cell_key(p.sheet, r, c)) {
+                            // OpenOffice writes covered matrix errors as numeric zero with an error display string.
+                            (Fmt::General, Some(Value::Err(code)))
                         } else {
                             match wb.cell(p.sheet, r, c) {
                                 Some(cell) => {
