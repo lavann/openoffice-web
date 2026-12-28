@@ -1313,24 +1313,37 @@
     const columns = new Map(headers.slice(1).map((label, i) => [label, i + 1]));
     const order = Array.from({ length: width - 1 }, (_, i) =>
       columns.get(labels.get(header * MAX_COL + c + i + 1)?.text ?? ''));
-    if (order.some(index => index === undefined) || new Set(order).size !== order.length) throw new Error(changed);
     const groups = new Map(rows.map(row => [row[0], row]));
-    const output = [];
+    const previous = [];
     for (let first = header + 1; first < r + height; first += 256) {
       const names = new Map(), size = Math.min(256, r + height - first);
       await screenCells(source, first, c, size, 1, names);
       if (!current()) return;
       for (let row = first; row < first + size; row++) {
-        const label = names.get(row * MAX_COL + c)?.text ?? '';
-        const values = groups.get(label);
-        if (!values) throw new Error(changed);
-        groups.delete(label);
-        output.push(order.map(index => values[index]).join('\t'));
+        previous.push(names.get(row * MAX_COL + c)?.text ?? '');
       }
     }
     if (!current()) return;
+    const sameColumns = order.every(index => index !== undefined) && new Set(order).size === order.length;
+    const sameRows = previous.every(label => groups.has(label)) && new Set(previous).size === previous.length;
+    let firstRow = header + 1, firstColumn = c + 1;
+    let output;
+    if (sameColumns && sameRows) {
+      output = previous.map(label => order.map(index => groups.get(label)[index]).join('\t'));
+    } else {
+      // Labels can change without expanding the pivot's saved footprint.
+      const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+      const cols = headers.slice(1).map((label, index) => ({ label, index: index + 1 }))
+        .sort((a, b) => sortLabels.compare(a.label, b.label));
+      const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
+      const text = label => "'" + label;
+      firstRow = header;
+      firstColumn = c;
+      output = [[text(headers[0]), ...cols.map(col => text(col.label))].join('\t'),
+        ...orderedRows.map(values => [text(values[0]), ...cols.map(col => values[col.index])].join('\t'))];
+    }
     const updated = await run('Updated pivot values', () => send('wb_paste',
-      enc.encode(output.join('\n')), source, header + 1, c + 1));
+      enc.encode(output.join('\n')), source, firstRow, firstColumn));
     if (updated < 0) throw new Error(msg.textContent);
   }
 

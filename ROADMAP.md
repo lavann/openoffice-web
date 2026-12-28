@@ -32,8 +32,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - Analyse filters the grid and groups tables, including two-axis summaries. Its text
   filter criteria and resulting row visibility persist as a native ODS database filter
   and can be reopened and cleared. Advanced imported filters and automatic refresh
-  after edits remain open. Supported two-axis pivots can update result cells in place
-  when headings and groups are unchanged, and export a new layout otherwise. Column,
+  after edits remain open. Supported two-axis pivots update values and labels in place
+  within the saved dimensions. Resizing the same pivot remains open. Column,
   bar and line charts export as native ODS objects. Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Absolute-range Stop lists
   can be opened or created in the browser and use live worksheet values. Literal
