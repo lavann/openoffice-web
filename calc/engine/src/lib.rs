@@ -309,6 +309,19 @@ pub extern "C" fn wb_redo() -> i32 {
     }))
 }
 
+fn json_filter_clauses(clauses: &[FilterClause], out: &mut String) {
+    out.push('[');
+    for (index, clause) in clauses.iter().enumerate() {
+        if index != 0 { out.push(','); }
+        out.push_str(&format!("[{},", clause.field.map_or(-1, |col| col as i32)));
+        json_string(&clause.query, out);
+        out.push(',');
+        json_string(clause.operator.symbol(), out);
+        out.push_str(if clause.case_sensitive { ",true]" } else { ",false]" });
+    }
+    out.push(']');
+}
+
 #[no_mangle]
 pub extern "C" fn wb_info() {
     let mut s = String::from("{\"sheets\":[");
@@ -431,16 +444,9 @@ pub extern "C" fn wb_info() {
                 json_string(first.operator.symbol(), &mut s);
                 s.push_str(if first.case_sensitive { ",true," } else { ",false," });
                 json_string(criteria.join.symbol(), &mut s);
-                s.push_str(",[");
-                for (index, clause) in criteria.clauses.iter().enumerate() {
-                    if index != 0 { s.push(','); }
-                    s.push_str(&format!("[{},", clause.field.map_or(-1, |col| col as i32)));
-                    json_string(&clause.query, &mut s);
-                    s.push(',');
-                    json_string(clause.operator.symbol(), &mut s);
-                    s.push_str(if clause.case_sensitive { ",true]" } else { ",false]" });
-                }
-                s.push_str("]]");
+                s.push(',');
+                json_filter_clauses(&criteria.clauses, &mut s);
+                s.push(']');
             } else {
                 s.push_str("null");
             }
@@ -448,6 +454,19 @@ pub extern "C" fn wb_info() {
                 s.push_str(&format!(",[{start},{end}]"));
             }
             s.push(']');
+        }
+        s.push(']');
+        s.push_str(",\"filterOutputs\":[");
+        for (index, rule) in wb.filter_outputs.iter().enumerate() {
+            if index != 0 { s.push(','); }
+            let src = rule.source;
+            let dst = rule.destination;
+            s.push_str(&format!("{{\"sheet\":{},\"range\":{{\"r1\":{},\"c1\":{},\"r2\":{},\"c2\":{}}},\"target\":{{\"sheet\":{},\"row\":{},\"col\":{}}},\"join\":",
+                src.sheet, src.r1, src.c1, src.r2, src.c2, dst.sheet, dst.r1, dst.c1));
+            json_string(rule.criteria.join.symbol(), &mut s);
+            s.push_str(",\"clauses\":");
+            json_filter_clauses(&rule.criteria.clauses, &mut s);
+            s.push('}');
         }
         s.push(']');
         s.push_str(",\"rowHeights\":[");

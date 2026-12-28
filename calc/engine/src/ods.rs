@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -970,12 +970,13 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                 };
                 let Some(area) = database_area(attrs, wb) else { continue };
                 let sheet = area.sheet;
-                if area.r1 == area.r2 || wb.grid_filters.contains_key(&sheet) {
+                if area.r1 == area.r2 {
                     continue;
                 }
                 let content = element_body(&xml[start..], body, reader.pos(), empty);
                 let mut children = Reader::new(content);
                 let mut parsed = None;
+                let mut destination = None;
                 while let Some(event) = children.next()? {
                     if let Ev::Start { name, attrs, empty } = event {
                         let inner = children.pos();
@@ -985,24 +986,34 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                         if name != "table:filter" {
                             continue;
                         }
-                        if xml::attr(attrs, "table:target-range-address").is_some()
-                            || xml::attr(attrs, "table:condition-source-range-address").is_some()
+                        if xml::attr(attrs, "table:condition-source-range-address").is_some()
                             || xml::attr(attrs, "table:display-duplicates").as_deref() == Some("false")
                         {
                             break;
                         }
+                        if let Some(target) = xml::attr(attrs, "table:target-range-address") {
+                            let Some((first, last)) = formula::parse_odf_address(&target, &|name| wb.sheet_index(name)) else { break };
+                            let Some(home) = wb.resolve(&first, sheet) else { break };
+                            if wb.resolve(&last, home) != Some(home) { break; }
+                            let Some(cell) = wb.area(&first, &last, sheet).filter(Area::is_cell) else { break };
+                            destination = Some(cell);
+                        }
+                        if destination.is_none() && wb.grid_filters.contains_key(&sheet) { break; }
                         parsed = parse_filter_group(element_body(content, inner, children.pos(), empty), area)?;
                         break;
                     }
                 }
                 let Some((clauses, join)) = parsed else { continue };
+                let criteria = FilterCriteria { name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, clauses, join };
+                if let Some(destination) = destination {
+                    wb.filter_outputs.push(FilterOutput { source: area, destination, criteria, modified: false });
+                    continue;
+                }
                 let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
                 wb.grid_filters.insert(sheet, GridFilter {
                     start: area.r1 + 1, matches, active: true,
                     original_rows: Some((area.r1 + 1, area.r2 + 1)),
-                    criteria: Some(FilterCriteria {
-                        name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, clauses, join,
-                    }),
+                    criteria: Some(criteria),
                     imported, detached: None, modified: false,
                 });
             }
@@ -1215,6 +1226,7 @@ struct DatabaseRangeUpdate {
     source: Area,
     range: Area,
     body: String,
+    original_name: Option<String>,
 }
 
 fn write_database_range(out: &mut String, wb: &Workbook, update: &DatabaseRangeUpdate,
@@ -1273,8 +1285,10 @@ fn apply_database_range_updates(mut xml: String, wb: &Workbook, updates: &[Datab
                         let inner_start = reader.pos();
                         if !empty { reader.skip()?; }
                         if let Some(area) = database_area(attrs, wb) {
+                            let name = xml::attr(attrs, "table:name");
                             if let Some(index) = updates.iter().enumerate().position(|(index, update)| {
-                                !used[index] && update.source == area
+                                !used[index] && update.source == area && update.original_name.as_deref()
+                                    .is_none_or(|original| name.as_deref() == Some(original))
                             }) {
                                 let end = reader.pos();
                                 let inner = element_body(body, inner_start, end, empty);
@@ -1323,17 +1337,18 @@ fn apply_database_range_updates(mut xml: String, wb: &Workbook, updates: &[Datab
 
 fn apply_subtotal_settings(xml: String, wb: &Workbook) -> Result<String, String> {
     let updates: Vec<_> = wb.subtotal_settings.iter().map(|settings| DatabaseRangeUpdate {
-        source: settings.database_area, range: settings.result_area, body: subtotal_rules_xml(settings),
+        source: settings.database_area, range: settings.result_area, body: subtotal_rules_xml(settings), original_name: None,
     }).collect();
     apply_database_range_updates(xml, wb, &updates, "HartOffice_Subtotals_", "table:subtotal-rules", &[])
 }
 
 fn apply_filter_output_settings(xml: String, wb: &Workbook) -> Result<String, String> {
-    let updates: Vec<_> = wb.filter_outputs.iter().map(|output| {
+    let updates: Vec<_> = wb.filter_outputs.iter().filter(|output| output.modified).map(|output| {
         let mut destination = String::new();
         address(wb, &output.destination, &mut destination);
         DatabaseRangeUpdate { source: output.source, range: output.source,
-            body: filter_condition_xml(&output.criteria, Some(&destination)) }
+            body: filter_condition_xml(&output.criteria, Some(&destination)),
+            original_name: (!output.criteria.name.is_empty()).then(|| output.criteria.name.clone()) }
     }).collect();
     apply_database_range_updates(xml, wb, &updates, "HartOffice_FilterOutput_", "table:filter", &["table:sort", "table:subtotal-rules"])
 }

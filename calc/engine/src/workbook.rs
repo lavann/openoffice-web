@@ -423,6 +423,7 @@ pub(crate) struct FilterOutput {
     pub source: Area,
     pub destination: Area,
     pub criteria: FilterCriteria,
+    pub modified: bool,
 }
 
 impl FilterOutput {
@@ -434,6 +435,7 @@ impl FilterOutput {
                 if header >= last { return None; }
                 (self.source.r1, self.source.r2) = (header, last);
             } else {
+                self.modified = true;
                 (self.source.c1, self.source.c2) = op.span(self.source.c1, self.source.c2)?;
                 self.criteria.first_col = self.source.c1;
                 self.criteria.last_col = self.source.c2;
@@ -2380,9 +2382,11 @@ impl Workbook {
         }
         self.copy_range_rows(source, output, Some(&rows))?;
         let before = self.filter_outputs.clone();
+        let name = self.filter_outputs.iter().find(|saved| saved.source == source)
+            .map(|saved| saved.criteria.name.clone()).unwrap_or_default();
         self.filter_outputs.retain(|saved| saved.source != source);
-        self.filter_outputs.push(FilterOutput { source, destination, criteria: FilterCriteria {
-            name: String::new(), first_col: source.c1, last_col: source.c2, clauses, join,
+        self.filter_outputs.push(FilterOutput { source, destination, modified: true, criteria: FilterCriteria {
+            name, first_col: source.c1, last_col: source.c2, clauses, join,
         } });
         Ok(self.finish_changes(|changes| Step::FilterOutput { changes, before }))
     }

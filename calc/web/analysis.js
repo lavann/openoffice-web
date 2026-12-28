@@ -21,9 +21,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   if (copyFilter) {
     copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
     const current = copyFilter.sheets.find(({ index }) => index === copyFilter.source);
-    copySheet.value = String(current?.index ?? copyFilter.sheets[0].index);
-    copyCell.value = '';
-    rememberCopy.checked = false;
+    const saved = copyFilter.saved && copyFilter.sheets.some(({ index }) => index === copyFilter.saved.sheet) ? copyFilter.saved : null;
+    copySheet.value = String(saved?.sheet ?? current?.index ?? copyFilter.sheets[0].index);
+    copyCell.value = saved?.cell ?? '';
+    rememberCopy.checked = !!saved;
   }
   applyPivot.hidden = !preset?.writePivot;
   function pivotAxisSwap() {
