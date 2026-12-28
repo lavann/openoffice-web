@@ -1865,3 +1865,27 @@ fn days360_distinguishes_us_and_european_month_end_conventions() {
         assert_eq!(show(&wb, cell), expected, "{formula}");
     }
 }
+
+#[test]
+fn yearfrac_keeps_annual_basis_and_leap_anniversary_rules() {
+    let mut wb = Workbook::new();
+    for (cell, formula, expected) in [
+        ("A1", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);0)", 1.0),
+        ("A2", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);1)", 365.0 / 366.0),
+        ("A3", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);2)", 365.0 / 360.0),
+        ("A4", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);3)", 1.0),
+        ("A5", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);4)", 359.0 / 360.0),
+        ("A6", "=YEARFRAC(DATE(2025;3;1);DATE(2024;2;29);1)", 1.0),
+        ("A7", "=YEARFRAC(DATE(2024;7;1);DATE(2026;5;15);1)", 2.0 - 47.0 / 366.0),
+        ("A8", "=YEARFRAC(DATE(2023;7;1);DATE(2024;6;30);1)", 1.0),
+        ("A9", "=YEARFRAC(DATE(2024;7;1);DATE(2025;6;30);1)", 364.0 / 366.0),
+    ] {
+        set(&mut wb, cell, formula);
+        let actual = show(&wb, cell).parse::<f64>().unwrap();
+        assert!((actual - expected).abs() < 1e-9, "{formula}: {actual}");
+    }
+    set(&mut wb, "A10", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);5)");
+    assert_eq!(show(&wb, "A10"), "Err:502");
+    let saved = ods::save(&wb);
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "A7"), show(&wb, "A7"));
+}

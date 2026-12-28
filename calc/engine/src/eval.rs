@@ -2413,6 +2413,33 @@ impl<'a> Ctx<'a> {
                 let european = truthy(self.opt_num(a, 2, 0.0)?);
                 num(days_360(start, end, european) as f64)
             }
+            YearFrac => {
+                argc(a, 2, 3)?;
+                let first = self.serial_parts(&a[0])?;
+                let second = self.serial_parts(&a[1])?;
+                let (start, end) = if first <= second { (first, second) } else { (second, first) };
+                let start_day = value::days_from_civil(start.0, start.1, start.2);
+                let end_day = value::days_from_civil(end.0, end.1, end.2);
+                let elapsed = (end_day - start_day) as f64;
+                let basis = self.opt_num(a, 2, 0.0)?.trunc() as i64;
+                num(match basis {
+                    0 | 4 => days_360(start, end, basis == 4) as f64 / 360.0,
+                    2 => elapsed / 360.0,
+                    3 => elapsed / 365.0,
+                    1 => {
+                        let length = (337 + value::days_in_month(start.0, 2)) as f64;
+                        let years = end.0 - start.0;
+                        // An anniversary of 29 February falls on 1 March in a common year.
+                        let anniversary = value::days_from_civil(end.0, start.1, 1) + start.2 - 1;
+                        if years == 1 && end_day < anniversary {
+                            elapsed / length
+                        } else {
+                            years as f64 + (end_day - anniversary) as f64 / length
+                        }
+                    }
+                    _ => return Err(err::ILLEGAL_ARGUMENT),
+                })
+            }
             Rank => {
                 argc(a, 2, 3)?;
                 let x = self.num(&a[0])?;
