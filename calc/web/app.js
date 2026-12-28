@@ -369,6 +369,27 @@
     return { comment: info.comments?.[key] ?? details?.comment ?? '', validation };
   }
 
+  function calendarDate(input) {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+    const formula = /^DATE\((\d{1,4});(\d{1,2});(\d{1,2})\)$/i.exec(input);
+    const match = iso || formula;
+    if (!match) return null;
+    const [, y, m, d] = match.map(Number);
+    if (y < 1 || m < 1 || m > 12 || d < 1) return null;
+    const date = new Date(0);
+    date.setUTCFullYear(y, m - 1, d);
+    if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+    return { iso: match.slice(1).map((part, i) => part.padStart(i ? 2 : 4, '0')).join('-'),
+      formula: 'DATE(' + [y, m, d].join(';') + ')' };
+  }
+
+  function dateRuleBounds(rule) {
+    const match = /cell-content-is-(not-)?between\(\s*(DATE\(\d+;\d+;\d+\))\s*[,;]\s*(DATE\(\d+;\d+;\d+\))\s*\)/i.exec(rule);
+    if (!match) return null;
+    const first = calendarDate(match[2]), last = calendarDate(match[3]);
+    return first && last ? { first, last, invert: !!match[1] } : null;
+  }
+
   // Apply the imported Stop rule for manual entries that have a literal constraint.
   function validationError(rule, input) {
     if (!rule?.stop || (!input && rule.allowEmpty) || input.startsWith('=')) return '';
@@ -382,6 +403,14 @@
       const valid = { '<': length < limit, '<=': length <= limit, '>': length > limit,
         '>=': length >= limit, '=': length === limit, '!=': length !== limit, '<>': length !== limit };
       return valid[lengthRule[1]] ? '' : error;
+    }
+    if (rule.rule.includes('cell-content-is-date()')) {
+      const parsed = calendarDate(input);
+      if (!parsed || !/^\d{4}-\d{2}-\d{2}$/.test(input)) return error;
+      const bounds = dateRuleBounds(rule.rule);
+      if (!bounds) return '';
+      const inside = parsed.iso >= bounds.first.iso && parsed.iso <= bounds.last.iso;
+      return inside !== bounds.invert ? '' : error;
     }
     const value = Number(input);
     if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
@@ -616,12 +645,12 @@
       });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
         const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
+        agg.textContent = `Sum ${sum} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
@@ -1023,7 +1052,7 @@
   }
 
   async function loadFile(file, version) {
-    say(`Opening ${file.name}ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦`);
+    say(`Opening ${file.name}ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
@@ -1196,7 +1225,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      status.textContent = 'Reading dataÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦';
+      status.textContent = 'Reading dataÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦';
       try {
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
@@ -1273,7 +1302,7 @@
     second.append(new Option('None', String(MAX_COL)));
     for (let col = range.c1; col <= range.c2; col++) {
       const cell = cells.get(range.r1 * MAX_COL + col);
-      const label = colName(col) + (cell?.text ? ' Ãƒâ€šÃ‚Â· ' + cell.text : '');
+      const label = colName(col) + (cell?.text ? ' ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + cell.text : '');
       first.append(new Option(label, String(col)));
       second.append(new Option(label, String(col)));
     }
@@ -1298,21 +1327,27 @@
     finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
+    const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const range = box(), target = sheet, version = documentVersion;
     const current = cellDetails(sel.r, sel.c).validation;
     const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
     $('validationTitle').textContent = 'Validation for ' + nameBox.value;
     const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
-    type.value = length ? 'length' : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
+    const dates = dateRuleBounds(current?.rule || '');
+    type.value = dates ? 'date' : length ? 'length' : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
     min.value = limits?.[1] || '';
     max.value = length?.[1] || limits?.[2] || '';
+    firstDate.value = dates?.first.iso || '';
+    lastDate.value = dates?.last.iso || '';
     status.textContent = '';
     type.onchange = () => {
-      $('validationBounds').hidden = type.value === 'list';
+      $('validationBounds').hidden = type.value === 'list' || type.value === 'date';
+      $('validationDates').hidden = type.value !== 'date';
+      firstDate.disabled = lastDate.disabled = type.value !== 'date';
       $('validationListLabel').hidden = type.value !== 'list';
       $('validationMinLabel').hidden = type.value === 'length';
-      max.disabled = type.value === 'list';
+      max.disabled = type.value === 'list' || type.value === 'date';
       min.disabled = max.disabled || type.value === 'length';
     };
     type.onchange();
@@ -1328,6 +1363,14 @@
           return;
         }
         rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
+      } else if (type.value === 'date') {
+        const first = calendarDate(firstDate.value), last = calendarDate(lastDate.value);
+        if (!first || !last || first.iso > last.iso) {
+          status.textContent = 'Enter a valid first and last date.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-date() and cell-content-is-between(' + first.formula + ',' + last.formula + ')';
       } else if (type.value === 'length') {
         const upper = Number(max.value);
         if (max.value === '' || !Number.isSafeInteger(upper) || upper < 0 || upper > 65535) {
@@ -1424,7 +1467,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('BuildingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦');
+    say('BuildingÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦');
     replaceDocument(async version => {
       const t0 = performance.now();
       const { result: formulas } = await call('wb_demo', rows);

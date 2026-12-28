@@ -81,10 +81,15 @@
       <option value="decimal">Decimal numbers</option>
       <option value="list">Values from a list</option>
       <option value="length">Maximum text length</option>
+      <option value="date">Date range</option>
     </select></label>
     <div id="validationBounds">
       <label id="validationMinLabel">Minimum <input type="number" step="any" id="validationMin"></label>
       <label>Maximum <input type="number" step="any" id="validationMax"></label>
+    </div>
+    <div id="validationDates" hidden>
+      <label>First date <input type="date" id="validationFirstDate"></label>
+      <label>Last date <input type="date" id="validationLastDate"></label>
     </div>
     <label id="validationListLabel" hidden>One value per line
       <textarea id="validationList" rows="5" cols="30" maxlength="4000"></textarea>
