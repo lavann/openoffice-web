@@ -370,7 +370,7 @@
     let validation = details?.validation;
     if (condition !== undefined) {
       validation = condition ? {
-        rule: condition, allowEmpty: true, stop: true,
+        rule: condition, allowEmpty: true, stop: true, authored: true,
         entries: Array.from(condition.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')),
       } : undefined;
     }
@@ -1276,12 +1276,27 @@
     return { source, r: rows[0], c: cols[0], height: rows[1] - rows[0], width: cols[1] - cols[0] };
   }
 
+  function validityRangeAddress(rule) {
+    const range = /^cell-content-is-in-list\(\s*\[([^\[\]]+)\]\s*\)$/i.exec(rule)?.[1];
+    return range && range.split(':').every(ref => /\$[a-z]+\$\d+$/i.test(ref)) ? range : '';
+  }
+
+  function absoluteValidityAddress(cells) {
+    const { source, r, c, width, height } = cells;
+    if (r < 0 || c < 0 || r + height > MAX_ROW || c + width > MAX_COL) {
+      throw new Error('The allowed cells are outside the sheet.');
+    }
+    const name = info.sheets[source].name.replaceAll("'", "''");
+    const absolute = (row, col) => '$' + colName(col) + '$' + (row + 1);
+    return "$'" + name + "'." + absolute(r, c) + ':.' + absolute(r + height - 1, c + width - 1);
+  }
+
   function validityRange(validation) {
     if (!validation?.stop) return null;
-    const range = /^cell-content-is-in-list\(\s*\[([^\[\]]+)\]\s*\)$/i.exec(validation.rule)?.[1];
-    if (!range || !range.split(':').every(ref => /\$[a-z]+\$\d+$/i.test(ref))) return null;
+    const range = validityRangeAddress(validation.rule);
+    if (!range) return null;
     try {
-      return currentLocalRange(range);
+      return validation.authored ? localRange(range) : currentLocalRange(range);
     } catch {
       return null;
     }
@@ -1520,6 +1535,7 @@
     finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
+    const listRange = $('validationRange');
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
     const range = box(), target = sheet, version = documentVersion;
@@ -1529,8 +1545,12 @@
     const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
     const dates = dateRuleBounds(current?.rule || '');
     const times = timeRuleBounds(current?.rule || '');
-    type.value = times ? 'time' : dates ? 'date' : length ? 'length' : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
+    const listAddress = validityRangeAddress(current?.rule || '');
+    type.value = times ? 'time' : dates ? 'date' : length ? 'length' : listAddress ? 'range'
+      : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
+    const liveList = validityRange(current);
+    listRange.value = liveList ? absoluteValidityAddress(liveList) : listAddress;
     min.value = limits?.[1] || '';
     max.value = length?.[1] || limits?.[2] || '';
     firstDate.value = dates?.first.iso || '';
@@ -1539,14 +1559,17 @@
     lastTime.value = times?.last.normalized || '';
     status.textContent = '';
     type.onchange = () => {
-      $('validationBounds').hidden = ['list','date','time'].includes(type.value);
+      const otherInput = ['list', 'range', 'date', 'time'].includes(type.value);
+      $('validationBounds').hidden = otherInput;
+      $('validationRangeLabel').hidden = type.value !== 'range';
+      listRange.disabled = type.value !== 'range';
       $('validationTimes').hidden = type.value !== 'time';
       firstTime.disabled = lastTime.disabled = type.value !== 'time';
       $('validationDates').hidden = type.value !== 'date';
       firstDate.disabled = lastDate.disabled = type.value !== 'date';
       $('validationListLabel').hidden = type.value !== 'list';
       $('validationMinLabel').hidden = type.value === 'length';
-      max.disabled = ['list','date','time'].includes(type.value);
+      max.disabled = otherInput;
       min.disabled = max.disabled || type.value === 'length';
     };
     type.onchange();
@@ -1562,6 +1585,14 @@
           return;
         }
         rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
+      } else if (type.value === 'range') {
+        try {
+          const address = absoluteValidityAddress(localRange(listRange.value.trim()));
+          rule = 'cell-content-is-in-list([' + address + '])';
+        } catch (error) {
+          status.textContent = error.message;
+          event.preventDefault();
+        }
       } else if (type.value === 'time') {
         const first = clockTime(firstTime.value), last = clockTime(lastTime.value);
         if (!first || !last || first.normalized > last.normalized) {

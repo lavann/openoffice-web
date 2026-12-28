@@ -263,7 +263,7 @@ What it does:
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal title.
   The edit is undoable and saves into the original chart object.
-- Formulas with 115 functions, cross-sheet references, named ranges, error values.
+- Spreadsheet functions, cross-sheet references, named ranges and error values.
 - Recalculates only what depends on an edit. Circular references return `Err:522` by
   default. With imported iteration enabled, static loops converge within the saved
   tolerance or return `Err:523`.
@@ -280,9 +280,10 @@ What it does:
 - Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
   editor checks common literal Stop rules on direct entry and plain-text paste. Direct
   formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.
-  An imported Stop list with an absolute local cell range checks the live source
-  values, including on another sheet. More complex formula criteria, recalculated
-  values and internal copies still need coverage.
+  Choose **Values from cells** to create a Stop list from a range, including on
+  another sheet. Imported and newly authored range lists check the live source
+  values. More complex formula criteria, recalculated values and internal copies
+  still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
 - A dedicated worker runs the embedded WebAssembly engine. Its code comes from the
   same HTML file. If a worker cannot start, the engine runs on the page. XML style
@@ -462,7 +463,7 @@ This check found more defects, all fixed and now tests:
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Verified on representative files |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | In progress |
-| 5 Scale | Less memory per cell; calculation off the main thread | In progress |
+| 5 Scale | Less memory per cell; calculation off the main thread | Verified on target workloads |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | In progress |
 
 Encrypted files and `.xlsx` import can be added at any stage.

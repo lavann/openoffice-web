@@ -94,6 +94,7 @@
       <option value="whole">Whole numbers</option>
       <option value="decimal">Decimal numbers</option>
       <option value="list">Values from a list</option>
+      <option value="range">Values from cells</option>
       <option value="length">Maximum text length</option>
       <option value="date">Date range</option>
       <option value="time">Time range</option>
@@ -112,6 +113,9 @@
     </div>
     <label id="validationListLabel" hidden>One value per line
       <textarea id="validationList" rows="5" cols="30" maxlength="4000"></textarea>
+    </label>
+    <label id="validationRangeLabel" hidden>Allowed cells
+      <input id="validationRange" type="text" maxlength="512" placeholder="A1:A10" autocomplete="off" spellcheck="false">
     </label>
     <p id="validationStatus" role="alert"></p>
     <div><button value="cancel" formnovalidate>Cancel</button>

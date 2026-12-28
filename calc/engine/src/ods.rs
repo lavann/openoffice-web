@@ -2136,7 +2136,7 @@ fn split_outside_quotes(text: &str, sep: char) -> Vec<&str> {
 // One address such as `$Sheet1.$A$1:.$B$3`, moved by the row and column operations.
 // With `collapse`, an area whose cells are all deleted shrinks onto the place they were,
 // as OpenOffice does for chart data and print ranges; otherwise it becomes #REF!.
-fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
+fn map_address(entry: &str, wb: &Workbook, moves: &[LineOp], collapse: bool) -> Option<String> {
     let parts = split_outside_quotes(entry, ':');
     if parts.len() > 2 {
         return None;
@@ -2164,7 +2164,7 @@ fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
     let mut b = second.map_or(a, |(_, b)| b);
     (a.sheet, b.sheet) = (sheet as i32, sheet as i32);
     let mut changed = false;
-    for op in wb.line_ops().iter().filter(|op| op.sheet == sheet) {
+    for op in moves.iter().filter(|op| op.sheet == sheet) {
         if collapse {
             let (lo, hi) = if op.rows { (a.row.min(b.row), a.row.max(b.row)) } else { (a.col.min(b.col), a.col.max(b.col)) };
             let (new_lo, new_hi) = op.span(lo, hi).unwrap_or((op.at, op.at));
@@ -2190,12 +2190,12 @@ fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
     Some(out)
 }
 
-fn map_validation_list(condition: &str, wb: &Workbook) -> Option<String> {
+pub(crate) fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineOp]) -> Option<String> {
     let expression = condition.strip_prefix("of:").or_else(|| condition.strip_prefix("oooc:"))
         .unwrap_or(condition);
     let argument = expression.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
     let range = argument.strip_prefix('[')?.strip_suffix(']')?;
-    let moved = map_address(range, wb, false)?;
+    let moved = map_address(range, wb, moves, false)?;
     let prefix = &condition[..condition.len() - expression.len()];
     Some(format!("{prefix}cell-content-is-in-list([{moved}])"))
 }
@@ -2239,7 +2239,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         let replacement = match mapping {
             Mapping::Addresses { collapse } => {
                 let entries = split_outside_quotes(&value, ' ');
-                let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, collapse)).collect();
+                let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, wb.line_ops(), collapse)).collect();
                 if mapped.iter().all(|m| m.is_none()) {
                     continue;
                 }
@@ -2247,7 +2247,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
                 joined.join(" ")
             }
             Mapping::ValidationList => {
-                let Some(moved) = map_validation_list(&value, wb) else { continue };
+                let Some(moved) = map_validation_list(&value, wb, wb.line_ops()) else { continue };
                 moved
             }
         };

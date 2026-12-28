@@ -1489,3 +1489,20 @@ fn structural_save_moves_the_source_of_a_native_range_list() {
     assert!(!content.contains(condition));
     assert_eq!(ods::load(&saved).unwrap().wb.input_text(list, 1, 0), "Red");
 }
+
+#[test]
+fn authored_range_list_tracks_a_source_moved_before_saving() {
+    use calc_engine::workbook::{Area, LineOp};
+    let mut wb = Workbook::new();
+    let list = wb.add_sheet("Allowed Values").unwrap();
+    wb.set_input(list, 0, 0, "Red").unwrap();
+    wb.set_input(list, 1, 0, "Blue").unwrap();
+    wb.set_input(list, 2, 0, "Amber").unwrap();
+    let area = Area { sheet: 0, r1: 0, r2: 0, c1: 2, c2: 2 };
+    wb.set_validation(area, "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])").unwrap();
+    wb.edit_lines(LineOp {sheet:list,rows:true,at:0,n:1,insert:true}).unwrap();
+    let validated = calc_engine::workbook::cell_key(0,0,2);
+    assert_eq!(&*wb.validations[&validated], "cell-content-is-in-list([$'Allowed Values'.$A$2:.$A$4])");
+    wb.undo().unwrap();
+    assert_eq!(&*wb.validations[&validated], "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])");
+}

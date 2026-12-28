@@ -1646,8 +1646,16 @@ impl Workbook {
                 Some(((sheet, moved), width))
             }).collect();
         }
-        self.validations = std::mem::take(&mut self.validations).into_iter()
-            .filter_map(|(key, rule)| op.key(key).map(|moved| (moved, rule))).collect();
+        let mut mapped_rules = FxMap::<Rc<str>, Rc<str>>::default();
+        let edits = std::mem::take(&mut self.validations);
+        self.validations = edits.into_iter().filter_map(|(key, rule)| {
+            let key = op.key(key)?;
+            let applied = mapped_rules.entry(rule.clone()).or_insert_with(|| {
+                crate::ods::map_validation_list(&rule, self, std::slice::from_ref(&op))
+                    .map(Rc::from).unwrap_or(rule)
+            });
+            Some((key, applied.clone()))
+        }).collect();
         self.comments = std::mem::take(&mut self.comments).into_iter()
             .filter_map(|(key, text)| op.key(key).map(|moved| (moved, text))).collect();
         self.style_from = self.style_from.iter().filter_map(|(k, v)| op.key(*k).map(|k| (k, *v))).collect();
