@@ -41,6 +41,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 #bar { flex-wrap: wrap; }
+#markInvalid[aria-pressed='true'] { background: #e8f0fe; border-color: #1a73e8; }
 #analysis { width: min(960px, 94vw); padding: 20px; border: 1px solid #c4c4c4; border-radius: 8px; color: inherit; }
 #analysis::backdrop { background: rgba(20, 33, 52, .3); }
 #analysis form, #analysis .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }

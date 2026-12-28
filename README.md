@@ -465,7 +465,9 @@ This check found more defects, all fixed and now tests:
 - Saving after structural edits requires readable formula references. When a formula
   could not be parsed, undo those structural edits before saving.
 - Saved absolute range lists and cell-linked numeric bounds follow the cells
-  they refer to when rows or columns move.
+  they refer to when rows or columns move. **Mark invalid data** circles cells
+  whose current values fail supported numeric rules, including calculated values.
+  The marks refresh when values or their limits change.
   Structural updates for conditional formatting and other formula-based validation
   criteria remain open. For a whole-number or decimal rule, use numbers or cell
   addresses for the minimum and maximum. **Validation** can
