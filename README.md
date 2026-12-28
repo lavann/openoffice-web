@@ -453,7 +453,8 @@ This check found more defects, all fixed and now tests:
   criteria, common financial and complex functions, constant arrays, multi-sheet
   aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks.
   `SUMIFS`, `COUNTIFS` and `AVERAGEIFS` support literal text and numeric criteria
-  across equally sized ranges. `XIRR` and
+  across equally sized ranges. `SUMPRODUCT` accepts range comparisons and
+  arithmetic as operands. `XIRR` and
   `XNPV` handle irregular payment dates using the actual day difference and a
   365-day basis. The original 880 exclusions included volatile
   values and dependent formulas.

@@ -1593,17 +1593,30 @@ impl<'a> Ctx<'a> {
                 argc(a, 1, 255)?;
                 enum Grid {
                     Range(Area),
-                    Constant(Vec<Vec<Value>>),
+                    Values(Vec<Vec<Value>>),
                 }
                 let mut grids = Vec::new();
                 let mut shape = None;
                 for expr in a {
-                    let (grid, dimensions) = if let Some(rows) = self.matrix(expr)? {
+                    let mut operation = expr;
+                    while let Expr::Paren(inner) = operation {
+                        operation = inner;
+                    }
+                    let matrix = match operation {
+                        Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+                            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, _, _) =>
+                            Some(self.native_matrix(operation)?),
+                        _ => self.matrix(expr)?,
+                    };
+                    let (grid, dimensions) = if let Some(rows) = matrix {
                         let dimensions = (rows.len() as u32, rows[0].len() as u32);
-                        (Grid::Constant(rows), dimensions)
+                        (Grid::Values(rows), dimensions)
                     } else {
-                        let area = self.range(expr)?;
-                        (Grid::Range(area), (area.r2 - area.r1 + 1, area.c2 - area.c1 + 1))
+                        match self.eval(expr) {
+                            Arg::R(area) => (Grid::Range(area), (area.r2 - area.r1 + 1, area.c2 - area.c1 + 1)),
+                            Arg::V(Value::Err(error)) => return Err(error),
+                            Arg::V(value) => (Grid::Values(vec![vec![value]]), (1, 1)),
+                        }
                     };
                     if shape.replace(dimensions).is_some_and(|previous| previous != dimensions) {
                         return Err(err::NO_VALUE);
@@ -1616,7 +1629,7 @@ impl<'a> Ctx<'a> {
                     for grid in &grids {
                         let value = match grid {
                             Grid::Range(area) => self.wb.value_at(area.sheet, area.r1 + row, area.c1 + col),
-                            Grid::Constant(rows) => rows[row as usize][col as usize].clone(),
+                            Grid::Values(rows) => rows[row as usize][col as usize].clone(),
                         };
                         match value {
                             Value::Num(n) => product *= n,
@@ -1630,7 +1643,7 @@ impl<'a> Ctx<'a> {
                 };
                 match &grids[0] {
                     Grid::Range(area) => self.each_cell(area, &mut |r, c, _| accumulate(r - area.r1, c - area.c1))?,
-                    Grid::Constant(rows) => {
+                    Grid::Values(rows) => {
                         for r in 0..rows.len() {
                             for c in 0..rows[r].len() {
                                 accumulate(r as u32, c as u32)?;

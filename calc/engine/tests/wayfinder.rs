@@ -1573,3 +1573,22 @@ fn explicit_matrix_if_selects_each_branch_without_exposing_unused_errors() {
     assert_eq!(show(&reopened,"D2"),"0.2");
     assert_eq!(show(&reopened,"E4"),"#N/A");
 }
+
+#[test]
+fn sumproduct_accepts_range_comparisons_and_numeric_expressions() {
+    let mut wb = Workbook::new();
+    for (address,value) in [
+        ("A1","-3"),("A2","0"),("A3","4"),("A4","7"),
+        ("B1","10"),("B2","20"),("B3","30"),("B4","40"),
+        ("D1","=SUMPRODUCT((A1:A4>0);B1:B4)"),
+        ("D2","=SUMPRODUCT((A1:A4>0)*(A1:A4<7);B1:B4)"),
+        ("D3","=SUMPRODUCT(A1:A4+1;B1:B4)"),
+        ("D4","=SUMPRODUCT(1;B1:B4)"),
+        ("D5","=SUMPRODUCT(IF(A1:A4>0;1;0);B1:B4)"),
+    ] {
+        set(&mut wb,address,value);
+    }
+    assert_eq!(["D1","D2","D3","D4","D5"].map(|a| show(&wb,a)),["70","30","470","#VALUE!","#VALUE!"]);
+    set(&mut wb,"A2","5");
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb,a)),["90","50","570"]);
+}
