@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterCriteria, FilterOperator, GridFilter, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterCriteria, FilterOperator, GridFilter, IterationSettings, LineOp, NativeArray, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -718,15 +718,19 @@ fn address(wb: &Workbook, a: &Area, out: &mut String) {
     }
 }
 
-fn validation_name(condition: &str) -> String {
+fn validation_name(rule: &ValidationRule) -> String {
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
-    condition.hash(&mut hash);
+    if rule.is_default_alert() {
+        rule.condition.hash(&mut hash);
+    } else {
+        rule.hash(&mut hash);
+    }
     format!("ow_rule_{:016x}", hash.finish())
 }
 
 fn validation_attr(wb: &Workbook, key: u64, out: &mut String) {
-    if let Some(rule) = wb.validations.get(&key).filter(|s| !s.is_empty()) {
+    if let Some(rule) = wb.validations.get(&key).filter(|rule| !rule.condition.is_empty()) {
         attr("table:content-validation-name", &validation_name(rule), out);
     }
 }
@@ -735,7 +739,7 @@ fn add_validations(xml: &mut String, wb: &Workbook) {
     if wb.validations.is_empty() {
         return;
     }
-    let rules: std::collections::BTreeSet<_> = wb.validations.values().filter(|s| !s.is_empty()).collect();
+    let rules: std::collections::BTreeSet<_> = wb.validations.values().filter(|rule| !rule.condition.is_empty()).collect();
     let mut definitions = String::new();
     for rule in rules {
         let name = validation_name(rule);
@@ -744,8 +748,22 @@ fn add_validations(xml: &mut String, wb: &Workbook) {
         }
         definitions.push_str("<table:content-validation");
         attr("table:name", &name, &mut definitions);
-        attr("table:condition", &format!("of:{rule}"), &mut definitions);
-        definitions.push_str(r#" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" table:allow-empty-cell="true" table:display-list="unsorted"><table:error-message table:display="true" table:message-type="stop"><text:p>Enter a permitted value.</text:p></table:error-message></table:content-validation>"#);
+        attr("table:condition", &format!("of:{}", rule.condition), &mut definitions);
+        definitions.push_str(r#" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" table:allow-empty-cell="true" table:display-list="unsorted"><table:error-message"#);
+        let disabled = rule.alert == ValidationAlert::Disabled;
+        attr("table:display", if disabled { "false" } else { "true" }, &mut definitions);
+        attr("table:message-type", if disabled { "stop" } else { rule.alert.symbol() }, &mut definitions);
+        if !rule.title.is_empty() {
+            attr("table:title", &rule.title, &mut definitions);
+        }
+        definitions.push('>');
+        let message = if rule.message.is_empty() { "Enter a permitted value." } else { &rule.message };
+        for paragraph in message.split('\n') {
+            definitions.push_str("<text:p>");
+            xml::escape(paragraph, &mut definitions);
+            definitions.push_str("</text:p>");
+        }
+        definitions.push_str("</table:error-message></table:content-validation>");
     }
     if definitions.is_empty() {
         return;
@@ -1029,9 +1047,9 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
             cells.push((r, c, None));
         }
     }
-    for (&key, condition) in &wb.validations {
+    for (&key, rule) in &wb.validations {
         let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
-        if key >> 32 == sheet as u64 && !condition.is_empty() && sh.get(r, c).is_none()
+        if key >> 32 == sheet as u64 && !rule.condition.is_empty() && sh.get(r, c).is_none()
             && !wb.comments.get(&key).is_some_and(|text| !text.is_empty()) {
             cells.push((r, c, None));
         }

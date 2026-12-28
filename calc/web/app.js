@@ -417,12 +417,15 @@
   function cellDetails(r, c) {
     const key = sheet * 2 ** 32 + c * MAX_ROW + r;
     const details = display?.details(sheet, originalIndex(r, true), originalIndex(c, false, true));
-    const condition = info.validations?.[key];
+    const authored = info.validations?.[key];
     let validation = details?.validation;
-    if (condition !== undefined) {
-      validation = condition ? {
-        rule: condition, allowEmpty: true, stop: true, authored: true,
-        entries: Array.from(condition.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')),
+    if (authored !== undefined) {
+      const [rule, mode = 'stop', title, message] = Array.isArray(authored) ? authored : [authored];
+      validation = rule ? {
+        rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
+        allowEmpty: true, stop: mode === 'stop', authored: true,
+        advice: mode === 'information' || mode === 'warning' ? mode : '',
+        entries: Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')),
       } : undefined;
     }
     return { comment: info.comments?.[key] ?? details?.comment ?? '', validation };
@@ -1705,10 +1708,15 @@
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
     const listRange = $('validationRange');
+    const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
+    const numeric = () => type.value === 'decimal' || type.value === 'whole';
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
     const range = box(), target = sheet, version = documentVersion;
     const current = cellDetails(sel.r, sel.c).validation;
+    alertMode.value = current?.mode || 'stop';
+    alertTitle.value = current?.title || '';
+    alertText.value = current?.message || '';
     const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
     $('validationTitle').textContent = 'Validation for ' + nameBox.value;
     const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
@@ -1730,6 +1738,7 @@
     type.onchange = () => {
       const otherInput = ['list', 'range', 'date', 'time'].includes(type.value);
       $('validationBounds').hidden = otherInput;
+      $('validationAlertOptions').hidden = !numeric();
       $('validationRangeLabel').hidden = type.value !== 'range';
       listRange.disabled = type.value !== 'range';
       $('validationTimes').hidden = type.value !== 'time';
@@ -1800,8 +1809,13 @@
     dialog.onclose = async () => {
       if (dialog.returnValue === 'cancel' || version !== documentVersion) return;
       if (dialog.returnValue === 'remove') rule = '';
-      await run(rule ? 'Applied validation' : 'Removed validation',
-        () => send('wb_validation', enc.encode(rule), target, range.r1, range.c1, range.r2, range.c2));
+      await run(rule ? 'Applied validation' : 'Removed validation', () => {
+        const bounds = [target, range.r1, range.c1, range.r2, range.c2];
+        if (!rule || !numeric()) return send('wb_validation', enc.encode(rule), ...bounds);
+        const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
+        const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
+        return send('wb_numeric_validation', bytes, ...bounds, mode);
+      });
       scroller.focus();
     };
     dialog.showModal();

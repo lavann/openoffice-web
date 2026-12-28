@@ -454,9 +454,10 @@ This check found more defects, all fixed and now tests:
   could not be parsed, undo those structural edits before saving.
 - Saved absolute range lists follow their source cells when rows or columns move.
   Structural updates for conditional formatting and other formula-based validation
-  criteria remain open. Existing whole-number and decimal Information and Warning
-  alerts show the saved title and message during direct entry. Enter accepts an
-  Information alert and declines a Warning alert, as in OpenOffice. Page-anchored
+  criteria remain open. For a whole-number or decimal rule, **Validation** can
+  save a Stop, Warning, Information or disabled alert with a custom title and
+  message. Enter accepts an Information alert and declines a Warning alert, as
+  in OpenOffice. Page-anchored
   charts and images retain their positions.
 - Simple two-axis pivots can be refreshed and re-exported. Embedded chart previews use
   current data, and literal chart titles can be edited in place. Advanced pivot layouts

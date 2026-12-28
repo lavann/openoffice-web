@@ -8,7 +8,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, FilterOperator, Workbook};
+use workbook::{Area, FilterOperator, ValidationAlert, ValidationRule, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -353,13 +353,22 @@ pub extern "C" fn wb_info() {
         }
         s.push(']');
         s.push_str(",\"validations\":{");
-        for (i, (key, condition)) in wb.validations.iter().enumerate() {
+        for (i, (key, rule)) in wb.validations.iter().enumerate() {
             if i > 0 {
                 s.push(',');
             }
             json_string(&key.to_string(), &mut s);
             s.push(':');
-            json_string(condition, &mut s);
+            if rule.is_default_alert() || rule.condition.is_empty() {
+                json_string(&rule.condition, &mut s);
+            } else {
+                s.push('[');
+                for (index, value) in [rule.condition.as_str(), rule.alert.symbol(), &rule.title, &rule.message].into_iter().enumerate() {
+                    if index != 0 { s.push(','); }
+                    json_string(value, &mut s);
+                }
+                s.push(']');
+            }
         }
         s.push('}');
         s.push_str(",\"rowVisibility\":[");
@@ -467,6 +476,24 @@ pub unsafe extern "C" fn wb_validation(
     let condition = input(ptr, len);
     count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
 }
+
+/// Applies an authored numeric rule and its alert text.
+/// # Safety
+/// The buffer must contain condition-newline-title-newline-message in UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_numeric_validation(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, alert: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
+    let ([condition, title, message], Some(alert)) = (fields.as_slice(), ValidationAlert::from_index(alert)) else {
+        return count_or_error(Err("Invalid numeric validation.".into()));
+    };
+    let rule = ValidationRule {
+        condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
+    };
+    count_or_error(WB.with(|w| w.borrow_mut().set_validation_rule(area(sheet, r1, c1, r2, c2), rule)))
+}
+
 
 #[no_mangle]
 pub extern "C" fn wb_show_rows(sheet: u32, start: u32, end: u32, hidden: u32) -> i32 {

@@ -137,6 +137,17 @@
     <label id="validationRangeLabel" hidden>Allowed cells
       <input id="validationRange" type="text" maxlength="512" placeholder="A1:A10" autocomplete="off" spellcheck="false">
     </label>
+    <fieldset id="validationAlertOptions">
+      <legend>Invalid input</legend>
+      <label>Alert <select id="validationAlertMode">
+        <option value="stop">Stop</option>
+        <option value="warning">Warning</option>
+        <option value="information">Information</option>
+        <option value="none">No alert</option>
+      </select></label>
+      <label>Title <input id="validationAlertTitle" maxlength="255" autocomplete="off"></label>
+      <label>Message <textarea id="validationAlertText" rows="2" cols="32" maxlength="4000"></textarea></label>
+    </fieldset>
     <p id="validationStatus" role="alert"></p>
     <div><button value="cancel" formnovalidate>Cancel</button>
       <button value="remove" formnovalidate>Remove</button>

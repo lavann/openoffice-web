@@ -435,13 +435,56 @@ impl GridFilter {
     }
 }
 
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ValidationAlert {
+    Stop,
+    Warning,
+    Information,
+    Disabled,
+}
+
+impl ValidationAlert {
+    pub(crate) fn from_index(index: u32) -> Option<Self> {
+        Some(match index {
+            0 => Self::Stop,
+            1 => Self::Warning,
+            2 => Self::Information,
+            3 => Self::Disabled,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::Stop => "stop",
+            Self::Warning => "warning",
+            Self::Information => "information",
+            Self::Disabled => "none",
+        }
+    }
+}
+
+#[derive(Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ValidationRule {
+    pub condition: String,
+    pub(crate) alert: ValidationAlert,
+    pub(crate) title: String,
+    pub(crate) message: String,
+}
+
+impl ValidationRule {
+    pub(crate) fn is_default_alert(&self) -> bool {
+        self.alert == ValidationAlert::Stop && self.title.is_empty() && self.message.is_empty()
+    }
+}
+
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
-    Validation(Vec<(u64, Option<Rc<str>>)>),
+    Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<String> },
     Chart { part: String, before: Option<ChartChanges> },
     Pivot { name: String, before: Option<Area>, cells: Vec<Change> },
@@ -449,7 +492,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, Area>, charts: FxMap<String, ChartChanges> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, Area>, charts: FxMap<String, ChartChanges> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -539,7 +582,7 @@ pub struct Workbook {
     pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
     pub(crate) database_range_names: Vec<String>,
-    pub validations: FxMap<u64, Rc<str>>,
+    pub validations: FxMap<u64, Rc<ValidationRule>>,
     current: Vec<Change>,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -1316,18 +1359,35 @@ impl Workbook {
     }
 
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
+        self.set_validation_rule(area, ValidationRule {
+            condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),
+        })
+    }
+
+    pub(crate) fn set_validation_rule(&mut self, area: Area, rule: ValidationRule) -> Result<usize, String> {
         self.check_editable(area.sheet, area.r1, area.c1)?;
         self.check_editable(area.sheet, area.r2, area.c2)?;
         let count = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
-        if count > 100000 || condition.len() > 4096 {
+        if count > 100000 || rule.condition.len() > 4096 {
             return Err("Choose up to 100,000 cells and a validation rule up to 4,096 bytes.".into());
         }
-        let condition: Rc<str> = condition.into();
+        if rule.title.chars().count() > 255 || rule.message.chars().count() > 4000
+            || rule.title.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+            || rule.message.chars().any(|c| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{fffe}' | '\u{ffff}'))
+        {
+            return Err("Use a title of up to 255 characters and a message of up to 4,000 characters.".into());
+        }
+        if rule.alert != ValidationAlert::Stop && !(rule.condition.starts_with("cell-content-is-whole-number()")
+            || rule.condition.starts_with("cell-content-is-decimal-number()"))
+        {
+            return Err("Warning and Information alerts are available for numeric rules.".into());
+        }
+        let rule = Rc::new(rule);
         let mut changes = Vec::with_capacity(count as usize);
         for r in area.r1..=area.r2 {
             for c in area.c1..=area.c2 {
                 let key = cell_key(area.sheet, r, c);
-                changes.push((key, self.validations.insert(key, condition.clone())));
+                changes.push((key, self.validations.insert(key, rule.clone())));
             }
         }
         self.undo.push(Step::Validation(changes));
@@ -1809,13 +1869,15 @@ impl Workbook {
                 Some(((sheet, moved), width))
             }).collect();
         }
-        let mut mapped_rules = FxMap::<Rc<str>, Rc<str>>::default();
+        let mut mapped_rules = FxMap::<Rc<ValidationRule>, Rc<ValidationRule>>::default();
         let edits = std::mem::take(&mut self.validations);
         self.validations = edits.into_iter().filter_map(|(key, rule)| {
             let key = op.key(key)?;
             let applied = mapped_rules.entry(rule.clone()).or_insert_with(|| {
-                crate::ods::map_validation_list(&rule, self, std::slice::from_ref(&op))
-                    .map(Rc::from).unwrap_or(rule)
+                match crate::ods::map_validation_list(&rule.condition, self, std::slice::from_ref(&op)) {
+                    Some(condition) => Rc::new(ValidationRule { condition, ..(*rule).clone() }),
+                    None => rule,
+                }
             });
             Some((key, applied.clone()))
         }).collect();

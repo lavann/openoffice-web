@@ -92,3 +92,4 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #resizeRowDialog form { display: grid; gap: 12px; }
 #rowHeightPixels { width: 100px; }
 #resizeRowDialog::backdrop { background: rgba(20,33,52,.3); }
+#validationAdviceMessage { white-space: pre-wrap; }

@@ -245,13 +245,13 @@ const CalcDisplay = (() => {
     for (const definition of all(content, 'table', 'content-validation')) {
       const error = elements(definition).find(node => is(node, 'table', 'error-message'));
       const rule = attr(definition, 'table', 'condition').replace(/^\w+:/, '');
-      const message = all(error, 'text', 'p').map(p => p.textContent).join(' ');
+      const message = all(error, 'text', 'p').map(p => p.textContent).join('\n');
       const mode = error && attr(error, 'table', 'display') !== 'false'
         ? attr(error, 'table', 'message-type') || 'stop' : '';
       const list = /^cell-content-is-in-list\((.*)\)$/.exec(rule);
       const entries = list && Array.from(list[1].matchAll(/"((?:[^"]|"")*)"/g), match => match[1].replaceAll('""', '"'));
       validations.set(attr(definition, 'table', 'name'), {
-        rule, message, entries,
+        rule, message, entries, mode: mode || 'none',
         allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
         stop: mode === 'stop',
         advice: /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)

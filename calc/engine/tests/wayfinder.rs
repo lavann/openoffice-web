@@ -1502,9 +1502,9 @@ fn authored_range_list_tracks_a_source_moved_before_saving() {
     wb.set_validation(area, "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])").unwrap();
     wb.edit_lines(LineOp {sheet:list,rows:true,at:0,n:1,insert:true}).unwrap();
     let validated = calc_engine::workbook::cell_key(0,0,2);
-    assert_eq!(&*wb.validations[&validated], "cell-content-is-in-list([$'Allowed Values'.$A$2:.$A$4])");
+    assert_eq!(wb.validations[&validated].condition, "cell-content-is-in-list([$'Allowed Values'.$A$2:.$A$4])");
     wb.undo().unwrap();
-    assert_eq!(&*wb.validations[&validated], "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])");
+    assert_eq!(wb.validations[&validated].condition, "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])");
 }
 
 #[test]
