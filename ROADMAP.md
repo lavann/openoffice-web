@@ -39,6 +39,7 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   persist as a native ODS database filter and can be reopened and cleared.
   Supported imports retain their database range and can combine flat AND/OR
   criteria. Reapply a filter after changing its source values, as in OpenOffice.
+  Copy skips filtered-out rows and adjusts formulas to the pasted positions.
   Nested criteria and filter outputs to other ranges remain open. Supported
   two-axis pivots update values, labels and
   aggregation in place, can exchange row and column fields, and resize when the

@@ -1197,31 +1197,48 @@
     const b = box(), source = sheet, used = info.sheets[source];
     const range = { ...b, r2: Math.min(b.r2, Math.max(used.rows - 1, b.r1)),
       c2: Math.min(b.c2, Math.max(used.cols - 1, b.c1)) };
-    const { text: engineText } = await call('wb_copy', source, b.r1, b.c1, b.r2, b.c2);
+    const filtered = info.gridFilters?.some(([index, , , active]) => index === source && active)
+      || display?.sheets[source]?.rowStyles.some(run => run.filtered);
+    const [values, mask] = await Promise.all([
+      call('wb_copy', source, range.r1, range.c1, range.r2, range.c2),
+      filtered ? call('wb_copy_row_mask', source, range.r1, range.r2) : { text: '' },
+    ]);
     if (request !== activeRequest) return null;
+    const engineText = values.text;
     const text = await formattedCopy(engineText, range);
-    return { sheet: source, ...range, text, engineText };
+    return { sheet: source, ...range, text, engineText, rowMask: mask.text };
+  }
+
+  function copiedRows(text, rowMask) {
+    return rowMask ? text.split('\n').filter((_, row) => row >= rowMask.length || rowMask[row] === '1').join('\n') : text;
   }
 
   async function copyOut(e, cut) {
     if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
-    if (copyCache) {
-      e.clipboardData.setData('text/plain', copyCache.text);
+    const cached = copyCache;
+    const data = cached || await prepareCopy();
+    if (request !== activeRequest || !data) return;
+    copyCache = data;
+    const rowMask = cut ? '' : data.rowMask;
+    if (rowMask && !rowMask.includes('1')) {
+      say('No visible rows to copy.');
+      return;
+    }
+    const text = copiedRows(data.text, rowMask);
+    if (cached) {
+      e.clipboardData.setData('text/plain', text);
     } else {
-      const data = await prepareCopy();
-      if (request !== activeRequest) return;
-      copyCache = data;
       try {
-        await navigator.clipboard.writeText(data.text);
+        await navigator.clipboard.writeText(text);
       } catch {
         say('Selection ready. Press Copy or Cut again to put it on the clipboard.');
         return;
       }
     }
-    if (request !== activeRequest || !copyCache) return;
-    clip = { ...copyCache, cut };
+    if (request !== activeRequest) return;
+    clip = { ...data, text, rowMask, cut };
     say(cut ? 'Cut: the cells move when you paste.' : 'Copied.');
   }
   document.addEventListener('copy', e => copyOut(e, false));
@@ -1237,9 +1254,12 @@
       const source = clip, request = activeRequest;
       const current = await call('wb_copy', clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
       if (request !== activeRequest || source !== clip) return;
-      if (current.text === clip.engineText) {
+      if (copiedRows(current.text, source.rowMask) === copiedRows(source.engineText, source.rowMask)) {
         const from = clip;
-        const result = await run(from.cut ? 'Moved' : 'Pasted', () => call('wb_copy_cells', from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
+        const coordinates = [from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2];
+        const result = await run(from.cut ? 'Moved' : 'Pasted', () => from.rowMask
+          ? send('wb_copy_masked_cells', enc.encode(from.rowMask), ...coordinates)
+          : call('wb_copy_cells', ...coordinates, from.cut ? 1 : 0));
         if (result >= 0 && from.cut && clip === from) clip = null;
         return;
       }

@@ -963,6 +963,37 @@ pub extern "C" fn wb_copy(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
     out(s.into_bytes());
 }
 
+/// Returns a row mask for the filtered cells in a copied area.
+#[no_mangle]
+pub extern "C" fn wb_copy_row_mask(sheet: u32, first: u32, last: u32) {
+    let mask = WB.with(|w| {
+        let wb = w.borrow();
+        if sheet as usize >= wb.sheets.len() {
+            return Vec::new();
+        }
+        let first = first.min(formula::MAX_ROW - 1);
+        let last = last.min(formula::MAX_ROW - 1);
+        (first..=last).map(|row| if wb.filtered_row(sheet as u16, row) { b'0' } else { b'1' }).collect::<Vec<_>>()
+    });
+    out(if mask.contains(&b'0') { mask } else { Vec::new() });
+}
+
+/// Copies the saved visible-row projection, preserving formats and relative formulas.
+/// # Safety
+/// The buffer must contain the copy-time row mask in UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_copy_masked_cells(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    to_sheet: u32, dr1: u32, dc1: u32, dr2: u32, dc2: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let mask = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.copy_masked_range(area(sheet, r1, c1, r2, c2), area(to_sheet, dr1, dc1, dr2, dc2), mask)
+    }))
+}
+
 /// Copies or moves a block of cells. Relative references are adjusted as in OpenOffice.
 #[no_mangle]
 pub extern "C" fn wb_copy_cells(
