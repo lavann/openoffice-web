@@ -247,11 +247,12 @@ What it does:
   column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot.
   Text filters support **Contains text**, **Equals text** and **Match case**. To
   filter by number, choose one column and a comparison such as **At least**.
+  **Add condition** combines rules with **All conditions** or **Any condition**.
   **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The ODS keeps
   the criterion and row visibility as a native database filter. Choose **Analyse**
   within the filtered range to see the saved criterion, or **Clear grid filter** to
-  remove it. Supported single-condition filters in named and unnamed ranges can
-  be edited. Clearing a named filter keeps its database range. Filtering a new
+  remove it. Supported filters with one condition or a flat AND/OR group can be
+  edited in named and unnamed ranges. Clearing a named filter keeps its database range. Filtering a new
   range restores the rows hidden by the previous filter. With a single cell
   selected elsewhere, Calc uses the surrounding block.
   **Save pivot with filtered source**

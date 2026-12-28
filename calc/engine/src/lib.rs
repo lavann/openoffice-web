@@ -8,7 +8,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, FilterOperator, ValidationAlert, ValidationRule, Workbook};
+use workbook::{Area, FilterClause, FilterJoin, FilterOperator, ValidationAlert, ValidationRule, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -416,13 +416,24 @@ pub extern "C" fn wb_info() {
             }
             s.push_str(&format!("\",{},", filter.active));
             if let Some(criteria) = &filter.criteria {
+                let first = &criteria.clauses[0];
                 s.push_str(&format!("[{},{},{},", criteria.first_col, criteria.last_col,
-                    criteria.field.map_or(-1, |col| col as i32)));
-                json_string(&criteria.query, &mut s);
+                    first.field.map_or(-1, |col| col as i32)));
+                json_string(criteria.query(), &mut s);
                 s.push(',');
-                json_string(criteria.operator.symbol(), &mut s);
-                s.push_str(if criteria.case_sensitive { ",true" } else { ",false" });
-                s.push(']');
+                json_string(first.operator.symbol(), &mut s);
+                s.push_str(if first.case_sensitive { ",true," } else { ",false," });
+                json_string(criteria.join.symbol(), &mut s);
+                s.push_str(",[");
+                for (index, clause) in criteria.clauses.iter().enumerate() {
+                    if index != 0 { s.push(','); }
+                    s.push_str(&format!("[{},", clause.field.map_or(-1, |col| col as i32)));
+                    json_string(&clause.query, &mut s);
+                    s.push(',');
+                    json_string(clause.operator.symbol(), &mut s);
+                    s.push_str(if clause.case_sensitive { ",true]" } else { ",false]" });
+                }
+                s.push_str("]]");
             } else {
                 s.push_str("null");
             }
@@ -562,6 +573,37 @@ pub unsafe extern "C" fn wb_grid_filter_criteria(
             sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
             (first, last), u32::try_from(field).ok(), operator, query, case_sensitive,
         )
+    }))
+}
+
+/// Saves a group of worksheet filter conditions and their resulting row visibility.
+/// # Safety
+/// The buffer contains tab-separated conditions and a mask after a blank delimiter line.
+#[no_mangle]
+pub unsafe extern "C" fn wb_grid_filter_clauses(
+    sheet: u32, start: u32, first: u32, last: u32, any: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let (rules, mask) = data.split_once("\n\n").ok_or("Invalid filter data.")?;
+        if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
+            return Err("Invalid row filter data.".into());
+        }
+        let clauses = rules.lines().map(|line| {
+            let parts: Vec<_> = line.splitn(4, '\t').collect();
+            let [column, operator, case, query] = parts.as_slice() else {
+                return Err("Invalid filter condition.");
+            };
+            let field = Some(column.parse::<u32>().map_err(|_| "Choose a filter column.")?);
+            let operator = FilterOperator::parse(operator).ok_or("Invalid filter operator.")?;
+            let case_sensitive = case.parse::<bool>().map_err(|_| "Invalid filter case setting.")?;
+            Ok(FilterClause { field, operator, case_sensitive, query: (*query).into() })
+        }).collect::<Result<_, _>>()?;
+        let join = if any == 0 { FilterJoin::All } else { FilterJoin::Any };
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_grid_filter_clauses(sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
+            (first, last), clauses, join)
     }))
 }
 

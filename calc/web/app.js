@@ -1297,8 +1297,12 @@
       }
     }
     const filterSeed = restore && ['r1', 'r2', 'c1', 'c2'].every(key => restore[key] === range[key])
-      ? { field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3], operator: saved[4][4], caseSensitive: saved[4][5] }
-      : null;
+      ? {
+        field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3], operator: saved[4][4], caseSensitive: saved[4][5],
+        join: saved[4][6], clauses: saved[4][7]?.map(([field, query, operator, caseSensitive]) => ({
+          field: field < 0 ? -1 : field - range.c1, query, operator, caseSensitive,
+        })),
+      } : null;
     if (!filterSeed) {
       range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
       range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
@@ -1350,11 +1354,20 @@
       indices, method: preset.method, name: preset.name,
       writePivot: preset.outputRange ? (headers, rows, method, swapAxes, current) =>
         refreshPivotValues(preset, headers, rows, method, swapAxes, () => current() && version === documentVersion) : null,
-    }, preset ? null : async ({ mask, field, operator, query, caseSensitive }) => {
+    }, preset ? null : async ({ mask, clauses, join }) => {
       if (version !== documentVersion) return;
-      const column = field < 0 ? -1 : range.c1 + field;
-      await run('Applied grid filter', () => send('wb_grid_filter_criteria',
-        enc.encode([query, operator, caseSensitive, mask].join('\n')), source, range.r1 + 1, range.c1, range.c2, column));
+      const area = [source, range.r1 + 1, range.c1, range.c2];
+      if (clauses.length === 1) {
+        const { field, operator, query, caseSensitive } = clauses[0];
+        const column = field < 0 ? -1 : range.c1 + field;
+        await run('Applied grid filter', () => send('wb_grid_filter_criteria',
+          enc.encode([query, operator, caseSensitive, mask].join('\n')), ...area, column));
+      } else {
+        const filters = clauses.map(({ field, operator, caseSensitive, query }) =>
+          [range.c1 + field, operator, caseSensitive, query].join('\t')).join('\n');
+        await run('Applied grid filter', () => send('wb_grid_filter_clauses',
+          enc.encode(filters + '\n\n' + mask), ...area, Number(join === 'or')));
+      }
     }, filterSeed);
   }
 

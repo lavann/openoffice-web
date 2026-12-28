@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterCriteria, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -819,6 +819,78 @@ fn literal_substring(pattern: &str) -> Option<String> {
     if query.is_empty() || query.len() > 4096 { None } else { Some(query) }
 }
 
+fn parse_filter_clause(attrs: &str, area: Area) -> Option<FilterClause> {
+    let datatype = xml::attr(attrs, "table:data-type");
+    let raw = xml::attr(attrs, "table:operator")?;
+    let operator = if raw == "=" && datatype.as_deref().unwrap_or("text") == "text" {
+        FilterOperator::TextEquals
+    } else {
+        FilterOperator::parse(&raw)?
+    };
+    let numeric = operator.numeric();
+    let col = xml::attr(attrs, "table:field-number")?.parse::<u32>().ok()?;
+    if col > area.c2 - area.c1 {
+        return None;
+    }
+    let value = xml::attr(attrs, "table:value")?;
+    let query = match operator {
+        FilterOperator::Contains => literal_substring(&value)?,
+        FilterOperator::TextEquals => value.into_owned(),
+        _ if datatype.as_deref() == Some("number") => value.parse::<f64>().ok().filter(|n| n.is_finite())?.to_string(),
+        _ => return None,
+    };
+    let case_sensitive = !numeric && xml::attr(attrs, "table:case-sensitive").as_deref() == Some("true");
+    Some(FilterClause { field: Some(area.c1 + col), query, operator, case_sensitive })
+}
+
+fn parse_filter_group(xml: &str, area: Area) -> Result<Option<(Vec<FilterClause>, FilterJoin)>, String> {
+    let mut reader = Reader::new(xml);
+    let mut join = None;
+    let mut open = false;
+    let mut clauses = Vec::new();
+    while let Some(event) = reader.next()? {
+        match event {
+            Ev::Start { name: name @ ("table:filter-and" | "table:filter-or"), empty: false, .. }
+                if join.is_none() && clauses.is_empty() =>
+            {
+                join = Some(if name.ends_with("and") { FilterJoin::All } else { FilterJoin::Any });
+                open = true;
+            }
+            Ev::Start { name: "table:filter-condition", attrs, empty } if join.is_none() || open => {
+                let Some(clause) = parse_filter_clause(attrs, area) else { return Ok(None) };
+                clauses.push(clause);
+                if !empty {
+                    reader.skip()?;
+                }
+            }
+            Ev::End { name: "table:filter-and" | "table:filter-or" } => open = false,
+            Ev::Start { .. } => return Ok(None),
+            _ => {}
+        }
+    }
+    if clauses.is_empty() || open || (join.is_none() && clauses.len() != 1) {
+        return Ok(None);
+    }
+
+    let join = join.unwrap_or(FilterJoin::All);
+    if join == FilterJoin::Any {
+        let first = &clauses[0];
+        if !first.operator.numeric() && clauses.iter().all(|clause| clause.operator == first.operator
+            && clause.query == first.query && clause.case_sensitive == first.case_sensitive)
+        {
+            let mut fields: Vec<_> = clauses.iter().filter_map(|clause| clause.field).collect();
+            fields.sort_unstable();
+            fields.dedup();
+            if fields.into_iter().eq(area.c1..=area.c2) {
+                let mut clause = first.clone();
+                clause.field = None;
+                return Ok(Some((vec![clause], FilterJoin::All)));
+            }
+        }
+    }
+    Ok(Some((clauses, join)))
+}
+
 fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
     let Some(start) = xml.find("<table:database-ranges") else { return Ok(()) };
     let mut reader = Reader::new(&xml[start..]);
@@ -857,75 +929,35 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                 if area.r1 == area.r2 || wb.grid_filters.contains_key(&sheet) {
                     continue;
                 }
-                let mut filter = Reader::new(element_body(&xml[start..], body, reader.pos(), empty));
-                let (mut query, mut operation, mut sensitive, mut fields, mut disjunction, mut supported) =
-                    (None, None, None, Vec::new(), false, true);
-                while let Some(child) = filter.next()? {
-                    match child {
-                        Ev::Start { name: "table:filter", attrs, .. } => {
-                            if xml::attr(attrs, "table:target-range-address").is_some()
-                                || xml::attr(attrs, "table:condition-source-range-address").is_some()
-                                || xml::attr(attrs, "table:display-duplicates").as_deref() == Some("false")
-                            {
-                                supported = false;
-                                break;
-                            }
+                let content = element_body(&xml[start..], body, reader.pos(), empty);
+                let mut children = Reader::new(content);
+                let mut parsed = None;
+                while let Some(event) = children.next()? {
+                    if let Ev::Start { name, attrs, empty } = event {
+                        let inner = children.pos();
+                        if !empty {
+                            children.skip()?;
                         }
-                        Ev::Start { name: "table:filter-or", .. } => disjunction = true,
-                        Ev::Start { name: "table:filter-and", .. } => { supported = false; break; }
-                        Ev::Start { name: "table:filter-condition", attrs, .. } => {
-                            let datatype = xml::attr(attrs, "table:data-type");
-                            let operator = xml::attr(attrs, "table:operator").and_then(|op| {
-                                if op == "=" && datatype.as_deref().unwrap_or("text") == "text" {
-                                    Some(FilterOperator::TextEquals)
-                                } else {
-                                    FilterOperator::parse(&op)
-                                }
-                            });
-                            let Some(operator) = operator else { supported = false; break };
-                            let field = xml::attr(attrs, "table:field-number").and_then(|s| s.parse::<u32>().ok());
-                            let case_sensitive = !operator.numeric() && xml::attr(attrs, "table:case-sensitive").as_deref() == Some("true");
-                            let term = xml::attr(attrs, "table:value").and_then(|s| match operator {
-                                FilterOperator::Contains => literal_substring(&s),
-                                FilterOperator::TextEquals => Some(s.into_owned()),
-                                _ if datatype.as_deref() == Some("number") =>
-                                    s.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string()),
-                                _ => None,
-                            });
-                            match (field, term) {
-                                (Some(field), Some(term)) if field <= area.c2 - area.c1
-                                    && operation.is_none_or(|old| old == operator)
-                                    && sensitive.is_none_or(|old| old == case_sensitive)
-                                    && query.as_ref().is_none_or(|old| *old == term) =>
-                                {
-                                    fields.push(area.c1 + field);
-                                    query = Some(term);
-                                    operation = Some(operator);
-                                    sensitive = Some(case_sensitive);
-                                }
-                                _ => { supported = false; break; }
-                            }
+                        if name != "table:filter" {
+                            continue;
                         }
-                        _ => {}
+                        if xml::attr(attrs, "table:target-range-address").is_some()
+                            || xml::attr(attrs, "table:condition-source-range-address").is_some()
+                            || xml::attr(attrs, "table:display-duplicates").as_deref() == Some("false")
+                        {
+                            break;
+                        }
+                        parsed = parse_filter_group(element_body(content, inner, children.pos(), empty), area)?;
+                        break;
                     }
                 }
-                let Some(operator) = operation.filter(|_| supported && !fields.is_empty()) else { continue };
-                fields.sort_unstable();
-                fields.dedup();
-                let field = if fields.len() == 1 {
-                    fields.first().copied()
-                } else if !operator.numeric() && disjunction && fields.iter().copied().eq(area.c1..=area.c2) {
-                    None
-                } else {
-                    continue;
-                };
+                let Some((clauses, join)) = parsed else { continue };
                 let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
                 wb.grid_filters.insert(sheet, GridFilter {
                     start: area.r1 + 1, matches, active: true,
                     original_rows: Some((area.r1 + 1, area.r2 + 1)),
                     criteria: Some(FilterCriteria {
-                        name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, field,
-                        query: query.unwrap(), operator, case_sensitive: sensitive.unwrap_or(false),
+                        name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, clauses, join,
                     }),
                     imported, detached: None, modified: false,
                 });
@@ -939,26 +971,39 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
 
 fn filter_condition_xml(criteria: &FilterCriteria) -> String {
     let mut output = String::from("<table:filter>");
-    let first = criteria.field.unwrap_or(criteria.first_col);
-    let last = criteria.field.unwrap_or(criteria.last_col);
-    if first < last {
-        output.push_str("<table:filter-or>");
+    let grouped = criteria.clauses.len() > 1
+        || (criteria.clauses[0].field.is_none() && criteria.first_col != criteria.last_col);
+    let group = if criteria.clauses.len() == 1 || criteria.join == FilterJoin::Any {
+        "table:filter-or"
+    } else {
+        "table:filter-and"
+    };
+    if grouped {
+        output.push('<');
+        output.push_str(group);
+        output.push('>');
     }
-    let operator = criteria.operator;
-    let operand = if operator == FilterOperator::Contains { filter_pattern(&criteria.query) } else { criteria.query.clone() };
-    for col in first..=last {
-        output.push_str("<table:filter-condition");
-        attr("table:field-number", &(col - criteria.first_col).to_string(), &mut output);
-        attr("table:data-type", if operator.numeric() { "number" } else { "text" }, &mut output);
-        if !operator.numeric() {
-            attr("table:case-sensitive", if criteria.case_sensitive { "true" } else { "false" }, &mut output);
+    for clause in &criteria.clauses {
+        let first = clause.field.unwrap_or(criteria.first_col);
+        let last = clause.field.unwrap_or(criteria.last_col);
+        let operator = clause.operator;
+        let operand = if operator == FilterOperator::Contains { filter_pattern(&clause.query) } else { clause.query.clone() };
+        for col in first..=last {
+            output.push_str("<table:filter-condition");
+            attr("table:field-number", &(col - criteria.first_col).to_string(), &mut output);
+            attr("table:data-type", if operator.numeric() { "number" } else { "text" }, &mut output);
+            if !operator.numeric() {
+                attr("table:case-sensitive", if clause.case_sensitive { "true" } else { "false" }, &mut output);
+            }
+            attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, &mut output);
+            attr("table:value", &operand, &mut output);
+            output.push_str("/>");
         }
-        attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, &mut output);
-        attr("table:value", &operand, &mut output);
-        output.push_str("/>");
     }
-    if first < last {
-        output.push_str("</table:filter-or>");
+    if grouped {
+        output.push_str("</");
+        output.push_str(group);
+        output.push('>');
     }
     output.push_str("</table:filter>");
     output
@@ -999,7 +1044,7 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
             imported.push((detached.clone(), String::new()));
         }
         let Some(criteria) = &filter.criteria else { continue };
-        let include = filter.active && filter.start != 0 && !criteria.query.is_empty() && !filter.matches.is_empty();
+        let include = filter.active && filter.start != 0 && criteria.clauses.iter().all(|rule| !rule.query.is_empty()) && !filter.matches.is_empty();
         if let Some(original) = &filter.imported {
             imported.push((original.clone(), if include { filter_condition_xml(criteria) } else { String::new() }));
             continue;

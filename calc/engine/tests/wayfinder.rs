@@ -1413,7 +1413,7 @@ fn saved_filter_criterion_reopens_and_can_be_cleared_without_unhiding_collapsed_
     let mut reopened = ods::load(&bytes).unwrap().wb;
     let filter = reopened.grid_filters.get(&0).unwrap();
     assert_eq!(filter.matches, vec![true,false,true]);
-    assert_eq!(filter.criteria.as_ref().unwrap().query, "Keep +");
+    assert_eq!(filter.criteria.as_ref().unwrap().query(), "Keep +");
     reopened.set_grid_filter(0,0,Vec::new()).unwrap();
     let cleared = ods::save_patched(&mut reopened, &ods::Original { package: bytes, sheets: 1 }).unwrap();
     assert!(ods::load(&cleared).unwrap().wb.grid_filters.is_empty());
@@ -2068,4 +2068,34 @@ fn clearing_an_imported_filter_preserves_the_named_database_range() {
     assert!(content.contains(r#"table:name="SalesData""#));
     assert!(content.contains(r#"<table:sort table:bind-styles-to-content="true"/>"#));
     assert!(!content.contains("<table:filter-condition"));
+}
+
+
+#[test]
+fn compound_filter_conditions_survive_native_save_and_reopen() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "Region"), ("B1", "Revenue"), ("A2", "North"), ("B2", "5"),
+        ("A3", "North"), ("B3", "12"), ("A4", "South"), ("B4", "17"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    let source = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    let request = b"0\ttext-equal\tfalse\tNorth\n1\t>=\tfalse\t10\n\n010";
+    assert_eq!(unsafe { calc_engine::wb_grid_filter_clauses(0, 1, 0, 1, 0, request.as_ptr(), request.len()) }, 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe {
+        std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec()
+    };
+    let zip = zip::Zip::open(&saved).unwrap();
+    let content = zip.read("content.xml", 1 << 20).unwrap().unwrap();
+    let content = std::str::from_utf8(&content).unwrap();
+    assert!(content.contains("<table:filter-and>"));
+    assert!(content.contains(r#"table:value="North""#));
+    assert!(content.contains(r#"table:value="10""#));
+    let reopened = ods::load(&saved).unwrap().wb;
+    let filter = &reopened.grid_filters[&0];
+    assert_eq!(filter.matches, [false, true, false]);
+    assert_eq!(filter.criteria.as_ref().unwrap().query(), "North");
 }
