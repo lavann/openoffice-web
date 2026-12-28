@@ -292,6 +292,14 @@
     const error = rule.message || 'Value must satisfy ' + rule.rule;
     if (!input) return error;
     if (rule.entries?.length) return rule.entries.includes(input) ? '' : error;
+    // ODF text-length rules compare the entered text, including spaces.
+    const lengthRule = /cell-content-text-length\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(\d+)\s*$/.exec(rule.rule);
+    if (lengthRule) {
+      const length = Array.from(input).length, limit = Number(lengthRule[2]);
+      const valid = { '<': length < limit, '<=': length <= limit, '>': length > limit,
+        '>=': length >= limit, '=': length === limit, '!=': length !== limit, '<>': length !== limit };
+      return valid[lengthRule[1]] ? '' : error;
+    }
     const value = Number(input);
     if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
     if (rule.rule.includes('cell-content-is-decimal-number()') && !Number.isFinite(value)) return error;
@@ -522,12 +530,12 @@
       });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells · ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells Â· ${int(info.formulas)} formulas` : '';
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
         const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} · ${int(count)} numbers`;
+        agg.textContent = `Sum ${sum} Â· ${int(count)} numbers`;
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
@@ -893,7 +901,7 @@
   }
 
   async function loadFile(file, version) {
-    say(`Opening ${file.name}…`);
+    say(`Opening ${file.name}â€¦`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
@@ -1062,7 +1070,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      status.textContent = 'Reading data…';
+      status.textContent = 'Reading dataâ€¦';
       try {
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
@@ -1139,7 +1147,7 @@
     second.append(new Option('None', String(MAX_COL)));
     for (let col = range.c1; col <= range.c2; col++) {
       const cell = cells.get(range.r1 * MAX_COL + col);
-      const label = colName(col) + (cell?.text ? ' · ' + cell.text : '');
+      const label = colName(col) + (cell?.text ? ' Â· ' + cell.text : '');
       first.append(new Option(label, String(col)));
       second.append(new Option(label, String(col)));
     }
@@ -1265,7 +1273,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('Building…');
+    say('Buildingâ€¦');
     replaceDocument(async version => {
       const t0 = performance.now();
       const { result: formulas } = await call('wb_demo', rows);
