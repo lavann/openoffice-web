@@ -2214,6 +2214,19 @@ fn filter_copy_and_native_destination_undo_together() {
     assert_eq!(saved.matches("<table:database-range ").count(), 2);
     assert!(saved.contains("table:name=\"HartOffice_FilterOutput_1\""));
     assert!(saved.contains("table:value=\"4\""));
+
+    let native_address = xml.replace("$'Review'.$B$2", "Review.B2");
+    let native = package(&native_address);
+    assert!(ods::load(&native).unwrap().wb.grid_filters.is_empty());
+    load(&native);
+    calc_engine::wb_info();
+    let info = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    let info = std::str::from_utf8(info).unwrap();
+    assert!(info.contains(concat!(r#""filterOutputs":[{"sheet":0,"range":{"r1":0,"c1":0,"r2":2,"c2":1},"#,
+        r#""target":{"sheet":1,"row":1,"col":1},"join":"and","clauses":[[1,"10",">=",false]]}]"#)));
+    let unchanged = content(&save());
+    assert_eq!(unchanged.matches("<table:filter ").count(), 1);
+    assert!(unchanged.contains("<table:filter table:target-range-address=\"Review.B2\">"));
 }
 
 #[test]

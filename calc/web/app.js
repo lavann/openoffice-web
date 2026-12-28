@@ -1385,25 +1385,34 @@
     const source = preset?.sourceSheet ?? sheet;
     const range = preset?.range || box();
     const saved = !preset && info.gridFilters?.find(([index, , , active, criteria]) => index === source && active && criteria);
+    const savedOutputs = preset ? [] : (info.filterOutputs || []).filter(output => output.sheet === source);
     const restore = saved ? {
       r1: saved[1] - 1, r2: saved[1] + saved[2].length - 1, c1: saved[4][0], c2: saved[4][1],
     } : null;
     if (range.r1 === range.r2 && range.c1 === range.c2) {
-      if (restore && restore.r1 <= range.r1 && range.r1 <= restore.r2
-        && restore.c1 <= range.c1 && range.c1 <= restore.c2) {
-        Object.assign(range, restore);
+      const contains = savedRange => savedRange && savedRange.r1 <= range.r1 && range.r1 <= savedRange.r2
+        && savedRange.c1 <= range.c1 && range.c1 <= savedRange.c2;
+      const savedRange = contains(restore) ? restore : savedOutputs.find(output => contains(output.range))?.range;
+      if (savedRange) {
+        Object.assign(range, savedRange);
       } else {
         const { text } = await call('wb_region', source, range.r1, range.c1);
         [range.r1, range.c1, range.r2, range.c2] = text.split('\t').map(Number);
       }
     }
-    const filterSeed = restore && ['r1', 'r2', 'c1', 'c2'].every(key => restore[key] === range[key])
+    const matchesRange = candidate => ['r1', 'r2', 'c1', 'c2'].every(key => candidate[key] === range[key]);
+    const clausesForRange = rules => rules?.map(([field, query, operator, caseSensitive]) => ({
+      field: field < 0 ? -1 : field - range.c1, query, operator, caseSensitive,
+    }));
+    const gridSeed = restore && matchesRange(restore)
       ? {
         field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3], operator: saved[4][4], caseSensitive: saved[4][5],
-        join: saved[4][6], clauses: saved[4][7]?.map(([field, query, operator, caseSensitive]) => ({
-          field: field < 0 ? -1 : field - range.c1, query, operator, caseSensitive,
-        })),
+        join: saved[4][6], clauses: clausesForRange(saved[4][7]),
       } : null;
+    const savedOutput = gridSeed ? null : savedOutputs.find(output => matchesRange(output.range));
+    const outputClauses = clausesForRange(savedOutput?.clauses);
+    const filterSeed = gridSeed || (outputClauses?.length
+      ? { ...outputClauses[0], join: savedOutput.join, clauses: outputClauses } : null);
     if (!filterSeed) {
       range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
       range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
@@ -1473,6 +1482,8 @@
     }, filterSeed, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
+      saved: savedOutput ? { sheet: savedOutput.target.sheet,
+        cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1) } : null,
       copy: async (target, address, mask, clauses, join) => {
         if (version !== documentVersion) return;
         if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
