@@ -28,8 +28,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - Analyse filters and groups a table, including two-axis summaries. Supported pivots
   refresh and export to native ODS. Embedded charts have a bar preview and chart export.
   In-place layout editing, complex rules and formula-result validation remain open. Stage 6.
-- The latest 44-file check excluded 334 formulas. Of these, 44 use unsupported features
-  directly, 140 are volatile and 150 depend on exclusions. Stage 4 is in progress.
+- The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
+  140 are volatile and 138 depend on exclusions. Stage 4 is in progress.
 - The worker ran the 300,000-order and full-height demo in a Node harness. The
   browser's responsiveness and large-file style parsing still need checking. Stage 5.
 

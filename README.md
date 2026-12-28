@@ -73,9 +73,9 @@ and open it locally. The application is one self-contained file of about 1.1 MB.
 | Check | Observed result |
 | --- | --- |
 | Apache OpenOffice sample workbooks | All 44 opened |
-| Formula results | 199,052 matched the stored values. Four more agreed with a fresh OpenOffice calculation. |
-| Formulas outside that comparison | 44 directly unsupported, 140 volatile and 150 dependent |
-| Full-height sheet in the Node worker harness | 1,048,575 orders plus a heading. Editing the first quantity recalculated 1,048,582 formulas in 1.95 seconds. |
+| Formula results | 199,067 matched the stored values. Four more agreed with a fresh OpenOffice calculation. |
+| Formulas outside that comparison | 41 add-in or macro formulas, 140 volatile and 138 dependent |
+| Full-height sheet in the Node worker harness | 1,048,575 orders plus a heading. Editing the first quantity recalculated 1,048,582 formulas in 2.30 seconds on the final run. |
 | Pivot export | OpenOffice refreshed the report after a source edit. North/Q1 changed from 15 to 105. |
 | Chart export | OpenOffice read both series, both categories and the revised values after a save. |
 
@@ -237,7 +237,7 @@ What it does:
   widths, number formats, charts, drawings, comments. Checked by opening the result in OpenOffice.
 - Undo and redo (Ctrl+Z, Ctrl+Y), 200 steps.
 - Copy and paste inside the workbook carries formulas and adjusts their references; cut and
-  paste moves cells and every reference to them follows. Fill down and right (Ctrl+D, Ctrl+R).
+  paste moves cells across sheets and updates references to the moved block. Fill down and right (Ctrl+D, Ctrl+R).
 - Sort by one or two columns, each in either direction. Choose whether to retain a heading row and match case. Insert and delete rows and columns; formulas
   everywhere are updated. Formats travel with copied, moved and sorted cells.
 - Saving after rows or columns have moved keeps the file's formatting, and the charts, print
@@ -418,18 +418,18 @@ This check found more defects, all fixed and now tests:
   screenshots and wider coverage of custom number formats are pending.
 - The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
   columns of each sheet.
-- After rows or columns have been inserted or deleted, a file is refused for saving if it
-  contains formulas this build cannot read (unions, intersections, formulas that failed to
-  compile), because their references could not be updated. One of the 44 test files is
-  affected (32 such formulas). Undoing the row and column steps makes it savable again.
+- Saving after structural edits requires readable formula references. When a formula
+  could not be parsed, undo those structural edits before saving.
 - After rows or columns move, conditional-format and validation conditions that mention cells
   are not updated, and a chart or image anchored to the page stays where it was.
-- Cutting to another sheet pastes values only. Editing existing native pivot layouts and embedded charts remains open.
+- Advanced pivot layouts and native chart layout editing remain open. Simple two-axis
+  pivots can be refreshed and re-exported. The chart preview uses current data and a
+  common bar layout.
 - Iterative calculation and general spilling arrays remain open. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
-  criteria, common financial and complex functions, constant arrays, multi-sheet aggregates and common `TEXT` masks. The original 880 exclusions included volatile
+  criteria, common financial and complex functions, constant arrays, multi-sheet aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
-- The Save button's file picker was not exercised by the automated browser run; saving was
-  tested through the engine.
+- The 28 December tests exercise save and reopen with the bundled engine. The actual
+  browser file picker and side-by-side rendering remain unverified.
 - Encrypted documents are refused with a clear message.
 
 ### Roadmap to full Calc
@@ -445,7 +445,21 @@ This check found more defects, all fixed and now tests:
 
 Encrypted files and `.xlsx` import can be added at any stage.
 
-### Build
+### Reproduce the 28 December build
+
+From the repository root, use Rust 1.101.0, the wasm32-unknown-unknown target and Node 24.
+The tests and build use the pinned dependency versions in the engine lockfile.
+
+```sh
+cargo test --locked --release --manifest-path calc/engine/Cargo.toml
+cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path calc/engine/Cargo.toml
+cp calc/engine/target/wasm32-unknown-unknown/release/calc_engine.wasm calc/web/calc.wasm
+node calc/bundle.mjs
+```
+
+The commands assume Cargo's default target directory. The final HTML can be opened from disk.
+
+### Original build environment and verification scripts, 23 December 2026
 
 - `calc/build.sh` (inside WSL) - runs the tests, the validation, and compiles the engine.
 - `node calc/bundle.mjs` (Windows) - writes `calc/dist/calc.html`.

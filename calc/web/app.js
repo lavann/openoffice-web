@@ -853,10 +853,10 @@
       const source = clip, request = activeRequest;
       const current = await call('wb_copy', clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
       if (request !== activeRequest || source !== clip) return;
-      if (current.text === clip.engineText && (!clip.cut || clip.sheet === sheet)) {
+      if (current.text === clip.engineText) {
         const from = clip;
-        if (from.cut) clip = null;
-        run(from.cut ? 'Moved' : 'Pasted', () => call('wb_copy_cells', from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
+        const result = await run(from.cut ? 'Moved' : 'Pasted', () => call('wb_copy_cells', from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
+        if (result >= 0 && from.cut && clip === from) clip = null;
         return;
       }
     }

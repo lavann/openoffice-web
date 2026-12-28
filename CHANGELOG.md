@@ -276,3 +276,14 @@ Tests: 22. Page size: 852 KB.
   and checks before plain-text paste. OpenOffice initially read a numeric rule as
   unrestricted. Using a comma between its bounds fixed the export. OpenOffice then
   read WHOLE with limits 1 and 10, and LIST with Yes and No. All 38 engine tests passed.
+- Added reference unions and intersections, SUBTOTAL and cross-sheet cut with undo.
+  All 41 engine tests passed. The 44-file comparison reached 199,071 checked results.
+  The same four DGET cells matched fresh OpenOffice calculations. The remaining 319
+  exclusions were 41 macro or add-in formulas, 140 volatile and 138 dependent formulas.
+- OpenOffice returned 9 for a subtotal that skips a filtered row and 4.5 for an average
+  that skips nested subtotals. It returned Err:502 for code 109. The engine now follows
+  OpenOffice's 1–11 range. Reopening the cut example preserved the moved value 3, its
+  formula result 10 and the dependent result 20 on the source sheet.
+- The last worker run built 300,000 orders in 3.27 seconds and a sheet with 1,048,575
+  orders in 19.36 seconds. The measured recalculations took 310 ms and 2.30 seconds.
+  These timings include different workloads and are specific to the local Node run.

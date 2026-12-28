@@ -956,3 +956,59 @@ fn validation_on_empty_cells_roundtrips_and_can_be_removed() {
     assert_eq!(text.matches("table:content-validation-name=").count(), 2);
     assert_eq!(show(&ods::load(&saved).unwrap().wb, "B2"), "8");
 }
+
+#[test]
+fn subtotal_skips_nested_results_and_obeys_row_visibility() {
+    let xml = sheet_xml(r#"
+       <table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row>
+       <table:table-row table:visibility="filter"><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
+       <table:table-row table:visibility="collapse"><table:table-cell office:value-type="float" office:value="7"/></table:table-row>"#);
+    let mut wb = ods::load(&package(&xml)).unwrap().wb;
+    set(&mut wb, "A4", "=SUBTOTAL(9;A1:A3)");
+    set(&mut wb, "A5", "=SUBTOTAL(109;A1:A4)");
+    set(&mut wb, "A6", "=SUBTOTAL(1;A1:A5)");
+    assert_eq!(show(&wb, "A4"), "9");
+    assert_eq!(show(&wb, "A5"), "Err:502");
+    assert_eq!(show(&wb, "A6"), "4.5");
+    set(&mut wb, "A1", "9");
+    assert_eq!(show(&wb, "A6"), "8");
+}
+
+#[test]
+fn reference_unions_and_intersections_survive_reopen() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "A2", "3");
+    set(&mut wb, "A3", "4");
+    set(&mut wb, "B1", "=SUM((A1:A2~A2:A3))");
+    set(&mut wb, "B2", "=SUM(A1:A2!A2:A3)");
+    assert_eq!(show(&wb, "B1"), "12");
+    assert_eq!(show(&wb, "B2"), "3");
+    set(&mut wb, "A2", "6");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "B1"), "18");
+    assert_eq!(show(&reopened, "B2"), "6");
+}
+
+#[test]
+fn moving_between_sheets_preserves_internal_and_external_dependencies() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    wb.add_sheet("Destination").unwrap();
+    set(&mut wb, "A1", "3");
+    set(&mut wb, "B1", "=A1+D1");
+    set(&mut wb, "C1", "=B1*2");
+    set(&mut wb, "D1", "7");
+    let area = Area { sheet: 0, r1: 0, c1: 0, r2: 0, c2: 1 };
+    wb.move_to_sheet(area, 1, 1, 1).unwrap();
+    assert_eq!(wb.value_at(1, 1, 2), Value::Num(10.0));
+    assert_eq!(show(&wb, "C1"), "20");
+    assert_eq!(show(&wb, "A1"), "");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "B1"), "10");
+    wb.redo().unwrap();
+    wb.set_input(1, 1, 1, "5").unwrap();
+    assert_eq!(show(&wb, "C1"), "24");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "C1"), "24");
+}

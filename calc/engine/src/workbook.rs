@@ -101,6 +101,8 @@ struct Listener {
 }
 
 pub struct Sheet {
+    // Original half-open row intervals, with true for filter-hidden rows.
+    pub(crate) hidden: Vec<(u32, u32, bool)>,
     pub name: String,
     pub cols: Vec<Column>,
     pub protected: bool,
@@ -115,6 +117,7 @@ impl Sheet {
         Sheet {
             name: name.to_string(),
             cols: Vec::new(),
+            hidden: Vec::new(),
             protected: false,
             protection_key: None,
             listeners: Vec::new(),
@@ -1055,6 +1058,22 @@ impl Workbook {
         !self.line_ops.is_empty()
     }
 
+    pub(crate) fn filtered_row(&self, sheet: u16, mut row: u32) -> bool {
+        let intervals = &self.sheets[sheet as usize].hidden;
+        if intervals.is_empty() {
+            return false;
+        }
+        for op in self.line_ops.iter().rev().filter(|op| op.rows && op.sheet == sheet) {
+            if op.insert && row >= op.at && row < op.at + op.n {
+                return false;
+            }
+            let Some(original) = op.inverse().index(row) else { return false };
+            row = original;
+        }
+        let index = intervals.partition_point(|(_, end, _)| *end <= row);
+        intervals.get(index).is_some_and(|(start, _, filtered)| row >= *start && *filtered)
+    }
+
     pub fn line_ops(&self) -> &[LineOp] {
         &self.line_ops
     }
@@ -1340,18 +1359,30 @@ impl Workbook {
     // Moves cells within a sheet. References to the moved cells follow them, wherever
     // the formula is; the moved formulas otherwise keep pointing where they did.
     pub fn move_range(&mut self, src: Area, row: u32, col: u32) -> Result<usize, String> {
-        self.check_editable(src.sheet, row, col)?;
+        self.move_to_sheet(src, src.sheet, row, col)
+    }
+
+    pub fn move_to_sheet(&mut self, src: Area, target: u16, row: u32, col: u32) -> Result<usize, String> {
+        self.check_editable(src.sheet, src.r1, src.c1)?;
+        self.check_editable(target, row, col)?;
+        if src.r2 - src.r1 >= MAX_ROW - row || src.c2 - src.c1 >= MAX_COL - col {
+            return Err("The moved range would extend beyond the sheet.".into());
+        }
+        if (src.r2 - src.r1 + 1) as u64 * (src.c2 - src.c1 + 1) as u64 > 5_000_000 {
+            return Err("The selection exceeds five million cells.".into());
+        }
         let (rows, cols) = (row as i64 - src.r1 as i64, col as i64 - src.c1 as i64);
-        if (rows, cols) == (0, 0) {
+        if target == src.sheet && (rows, cols) == (0, 0) {
             return Ok(0);
         }
         let follow = |home: u16, a: &CRef, b: &CRef| -> Moved {
             let sheet = if a.sheet == SAME_SHEET { home as i32 } else { a.sheet };
-            let inside = sheet == src.sheet as i32 && src.contains(a.row, a.col) && src.contains(b.row, b.col);
+            let inside = a.sheet == b.sheet && sheet == src.sheet as i32 && src.contains(a.row, a.col) && src.contains(b.row, b.col);
             if !inside {
                 return Moved::Same;
             }
-            let to = |r: &CRef| CRef { row: (r.row as i64 + rows) as u32, col: (r.col as i64 + cols) as u32, ..*r };
+            let destination = if target == src.sheet { a.sheet } else { target as i32 };
+            let to = |r: &CRef| CRef { sheet: destination, row: (r.row as i64 + rows) as u32, col: (r.col as i64 + cols) as u32, ..*r };
             Moved::To(to(a), to(b))
         };
         let cells = self.lift(src);
@@ -1362,18 +1393,32 @@ impl Workbook {
         // The cells left behind lose their format, as in OpenOffice.
         self.restyle_block(src.sheet, src.r1, src.c1, width, &vec![None; origins.len()]);
         let dst = Area {
-            sheet: src.sheet,
+            sheet: target,
             r1: row,
             c1: col,
             r2: (row + (src.r2 - src.r1)).min(MAX_ROW - 1),
             c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
         };
         self.wipe(dst);
-        let home = src.sheet;
-        self.drop_at(home, row, col, &cells, &|e, _, _| {
-            formula::rewrite(e, &mut |a, b| follow(home, a, b)).unwrap_or_else(|| e.clone())
+        self.drop_at(target, row, col, &cells, &|e, _, _| {
+            formula::rewrite(e, &mut |a, b| {
+                let moved = follow(src.sheet, a, b);
+                if src.sheet == target {
+                    return moved;
+                }
+                // Inside a moved formula, references outside the moved block keep
+                // pointing at the original sheet even if their sheet was implicit.
+                let explicit = |r: &CRef| CRef {
+                    sheet: if r.sheet == SAME_SHEET { src.sheet as i32 } else { r.sheet },
+                    ..*r
+                };
+                match moved {
+                    Moved::Same => Moved::To(explicit(a), explicit(b)),
+                    other => other,
+                }
+            }).unwrap_or_else(|| e.clone())
         });
-        self.restyle_block(home, row, col, width, &origins);
+        self.restyle_block(target, row, col, width, &origins);
         Ok(self.finish_edit())
     }
 

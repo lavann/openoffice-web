@@ -335,6 +335,13 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(1)
                         .max(1);
+                    if let Some(visibility) = xml::attr(attrs, "table:visibility") {
+                        if matches!(visibility.as_ref(), "filter" | "collapse") {
+                            wb.sheets[sheet.unwrap_or(0) as usize].hidden.push((
+                                row, row.saturating_add(repeat), visibility == "filter",
+                            ));
+                        }
+                    }
                     if !empty {
                         let s = sheet.unwrap_or(0);
                         let row_cells = read_row(&mut rd, wb.null_date)?;

@@ -595,7 +595,7 @@ pub extern "C" fn wb_copy_cells(
         sync_now(&mut wb);
         let src = area(sheet, r1, c1, r2, c2);
         if cut != 0 {
-            wb.move_range(src, dr1, dc1)
+            wb.move_to_sheet(src, to_sheet as u16, dr1, dc1)
         } else {
             wb.copy_range(src, area(to_sheet, dr1, dc1, dr2, dc2))
         }

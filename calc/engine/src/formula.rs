@@ -31,6 +31,8 @@ pub enum Op {
     Div,
     Pow,
     Concat,
+    Union,
+    Intersect,
     Eq,
     Ne,
     Lt,
@@ -48,7 +50,7 @@ macro_rules! funcs {
 }
 
 funcs! {
-    Sum => "SUM", Product => "PRODUCT", Average => "AVERAGE", Min => "MIN", Max => "MAX",
+    Subtotal => "SUBTOTAL", Sum => "SUM", Product => "PRODUCT", Average => "AVERAGE", Min => "MIN", Max => "MAX",
     Count => "COUNT", CountA => "COUNTA", CountBlank => "COUNTBLANK",
     SumIf => "SUMIF", CountIf => "COUNTIF", AverageIf => "AVERAGEIF",
     SumProduct => "SUMPRODUCT", SumSq => "SUMSQ",
@@ -384,7 +386,7 @@ pub fn parse(src: &str, odf: bool, sheets: &dyn Fn(&str) -> Option<u16>) -> Resu
             Some(_) => Err(err::OPERATOR_EXPECTED),
         }
     });
-    // Union (~) and intersection (!) of references are not evaluated by this build.
+    // Keep reference expressions outside this grammar intact for round-trip saving.
     if result.is_err() && has_reference_operator(src) {
         return Ok(Expr::Unsupported(src.into()));
     }
@@ -543,6 +545,30 @@ impl<'a> Parser<'a> {
             self.depth -= 1;
             return Ok(Expr::Plus(Box::new(e)));
         }
+        let mut e = self.intersection()?;
+        loop {
+            self.ws();
+            if !self.eat("~") {
+                break;
+            }
+            e = Expr::Bin(Op::Union, Box::new(e), Box::new(self.intersection()?));
+        }
+        Ok(e)
+    }
+
+    fn intersection(&mut self) -> Result<Expr, u16> {
+        let mut e = self.reference_term()?;
+        loop {
+            self.ws();
+            if !self.eat("!") {
+                break;
+            }
+            e = Expr::Bin(Op::Intersect, Box::new(e), Box::new(self.reference_term()?));
+        }
+        Ok(e)
+    }
+
+    fn reference_term(&mut self) -> Result<Expr, u16> {
         let mut e = self.primary()?;
         loop {
             self.ws();
@@ -983,6 +1009,8 @@ fn op_str(op: Op) -> &'static str {
         Op::Div => "/",
         Op::Pow => "^",
         Op::Concat => "&",
+        Op::Union => "~",
+        Op::Intersect => "!",
         Op::Eq => "=",
         Op::Ne => "<>",
         Op::Lt => "<",

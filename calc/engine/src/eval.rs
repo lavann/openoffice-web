@@ -191,6 +191,23 @@ impl<'a> Ctx<'a> {
                 Ok(n) => Value::Num(n / 100.0),
                 Err(e) => Value::Err(e),
             }),
+            Expr::Bin(Op::Intersect, a, b) => match (self.range(a), self.range(b)) {
+                (Ok(x), Ok(y)) if x.sheet == y.sheet => {
+                    let overlap = Area {
+                        sheet: x.sheet,
+                        r1: x.r1.max(y.r1), r2: x.r2.min(y.r2),
+                        c1: x.c1.max(y.c1), c2: x.c2.min(y.c2),
+                    };
+                    if overlap.r1 > overlap.r2 || overlap.c1 > overlap.c2 {
+                        Arg::V(Value::Err(err::NO_CODE))
+                    } else {
+                        Arg::R(overlap)
+                    }
+                }
+                (Err(code), _) | (_, Err(code)) => Arg::V(Value::Err(code)),
+                _ => Arg::V(Value::Err(err::NO_REF)),
+            },
+            Expr::Bin(Op::Union, _, _) => Arg::V(Value::Err(err::NO_VALUE)),
             Expr::Bin(op, a, b) => Arg::V(match self.binary(*op, a, b) {
                 Ok(v) => v,
                 Err(e) => Value::Err(e),
@@ -645,6 +662,47 @@ impl<'a> Ctx<'a> {
         text(result.render(suffix.unwrap_or("i"))?)
     }
 
+    fn subtotal(&self, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        argc(args, 2, 255)?;
+        let code = self.num(&args[0])?;
+        if code != code.trunc() || !(1.0..=11.0).contains(&code) {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let methods = [Average, Count, CountA, Max, Min, Product, StDev, StDevP, Sum, Var, VarP];
+        let method = *methods.get(code as usize - 1).ok_or(err::ILLEGAL_ARGUMENT)?;
+        let mut values = Vec::new();
+        for arg in &args[1..] {
+            let area = self.range(arg)?;
+            self.each_cell(&area, &mut |row, _, cell| {
+                if self.wb.filtered_row(area.sheet, row) {
+                    return Ok(());
+                }
+                if let Cell::Formula(id) = cell {
+                    let mut nested = false;
+                    self.wb.formulas[*id as usize].expr.walk(&mut |e| {
+                        nested |= matches!(e, Expr::Func(Subtotal, _));
+                    });
+                    if nested {
+                        return Ok(());
+                    }
+                }
+                match self.wb.cell_value(cell) {
+                    Value::Num(n) => values.push(Expr::Num(n)),
+                    Value::Bool(b) => values.push(Expr::Num(b as u8 as f64)),
+                    Value::Text(t) if method == CountA => values.push(Expr::Str(t)),
+                    Value::Err(e) => values.push(Expr::Err(e)),
+                    _ => {}
+                }
+                Ok(())
+            })?;
+        }
+        if values.is_empty() && method == Product {
+            return num(0.0);
+        }
+        self.call(method, &values)
+    }
+
     fn database(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
         use F::*;
         argc(args, 3, 3)?;
@@ -749,6 +807,32 @@ impl<'a> Ctx<'a> {
 
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
         use F::*;
+        // Preserve duplicate references in unions. A cell in two input areas
+        // contributes once for each area, just as it would in separate arguments.
+        fn unwrapped(mut expr: &Expr) -> &Expr {
+            while let Expr::Paren(inner) = expr {
+                expr = inner;
+            }
+            expr
+        }
+        fn append_union(expr: &Expr, out: &mut Vec<Expr>) {
+            match unwrapped(expr) {
+                Expr::Bin(Op::Union, left, right) => {
+                    append_union(left, out);
+                    append_union(right, out);
+                }
+                term => out.push(term.clone()),
+            }
+        }
+        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
+            && a.iter().any(|e| matches!(unwrapped(e), Expr::Bin(Op::Union, _, _)))
+        {
+            let mut references = Vec::new();
+            for expr in a {
+                append_union(expr, &mut references);
+            }
+            return self.call(f, &references);
+        }
         // Scalar aggregates consume each sheet of a 3D range and every entry of
         // a constant array. Other functions retain their own argument semantics.
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
@@ -793,6 +877,7 @@ impl<'a> Ctx<'a> {
             return self.call(f, &expanded);
         }
         match f {
+            Subtotal => self.subtotal(a),
             Complex | ImReal | Imaginary | ImAbs | ImArgument | ImConjugate | ImCos | ImCosh | ImCot
             | ImCsc | ImCsch | ImDiv | ImExp | ImLn | ImLog10 | ImLog2 | ImPower | ImProduct | ImSec
             | ImSech | ImSin | ImSinh | ImSqrt | ImSub | ImSum | ImTan => self.complex(f, a),
