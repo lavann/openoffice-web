@@ -1065,6 +1065,32 @@ fn display_metadata_compacts_plain_cells_and_preserves_notes_and_styles() {
 }
 
 #[test]
+fn display_metadata_combines_equivalent_rows_without_repeating_notes_or_merges() {
+    let source = sheet_xml(r#"<table:table-row table:style-name="tall" table:number-rows-repeated="2">
+        <table:table-cell table:style-name="money" office:value-type="float" office:value="9"/>
+        </table:table-row>
+        <table:table-row table:style-name="tall">
+        <table:table-cell table:style-name="money" office:value-type="float" office:value="12"/>
+        </table:table-row>
+        <table:table-row table:visibility="filter">
+        <table:table-cell table:style-name="money"/>
+        </table:table-row>
+        <table:table-row><table:table-cell table:number-rows-spanned="2"/></table:table-row>
+        <table:table-row><table:table-cell table:number-rows-spanned="2"/></table:table-row>
+        <table:table-row><table:table-cell><office:annotation><text:p>note</text:p>
+        </office:annotation></table:table-cell></table:table-row>
+        <table:table-row><table:table-cell><office:annotation><text:p>note</text:p>
+        </office:annotation></table:table-cell></table:table-row>"#);
+    let compact = String::from_utf8(ods::display_content(&source).unwrap()).unwrap();
+    assert!(compact.contains(r#"<table:table-row table:style-name="tall" table:number-rows-repeated="3">"#));
+    assert!(compact.contains(r#"<table:table-row table:visibility="filter">"#));
+    assert_eq!(compact.matches(r#"table:number-rows-spanned="2""#).count(), 2);
+    assert_eq!(compact.matches("<text:p>note</text:p>").count(), 2);
+    assert_eq!(compact.matches("<table:table-row").count(), 6);
+    assert!(!compact.contains("office:value="));
+}
+
+#[test]
 fn matrix_arguments_work_with_match_dimensions_and_aggregates() {
     let mut wb = Workbook::new();
     set(&mut wb, "A1", "=MATCH(20;TRANSPOSE({10;20;30});0)");

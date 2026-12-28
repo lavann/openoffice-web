@@ -260,7 +260,9 @@ What it does:
   previews current data as bars, up to 500 points per series and 24 series. It reads
   local objects only. The chart's own layout is kept on save.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
-- Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
+- Recalculates only what depends on an edit. Circular references return `Err:522` by
+  default. With imported iteration enabled, static loops converge within the saved
+  tolerance or return `Err:523`.
 - To place live matrix results in a blank block, type a TRANSPOSE, MMULT or MINVERSE formula
   and press **Ctrl+Shift+Enter**. Calc writes a native ODS array with live result
   cells. The full block can be cleared or undone in one step.
@@ -423,10 +425,10 @@ This check found more defects, all fixed and now tests:
 ### Not done
 
 - The grid draws common ODS number formats, cell fonts and colours, saved column widths,
-  merged cells and frozen panes. It uses installed fonts and saved row heights where available. Side-by-side
-  screenshots and wider coverage of custom number formats are pending.
-- The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
-  columns of each sheet.
+  merged cells and frozen panes. A paired Chromium and graphical OpenOffice check
+  covered those properties on a styled workbook, including panes after scrolling.
+  Exact default row sizing and wider custom number-format coverage remain open.
+  The separate batch property check samples the first 60 rows and 26 columns of each sheet.
 - Saving after structural edits requires readable formula references. When a formula
   could not be parsed, undo those structural edits before saving.
 - After rows or columns move, conditional-format and validation conditions that mention cells
@@ -438,8 +440,10 @@ This check found more defects, all fixed and now tests:
   Cycles involving computed addresses and general spilling arrays remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
-- The 28 December tests exercise save and reopen with the bundled engine. The actual
-  browser file picker and side-by-side rendering remain unverified.
+- Offline Chromium tests exercised the ODS file input, editing, download and reopen.
+  OpenOffice 4.1.17 recalculated the exported workbooks. The operating system's file
+  chooser and other browsers remain unverified. The [roadmap](ROADMAP.md) records
+  the Chromium frame measurements on the full-height demo and large OpenOffice fixture.
 - Encrypted documents are refused with a clear message.
 
 ### Roadmap to full Calc
@@ -448,7 +452,7 @@ This check found more defects, all fixed and now tests:
 | --- | --- | --- |
 | 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
-| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Implemented, visual comparison pending |
+| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Verified on representative files |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | In progress |
 | 5 Scale | Less memory per cell; calculation off the main thread | In progress |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | In progress |
