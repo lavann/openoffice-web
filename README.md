@@ -438,8 +438,9 @@ This check found more defects, all fixed and now tests:
   The separate batch property check samples the first 60 rows and 26 columns of each sheet.
 - Saving after structural edits requires readable formula references. When a formula
   could not be parsed, undo those structural edits before saving.
-- After rows or columns move, conditional-format and validation conditions that mention cells
-  are not updated, and a chart or image anchored to the page stays where it was.
+- Saved absolute range lists follow their source cells when rows or columns move.
+  Structural updates for conditional formatting and other formula-based validation
+  criteria remain open. Page-anchored charts and images retain their positions.
 - Simple two-axis pivots can be refreshed and re-exported. Embedded chart previews use
   current data, and literal chart titles can be edited in place. Advanced pivot layouts
   and editing chart series, axes and layout remain open.

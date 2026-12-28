@@ -1467,3 +1467,25 @@ fn range_list_validation_uses_live_values_and_refuses_formula_entries() {
     assert!(wb.set_input_in_range_list(0, 0, 2, "", source, false).is_err());
     assert_eq!(show(&wb, "C1"), "Green");
 }
+
+#[test]
+fn structural_save_moves_the_source_of_a_native_range_list() {
+    use calc_engine::workbook::{Area, LineOp};
+    let mut wb = Workbook::new();
+    let list = wb.add_sheet("Allowed Values").unwrap();
+    wb.set_input(list, 0, 0, "Red").unwrap();
+    wb.set_input(list, 1, 0, "Blue").unwrap();
+    wb.set_input(list, 2, 0, "Amber").unwrap();
+    let guarded_cell = Area { sheet: 0, r1: 0, r2: 0, c1: 2, c2: 2 };
+    let condition = "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])";
+    wb.set_validation(guarded_cell, condition).unwrap();
+    let original = ods::Original { package: ods::save(&wb), sheets: 2 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    wb.edit_lines(LineOp {sheet:list,rows:true,at:0,n:1,insert:true}).unwrap();
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let content = zip::Zip::open(&saved).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let content = std::str::from_utf8(&content).unwrap();
+    assert!(content.contains("cell-content-is-in-list([$'Allowed Values'.$A$2:.$A$4])"));
+    assert!(!content.contains(condition));
+    assert_eq!(ods::load(&saved).unwrap().wb.input_text(list, 1, 0), "Red");
+}

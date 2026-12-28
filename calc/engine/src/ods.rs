@@ -2190,6 +2190,16 @@ fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
     Some(out)
 }
 
+fn map_validation_list(condition: &str, wb: &Workbook) -> Option<String> {
+    let expression = condition.strip_prefix("of:").or_else(|| condition.strip_prefix("oooc:"))
+        .unwrap_or(condition);
+    let argument = expression.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
+    let range = argument.strip_prefix('[')?.strip_suffix(']')?;
+    let moved = map_address(range, wb, false)?;
+    let prefix = &condition[..condition.len() - expression.len()];
+    Some(format!("{prefix}cell-content-is-in-list([{moved}])"))
+}
+
 // Updates every address-holding attribute of a document for the rows and columns that moved.
 // `chart` is true for an embedded chart's own document.
 fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, str> {
@@ -2201,8 +2211,12 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         page_anchored.push((from + i, end));
         from = end;
     }
-    let mut spots: Vec<(usize, usize, bool)> = Vec::new();
-    for name in ADDRESS_ATTRS {
+    enum Mapping {
+        Addresses { collapse: bool },
+        ValidationList,
+    }
+    let mut spots = Vec::new();
+    for name in ADDRESS_ATTRS.iter().copied().chain((!chart).then_some("table:condition")) {
         // Named ranges and base cells behave like formula references.
         let collapse = chart || !name.ends_with("cell-range-address") && !name.ends_with("base-cell-address");
         let pattern = format!(" {}=\"", name);
@@ -2210,25 +2224,35 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         while let Some(i) = xml[from..].find(&pattern) {
             let start = from + i + pattern.len();
             let Some(len) = xml[start..].find('"') else { break };
-            if !(*name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
-                spots.push((start, start + len, collapse));
+            if !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
+                let mapping = if name == "table:condition" { Mapping::ValidationList } else { Mapping::Addresses { collapse } };
+                spots.push((start, start + len, mapping));
             }
             from = start + len;
         }
     }
-    spots.sort_unstable();
+    spots.sort_unstable_by_key(|entry| entry.0);
     let mut out = String::new();
     let mut copied = 0;
-    for (start, end, collapse) in spots {
+    for (start, end, mapping) in spots {
         let value = xml::unescape(&xml[start..end]);
-        let entries = split_outside_quotes(&value, ' ');
-        let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, collapse)).collect();
-        if mapped.iter().all(|m| m.is_none()) {
-            continue;
-        }
-        let joined: Vec<&str> = mapped.iter().zip(&entries).map(|(m, e)| m.as_deref().unwrap_or(e)).collect();
+        let replacement = match mapping {
+            Mapping::Addresses { collapse } => {
+                let entries = split_outside_quotes(&value, ' ');
+                let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, collapse)).collect();
+                if mapped.iter().all(|m| m.is_none()) {
+                    continue;
+                }
+                let joined: Vec<&str> = mapped.iter().zip(&entries).map(|(m, e)| m.as_deref().unwrap_or(e)).collect();
+                joined.join(" ")
+            }
+            Mapping::ValidationList => {
+                let Some(moved) = map_validation_list(&value, wb) else { continue };
+                moved
+            }
+        };
         out.push_str(&xml[copied..start]);
-        xml::escape(&joined.join(" "), &mut out);
+        xml::escape(&replacement, &mut out);
         copied = end;
     }
     if copied == 0 {
