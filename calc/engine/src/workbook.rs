@@ -314,6 +314,17 @@ pub struct RowVisibility {
     pub hidden: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct RowOutline {
+    pub sheet: u16,
+    pub index: u32,
+    pub start: u32,
+    pub end: u32,
+    pub level: usize,
+    pub saved_collapsed: bool,
+    pub collapsed: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterOperator {
     Contains, TextEquals, Equal, NotEqual, Less, AtMost, Greater, AtLeast,
@@ -578,6 +589,7 @@ enum Step {
     Cells(Vec<Change>),
     Group(Vec<Step>),
     SubtotalSettings(Vec<SubtotalSettings>),
+    Outline { sheet: u16, index: u32, collapsed: bool },
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
@@ -589,7 +601,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -679,6 +691,7 @@ pub struct Workbook {
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
+    pub(crate) row_outlines: Vec<RowOutline>,
     pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
     pub(crate) database_range_names: Vec<String>,
@@ -761,6 +774,7 @@ impl Workbook {
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
+            row_outlines: Vec::new(),
             native_arrays: Vec::new(),
             grid_filters: FxMap::default(),
             database_range_names: Vec::new(),
@@ -1693,6 +1707,21 @@ impl Workbook {
             .map(|edit| edit.hidden)
     }
 
+    pub(crate) fn set_row_outline(&mut self, sheet: u16, index: u32, collapsed: bool) -> Result<usize, String> {
+        self.check_editable(sheet, 0, 0)?;
+        let group = self.row_outlines.iter_mut().find(|group| group.sheet == sheet && group.index == index)
+            .ok_or("This outline no longer exists.")?;
+        if group.collapsed != collapsed {
+            let before = std::mem::replace(&mut group.collapsed, collapsed);
+            self.undo.push(Step::Outline { sheet, index, collapsed: before });
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(0)
+    }
+
     pub fn resize_row(&mut self, sheet: u16, row: u32, pixels: u32) -> Result<usize, String> {
         self.check_editable(sheet, row, 0)?;
         if row >= self.sheets[sheet as usize].extent().0 {
@@ -1786,6 +1815,11 @@ impl Workbook {
                 let before = std::mem::replace(&mut self.subtotal_settings, settings);
                 (Step::SubtotalSettings(before), 0)
             }
+            Step::Outline { sheet, index, collapsed } => {
+                let before = self.row_outlines.iter_mut().find(|group| group.sheet == sheet && group.index == index)
+                    .map_or(collapsed, |group| std::mem::replace(&mut group.collapsed, collapsed));
+                (Step::Outline { sheet, index, collapsed: before }, 0)
+            }
             Step::Filter { sheet, before } => {
                 let previous = match before {
                     Some(filter) => self.grid_filters.insert(sheet, filter),
@@ -1842,7 +1876,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
@@ -1852,6 +1886,7 @@ impl Workbook {
                 let current_pivots = self.resized_pivots.clone();
                 let current_charts = self.chart_changes.clone();
                 let current_subtotals = self.subtotal_settings.clone();
+                let current_outlines = self.row_outlines.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1867,12 +1902,13 @@ impl Workbook {
                 self.resized_pivots = pivots;
                 self.chart_changes = charts;
                 self.subtotal_settings = subtotals;
+                self.row_outlines = outlines;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines }, self.recalc_moved())
             }
         }
     }
@@ -1987,11 +2023,12 @@ impl Workbook {
         let pivots = self.resized_pivots.clone();
         let charts = self.chart_changes.clone();
         let subtotals = self.subtotal_settings.clone();
+        let outlines = self.row_outlines.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
         }
-        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals })
+        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines })
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -2099,6 +2136,12 @@ impl Workbook {
                 } else {
                     false
                 }
+            });
+            self.row_outlines.retain_mut(|group| {
+                if group.sheet != op.sheet { return true; }
+                let Some((start, end)) = op.span(group.start, group.end - 1) else { return false };
+                (group.start, group.end) = (start, end + 1);
+                true
             });
         }
         if !op.rows {

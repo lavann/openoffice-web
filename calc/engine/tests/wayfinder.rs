@@ -2249,3 +2249,42 @@ fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
     assert!(fresh.contains("table:name=\"HartOffice_Subtotals_1\""));
     assert!(fresh.contains("<table:subtotal-rules"));
 }
+
+#[test]
+fn reopening_an_outline_keeps_children_collapsed_and_totals_live() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "Group"), ("B1", "Amount"), ("A2", "East"), ("B2", "5"),
+        ("A3", "East"), ("B3", "7"), ("A4", "West"), ("B4", "9"), ("A5", "West"), ("B5", "11"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: 4, c2: 1 };
+    wb.insert_group_subtotals(source, 0, &[(1, 9)], true, false).unwrap();
+    let load = |data: &[u8]| assert_eq!(unsafe { calc_engine::wb_load(data.as_ptr(), data.len()) }, 1);
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let content = |data: &[u8]| String::from_utf8(zip::Zip::open(data).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    let expanded = ods::save(&wb);
+    load(&expanded);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 1, 1), 0);
+    let first_hidden = save();
+    let xml = content(&first_hidden);
+    assert_eq!(xml.matches("<table:table-row-group table:display=\"false\">").count(), 1);
+    assert_eq!(xml.matches("table:visibility=\"collapse\"").count(), 2);
+
+    load(&first_hidden);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 0, 1), 0);
+    assert_eq!(content(&save()).matches("table:visibility=\"collapse\"").count(), 6);
+    assert_eq!(calc_engine::wb_undo(), 0);
+    assert_eq!(content(&save()).matches("table:visibility=\"collapse\"").count(), 2);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 1, 0), 0);
+    let expanded_again = save();
+    let xml = content(&expanded_again);
+    assert!(!xml.contains("table:display=\"false\""));
+    assert!(!xml.contains("table:visibility=\"collapse\""));
+    let reopened = ods::load(&expanded_again).unwrap().wb;
+    assert_eq!(show(&reopened, "B8"), "32");
+}

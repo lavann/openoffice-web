@@ -72,6 +72,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #subtotalFields { max-height: 45vh; overflow: auto; }
 #subtotalFields label:not([hidden]) { display: flex; justify-content: space-between; gap: 12px; }
 #subtotalDialog::backdrop { background: rgba(20,33,52,.3); }
+#rowOutlineDialog { border: 1px solid #aab4c2; border-radius: 8px; min-width: min(17rem, 86vw); padding: 20px; }
+#rowOutlineDialog form { display: flex; justify-content: space-between; gap: 12px; }
+#rowOutlineDialog ul { list-style: none; padding: 0; max-height: 50vh; overflow: auto; }
+#rowOutlineDialog li { margin-block: 4px; }
+#rowOutlineDialog::backdrop { background: rgba(20,33,52,.3); }
 
 #chartDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; width: min(780px, 90vw); }
 #chartDialog form { display: flex; justify-content: space-between; margin-bottom: 12px; }

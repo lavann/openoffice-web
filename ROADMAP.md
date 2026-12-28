@@ -44,8 +44,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   formulas for several columns, and undo the whole worksheet operation at once.
   The ODS saves the grouping, calculations, sort direction and case setting in
   a native database range and writes row outlines OpenOffice can collapse.
-  Collapsing outlines in the browser, adding outlines over existing row groups
-  and grouping by multiple fields remain open.
+  Open a workbook with outlines and use **Row outlines** to expand or collapse
+  a group. The new state saves back to ODS. Controls for unsaved outlines,
+  adding outlines over existing row groups and grouping by multiple fields remain open.
   Nested criteria and filter outputs to other ranges remain open. Supported
   two-axis pivots update values, labels and
   aggregation in place, can exchange row and column fields, and resize when the

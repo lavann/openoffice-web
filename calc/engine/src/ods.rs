@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -303,6 +303,8 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
     let mut sheet: Option<u16> = None;
     let mut row: u32 = 0;
     let mut cells = 0usize;
+    let mut outline_index = 0u32;
+    let mut outline_stack = Vec::new();
 
     while let Some(ev) = rd.next()? {
         match ev {
@@ -351,6 +353,8 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                     sh.protected = xml::attr(attrs, "table:protected").as_deref() == Some("true");
                     sh.protection_key = xml::attr(attrs, "table:protection-key").map(|k| k.into_owned());
                     row = 0;
+                    outline_index = 0;
+                    outline_stack.clear();
                     if !empty {
                         sheet = Some(idx);
                     }
@@ -408,6 +412,19 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                     }
                     row = row.saturating_add(repeat);
                 }
+                "table:table-row-group" if sheet.is_some() => {
+                    if !empty {
+                        let collapsed = xml::attr(attrs, "table:display").as_deref() == Some("false");
+                        let level = outline_stack.len() + 1;
+                        outline_stack.push(wb.row_outlines.len());
+                        wb.row_outlines.push(RowOutline {
+                            sheet: sheet.unwrap_or_default(), index: outline_index,
+                            start: row.min(MAX_ROW), end: row.min(MAX_ROW), level,
+                            saved_collapsed: collapsed, collapsed,
+                        });
+                    }
+                    outline_index += 1;
+                }
                 "table:named-range" => {
                     if let (Some(n), Some(a)) = (xml::attr(attrs, "table:name"), xml::attr(attrs, "table:cell-range-address")) {
                         names.push((n.into_owned(), a.into_owned()));
@@ -425,6 +442,11 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                 }
                 _ => {}
             },
+            Ev::End { name: "table:table-row-group" } if sheet.is_some() => {
+                if let Some(index) = outline_stack.pop() {
+                    wb.row_outlines[index].end = row.min(MAX_ROW);
+                }
+            }
             Ev::End { name: "table:table" } => sheet = None,
             _ => {}
         }
@@ -432,6 +454,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
     if wb.sheets.is_empty() {
         return Err("This document contains no sheets.".to_string());
     }
+    wb.row_outlines.retain(|group| group.start < group.end);
 
     for (name, addr) in names {
         let area = match formula::parse_odf_address(&addr, &|n| wb.sheet_index(n)) {
@@ -1813,7 +1836,10 @@ fn subtotal_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<(u32, bool
 }
 
 fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<String, String> {
-    if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() && wb.heights.is_empty() && wb.subtotal_settings.is_empty() {
+    let outline_changes = wb.row_outlines.iter().any(|group| group.collapsed != group.saved_collapsed);
+    if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() && wb.heights.is_empty()
+        && wb.subtotal_settings.is_empty() && !outline_changes
+    {
         return Ok(xml);
     }
     let outlines = subtotal_outline_edges(&xml, wb)?;
@@ -1835,6 +1861,8 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
     let mut edits = Vec::new();
     let mut filter = None;
     let mut outline: &[(u32, bool)] = &[];
+    let mut row_groups: Vec<&RowOutline> = Vec::new();
+    let mut group_index = 0u32;
     loop {
         let start = reader.pos();
         let Some(event) = reader.next()? else { break };
@@ -1848,10 +1876,30 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                     .map(|((_, row), _)| *row).collect();
                 heights.sort_unstable();
                 outline = if empty { &[] } else { outlines.get(sheets as usize).map_or(&[], Vec::as_slice) };
+                row_groups.clear();
+                if !empty && outline_changes {
+                    row_groups.extend(wb.row_outlines.iter().filter(|group| group.sheet == sheets));
+                    if !row_groups.iter().any(|group| group.collapsed != group.saved_collapsed) {
+                        row_groups.clear();
+                    }
+                }
+                group_index = 0;
                 sheets += 1;
                 row = 0;
             }
-            Ev::End { name: "table:table" } => { edits.clear(); filter = None; outline = &[]; }
+            Ev::End { name: "table:table" } => { edits.clear(); filter = None; outline = &[]; row_groups.clear(); }
+            Ev::Start { name: "table:table-row-group", attrs, empty } => {
+                if let Some(group) = row_groups.iter().find(|group| group.index == group_index && group.start == row
+                    && group.collapsed != group.saved_collapsed)
+                {
+                    output.push_str(&xml[copied..start]);
+                    start_tag("table:table-row-group", attrs, &|key| key == "table:display", &mut output);
+                    if group.collapsed { attr("table:display", "false", &mut output); }
+                    output.push_str(if empty { "/>" } else { ">" });
+                    copied = reader.pos();
+                }
+                group_index += 1;
+            }
             Ev::Start { name: "table:table-row", attrs, empty } => {
                 let count = xml::attr(attrs, "table:number-rows-repeated")
                     .and_then(|n| n.parse().ok()).unwrap_or(1u32).max(1);
@@ -1872,8 +1920,11 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                     at < end || (at == end && !opening)
                 }));
                 outline = remaining_outline;
+                let overlaps_outline_change = row_groups.iter().any(|group| {
+                    group.collapsed != group.saved_collapsed && group.start < end && row < group.end
+                });
                 if !new_heights.is_empty() || overlaps_filter || original_filter.is_some()
-                    || !events.is_empty() || edits.iter().any(|edit| edit.start < end && row < edit.end)
+                    || !events.is_empty() || overlaps_outline_change || edits.iter().any(|edit| edit.start < end && row < edit.end)
                 {
                     let mut cuts = vec![row, end];
                     for edit in &edits {
@@ -1894,6 +1945,9 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                     }
                     for &r in new_heights { cuts.extend([r, r + 1]); }
                     cuts.extend(events.iter().map(|&(at, _)| at).filter(|&at| row < at && at < end));
+                    if overlaps_outline_change {
+                        cuts.extend(row_groups.iter().flat_map(|group| [group.start, group.end]).filter(|at| row < *at && *at < end));
+                    }
                     cuts.sort_unstable();
                     cuts.dedup();
                     let old = xml::attr(attrs, "table:visibility");
@@ -1917,6 +1971,14 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                             Some(false) => Some("filter"),
                             Some(true) if manual == Some("filter") => None,
                             _ => manual,
+                        };
+                        let covering = || row_groups.iter().filter(|group| group.start <= range[0] && range[0] < group.end);
+                        let visibility = if visibility == Some("filter") || !covering().any(|group| group.collapsed != group.saved_collapsed) {
+                            visibility
+                        } else if covering().any(|group| group.collapsed) || hidden == Some(true) {
+                            Some("collapse")
+                        } else {
+                            None
                         };
                         let height = wb.heights.get(&(sheets - 1, range[0]));
                         start_tag("table:table-row", attrs, &|key| {
