@@ -54,6 +54,7 @@
   let sheet = 0, top = 0, left = 0, info = null, fileName = 'Untitled.ods', fileHandle = null;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
   let editing = false, editCell = null, editInitial = '', dragging = false, drawQueued = false;
+  let markInvalid = false;
   let headW = 46, rowScale = 1;
   // Live resize preview. Committed widths come back from the engine with undo history.
   const widths = new Map();
@@ -380,6 +381,18 @@
     return target.r >= 0 && target.r < MAX_ROW && target.c >= 0 && target.c < MAX_COL ? target : null;
   }
 
+  function readScreenCell(cells, requests, source, row, col) {
+    const key = row * MAX_COL + col;
+    const visible = source === sheet ? cells.get(key) : undefined;
+    if (visible) return Promise.resolve(visible);
+    const requestKey = source + ':' + key;
+    if (!requests.has(requestKey)) {
+      const values = new Map();
+      requests.set(requestKey, screenCells(source, row, col, 1, 1, values).then(() => values.get(key)));
+    }
+    return requests.get(requestKey);
+  }
+
   async function readConditionalThresholds(cells) {
     const thresholds = new Map(), requests = new Map(), pending = [];
     for (const [key, cell] of cells) {
@@ -403,19 +416,47 @@
           if (visible.kind === 'n' && visible.raw !== '') limits.set(rule.address, Number(visible.raw));
           continue;
         }
-        const requestKey = target.source + ':' + address;
-        if (!requests.has(requestKey)) {
-          const values = new Map();
-          requests.set(requestKey, screenCells(target.source, target.r, target.c, 1, 1, values)
-            .then(() => values.get(address)));
-        }
-        pending.push(requests.get(requestKey).then(value => {
+        pending.push(readScreenCell(cells, requests, target.source, target.r, target.c).then(value => {
           if (value?.kind === 'n' && value.raw !== '') limits.set(rule.address, Number(value.raw));
         }));
       }
     }
     await Promise.all(pending);
     return thresholds;
+  }
+
+  async function invalidNumericCells(cells) {
+    const invalid = new Set(), requests = new Map(), pending = [];
+    const readBound = async address => {
+      if (numericLiteral.test(address)) return Number(address);
+      if (!address) return NaN;
+      try {
+        const { source, r, c } = localRange(address);
+        const cell = await readScreenCell(cells, requests, source, r, c);
+        return cell?.raw ? Number(cell.raw) : NaN;
+      } catch {
+        return NaN;
+      }
+    };
+    for (const [key, cell] of cells) {
+      const row = Math.floor(key / MAX_COL), column = key % MAX_COL;
+      const rule = cellDetails(row, column).validation;
+      if (!rule || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule)) continue;
+      const raw = cell.raw || (cell.kind === 'b' ? (cell.text === 'TRUE' ? '1' : '0') : cell.text ? 'invalid' : '');
+      if (validationError({ ...rule, stop: true }, raw)) {
+        invalid.add(key);
+        continue;
+      }
+      if (!raw) continue;
+      const bounds = validityNumericBounds(rule, true);
+      if (bounds) {
+        pending.push(Promise.all(bounds.map(readBound)).then(([lower, upper]) => {
+          if (!(lower <= Number(raw) && Number(raw) <= upper)) invalid.add(key);
+        }));
+      }
+    }
+    await Promise.all(pending);
+    return invalid;
   }
 
   function cellDetails(r, c) {
@@ -616,6 +657,8 @@
     if (request !== drawRequest) return;
     const thresholds = display?.hasReferencedConditions ? await readConditionalThresholds(cells) : undefined;
     if (request !== drawRequest) return;
+    const invalid = markInvalid ? await invalidNumericCells(cells) : undefined;
+    if (request !== drawRequest) return;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
     for (const rr of rows) for (const cc of cols) {
@@ -646,7 +689,15 @@
           const active = sel.r >= anchorRow && sel.r < endRow && sel.c >= anchorCol && sel.c < endCol;
           const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key));
           const x = xAt(anchorCol), y = yAt(anchorRow);
-          paintCell(x, y, xAt(endCol) - x, yAt(endRow) - y, appearance, cell, shaded, active);
+          const width = xAt(endCol) - x, height = yAt(endRow) - y;
+          paintCell(x, y, width, height, appearance, cell, shaded, active);
+          if (invalid?.has(key) && width > 4 && height > 4) {
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#d93025';
+            ctx.beginPath();
+            ctx.ellipse(x + width / 2, y + height / 2, width / 2 - 2, height / 2 - 2, 0, 0, 2 * Math.PI);
+            ctx.stroke();
+          }
           if (cellDetails(anchorRow, anchorCol).comment) {
             ctx.fillStyle = '#c3482b';
             ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
@@ -1211,6 +1262,8 @@
     fileName = name;
     fileHandle = null;
     clip = null;
+    markInvalid = false;
+    $('markInvalid').setAttribute('aria-pressed', 'false');
     widths.clear();
     widthSheet = -1;
     sheet = 0;
@@ -1444,8 +1497,9 @@
   );
   const numericLiteral = new RegExp('^' + numericValidationNumber + '$', 'i');
 
-  function validityNumericBounds(validation) {
-    if ((!validation?.stop && !validation?.advice) || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
+  function validityNumericBounds(validation, diagnose = false) {
+    if (!validation || (!diagnose && !validation.stop && !validation.advice)
+      || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
     const limits = numericValidationBetween.exec(validation.rule)?.slice(1);
     const references = limits?.filter(limit => limit.startsWith('['));
     if (!references?.length || references.some(reference => !/^\[(?:(?:\$?'(?:[^']|'')*'|\$?[^.:[\]]+)?\.)?\$[a-z]+\$\d+\]$/i.test(reference))) {
@@ -1882,6 +1936,14 @@
       scroller.focus();
     };
     dialog.showModal();
+  });
+
+  $('markInvalid').addEventListener('click', async () => {
+    await finishEdit();
+    markInvalid = !markInvalid;
+    $('markInvalid').setAttribute('aria-pressed', String(markInvalid));
+    requestDraw();
+    scroller.focus();
   });
 
   $('validation').addEventListener('click', async () => {

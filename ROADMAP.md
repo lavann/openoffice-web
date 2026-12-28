@@ -54,8 +54,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   chart titles, category and value axis titles, and column, horizontal bar or line
   presentation can be edited in place. Linked charts can change their data range
   while keeping the same number of series. Editing pivot layouts, other chart axis
-  settings and individual series, formula criteria and checking
-  recalculated values remain open. Stage 6.
+  settings and individual series, and general formula criteria remain open.
+  Mark invalid data checks and highlights current values for supported numeric
+  rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Live edits refresh `RAND`, `NOW`
   and `TODAY` and their dependants, and the current results are cached on save.
