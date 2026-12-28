@@ -46,6 +46,12 @@ fn num(v: f64) -> Result<Arg, u16> {
     finite(v).map(|v| Arg::V(Value::Num(v)))
 }
 
+fn matrix_item(values: &[Vec<Value>], row: usize, col: usize) -> Value {
+    let row = if values.len() == 1 { 0 } else { row };
+    let col = if values[0].len() == 1 { 0 } else { col };
+    values.get(row).and_then(|items| items.get(col)).cloned().unwrap_or(Value::Err(err::NA))
+}
+
 fn solve_return(flows: &[f64], period: impl Fn(usize) -> f64,
     guess: impl FnOnce() -> Result<f64, u16>,
 ) -> Result<Arg, u16> {
@@ -670,13 +676,116 @@ impl<'a> Ctx<'a> {
         if let Some(matrix) = self.matrix(expr)? {
             return Ok(matrix);
         }
-        let area = self.range(expr)?;
+        self.matrix_range(self.range(expr)?)
+    }
+
+    fn matrix_range(&self, area: Area) -> Result<Vec<Vec<Value>>, u16> {
         let cells = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
         if cells > 1_000_000 {
             return Err(err::ILLEGAL_ARGUMENT);
         }
         Ok((area.r1..=area.r2).map(|r| (area.c1..=area.c2)
             .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect())
+    }
+
+    pub(crate) fn is_native_matrix_expression(expr: &Expr) -> bool {
+        if Self::is_matrix_expression(expr) {
+            return true;
+        }
+        match expr {
+            Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_) | Expr::Func(F::If, _) => true,
+            Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
+                Self::is_native_matrix_expression(inner),
+            Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+                Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, a, b) =>
+                Self::is_native_matrix_expression(a) || Self::is_native_matrix_expression(b),
+            _ => false,
+        }
+    }
+
+    // An explicit array formula evaluates its operators against all cells in a range.
+    // Scalar consumers keep the normal implicit-intersection behavior.
+    pub(crate) fn native_matrix(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+        match expr {
+            Expr::Paren(value) | Expr::Plus(value) => self.native_matrix(value),
+            Expr::Neg(value) | Expr::Percent(value) => {
+                let factor = if matches!(expr, Expr::Neg(_)) { -1.0 } else { 0.01 };
+                let mut values = self.native_matrix(value)?;
+                for cell in values.iter_mut().flatten() {
+                    *cell = match self.to_num(cell).and_then(|number| finite(number * factor)) {
+                        Ok(number) => Value::Num(number),
+                        Err(error) => Value::Err(error),
+                    };
+                }
+                Ok(values)
+            }
+            Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+                Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge), left, right) => {
+                let left = self.native_matrix(left)?;
+                let right = self.native_matrix(right)?;
+                let rows = left.len().max(right.len());
+                let cols = left[0].len().max(right[0].len());
+                if rows.saturating_mul(cols) > 1_000_000 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                Ok((0..rows).map(|row| (0..cols).map(|col| {
+                    let a = matrix_item(&left, row, col);
+                    let b = matrix_item(&right, row, col);
+                    let result = if matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow) {
+                        self.to_num(&a).and_then(|a| self.to_num(&b)
+                            .and_then(|b| self.arithmetic(*op, a, b))).map(Value::Num)
+                    } else {
+                        self.compare(&a, &b, self.wb.case_sensitive).map(|order| Value::Bool(op_holds(*op, order)))
+                    };
+                    result.unwrap_or_else(Value::Err)
+                }).collect()).collect())
+            }
+            Expr::Func(F::If, args) => self.native_if(args),
+            _ => {
+                if let Some(values) = self.matrix(expr)? {
+                    return Ok(values);
+                }
+                match self.eval(expr) {
+                    Arg::R(area) => self.matrix_range(area),
+                    Arg::V(value) => Ok(vec![vec![value]]),
+                }
+            }
+        }
+    }
+
+    fn native_if(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 1, 3)?;
+        let condition: Vec<Vec<_>> = self.native_matrix(&args[0])?.into_iter()
+            .map(|row| row.into_iter().map(|value| self.to_num(&value).map(truthy)).collect())
+            .collect();
+        let branch = |pass: bool| match args.get(if pass { 1 } else { 2 }) {
+            Some(argument) => self.native_matrix(argument),
+            None => Ok(vec![vec![Value::Bool(pass)]]),
+        };
+        if condition.len() == 1 && condition[0].len() == 1 {
+            return match condition[0][0] {
+                Ok(pass) => branch(pass),
+                Err(error) => Ok(vec![vec![Value::Err(error)]]),
+            };
+        }
+        let selected_true = condition.iter().flatten().any(|value| *value == Ok(true));
+        let selected_false = condition.iter().flatten().any(|value| *value == Ok(false));
+        let yes = selected_true.then(|| branch(true));
+        let no = selected_false.then(|| branch(false));
+        Ok(condition.into_iter().enumerate().map(|(row, tests)| {
+            tests.into_iter().enumerate().map(|(col, test)| {
+                let selected = match test {
+                    Ok(true) => yes.as_ref(),
+                    Ok(false) => no.as_ref(),
+                    Err(error) => return Value::Err(error),
+                };
+                match selected {
+                    Some(Ok(values)) => matrix_item(values, row, col),
+                    Some(Err(error)) => Value::Err(*error),
+                    None => Value::Err(err::NA),
+                }
+            }).collect()
+        }).collect())
     }
 
     fn dated_flows(&self, values: &Expr, dates: &Expr) -> Result<(Vec<f64>, Vec<f64>), u16> {

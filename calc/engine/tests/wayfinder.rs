@@ -1555,3 +1555,21 @@ fn multiple_criteria_combine_positions_and_ignore_blank_cells() {
     assert_eq!(show(&wb,"E1"),"9");
     assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"E3"),"9");
 }
+
+#[test]
+fn explicit_matrix_if_selects_each_branch_without_exposing_unused_errors() {
+    let mut wb = Workbook::new();
+    for (address,value) in [("A1","-3"),("A2","0"),("A3","4"),("A4","7"),("B1","10"),("B2","20")] {
+        set(&mut wb,address,value);
+    }
+    wb.fill_matrix(0,0,3,"=IF(A1:A4>0;1/A1:A4;0)").unwrap();
+    wb.fill_matrix(0,0,4,"=IF(A1:A4>=0;B1:B2;0)").unwrap();
+    set(&mut wb,"F1","=IF(A1:A4>0;1/A1:A4;0)");
+    assert_eq!(["D1","D2","D3","D4","F1"].map(|a| show(&wb,a)),["0","0","0.25","0.1428571429","0"]);
+    assert_eq!(["E1","E2","E3","E4"].map(|a| show(&wb,a)),["0","20","#N/A","#N/A"]);
+    set(&mut wb,"A2","5");
+    assert_eq!(show(&wb,"D2"),"0.2");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened,"D2"),"0.2");
+    assert_eq!(show(&reopened,"E4"),"#N/A");
+}

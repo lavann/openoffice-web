@@ -973,13 +973,11 @@ impl Workbook {
         self.check_editable(sheet, row, col)?;
         let source = text.strip_prefix('=').ok_or("Enter a matrix formula beginning with =.")?;
         let expr = self.compile(source, false).map_err(|e| value::err_string(e))?;
+        if !Ctx::is_native_matrix_expression(&expr) {
+            return Err("Enter a matrix expression or a sheet range.".into());
+        }
         let ctx = Ctx { wb: self, sheet, row, col };
-        let matrix = if matches!(expr, Expr::Ref(_) | Expr::Range(..) | Expr::Name(_)) {
-            ctx.matrix_argument(&expr).map_err(value::err_string)?
-        } else {
-            ctx.matrix(&expr).map_err(value::err_string)?
-                .ok_or("Enter a matrix expression or a sheet range.")?
-        };
+        let matrix = ctx.native_matrix(&expr).map_err(value::err_string)?;
         let height = matrix.len() as u32;
         let width = matrix[0].len() as u32;
         if height as usize * width as usize > MAX_NATIVE_ARRAY_CELLS {
@@ -2296,7 +2294,7 @@ impl Workbook {
                 let anchor = cell_key(area.sheet, area.r1, area.c1);
                 // All members register the anchor's precedents and share one calculation
                 // once those precedents are clean. Drop it at the end of the pass.
-                let matrix = matrices.entry(anchor).or_insert_with(|| context.matrix_argument(&args[0]));
+                let matrix = matrices.entry(anchor).or_insert_with(|| context.native_matrix(&args[0]));
                 let result = match matrix {
                     Ok(rows) => rows.get((fc.row - area.r1) as usize)
                         .and_then(|row| row.get((fc.col - area.c1) as usize))

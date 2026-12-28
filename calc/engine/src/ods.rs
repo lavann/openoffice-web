@@ -460,7 +460,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                 let positions = || (area.r1..=area.r2).flat_map(|r| (area.c1..=area.c2).map(move |c| (r, c)));
                 let size = rows as usize * cols as usize;
                 let supported = src.is_none() && size <= MAX_NATIVE_ARRAY_CELLS && cells + size <= MAX_CELLS
-                    && (Ctx::is_matrix_expression(&expr) || matches!(expr, Expr::Range(..) | Expr::Ref(_)))
+                    && Ctx::is_native_matrix_expression(&expr)
                     && positions().skip(1).all(|(r, c)| !formula_positions.contains(&(p.sheet, r, c)));
                 wb.native_arrays.push(NativeArray { area, evaluated: supported });
                 if supported {
