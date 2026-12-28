@@ -1,6 +1,6 @@
 'use strict';
 
-function openAnalysis(headings, readRows, $, saveOds) {
+function openAnalysis(headings, readRows, $, saveOds, preset) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), query = $('filterText'), group = $('groupColumn');
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
@@ -24,6 +24,11 @@ function openAnalysis(headings, readRows, $, saveOds) {
   value.selectedIndex = headings.length - 1;
   query.value = '';
   operation.selectedIndex = 0;
+  $('analysisTitle').textContent = preset ? 'Refreshed pivot · ' + preset.name : 'Analyse selection';
+  if (preset) {
+    [group.value, pivot.value, value.value] = preset.indices.map(String);
+    operation.value = preset.method;
+  }
 
   function render() {
     table.replaceChildren();
@@ -201,5 +206,5 @@ function openAnalysis(headings, readRows, $, saveOds) {
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
   dialog.showModal();
-  update();
+  return update();
 }

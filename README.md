@@ -225,6 +225,8 @@ What it does:
   cell selected, Calc uses the surrounding block. **Save pivot with filtered source**
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.
+  On reopening a supported two-axis pivot, choose **Refresh pivot** to read its current
+  source values, adjust the fields and export a new report.
   **Save chart as ODS** writes the grouped results and a native column chart whose
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews current data as bars, up to 500 points per series and 24 series. It reads

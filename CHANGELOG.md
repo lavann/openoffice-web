@@ -269,3 +269,6 @@ Tests: 22. Page size: 852 KB.
 - Linked-chart preview follows data edits. The bundled worker opened the exported
   chart, changed North/Q1 from 15 to 105 and saved. OpenOffice read the chart back
   with 105, 12, 7 and 6, the same series and categories and the original range.
+- Reopened the native pivot, edited its Source sheet and refreshed it in the offline
+  app. OpenOffice read 105 for North/Q1 in the new report and changed it back to 15
+  after another source edit and refresh.

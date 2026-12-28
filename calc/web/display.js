@@ -222,9 +222,27 @@ const CalcDisplay = (() => {
           && (attr(error, 'table', 'message-type') || 'stop') === 'stop',
       });
     }
+    const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
+      const source = elements(table).find(node => is(node, 'table', 'source-cell-range'));
+      if (!source) return [];
+      const fields = elements(table).filter(node => is(node, 'table', 'data-pilot-field')
+        && attr(node, 'table', 'is-data-layout-field') !== 'true');
+      const select = axis => fields.filter(node => attr(node, 'table', 'orientation') === axis);
+      const rows = select('row'), columns = select('column'), values = select('data');
+      if (rows.length !== 1 || columns.length !== 1 || values.length !== 1 || select('page').length) return [];
+      const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
+        [attr(values[0], 'table', 'function')];
+      if (!method || all(source, 'table', 'filter').length) return [];
+      return [{
+        name: attr(table, 'table', 'name'),
+        source: attr(source, 'table', 'cell-range-address'),
+        fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
+        method,
+      }];
+    });
     const freeze = readFreeze(xml(settingsText));
     return {
-      sheets: sheetList,
+      sheets: sheetList, pivots,
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);

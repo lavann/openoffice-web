@@ -197,6 +197,13 @@
     add.title = 'Add a sheet';
     add.addEventListener('click', async () => { finishEdit(); const { result: i } = await call('wb_add_sheet'); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
     tabs.append(add);
+    const pivotMenu = $('pivots');
+    const selectedPivot = pivotMenu.value;
+    pivotMenu.replaceChildren();
+    display?.pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
+    pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
+    pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
+    $('refreshPivot').hidden = !display?.pivots.length;
     $('charts').hidden = !display?.sheets[sheet]?.objects.length;
     $('undo').disabled = !info.undo;
     $('redo').disabled = !info.redo;
@@ -936,42 +943,50 @@
 
   // Analyse the selected rectangle or the contiguous table around the active cell.
   // Read in batches to avoid allocating a second workbook for a large selection.
-  async function analyse() {
+  async function analyse(preset = null) {
     finishEdit();
-    const range = box();
+    const version = documentVersion;
+    const source = preset?.sourceSheet ?? sheet;
+    const range = preset?.range || box();
     if (range.r1 === range.r2 && range.c1 === range.c2) {
-      const { text } = await call('wb_region', sheet, range.r1, range.c1);
+      const { text } = await call('wb_region', source, range.r1, range.c1);
       [range.r1, range.c1, range.r2, range.c2] = text.split('\t').map(Number);
     }
-    range.r2 = Math.min(range.r2, info.sheets[sheet].rows - 1);
-    range.c2 = Math.min(range.c2, info.sheets[sheet].cols - 1);
+    range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
+    range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
     if (range.r2 <= range.r1 || range.c2 < range.c1) {
       say('Select a table with a heading row and at least one data row.', true);
       return;
     }
     const header = new Map();
-    await screenCells(sheet, range.r1, range.c1, 1, range.c2 - range.c1 + 1, header);
+    await screenCells(source, range.r1, range.c1, 1, range.c2 - range.c1 + 1, header);
     const headings = [];
     for (let col = range.c1; col <= range.c2; col++) {
       headings.push(header.get(range.r1 * MAX_COL + col)?.text || colName(col));
+    }
+    if (version !== documentVersion) return;
+    const indices = preset?.fields.map(name => headings.indexOf(name));
+    if (indices?.includes(-1)) {
+      say('The pivot fields no longer match the source headings.', true);
+      return;
     }
     const readRows = async function* () {
       for (let first = range.r1 + 1; first <= range.r2; first += 256) {
         const batch = new Map();
         const size = Math.min(256, range.r2 - first + 1);
-        await screenCells(sheet, first, range.c1, size, headings.length, batch);
+        await screenCells(source, first, range.c1, size, headings.length, batch);
         for (let r = first; r < first + size; r++) {
           yield headings.map((_, index) => {
             const col = range.c1 + index;
             const cell = batch.get(r * MAX_COL + col);
             if (!cell) return { text: '', number: null };
-            const formatted = display?.formatted(styleAt(r, col, cell), cell.raw, cell.kind, cell.text, info.nullDate);
+            const formatted = display?.formatted(source === sheet ? styleAt(r, col, cell) : display.styleAt(source, r, col), cell.raw, cell.kind, cell.text, info.nullDate);
             return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw) };
           });
         }
       }
     };
-    openAnalysis(headings, readRows, $, async (data, method) => {
+    return openAnalysis(headings, readRows, $, async (data, method) => {
       const command = method === 'chart' ? 'wb_export_chart' : 'wb_export_table';
       const reply = typeof method === 'number' ? await send('wb_export_pivot', enc.encode(data), method)
         : await send(command, enc.encode(data));
@@ -981,27 +996,34 @@
       link.download = method === 'chart' ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    });
+    }, preset && { indices, method: preset.method, name: preset.name });
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values
   // from the worker, so edits show up even when a chart has a stale cached table.
-  async function chartVector(address) {
-    if (!address) return [];
+  function localRange(address) {
     const ref = /^(?:(?:\$?'((?:[^']|'')*)'|\$?([^.:]+))?\.)?\$?([A-Za-z]+)\$?(\d+)$/;
     const [first, last = first] = address.split(':');
     const start = ref.exec(first), end = ref.exec(last);
-    if (!start || !end) throw new Error('This chart uses an unsupported range.');
+    if (!start || !end) throw new Error('The source uses an unsupported range.');
     const name = m => m[1]?.replaceAll("''", "'") || m[2];
     const source = name(start) ? info.sheets.findIndex(sh => sh.name === name(start)) : sheet;
     if (source < 0 || (name(end) && name(end) !== info.sheets[source].name)) {
-      throw new Error('This chart refers to a sheet outside the current workbook.');
+      throw new Error('The source refers to a sheet outside this workbook.');
     }
     const col = m => Array.from(m[3].toUpperCase()).reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
     const r = Number(start[4]) - 1, c = col(start);
     const height = Number(end[4]) - r, width = col(end) - c + 1;
-    if (height < 1 || width < 1 || Math.min(height, width) > 1 || r < 0 || c < 0
-      || r + height > MAX_ROW || c + width > MAX_COL) throw new Error('This chart needs a single row or column of data.');
+    if (height < 1 || width < 1 || r < 0 || c < 0 || r + height > MAX_ROW || c + width > MAX_COL) {
+      throw new Error('The source range falls outside the sheet.');
+    }
+    return { source, r, c, height, width };
+  }
+
+  async function chartVector(address) {
+    if (!address) return [];
+    const { source, r, c, height, width } = localRange(address);
+    if (Math.min(height, width) > 1) throw new Error('This chart needs a single row or column of data.');
     const cells = new Map();
     const limit = 500;
     await screenCells(source, r, c, Math.min(height, limit), Math.min(width, limit), cells);
@@ -1140,7 +1162,17 @@
     field.focus();
   });
 
-  $('analyse').addEventListener('click', analyse);
+  $('analyse').addEventListener('click', () => analyse());
+  $('refreshPivot').addEventListener('click', async () => {
+    try {
+      const pivot = display.pivots[Number($('pivots').value)];
+      const { source, r, c, height, width } = localRange(pivot.source);
+      const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
+      await analyse({ ...pivot, sourceSheet: source, range });
+    } catch (error) {
+      reportError(error);
+    }
+  });
   $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
