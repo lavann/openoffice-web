@@ -210,7 +210,13 @@ impl<'a> Ctx<'a> {
                 Ok(a) => a,
                 Err(e) => Arg::V(Value::Err(e)),
             },
-            Expr::Unknown(..) | Expr::Unsupported(_) | Expr::LookupArray(_) => Arg::V(Value::Err(err::NO_NAME)),
+            Expr::Array(raw) => {
+                let value = crate::formula::constant_array(raw)
+                    .and_then(|rows| rows.into_iter().next()?.into_iter().next())
+                    .unwrap_or(Value::Err(err::ILLEGAL_ARGUMENT));
+                Arg::V(value)
+            }
+            Expr::Unknown(..) | Expr::Unsupported(_) => Arg::V(Value::Err(err::NO_NAME)),
             Expr::Missing => Arg::V(Value::Empty),
             Expr::Err(code) => Arg::V(Value::Err(*code)),
         }
@@ -523,8 +529,8 @@ impl<'a> Ctx<'a> {
             return Err(e);
         }
         let idx = self.num(&a[2])?.floor();
-        if let Expr::LookupArray(raw) = &a[1] {
-            let table = crate::formula::lookup_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
+        if let Expr::Array(raw) = &a[1] {
+            let table = crate::formula::constant_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
             let span = if vertical { table[0].len() } else { table.len() };
             if idx < 1.0 || idx > span as f64 {
                 return Err(err::ILLEGAL_ARGUMENT);
@@ -712,6 +718,49 @@ impl<'a> Ctx<'a> {
 
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
         use F::*;
+        // Scalar aggregates consume each sheet of a 3D range and every entry of
+        // a constant array. Other functions retain their own argument semantics.
+        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
+            && a.iter().any(|e| matches!(e, Expr::Array(_))
+                || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
+                || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
+        {
+            let mut expanded = Vec::new();
+            for expr in a {
+                match expr {
+                    Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase()) => {
+                        let area = self.wb.named(name).ok_or(err::NO_NAME)?;
+                        let last = self.wb.name_last_sheet[&name.to_uppercase()];
+                        for sheet in area.sheet.min(last)..=area.sheet.max(last) {
+                            let cell = |row, col| CRef { sheet: sheet as i32, row, col, flags: 0 };
+                            expanded.push(Expr::Range(cell(area.r1, area.c1), cell(area.r2, area.c2)));
+                        }
+                    }
+                    Expr::Range(x, y) if x.sheet != y.sheet => {
+                        let first = self.wb.resolve(x, self.sheet).ok_or(err::NO_REF)?;
+                        let last = self.wb.resolve(y, self.sheet).ok_or(err::NO_REF)?;
+                        for index in first.min(last)..=first.max(last) {
+                            let sheet = index as i32;
+                            expanded.push(Expr::Range(CRef { sheet, ..*x }, CRef { sheet, ..*y }));
+                        }
+                    }
+                    Expr::Array(raw) => {
+                        let rows = crate::formula::constant_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
+                        for value in rows.into_iter().flatten() {
+                            match value {
+                                Value::Num(n) => expanded.push(Expr::Num(n)),
+                                Value::Bool(b) => expanded.push(Expr::Num(b as u8 as f64)),
+                                Value::Text(t) if f == CountA => expanded.push(Expr::Str(t)),
+                                Value::Err(code) => expanded.push(Expr::Err(code)),
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => expanded.push(expr.clone()),
+                }
+            }
+            return self.call(f, &expanded);
+        }
         match f {
             Complex | ImReal | Imaginary | ImAbs | ImArgument | ImConjugate | ImCos | ImCosh | ImCot
             | ImCsc | ImCsch | ImDiv | ImExp | ImLn | ImLog10 | ImLog2 | ImPower | ImProduct | ImSec
@@ -903,30 +952,54 @@ impl<'a> Ctx<'a> {
             }
             SumProduct => {
                 argc(a, 1, 255)?;
-                let areas = a.iter().map(|e| self.range(e)).collect::<Result<Vec<_>, _>>()?;
-                let (rows, cols) = (areas[0].r2 - areas[0].r1, areas[0].c2 - areas[0].c1);
-                if areas.iter().any(|x| x.r2 - x.r1 != rows || x.c2 - x.c1 != cols) {
-                    return Err(err::NO_VALUE);
+                enum Grid {
+                    Range(Area),
+                    Constant(Vec<Vec<Value>>),
+                }
+                let mut grids = Vec::new();
+                let mut shape = None;
+                for expr in a {
+                    let (grid, dimensions) = if let Expr::Array(raw) = expr {
+                        let rows = crate::formula::constant_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
+                        let dimensions = (rows.len() as u32, rows[0].len() as u32);
+                        (Grid::Constant(rows), dimensions)
+                    } else {
+                        let area = self.range(expr)?;
+                        (Grid::Range(area), (area.r2 - area.r1 + 1, area.c2 - area.c1 + 1))
+                    };
+                    if shape.replace(dimensions).is_some_and(|previous| previous != dimensions) {
+                        return Err(err::NO_VALUE);
+                    }
+                    grids.push(grid);
                 }
                 let mut total = 0.0;
-                self.each_cell(&areas[0], &mut |r, c, cell| {
-                    let mut p = match self.wb.cell_value(cell) {
-                        Value::Num(n) => n,
-                        Value::Bool(b) => b as u8 as f64,
-                        Value::Err(e) => return Err(e),
-                        _ => return Ok(()),
-                    };
-                    for x in &areas[1..] {
-                        match self.wb.value_at(x.sheet, x.r1 + (r - areas[0].r1), x.c1 + (c - areas[0].c1)) {
-                            Value::Num(n) => p *= n,
-                            Value::Bool(b) => p *= b as u8 as f64,
+                let mut accumulate = |row: u32, col: u32| -> Result<(), u16> {
+                    let mut product = 1.0;
+                    for grid in &grids {
+                        let value = match grid {
+                            Grid::Range(area) => self.wb.value_at(area.sheet, area.r1 + row, area.c1 + col),
+                            Grid::Constant(rows) => rows[row as usize][col as usize].clone(),
+                        };
+                        match value {
+                            Value::Num(n) => product *= n,
+                            Value::Bool(b) => product *= b as u8 as f64,
                             Value::Err(e) => return Err(e),
-                            _ => p = 0.0,
+                            _ => product = 0.0,
                         }
                     }
-                    total += p;
+                    total += product;
                     Ok(())
-                })?;
+                };
+                match &grids[0] {
+                    Grid::Range(area) => self.each_cell(area, &mut |r, c, _| accumulate(r - area.r1, c - area.c1))?,
+                    Grid::Constant(rows) => {
+                        for r in 0..rows.len() {
+                            for c in 0..rows[r].len() {
+                                accumulate(r as u32, c as u32)?;
+                            }
+                        }
+                    }
+                }
                 num(total)
             }
             SumSq => {

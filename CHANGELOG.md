@@ -248,3 +248,8 @@ Tests: 22. Page size: 852 KB.
   (1,048,575 orders and a heading). Edits recalculated 300,007 formulas in 290 ms and
   1,048,582 formulas in 1.95 s. Main-thread timer events continued during both builds
   and edits. Browser frame timing remains unmeasured.
+- Added direct and named multi-sheet aggregates, constant arrays, array/range SUMPRODUCT,
+  editable cell comments, and literal list and numeric Stop rules for manual entries.
+  The expanded 44-file comparison covered 199,056 stored results. The same four DGET
+  differences agreed with OpenOffice after recalculation. The 334 exclusions comprise
+  44 directly unsupported, 140 volatile and 150 dependent formulas.

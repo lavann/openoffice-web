@@ -402,7 +402,12 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
 
     for (name, addr) in names {
         let area = match formula::parse_odf_address(&addr, &|n| wb.sheet_index(n)) {
-            Some((a, b)) if a.sheet >= 0 => wb.area(&a, &b, a.sheet as u16),
+            Some((a, b)) if a.sheet >= 0 => {
+                if b.sheet >= 0 && b.sheet != a.sheet {
+                    wb.name_last_sheet.insert(name.to_uppercase(), b.sheet as u16);
+                }
+                wb.area(&a, &b, a.sheet as u16)
+            }
             _ => None,
         };
         match area {
@@ -638,6 +643,35 @@ fn address(wb: &Workbook, a: &Area, out: &mut String) {
     }
 }
 
+fn write_comment(text: &str, out: &mut String) {
+    if !text.is_empty() {
+        out.push_str("<office:annotation>");
+        write_text(text, out);
+        out.push_str("</office:annotation>");
+    }
+}
+
+fn without_comment(inner: &str) -> Result<String, String> {
+    let mut reader = Reader::new(inner);
+    let mut kept = String::new();
+    let mut copied = 0;
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        if let Ev::Start { name, empty, .. } = event {
+            if !empty {
+                reader.skip()?;
+            }
+            if name == "office:annotation" {
+                kept.push_str(&inner[copied..start]);
+                copied = reader.pos();
+            }
+        }
+    }
+    kept.push_str(&inner[copied..]);
+    Ok(kept)
+}
+
 // Writes one sheet from the model alone (no formatting beyond this writer's own styles).
 fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     let sh = &wb.sheets[sheet];
@@ -653,9 +687,15 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     let (_, used_cols) = sh.extent();
     out.push_str(&format!("<table:table-column table:number-columns-repeated=\"{}\"/>", used_cols.max(1)));
 
-    let mut cells: Vec<(u32, u32, &Cell)> = Vec::new();
+    let mut cells: Vec<(u32, u32, Option<&Cell>)> = Vec::new();
     for (c, col) in sh.cols.iter().enumerate() {
-        cells.extend(col.rows.iter().zip(&col.cells).map(|(r, cell)| (*r, c as u32, cell)));
+        cells.extend(col.rows.iter().zip(&col.cells).map(|(r, cell)| (*r, c as u32, Some(cell))));
+    }
+    for (&key, text) in &wb.comments {
+        let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+        if key >> 32 == sheet as u64 && !text.is_empty() && sh.get(r, c).is_none() {
+            cells.push((r, c, None));
+        }
     }
     cells.sort_by_key(|x| (x.0, x.1));
 
@@ -677,7 +717,19 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
                 out.push_str(&format!("<table:table-cell table:number-columns-repeated=\"{}\"/>", c - next_col));
             }
             out.push_str("<table:table-cell");
-            write_cell(wb, cell, prefix, true, true, out);
+            let start = out.len();
+            if let Some(cell) = cell {
+                write_cell(wb, cell, prefix, true, true, out);
+            } else {
+                out.push('>');
+            }
+            if let Some(comment) = wb.comments.get(&crate::workbook::cell_key(sheet as u16, r, c)) {
+                let mut annotation = String::new();
+                write_comment(comment, &mut annotation);
+                if let Some(close) = out[start..].find('>') {
+                    out.insert_str(start + close + 1, &annotation);
+                }
+            }
             out.push_str("</table:table-cell>");
             next_col = c + 1;
             i += 1;
@@ -737,7 +789,13 @@ fn content_xml(wb: &Workbook) -> String {
             address(wb, &Area { r2: area.r1, c2: area.c1, ..*area }, &mut base);
             attr("table:base-cell-address", &base, &mut out);
             let mut range = String::new();
-            address(wb, area, &mut range);
+            if let Some(&last) = wb.name_last_sheet.get(&name.to_uppercase()) {
+                range.push_str(&base);
+                range.push(':');
+                address(wb, &Area { sheet: last, r1: area.r2, c1: area.c2, ..*area }, &mut range);
+            } else {
+                address(wb, area, &mut range);
+            }
             attr("table:cell-range-address", &range, &mut out);
             out.push_str("/>");
         }
@@ -786,6 +844,7 @@ pub struct Original {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
+    Comment,
     // The user changed the cell: replace its content.
     Edited,
     // A formula whose result changed: keep the formula, store the new result.
@@ -1364,6 +1423,10 @@ impl<'a> Patch<'a> {
                 plan[f.sheet as usize].entry(f.row).or_default().entry(f.col).or_insert(mode);
             }
         }
+        for &key in wb.comments.keys() {
+            let (sheet, r, c) = ((key >> 32) as usize, (key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+            plan[sheet].entry(r).or_default().entry(c).or_insert(Mode::Comment);
+        }
         // Formulas are written in whichever formula namespace the document already declares.
         let prefix = if xml.contains("xmlns:of=") {
             "of:="
@@ -1825,6 +1888,25 @@ impl<'a> Patch<'a> {
         ocol: Option<u32>,
         out: &mut String,
     ) -> Result<(), String> {
+        let key = crate::workbook::cell_key(sheet as u16, r, c);
+        let comment = self.wb.comments.get(&key);
+        let filtered;
+        let inner = if comment.is_some() {
+            filtered = without_comment(inner)?;
+            &filtered
+        } else {
+            inner
+        };
+        if mode == Mode::Comment {
+            start_tag(name, attrs, &|k| k == "table:number-columns-repeated", out);
+            out.push('>');
+            write_comment(comment.map_or("", String::as_str), out);
+            out.push_str(inner);
+            out.push_str("</");
+            out.push_str(name);
+            out.push('>');
+            return Ok(());
+        }
         let in_file = ocol.is_some();
         let cell = self.wb.cell(sheet as u16, r, c);
         let replace_formula = mode == Mode::Edited || !matches!(cell, Some(Cell::Formula(_)));
@@ -1889,6 +1971,9 @@ impl<'a> Patch<'a> {
             self.plain_attr(out);
         }
         out.push_str(&value[..close]);
+        if let Some(text) = comment {
+            write_comment(text, out);
+        }
         keep_children(inner, true, out)?;
         out.push_str(&value[close..]);
         keep_children(inner, false, out)?;

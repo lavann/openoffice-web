@@ -118,7 +118,7 @@ pub enum Expr {
     Unknown(Rc<str>, Vec<Expr>),
     // Syntax this build does not evaluate; kept verbatim so it survives a save.
     Unsupported(Rc<str>),
-    LookupArray(Rc<str>),
+    Array(Rc<str>),
     Missing,
     Err(u16),
 }
@@ -337,7 +337,7 @@ pub struct Parser<'a> {
 
 // ODF constant tables use semicolons between columns and pipes between rows.
 // Preserve the original spelling for saving, including doubled quotes in text.
-pub fn lookup_array(raw: &str) -> Option<Vec<Vec<crate::value::Value>>> {
+pub fn constant_array(raw: &str) -> Option<Vec<Vec<crate::value::Value>>> {
     use crate::value::Value;
     let inner = raw.strip_prefix('{')?.strip_suffix('}')?;
     let mut rows = Vec::new();
@@ -356,6 +356,9 @@ pub fn lookup_array(raw: &str) -> Option<Vec<Vec<crate::value::Value>>> {
             Value::Text(s.replace("\"\"", "\"").into())
         } else if field.eq_ignore_ascii_case("TRUE") || field.eq_ignore_ascii_case("FALSE") {
             Value::Bool(field.eq_ignore_ascii_case("TRUE"))
+        } else if crate::value::err_from_string(field).is_some() {
+            // OpenOffice reports a compilation error for error tokens inside inline arrays.
+            Value::Err(err::CODE_OVERFLOW)
         } else {
             Value::Num(field.parse::<f64>().ok().filter(|n| n.is_finite())?)
         };
@@ -604,7 +607,12 @@ impl<'a> Parser<'a> {
                         b'}' if !quoted => {
                             depth -= 1;
                             if depth == 0 {
-                                return Ok(Expr::Unsupported(self.src[start..self.pos].into()));
+                                let raw = &self.src[start..self.pos];
+                                return Ok(if constant_array(raw).is_some() {
+                                    Expr::Array(raw.into())
+                                } else {
+                                    Expr::Unsupported(raw.into())
+                                });
                             }
                         }
                         _ => {}
@@ -758,9 +766,6 @@ impl<'a> Parser<'a> {
                 if second.sheet == SAME_SHEET {
                     second.sheet = first.sheet;
                 }
-                if second.sheet != first.sheet {
-                    return Ok(Expr::Unsupported(self.src[save..self.pos].into()));
-                }
                 Ok(Expr::Range(first, second))
             }
             Ok(Expr::Err(e)) => Ok(Expr::Err(e)),
@@ -807,15 +812,8 @@ impl<'a> Parser<'a> {
         self.ws();
         if self.peek() == Some(b'(') {
             self.pos += 1;
-            let mut args = self.args()?;
+            let args = self.args()?;
             let upper = word.to_ascii_uppercase();
-            if matches!(upper.as_str(), "VLOOKUP" | "HLOOKUP") {
-                if let Some(Expr::Unsupported(raw)) = args.get(1) {
-                    if lookup_array(raw).is_some() {
-                        args[1] = Expr::LookupArray(raw.clone());
-                    }
-                }
-            }
             return Ok(match func_by_name(&upper) {
                 Some(f) => Expr::Func(f, args),
                 None => Expr::Unknown(upper.into(), args),
@@ -917,11 +915,7 @@ impl<'a> Parser<'a> {
                     if b.sheet == SAME_SHEET {
                         b.sheet = a.sheet;
                     }
-                    if a.sheet != b.sheet {
-                        Expr::Unsupported(format!("[{}]", inner).into())
-                    } else {
-                        Expr::Range(a, b)
-                    }
+                    Expr::Range(a, b)
                 }
                 _ => Expr::Err(err::NO_REF),
             },
@@ -1022,7 +1016,7 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
             }
             print_ref(a, odf, true, names, out);
             out.push(':');
-            print_ref(b, odf, false, names, out);
+            print_ref(b, odf, a.sheet != b.sheet, names, out);
             if odf {
                 out.push(']');
             }
@@ -1057,7 +1051,7 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
         }
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
         Expr::Unknown(n, args) => print_call(n, args, odf, names, out),
-        Expr::Unsupported(raw) | Expr::LookupArray(raw) => out.push_str(raw),
+        Expr::Unsupported(raw) | Expr::Array(raw) => out.push_str(raw),
         Expr::Missing => {}
         Expr::Err(code) => out.push_str(&crate::value::err_string(*code)),
     }

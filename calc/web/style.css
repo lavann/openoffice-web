@@ -55,3 +55,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #analysis .chart { width: 55%; }
 #analysis meter { width: 100%; }
 #exportSummary { margin-left: auto; }
+
+#commentDialog { border: 1px solid #aab4c2; border-radius: 8px; max-width: 95vw; }
+#commentDialog textarea { display: block; width: 100%; padding: 8px; margin: 10px 0; font: inherit; }
+#commentDialog button[value="save"] { float: right; color: white; background: #185abc; }
+#commentDialog::backdrop { background: rgba(20,33,52,.3); }

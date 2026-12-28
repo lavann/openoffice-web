@@ -5,6 +5,7 @@ const CalcDisplay = (() => {
   const ns = {
     office: 'urn:oasis:names:tc:opendocument:xmlns:office:1.0',
     style: 'urn:oasis:names:tc:opendocument:xmlns:style:1.0',
+    text: 'urn:oasis:names:tc:opendocument:xmlns:text:1.0',
     table: 'urn:oasis:names:tc:opendocument:xmlns:table:1.0',
     number: 'urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0',
     config: 'urn:oasis:names:tc:opendocument:xmlns:config:1.0',
@@ -110,7 +111,10 @@ const CalcDisplay = (() => {
             if (!is(cell, 'table', 'table-cell') && !is(cell, 'table', 'covered-table-cell')) continue;
             const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));
             const style = attr(cell, 'table', 'style-name');
-            if (style) cells.push({ start: c, end: next, style });
+            const validation = attr(cell, 'table', 'content-validation-name');
+            const annotation = elements(cell).find(child => is(child, 'office', 'annotation'));
+            const comment = all(annotation, 'text', 'p').map(node => node.textContent).join('\n');
+            if (style || comment || validation) cells.push({ start: c, end: next, style, comment, validation });
             if (is(cell, 'table', 'table-cell')) {
               const down = integer(attr(cell, 'table', 'number-rows-spanned'), 1, 1, maxRows);
               const across = integer(attr(cell, 'table', 'number-columns-spanned'), 1, 1, maxCols);
@@ -197,9 +201,29 @@ const CalcDisplay = (() => {
     }
     const sheetList = elements(all(content, 'office', 'spreadsheet')[0])
       .filter(node => is(node, 'table', 'table')).map(readSheet);
+    const validations = new Map();
+    for (const definition of all(content, 'table', 'content-validation')) {
+      const error = elements(definition).find(node => is(node, 'table', 'error-message'));
+      const rule = attr(definition, 'table', 'condition').replace(/^\w+:/, '');
+      const message = all(error, 'text', 'p').map(p => p.textContent).join(' ');
+      const list = /^cell-content-is-in-list\((.*)\)$/.exec(rule);
+      const entries = list && Array.from(list[1].matchAll(/"((?:[^"]|"")*)"/g), match => match[1].replaceAll('""', '"'));
+      validations.set(attr(definition, 'table', 'name'), {
+        rule, message, entries,
+        allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
+        stop: !!error && attr(error, 'table', 'display') !== 'false'
+          && (attr(error, 'table', 'message-type') || 'stop') === 'stop',
+      });
+    }
     const freeze = readFreeze(xml(settingsText));
     return {
       sheets: sheetList,
+      details(sheet, row, col) {
+        const sh = sheetList[sheet];
+        const record = sh && runAt(sh.rows, row);
+        const cell = record && runAt(record.cells, col);
+        return { comment: cell?.comment || '', validation: validations.get(cell?.validation) };
+      },
       styleAt(sheet, row, col) {
         const sh = sheetList[sheet];
         if (!sh) return emptyStyle;

@@ -295,9 +295,10 @@ impl LineOp {
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
+    Comment { key: u64, before: Option<String> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -332,6 +333,7 @@ pub struct Workbook {
     // Names defined in a loaded file that this build cannot evaluate (upper case).
     pub unsupported_names: Vec<String>,
     name_index: FxMap<String, Area>,
+    pub(crate) name_last_sheet: FxMap<String, u16>,
     cell_deps: FxMap<u64, Dependents>,
     pending: Vec<(u16, u32, u32)>,
     dirty: Vec<u32>,
@@ -345,6 +347,7 @@ pub struct Workbook {
     // Formatting travels with copied, moved and sorted cells. For a cell whose content came
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
+    pub comments: FxMap<u64, String>,
     current: Vec<Change>,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -384,6 +387,7 @@ impl Workbook {
             names: Vec::new(),
             unsupported_names: Vec::new(),
             name_index: FxMap::default(),
+            name_last_sheet: FxMap::default(),
             cell_deps: FxMap::default(),
             pending: Vec::new(),
             dirty: Vec::new(),
@@ -393,6 +397,7 @@ impl Workbook {
             tracking: false,
             edited: FxMap::default(),
             style_from: FxMap::default(),
+            comments: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
             undo: Vec::new(),
@@ -572,7 +577,7 @@ impl Workbook {
         Input::Text(text.into())
     }
 
-    fn resolve(&self, r: &CRef, home: u16) -> Option<u16> {
+    pub(crate) fn resolve(&self, r: &CRef, home: u16) -> Option<u16> {
         let s = if r.sheet == SAME_SHEET { home as i32 } else { r.sheet };
         if s >= 0 && (s as usize) < self.sheets.len() {
             Some(s as u16)
@@ -598,8 +603,21 @@ impl Workbook {
     fn collect_refs(&self, e: &Expr, home: u16, out: &mut Vec<Area>) {
         match e {
             Expr::Ref(r) => out.extend(self.area(r, r, home)),
-            Expr::Range(a, b) => out.extend(self.area(a, b, home)),
-            Expr::Name(n) => out.extend(self.named(n)),
+            Expr::Range(a, b) => {
+                if let (Some(area), Some(last)) = (self.area(a, b, home), self.resolve(b, home)) {
+                    for sheet in area.sheet.min(last)..=area.sheet.max(last) {
+                        out.push(Area { sheet, ..area });
+                    }
+                }
+            }
+            Expr::Name(n) => {
+                if let Some(area) = self.named(n) {
+                    let last = self.name_last_sheet.get(&n.to_uppercase()).copied().unwrap_or(area.sheet);
+                    for sheet in area.sheet.min(last)..=area.sheet.max(last) {
+                        out.push(Area { sheet, ..area });
+                    }
+                }
+            }
             Expr::Neg(x) | Expr::Plus(x) | Expr::Percent(x) | Expr::Paren(x) => self.collect_refs(x, home, out),
             Expr::Bin(_, a, b) => {
                 self.collect_refs(a, home, out);
@@ -903,6 +921,22 @@ impl Workbook {
         inverse
     }
 
+    // Only overrides are stored. An empty override removes the original annotation.
+    pub fn comment(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        if text.len() > 65535 {
+            return Err("The comment is too long.".into());
+        }
+        let key = cell_key(sheet, row, col);
+        let before = self.comments.insert(key, text.to_string());
+        self.undo.push(Step::Comment { key, before });
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(0)
+    }
+
     // Reverses the last edit; None when there is nothing to undo.
     pub fn undo(&mut self) -> Option<usize> {
         let step = self.undo.pop()?;
@@ -924,19 +958,28 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
             }
-            Step::Lines { op, restore, edited, styles } => {
+            Step::Comment { key, before } => {
+                let previous = match before {
+                    Some(text) => self.comments.insert(key, text),
+                    None => self.comments.remove(&key),
+                };
+                (Step::Comment { key, before: previous }, 0)
+            }
+            Step::Lines { op, restore, edited, styles, comments } => {
+                let current_comments = self.comments.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
                 self.apply(restore);
                 self.edited = edited;
                 self.style_from = styles;
+                self.comments = comments;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1 }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments }, self.recalc_moved())
             }
         }
     }
@@ -986,10 +1029,11 @@ impl Workbook {
             return Err(format!("Inserting those {} would push filled cells off the sheet; nothing was changed.", what));
         }
         let (edited, styles) = (self.edited.clone(), self.style_from.clone());
+        let comments = self.comments.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1074,6 +1118,8 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
+        self.comments = std::mem::take(&mut self.comments).into_iter()
+            .filter_map(|(key, text)| op.key(key).map(|moved| (moved, text))).collect();
         self.style_from = self.style_from.iter().filter_map(|(k, v)| op.key(*k).map(|k| (k, *v))).collect();
         if self.tracking {
             for (i, _) in &rewritten {

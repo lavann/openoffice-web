@@ -805,3 +805,66 @@ fn cancellation_and_complex_trigonometry_keep_small_components() {
     let Value::Num(v) = wb.value_at(0, 0, 0) else { panic!("numeric result expected") };
     assert!((v - 4.10750577733132).abs() < 1e-12);
 }
+
+#[test]
+fn aggregates_span_sheets_and_constant_arrays() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Middle").unwrap();
+    wb.add_sheet("Last").unwrap();
+    for index in 0..3 {
+        wb.set_input(index, 0, 0, "3").unwrap();
+    }
+    set(&mut wb, "C1", "=SUM(Sheet1.A1:Last.A1)");
+    assert_eq!(show(&wb, "C1"), "9");
+    wb.set_input(1, 0, 0, "8").unwrap();
+    assert_eq!(show(&wb, "C1"), "14");
+    set(&mut wb, "C2", "=SUM({1;2|3;4})");
+    assert_eq!(show(&wb, "C2"), "10");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "C1"), "14");
+    assert_eq!(show(&loaded.wb, "C2"), "10");
+}
+
+#[test]
+fn annotations_survive_edits_and_preserve_the_formula() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=2+3");
+    wb.comment(0, 0, 0, "Original note").unwrap();
+    wb.comment(0, 4, 3, "Empty cell").unwrap();
+    let bytes = ods::save(&wb);
+    let mut loaded = ods::load(&bytes).unwrap().wb;
+    assert_eq!(show(&loaded, "A1"), "5");
+    loaded.comment(0, 0, 0, "Updated & verified").unwrap();
+    loaded.comment(0, 4, 3, "").unwrap();
+    loaded.undo().unwrap();
+    assert_eq!(loaded.comments.len(), 1);
+    loaded.redo().unwrap();
+    let original = ods::Original { package: bytes, sheets: 1 };
+    let changed = ods::save_patched(&mut loaded, &original).unwrap();
+    let archive = zip::Zip::open(&changed).unwrap();
+    let xml = String::from_utf8(archive.read("content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("Updated &amp; verified"));
+    assert!(!xml.contains("Original note") && !xml.contains("Empty cell"));
+    let reopened = ods::load(&changed).unwrap().wb;
+    assert!(is_formula(&reopened, "A1"));
+    assert_eq!(show(&reopened, "A1"), "5");
+}
+
+#[test]
+fn sumproduct_matches_array_and_range_shapes() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "3");
+    set(&mut wb, "B1", "2");
+    set(&mut wb, "C1", "1");
+    set(&mut wb, "A2", "=SUMPRODUCT({1;2;3};{3;2;1})");
+    set(&mut wb, "B2", "=SUMPRODUCT(A1:C1;{1;2;3})");
+    set(&mut wb, "C2", "=SUMPRODUCT(A1:C1;{1|2|3})");
+    assert_eq!(show(&wb, "A2"), "10");
+    assert_eq!(show(&wb, "B2"), "10");
+    assert_eq!(show(&wb, "C2"), "#VALUE!");
+    set(&mut wb, "A1", "4");
+    assert_eq!(show(&wb, "B2"), "11");
+    let saved = ods::save(&wb);
+    let loaded = ods::load(&saved).unwrap();
+    assert_eq!(show(&loaded.wb, "B2"), "11");
+}

@@ -229,6 +229,10 @@ What it does:
   stored in the file.
 - Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a
   running sum, protected sheets refuse edits.
+- Use **Comment** to read, add, edit or remove cell notes. Edits are undoable and saved
+  with the workbook. Editing a note replaces it with plain text.
+- The editor offers imported literal list choices and checks common Stop constraints for
+  manual entries. Formula results and pasted blocks still need validation coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
 - A dedicated worker runs the embedded WebAssembly engine. Its code comes from the
   same HTML file. If a worker cannot start, the engine runs on the page. XML style
@@ -390,9 +394,8 @@ This check found more defects, all fixed and now tests:
   are not updated, and a chart or image anchored to the page stays where it was.
 - Sorting uses one column and has no options. Column widths you drag are not saved. Cutting
   to another sheet pastes values only. The Analyse view filters and groups rows with magnitude bars. Embedded charts remain open.
-- Iterative calculation, general array formulas, R1C1 indirect addresses and ranges spanning
-  several sheets remain open. Stage 4 now covers A1-style `INDIRECT`, `OFFSET`, database
-  criteria, common financial and complex functions, constant lookup tables and common `TEXT` masks. The original 880 exclusions included volatile
+- Iterative calculation, general spilling arrays and R1C1 indirect addresses remain open. Stage 4 now covers A1-style `INDIRECT`, `OFFSET`, database
+  criteria, common financial and complex functions, constant arrays, multi-sheet aggregates and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
 - The Save button's file picker was not exercised by the automated browser run; saving was
   tested through the engine.

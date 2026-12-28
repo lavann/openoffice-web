@@ -26,7 +26,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
 - Sorting by more than one column, sort options, and filtering. Stage 6 for filtering.
-- The previous comparison excluded 880 formulas, including volatile values and dependants. Stage 4 is in progress.
+- The latest 44-file check excluded 334 formulas. Of these, 44 use unsupported features
+  directly, 140 are volatile and 150 depend on exclusions. Stage 4 is in progress.
 - The worker ran the 300,000-order and full-height demo in a Node harness. The
   browser's responsiveness and large-file style parsing still need checking. Stage 5.
 

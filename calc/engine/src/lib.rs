@@ -258,6 +258,16 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{},{},{},{},{}]", op.sheet, op.rows, op.at, op.n, op.insert));
         }
         s.push(']');
+        s.push_str(",\"comments\":{");
+        for (i, (key, text)) in wb.comments.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            json_string(&key.to_string(), &mut s);
+            s.push(':');
+            json_string(text, &mut s);
+        }
+        s.push('}');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -272,6 +282,13 @@ pub extern "C" fn wb_info() {
     });
     s.push('}');
     out(s.into_bytes());
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_comment(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().comment(sheet as u16, row, col, input(ptr, len))))
 }
 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.

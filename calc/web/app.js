@@ -259,6 +259,36 @@
     return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true));
   }
 
+  function cellDetails(r, c) {
+    const key = sheet * 2 ** 32 + c * MAX_ROW + r;
+    const details = display?.details(sheet, originalIndex(r, true), originalIndex(c, false, true));
+    return { comment: info.comments?.[key] ?? details?.comment ?? '', validation: details?.validation };
+  }
+
+  // Apply the imported Stop rule for manual entries that have a literal constraint.
+  function validationError(rule, input) {
+    if (!rule?.stop || (!input && rule.allowEmpty) || input.startsWith('=')) return '';
+    const error = rule.message || 'Value must satisfy ' + rule.rule;
+    if (!input) return error;
+    if (rule.entries?.length) return rule.entries.includes(input) ? '' : error;
+    const value = Number(input);
+    if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
+    if (rule.rule.includes('cell-content-is-decimal-number()') && !Number.isFinite(value)) return error;
+    const between = /cell-content-is-(not-)?between\(\s*(-?[\d.]+)\s*;\s*(-?[\d.]+)\s*\)/.exec(rule.rule);
+    if (between) {
+      const inside = value >= Number(between[2]) && value <= Number(between[3]);
+      if (!Number.isFinite(value) || inside === !!between[1]) return error;
+    }
+    const comparison = /cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(-?[\d.]+)\s*$/.exec(rule.rule);
+    if (comparison) {
+      const limit = Number(comparison[2]);
+      const valid = { '<': value < limit, '<=': value <= limit, '>': value > limit, '>=': value >= limit,
+        '=': value === limit, '!=': value !== limit, '<>': value !== limit };
+      if (!Number.isFinite(value) || !valid[comparison[1]]) return error;
+    }
+    return '';
+  }
+
   function clipRect(x, y, w, h) {
     ctx.beginPath();
     ctx.rect(x, y, w, h);
@@ -375,6 +405,10 @@
           const appearance = styleAt(anchorRow, anchorCol, cell);
           const x = xAt(anchorCol), y = yAt(anchorRow);
           paintCell(x, y, xAt(endCol) - x, yAt(endRow) - y, appearance, cell, shaded, active);
+          if (cellDetails(anchorRow, anchorCol).comment) {
+            ctx.fillStyle = '#c3482b';
+            ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
+          }
         }
       }
       if (ranged) {
@@ -446,6 +480,14 @@
     const r1 = Math.min(sel.r, sel.r2), r2 = Math.max(sel.r, sel.r2), c1 = Math.min(sel.c, sel.c2), c2 = Math.max(sel.c, sel.c2);
     const single = r1 === r2 && c1 === c2;
     nameBox.value = single ? colName(c1) + (r1 + 1) : `${colName(c1)}${r1 + 1}:${colName(c2)}${r2 + 1}`;
+    const { comment, validation } = cellDetails(sel.r, sel.c);
+    $('comment').textContent = comment ? 'Edit comment' : 'Comment';
+    $('comment').title = comment || 'Add a comment to this cell';
+    const choices = $('allowedValues');
+    choices.replaceChildren();
+    for (const entry of validation?.entries || []) choices.append(new Option(entry, entry));
+    editor.title = validation?.message || validation?.rule || '';
+    fbar.title = editor.title;
     const request = ++activeRequest;
     copyCache = null;
     if (!editing) {
@@ -544,6 +586,12 @@
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
     if (text !== editInitial && !(editInitial === null && text === '')) {
+      const error = validationError(cellDetails(r, c).validation, text);
+      if (error) {
+        say(error, true);
+        endEdit();
+        return;
+      }
       const t0 = performance.now();
       send('wb_set', enc.encode(text), sheet, r, c).then(({ result, text: error }) => {
         if (result < 0) say(error, true);
@@ -679,7 +727,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -748,7 +796,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     if (copyCache) {
@@ -771,7 +819,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -916,6 +964,27 @@
     };
     openAnalysis(headings, readRows, $);
   }
+
+  $('comment').addEventListener('click', () => {
+    finishEdit();
+    const dialog = $('commentDialog'), field = $('commentText');
+    const { r, c } = sel;
+    const targetSheet = sheet, version = documentVersion;
+    const initial = cellDetails(r, c).comment;
+    field.value = initial;
+    $('commentTitle').textContent = 'Comment on ' + colName(c) + (r + 1);
+    dialog.returnValue = 'cancel';
+    dialog.onclose = async () => {
+      if (dialog.returnValue === 'cancel' || version !== documentVersion) return;
+      const text = dialog.returnValue === 'remove' ? '' : field.value;
+      if (text === initial) return;
+      await run(text ? 'Comment updated' : 'Comment removed',
+        () => send('wb_comment', enc.encode(text), targetSheet, r, c));
+      scroller.focus();
+    };
+    dialog.showModal();
+    field.focus();
+  });
 
   $('analyse').addEventListener('click', analyse);
   $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
