@@ -1012,3 +1012,15 @@ fn moving_between_sheets_preserves_internal_and_external_dependencies() {
     let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
     assert_eq!(show(&reopened, "C1"), "24");
 }
+
+#[test]
+fn mirr_keeps_percentage_format_after_reopening() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "-100");
+    set(&mut wb, "A2", "0");
+    set(&mut wb, "A3", "121");
+    set(&mut wb, "B1", "=MIRR(A1:A3;0.05;0.1)");
+    assert_eq!(show(&wb, "B1"), "10.00%");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "B1"), "10.00%");
+}
