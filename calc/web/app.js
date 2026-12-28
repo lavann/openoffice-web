@@ -1272,7 +1272,7 @@
       }
     }
     const filterSeed = restore && ['r1', 'r2', 'c1', 'c2'].every(key => restore[key] === range[key])
-      ? { field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3] }
+      ? { field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3], operator: saved[4][4] }
       : null;
     range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
     range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
@@ -1323,11 +1323,11 @@
       indices, method: preset.method, name: preset.name,
       writePivot: preset.outputRange ? (headers, rows, current) =>
         refreshPivotValues(preset, headers, rows, () => current() && version === documentVersion) : null,
-    }, preset ? null : async ({ mask, field, query }) => {
+    }, preset ? null : async ({ mask, field, operator, query }) => {
       if (version !== documentVersion) return;
       const column = field < 0 ? -1 : range.c1 + field;
       await run('Applied grid filter', () => send('wb_grid_filter_criteria',
-        enc.encode(query + '\n' + mask), source, range.r1 + 1, range.c1, range.c2, column));
+        enc.encode(query + '\n' + operator + '\n' + mask), source, range.r1 + 1, range.c1, range.c2, column));
     }, filterSeed);
   }
 

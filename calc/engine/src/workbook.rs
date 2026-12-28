@@ -314,6 +314,42 @@ pub struct RowVisibility {
     pub hidden: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilterOperator {
+    Contains, Equal, NotEqual, Less, AtMost, Greater, AtLeast,
+}
+
+impl FilterOperator {
+    pub(crate) fn parse(operator: &str) -> Option<Self> {
+        Some(match operator {
+            "match" => Self::Contains,
+            "=" => Self::Equal,
+            "!=" => Self::NotEqual,
+            "<" => Self::Less,
+            "<=" => Self::AtMost,
+            ">" => Self::Greater,
+            ">=" => Self::AtLeast,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::Contains => "match",
+            Self::Equal => "=",
+            Self::NotEqual => "!=",
+            Self::Less => "<",
+            Self::AtMost => "<=",
+            Self::Greater => ">",
+            Self::AtLeast => ">=",
+        }
+    }
+
+    pub(crate) fn numeric(self) -> bool {
+        self != Self::Contains
+    }
+}
+
 #[derive(Clone)]
 pub struct FilterCriteria {
     pub name: String,
@@ -321,6 +357,7 @@ pub struct FilterCriteria {
     pub last_col: u32,
     pub field: Option<u32>,
     pub query: String,
+    pub(crate) operator: FilterOperator,
 }
 
 #[derive(Clone)]
@@ -1327,7 +1364,17 @@ impl Workbook {
         &mut self, sheet: u16, start: u32, matches: Vec<bool>,
         columns: (u32, u32), field: Option<u32>, query: &str,
     ) -> Result<usize, String> {
+        self.set_grid_filter_rule(sheet, start, matches, columns, field, FilterOperator::Contains, query)
+    }
+
+    pub(crate) fn set_grid_filter_rule(
+        &mut self, sheet: u16, start: u32, matches: Vec<bool>,
+        columns: (u32, u32), field: Option<u32>, operator: FilterOperator, query: &str,
+    ) -> Result<usize, String> {
         let (first_col, last_col) = columns;
+        if operator.numeric() && (field.is_none() || !query.parse::<f64>().is_ok_and(f64::is_finite)) {
+            return Err("Choose a column and enter a number for this filter.".into());
+        }
         if start == 0 || first_col > last_col || last_col >= MAX_COL
             || field.is_some_and(|col| col < first_col || col > last_col) || query.len() > 4096
         {
@@ -1344,7 +1391,7 @@ impl Workbook {
                 }
                 name
             });
-        let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into() };
+        let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into(), operator };
         self.change_grid_filter(sheet, start, matches, Some(criteria))
     }
 

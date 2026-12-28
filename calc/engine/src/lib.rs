@@ -8,7 +8,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, Workbook};
+use workbook::{Area, FilterOperator, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -410,6 +410,8 @@ pub extern "C" fn wb_info() {
                 s.push_str(&format!("[{},{},{},", criteria.first_col, criteria.last_col,
                     criteria.field.map_or(-1, |col| col as i32)));
                 json_string(&criteria.query, &mut s);
+                s.push(',');
+                json_string(criteria.operator.symbol(), &mut s);
                 s.push(']');
             } else {
                 s.push_str("null");
@@ -497,20 +499,22 @@ pub extern "C" fn wb_resize_row(sheet: u32, row: u32, pixels: u32) -> i32 {
 }
 
 /// # Safety
-/// The input buffer must contain len bytes in query-newline-mask order.
+/// The buffer contains the query, optional operator and row mask, separated by newlines.
 #[no_mangle]
 pub unsafe extern "C" fn wb_grid_filter_criteria(
     sheet: u32, start: u32, first: u32, last: u32, field: i32, ptr: *const u8, len: usize,
 ) -> i32 {
     let data = input(ptr, len);
     count_or_error(WB.with(|w| {
-        let (query, mask) = data.split_once('\n').ok_or("Invalid filter data.")?;
+        let (query, rest) = data.split_once('\n').ok_or("Invalid filter data.")?;
+        let (operator, mask) = rest.split_once('\n').unwrap_or(("match", rest));
+        let operator = FilterOperator::parse(operator).ok_or("Invalid filter operator.")?;
         if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
             return Err("Invalid row filter data.".into());
         }
-        w.borrow_mut().set_grid_filter_criteria(
+        w.borrow_mut().set_grid_filter_rule(
             sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
-            (first, last), u32::try_from(field).ok(), query,
+            (first, last), u32::try_from(field).ok(), operator, query,
         )
     }))
 }

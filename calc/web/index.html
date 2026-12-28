@@ -164,7 +164,16 @@
   <form method="dialog"><strong id="analysisTitle">Analyse selection</strong><button>Close</button></form>
   <div class="controls">
     <label>Filter column <select id="filterColumn"></select></label>
-    <label>Contains <input id="filterText" type="search" placeholder="All values"></label>
+    <label>Condition <select id="filterOperator">
+      <option value="match">Contains text</option>
+      <option value="=">Equals number</option>
+      <option value="!=">Does not equal number</option>
+      <option value="&gt;">Greater than</option>
+      <option value="&gt;=">At least</option>
+      <option value="&lt;">Less than</option>
+      <option value="&lt;=">At most</option>
+    </select></label>
+    <label>Value <input id="filterText" type="search" placeholder="All values" step="any"></label>
     <label>Group by <select id="groupColumn"></select></label>
     <label>Pivot columns <select id="pivotColumn"></select></label>
     <label>Value <select id="valueColumn"></select></label>

@@ -32,8 +32,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
 - Analyse filters the grid and groups tables, including two-axis summaries. Its text
-  filter criteria and resulting row visibility persist as a native ODS database filter
-  and can be reopened and cleared. Advanced imported filters and automatic refresh
+  criteria or a single-column numeric comparison and resulting row visibility
+  persist as a native ODS database filter and can be reopened and cleared.
+  Other imported filters and automatic refresh
   after edits remain open. Supported two-axis pivots update values and labels in place
   and resize when the additional report cells are clear. Column, horizontal bar and
   line charts can be inserted into the current workbook or exported as native ODS

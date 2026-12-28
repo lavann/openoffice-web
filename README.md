@@ -246,8 +246,9 @@ What it does:
   Both changes can be undone and are saved in ODS.
 - Select a table including its headings and choose **Analyse**. Filter by text, group by a
   column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot.
+  To filter by number, choose one column and a comparison such as **At least**.
   **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The ODS keeps
-  the text criterion and row visibility as a native database filter. Choose **Analyse**
+  the criterion and row visibility as a native database filter. Choose **Analyse**
   within the filtered range to see the saved criterion, or **Clear grid filter** to
   remove it. Applying a filter to a new range restores the rows hidden by the previous
   filter. With a single cell selected elsewhere, Calc uses the surrounding block.
