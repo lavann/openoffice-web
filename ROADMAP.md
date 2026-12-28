@@ -32,7 +32,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   remain open. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Live matrix fill writes ordinary
-  INDEX formulas. Native array blocks and iterative calculation remain open. Stage 4.
+  INDEX formulas. Supported native array blocks now reopen with live results and retain
+  their anchor formula on save. General spilling arrays and iteration remain open. Stage 4.
 - The worker ran the 300,000-order and full-height demo in a Node harness. The
   largest fixture sends 23.2 MB of layout XML to the page, down from 85.2 MB.
   The worker harness opened that file and drew its viewport in 8.9 seconds. Main-thread

@@ -73,7 +73,7 @@ and open it locally. The application is one self-contained file of about 1.3 MB.
 | Check | Observed result |
 | --- | --- |
 | Apache OpenOffice sample workbooks | All 44 opened |
-| Formula results | 199,067 matched the stored values. Four more agreed with a fresh OpenOffice calculation. |
+| Formula results | 199,075 matched the stored values. Four more agreed with a fresh OpenOffice calculation. |
 | Formulas outside that comparison | 41 add-in or macro formulas, 140 volatile and 138 dependent |
 | Full-height sheet in the Node worker harness | 1,048,575 orders plus a heading. Editing the first quantity recalculated 1,048,582 formulas in 2.30 seconds on the final run. |
 | Pivot export | OpenOffice refreshed the report after a source edit. North/Q1 changed from 15 to 105. |
@@ -432,7 +432,7 @@ This check found more defects, all fixed and now tests:
 - Advanced pivot layouts and native chart layout editing remain open. Simple two-axis
   pivots can be refreshed and re-exported. The chart preview uses current data and a
   common bar layout.
-- Iterative calculation and general spilling arrays remain open. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
+- Iterative calculation and general spilling arrays remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
 - The 28 December tests exercise save and reopen with the bundled engine. The actual

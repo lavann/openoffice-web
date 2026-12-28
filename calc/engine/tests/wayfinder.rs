@@ -1213,3 +1213,41 @@ fn matrix_unary_operations_apply_to_each_element() {
     set(&mut wb, "D2", "=SUM(-({1;2|3;4}%))");
     assert_eq!(show(&wb, "D2"), "-0.1");
 }
+
+#[test]
+fn native_array_roundtrip_keeps_anchor_and_live_members() {
+    use calc_engine::workbook::{Area, LineOp};
+    let xml = sheet_xml(r#"
+      <table:table-row>
+        <table:table-cell office:value-type="float" office:value="2"/>
+        <table:table-cell office:value-type="float" office:value="3"/>
+        <table:table-cell/>
+        <table:table-cell table:formula="of:=TRANSPOSE([.A1:.B1])"
+          table:number-matrix-rows-spanned="2" table:number-matrix-columns-spanned="1"
+          office:value-type="float" office:value="2"/>
+      </table:table-row>
+      <table:table-row><table:table-cell table:number-columns-repeated="3"/>
+        <table:table-cell office:value-type="float" office:value="3"/></table:table-row>
+      "#);
+    let source = package(&xml);
+    let loaded = ods::load(&source).unwrap();
+    assert_eq!((loaded.compared, loaded.differing), (2, 0));
+    let mut wb = loaded.wb;
+    assert_eq!(wb.input_text(0, 0, 3), "=TRANSPOSE(A1:B1)");
+    assert!(wb.set_input(0, 1, 3, "100").is_err());
+    let touching = Area {sheet:0,r1:0,c1:2,r2:1,c2:3};
+    assert!(wb.clear_range(touching).is_err());
+    assert!(wb.edit_lines(LineOp {sheet:0,rows:true,at:1,n:1,insert:true}).is_err());
+    wb.edit_lines(LineOp {sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
+    set(&mut wb, "B2", "9");
+    assert_eq!(show(&wb, "D3"), "9");
+    let output = ods::save_patched(&mut wb, &ods::Original { package: source, sheets: 1 }).unwrap();
+    let saved = zip::Zip::open(&output).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let xml = String::from_utf8(saved).unwrap();
+    assert_eq!(xml.matches("table:formula=").count(), 1);
+    assert!(xml.contains(r#"table:number-matrix-rows-spanned="2""#));
+    let reopened = ods::load(&output).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "D3"), "9");
+    assert_eq!(reopened.wb.input_text(0, 1, 3), "=TRANSPOSE(A2:B2)");
+}

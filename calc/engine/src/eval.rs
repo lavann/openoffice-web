@@ -536,7 +536,7 @@ impl<'a> Ctx<'a> {
         found.ok_or(err::NA)
     }
 
-    fn is_matrix_expression(expr: &Expr) -> bool {
+    pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
         match expr {
             Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse, _) => true,
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>

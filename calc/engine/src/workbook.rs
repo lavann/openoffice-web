@@ -49,6 +49,15 @@ impl Area {
     }
 }
 
+pub(crate) struct NativeArray {
+    pub area: Area,
+    pub evaluated: bool,
+}
+
+pub(crate) fn areas_overlap(a: Area, b: Area) -> bool {
+    a.sheet == b.sheet && a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2
+}
+
 #[derive(Clone, Debug)]
 pub enum Cell {
     Num(f64, Fmt),
@@ -380,6 +389,7 @@ pub struct Workbook {
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
+    pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
     pub validations: FxMap<u64, Rc<str>>,
     current: Vec<Change>,
@@ -435,6 +445,7 @@ impl Workbook {
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
+            native_arrays: Vec::new(),
             grid_filters: FxMap::default(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
@@ -544,7 +555,11 @@ impl Workbook {
             return src.to_string();
         }
         let mut out = String::new();
-        formula::print(&f.expr, odf, &|i| self.sheets.get(i as usize).map(|s| s.name.clone()).unwrap_or_default(), &mut out);
+        let expr = match &f.expr {
+            Expr::Func(formula::F::Index, args) if self.evaluated_array_at(f.sheet, f.row, f.col).is_some() => &args[0],
+            expr => expr,
+        };
+        formula::print(expr, odf, &|i| self.sheets.get(i as usize).map(|s| s.name.clone()).unwrap_or_default(), &mut out);
         out
     }
 
@@ -829,6 +844,28 @@ impl Workbook {
         self.dirty.push(f);
     }
 
+    pub(crate) fn evaluated_array_at(&self, sheet: u16, row: u32, col: u32) -> Option<Area> {
+        self.native_arrays.iter().find(|array| {
+            array.evaluated && array.area.sheet == sheet && array.area.contains(row, col)
+        }).map(|array| array.area)
+    }
+
+    pub(crate) fn check_array_edit(&self, target: Area) -> Result<(), String> {
+        if self.native_arrays.iter().any(|array| areas_overlap(array.area, target)) {
+            return Err("This edit would change part of a native array formula.".into());
+        }
+        Ok(())
+    }
+
+    fn formula_context(&self, fc: &FCell) -> Ctx<'_> {
+        let matrix = self.evaluated_array_at(fc.sheet, fc.row, fc.col);
+        Ctx {
+            wb: self, sheet: fc.sheet,
+            row: matrix.map_or(fc.row, |area| area.r1),
+            col: matrix.map_or(fc.col, |area| area.c1),
+        }
+    }
+
     fn check_editable(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
         let sh = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
         if row >= MAX_ROW || col >= MAX_COL {
@@ -859,6 +896,7 @@ impl Workbook {
         if row + height > MAX_ROW || col + width > MAX_COL {
             return Err("The matrix result extends beyond the sheet.".into());
         }
+        self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 })?;
         let mut refs = Vec::new();
         self.collect_refs(&expr, sheet, &mut refs);
         if refs.iter().any(|a| a.sheet == sheet && a.r1 < row + height && a.r2 >= row
@@ -890,6 +928,7 @@ impl Workbook {
 
     pub fn set_deferred(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
+        self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row, c2: col })?;
         self.record(sheet, row, col);
         match self.classify(sheet, text) {
             Input::Empty => self.store(sheet, row, col, None),
@@ -1276,6 +1315,20 @@ impl Workbook {
             return Err(format!("There are no such {}.", what));
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
+        if self.native_arrays.iter().any(|array| {
+            let a = array.area;
+            if a.sheet != op.sheet {
+                return false;
+            }
+            let (first, last) = if op.rows { (a.r1, a.r2) } else { (a.c1, a.c2) };
+            if op.insert {
+                (first < op.at && op.at <= last) || op.index(last).is_none()
+            } else {
+                op.at <= last && first < op.at + op.n
+            }
+        }) {
+            return Err("This row or column change would split or remove a native array formula.".into());
+        }
         let (used_rows, used_cols) = self.sheets[op.sheet as usize].extent();
         let used = if op.rows { used_rows } else { used_cols };
         if op.insert && used > op.at && used + op.n > op.max() {
@@ -1372,6 +1425,7 @@ impl Workbook {
                 (a.c1, a.c2) = (lo, hi);
             }
         };
+        self.native_arrays.iter_mut().for_each(|array| follow(&mut array.area));
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
@@ -1461,6 +1515,7 @@ impl Workbook {
 
     pub fn clear_range(&mut self, a: Area) -> Result<usize, String> {
         self.check_editable(a.sheet, a.r1, a.c1)?;
+        self.check_array_edit(a)?;
         let mut hits = Vec::new();
         let sh = &self.sheets[a.sheet as usize];
         for c in a.c1..=a.c2.min(sh.cols.len().saturating_sub(1) as u32) {
@@ -1530,6 +1585,11 @@ impl Workbook {
         if h as u64 * w as u64 * down as u64 * across as u64 > 5_000_000 {
             return Err("That would fill more than five million cells; nothing was changed.".to_string());
         }
+        self.check_array_edit(Area {
+            r2: (dst.r1 + down * h - 1).min(MAX_ROW - 1),
+            c2: (dst.c1 + across * w - 1).min(MAX_COL - 1),
+            ..dst
+        })?;
         let origins = self.origins(src);
         for i in 0..down {
             for k in 0..across {
@@ -1589,13 +1649,6 @@ impl Workbook {
             let to = |r: &CRef| CRef { sheet: destination, row: (r.row as i64 + rows) as u32, col: (r.col as i64 + cols) as u32, ..*r };
             Moved::To(to(a), to(b))
         };
-        let cells = self.lift(src);
-        let origins = self.origins(src);
-        let width = src.c2 - src.c1 + 1;
-        self.rewrite_formulas(Some(src), &follow);
-        self.wipe(src);
-        // The cells left behind lose their format, as in OpenOffice.
-        self.restyle_block(src.sheet, src.r1, src.c1, width, &vec![None; origins.len()]);
         let dst = Area {
             sheet: target,
             r1: row,
@@ -1603,6 +1656,15 @@ impl Workbook {
             r2: (row + (src.r2 - src.r1)).min(MAX_ROW - 1),
             c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
         };
+        self.check_array_edit(src)?;
+        self.check_array_edit(dst)?;
+        let cells = self.lift(src);
+        let origins = self.origins(src);
+        let width = src.c2 - src.c1 + 1;
+        self.rewrite_formulas(Some(src), &follow);
+        self.wipe(src);
+        // The cells left behind lose their format, as in OpenOffice.
+        self.restyle_block(src.sheet, src.r1, src.c1, width, &vec![None; origins.len()]);
         self.wipe(dst);
         self.drop_at(target, row, col, &cells, &|e, _, _| {
             formula::rewrite(e, &mut |a, b| {
@@ -1660,6 +1722,7 @@ impl Workbook {
             return Ok(0);
         }
         let a = Area { r2: a.r2.min(used - 1), c2: a.c2.min(used_cols - 1), ..a };
+        self.check_array_edit(a)?;
         let width = a.c2 - a.c1 + 1;
         if (a.r2 - a.r1 + 1) as u64 * width as u64 > 5_000_000 {
             return Err("That is more than five million cells to sort; nothing was changed.".to_string());
@@ -1782,7 +1845,7 @@ impl Workbook {
     // selected ranges so edits to those cells also invalidate the referring formula.
     fn update_dynamic_refs(&mut self, f: u32) -> bool {
         let fc = &self.formulas[f as usize];
-        let ctx = Ctx { wb: self, sheet: fc.sheet, row: fc.row, col: fc.col };
+        let ctx = self.formula_context(fc);
         let mut dynamic = false;
         let mut refs = Vec::new();
         fc.expr.walk(&mut |expr| {
@@ -1887,7 +1950,13 @@ impl Workbook {
         if fc.fixed_error != 0 {
             return Value::Err(fc.fixed_error);
         }
-        Ctx { wb: self, sheet: fc.sheet, row: fc.row, col: fc.col }.final_value(&fc.expr)
+        let result = self.formula_context(fc).final_value(&fc.expr);
+        if let Value::Bool(value) = result {
+            if fc.fmt != Fmt::Bool && self.evaluated_array_at(fc.sheet, fc.row, fc.col).is_some() {
+                return Value::Num(u8::from(value) as f64);
+            }
+        }
+        result
     }
 
     // An undefined name fails the whole formula, except as an operand of the range operator.

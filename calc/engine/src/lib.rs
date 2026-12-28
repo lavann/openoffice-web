@@ -480,6 +480,16 @@ pub unsafe extern "C" fn wb_paste(sheet: u32, row: u32, col: u32, ptr: *const u8
     count_or_error(WB.with(|w| {
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
+        if !wb.native_arrays.is_empty() {
+            for (offset, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
+                let r = row.saturating_add(offset as u32);
+                if r >= formula::MAX_ROW || col >= formula::MAX_COL {
+                    continue;
+                }
+                let end = col.saturating_add(line.matches('\t').count() as u32).min(formula::MAX_COL - 1);
+                wb.check_array_edit(Area { sheet: sheet as u16, r1: r, r2: r, c1: col, c2: end })?;
+            }
+        }
         let mut result = Ok(());
         'lines: for (i, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
             for (k, field) in line.trim_end_matches('\r').split('\t').enumerate() {

@@ -1,8 +1,8 @@
 // OpenDocument Spreadsheet (.ods) reading and writing.
-use crate::eval::result_fmt;
+use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{Area, Cell, LineOp, Workbook};
+use crate::workbook::{areas_overlap, Area, Cell, FCell, LineOp, NativeArray, Workbook};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -44,6 +44,7 @@ enum Data {
 struct RowCell {
     col: u32,
     repeat: u32,
+    matrix: Option<(u32, u32)>,
     data: Data,
 }
 
@@ -51,6 +52,7 @@ struct Pending {
     sheet: u16,
     row: u32,
     col: u32,
+    matrix: Option<(u32, u32)>,
     body: String,
     odf: bool,
     fmt: Fmt,
@@ -263,6 +265,7 @@ fn read_row(rd: &mut Reader, null_date: i64) -> Result<Vec<RowCell>, String> {
         match rd.next()?.ok_or("The document ends inside a table row.")? {
             Ev::Start { name, attrs, empty } if name == "table:table-cell" || name == "table:covered-table-cell" => {
                 let mut a = CellAttrs { repeat: 1, ..Default::default() };
+                let (mut matrix_rows, mut matrix_cols) = (None, None);
                 for (k, v) in xml::attrs(attrs) {
                     match k {
                         "table:number-columns-repeated" => a.repeat = v.parse().unwrap_or(1).max(1),
@@ -273,12 +276,14 @@ fn read_row(rd: &mut Reader, null_date: i64) -> Result<Vec<RowCell>, String> {
                         "office:boolean-value" => a.boolean = Some(v),
                         "office:string-value" => a.string = Some(v),
                         "table:formula" => a.formula = Some(v),
+                        "table:number-matrix-rows-spanned" => matrix_rows = v.parse::<u32>().ok(),
+                        "table:number-matrix-columns-spanned" => matrix_cols = v.parse::<u32>().ok(),
                         _ => {}
                     }
                 }
                 let text = if empty { String::new() } else { read_cell_text(rd)? };
                 if let Some(data) = build(&a, text, null_date)? {
-                    out.push(RowCell { col, repeat: a.repeat, data });
+                    out.push(RowCell { col, repeat: a.repeat, matrix: matrix_rows.zip(matrix_cols), data });
                 }
                 col = col.saturating_add(a.repeat);
             }
@@ -370,6 +375,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                                             sheet: s,
                                             row: r,
                                             col: c,
+                                            matrix: rc.matrix,
                                             body: body.clone(),
                                             odf: *odf,
                                             fmt: *fmt,
@@ -423,11 +429,52 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
         }
     }
 
+    let formula_positions: std::collections::HashSet<_> = if pending.iter().any(|p| p.matrix.is_some()) {
+        pending.iter().map(|p| (p.sheet, p.row, p.col)).collect()
+    } else {
+        Default::default()
+    };
     for p in pending {
         let (expr, src) = match wb.compile(&p.body, p.odf) {
             Ok(e) => (e, None),
             Err(code) => (Expr::Err(code), Some(p.body.into_boxed_str())),
         };
+        if let Some((rows, cols)) = p.matrix.filter(|&(rows, cols)| {
+            rows > 0 && cols > 0 && rows <= MAX_ROW - p.row && cols <= MAX_COL - p.col
+        }) {
+            let area = Area {
+                sheet: p.sheet, r1: p.row, c1: p.col, r2: p.row + rows - 1, c2: p.col + cols - 1,
+            };
+            if !wb.native_arrays.iter().any(|saved| areas_overlap(saved.area, area)) {
+                let positions = || (area.r1..=area.r2).flat_map(|r| (area.c1..=area.c2).map(move |c| (r, c)));
+                let size = rows as usize * cols as usize;
+                let supported = src.is_none() && size <= 256 && cells + size <= MAX_CELLS
+                    && (Ctx::is_matrix_expression(&expr) || matches!(expr, Expr::Range(..) | Expr::Ref(_)))
+                    && positions().skip(1).all(|(r, c)| !formula_positions.contains(&(p.sheet, r, c)));
+                wb.native_arrays.push(NativeArray { area, evaluated: supported });
+                if supported {
+                    cells += size;
+                    for (r, c) in positions() {
+                        let (fmt, cached) = if (r, c) == (p.row, p.col) {
+                            (p.fmt, p.cached.clone())
+                        } else {
+                            match wb.cell(p.sheet, r, c) {
+                                Some(cell) => {
+                                    let fmt = match cell { Cell::Num(_, fmt) => *fmt, _ => Fmt::General };
+                                    (fmt, Some(wb.cell_value(cell)))
+                                }
+                                None => (Fmt::General, None),
+                            }
+                        };
+                        let member = Expr::Func(formula::F::Index, vec![
+                            expr.clone(), Expr::Num((r - p.row + 1) as f64), Expr::Num((c - p.col + 1) as f64),
+                        ]);
+                        wb.put_formula(p.sheet, r, c, member, None, fmt, cached);
+                    }
+                    continue;
+                }
+            }
+        }
         let fmt = if p.fmt == Fmt::General { result_fmt(&expr) } else { p.fmt };
         wb.put_formula(p.sheet, p.row, p.col, expr, src, fmt, p.cached);
     }
@@ -804,13 +851,30 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
 
 // Attributes, closing '>' and text of a cell; `with_result` is false when the engine's
 // result for a formula should not be stored (it uses something not supported here).
+// Native array formulas belong to the anchor. The other cells carry only results.
+fn write_formula_attributes(wb: &Workbook, fc: &FCell, prefix: &str, out: &mut String) {
+    if let Some(array) = wb.native_arrays.iter().find(|array| {
+        let a = array.area;
+        a.sheet == fc.sheet && (if array.evaluated { a.contains(fc.row, fc.col) }
+        else { (fc.row, fc.col) == (a.r1, a.c1) })
+    }) {
+        let area = array.area;
+        if (fc.row, fc.col) != (area.r1, area.c1) {
+            return;
+        }
+        attr("table:number-matrix-rows-spanned", &(area.r2 - area.r1 + 1).to_string(), out);
+        attr("table:number-matrix-columns-spanned", &(area.c2 - area.c1 + 1).to_string(), out);
+    }
+    attr("table:formula", &format!("{}{}", prefix, wb.formula_text(fc, true)), out);
+}
+
 fn write_cell(wb: &Workbook, cell: &Cell, prefix: &str, style: bool, with_result: bool, out: &mut String) {
     match cell {
         Cell::Num(n, fmt) => write_value(&Value::Num(*n), *fmt, wb.null_date, style, out),
         Cell::Text(s) => write_value(&Value::Text(s.clone()), Fmt::General, wb.null_date, style, out),
         Cell::Formula(f) => {
             let fc = &wb.formulas[*f as usize];
-            attr("table:formula", &format!("{}{}", prefix, wb.formula_text(fc, true)), out);
+            write_formula_attributes(wb, fc, prefix, out);
             if with_result {
                 write_value(&fc.value, fc.fmt, wb.null_date, style, out);
             } else {
@@ -2489,7 +2553,7 @@ impl<'a> Patch<'a> {
                     Cell::Text(s) => (Value::Text(s.clone()), Fmt::General),
                     Cell::Formula(f) => {
                         let fc = &self.wb.formulas[*f as usize];
-                        attr("table:formula", &format!("{}{}", self.prefix, self.wb.formula_text(fc, true)), &mut value);
+                        write_formula_attributes(self.wb, fc, self.prefix, &mut value);
                         if self.excluded.get(*f as usize).copied().unwrap_or(true) {
                             (Value::Empty, Fmt::General)
                         } else {
