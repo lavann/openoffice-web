@@ -1277,3 +1277,19 @@ fn authored_array_saves_as_a_native_block_and_clears_as_one_edit() {
     set(&mut reopened, "B1", "8");
     assert_eq!(show(&reopened,"D2"), "8");
 }
+
+#[test]
+fn native_array_over_256_cells_recalculates_and_roundtrips() {
+    let mut wb = Workbook::new();
+    for row in 0..512 {
+        wb.set_deferred(0, row, 0, &(row + 1).to_string()).unwrap();
+    }
+    wb.finish_edit();
+    wb.fill_matrix(0, 0, 1, "=A1:A512").unwrap();
+    wb.set_input(0, 511, 0, "2048").unwrap();
+    assert_eq!(show(&wb, "B512"), "2048");
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(reopened.compared, 512);
+    assert_eq!(show(&reopened.wb, "B512"), "2048");
+}

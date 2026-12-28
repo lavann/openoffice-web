@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, FCell, LineOp, NativeArray, Workbook};
+use crate::workbook::{areas_overlap, Area, Cell, FCell, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -448,7 +448,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
             if !wb.native_arrays.iter().any(|saved| areas_overlap(saved.area, area)) {
                 let positions = || (area.r1..=area.r2).flat_map(|r| (area.c1..=area.c2).map(move |c| (r, c)));
                 let size = rows as usize * cols as usize;
-                let supported = src.is_none() && size <= 256 && cells + size <= MAX_CELLS
+                let supported = src.is_none() && size <= MAX_NATIVE_ARRAY_CELLS && cells + size <= MAX_CELLS
                     && (Ctx::is_matrix_expression(&expr) || matches!(expr, Expr::Range(..) | Expr::Ref(_)))
                     && positions().skip(1).all(|(r, c)| !formula_positions.contains(&(p.sheet, r, c)));
                 wb.native_arrays.push(NativeArray { area, evaluated: supported });

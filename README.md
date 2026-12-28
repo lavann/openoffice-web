@@ -262,7 +262,7 @@ What it does:
 - To place live matrix results in a blank block, type a TRANSPOSE, MMULT or MINVERSE formula
   and press **Ctrl+Shift+Enter**. Calc writes a native ODS array with live result
   cells. The full block can be cleared or undone in one step.
-  The fill supports matrices of up to 256 cells.
+  The fill supports matrices of up to 4,096 cells.
 - On open it recalculates every formula and tells you how many results agree with the values
   stored in the file.
 - Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a

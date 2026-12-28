@@ -25,6 +25,7 @@ impl Hasher for Fx {
 pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 pub const MAX_SHEETS: usize = 256;
+pub(crate) const MAX_NATIVE_ARRAY_CELLS: usize = 4096;
 const CLEAN: u8 = 0;
 const DIRTY: u8 = 1;
 const ON_STACK: u8 = 2;
@@ -363,6 +364,8 @@ impl Dependents {
         }
     }
 }
+
+type MatrixResults = FxMap<u64, Result<Vec<Vec<Value>>, u16>>;
 
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
@@ -895,9 +898,8 @@ impl Workbook {
         };
         let height = matrix.len() as u32;
         let width = matrix[0].len() as u32;
-        // Each output is a live formula. Bound the repeated matrix evaluation.
-        if height * width > 256 {
-            return Err("This matrix fill supports up to 256 live result cells.".into());
+        if height as usize * width as usize > MAX_NATIVE_ARRAY_CELLS {
+            return Err(format!("A native array can contain up to {} live result cells.", MAX_NATIVE_ARRAY_CELLS));
         }
         if row + height > MAX_ROW || col + width > MAX_COL {
             return Err("The matrix result extends beyond the sheet.".into());
@@ -1929,6 +1931,7 @@ impl Workbook {
     pub fn recalc(&mut self) -> usize {
         self.propagate();
         let list = std::mem::take(&mut self.dirty);
+        let mut matrix_results = MatrixResults::default();
         let mut count = 0;
         let mut stack: Vec<(u32, Vec<u32>, usize)> = Vec::new();
         for &start in &list {
@@ -1968,7 +1971,7 @@ impl Workbook {
                     let v = if self.formulas[f as usize].circular {
                         Value::Err(err::CIRCULAR)
                     } else {
-                        self.interpret(f)
+                        self.interpret(f, &mut matrix_results)
                     };
                     let fc = &mut self.formulas[f as usize];
                     fc.value = v;
@@ -1982,18 +1985,31 @@ impl Workbook {
         count
     }
 
-    fn interpret(&self, f: u32) -> Value {
+    fn interpret(&self, f: u32, matrices: &mut MatrixResults) -> Value {
         let fc = &self.formulas[f as usize];
         if fc.fixed_error != 0 {
             return Value::Err(fc.fixed_error);
         }
-        let result = self.formula_context(fc).final_value(&fc.expr);
-        if let Value::Bool(value) = result {
-            if fc.fmt != Fmt::Bool && self.evaluated_array_at(fc.sheet, fc.row, fc.col).is_some() {
-                return Value::Num(u8::from(value) as f64);
+        let context = self.formula_context(fc);
+        if let Some(area) = self.evaluated_array_at(fc.sheet, fc.row, fc.col) {
+            if let Expr::Func(formula::F::Index, args) = &fc.expr {
+                let anchor = cell_key(area.sheet, area.r1, area.c1);
+                // All members register the anchor's precedents and share one calculation
+                // once those precedents are clean. Drop it at the end of the pass.
+                let matrix = matrices.entry(anchor).or_insert_with(|| context.matrix_argument(&args[0]));
+                let result = match matrix {
+                    Ok(rows) => rows.get((fc.row - area.r1) as usize)
+                        .and_then(|row| row.get((fc.col - area.c1) as usize))
+                        .cloned().unwrap_or(Value::Err(err::ILLEGAL_ARGUMENT)),
+                    Err(code) => Value::Err(*code),
+                };
+                return match result {
+                    Value::Bool(value) if fc.fmt != Fmt::Bool => Value::Num(u8::from(value) as f64),
+                    other => other,
+                };
             }
         }
-        result
+        context.final_value(&fc.expr)
     }
 
     // An undefined name fails the whole formula, except as an operand of the range operator.
