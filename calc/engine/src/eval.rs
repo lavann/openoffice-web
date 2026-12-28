@@ -546,20 +546,10 @@ impl<'a> Ctx<'a> {
         match expr {
             Expr::Paren(inner) => self.matrix(inner),
             Expr::Array(raw) => crate::formula::constant_array(raw).map(Some).ok_or(err::ILLEGAL_ARGUMENT),
+            Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
             Expr::Func(F::Transpose, args) => {
                 argc(args, 1, 1)?;
-                let rows = match self.matrix(&args[0])? {
-                    Some(matrix) => matrix,
-                    None => {
-                        let area = self.range(&args[0])?;
-                        let cells = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
-                        if cells > 1_000_000 {
-                            return Err(err::ILLEGAL_ARGUMENT);
-                        }
-                        (area.r1..=area.r2).map(|r| (area.c1..=area.c2)
-                            .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect()
-                    }
-                };
+                let rows = self.matrix_argument(&args[0])?;
                 let mut columns = (0..rows[0].len()).map(|_| Vec::with_capacity(rows.len())).collect::<Vec<_>>();
                 for row in rows {
                     for (column, value) in columns.iter_mut().zip(row) {
@@ -570,6 +560,45 @@ impl<'a> Ctx<'a> {
             }
             _ => Ok(None),
         }
+    }
+
+    fn matrix_argument(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+        if let Some(matrix) = self.matrix(expr)? {
+            return Ok(matrix);
+        }
+        let area = self.range(expr)?;
+        let cells = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
+        if cells > 1_000_000 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        Ok((area.r1..=area.r2).map(|r| (area.c1..=area.c2)
+            .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect())
+    }
+
+    fn multiply_matrices(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 2, 2)?;
+        let numeric_matrix = |expr: &Expr| -> Result<Vec<Vec<f64>>, u16> {
+            self.matrix_argument(expr)?.into_iter().map(|row| row.into_iter().map(|value| {
+                match value {
+                    Value::Num(n) => Ok(n),
+                    Value::Bool(b) => Ok(b as u8 as f64),
+                    Value::Err(e) => Err(e),
+                    _ => Err(err::NO_VALUE),
+                }
+            }).collect()).collect()
+        };
+        let left = numeric_matrix(&args[0])?;
+        let right = numeric_matrix(&args[1])?;
+        let width = right[0].len();
+        if left[0].len() != right.len()
+            || left.len() as u64 * width as u64 * right.len() as u64 > 10_000_000
+        {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        left.iter().map(|row| (0..width).map(|col| {
+            let result = row.iter().zip(&right).map(|(a, b)| a * b[col]).sum();
+            finite(result).map(Value::Num)
+        }).collect()).collect()
     }
 
     fn table_lookup(&self, a: &[Expr], vertical: bool) -> Result<Arg, u16> {
@@ -1605,6 +1634,7 @@ impl<'a> Ctx<'a> {
                 };
                 num(self.lookup(&key, &items, mode)? as f64)
             }
+            MMult => Ok(Arg::V(self.multiply_matrices(a)?[0][0].clone())),
             Transpose => {
                 let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
                 Ok(Arg::V(matrix.into_iter().next().unwrap().into_iter().next().unwrap()))

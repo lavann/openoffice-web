@@ -1040,3 +1040,12 @@ fn transpose_matrices_are_consumed_by_index_and_sumproduct() {
     assert_eq!(show(&wb, "D1"), "5");
     assert_eq!(show(&wb, "D2"), "33");
 }
+
+#[test]
+fn matrix_multiplication_supports_rectangles_and_nested_consumers() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=INDEX(MMULT({1;2;3|4;5;6};{7;8|9;10|11;12});2;2)");
+    assert_eq!(show(&wb, "A1"), "154");
+    set(&mut wb, "A2", "=SUMPRODUCT(MMULT({1;2|3;4};{1;0|0;1});{4;3|2;1})");
+    assert_eq!(show(&wb, "A2"), "20");
+}
