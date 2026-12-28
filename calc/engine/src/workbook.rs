@@ -324,9 +324,10 @@ enum Step {
     Validation(Vec<(u64, Option<Rc<str>>)>),
     Comment { key: u64, before: Option<String> },
     Width { key: (u16, u32), before: Option<u32> },
+    Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -377,6 +378,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
     pub widths: FxMap<(u16, u32), u32>,
+    pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
     pub grid_filters: FxMap<u16, GridFilter>,
     pub validations: FxMap<u64, Rc<str>>,
@@ -431,6 +433,7 @@ impl Workbook {
             style_from: FxMap::default(),
             comments: FxMap::default(),
             widths: FxMap::default(),
+            heights: FxMap::default(),
             row_visibility: Vec::new(),
             grid_filters: FxMap::default(),
             validations: FxMap::default(),
@@ -1068,6 +1071,26 @@ impl Workbook {
             .map(|edit| edit.hidden)
     }
 
+    pub fn resize_row(&mut self, sheet: u16, row: u32, pixels: u32) -> Result<usize, String> {
+        self.check_editable(sheet, row, 0)?;
+        if row >= self.sheets[sheet as usize].extent().0 {
+            return Err("Select a row within the used area.".into());
+        }
+        if !(1..=8192).contains(&pixels) {
+            return Err("The row height is outside the supported range.".into());
+        }
+        let key = (sheet, row);
+        let before = self.heights.insert(key, pixels);
+        if before != Some(pixels) {
+            self.undo.push(Step::Height { key, before });
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(0)
+    }
+
     pub fn resize_column(&mut self, sheet: u16, col: u32, pixels: u32) -> Result<usize, String> {
         self.check_editable(sheet, 0, col)?;
         if !(1..=8192).contains(&pixels) {
@@ -1142,6 +1165,13 @@ impl Workbook {
                 }
                 (Step::Validation(changes), 0)
             }
+            Step::Height { key, before } => {
+                let previous = match before {
+                    Some(height) => self.heights.insert(key, height),
+                    None => self.heights.remove(&key),
+                };
+                (Step::Height { key, before: previous }, 0)
+            }
             Step::Width { key, before } => {
                 let previous = match before {
                     Some(width) => self.widths.insert(key, width),
@@ -1156,12 +1186,13 @@ impl Workbook {
                 };
                 (Step::Comment { key, before: previous }, 0)
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
                 let current_visibility = self.row_visibility.clone();
                 let current_filters = self.grid_filters.clone();
+                let current_heights = self.heights.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1173,12 +1204,13 @@ impl Workbook {
                 self.validations = validations;
                 self.row_visibility = visibility;
                 self.grid_filters = filters;
+                self.heights = heights;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights }, self.recalc_moved())
             }
         }
     }
@@ -1255,10 +1287,11 @@ impl Workbook {
         let validations = self.validations.clone();
         let visibility = self.row_visibility.clone();
         let filters = self.grid_filters.clone();
+        let heights = self.heights.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1355,6 +1388,12 @@ impl Workbook {
                     self.grid_filters.insert(op.sheet, GridFilter { start, matches });
                 }
             }
+        }
+        if op.rows {
+            self.heights = std::mem::take(&mut self.heights).into_iter().filter_map(|((sheet, row), height)| {
+                let moved = if sheet == op.sheet { op.index(row)? } else { row };
+                Some(((sheet, moved), height))
+            }).collect();
         }
         if op.rows {
             self.row_visibility.retain_mut(|edit| {

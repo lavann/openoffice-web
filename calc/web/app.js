@@ -113,7 +113,9 @@
     const rowOps = ops.filter(op => op[1]);
     const visibility = (info.rowVisibility || []).filter(edit => edit[0] === sheet);
     const filter = info.gridFilters?.find(entry => entry[0] === sheet);
-    const signature = JSON.stringify([rowOps, visibility, filter]);
+    const heights = new Map((info.rowHeights || []).filter(entry => entry[0] === sheet)
+      .map(([, row, height]) => [row, height]));
+    const signature = JSON.stringify([rowOps, visibility, filter, Array.from(heights)]);
     if (rowMetricsDisplay === display && rowMetricsSheet === sheet && rowMetricsOps === signature) return;
     rowMetricsDisplay = display;
     rowMetricsSheet = sheet;
@@ -125,6 +127,7 @@
       if (insert) boundaries.push(at + count);
     }
     boundaries.push(...visibility.flatMap(edit => [edit[1], edit[2]]));
+    for (const row of heights.keys()) boundaries.push(row, row + 1);
     if (filter) {
       const [, start, matches] = filter;
       boundaries.push(start, start + matches.length);
@@ -139,7 +142,9 @@
       const original = originalIndex(row, true);
       const matches = filter ? filter[2][row - filter[1]] : undefined;
       const reveal = override?.[3] === false || (matches === '1' && display?.rowIsFiltered(sheet, original));
-      const height = matches === '0' || override?.[3] ? 0 : display?.rowHeightAt(sheet, original, reveal) ?? ROW_H;
+      const savedHeight = display?.rowHeightAt(sheet, original, reveal);
+      const height = matches === '0' || override?.[3] || savedHeight === 0
+        ? 0 : heights.get(row) ?? savedHeight ?? ROW_H;
       const segment = { row, height, offset };
       offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
       return segment;
@@ -910,7 +915,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -979,7 +984,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     if (copyCache) {
@@ -1002,7 +1007,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -1448,6 +1453,23 @@
       if (dialog.returnValue === 'remove') rule = '';
       await run(rule ? 'Applied validation' : 'Removed validation',
         () => send('wb_validation', enc.encode(rule), target, range.r1, range.c1, range.r2, range.c2));
+      scroller.focus();
+    };
+    dialog.showModal();
+  });
+
+  $('resizeRow').addEventListener('click', () => {
+    finishEdit();
+    const dialog = $('resizeRowDialog'), field = $('rowHeightPixels');
+    const row = sel.r, target = sheet, version = documentVersion;
+    $('resizeRowTitle').textContent = 'Height of row ' + (row + 1);
+    field.value = String(Math.max(1, Math.round(rowHeight(row))));
+    dialog.returnValue = 'cancel';
+    dialog.onclose = async () => {
+      if (dialog.returnValue !== 'apply' || version !== documentVersion) return;
+      const pixels = Number(field.value);
+      if (!Number.isInteger(pixels) || pixels < 1 || pixels > 8192) return;
+      await run('Resized row', () => call('wb_resize_row', target, row, pixels));
       scroller.focus();
     };
     dialog.showModal();

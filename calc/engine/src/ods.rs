@@ -1043,10 +1043,86 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
     Ok(output)
 }
 
-fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
-    if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() {
+fn row_style_templates<'a>(sources: &[&'a str]) -> Result<HashMap<String, (&'a str, &'a str)>, String> {
+    let mut result = HashMap::new();
+    for source in sources {
+        let mut rd = Reader::new(source);
+        while let Some(event) = rd.next()? {
+            if let Ev::Start { name: "style:style", attrs, empty } = event {
+                let body = rd.pos();
+                if !empty {
+                    rd.skip()?;
+                }
+                if xml::attr(attrs, "style:family").as_deref() == Some("table-row") {
+                    if let Some(name) = xml::attr(attrs, "style:name") {
+                        result.insert(name.into_owned(), (attrs, element_body(source, body, rd.pos(), empty)));
+                    }
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn resized_row_style(name: &str, pixels: u32, template: Option<(&str, &str)>, out: &mut String) -> Result<(), String> {
+    let (attrs, inner) = template.unwrap_or(("", ""));
+    start_tag("style:style", attrs, &|key| matches!(key, "style:name" | "style:family"), out);
+    attr("style:name", name, out);
+    attr("style:family", "table-row", out);
+    out.push('>');
+    let write_height = |props, body: &str, out: &mut String| {
+        start_tag("style:table-row-properties", props, &|key| {
+            matches!(key, "style:row-height" | "style:use-optimal-row-height")
+        }, out);
+        attr("style:use-optimal-row-height", "false", out);
+        attr("style:row-height", &format!("{:.6}in", pixels as f64 / 96.0), out);
+        if body.is_empty() {
+            out.push_str("/>");
+        } else {
+            out.push('>');
+            out.push_str(body);
+            out.push_str("</style:table-row-properties>");
+        }
+    };
+    let mut reader = Reader::new(inner);
+    let mut copied = 0;
+    while let Some(event) = {
+        let at = reader.pos();
+        reader.next()?.map(|event| (at, event))
+    } {
+        if let (at, Ev::Start { name: "style:table-row-properties", attrs, empty }) = event {
+            out.push_str(&inner[..at]);
+            let body = reader.pos();
+            if !empty {
+                reader.skip()?;
+            }
+            copied = reader.pos();
+            write_height(attrs, element_body(inner, body, copied, empty), out);
+            break;
+        }
+    }
+    if copied == 0 {
+        write_height("", "", out);
+    }
+    out.push_str(&inner[copied..]);
+    out.push_str("</style:style>");
+    Ok(())
+}
+
+fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<String, String> {
+    if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() && wb.heights.is_empty() {
         return Ok(xml);
     }
+    let templates = if wb.heights.is_empty() { HashMap::new() } else {
+        let before_body = xml.find("<office:body").unwrap_or(xml.len());
+        row_style_templates(&[style_xml, &xml[..before_body]])?
+    };
+    let mut prefix = String::from("ow_height_");
+    while xml.contains(&prefix) {
+        prefix.push('_');
+    }
+    let mut styles = String::new();
+    let mut heights = Vec::new();
     let mut reader = Reader::new(&xml);
     let mut output = String::new();
     let mut copied = 0;
@@ -1063,6 +1139,9 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
                     wb.row_visibility.iter().filter(|edit| edit.sheet == sheets).collect()
                 };
                 filter = if empty { None } else { wb.grid_filters.get(&sheets) };
+                heights = wb.heights.iter().filter(|((sheet, _), _)| *sheet == sheets)
+                    .map(|((_, row), _)| *row).collect();
+                heights.sort_unstable();
                 sheets += 1;
                 row = 0;
             }
@@ -1077,7 +1156,9 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
                 }
                 let overlaps_filter = filter.is_some_and(|active| active.start < end
                     && row < active.start + active.matches.len() as u32);
-                if overlaps_filter || edits.iter().any(|edit| edit.start < end && row < edit.end) {
+                let first_height = heights.partition_point(|&item| item < row);
+                let new_heights = &heights[first_height..heights.partition_point(|&item| item < end)];
+                if !new_heights.is_empty() || overlaps_filter || edits.iter().any(|edit| edit.start < end && row < edit.end) {
                     let mut cuts = vec![row, end];
                     for edit in &edits {
                         cuts.extend([edit.start, edit.end].into_iter().filter(|at| row < *at && *at < end));
@@ -1092,6 +1173,7 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
                             }
                         }
                     }
+                    for &r in new_heights { cuts.extend([r, r + 1]); }
                     cuts.sort_unstable();
                     cuts.dedup();
                     let old = xml::attr(attrs, "table:visibility");
@@ -1110,9 +1192,17 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
                             Some(true) if manual == Some("filter") => None,
                             _ => manual,
                         };
+                        let height = wb.heights.get(&(sheets - 1, range[0]));
                         start_tag("table:table-row", attrs, &|key| {
                             matches!(key, "table:number-rows-repeated" | "table:visibility")
+                                || (height.is_some() && key == "table:style-name")
                         }, &mut output);
+                        if let Some(pixels) = height {
+                            let name = format!("{prefix}{}_{}", sheets - 1, range[0]);
+                            attr("table:style-name", &name, &mut output);
+                            let template = xml::attr(attrs, "table:style-name").and_then(|style| templates.get(style.as_ref()).copied());
+                            resized_row_style(&name, *pixels, template, &mut styles)?;
+                        }
                         repeat_attr("table:number-rows-repeated", range[1] - range[0], &mut output);
                         if let Some(value) = visibility {
                             attr("table:visibility", value, &mut output);
@@ -1130,12 +1220,24 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
         }
     }
     output.push_str(&xml[copied..]);
+    if !styles.is_empty() {
+        if let Some(i) = output.find("</office:automatic-styles>") {
+            output.insert_str(i, &styles);
+        } else {
+            let wrapper = format!("<office:automatic-styles>{styles}</office:automatic-styles>");
+            if let Some(i) = output.find("<office:automatic-styles/>") {
+                output.replace_range(i..i + "<office:automatic-styles/>".len(), &wrapper);
+            } else if let Some(i) = output.find("<office:body") {
+                output.insert_str(i, &wrapper);
+            }
+        }
+    }
     Ok(output)
 }
 
 pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
-    let content = apply_row_visibility(content, wb).expect("generated ODS XML");
+    let content = apply_row_layout(content, "", wb).expect("generated ODS XML");
     package_content(&content)
 }
 
@@ -2701,7 +2803,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
     let content = apply_widths(content, wb)?;
-    let mut patched = Some(apply_row_visibility(content, wb)?.into_bytes());
+    let mut patched = Some(apply_row_layout(content, styles, wb)?.into_bytes());
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {

@@ -30,6 +30,7 @@
   <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
   <span class="gap"></span>
   <button id="insRow" type="button" title="Insert as many rows as are selected, above the selection">+ Row</button>
+  <button id="resizeRow" type="button">Row height</button>
   <button id="hideRows" type="button" title="Hide selected rows">Hide rows</button>
   <button id="showRows" type="button" title="Show selected rows. Use the address box to select hidden rows.">Show rows</button>
   <button id="delRow" type="button" title="Delete the selected rows">&minus; Row</button>
@@ -71,6 +72,13 @@
       <select id="secondDirection" aria-label="Second direction"><option value="1">Ascending</option><option value="0">Descending</option></select></div>
     <label><input type="checkbox" id="matchCase"> Case sensitive</label>
     <div><button value="cancel">Cancel</button> <button value="sort">Sort</button></div>
+  </form>
+</dialog>
+<dialog id="resizeRowDialog" aria-labelledby="resizeRowTitle">
+  <form method="dialog">
+    <strong id="resizeRowTitle">Row height</strong>
+    <label>Height in pixels <input id="rowHeightPixels" type="number" min="1" max="8192" step="1" required></label>
+    <div><button value="cancel" formnovalidate>Cancel</button> <button value="apply">Apply</button></div>
   </form>
 </dialog>
 <dialog id="validationDialog" aria-labelledby="validationTitle">

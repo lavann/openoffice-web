@@ -382,6 +382,14 @@ pub extern "C" fn wb_info() {
             s.push_str("\"]");
         }
         s.push(']');
+        s.push_str(",\"rowHeights\":[");
+        for (i, ((sheet, row), height)) in wb.heights.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},{row},{height}]"));
+        }
+        s.push(']');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -443,6 +451,11 @@ pub unsafe extern "C" fn wb_grid_filter(sheet: u32, row: u32, ptr: *const u8, le
 #[no_mangle]
 pub unsafe extern "C" fn wb_fill_matrix(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().fill_matrix(sheet as u16, row, col, input(ptr, len))))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_resize_row(sheet: u32, row: u32, pixels: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().resize_row(sheet as u16, row, pixels)))
 }
 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.

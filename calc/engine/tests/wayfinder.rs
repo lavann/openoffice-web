@@ -1156,3 +1156,26 @@ fn matrix_inverse_and_determinant_handle_pivots_and_singular_matrices() {
     set(&mut wb, "A4", "=MDETERM({1;2|2;4})");
     assert_eq!(show(&wb, "A4"), "0");
 }
+
+#[test]
+fn changed_row_height_preserves_a_row_style_property() {
+    let xml = r##"<office:document-content><office:automatic-styles>
+      <style:style style:name="original" style:family="table-row">
+        <style:table-row-properties style:row-height="0.4in" fo:background-color="#ffaabb"/>
+      </style:style></office:automatic-styles><office:body><office:spreadsheet>
+      <table:table table:name="Data"><table:table-row table:style-name="original"><table:table-cell
+      office:value-type="float" office:value="2"/></table:table-row></table:table>
+      </office:spreadsheet></office:body></office:document-content>"##;
+    let package = package(xml);
+    let mut wb = ods::load(&package).unwrap().wb;
+    wb.resize_row(0, 0, 72).unwrap();
+    wb.undo().unwrap();
+    assert!(wb.heights.is_empty());
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &ods::Original {package, sheets:1}).unwrap();
+    let file = zip::Zip::open(&saved).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let result = String::from_utf8(file).unwrap();
+    assert_eq!(result.matches(r##"fo:background-color="#ffaabb""##).count(), 2);
+    assert!(result.contains("0.750000in"));
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "A1"), "2");
+}
