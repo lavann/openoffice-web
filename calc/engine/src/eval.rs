@@ -966,6 +966,27 @@ impl<'a> Ctx<'a> {
             }
             DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet | DStDev | DStDevP | DVar | DVarP => self.database(f, a),
             Pv | Fv | Pmt | Nper => self.annuity(f, a),
+            Mirr => {
+                argc(a, 3, 3)?;
+                let flows = self.nums(&a[..1])?;
+                let financing = 1.0 + self.num(&a[1])?;
+                let reinvestment = 1.0 + self.num(&a[2])?;
+                if financing <= 0.0 || reinvestment <= 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let mut present_cost = 0.0;
+                let mut future_return = 0.0;
+                let mut discount = 1.0;
+                for flow in &flows {
+                    future_return = future_return * reinvestment + flow.max(0.0);
+                    present_cost -= flow.min(0.0) * discount;
+                    discount /= financing;
+                }
+                if flows.len() < 2 || present_cost == 0.0 || future_return == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                num(((future_return.ln() - present_cost.ln()) / (flows.len() - 1) as f64).exp_m1())
+            }
             Npv => {
                 argc(a, 2, 255)?;
                 let base = 1.0 + self.num(&a[0])?;

@@ -62,7 +62,7 @@ funcs! {
     ImSinh => "IMSINH", ImSqrt => "IMSQRT", ImSub => "IMSUB", ImSum => "IMSUM", ImTan => "IMTAN",
     TextFn => "TEXT", Roman => "ROMAN",
     Indirect => "INDIRECT", Offset => "OFFSET",
-    Pv => "PV", Fv => "FV", Pmt => "PMT", Nper => "NPER", Npv => "NPV", Sln => "SLN", Syd => "SYD",
+    Pv => "PV", Fv => "FV", Pmt => "PMT", Nper => "NPER", Npv => "NPV", Mirr => "MIRR", Sln => "SLN", Syd => "SYD",
     DSum => "DSUM", DCount => "DCOUNT", DCountA => "DCOUNTA", DAverage => "DAVERAGE",
     DStDev => "DSTDEV", DStDevP => "DSTDEVP", DVar => "DVAR", DVarP => "DVARP",
     DMin => "DMIN", DMax => "DMAX", DProduct => "DPRODUCT", DGet => "DGET",
