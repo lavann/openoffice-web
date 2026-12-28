@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-8xoMYLSlhw3zAF3rWIwhdbCynb4quB2jsRI58n2Ow5o=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-R+3kQQYzXBw129W7/A0hpNiZh2q1gVKmIe9DjFRQdQA=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1484,10 +1484,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return first && last ? { first, last, invert: !!match[1] } : null;
   }
 
-  // Apply the imported Stop rule for manual entries that have a literal constraint.
-  function validationError(rule, input) {
-    if (!rule?.stop || (!input && rule.allowEmpty) || input.startsWith('=')) return '';
+  // Apply the Stop rule at entry, before the spreadsheet interprets the input.
+  function validationError(rule, input, directEntry = false) {
+    if (!rule?.stop || (!input && rule.allowEmpty)) return '';
     const error = rule.message || 'Value must satisfy ' + rule.rule;
+    if (input.startsWith('=')) {
+      const requiresNumber = /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule);
+      return directEntry && requiresNumber ? error : '';
+    }
     if (!input) return error;
     if (rule.entries?.length) return rule.entries.includes(input) ? '' : error;
     // ODF text-length rules compare the entered text, including spaces.
@@ -1862,7 +1866,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
     if (text !== editInitial && !(editInitial === null && text === '')) {
-      const error = validationError(cellDetails(r, c).validation, text);
+      const error = validationError(cellDetails(r, c).validation, text, true);
       if (error) {
         say(error, true);
         endEdit();

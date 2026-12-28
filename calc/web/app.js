@@ -413,10 +413,14 @@
     return first && last ? { first, last, invert: !!match[1] } : null;
   }
 
-  // Apply the imported Stop rule for manual entries that have a literal constraint.
-  function validationError(rule, input) {
-    if (!rule?.stop || (!input && rule.allowEmpty) || input.startsWith('=')) return '';
+  // Apply the Stop rule at entry, before the spreadsheet interprets the input.
+  function validationError(rule, input, directEntry = false) {
+    if (!rule?.stop || (!input && rule.allowEmpty)) return '';
     const error = rule.message || 'Value must satisfy ' + rule.rule;
+    if (input.startsWith('=')) {
+      const requiresNumber = /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule);
+      return directEntry && requiresNumber ? error : '';
+    }
     if (!input) return error;
     if (rule.entries?.length) return rule.entries.includes(input) ? '' : error;
     // ODF text-length rules compare the entered text, including spaces.
@@ -791,7 +795,7 @@
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
     if (text !== editInitial && !(editInitial === null && text === '')) {
-      const error = validationError(cellDetails(r, c).validation, text);
+      const error = validationError(cellDetails(r, c).validation, text, true);
       if (error) {
         say(error, true);
         endEdit();

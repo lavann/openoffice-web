@@ -274,8 +274,9 @@ What it does:
 - Use **Comment** to read, add, edit or remove cell notes. Edits are undoable and saved
   with the workbook. Editing a note replaces it with plain text.
 - Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
-  editor checks common literal Stop rules on direct entry and plain-text paste. Formula
-  results, internal formula copies and complex criteria still need coverage.
+  editor checks common literal Stop rules on direct entry and plain-text paste. Direct
+  formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.
+  Formula-derived criteria, recalculated values and internal copies still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
 - A dedicated worker runs the embedded WebAssembly engine. Its code comes from the
   same HTML file. If a worker cannot start, the engine runs on the page. XML style

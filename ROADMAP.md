@@ -32,8 +32,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   filter criteria and resulting row visibility persist as a native ODS database filter
   and can be reopened and cleared. Advanced imported filters and automatic refresh
   after edits remain open. Supported pivots refresh and export. Column, bar and line
-  charts export as native ODS objects. In-place editing of existing pivot and chart layouts, dynamic rules and formula-result validation
-  remain open. Stage 6.
+  charts export as native ODS objects. Whole-number and decimal Stop rules match
+  OpenOffice's direct formula entry behavior. In-place editing of existing pivot and
+  chart layouts, dynamic rules and checking recalculated values remain open. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Ctrl+Shift+Enter writes a native ODS
   array block. Supported native arrays reopen with live results and retain their anchor
