@@ -354,13 +354,43 @@
     }
   }
 
-  function styleAt(r, c, cell) {
+  function styleAt(r, c, cell, thresholds) {
     if (!display || cell?.origin === '-') return {};
     if (cell?.origin) {
       const key = Number(cell.origin);
-      return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096, cell);
+      return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096, cell, thresholds);
     }
-    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell);
+    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell, thresholds);
+  }
+
+  async function readConditionalThresholds(cells) {
+    const references = new Set();
+    for (const [key, cell] of cells) {
+      if (cell.kind !== 'n') continue;
+      const style = styleAt(Math.floor(key / MAX_COL), key % MAX_COL, { origin: cell.origin });
+      for (const rule of style.conditions || []) {
+        if (rule.address) references.add(rule.address);
+      }
+    }
+    const thresholds = new Map();
+    await Promise.all([...references].map(async address => {
+      let range;
+      try {
+        range = currentLocalRange(address);
+      } catch {
+        return;
+      }
+      if (range.width !== 1 || range.height !== 1) return;
+      const key = range.r * MAX_COL + range.c;
+      let cell = range.source === sheet ? cells.get(key) : undefined;
+      if (!cell) {
+        const response = new Map();
+        await screenCells(range.source, range.r, range.c, 1, 1, response);
+        cell = response.get(key);
+      }
+      if (cell?.kind === 'n' && cell.raw !== '') thresholds.set(address, Number(cell.raw));
+    }));
+    return thresholds;
   }
 
   function cellDetails(r, c) {
@@ -556,6 +586,8 @@
     }
     await Promise.all(windows);
     if (request !== drawRequest) return;
+    const thresholds = display?.hasReferencedConditions ? await readConditionalThresholds(cells) : undefined;
+    if (request !== drawRequest) return;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
     for (const rr of rows) for (const cc of cols) {
@@ -584,7 +616,7 @@
           const shaded = ranged && selection.r1 < endRow && selection.r2 >= anchorRow
             && selection.c1 < endCol && selection.c2 >= anchorCol;
           const active = sel.r >= anchorRow && sel.r < endRow && sel.c >= anchorCol && sel.c < endCol;
-          const appearance = styleAt(anchorRow, anchorCol, cell);
+          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds);
           const x = xAt(anchorCol), y = yAt(anchorRow);
           paintCell(x, y, xAt(endCol) - x, yAt(endRow) - y, appearance, cell, shaded, active);
           if (cellDetails(anchorRow, anchorCol).comment) {

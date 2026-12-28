@@ -83,7 +83,7 @@ const CalcDisplay = (() => {
       } else if (is(part, 'style', 'map')) {
         const condition = numericCellCondition(attr(part, 'style', 'condition'));
         const name = attr(part, 'style', 'apply-style-name');
-        if (condition && name) (props.conditions ||= []).push({ condition, name });
+        if (condition && name) (props.conditions ||= []).push({ ...condition, name });
       }
     }
     return props;
@@ -277,15 +277,17 @@ const CalcDisplay = (() => {
       }];
     });
     const freeze = readFreeze(xml(settingsText));
+    const hasReferencedConditions = [...definitions.values()].some(
+      definition => definition.props.conditions?.some(rule => rule.address));
     return {
-      sheets: sheetList, pivots,
+      sheets: sheetList, pivots, hasReferencedConditions,
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
         const cell = record && runAt(record.cells, col);
         return { comment: cell?.comment || '', validation: validations.get(cell?.validation) };
       },
-      styleAt(sheet, row, col, cell) {
+      styleAt(sheet, row, col, cell, thresholds) {
         const sh = sheetList[sheet];
         if (!sh) return emptyStyle;
         const run = runAt(sh.rows, row);
@@ -296,7 +298,8 @@ const CalcDisplay = (() => {
         if (!style.conditions || cell?.kind !== 'n' || cell.raw === '') return style;
         const value = Number(cell.raw);
         if (!Number.isFinite(value)) return style;
-        const selected = style.conditions.find(rule => definitions.has('table-cell:' + rule.name) && rule.condition(value));
+        const selected = style.conditions.find(rule => definitions.has('table-cell:' + rule.name)
+          && rule.test(value, thresholds?.get(rule.address)));
         return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
       },
       rowIsFiltered(sheet, row) {
@@ -366,16 +369,21 @@ const CalcDisplay = (() => {
   const cellLiteral = '([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)';
   const cellComparison = new RegExp('^cell-content\\(\\)\\s*(<=|>=|!=|<>|=|<|>)\\s*' + cellLiteral + '\\s*$', 'i');
   const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
+  const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+\$[a-z]+\$\d+)\]\s*$/i;
 
   function numericCellCondition(condition) {
     const expression = condition.replace(/^(?:of|oooc):/, '');
     const relation = cellComparison.exec(expression);
     if (relation && Number.isFinite(+relation[2])) {
-      return value => compare[relation[1]](value, +relation[2]);
+      return { test: value => compare[relation[1]](value, +relation[2]) };
     }
     const interval = cellBetween.exec(expression);
     if (interval && Number.isFinite(+interval[2]) && Number.isFinite(+interval[3])) {
-      return value => (value >= +interval[2] && value <= +interval[3]) !== !!interval[1];
+      return { test: value => (value >= +interval[2] && value <= +interval[3]) !== !!interval[1] };
+    }
+    const reference = cellReference.exec(expression);
+    if (reference) {
+      return { address: reference[2], test: (value, limit) => Number.isFinite(limit) && compare[reference[1]](value, limit) };
     }
     return null;
   }

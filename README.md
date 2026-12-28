@@ -437,8 +437,9 @@ This check found more defects, all fixed and now tests:
 - The grid draws common ODS number formats, cell fonts and colours, saved column widths,
   merged cells and frozen panes. A paired Chromium and graphical OpenOffice check
   covered those properties on a styled workbook, including panes after scrolling.
-  Existing numeric conditional styles with literal thresholds follow live cell
-  results. Exact default row sizing and wider custom number-format coverage remain
+  Existing numeric conditional styles follow live cell results when the rule uses
+  a literal threshold or an absolute reference to a local cell. Exact default row
+  sizing and wider custom number-format coverage remain
   open. The separate batch property check samples the first 60 rows and 26 columns
   of each sheet.
 - Saving after structural edits requires readable formula references. When a formula
