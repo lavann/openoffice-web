@@ -72,7 +72,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Ctrl+Shift+Enter writes a native ODS
   array block. Supported native arrays reopen with live results and retain their anchor
   formula on save. The concatenation operator can join text element by element
-  in a matrix formula or within a `SUMPRODUCT` condition. `FREQUENCY` follows
+  in a matrix formula or within a `SUMPRODUCT` condition. Explicit matrices can
+  apply `ABS`, `SQRT`, `COS`, `LEN` and `ISNUMBER` to each cell.
+  `FREQUENCY` follows
   OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
   settings. Irregular cash flows support `XIRR` and `XNPV`. The legacy OpenOffice

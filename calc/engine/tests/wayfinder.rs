@@ -2318,3 +2318,37 @@ fn explicit_arrays_join_text_using_native_shapes_and_errors() {
     assert_eq!(show(&reopened.wb, "D2"), "North/New");
     assert_eq!(show(&reopened.wb, "L5"), "#DIV/0!");
 }
+
+#[test]
+fn matrix_functions_apply_scalar_rules_to_each_cell() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [("A2", "-9"), ("A3", "4"), ("A5", "word"), ("A6", "=1/0"), ("B2", "North"),
+        ("B4", "12.5"), ("B5", "=TRUE()"), ("B6", "error")]
+    {
+        set(&mut wb, cell, value);
+    }
+    for (anchor, formula) in [("D2", "=ABS(A2:A4)"), ("F2", "=SQRT(A2:A4)"), ("H2", "=LEN(B2:B6)"),
+        ("J2", "=COS({0;1|2;3})"), ("L2", "=ABS(A2:A3-1)"),
+        ("N2", "=IF(ISNUMBER(A2:A6);ABS(A2:A6);0)"), ("P2", "=LEN(A2:A6&\"-\"&B2:B6)")]
+    {
+        let (row, col) = at(anchor);
+        wb.fill_matrix(0, row, col, formula).unwrap();
+    }
+    for (cell, expected) in [("D2", "9"), ("D3", "4"), ("D4", "0"), ("F2", "Err:502"), ("F3", "2"),
+        ("F4", "0"), ("H2", "5"), ("H3", "0"), ("H4", "4"), ("H5", "1"), ("L2", "10"),
+        ("N5", "0"), ("N6", "0"), ("P2", "8"), ("P6", "#DIV/0!")]
+    {
+        assert_eq!(show(&wb, cell), expected, "{cell}");
+    }
+    for (cell, arg) in [("J2", 0.0_f64), ("K2", 1.0), ("J3", 2.0), ("K3", 3.0)] {
+        let (r, c) = at(cell);
+        assert_eq!(wb.value_at(0, r, c), Value::Num(arg.cos()), "{cell}");
+    }
+    set(&mut wb, "A2", "16");
+    assert_eq!(show(&wb, "F2"), "4");
+    assert_eq!(show(&wb, "N2"), "16");
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "F2"), "4");
+    assert_eq!(show(&reopened.wb, "P6"), "#DIV/0!");
+}
