@@ -395,6 +395,24 @@
     return first && last ? { first, last, invert: !!match[1] } : null;
   }
 
+  function clockTime(input) {
+    const literal = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(input);
+    const formula = /^TIME\((\d{1,2});(\d{1,2});(\d{1,2})\)$/i.exec(input);
+    const match = literal || formula;
+    if (!match) return null;
+    const parts = [Number(match[1]), Number(match[2]), Number(match[3] || 0)];
+    if (parts[0] > 23 || parts[1] > 59 || parts[2] > 59) return null;
+    return { normalized: parts.map(n => String(n).padStart(2, '0')).join(':'),
+      formula: 'TIME(' + parts.join(';') + ')' };
+  }
+
+  function timeRuleBounds(rule) {
+    const match = /cell-content-is-(not-)?between\(\s*(TIME\(\d+;\d+;\d+\))\s*[,;]\s*(TIME\(\d+;\d+;\d+\))\s*\)/i.exec(rule);
+    if (!match) return null;
+    const first = clockTime(match[2]), last = clockTime(match[3]);
+    return first && last ? { first, last, invert: !!match[1] } : null;
+  }
+
   // Apply the imported Stop rule for manual entries that have a literal constraint.
   function validationError(rule, input) {
     if (!rule?.stop || (!input && rule.allowEmpty) || input.startsWith('=')) return '';
@@ -415,6 +433,14 @@
       const bounds = dateRuleBounds(rule.rule);
       if (!bounds) return '';
       const inside = parsed.iso >= bounds.first.iso && parsed.iso <= bounds.last.iso;
+      return inside !== bounds.invert ? '' : error;
+    }
+    if (rule.rule.includes('cell-content-is-time()')) {
+      const parsed = clockTime(input);
+      if (!parsed || !input.includes(':')) return error;
+      const bounds = timeRuleBounds(rule.rule);
+      if (!bounds) return '';
+      const inside = parsed.normalized >= bounds.first.normalized && parsed.normalized <= bounds.last.normalized;
       return inside !== bounds.invert ? '' : error;
     }
     const value = Number(input);
@@ -650,12 +676,12 @@
       });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
         const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
+        agg.textContent = `Sum ${sum} ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
@@ -1057,7 +1083,7 @@
   }
 
   async function loadFile(file, version) {
-    say(`Opening ${file.name}ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦`);
+    say(`Opening ${file.name}ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
@@ -1230,7 +1256,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      status.textContent = 'Reading dataÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦';
+      status.textContent = 'Reading dataÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦';
       try {
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
@@ -1265,7 +1291,7 @@
           context.lineTo(620, 236);
           context.stroke();
           const legend = document.createElement('p');
-          legend.textContent = series.map(item => item.label).join(' · ');
+          legend.textContent = series.map(item => item.label).join(' Â· ');
           bars.append(canvas, legend);
           const data = document.createElement('table');
           const header = data.insertRow();
@@ -1360,7 +1386,7 @@
     second.append(new Option('None', String(MAX_COL)));
     for (let col = range.c1; col <= range.c2; col++) {
       const cell = cells.get(range.r1 * MAX_COL + col);
-      const label = colName(col) + (cell?.text ? ' ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + cell.text : '');
+      const label = colName(col) + (cell?.text ? ' ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ' + cell.text : '');
       first.append(new Option(label, String(col)));
       second.append(new Option(label, String(col)));
     }
@@ -1386,26 +1412,32 @@
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
+    const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
     const range = box(), target = sheet, version = documentVersion;
     const current = cellDetails(sel.r, sel.c).validation;
     const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
     $('validationTitle').textContent = 'Validation for ' + nameBox.value;
     const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
     const dates = dateRuleBounds(current?.rule || '');
-    type.value = dates ? 'date' : length ? 'length' : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
+    const times = timeRuleBounds(current?.rule || '');
+    type.value = times ? 'time' : dates ? 'date' : length ? 'length' : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
     min.value = limits?.[1] || '';
     max.value = length?.[1] || limits?.[2] || '';
     firstDate.value = dates?.first.iso || '';
     lastDate.value = dates?.last.iso || '';
+    firstTime.value = times?.first.normalized || '';
+    lastTime.value = times?.last.normalized || '';
     status.textContent = '';
     type.onchange = () => {
-      $('validationBounds').hidden = type.value === 'list' || type.value === 'date';
+      $('validationBounds').hidden = ['list','date','time'].includes(type.value);
+      $('validationTimes').hidden = type.value !== 'time';
+      firstTime.disabled = lastTime.disabled = type.value !== 'time';
       $('validationDates').hidden = type.value !== 'date';
       firstDate.disabled = lastDate.disabled = type.value !== 'date';
       $('validationListLabel').hidden = type.value !== 'list';
       $('validationMinLabel').hidden = type.value === 'length';
-      max.disabled = type.value === 'list' || type.value === 'date';
+      max.disabled = ['list','date','time'].includes(type.value);
       min.disabled = max.disabled || type.value === 'length';
     };
     type.onchange();
@@ -1421,6 +1453,14 @@
           return;
         }
         rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
+      } else if (type.value === 'time') {
+        const first = clockTime(firstTime.value), last = clockTime(lastTime.value);
+        if (!first || !last || first.normalized > last.normalized) {
+          status.textContent = 'Enter a valid earliest and latest time.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-time() and cell-content-is-between(' + first.formula + ',' + last.formula + ')';
       } else if (type.value === 'date') {
         const first = calendarDate(firstDate.value), last = calendarDate(lastDate.value);
         if (!first || !last || first.iso > last.iso) {
@@ -1542,7 +1582,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('BuildingÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦');
+    say('BuildingÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦');
     replaceDocument(async version => {
       const t0 = performance.now();
       const { result: formulas } = await call('wb_demo', rows);

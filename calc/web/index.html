@@ -90,6 +90,7 @@
       <option value="list">Values from a list</option>
       <option value="length">Maximum text length</option>
       <option value="date">Date range</option>
+      <option value="time">Time range</option>
     </select></label>
     <div id="validationBounds">
       <label id="validationMinLabel">Minimum <input type="number" step="any" id="validationMin"></label>
@@ -98,6 +99,10 @@
     <div id="validationDates" hidden>
       <label>First date <input type="date" id="validationFirstDate"></label>
       <label>Last date <input type="date" id="validationLastDate"></label>
+    </div>
+    <div id="validationTimes" hidden>
+      <label>Earliest time <input type="time" step="1" id="validationFirstTime"></label>
+      <label>Latest time <input type="time" step="1" id="validationLastTime"></label>
     </div>
     <label id="validationListLabel" hidden>One value per line
       <textarea id="validationList" rows="5" cols="30" maxlength="4000"></textarea>
