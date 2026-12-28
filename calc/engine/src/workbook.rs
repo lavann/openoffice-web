@@ -300,6 +300,29 @@ enum Step {
     Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>> },
 }
 
+// Most source cells have only one dependent. Store that ID inline instead of
+// allocating a separate vector for every cell in a long calculation chain.
+enum Dependents {
+    One(u32),
+    Many(Vec<u32>),
+}
+
+impl Dependents {
+    fn add(&mut self, id: u32) {
+        match self {
+            Self::One(first) => *self = Self::Many(vec![*first, id]),
+            Self::Many(ids) => ids.push(id),
+        }
+    }
+
+    fn ids(&self) -> &[u32] {
+        match self {
+            Self::One(id) => std::slice::from_ref(id),
+            Self::Many(ids) => ids,
+        }
+    }
+}
+
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
     pub formulas: Vec<FCell>,
@@ -309,7 +332,7 @@ pub struct Workbook {
     // Names defined in a loaded file that this build cannot evaluate (upper case).
     pub unsupported_names: Vec<String>,
     name_index: FxMap<String, Area>,
-    cell_deps: FxMap<u64, Vec<u32>>,
+    cell_deps: FxMap<u64, Dependents>,
     pending: Vec<(u16, u32, u32)>,
     dirty: Vec<u32>,
     pub now: f64,
@@ -614,7 +637,9 @@ impl Workbook {
         let refs = std::mem::take(&mut self.formulas[f as usize].refs);
         for a in refs.iter() {
             if a.is_cell() {
-                self.cell_deps.entry(cell_key(a.sheet, a.r1, a.c1)).or_default().push(f);
+                self.cell_deps.entry(cell_key(a.sheet, a.r1, a.c1))
+                    .and_modify(|ids| ids.add(f))
+                    .or_insert(Dependents::One(f));
                 continue;
             }
             let sh = &mut self.sheets[a.sheet as usize];
@@ -638,10 +663,21 @@ impl Workbook {
         let refs = std::mem::take(&mut self.formulas[f as usize].refs);
         for a in refs.iter() {
             if a.is_cell() {
-                if let Some(list) = self.cell_deps.get_mut(&cell_key(a.sheet, a.r1, a.c1)) {
-                    if let Some(i) = list.iter().position(|&x| x == f) {
-                        list.swap_remove(i);
+                let key = cell_key(a.sheet, a.r1, a.c1);
+                match self.cell_deps.get_mut(&key) {
+                    Some(Dependents::One(id)) if *id == f => {
+                        self.cell_deps.remove(&key);
                     }
+                    Some(Dependents::Many(ids)) => {
+                        if let Some(index) = ids.iter().position(|&id| id == f) {
+                            ids.swap_remove(index);
+                            if ids.len() == 1 {
+                                let remaining = ids[0];
+                                self.cell_deps.insert(key, Dependents::One(remaining));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
                 continue;
             }
@@ -1348,7 +1384,7 @@ impl Workbook {
                 }
             };
             if let Some(list) = cell_deps.get(&cell_key(s, r, c)) {
-                for &f in list {
+                for &f in list.ids() {
                     mark(f);
                 }
             }

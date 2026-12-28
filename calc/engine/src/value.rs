@@ -385,3 +385,88 @@ pub fn recognise(s: &str, null_date: i64) -> Option<(f64, Fmt)> {
     }
     parse_time(t).map(|v| (v, Fmt::Time))
 }
+
+// TEXT uses the workbook date origin, as do typed dates and formula results.
+pub fn format_pattern(value: f64, pattern: &str, null_date: i64) -> Result<String, u16> {
+    let section = pattern.split(';').nth(if value < 0.0 { 1 } else { 0 });
+    let pattern = section.unwrap_or_else(|| pattern.split(';').next().unwrap_or(""));
+    if pattern.is_empty() {
+        return Ok(String::new());
+    }
+    if pattern.eq_ignore_ascii_case("general") {
+        return Ok(fmt_general(value));
+    }
+    let lower = pattern.to_ascii_lowercase();
+    if lower.contains(['y', 'd', 'h', 's']) || matches!(lower.as_str(), "aaa" | "aaaa" | "mmm" | "mmmm") {
+        let (year, month, day) = serial_to_ymd(value, null_date).ok_or(err::ILLEGAL_ARGUMENT)?;
+        let (_, hour, minute, second) = serial_to_dhms(value);
+        let weekday = (value.floor() as i64 + null_date + 4).rem_euclid(7) as usize;
+        let day_name = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekday];
+        let month_name = ["January", "February", "March", "April", "May", "June", "July", "August",
+            "September", "October", "November", "December"][month as usize - 1];
+        let mut output = String::new();
+        let mut chars = lower.chars().peekable();
+        let mut clock = false;
+        while let Some(ch) = chars.next() {
+            if !ch.is_ascii_alphabetic() {
+                output.push(ch);
+                continue;
+            }
+            let mut len = 1;
+            while chars.peek() == Some(&ch) {
+                chars.next();
+                len += 1;
+            }
+            let piece = match (ch, len) {
+                ('d' | 'a', 3) => day_name[..3].to_string(),
+                ('d' | 'a', 4) => day_name.to_string(),
+                ('y', 4) => format!("{year:04}"),
+                ('y', 2) => format!("{:02}", year % 100),
+                ('m', 3) => month_name[..3].to_string(),
+                ('m', 4) => month_name.to_string(),
+                ('d', 1 | 2) => format!("{day:0len$}"),
+                ('m', 1 | 2) if clock => format!("{minute:0len$}"),
+                ('m', 1 | 2) => format!("{month:0len$}"),
+                ('h', 1 | 2) => {
+                    clock = true;
+                    format!("{hour:0len$}")
+                }
+                ('s', 1 | 2) => format!("{second:0len$}"),
+                _ => return Err(err::ILLEGAL_ARGUMENT),
+            };
+            output.push_str(&piece);
+        }
+        return Ok(output);
+    }
+    let first = pattern.find(['0', '#']).ok_or(err::ILLEGAL_ARGUMENT)?;
+    let end = pattern.rfind(['0', '#']).unwrap() + 1;
+    let mask = &pattern[first..end];
+    let (whole, decimals) = mask.split_once('.').unwrap_or((mask, ""));
+    if !whole.chars().all(|c| matches!(c, '#' | '0' | ',')) || !decimals.chars().all(|c| matches!(c, '#' | '0'))
+        || decimals.len() > 20 || whole.len() > 255 {
+        return Err(err::ILLEGAL_ARGUMENT);
+    }
+    let amount = value.abs() * if pattern.contains('%') { 100.0 } else { 1.0 };
+    let rounded = format!("{:.*}", decimals.len(), amount);
+    let (integer, fraction) = rounded.split_once('.').unwrap_or((&rounded, ""));
+    let width = whole.matches('0').count();
+    let integer = format!("{integer:0>width$}");
+    let mut out = String::new();
+    if value < 0.0 && section.is_none() {
+        out.push('-');
+    }
+    out.push_str(&pattern[..first].replace('"', ""));
+    for (i, digit) in integer.chars().enumerate() {
+        if i > 0 && whole.contains(',') && (integer.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    let digits = fraction.trim_end_matches('0').len().max(decimals.matches('0').count());
+    if digits > 0 && digits <= fraction.len() {
+        out.push('.');
+        out.push_str(&fraction[..digits]);
+    }
+    out.push_str(&pattern[end..].replace('"', ""));
+    Ok(out)
+}

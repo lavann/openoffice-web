@@ -14,8 +14,8 @@ running copy of OpenOffice are used only to check the result.
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Each operation compared with OpenOffice doing the same operation | Done | about 40 min, then about 45 min for saving after row and column changes |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Implemented, visual comparison pending | |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | Recheck the 880 previously excluded formulas in OpenOffice's test files | In progress | |
-| 5 Scale | Less memory per cell; calculation off the main thread so the page never freezes | Measured on the 300,000-line demo and a full-size sheet | Not started | |
-| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | Not started | |
+| 5 Scale | Less memory per cell; calculation off the main thread so the page never freezes | Measured on the 300,000-line demo and a full-size sheet | In progress | |
+| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | In progress | |
 
 Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 

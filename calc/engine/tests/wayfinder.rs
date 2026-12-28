@@ -741,3 +741,67 @@ fn computed_references_follow_address_and_target_edits() {
     let loaded = ods::load(&ods::save(&wb)).unwrap();
     assert_eq!(show(&loaded.wb, "C3"), "22");
 }
+
+#[test]
+fn indirect_accepts_excel_sheet_separator_and_quoted_names() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Other tab").unwrap();
+    wb.set_input(1, 0, 0, "27").unwrap();
+    set(&mut wb, "A1", r#"=INDIRECT("'Other tab'!A$1")"#);
+    assert_eq!(show(&wb, "A1"), "27");
+    wb.set_input(1, 0, 0, "42").unwrap();
+    assert_eq!(show(&wb, "A1"), "42");
+}
+
+#[test]
+fn lookup_constant_tables_preserve_quoted_delimiters() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", r#"=VLOOKUP(3;{1;"low"|2;"a;b|c"|4;"high"};2)"#);
+    set(&mut wb, "A2", r#"=HLOOKUP("b";{"a";"b"|7;9};2;0)"#);
+    assert_eq!(show(&wb, "A1"), "a;b|c");
+    assert_eq!(show(&wb, "A2"), "9");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "A1"), "a;b|c");
+}
+
+#[test]
+fn text_masks_use_live_values_and_calendar_dates() {
+    let mut wb = Workbook::new();
+    for (formula, expected) in [
+        (r#"=TEXT(DATE(2026;12;28);"aaa")"#, "Mon"),
+        (r#"=TEXT(DATE(2026;12;28);"yyyy-mm-dd")"#, "2026-12-28"),
+        (r#"=TEXT(0.125;"0.0%")"#, "12.5%"),
+        (r##"=TEXT(1234.5;"#,##0.00")"##, "1,234.50"),
+        ("=ROMAN(1994)", "MCMXCIV"),
+        ("=ROMAN(499;4)", "ID"),
+    ] {
+        set(&mut wb, "A1", formula);
+        assert_eq!(show(&wb, "A1"), expected);
+    }
+}
+
+#[test]
+fn complex_numbers_roundtrip_and_parse_exponent_signs() {
+    let mut wb = Workbook::new();
+    for (formula, expected) in [
+        (r#"=IMREAL("1.2e-3-5i")"#, "0.0012"),
+        (r#"=IMAGINARY("2-j")"#, "-1"),
+        (r#"=IMDIV("3+4i";"i")"#, "4-3i"),
+        (r#"=IMPRODUCT("2+j";"2-j")"#, "5"),
+        (r#"=IMSQRT("-5+12i")"#, "2+3i"),
+        (r#"=IMABS(COMPLEX(3;4))"#, "5"),
+    ] {
+        set(&mut wb, "A1", formula);
+        assert_eq!(show(&wb, "A1"), expected);
+    }
+}
+
+#[test]
+fn cancellation_and_complex_trigonometry_keep_small_components() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=0.3-0.1-0.2");
+    assert_eq!(show(&wb, "A1"), "0");
+    set(&mut wb, "A1", r#"=IMREAL(IMTAN("-5+12i"))*1E11"#);
+    let Value::Num(v) = wb.value_at(0, 0, 0) else { panic!("numeric result expected") };
+    assert!((v - 4.10750577733132).abs() < 1e-12);
+}

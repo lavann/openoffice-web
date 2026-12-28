@@ -19,6 +19,7 @@
   <span class="gap"></span>
   <button id="sortAsc" type="button" title="Sort the selected rows by the active cell's column, smallest first. With one cell selected, sorts the block of data around it.">Sort A&rarr;Z</button>
   <button id="sortDesc" type="button" title="Sort the selected rows by the active cell's column, largest first">Sort Z&rarr;A</button>
+  <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
   <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
   <span class="gap"></span>
   <button id="insRow" type="button" title="Insert as many rows as are selected, above the selection">+ Row</button>
@@ -44,6 +45,25 @@
   <div id="scroller" tabindex="0"><div id="spacer"></div></div>
   <input id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="analysis" aria-labelledby="analysisTitle">
+  <form method="dialog"><strong id="analysisTitle">Analyse selection</strong><button>Close</button></form>
+  <div class="controls">
+    <label>Filter column <select id="filterColumn"></select></label>
+    <label>Contains <input id="filterText" type="search" placeholder="All values"></label>
+    <label>Group by <select id="groupColumn"></select></label>
+    <label>Value <select id="valueColumn"></select></label>
+    <label>Calculate <select id="aggregate">
+      <option>Sum</option><option>Count</option><option>Average</option><option>Min</option><option>Max</option>
+    </select></label>
+  </div>
+  <p id="analysisStatus" aria-live="polite"></p>
+  <div class="results"><table id="summary"></table></div>
+  <div class="controls">
+    <button id="previousPage" type="button">Previous</button>
+    <button id="nextPage" type="button">Next</button>
+    <button id="exportSummary" type="button">Save results as CSV</button>
+  </div>
+</dialog>
 <nav id="tabs" aria-label="Sheets"></nav>
 <footer id="status"><span id="msg">Loading&hellip;</span><span id="agg"></span></footer>
 <input type="file" id="file" accept=".ods,.ots,application/vnd.oasis.opendocument.spreadsheet" hidden>

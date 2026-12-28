@@ -210,7 +210,7 @@ impl<'a> Ctx<'a> {
                 Ok(a) => a,
                 Err(e) => Arg::V(Value::Err(e)),
             },
-            Expr::Unknown(..) | Expr::Unsupported(_) => Arg::V(Value::Err(err::NO_NAME)),
+            Expr::Unknown(..) | Expr::Unsupported(_) | Expr::LookupArray(_) => Arg::V(Value::Err(err::NO_NAME)),
             Expr::Missing => Arg::V(Value::Empty),
             Expr::Err(code) => Arg::V(Value::Err(*code)),
         }
@@ -326,6 +326,7 @@ impl<'a> Ctx<'a> {
                 let (x, y) = (x?, y?);
                 let r = match op {
                     Op::Add => x + y,
+                    Op::Sub if approx_eq(x, y) => 0.0,
                     Op::Sub => x - y,
                     Op::Mul => x * y,
                     Op::Div => {
@@ -521,8 +522,21 @@ impl<'a> Ctx<'a> {
         if let Value::Err(e) = key {
             return Err(e);
         }
-        let t = self.range(&a[1])?;
         let idx = self.num(&a[2])?.floor();
+        if let Expr::LookupArray(raw) = &a[1] {
+            let table = crate::formula::lookup_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
+            let span = if vertical { table[0].len() } else { table.len() };
+            if idx < 1.0 || idx > span as f64 {
+                return Err(err::ILLEGAL_ARGUMENT);
+            }
+            let count = if vertical { table.len() } else { table[0].len() };
+            let item = |i: usize, j: usize| if vertical { &table[i][j] } else { &table[j][i] };
+            let keys: Vec<_> = (0..count).map(|i| (i as u32, item(i, 0).clone())).collect();
+            let sorted = truthy(self.opt_num(a, 3, 1.0)?);
+            let pos = self.lookup(&key, &keys, sorted as i32)?;
+            return Ok(Arg::V(item(pos as usize, idx as usize - 1).clone()));
+        }
+        let t = self.range(&a[1])?;
         let span = if vertical { t.c2 - t.c1 } else { t.r2 - t.r1 } as f64 + 1.0;
         if idx < 1.0 || idx > span {
             return Err(err::ILLEGAL_ARGUMENT);
@@ -540,6 +554,58 @@ impl<'a> Ctx<'a> {
 
     fn serial_parts(&self, e: &Expr) -> Result<(i64, i64, i64), u16> {
         value::serial_to_ymd(self.num(e)?, self.wb.null_date).ok_or(err::ILLEGAL_ARGUMENT)
+    }
+
+    fn complex(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        use crate::complex::Number;
+        if f == Complex {
+            argc(args, 2, 3)?;
+            let suffix = if args.len() == 3 { self.text(&args[2])? } else { "i".into() };
+            if !matches!(&*suffix, "i" | "j") {
+                return Err(err::ILLEGAL_ARGUMENT);
+            }
+            return text(Number(self.num(&args[0])?, self.num(&args[1])?).render(&suffix)?);
+        }
+        match f {
+            ImSum | ImProduct => argc(args, 1, 255)?,
+            ImPower | ImDiv | ImSub => argc(args, 2, 2)?,
+            _ => argc(args, 1, 1)?,
+        }
+        let mut suffix = None;
+        let mut read = |v: Value| {
+            let raw = self.to_text(&v)?;
+            Number::parse(&raw, &mut suffix)
+        };
+        let result = if matches!(f, ImSum | ImProduct) {
+            let mut total = Number(if f == ImSum { 0.0 } else { 1.0 }, 0.0);
+            let mut add = |v: Value| -> Result<(), u16> {
+                let number = read(v)?;
+                total = if f == ImSum { total + number } else { total * number };
+                Ok(())
+            };
+            for arg in args {
+                match self.eval(arg) {
+                    Arg::R(area) => self.each_cell(&area, &mut |_, _, cell| add(self.wb.cell_value(cell)))?,
+                    Arg::V(v) => add(v)?,
+                }
+            }
+            total
+        } else {
+            let z = read(self.val(&args[0]))?;
+            match f {
+                ImReal => return num(z.0),
+                Imaginary => return num(z.1),
+                ImAbs => return num(z.0.hypot(z.1)),
+                ImArgument if z.0 == 0.0 && z.1 == 0.0 => return Err(err::DIV_ZERO),
+                ImArgument => return num(z.1.atan2(z.0)),
+                ImDiv => z.divide(read(self.val(&args[1]))?)?,
+                ImSub => z - read(self.val(&args[1]))?,
+                ImPower => z.power(self.num(&args[1])?),
+                _ => z.unary(f)?,
+            }
+        };
+        text(result.render(suffix.unwrap_or("i"))?)
     }
 
     fn database(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
@@ -647,13 +713,62 @@ impl<'a> Ctx<'a> {
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
         use F::*;
         match f {
+            Complex | ImReal | Imaginary | ImAbs | ImArgument | ImConjugate | ImCos | ImCosh | ImCot
+            | ImCsc | ImCsch | ImDiv | ImExp | ImLn | ImLog10 | ImLog2 | ImPower | ImProduct | ImSec
+            | ImSech | ImSin | ImSinh | ImSqrt | ImSub | ImSum | ImTan => self.complex(f, a),
+            TextFn => {
+                argc(a, 2, 2)?;
+                let pattern = self.text(&a[1])?;
+                text(value::format_pattern(self.num(&a[0])?, &pattern, self.wb.null_date)?)
+            }
+            Roman => {
+                argc(a, 1, 2)?;
+                let mut n = self.num(&a[0])?.trunc() as i32;
+                let mode = self.opt_num(a, 1, 0.0)?.trunc() as i32;
+                if !(0..=3999).contains(&n) || !(0..=4).contains(&mode) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let symbols = [(1000, 'M'), (500, 'D'), (100, 'C'), (50, 'L'), (10, 'X'), (5, 'V'), (1, 'I')];
+                let mut result = String::new();
+                for (index, &(unit, symbol)) in symbols.iter().enumerate() {
+                    while n >= unit {
+                        n -= unit;
+                        result.push(symbol);
+                    }
+                    let start = index + 2 - index % 2;
+                    if start < symbols.len() && n >= unit - symbols[start].0 {
+                        let mut smaller = start;
+                        while smaller < (start + mode as usize).min(symbols.len() - 1) && n >= unit - symbols[smaller + 1].0 {
+                            smaller += 1;
+                        }
+                        result.push(symbols[smaller].1);
+                        result.push(symbol);
+                        n -= unit - symbols[smaller].0;
+                    }
+                }
+                text(result)
+            }
             Indirect => {
                 argc(a, 1, 2)?;
                 let address = self.text(&a[0])?;
                 if self.opt_num(a, 1, 1.0)? == 0.0 {
                     return Err(err::NO_REF);
                 }
-                let target = self.wb.compile(address.trim(), false).map_err(|_| err::NO_REF)?;
+                let address = address.trim();
+                let normalized;
+                let target = if let Some((sheet, cell)) = address.rsplit_once('!') {
+                    let sheet = sheet.strip_prefix('$').unwrap_or(sheet);
+                    let quoted = if sheet.starts_with('\'') && sheet.ends_with('\'') {
+                        sheet.to_string()
+                    } else {
+                        format!("'{}'", sheet.replace('\'', "''"))
+                    };
+                    normalized = format!("{quoted}.{cell}");
+                    normalized.as_str()
+                } else {
+                    address
+                };
+                let target = self.wb.compile(target, false).map_err(|_| err::NO_REF)?;
                 match target {
                     Expr::Ref(_) | Expr::Range(..) | Expr::Name(_) => {
                         self.range(&target).map(Arg::R).map_err(|_| err::NO_REF)

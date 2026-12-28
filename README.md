@@ -220,6 +220,9 @@ What it does:
 - Saving after rows or columns have moved keeps the file's formatting, and the charts, print
   ranges and named ranges in it follow the cells.
 - Column widths can be dragged.
+- Select a table including its headings and choose **Analyse**. Filter by text, group by a
+  column, compare totals in the bar view or download the results as CSV. With a single
+  cell selected, Calc uses the surrounding block. The analysis is a temporary view.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
 - On open it recalculates every formula and tells you how many results agree with the values
@@ -383,10 +386,10 @@ This check found more defects, all fixed and now tests:
 - After rows or columns move, conditional-format and validation conditions that mention cells
   are not updated, and a chart or image anchored to the page stays where it was.
 - Sorting uses one column and has no options. Column widths you drag are not saved. Cutting
-  to another sheet pastes values only. No filtering, no charts on screen.
-- Iterative calculation, array formulas, `TEXT`, R1C1 indirect addresses and ranges spanning
+  to another sheet pastes values only. The Analyse view filters and groups rows with magnitude bars. Embedded charts remain open.
+- Iterative calculation, general array formulas, R1C1 indirect addresses and ranges spanning
   several sheets remain open. Stage 4 now covers A1-style `INDIRECT`, `OFFSET`, database
-  criteria and common financial functions. The original 880 exclusions included volatile
+  criteria, common financial and complex functions, constant lookup tables and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
 - The Save button's file picker was not exercised by the automated browser run; saving was
   tested through the engine.
@@ -400,8 +403,8 @@ This check found more defects, all fixed and now tests:
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Implemented, visual comparison pending |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | In progress |
-| 5 Scale | Less memory per cell; calculation off the main thread | Not started |
-| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Not started |
+| 5 Scale | Less memory per cell; calculation off the main thread | In progress |
+| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | In progress |
 
 Encrypted files and `.xlsx` import can be added at any stage.
 

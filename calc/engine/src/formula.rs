@@ -52,6 +52,13 @@ funcs! {
     Count => "COUNT", CountA => "COUNTA", CountBlank => "COUNTBLANK",
     SumIf => "SUMIF", CountIf => "COUNTIF", AverageIf => "AVERAGEIF",
     SumProduct => "SUMPRODUCT", SumSq => "SUMSQ",
+    Complex => "COMPLEX", ImReal => "IMREAL", Imaginary => "IMAGINARY", ImAbs => "IMABS",
+    ImArgument => "IMARGUMENT", ImConjugate => "IMCONJUGATE", ImCos => "IMCOS", ImCosh => "IMCOSH",
+    ImCot => "IMCOT", ImCsc => "IMCSC", ImCsch => "IMCSCH", ImDiv => "IMDIV", ImExp => "IMEXP",
+    ImLn => "IMLN", ImLog10 => "IMLOG10", ImLog2 => "IMLOG2", ImPower => "IMPOWER",
+    ImProduct => "IMPRODUCT", ImSec => "IMSEC", ImSech => "IMSECH", ImSin => "IMSIN",
+    ImSinh => "IMSINH", ImSqrt => "IMSQRT", ImSub => "IMSUB", ImSum => "IMSUM", ImTan => "IMTAN",
+    TextFn => "TEXT", Roman => "ROMAN",
     Indirect => "INDIRECT", Offset => "OFFSET",
     Pv => "PV", Fv => "FV", Pmt => "PMT", Nper => "NPER", Npv => "NPV", Sln => "SLN", Syd => "SYD",
     DSum => "DSUM", DCount => "DCOUNT", DCountA => "DCOUNTA", DAverage => "DAVERAGE",
@@ -111,6 +118,7 @@ pub enum Expr {
     Unknown(Rc<str>, Vec<Expr>),
     // Syntax this build does not evaluate; kept verbatim so it survives a save.
     Unsupported(Rc<str>),
+    LookupArray(Rc<str>),
     Missing,
     Err(u16),
 }
@@ -325,6 +333,42 @@ pub struct Parser<'a> {
     odf: bool,
     depth: u32,
     sheets: &'a dyn Fn(&str) -> Option<u16>,
+}
+
+// ODF constant tables use semicolons between columns and pipes between rows.
+// Preserve the original spelling for saving, including doubled quotes in text.
+pub fn lookup_array(raw: &str) -> Option<Vec<Vec<crate::value::Value>>> {
+    use crate::value::Value;
+    let inner = raw.strip_prefix('{')?.strip_suffix('}')?;
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    for (index, ch) in inner.char_indices().chain(std::iter::once((inner.len(), '|'))) {
+        if ch == '"' {
+            quoted = !quoted;
+        }
+        if quoted || !matches!(ch, ';' | '|') {
+            continue;
+        }
+        let field = inner[start..index].trim();
+        let value = if let Some(s) = field.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+            Value::Text(s.replace("\"\"", "\"").into())
+        } else if field.eq_ignore_ascii_case("TRUE") || field.eq_ignore_ascii_case("FALSE") {
+            Value::Bool(field.eq_ignore_ascii_case("TRUE"))
+        } else {
+            Value::Num(field.parse::<f64>().ok().filter(|n| n.is_finite())?)
+        };
+        row.push(value);
+        if ch == '|' {
+            rows.push(std::mem::take(&mut row));
+        }
+        start = index + 1;
+    }
+    if quoted || rows.is_empty() || rows.iter().any(|row| row.len() != rows[0].len()) {
+        return None;
+    }
+    Some(rows)
 }
 
 pub fn parse(src: &str, odf: bool, sheets: &dyn Fn(&str) -> Option<u16>) -> Result<Expr, u16> {
@@ -763,8 +807,15 @@ impl<'a> Parser<'a> {
         self.ws();
         if self.peek() == Some(b'(') {
             self.pos += 1;
-            let args = self.args()?;
+            let mut args = self.args()?;
             let upper = word.to_ascii_uppercase();
+            if matches!(upper.as_str(), "VLOOKUP" | "HLOOKUP") {
+                if let Some(Expr::Unsupported(raw)) = args.get(1) {
+                    if lookup_array(raw).is_some() {
+                        args[1] = Expr::LookupArray(raw.clone());
+                    }
+                }
+            }
             return Ok(match func_by_name(&upper) {
                 Some(f) => Expr::Func(f, args),
                 None => Expr::Unknown(upper.into(), args),
@@ -1006,7 +1057,7 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
         }
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
         Expr::Unknown(n, args) => print_call(n, args, odf, names, out),
-        Expr::Unsupported(raw) => out.push_str(raw),
+        Expr::Unsupported(raw) | Expr::LookupArray(raw) => out.push_str(raw),
         Expr::Missing => {}
         Expr::Err(code) => out.push_str(&crate::value::err_string(*code)),
     }

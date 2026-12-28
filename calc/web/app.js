@@ -430,11 +430,11 @@
       fbar.value = outText();
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells Â· ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells · ${int(info.formulas)} formulas` : '';
     } else {
       wasm.wb_stat(sheet, r1, c1, r2, c2);
       const [sum, count] = outText().split('\t');
-      agg.textContent = `Sum ${sum} Â· ${int(count)} numbers`;
+      agg.textContent = `Sum ${sum} · ${int(count)} numbers`;
     }
   }
 
@@ -637,7 +637,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if ($('analysis').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -693,7 +693,7 @@
   // Copying remembers where the cells came from, so that pasting inside this workbook
   // brings formulas with adjusted references. Other programs get the displayed text.
   function copyOut(e, cut) {
-    if (editing || document.activeElement === fbar) return;
+    if ($('analysis').open || editing || document.activeElement === fbar) return;
     const b = box();
     wasm.wb_copy(sheet, b.r1, b.c1, b.r2, b.c2);
     const engineText = outText();
@@ -709,7 +709,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', e => {
-    if (editing || document.activeElement === fbar) return;
+    if ($('analysis').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -742,7 +742,7 @@
 
   async function openFile(file) {
     finishEdit();
-    say(`Opening ${file.name}â€¦`);
+    say(`Opening ${file.name}…`);
     const data = new Uint8Array(await file.arrayBuffer());
     clock();
     const t0 = performance.now();
@@ -805,6 +805,47 @@
     }
   }
 
+  // Analyse the selected rectangle or the contiguous table around the active cell.
+  // Read in batches to avoid allocating a second workbook for a large selection.
+  function analyse() {
+    finishEdit();
+    const range = box();
+    if (range.r1 === range.r2 && range.c1 === range.c2) {
+      wasm.wb_region(sheet, range.r1, range.c1);
+      [range.r1, range.c1, range.r2, range.c2] = outText().split('\t').map(Number);
+    }
+    range.r2 = Math.min(range.r2, info.sheets[sheet].rows - 1);
+    range.c2 = Math.min(range.c2, info.sheets[sheet].cols - 1);
+    if (range.r2 <= range.r1 || range.c2 < range.c1) {
+      say('Select a table with a heading row and at least one data row.', true);
+      return;
+    }
+    const header = new Map();
+    screenCells(sheet, range.r1, range.c1, 1, range.c2 - range.c1 + 1, header);
+    const headings = [];
+    for (let col = range.c1; col <= range.c2; col++) {
+      headings.push(header.get(range.r1 * MAX_COL + col)?.text || colName(col));
+    }
+    const readRows = function* () {
+      for (let first = range.r1 + 1; first <= range.r2; first += 256) {
+        const batch = new Map();
+        const size = Math.min(256, range.r2 - first + 1);
+        screenCells(sheet, first, range.c1, size, headings.length, batch);
+        for (let r = first; r < first + size; r++) {
+          yield headings.map((_, index) => {
+            const col = range.c1 + index;
+            const cell = batch.get(r * MAX_COL + col);
+            if (!cell) return { text: '', number: null };
+            const formatted = display?.formatted(styleAt(r, col, cell), cell.raw, cell.kind, cell.text, info.nullDate);
+            return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw) };
+          });
+        }
+      }
+    };
+    openAnalysis(headings, readRows, $);
+  }
+
+  $('analyse').addEventListener('click', analyse);
   $('new').addEventListener('click', () => { cancelEdit(); wasm.wb_new(); display = null; reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
@@ -826,7 +867,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('Buildingâ€¦');
+    say('Building…');
     setTimeout(() => {
       clock();
       const t0 = performance.now();

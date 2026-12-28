@@ -1,6 +1,6 @@
 # Change log
 
-Everything here happened on 23 December 2026, in one working session between one operator (Lavan)
+The original session took place on 23 December 2026, in one working session between one operator (Lavan)
 and one AI agent (Hart). Times are local.
 
 ## How the times were measured
@@ -224,3 +224,22 @@ Not done:
 - Conditional-format and validation conditions that mention cells are not updated.
 
 Tests: 22. Page size: 852 KB.
+
+## 28 December 2026 — Calc roadmap
+
+- The grid reads ODS number styles, fonts, colours, column widths, merges and frozen
+  panes. The check against OpenOffice 4.1.17 covered 309 displayed strings and 36
+  column widths across six files, including the original and edited test workbook.
+  Side-by-side screenshots remain outstanding.
+- Added A1 indirect addresses, offset ranges, financial, database and complex-number
+  functions, common TEXT masks, Roman numerals and constant tables in lookups.
+- All 44 Apache workbooks opened. Of 198,965 formula results checked, 198,961 matched
+  the saved values. The four differences in DGET on formulas.ods matched a fresh
+  calculation in OpenOffice 4.1.17. The other 425 formulas comprised 67 directly
+  unsupported, 140 volatile and 218 dependent formulas.
+- Single-dependent cells now keep the formula ID inline. In a local WebAssembly run
+  building 100,000 then 300,000 orders, allocated linear memory after the second edit
+  fell from 480.375 to 454.875 MiB. This measures the engine in Node, excluding browser
+  rendering.
+- Analyse filters a table, groups values, draws magnitude bars and exports CSV.
+  This temporary view uses the first row as headings.
