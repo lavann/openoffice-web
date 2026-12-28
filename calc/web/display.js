@@ -97,17 +97,21 @@ const CalcDisplay = (() => {
     return run && index >= run.start ? run : undefined;
   }
 
-  function readSheet(table) {
+  async function readSheet(table, pause) {
     const rows = [], columns = [], merges = [], rowStyles = [];
-    let rowIndex = 0, colIndex = 0;
-    function readEntries(node) {
-      for (const child of elements(node)) {
+    let rowIndex = 0, colIndex = 0, visitedRows = 0, visitedCells = 0;
+    async function readEntries(node) {
+      for (const child of node.children) {
         if (is(child, 'table', 'table-column') && colIndex < maxCols) {
           const end = Math.min(maxCols, colIndex + repeat(child, 'columns', maxCols));
           columns.push({ start: colIndex, end, style: attr(child, 'table', 'style-name'),
             cellStyle: attr(child, 'table', 'default-cell-style-name') });
           colIndex = end;
         } else if (is(child, 'table', 'table-row') && rowIndex < maxRows) {
+          if (++visitedRows % 256 === 0) {
+            const delay = pause();
+            if (delay) await delay;
+          }
           const end = Math.min(maxRows, rowIndex + repeat(child, 'rows', maxRows));
           const rowStyle = attr(child, 'table', 'style-name');
           const visibility = attr(child, 'table', 'visibility');
@@ -116,14 +120,18 @@ const CalcDisplay = (() => {
           const cellStyle = attr(child, 'table', 'default-cell-style-name');
           const cells = [];
           let c = 0;
-          for (const cell of elements(child)) {
+          for (const cell of child.children) {
             if (c >= maxCols) break;
+            if (++visitedCells % 2048 === 0) {
+              const delay = pause();
+              if (delay) await delay;
+            }
             if (!is(cell, 'table', 'table-cell') && !is(cell, 'table', 'covered-table-cell')) continue;
             const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));
             const style = attr(cell, 'table', 'style-name');
             const validation = attr(cell, 'table', 'content-validation-name');
-            const annotation = elements(cell).find(child => is(child, 'office', 'annotation'));
-            const comment = all(annotation, 'text', 'p').map(node => node.textContent).join('\n');
+            const annotation = cell.firstElementChild && elements(cell).find(child => is(child, 'office', 'annotation'));
+            const comment = annotation ? all(annotation, 'text', 'p').map(node => node.textContent).join('\n') : '';
             if (style || comment || validation) cells.push({ start: c, end: next, style, comment, validation });
             if (is(cell, 'table', 'table-cell')) {
               const down = integer(attr(cell, 'table', 'number-rows-spanned'), 1, 1, maxRows);
@@ -148,11 +156,11 @@ const CalcDisplay = (() => {
           'table-header-rows', 'table-rows', 'table-row-group',
           'table-header-columns', 'table-columns', 'table-column-group',
         ].includes(child.localName)) {
-          readEntries(child);
+          await readEntries(child);
         }
       }
     }
-    readEntries(table);
+    await readEntries(table);
     const objects = all(table, 'draw', 'object').map(node => ({
       name: attr(node.parentNode, 'draw', 'name'),
       path: attr(node, 'xlink', 'href'),
@@ -177,8 +185,20 @@ const CalcDisplay = (() => {
     return result;
   }
 
-  function load(contentText, stylesText, settingsText) {
-    const content = xml(contentText), styles = xml(stylesText);
+  async function load(contentText, stylesText, settingsText) {
+    // Let the browser paint its opening status between batches of layout work.
+    let lastYield = performance.now();
+    function pause() {
+      if (performance.now() - lastYield < 12) return null;
+      return new Promise(resolve => setTimeout(() => {
+        lastYield = performance.now();
+        resolve();
+      }, 0));
+    }
+    const content = xml(contentText);
+    const afterContent = pause();
+    if (afterContent) await afterContent;
+    const styles = xml(stylesText);
     const fonts = new Map(), formats = new Map(), definitions = new Map(), defaults = new Map(), computed = new Map();
     for (const doc of [styles, content]) {
       for (const face of all(doc, 'style', 'font-face')) {
@@ -213,8 +233,10 @@ const CalcDisplay = (() => {
       computed.set(key, style);
       return style;
     }
-    const sheetList = elements(all(content, 'office', 'spreadsheet')[0])
-      .filter(node => is(node, 'table', 'table')).map(readSheet);
+    const sheetList = [];
+    for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
+      if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
+    }
     const validations = new Map();
     for (const definition of all(content, 'table', 'content-validation')) {
       const error = elements(definition).find(node => is(node, 'table', 'error-message'));

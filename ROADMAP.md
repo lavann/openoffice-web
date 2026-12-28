@@ -46,13 +46,14 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - Chromium on a two-vCPU Ubuntu VM opened the formatting-heavy OpenOffice
   fixture `complex_19s.ods` in 2.54 s, down from 3.83 s after reducing display XML
   from 23.2 million to 4.4 million characters. The longest measured frame interval
-  fell from 1,600 ms to 317 ms. The 300,000-order demo built in 3.09 s and an edit
-  recalculated in 0.40 s. The browser harness exercised a full-height demo
+  fell from 1,600 ms to 317 ms after compaction, then to 100 ms in two runs after
+  yielding between layout batches. The 300,000-order demo built in 3.09 s and an
+  edit recalculated in 0.40 s. The browser harness exercised a full-height demo
   through row 1,048,576 in 20.95 s, with a 2.44 s edit and a 17 ms maximum edit
   frame interval. In two runs per build on the same styled workbook, the browser's
   sampled proportional memory increase divided by populated cells fell from about
   1,050 to 475–481 bytes per cell. This includes workbook opening and rendering.
-  Large-file rendering pauses remain open. Stage 5.
+  The XML parser still runs synchronously, taking 109 ms on the sampled file. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.

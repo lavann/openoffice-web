@@ -1103,12 +1103,14 @@
     }
     const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
     if (version !== documentVersion) return;
-    display = null;
+    let loadedDisplay = null;
     try {
-      display = CalcDisplay.load(...streams.map(stream => stream.text));
+      loadedDisplay = await CalcDisplay.load(...streams.map(stream => stream.text));
     } catch (error) {
       console.warn('Could not read spreadsheet display styles', error);
     }
+    if (version !== documentVersion) return;
+    display = loadedDisplay;
     await reset(file.name.replace(/\.ots$/i, '.ods'));
     const check = info.load || {};
     let note = '';
