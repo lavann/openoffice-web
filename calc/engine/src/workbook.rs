@@ -536,6 +536,7 @@ pub(crate) struct PivotEdit {
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
+    Group(Vec<Step>),
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
@@ -654,6 +655,24 @@ fn sort_number(v: &Value) -> f64 {
         Value::Bool(true) => 1.0,
         _ => 0.0,
     }
+}
+
+fn compare_sort_values(x: &Value, y: &Value, ascending: bool, case_sensitive: bool) -> std::cmp::Ordering {
+    let rank = |v: &Value| match v {
+        Value::Empty => 2,
+        Value::Text(_) => 1,
+        _ => 0,
+    };
+    let (rx, ry) = (rank(x), rank(y));
+    if rx == 2 || ry == 2 {
+        return rx.cmp(&ry);
+    }
+    let by_value = match (x, y) {
+        (Value::Text(p), Value::Text(q)) => crate::eval::collate(p, q, case_sensitive),
+        (Value::Text(_), _) | (_, Value::Text(_)) => rx.cmp(&ry),
+        _ => sort_number(x).partial_cmp(&sort_number(y)).unwrap_or(std::cmp::Ordering::Equal),
+    };
+    if ascending { by_value } else { by_value.reverse() }
 }
 
 pub fn cell_key(sheet: u16, row: u32, col: u32) -> u64 {
@@ -1710,6 +1729,16 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
             }
+            Step::Group(steps) => {
+                let mut inverse = Vec::with_capacity(steps.len());
+                let mut recalculated = 0;
+                for item in steps.into_iter().rev() {
+                    let (item, count) = self.reverse(item, direction);
+                    inverse.push(item);
+                    recalculated += count;
+                }
+                (Step::Group(inverse), recalculated)
+            }
             Step::Filter { sheet, before } => {
                 let previous = match before {
                     Some(filter) => self.grid_filters.insert(sheet, filter),
@@ -1854,6 +1883,18 @@ impl Workbook {
 
     // Inserts or deletes whole rows or columns. References everywhere follow the cells.
     pub fn edit_lines(&mut self, op: LineOp) -> Result<usize, String> {
+        let step = self.edit_lines_step(op)?;
+        if self.tracking {
+            self.undo.push(step);
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(self.recalc_moved())
+    }
+
+    fn edit_lines_step(&mut self, op: LineOp) -> Result<Step, String> {
         self.check_editable(op.sheet, 0, 0)?;
         let what = if op.rows { "rows" } else { "columns" };
         if op.n == 0 || op.at >= op.max() {
@@ -1899,13 +1940,8 @@ impl Workbook {
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts });
-            self.redo.clear();
-            if self.undo.len() > MAX_UNDO_STEPS {
-                self.undo.remove(0);
-            }
         }
-        Ok(self.recalc_moved())
+        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts })
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -2322,13 +2358,18 @@ impl Workbook {
     }
 
     pub fn sort_by_columns(&mut self, a: Area, keys: &[(u32, bool)], case_sensitive: bool) -> Result<usize, String> {
+        self.sort_cells(a, keys, case_sensitive)?;
+        Ok(self.finish_edit())
+    }
+
+    fn sort_cells(&mut self, a: Area, keys: &[(u32, bool)], case_sensitive: bool) -> Result<(), String> {
         if keys.is_empty() || keys.iter().any(|(col, _)| *col < a.c1 || *col > a.c2) {
             return Err("Select sort columns within the selected table.".into());
         }
         self.check_editable(a.sheet, a.r1, a.c1)?;
         let (used, used_cols) = self.sheets[a.sheet as usize].extent();
         if used == 0 || a.r1 >= used || a.c1 >= used_cols {
-            return Ok(0);
+            return Ok(());
         }
         let a = Area { r2: a.r2.min(used - 1), c2: a.c2.min(used_cols - 1), ..a };
         self.check_array_edit(a)?;
@@ -2336,28 +2377,11 @@ impl Workbook {
         if (a.r2 - a.r1 + 1) as u64 * width as u64 > 5_000_000 {
             return Err("That is more than five million cells to sort; nothing was changed.".to_string());
         }
-        let rank = |v: &Value| match v {
-            Value::Empty => 2,
-            Value::Text(_) => 1,
-            _ => 0,
-        };
-        let compare = |x: &Value, y: &Value, ascending: bool| {
-            let (rx, ry) = (rank(x), rank(y));
-            if rx == 2 || ry == 2 {
-                return rx.cmp(&ry);
-            }
-            let by_value = match (x, y) {
-                (Value::Text(p), Value::Text(q)) => crate::eval::collate(p, q, case_sensitive),
-                (Value::Text(_), _) | (_, Value::Text(_)) => rx.cmp(&ry),
-                _ => sort_number(x).partial_cmp(&sort_number(y)).unwrap_or(std::cmp::Ordering::Equal),
-            };
-            if ascending { by_value } else { by_value.reverse() }
-        };
         let mut order: Vec<u32> = (a.r1..=a.r2).collect();
         // Stable sorting from the last key keeps one key column in memory at a time.
         for &(column, ascending) in keys.iter().rev() {
             let values: Vec<_> = (a.r1..=a.r2).map(|row| self.value_at(a.sheet, row, column)).collect();
-            order.sort_by(|x, y| compare(&values[(*x - a.r1) as usize], &values[(*y - a.r1) as usize], ascending));
+            order.sort_by(|x, y| compare_sort_values(&values[(*x - a.r1) as usize], &values[(*y - a.r1) as usize], ascending, case_sensitive));
         }
         // Read every row that moves before writing any of them.
         let moves: Vec<(u32, u32, Vec<(u32, u32, Snap)>, Vec<Option<u64>>)> = order
@@ -2376,7 +2400,121 @@ impl Workbook {
             self.drop_at(a.sheet, *to, a.c1, cells, &|e, _, _| formula::shifted(e, moved, 0));
             self.restyle_block(a.sheet, *to, a.c1, width, origins);
         }
-        Ok(self.finish_edit())
+        Ok(())
+    }
+
+    /// Sorts the data rows by one field and inserts live subtotal and total formulas.
+    pub fn insert_group_subtotals(&mut self, area: Area, group: u32, columns: &[(u32, u8)],
+        ascending: bool, case_sensitive: bool,
+    ) -> Result<usize, String> {
+        self.check_editable(area.sheet, area.r2, area.c2)?;
+        let in_table = |column| (area.c1..=area.c2).contains(&column);
+        if area.r1 >= area.r2 || !in_table(group) || columns.is_empty()
+            || columns.iter().any(|&(col, function)| !in_table(col) || col == group || !(1..=11).contains(&function))
+        {
+            return Err("Choose a group column and at least one other column to subtotal.".into());
+        }
+        let data = Area { r1: area.r1 + 1, ..area };
+        let (used_rows, used_cols) = self.sheets[area.sheet as usize].extent();
+        if area.r2 >= used_rows || area.c2 >= used_cols {
+            return Err("Select a heading row and the populated table below it.".into());
+        }
+        let cell_count = (data.r2 - data.r1 + 1) as usize * (data.c2 - data.c1 + 1) as usize;
+        if cell_count > MAX_UNDO_CELLS / 3 {
+            return Err("The selected data is too large to subtotal in one undoable operation.".into());
+        }
+        if self.live_formulas().any(|fc| fc.sheet == data.sheet && data.contains(fc.row, fc.col)
+            && matches!(fc.expr, Expr::Func(formula::F::Subtotal, _)))
+        {
+            return Err("Select the original data without existing subtotal rows.".into());
+        }
+        if (data.r1..=data.r2).any(|row| self.filtered_row(data.sheet, row)) {
+            return Err("Clear the filter before inserting subtotals.".into());
+        }
+        if self.unreadable_formulas() != 0 {
+            return Err("This workbook contains formulas whose references cannot be updated when subtotal rows are inserted.".into());
+        }
+        if !matches!(self.value_at(area.sheet, area.r1, group), Value::Text(text) if !text.is_empty()) {
+            return Err("The group column needs a heading.".into());
+        }
+        self.check_array_edit(data)?;
+        let mut keys: Vec<_> = (data.r1..=data.r2).map(|row| {
+            let value = self.value_at(data.sheet, row, group);
+            let label = self.cell(data.sheet, row, group).map(|cell| self.display_cell(cell).0).unwrap_or_default();
+            (value, label)
+        }).collect();
+        let compare = |x: &Value, y: &Value| compare_sort_values(x, y, ascending, case_sensitive);
+        keys.sort_by(|(x, _), (y, _)| compare(x, y));
+        let mut groups = Vec::new();
+        let mut start = 0;
+        for end in 1..=keys.len() {
+            if end == keys.len() || !compare(&keys[start].0, &keys[end].0).is_eq() {
+                groups.push((data.r1 + start as u32, data.r1 + end as u32, keys[start].1.as_str()));
+                start = end;
+            }
+        }
+        if groups.len() > MAX_UNDO_STEPS {
+            return Err(format!("This operation supports up to {} distinct subtotal groups.", MAX_UNDO_STEPS));
+        }
+        // Every inserted group row also moves the cells below it and their undo records.
+        let changed_cells = cell_count.saturating_add(self.edited.len());
+        if changed_cells.saturating_mul(groups.len()) > 5 * MAX_UNDO_CELLS {
+            return Err("The subtotal rows would move too many cells in one undoable operation.".into());
+        }
+        if used_rows + groups.len() as u32 + 1 > MAX_ROW {
+            return Err("The subtotal rows would push populated cells off the sheet.".into());
+        }
+        let mut steps = Vec::with_capacity(groups.len() + 2);
+        self.sort_cells(data, &[(group, ascending)], case_sensitive)?;
+        steps.push(Step::Cells(std::mem::take(&mut self.current)));
+        for (index, &(_, end, _)) in groups.iter().enumerate().rev() {
+            let count = if index + 1 == groups.len() { 2 } else { 1 };
+            let operation = LineOp { sheet: data.sheet, rows: true, at: end, n: count, insert: true };
+            match self.edit_lines_step(operation) {
+                Ok(step) => steps.push(step),
+                Err(error) => {
+                    self.reverse(Step::Group(steps), -1);
+                    return Err(error);
+                }
+            }
+        }
+        let suffixes = ["", "Average", "Count", "Count", "Max", "Min", "Product",
+            "StDev", "StDev", "Sum", "Var", "Var"];
+        let suffix = if columns.iter().all(|&(_, code)| code == columns[0].1) {
+            suffixes[columns[0].1 as usize]
+        } else {
+            "Result"
+        };
+        for (offset, &(start, end, label)) in groups.iter().enumerate() {
+            let offset = offset as u32;
+            let group_label = if label.is_empty() { "(empty)" } else { label };
+            let label = format!("{group_label} {suffix}");
+            self.write_subtotal_row(data.sheet, end + offset, start + offset, group, &label, columns);
+        }
+        self.write_subtotal_row(data.sheet, data.r2 + groups.len() as u32 + 1, data.r1, group, "Grand Total", columns);
+        steps.push(Step::Cells(std::mem::take(&mut self.current)));
+        if self.tracking {
+            self.undo.push(Step::Group(steps));
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(self.recalc_moved())
+    }
+
+    fn write_subtotal_row(&mut self, sheet: u16, row: u32, start: u32, group: u32, label: &str, columns: &[(u32, u8)]) {
+        self.record(sheet, row, group);
+        self.store(sheet, row, group, Some(Cell::Text(Rc::from(label))));
+        self.pending.push((sheet, row, group));
+        for &(col, function) in columns {
+            let first = CRef { sheet: SAME_SHEET, row: start, col, flags: formula::ABS_ROW | formula::ABS_COL };
+            let last = CRef { row: row - 1, ..first };
+            let expr = Expr::Func(formula::F::Subtotal, vec![Expr::Num(function.into()), Expr::Range(first, last)]);
+            self.record(sheet, row, col);
+            self.put_formula(sheet, row, col, expr, None, Fmt::General, None);
+            self.pending.push((sheet, row, col));
+        }
     }
 
     // The block of filled cells around a cell: grown until a blank row and column surround it.

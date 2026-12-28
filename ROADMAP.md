@@ -40,6 +40,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Supported imports retain their database range and can combine flat AND/OR
   criteria. Reapply a filter after changing its source values, as in OpenOffice.
   Copy skips filtered-out rows and adjusts formulas to the pasted positions.
+  Subtotals can sort a table by one field, insert live group and grand-total
+  formulas for several columns, and undo the whole worksheet operation at once.
+  Multi-level groups, saved subtotal settings and collapsible outlines remain open.
   Nested criteria and filter outputs to other ranges remain open. Supported
   two-axis pivots update values, labels and
   aggregation in place, can exchange row and column fields, and resize when the

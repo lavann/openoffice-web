@@ -2,7 +2,7 @@
 // specification for OpenOffice; the name carries the evidence reference.
 use calc_engine::formula::parse_cell;
 use calc_engine::value::Value;
-use calc_engine::workbook::{Cell, Workbook};
+use calc_engine::workbook::{Area, Cell, Workbook};
 use calc_engine::{demo, ods, zip};
 
 fn at(a: &str) -> (u32, u32) {
@@ -2126,4 +2126,65 @@ fn copying_visible_rows_compacts_values_and_shifts_formulas() {
     assert_eq!(show(&copied, "E1"), "20");
     assert_eq!(show(&copied, "E2"), "60");
     assert_eq!(show(&copied, "D3"), "");
+}
+
+#[test]
+fn grouped_subtotals_recalculate_and_undo_as_one_edit() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("B2", "Region"), ("C2", "Revenue"), ("D2", "Count"),
+        ("B3", "West"), ("C3", "10"), ("D3", "1"),
+        ("B4", "East"), ("C4", "15"), ("D4", "2"),
+        ("B5", "West"), ("C5", "3"), ("D5", "1"),
+        ("B6", "East"), ("C6", "8"), ("D6", "2"),
+        ("F6", "adjacent"), ("B7", "below"), ("G1", "=C3+C6"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    let range = Area { sheet: 0, r1: 1, c1: 1, r2: 5, c2: 3 };
+    wb.insert_group_subtotals(range, 1, &[(2, 9), (3, 2)], true, false).unwrap();
+    assert_eq!(show(&wb, "B5"), "East Result");
+    assert_eq!(show(&wb, "C5"), "23");
+    assert_eq!(show(&wb, "B8"), "West Result");
+    assert_eq!(show(&wb, "C8"), "13");
+    assert_eq!(show(&wb, "B9"), "Grand Total");
+    assert_eq!(show(&wb, "C9"), "36");
+    assert_eq!(show(&wb, "D9"), "4");
+    assert_eq!(show(&wb, "F7"), "adjacent");
+    assert_eq!(show(&wb, "B10"), "below");
+    assert_eq!(wb.input_text(0, 8, 2), "=SUBTOTAL(9;$C$3:$C$8)");
+    assert_eq!(wb.input_text(0, 0, 6), "=C3+C7");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "B3"), "West");
+    assert_eq!(show(&wb, "B7"), "below");
+    assert_eq!(show(&wb, "C9"), "");
+    assert_eq!(wb.input_text(0, 0, 6), "=C3+C6");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb, "C9"), "36");
+    set(&mut wb, "C3", "100");
+    assert_eq!(show(&wb, "C5"), "108");
+    assert_eq!(show(&wb, "C9"), "121");
+    let saved = ods::save(&wb);
+    let reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "C9"), "121");
+    assert_eq!(show(&reopened, "D9"), "4");
+}
+
+#[test]
+fn grouped_subtotal_labels_follow_openoffice_defaults() {
+    for (code, name) in ["Average", "Count", "Count", "Max", "Min", "Product", "StDev", "StDev", "Sum", "Var", "Var"].iter().enumerate() {
+        let mut wb = Workbook::new();
+        for (cell, value) in [("A1", "Mixed"), ("B1", "Amount"), ("A2", "X"), ("A3", "x"),
+            ("B2", "10"), ("B3", "20"), ("B4", "3"), ("B5", "8")]
+        {
+            set(&mut wb, cell, value);
+        }
+        let range = Area { sheet: 0, r1: 0, c1: 0, r2: 4, c2: 1 };
+        let function = code as u8 + 1;
+        wb.insert_group_subtotals(range, 0, &[(1, function)], true, false).unwrap();
+        assert_eq!(show(&wb, "A4"), format!("X {name}"));
+        assert_eq!(show(&wb, "A7"), format!("(empty) {name}"));
+        assert_eq!(show(&wb, "A8"), "Grand Total");
+        assert_eq!(wb.input_text(0, 7, 1), format!("=SUBTOTAL({function};$B$2:$B$7)"));
+    }
 }

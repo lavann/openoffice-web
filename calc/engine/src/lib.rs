@@ -1080,6 +1080,25 @@ pub extern "C" fn wb_sort_keys(
     }))
 }
 
+/// Insert one level of live grouped subtotals using newline-separated column and function pairs.
+/// # Safety
+/// The buffer must contain the column and function pairs in UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_group_subtotals(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    group: u32, ascending: u32, case_sensitive: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let fields: Option<Vec<(u32, u8)>> = input(ptr, len).lines().map(|line| {
+        let (col, function) = line.split_once('\t')?;
+        Some((col.parse().ok()?, function.parse().ok()?))
+    }).collect();
+    count_or_error(WB.with(|w| {
+        let fields = fields.ok_or("The subtotal calculation fields are invalid.")?;
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.insert_group_subtotals(area(sheet, r1, c1, r2, c2), group, &fields, ascending != 0, case_sensitive != 0)
+    }))
+}
+
 /// The block of filled cells around a cell, as `r1\tc1\tr2\tc2\theading`, where heading is 1
 /// when the block's first row looks like column headings.
 #[no_mangle]
