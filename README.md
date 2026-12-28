@@ -482,8 +482,10 @@ This check found more defects, all fixed and now tests:
   The original 880 exclusions included volatile
   values and dependent formulas.
 - Offline Chromium tests exercised the ODS file input, editing, download and reopen.
-  OpenOffice 4.1.17 recalculated the exported workbooks. The operating system's file
-  chooser and other browsers remain unverified. The [roadmap](ROADMAP.md) records
+  Headed Chromium on the Ubuntu test VM also used the operating system's Open and
+  Save dialogs. OpenOffice 4.1.17 reopened that edited file and recalculated all
+  seven demonstration checks without errors. Other browsers remain unverified.
+  The [roadmap](ROADMAP.md) records
   the Chromium frame measurements on the full-height demo and large OpenOffice fixture.
 - Encrypted documents are refused with a clear message.
 
