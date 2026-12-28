@@ -1,6 +1,10 @@
 'use strict';
 (async function () {
-  const ROW_H = 22, COL_W = 104, HEAD_H = 24, MAX_ROW = 1048576, MAX_COL = 1024, MAX_SCROLL = 8e6;
+  // Calc's default physical dimensions at 100% zoom, in hundredths of a millimetre.
+  // Use CSS pixels here, as with the widths and heights read from an ODS file.
+  const PX_PER_HUNDREDTH_MM = 96 / 2540;
+  const ROW_H = 427 * PX_PER_HUNDREDTH_MM, COL_W = 2267 * PX_PER_HUNDREDTH_MM;
+  const HEAD_H = 24, MAX_ROW = 1048576, MAX_COL = 1024, MAX_SCROLL = 8e6;
   const FONT = '13px system-ui, "Segoe UI", sans-serif';
   const MIME = 'application/vnd.oasis.opendocument.spreadsheet';
   const $ = id => document.getElementById(id);
@@ -804,7 +808,7 @@
     editor.style.visibility = visible ? 'visible' : 'hidden';
     editor.style.left = x + 'px';
     editor.style.top = y + 'px';
-    editor.style.height = (rowOffset(editCell.r + (merge?.down || 1)) - rowOffset(editCell.r) + 1) + 'px';
+    editor.style.height = Math.max(20, rowOffset(editCell.r + (merge?.down || 1)) - rowOffset(editCell.r) + 1) + 'px';
     editor.style.width = Math.max(cw + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
   }
 
