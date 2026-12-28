@@ -7,6 +7,7 @@ function openAnalysis(headings, readRows, $, saveOds) {
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
+  const exportChart = $('exportChart');
   const size = 100;
   let page = 0, generation = 0, output = [], headers = [], largest = 0;
   let numericValues = new Map();
@@ -49,8 +50,9 @@ function openAnalysis(headings, readRows, $, saveOds) {
     previous.disabled = page === 0;
     next.disabled = (page + 1) * size >= output.length;
     exportOds.disabled = download.disabled = !output.length;
+    exportChart.hidden = !output.length || group.value === '-1';
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
-    exportPivot.disabled = false;
+    exportChart.disabled = exportPivot.disabled = false;
     table.parentElement.scrollTop = 0;
   }
 
@@ -61,7 +63,7 @@ function openAnalysis(headings, readRows, $, saveOds) {
     const grouped = groupIndex >= 0;
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
-    previous.disabled = next.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
+    previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     const groups = new Map(), rows = [], categories = new Set();
     let scanned = 0, matched = 0;
     const numbers = new Map();
@@ -138,8 +140,8 @@ function openAnalysis(headings, readRows, $, saveOds) {
   for (const select of [filter, group, pivot, value, operation]) select.onchange = update;
   query.oninput = update;
   dialog.onclose = () => { generation++; output = []; numericValues.clear(); table.replaceChildren(); };
-  async function exportSpreadsheet(withSource) {
-    exportPivot.disabled = exportOds.disabled = true;
+  async function exportSpreadsheet(withSource, chart = false) {
+    exportChart.disabled = exportPivot.disabled = exportOds.disabled = true;
     const run = generation;
     try {
       const grouped = group.value !== '-1';
@@ -153,7 +155,7 @@ function openAnalysis(headings, readRows, $, saveOds) {
       }).join('\t');
       const data = [encode(headers, -1), ...output.map(encode)].join('\n');
       if (!withSource) {
-        await saveOds(data);
+        await saveOds(data, chart ? 'chart' : undefined);
         return;
       }
       const indices = [Number(group.value), Number(pivot.value), Number(value.value)];
@@ -180,9 +182,10 @@ function openAnalysis(headings, readRows, $, saveOds) {
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      if (generation === run) exportPivot.disabled = exportOds.disabled = false;
+      if (generation === run) exportChart.disabled = exportPivot.disabled = exportOds.disabled = false;
     }
   }
+  exportChart.onclick = () => exportSpreadsheet(false, true);
   exportOds.onclick = () => exportSpreadsheet(false);
   exportPivot.onclick = () => exportSpreadsheet(true);
   download.onclick = () => {

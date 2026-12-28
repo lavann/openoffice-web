@@ -935,6 +935,56 @@ pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
 }
 
 fn package_content(content: &str) -> Vec<u8> {
+    package_with_chart(content, None)
+}
+
+// The range and every series refer to cells in this workbook. OpenOffice can
+// update the chart after the recipient changes the exported numeric results.
+pub fn save_chart(wb: &Workbook) -> Result<Vec<u8>, String> {
+    let (height, width) = wb.sheets[0].extent();
+    if height < 2 || width < 2 {
+        return Err("Select categories and at least one numeric series.".into());
+    }
+    let mut content = apply_widths(content_xml(wb), wb)?;
+    let table = content.find("<table:table ").ok_or("Missing analysis sheet.")?;
+    let start = table + content[table..].find('>').ok_or("Missing sheet header.")? + 1;
+    let last = formula::col_name(width - 1);
+    let range = format!("Analysis.A1:.{last}{height}");
+    let frame = format!(r#"<table:shapes xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+            xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+            xmlns:xlink="http://www.w3.org/1999/xlink">
+        <draw:frame draw:name="Analysis chart" svg:x="12cm" svg:y="0.5cm" svg:width="16cm" svg:height="9cm">
+            <draw:object xlink:href="./Chart1" xlink:type="simple" xlink:show="embed"
+                xlink:actuate="onLoad" draw:notify-on-update-of-ranges="{range}"/>
+        </draw:frame></table:shapes>"#);
+    content.insert_str(start, &frame);
+    let mut chart = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+      <office:document-content{NAMESPACES} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
+        xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
+        <office:automatic-styles>
+          <style:style style:name="plot" style:family="chart">
+            <style:chart-properties chart:series-source="columns"/>
+          </style:style>
+        </office:automatic-styles>
+        <office:body><office:chart>
+          <chart:chart chart:class="chart:bar" svg:width="16cm" svg:height="9cm">
+            <chart:legend chart:legend-position="end"/>
+            <chart:plot-area chart:style-name="plot" table:cell-range-address="{range}" chart:data-source-has-labels="both">
+              <chart:axis chart:dimension="x" chart:name="primary-x">
+                <chart:categories table:cell-range-address="Analysis.A2:.A{height}"/>
+              </chart:axis>
+              <chart:axis chart:dimension="y" chart:name="primary-y"/>
+    "#);
+    for col in 1..width {
+        let name = formula::col_name(col);
+        chart.push_str(&format!(r#"<chart:series chart:class="chart:bar" chart:label-cell-address="Analysis.{name}1"
+            chart:values-cell-range-address="Analysis.{name}2:.{name}{height}"/>"#));
+    }
+    chart.push_str("</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
+    Ok(package_with_chart(&content, Some(&chart)))
+}
+
+fn package_with_chart(content: &str, chart: Option<&str>) -> Vec<u8> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>",
@@ -955,13 +1005,25 @@ fn package_content(content: &str) -> Vec<u8> {
          </manifest:manifest>",
         MIME
     );
-    zip::write(&[
+    let manifest = if chart.is_some() {
+        manifest.replace("</manifest:manifest>", concat!(
+            r#"<manifest:file-entry manifest:full-path="Chart1/" manifest:media-type="application/vnd.oasis.opendocument.chart"/>"#,
+            r#"<manifest:file-entry manifest:full-path="Chart1/content.xml" manifest:media-type="text/xml"/>"#,
+            "</manifest:manifest>"))
+    } else {
+        manifest
+    };
+    let mut entries = vec![
         ("mimetype", MIME.as_bytes(), true),
         ("content.xml", content.as_bytes(), false),
         ("styles.xml", styles.as_bytes(), false),
         ("meta.xml", meta.as_bytes(), false),
         ("META-INF/manifest.xml", manifest.as_bytes(), false),
-    ])
+    ];
+    if let Some(chart) = chart {
+        entries.push(("Chart1/content.xml", chart.as_bytes(), false));
+    }
+    zip::write(&entries)
 }
 
 // The package a workbook was opened from, kept so that saving changes only what was edited.

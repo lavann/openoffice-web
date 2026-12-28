@@ -263,3 +263,6 @@ Tests: 22. Page size: 852 KB.
   OpenOffice recognised AnalysisPivot and refreshed all four totals. After changing
   one input from 10 to 100, North/Q1 changed from 15 to 105. The other totals stayed
   at 12, 7 and 6.
+- Exported a grouped result with a native column chart. OpenOffice 4.1.17 identified
+  one chart with Q1 and Q2 as series and North and South as categories, referencing
+  A1:C3. Its data matched all four exported numeric values.

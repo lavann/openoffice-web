@@ -921,3 +921,18 @@ fn indirect_r1c1_tracks_relative_absolute_and_invalid_coordinates() {
     set(&mut wb, "B2", r#"=INDIRECT("R0C1";0)"#);
     assert_eq!(show(&wb, "B2"), "#REF!");
 }
+
+#[test]
+fn chart_export_embeds_a_local_series_with_live_cell_addresses() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    set(&mut wb, "A1", "Category");
+    set(&mut wb, "B1", "Value");
+    set(&mut wb, "A2", "North");
+    set(&mut wb, "B2", "12");
+    let package = ods::save_chart(&wb).unwrap();
+    let archive = zip::Zip::open(&package).unwrap();
+    let chart = String::from_utf8(archive.read("Chart1/content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert!(chart.contains("Analysis.B2:.B2"));
+    assert_eq!(show(&ods::load(&package).unwrap().wb, "B2"), "12");
+}

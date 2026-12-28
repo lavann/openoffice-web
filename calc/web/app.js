@@ -971,12 +971,13 @@
       }
     };
     openAnalysis(headings, readRows, $, async (data, method) => {
-      const reply = method === undefined ? await send('wb_export_table', enc.encode(data))
-        : await send('wb_export_pivot', enc.encode(data), method);
+      const command = method === 'chart' ? 'wb_export_chart' : 'wb_export_table';
+      const reply = typeof method === 'number' ? await send('wb_export_pivot', enc.encode(data), method)
+        : await send(command, enc.encode(data));
       if (!reply.result) throw new Error(reply.text);
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([reply.bytes], { type: MIME }));
-      link.download = method === undefined ? 'Analysis.ods' : 'Pivot.ods';
+      link.download = method === 'chart' ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     });

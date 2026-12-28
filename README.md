@@ -225,6 +225,8 @@ What it does:
   cell selected, Calc uses the surrounding block. **Save pivot with filtered source**
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.
+  **Save chart as ODS** writes the grouped results and a native column chart whose
+  series refer to the result cells.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
 - On open it recalculates every formula and tells you how many results agree with the values
