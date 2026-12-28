@@ -698,6 +698,51 @@ impl<'a> Ctx<'a> {
         Ok((amounts, dates))
     }
 
+    fn aggregate_criteria(&self, method: F, args: &[Expr]) -> Result<Arg, u16> {
+        let count_only = method == F::CountIfs;
+        let start = usize::from(!count_only);
+        argc(args, start + 2, 255)?;
+        let mut pairs = args[start..].chunks_exact(2);
+        if !pairs.remainder().is_empty() {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let criteria = pairs.by_ref().map(|pair| {
+            Ok((self.range(&pair[0])?, self.criterion(&self.val(&pair[1]))?))
+        }).collect::<Result<Vec<_>, u16>>()?;
+        let base = if count_only { criteria[0].0 } else { self.range(&args[0])? };
+        if criteria.iter().any(|(area, _)| area.r2 - area.r1 != base.r2 - base.r1
+            || area.c2 - area.c1 != base.c2 - base.c1)
+        {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let (mut sum, mut count) = (0.0, 0.0);
+        self.each_cell(&base, &mut |row, col, cell| {
+            let matched = criteria.iter().all(|(area, criterion)| {
+                let value = self.wb.value_at(area.sheet, area.r1 + row - base.r1, area.c1 + col - base.c1);
+                !matches!(value, Value::Empty) && self.crit_match(criterion, &value)
+            });
+            if matched {
+                if count_only {
+                    count += 1.0;
+                } else {
+                    match self.wb.cell_value(cell) {
+                        Value::Num(value) => { sum += value; count += 1.0; }
+                        Value::Bool(value) => { sum += value as u8 as f64; count += 1.0; }
+                        Value::Err(error) => return Err(error),
+                        _ => {}
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        match method {
+            F::CountIfs => num(count),
+            F::AverageIfs if count == 0.0 => Err(err::DIV_ZERO),
+            F::AverageIfs => num(sum / count),
+            _ => num(sum),
+        }
+    }
+
     fn frequency_numbers(&self, expr: &Expr) -> Result<Vec<f64>, u16> {
         let Some(matrix) = self.matrix(expr)? else {
             return self.nums(std::slice::from_ref(expr));
@@ -1425,6 +1470,7 @@ impl<'a> Ctx<'a> {
                 })?;
                 num((area.r2 - area.r1 + 1) as f64 * (area.c2 - area.c1 + 1) as f64 - filled)
             }
+            SumIfs | CountIfs | AverageIfs => self.aggregate_criteria(f, a),
             SumIf => num(self.conditional(a, true)?.0),
             CountIf => num(self.conditional(a, false)?.1),
             AverageIf => {

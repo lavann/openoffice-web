@@ -1532,3 +1532,26 @@ fn irregular_finance_pairs_payments_with_their_original_dates() {
     let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
     assert_eq!(show(&reopened, "D2"), show(&wb, "D2"));
 }
+
+#[test]
+fn multiple_criteria_combine_positions_and_ignore_blank_cells() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "North"), ("A2", "South"), ("A3", "North"), ("A4", "North"),
+        ("B1", "3"), ("B2", "10"), ("B3", "7"), ("B4", "20"),
+        ("C1", "4"), ("C2", "8"), ("C3", "5"), ("C5", "100"),
+        ("E1", r#"=SUMIFS(C1:C5;A1:A5;"North";B1:B5;">=7")"#),
+        ("E2", r#"=COUNTIFS(A1:A5;"north";B1:B5;">=5")"#),
+        ("E3", r#"=AVERAGEIFS(C1:C5;A1:A5;"North";B1:B5;">=5")"#),
+        ("E4", r#"=COUNTIFS(A1:A5;"";B1:B5;"")"#),
+        ("E5", r#"=SUMIFS(C1:C5;A1:A4;"North")"#),
+        ("E6", r#"=AVERAGEIFS(C1:C5;A1:A5;"West")"#),
+    ] {
+        set(&mut wb, address, value);
+    }
+    assert_eq!(["E1","E2","E3","E4","E5","E6"].map(|a| show(&wb,a)),
+        ["5","2","5","0","Err:502","#DIV/0!"]);
+    set(&mut wb,"C3","9");
+    assert_eq!(show(&wb,"E1"),"9");
+    assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"E3"),"9");
+}

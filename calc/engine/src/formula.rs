@@ -90,6 +90,7 @@ funcs! {
     Rank => "RANK", Address => "ADDRESS", FormulaFn => "FORMULA", Hyperlink => "HYPERLINK",
     Unichar => "UNICHAR", Unicode => "UNICODE", Rand => "RAND",
     Xirr => "XIRR", Xnpv => "XNPV",
+    SumIfs => "SUMIFS", CountIfs => "COUNTIFS", AverageIfs => "AVERAGEIFS",
 }
 
 thread_local! {
