@@ -265,8 +265,9 @@ What it does:
   The edit is undoable and saves into the original chart object.
 - Spreadsheet functions, cross-sheet references, named ranges and error values.
 - Recalculates only what depends on an edit. Circular references return `Err:522` by
-  default. With imported iteration enabled, static loops converge within the saved
-  tolerance or return `Err:523`.
+  default. With imported iteration enabled, loops through direct references or
+  computed addresses with fixed inputs converge within the saved tolerance or
+  return `Err:523`.
 - To place live matrix results in a blank block, type a `TRANSPOSE`, `MMULT`, `MINVERSE`
   or `FREQUENCY` formula and press **Ctrl+Shift+Enter**. Range-based arithmetic and
   `IF` also work in explicit arrays. Calc writes a native ODS array with live result
@@ -448,8 +449,9 @@ This check found more defects, all fixed and now tests:
 - Simple two-axis pivots can be refreshed and re-exported. Embedded chart previews use
   current data, and literal chart titles can be edited in place. Advanced pivot layouts
   and editing chart series, axes and layout remain open.
-- Imported ODS iteration settings run static circular formulas within the saved convergence tolerance.
-  Cycles involving computed addresses and general spilling arrays remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
+- Imported ODS iteration settings run circular formulas within the saved convergence
+  tolerance when address selectors stay fixed during recalculation. Selectors that
+  depend on recalculated formulas and wider native array expressions remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet
   aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks.
   `SUMIFS`, `COUNTIFS` and `AVERAGEIFS` support literal text and numeric criteria

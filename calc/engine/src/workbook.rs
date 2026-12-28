@@ -2064,6 +2064,62 @@ impl Workbook {
         true
     }
 
+    fn iteration_address_input_is_fixed(&self, expr: &Expr, sheet: u16) -> bool {
+        let mut stable = true;
+        expr.walk(&mut |part| {
+            stable &= !matches!(part,
+                Expr::Func(formula::F::Indirect | formula::F::Offset | formula::F::Rand |
+                    formula::F::Today | formula::F::Now, _) | Expr::Unknown(..) | Expr::Unsupported(_));
+        });
+        if !stable {
+            return false;
+        }
+        let mut refs = Vec::new();
+        self.collect_refs(expr, sheet, &mut refs);
+        refs.iter().all(|area| {
+            let sheet = &self.sheets[area.sheet as usize];
+            let end = (area.c2 + 1).min(sheet.cols.len() as u32);
+            (area.c1..end).all(|column| !sheet.cols[column as usize].slice(area.r1, area.r2).1
+                .iter().any(|cell| matches!(cell, Cell::Formula(_))))
+        })
+    }
+
+    fn prepare_iteration_references(&mut self, dirty: &[u32]) -> bool {
+        let mut computed = Vec::new();
+        for &id in dirty {
+            let cell = &self.formulas[id as usize];
+            let mut dynamic = false;
+            let mut stable = true;
+            cell.expr.walk(&mut |expr| {
+                let args = match expr {
+                    Expr::Func(formula::F::Indirect, args) => &args[..],
+                    Expr::Func(formula::F::Offset, args) => {
+                        if !matches!(args.first(), Some(Expr::Ref(_) | Expr::Range(..) | Expr::Name(_))) {
+                            stable = false;
+                            return;
+                        }
+                        &args[1..]
+                    }
+                    _ => return,
+                };
+                dynamic = true;
+                stable &= args.iter().all(|arg| self.iteration_address_input_is_fixed(arg, cell.sheet));
+            });
+            if !stable {
+                return false;
+            }
+            if dynamic {
+                computed.push(id);
+            }
+        }
+        // Select the actual targets before evaluating the dependency graph. Their
+        // selectors depend only on inputs that cannot change during iteration.
+        for id in computed {
+            self.update_dynamic_refs(id);
+        }
+        true
+    }
+
     fn pending_precedents(&self, f: u32) -> Vec<u32> {
         let mut out = Vec::new();
         for a in self.formulas[f as usize].refs.iter() {
@@ -2088,14 +2144,7 @@ impl Workbook {
         self.propagate();
         let list = std::mem::take(&mut self.dirty);
         if let Some(settings) = self.iteration {
-            let dynamic = list.iter().any(|&id| {
-                let mut found = false;
-                self.formulas[id as usize].expr.walk(&mut |e| {
-                    found |= matches!(e, Expr::Func(formula::F::Indirect | formula::F::Offset, _));
-                });
-                found
-            });
-            if !dynamic {
+            if self.prepare_iteration_references(&list) {
                 return self.recalc_iterative_static(&list, settings);
             }
         }

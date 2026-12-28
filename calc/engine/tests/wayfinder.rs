@@ -1592,3 +1592,32 @@ fn sumproduct_accepts_range_comparisons_and_numeric_expressions() {
     set(&mut wb,"A2","5");
     assert_eq!(["D1","D2","D3"].map(|a| show(&wb,a)),["90","50","570"]);
 }
+
+#[test]
+fn iterative_cycles_follow_computed_addresses_with_fixed_inputs() {
+    use calc_engine::workbook::IterationSettings;
+    let mut wb = Workbook::new();
+    wb.iteration = Some(IterationSettings { steps: 200, tolerance: 1e-9 });
+    for (address,value) in [
+        ("D1","10"),("E1","B1"),("F1","18"),
+        ("A1","=(INDIRECT(E1)+D1)/2"),("B1","=A1/2"),("C1","=A1+B1"),
+        ("H1","=(OFFSET(H1;0;1)+D1)/2"),("I1","=H1/2"),
+        ("G1",r#"=INDIRECT("G1")+1"#),
+    ] {
+        set(&mut wb,address,value);
+    }
+    let close = |wb: &Workbook, address: &str, expected: f64| {
+        assert!((show(wb,address).parse::<f64>().unwrap()-expected).abs()<1e-7);
+    };
+    close(&wb,"A1",20.0/3.0);
+    close(&wb,"H1",20.0/3.0);
+    assert_eq!(show(&wb,"G1"),"Err:523");
+    set(&mut wb,"D1","18");
+    close(&wb,"A1",12.0);
+    close(&wb,"B1",6.0);
+    set(&mut wb,"E1","F1");
+    close(&wb,"A1",18.0);
+    set(&mut wb,"F1","20");
+    close(&wb,"A1",19.0);
+    close(&ods::load(&ods::save(&wb)).unwrap().wb,"A1",19.0);
+}
