@@ -859,6 +859,7 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                 let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
                 wb.grid_filters.insert(sheet, GridFilter {
                     start: area.r1 + 1, matches, active: true,
+                    original_rows: Some((area.r1 + 1, area.r2 + 1)),
                     criteria: Some(FilterCriteria {
                         name, first_col: area.c1, last_col: area.c2, field, query: query.unwrap(),
                     }),
@@ -1498,14 +1499,21 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                 if !empty {
                     reader.skip()?;
                 }
+                let original_filter = filter.and_then(|active| active.original_rows)
+                    .filter(|&(start, finish)| start < end && row < finish);
                 let overlaps_filter = filter.is_some_and(|active| active.start < end
                     && row < active.start + active.matches.len() as u32);
                 let first_height = heights.partition_point(|&item| item < row);
                 let new_heights = &heights[first_height..heights.partition_point(|&item| item < end)];
-                if !new_heights.is_empty() || overlaps_filter || edits.iter().any(|edit| edit.start < end && row < edit.end) {
+                if !new_heights.is_empty() || overlaps_filter || original_filter.is_some()
+                    || edits.iter().any(|edit| edit.start < end && row < edit.end)
+                {
                     let mut cuts = vec![row, end];
                     for edit in &edits {
                         cuts.extend([edit.start, edit.end].into_iter().filter(|at| row < *at && *at < end));
+                    }
+                    if let Some((start, finish)) = original_filter {
+                        cuts.extend([row.max(start), end.min(finish)]);
                     }
                     if let Some(active) = filter.filter(|_| overlaps_filter) {
                         let from = row.max(active.start);

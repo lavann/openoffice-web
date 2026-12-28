@@ -129,8 +129,9 @@
     boundaries.push(...visibility.flatMap(edit => [edit[1], edit[2]]));
     for (const row of heights.keys()) boundaries.push(row, row + 1);
     if (filter) {
-      const [, start, matches] = filter;
+      const [, start, matches, , , original] = filter;
       boundaries.push(start, start + matches.length);
+      if (original) boundaries.push(...original);
       for (let index = 1; index < matches.length; index++) {
         if (matches[index] !== matches[index - 1]) boundaries.push(start + index);
       }
@@ -140,7 +141,9 @@
     rowMetrics = boundaries.map((row, i) => {
       const override = visibility.findLast(edit => edit[1] <= row && row < edit[2]);
       const original = originalIndex(row, true);
-      const matches = filter ? filter[2][row - filter[1]] : undefined;
+      const previousFilter = filter?.[5];
+      const inPreviousFilter = previousFilter && previousFilter[0] <= row && row < previousFilter[1];
+      const matches = filter?.[2][row - filter[1]] ?? (inPreviousFilter ? '1' : undefined);
       const reveal = override?.[3] === false || (matches === '1' && display?.rowIsFiltered(sheet, original));
       const savedHeight = display?.rowHeightAt(sheet, original, reveal);
       const height = matches === '0' || override?.[3] || savedHeight === 0

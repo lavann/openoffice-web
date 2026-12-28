@@ -329,12 +329,14 @@ pub struct GridFilter {
     pub matches: Vec<bool>,
     pub active: bool,
     pub criteria: Option<FilterCriteria>,
+    pub original_rows: Option<(u32, u32)>,
 }
 
 impl GridFilter {
     pub fn at(&self, row: u32) -> Option<bool> {
-        let index = row.checked_sub(self.start)? as usize;
-        self.matches.get(index).copied()
+        row.checked_sub(self.start)
+            .and_then(|index| self.matches.get(index as usize)).copied()
+            .or_else(|| self.original_rows.filter(|&(start, end)| start <= row && row < end).map(|_| true))
     }
 
     fn clear(&mut self) {
@@ -343,6 +345,10 @@ impl GridFilter {
     }
 
     fn edit_lines(&mut self, op: LineOp) {
+        if op.rows {
+            self.original_rows = self.original_rows.and_then(|(start, end)| op.span(start, end - 1))
+                .map(|(start, end)| (start, end + 1));
+        }
         if self.matches.is_empty() {
             return;
         }
@@ -1238,7 +1244,8 @@ impl Workbook {
             filter.clear();
             before
         } else {
-            self.grid_filters.insert(sheet, GridFilter { start, matches, active: true, criteria })
+            let original_rows = self.grid_filters.get(&sheet).and_then(|filter| filter.original_rows);
+            self.grid_filters.insert(sheet, GridFilter { start, matches, active: true, criteria, original_rows })
         };
         self.undo.push(Step::Filter { sheet, before });
         self.redo.clear();

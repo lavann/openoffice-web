@@ -388,6 +388,9 @@ pub extern "C" fn wb_info() {
             } else {
                 s.push_str("null");
             }
+            if let Some((start, end)) = filter.original_rows {
+                s.push_str(&format!(",[{start},{end}]"));
+            }
             s.push(']');
         }
         s.push(']');

@@ -1423,3 +1423,29 @@ fn saved_filter_criterion_reopens_and_can_be_cleared_without_unhiding_collapsed_
     assert!(!xml.contains(r#"table:visibility="filter""#));
     assert!(xml.contains(r#"table:visibility="collapse""#));
 }
+
+#[test]
+fn replacing_a_reopened_filter_reveals_its_former_rows() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "Group"), ("A2", "Keep"), ("A3", "Drop"), ("A4", "Keep"),
+        ("B2", "2"), ("B3", "3"), ("B4", "4"), ("A6", "Group"),
+        ("A7", "Keep"), ("A8", "Drop"), ("A9", "Keep"),
+        ("B7", "7"), ("B8", "8"), ("B9", "9"), ("D1", "=SUBTOTAL(9;B2:B9)"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    wb.set_grid_filter_criteria(0, 1, vec![true, false, true], (0, 1), Some(0), "Keep").unwrap();
+    assert_eq!(show(&wb, "D1"), "30");
+    let original = ods::Original { package: ods::save(&wb), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    wb.set_grid_filter_criteria(0, 6, vec![true, false, true], (0, 1), Some(0), "Keep").unwrap();
+    assert_eq!(show(&wb, "D1"), "25");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "D1"), "30");
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "D1"), "25");
+    wb.set_grid_filter(0, 0, Vec::new()).unwrap();
+    assert_eq!(show(&wb, "D1"), "33");
+}
