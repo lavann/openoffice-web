@@ -24,8 +24,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - Chromium and graphical OpenOffice 4.1.17 were captured side by side with the same
   styled ODS, before and after scrolling. The check covered saved widths, colours,
   the title's font and merge, selected number formats, and pinned rows and columns.
-  Scientific formats with one, two and three mantissa digits were checked against
-  OpenOffice's saved styles. Numeric conditional styles with literal thresholds and absolute cell references
+  Scientific formats with one, two and three mantissa digits, calendar weeks and
+  English quarter formats were checked against OpenOffice's saved styles.
+  Numeric conditional styles with literal thresholds and absolute cell references
   were checked before and after an edit and in the saved file. The grid uses installed fonts and saved row heights where available. Exact default
   row sizing and wider custom number-format coverage remain open. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for

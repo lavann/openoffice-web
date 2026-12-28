@@ -402,6 +402,38 @@ const CalcDisplay = (() => {
     timeZone: 'UTC', calendar: 'gregory', ...options,
   }).format(value);
 
+  const weekRules = new Map();
+  const calendarLocale = new Intl.DateTimeFormat().resolvedOptions().locale;
+  // CLDR weekData supplies the four-day territories for browsers that omit minimalDays.
+  const fourDayWeek = new Set(('AD AN AT AX BE BG CH CZ DE DK EE ES FI FJ FO FR GB GF GG GI GP GR '
+    + 'HU IE IM IS IT JE LI LT LU MC MQ NL NO PL PT RE RU SE SJ SK SM VA').split(' '));
+  const dayMs = 86400000;
+
+  function calendarWeek(timestamp, locale) {
+    if (!weekRules.has(locale)) {
+      if (weekRules.size >= 128) weekRules.clear();
+      const language = new Intl.Locale(locale);
+      const info = language.getWeekInfo?.() || language.weekInfo;
+      weekRules.set(locale, {
+        firstDay: info?.firstDay ?? 1,
+        minimalDays: info?.minimalDays ?? (fourDayWeek.has(language.maximize().region) ? 4 : 1),
+      });
+    }
+    const { firstDay, minimalDays } = weekRules.get(locale);
+    function firstWeek(year) {
+      const january = new Date(0);
+      january.setUTCFullYear(year, 0, 1);
+      const preceding = ((january.getUTCDay() || 7) + 7 - firstDay) % 7;
+      return january.valueOf() + ((7 - preceding < minimalDays ? 7 : 0) - preceding) * dayMs;
+    }
+    const year = timestamp.getUTCFullYear();
+    const time = timestamp.valueOf();
+    const current = firstWeek(year);
+    const next = firstWeek(year + 1);
+    const start = time < current ? firstWeek(year - 1) : time >= next ? next : current;
+    return 1 + Math.floor((time - start) / (7 * dayMs));
+  }
+
   function decimal(value, term, locale) {
     let result = number(value, locale, {
       useGrouping: term.group, minimumIntegerDigits: Math.max(1, term.integers),
@@ -514,7 +546,18 @@ const CalcDisplay = (() => {
         case 'month': parts.push(field('month', term.textual ? (term.long ? 'long' : 'short') : long)); break;
         case 'year': parts.push(field('year', term.long ? 'numeric' : '2-digit')); break;
         case 'day-of-week': parts.push(field('weekday', term.long ? 'long' : 'short')); break;
-        case 'quarter': parts.push(digits(Math.floor(timestamp.getUTCMonth() / 3) + 1, 1)); break;
+        case 'week-of-year': parts.push(digits(calendarWeek(timestamp, calendarLocale), 1)); break;
+        case 'quarter': {
+          const quarter = Math.floor(timestamp.getUTCMonth() / 3) + 1;
+          const label = digits(quarter, 1);
+          if (/^en(?:-|$)/i.test(locale)) {
+            const suffix = ['st', 'nd', 'rd', 'th'][quarter - 1];
+            parts.push(term.long ? label + suffix + ' quarter' : 'Q' + label);
+          } else {
+            parts.push(label);
+          }
+          break;
+        }
         case 'era': {
           const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar: 'gregory', era: term.long ? 'long' : 'short', year: 'numeric' });
           parts.push(format.formatToParts(timestamp).find(part => part.type === 'era')?.value || '');
