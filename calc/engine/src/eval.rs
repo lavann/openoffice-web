@@ -1078,6 +1078,7 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_) | Expr::Func(F::If, _) => true,
+            Expr::Func(function, _) => Self::array_cell_function(*function),
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_native_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Concat |
@@ -1085,6 +1086,30 @@ impl<'a> Ctx<'a> {
                 Self::is_native_matrix_expression(a) || Self::is_native_matrix_expression(b),
             _ => false,
         }
+    }
+
+    fn array_cell_function(function: F) -> bool {
+        matches!(function, F::Abs | F::Sqrt | F::Cos | F::Len | F::IsNumber)
+    }
+
+    fn apply_array_cell_function(&self, function: F, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 1, 1)?;
+        let mut values = self.native_matrix(&args[0])?;
+        for cell in values.iter_mut().flatten() {
+            let argument = match std::mem::replace(cell, Value::Empty) {
+                Value::Empty => Expr::Missing,
+                Value::Num(number) => Expr::Num(number),
+                Value::Text(text) => Expr::Str(text),
+                Value::Bool(value) => Expr::Func(if value { F::True } else { F::False }, Vec::new()),
+                Value::Err(error) => Expr::Err(error),
+            };
+            *cell = match self.call(function, std::slice::from_ref(&argument)) {
+                Ok(Arg::V(value)) => value,
+                Err(error) => Value::Err(error),
+                Ok(Arg::R(_)) => Value::Err(err::ILLEGAL_ARGUMENT),
+            };
+        }
+        Ok(values)
     }
 
     // An explicit array formula evaluates its operators against all cells in a range.
@@ -1127,6 +1152,8 @@ impl<'a> Ctx<'a> {
                 }).collect()).collect())
             }
             Expr::Func(F::If, args) => self.native_if(args),
+            Expr::Func(function, args) if Self::array_cell_function(*function) =>
+                self.apply_array_cell_function(*function, args),
             _ => {
                 if let Some(values) = self.matrix(expr)? {
                     return Ok(values);
