@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 miniz_oxide = "0.8"
+regex = { version = "1.12", default-features = false, features = ["std", "unicode"] }
 
 [profile.release]
 opt-level = 3

@@ -678,3 +678,1361 @@ fn common_functions() {
         assert_eq!(&got, want, "{}", formula);
     }
 }
+
+#[test]
+fn financial_formulas_recalculate_and_roundtrip() {
+    let mut wb = Workbook::new();
+    for (cell, formula, expected) in [
+        ("A1", "=PMT(0;12;1200)", "-100"),
+        ("A2", "=FV(0.1;2;-100;0;1)", "231"),
+        ("A3", "=PV(0.1;2;0;-121)", "100"),
+        ("A4", "=NPER(0;A1;1200)", "12"),
+        ("A5", "=NPV(0.1;110;121)", "200"),
+        ("A6", "=SLN(1000;100;3)", "300"),
+        ("A7", "=SYD(1000;100;3;1)", "450"),
+    ] {
+        set(&mut wb, cell, formula);
+        assert_eq!(show(&wb, cell), expected, "{formula}");
+    }
+    set(&mut wb, "A1", "-200");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "A4"), "6");
+    assert_eq!(loaded.differing, 0);
+}
+
+#[test]
+fn database_criteria_combine_fields_and_alternative_rows() {
+    let mut wb = Workbook::new();
+    for (cell, input) in [
+        ("A1", "Type"), ("B1", "Amount"), ("A2", "Red"), ("B2", "2"),
+        ("A3", "Red"), ("B3", "7"), ("A4", "Blue"), ("B4", "12"),
+        ("D1", "Type"), ("E1", "Amount"), ("D2", "Red"), ("E2", ">3"), ("D3", "Blue"),
+        ("F1", "=DSUM(A1:B4;2;D1:E3)"), ("F2", r#"=DGET(A1:B4;"Amount";D1:E2)"#),
+        ("F3", "=DAVERAGE(A1:B4;2;D1:E3)"), ("F4", "=DCOUNT(A1:B4;2;D1:E3)"),
+    ] {
+        set(&mut wb, cell, input);
+    }
+    assert_eq!(show(&wb, "F1"), "19");
+    assert_eq!(show(&wb, "F2"), "7");
+    assert_eq!(show(&wb, "F3"), "9.5");
+    assert_eq!(show(&wb, "F4"), "2");
+    set(&mut wb, "E2", ">0");
+    assert_eq!(show(&wb, "F1"), "21");
+    assert_eq!(show(&wb, "F4"), "3");
+}
+
+#[test]
+fn computed_references_follow_address_and_target_edits() {
+    let mut wb = Workbook::new();
+    for (cell, input) in [
+        ("A1", "3"), ("A2", "5"), ("A3", "7"), ("B1", "A2"), ("B2", "1"),
+        ("C1", "=INDIRECT(B1)"), ("C2", "=SUM(OFFSET(A1;B2;0;2;1))"), ("C3", "=C1+C2"),
+    ] {
+        set(&mut wb, cell, input);
+    }
+    assert_eq!(show(&wb, "C3"), "17");
+    set(&mut wb, "A2", "10");
+    assert_eq!(show(&wb, "C3"), "27");
+    set(&mut wb, "B1", "A3");
+    set(&mut wb, "B2", "0");
+    assert_eq!(show(&wb, "C3"), "20");
+    set(&mut wb, "A3", "9");
+    assert_eq!(show(&wb, "C3"), "22");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "C3"), "22");
+}
+
+#[test]
+fn indirect_accepts_excel_sheet_separator_and_quoted_names() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Other tab").unwrap();
+    wb.set_input(1, 0, 0, "27").unwrap();
+    set(&mut wb, "A1", r#"=INDIRECT("'Other tab'!A$1")"#);
+    assert_eq!(show(&wb, "A1"), "27");
+    wb.set_input(1, 0, 0, "42").unwrap();
+    assert_eq!(show(&wb, "A1"), "42");
+}
+
+#[test]
+fn lookup_constant_tables_preserve_quoted_delimiters() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", r#"=VLOOKUP(3;{1;"low"|2;"a;b|c"|4;"high"};2)"#);
+    set(&mut wb, "A2", r#"=HLOOKUP("b";{"a";"b"|7;9};2;0)"#);
+    assert_eq!(show(&wb, "A1"), "a;b|c");
+    assert_eq!(show(&wb, "A2"), "9");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "A1"), "a;b|c");
+}
+
+#[test]
+fn text_masks_use_live_values_and_calendar_dates() {
+    let mut wb = Workbook::new();
+    for (formula, expected) in [
+        (r#"=TEXT(DATE(2026;12;28);"aaa")"#, "Mon"),
+        (r#"=TEXT(DATE(2026;12;28);"yyyy-mm-dd")"#, "2026-12-28"),
+        (r#"=TEXT(0.125;"0.0%")"#, "12.5%"),
+        (r##"=TEXT(1234.5;"#,##0.00")"##, "1,234.50"),
+        ("=ROMAN(1994)", "MCMXCIV"),
+        ("=ROMAN(499;4)", "ID"),
+    ] {
+        set(&mut wb, "A1", formula);
+        assert_eq!(show(&wb, "A1"), expected);
+    }
+}
+
+#[test]
+fn complex_numbers_roundtrip_and_parse_exponent_signs() {
+    let mut wb = Workbook::new();
+    for (formula, expected) in [
+        (r#"=IMREAL("1.2e-3-5i")"#, "0.0012"),
+        (r#"=IMAGINARY("2-j")"#, "-1"),
+        (r#"=IMDIV("3+4i";"i")"#, "4-3i"),
+        (r#"=IMPRODUCT("2+j";"2-j")"#, "5"),
+        (r#"=IMSQRT("-5+12i")"#, "2+3i"),
+        (r#"=IMABS(COMPLEX(3;4))"#, "5"),
+    ] {
+        set(&mut wb, "A1", formula);
+        assert_eq!(show(&wb, "A1"), expected);
+    }
+}
+
+#[test]
+fn cancellation_and_complex_trigonometry_keep_small_components() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=0.3-0.1-0.2");
+    assert_eq!(show(&wb, "A1"), "0");
+    set(&mut wb, "A1", r#"=IMREAL(IMTAN("-5+12i"))*1E11"#);
+    let Value::Num(v) = wb.value_at(0, 0, 0) else { panic!("numeric result expected") };
+    assert!((v - 4.10750577733132).abs() < 1e-12);
+}
+
+#[test]
+fn aggregates_span_sheets_and_constant_arrays() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Middle").unwrap();
+    wb.add_sheet("Last").unwrap();
+    for index in 0..3 {
+        wb.set_input(index, 0, 0, "3").unwrap();
+    }
+    set(&mut wb, "C1", "=SUM(Sheet1.A1:Last.A1)");
+    assert_eq!(show(&wb, "C1"), "9");
+    wb.set_input(1, 0, 0, "8").unwrap();
+    assert_eq!(show(&wb, "C1"), "14");
+    set(&mut wb, "C2", "=SUM({1;2|3;4})");
+    assert_eq!(show(&wb, "C2"), "10");
+    let loaded = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb, "C1"), "14");
+    assert_eq!(show(&loaded.wb, "C2"), "10");
+}
+
+#[test]
+fn annotations_survive_edits_and_preserve_the_formula() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=2+3");
+    wb.comment(0, 0, 0, "Original note").unwrap();
+    wb.comment(0, 4, 3, "Empty cell").unwrap();
+    let bytes = ods::save(&wb);
+    let mut loaded = ods::load(&bytes).unwrap().wb;
+    assert_eq!(show(&loaded, "A1"), "5");
+    loaded.comment(0, 0, 0, "Updated & verified").unwrap();
+    loaded.comment(0, 4, 3, "").unwrap();
+    loaded.undo().unwrap();
+    assert_eq!(loaded.comments.len(), 1);
+    loaded.redo().unwrap();
+    let original = ods::Original { package: bytes, sheets: 1 };
+    let changed = ods::save_patched(&mut loaded, &original).unwrap();
+    let archive = zip::Zip::open(&changed).unwrap();
+    let xml = String::from_utf8(archive.read("content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("Updated &amp; verified"));
+    assert!(!xml.contains("Original note") && !xml.contains("Empty cell"));
+    let reopened = ods::load(&changed).unwrap().wb;
+    assert!(is_formula(&reopened, "A1"));
+    assert_eq!(show(&reopened, "A1"), "5");
+}
+
+#[test]
+fn sumproduct_matches_array_and_range_shapes() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "3");
+    set(&mut wb, "B1", "2");
+    set(&mut wb, "C1", "1");
+    set(&mut wb, "A2", "=SUMPRODUCT({1;2;3};{3;2;1})");
+    set(&mut wb, "B2", "=SUMPRODUCT(A1:C1;{1;2;3})");
+    set(&mut wb, "C2", "=SUMPRODUCT(A1:C1;{1|2|3})");
+    assert_eq!(show(&wb, "A2"), "10");
+    assert_eq!(show(&wb, "B2"), "10");
+    assert_eq!(show(&wb, "C2"), "#VALUE!");
+    set(&mut wb, "A1", "4");
+    assert_eq!(show(&wb, "B2"), "11");
+    let saved = ods::save(&wb);
+    let loaded = ods::load(&saved).unwrap();
+    assert_eq!(show(&loaded.wb, "B2"), "11");
+}
+
+#[test]
+fn multikey_sort_is_stable_and_undoes_as_one_edit() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "B"), ("B1", "10"), ("A2", "A"), ("B2", "2"), ("A3", "A"), ("B3", "9"),
+        ("C2", "=B2*2"), ("C3", "=B3*2"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let area = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 2 };
+    wb.sort_by_columns(area, &[(0, true), (1, false)], false).unwrap();
+    assert_eq!(show(&wb, "C1"), "18");
+    assert_eq!(show(&wb, "A3"), "B");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "A1"), "B");
+    assert_eq!(show(&wb, "C3"), "18");
+}
+
+#[test]
+fn manual_width_splits_column_runs_and_survives_an_edited_save() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "D1", "unchanged");
+    wb.resize_column(0, 1, 192).unwrap();
+    let bytes = ods::save(&wb);
+    let mut loaded = ods::load(&bytes).unwrap().wb;
+    loaded.resize_column(0, 5, 96).unwrap();
+    loaded.undo().unwrap();
+    assert!(loaded.widths.is_empty());
+    loaded.redo().unwrap();
+    let original = ods::Original { package: bytes, sheets: 1 };
+    let output = ods::save_patched(&mut loaded, &original).unwrap();
+    let xml = zip::Zip::open(&output).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let xml = String::from_utf8(xml).unwrap();
+    assert!(xml.contains("2.000000in") && xml.contains("1.000000in"));
+    assert_eq!(show(&ods::load(&output).unwrap().wb, "D1"), "unchanged");
+}
+
+#[test]
+fn indirect_r1c1_tracks_relative_absolute_and_invalid_coordinates() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "5");
+    set(&mut wb, "A2", "7");
+    set(&mut wb, "B2", r#"=SUM(INDIRECT("R[-1]C[-1]:RC[-1]";0))"#);
+    assert_eq!(show(&wb, "B2"), "12");
+    set(&mut wb, "A2", "10");
+    assert_eq!(show(&wb, "B2"), "15");
+    set(&mut wb, "B2", r#"=INDIRECT("R1C1";0)"#);
+    assert_eq!(show(&wb, "B2"), "5");
+    set(&mut wb, "B2", r#"=INDIRECT("R0C1";0)"#);
+    assert_eq!(show(&wb, "B2"), "#REF!");
+}
+
+#[test]
+fn chart_export_embeds_a_local_series_with_live_cell_addresses() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    set(&mut wb, "A1", "Category");
+    set(&mut wb, "B1", "Value");
+    set(&mut wb, "A2", "North");
+    set(&mut wb, "B2", "12");
+    let package = ods::save_chart(&wb, 0).unwrap();
+    let archive = zip::Zip::open(&package).unwrap();
+    let chart = String::from_utf8(archive.read("Chart1/content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert!(chart.contains("Analysis.B2:.B2"));
+    assert_eq!(show(&ods::load(&package).unwrap().wb, "B2"), "12");
+}
+
+#[test]
+fn frequency_preserves_bin_order_and_recalculates_the_native_array() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "-1"), ("A2", "2"), ("A3", "2"), ("A4", "4"),
+        ("A5", "7"), ("A6", "9"), ("A7", "Skip"), ("A9", "=TRUE()"),
+        ("B1", "5"), ("B2", "2"), ("B3", "5"), ("B4", "8"), ("B5", "Skip bin"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    wb.fill_matrix(0, 0, 3, "=FREQUENCY(A1:A9;B1:B5)").unwrap();
+    let result = |wb: &Workbook| ["D1", "D2", "D3", "D4", "D5"].map(|address| show(wb, address));
+    assert_eq!(result(&wb), ["1", "4", "0", "1", "1"]);
+    set(&mut wb, "A4", "9");
+    assert_eq!(result(&wb), ["0", "4", "0", "1", "2"]);
+    let bytes = ods::save(&wb);
+    assert_eq!(result(&ods::load(&bytes).unwrap().wb), ["0", "4", "0", "1", "2"]);
+    set(&mut wb, "E1", "=INDEX(FREQUENCY({0;5;8};{5;2;5});2)");
+    assert_eq!(show(&wb, "E1"), "1");
+    set(&mut wb, "E2", "=FREQUENCY(A15:A19;B1:B4)");
+    assert_eq!(show(&wb, "E2"), "#VALUE!");
+    set(&mut wb, "A8", "=1/0");
+    assert_eq!(result(&wb), ["#DIV/0!"; 5]);
+}
+
+#[test]
+fn chart_title_edit_is_undoable_and_preserves_linked_series() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    set(&mut wb, "A1", "Category");
+    set(&mut wb, "B1", "Value");
+    set(&mut wb, "A2", "North");
+    set(&mut wb, "B2", "12");
+    let package = ods::save_chart(&wb, 0).unwrap();
+    let mut wb = ods::load(&package).unwrap().wb;
+    let original = ods::Original { package, sheets: 1 };
+    let before = ods::read_chart(&original, &wb, "Chart1").unwrap();
+    assert!(ods::set_chart_title(&original, &mut wb, 0, "../Chart1", "Refused").is_err());
+    wb.sheets[0].protected = true;
+    assert!(ods::set_chart_title(&original, &mut wb, 0, "Chart1", "Refused").is_err());
+    wb.sheets[0].protected = false;
+    ods::set_chart_title(&original, &mut wb, 0, "./Chart1", "Revenue & supply").unwrap();
+    wb.undo().unwrap();
+    assert_eq!(ods::read_chart(&original, &wb, "Chart1").unwrap(), before);
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let chart = zip::Zip::open(&saved).unwrap().read("Chart1/content.xml", 100000).unwrap().unwrap();
+    let chart = std::str::from_utf8(&chart).unwrap();
+    assert!(chart.contains("Revenue &amp; supply</text:p></chart:title>"));
+    assert!(chart.contains("Analysis.B2:.B2"));
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "B2"), "12");
+    ods::set_chart_title(&original, &mut wb, 0, "Chart1", "").unwrap();
+    let cleared = ods::read_chart(&original, &wb, "Chart1").unwrap();
+    assert!(!std::str::from_utf8(&cleared).unwrap().contains("<chart:title"));
+}
+
+#[test]
+fn validation_on_empty_cells_roundtrips_and_can_be_removed() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    let range = Area { sheet: 0, r1: 1, r2: 3, c1: 1, c2: 1 };
+    wb.set_validation(range, "cell-content-is-whole-number() and cell-content-is-between(1;10)").unwrap();
+    wb.undo().unwrap();
+    assert!(wb.validations.is_empty());
+    wb.redo().unwrap();
+    let bytes = ods::save(&wb);
+    let mut book = ods::load(&bytes).unwrap().wb;
+    book.set_validation(Area { r2: 1, ..range }, "").unwrap();
+    set(&mut book, "B2", "8");
+    let saved = ods::save_patched(&mut book, &ods::Original { package: bytes, sheets: 1 }).unwrap();
+    let content = zip::Zip::open(&saved).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let text = String::from_utf8(content).unwrap();
+    assert_eq!(text.matches("table:content-validation-name=").count(), 2);
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "B2"), "8");
+}
+
+#[test]
+fn subtotal_skips_nested_results_and_obeys_row_visibility() {
+    let xml = sheet_xml(r#"
+       <table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row>
+       <table:table-row table:visibility="filter"><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
+       <table:table-row table:visibility="collapse"><table:table-cell office:value-type="float" office:value="7"/></table:table-row>"#);
+    let mut wb = ods::load(&package(&xml)).unwrap().wb;
+    set(&mut wb, "A4", "=SUBTOTAL(9;A1:A3)");
+    set(&mut wb, "A5", "=SUBTOTAL(109;A1:A4)");
+    set(&mut wb, "A6", "=SUBTOTAL(1;A1:A5)");
+    assert_eq!(show(&wb, "A4"), "9");
+    assert_eq!(show(&wb, "A5"), "Err:502");
+    assert_eq!(show(&wb, "A6"), "4.5");
+    set(&mut wb, "A1", "9");
+    assert_eq!(show(&wb, "A6"), "8");
+}
+
+#[test]
+fn reference_unions_and_intersections_survive_reopen() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "A2", "3");
+    set(&mut wb, "A3", "4");
+    set(&mut wb, "B1", "=SUM((A1:A2~A2:A3))");
+    set(&mut wb, "B2", "=SUM(A1:A2!A2:A3)");
+    assert_eq!(show(&wb, "B1"), "12");
+    assert_eq!(show(&wb, "B2"), "3");
+    set(&mut wb, "A2", "6");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "B1"), "18");
+    assert_eq!(show(&reopened, "B2"), "6");
+}
+
+#[test]
+fn moving_between_sheets_preserves_internal_and_external_dependencies() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    wb.add_sheet("Destination").unwrap();
+    set(&mut wb, "A1", "3");
+    set(&mut wb, "B1", "=A1+D1");
+    set(&mut wb, "C1", "=B1*2");
+    set(&mut wb, "D1", "7");
+    let area = Area { sheet: 0, r1: 0, c1: 0, r2: 0, c2: 1 };
+    wb.move_to_sheet(area, 1, 1, 1).unwrap();
+    assert_eq!(wb.value_at(1, 1, 2), Value::Num(10.0));
+    assert_eq!(show(&wb, "C1"), "20");
+    assert_eq!(show(&wb, "A1"), "");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "B1"), "10");
+    wb.redo().unwrap();
+    wb.set_input(1, 1, 1, "5").unwrap();
+    assert_eq!(show(&wb, "C1"), "24");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "C1"), "24");
+}
+
+#[test]
+fn mirr_keeps_percentage_format_after_reopening() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "-100");
+    set(&mut wb, "A2", "0");
+    set(&mut wb, "A3", "121");
+    set(&mut wb, "B1", "=MIRR(A1:A3;0.05;0.1)");
+    assert_eq!(show(&wb, "B1"), "10.00%");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "B1"), "10.00%");
+}
+
+#[test]
+fn transpose_matrices_are_consumed_by_index_and_sumproduct() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "1");
+    set(&mut wb, "B1", "2");
+    set(&mut wb, "A2", "3");
+    set(&mut wb, "B2", "4");
+    set(&mut wb, "D1", "=INDEX(TRANSPOSE(A1:B2);1;2)");
+    set(&mut wb, "D2", "=SUMPRODUCT(TRANSPOSE(A1:B2);{1;2|3;4})");
+    assert_eq!(show(&wb, "D1"), "3");
+    assert_eq!(show(&wb, "D2"), "29");
+    set(&mut wb, "A2", "5");
+    assert_eq!(show(&wb, "D1"), "5");
+    assert_eq!(show(&wb, "D2"), "33");
+}
+
+#[test]
+fn matrix_multiplication_supports_rectangles_and_nested_consumers() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=INDEX(MMULT({1;2;3|4;5;6};{7;8|9;10|11;12});2;2)");
+    assert_eq!(show(&wb, "A1"), "154");
+    set(&mut wb, "A2", "=SUMPRODUCT(MMULT({1;2|3;4};{1;0|0;1});{4;3|2;1})");
+    assert_eq!(show(&wb, "A2"), "20");
+}
+
+#[test]
+fn display_metadata_compacts_plain_cells_and_preserves_notes_and_styles() {
+    let source = sheet_xml(r#"<table:table-row>
+        <table:table-cell office:value="1"><text:p>discard</text:p></table:table-cell>
+        <table:table-cell/>
+        <table:table-cell table:style-name="keep"><office:annotation><text:p>note</text:p></office:annotation></table:table-cell>
+        </table:table-row>"#);
+    let compact = String::from_utf8(ods::display_content(&source).unwrap()).unwrap();
+    assert!(compact.contains(r#"table:number-columns-repeated="2""#));
+    assert!(compact.contains(r#"table:style-name="keep""#));
+    assert!(compact.contains("<text:p>note</text:p>"));
+    assert!(!compact.contains("discard"));
+}
+
+#[test]
+fn display_metadata_combines_equivalent_rows_without_repeating_notes_or_merges() {
+    let source = sheet_xml(r#"<table:table-row table:style-name="tall" table:number-rows-repeated="2">
+        <table:table-cell table:style-name="money" office:value-type="float" office:value="9"/>
+        </table:table-row>
+        <table:table-row table:style-name="tall">
+        <table:table-cell table:style-name="money" office:value-type="float" office:value="12"/>
+        </table:table-row>
+        <table:table-row table:visibility="filter">
+        <table:table-cell table:style-name="money"/>
+        </table:table-row>
+        <table:table-row><table:table-cell table:number-rows-spanned="2"/></table:table-row>
+        <table:table-row><table:table-cell table:number-rows-spanned="2"/></table:table-row>
+        <table:table-row><table:table-cell><office:annotation><text:p>note</text:p>
+        </office:annotation></table:table-cell></table:table-row>
+        <table:table-row><table:table-cell><office:annotation><text:p>note</text:p>
+        </office:annotation></table:table-cell></table:table-row>"#);
+    let compact = String::from_utf8(ods::display_content(&source).unwrap()).unwrap();
+    assert!(compact.contains(r#"<table:table-row table:style-name="tall" table:number-rows-repeated="3">"#));
+    assert!(compact.contains(r#"<table:table-row table:visibility="filter">"#));
+    assert_eq!(compact.matches(r#"table:number-rows-spanned="2""#).count(), 2);
+    assert_eq!(compact.matches("<text:p>note</text:p>").count(), 2);
+    assert_eq!(compact.matches("<table:table-row").count(), 6);
+    assert!(!compact.contains("office:value="));
+}
+
+#[test]
+fn matrix_arguments_work_with_match_dimensions_and_aggregates() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=MATCH(20;TRANSPOSE({10;20;30});0)");
+    set(&mut wb, "A2", "=ROWS(TRANSPOSE({1;2;3|4;5;6}))");
+    set(&mut wb, "A3", "=COLUMNS(TRANSPOSE({1;2;3|4;5;6}))");
+    set(&mut wb, "A4", "=SUM(TRANSPOSE({1;2|3;4}))");
+    assert_eq!(show(&wb, "A1"), "2");
+    assert_eq!(show(&wb, "A2"), "3");
+    assert_eq!(show(&wb, "A3"), "2");
+    assert_eq!(show(&wb, "A4"), "10");
+}
+
+#[test]
+fn row_visibility_undo_and_ods_roundtrip_preserve_calculation() {
+    let xml = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row>
+       <table:table-row table:visibility="filter"><table:table-cell office:value-type="float" office:value="2"/></table:table-row>"#);
+    let bytes = package(&xml);
+    let mut wb = ods::load(&bytes).unwrap().wb;
+    set(&mut wb, "B1", "=SUBTOTAL(9;A1:A2)");
+    set(&mut wb, "B2", "=B1*2");
+    assert_eq!(show(&wb, "B2"), "2");
+    wb.set_row_visibility(0, 1, 2, false).unwrap();
+    assert_eq!(show(&wb, "B2"), "6");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "B2"), "2");
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &ods::Original { package: bytes, sheets: 1 }).unwrap();
+    let reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "B2"), "6");
+}
+
+#[test]
+fn grid_filter_recalculates_subtotals_and_roundtrips_filtered_rows() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "A2", "7");
+    set(&mut wb, "B1", "=SUBTOTAL(9;A1:A2)");
+    wb.set_grid_filter(0, 0, vec![true, false]).unwrap();
+    assert_eq!(show(&wb, "B1"), "2");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "B1"), "9");
+    wb.redo().unwrap();
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "B1"), "2");
+}
+
+#[test]
+fn matrix_fill_is_atomic_recalculates_and_undoes_as_one_edit() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "B1", "3");
+    set(&mut wb, "D2", "occupied");
+    assert!(wb.fill_matrix(0, 0, 3, "=TRANSPOSE(A1:B1)").is_err());
+    assert_eq!(show(&wb, "D1"), "");
+    set(&mut wb, "D2", "");
+    wb.fill_matrix(0, 0, 3, "=TRANSPOSE(A1:B1)").unwrap();
+    assert_eq!(show(&wb, "D2"), "3");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "D1"), "");
+    assert_eq!(show(&wb, "D2"), "");
+    wb.redo().unwrap();
+    set(&mut wb, "B1", "9");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "D2"), "9");
+}
+
+#[test]
+fn loan_payment_splits_into_interest_and_principal() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=IPMT(0.1;1;2;100)");
+    assert_eq!(show(&wb, "A1"), "-10");
+    set(&mut wb, "A2", "=IPMT(0.1;1;2;100;0;1)");
+    assert_eq!(show(&wb, "A2"), "0");
+    set(&mut wb, "A3", "=PPMT(0;2;2;100)");
+    assert_eq!(show(&wb, "A3"), "-50");
+    set(&mut wb, "A4", "=ROUND(IPMT(0.1;2;2;100)+PPMT(0.1;2;2;100)-PMT(0.1;2;100);8)");
+    assert_eq!(show(&wb, "A4"), "0");
+}
+
+#[test]
+fn matrix_inverse_and_determinant_handle_pivots_and_singular_matrices() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=MDETERM({0;2|1;3})");
+    assert_eq!(show(&wb, "A1"), "-2");
+    set(&mut wb, "A2", "=INDEX(MINVERSE({0;2|1;3});2;1)");
+    assert_eq!(show(&wb, "A2"), "0.5");
+    set(&mut wb, "A3", "=INDEX(MMULT({0;2|1;3};MINVERSE({0;2|1;3}));2;2)");
+    assert_eq!(show(&wb, "A3"), "1");
+    set(&mut wb, "A4", "=MDETERM({1;2|2;4})");
+    assert_eq!(show(&wb, "A4"), "0");
+}
+
+#[test]
+fn changed_row_height_preserves_a_row_style_property() {
+    let xml = r##"<office:document-content><office:automatic-styles>
+      <style:style style:name="original" style:family="table-row">
+        <style:table-row-properties style:row-height="0.4in" fo:background-color="#ffaabb"/>
+      </style:style></office:automatic-styles><office:body><office:spreadsheet>
+      <table:table table:name="Data"><table:table-row table:style-name="original"><table:table-cell
+      office:value-type="float" office:value="2"/></table:table-row></table:table>
+      </office:spreadsheet></office:body></office:document-content>"##;
+    let package = package(xml);
+    let mut wb = ods::load(&package).unwrap().wb;
+    wb.resize_row(0, 0, 72).unwrap();
+    wb.undo().unwrap();
+    assert!(wb.heights.is_empty());
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &ods::Original {package, sheets:1}).unwrap();
+    let file = zip::Zip::open(&saved).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let result = String::from_utf8(file).unwrap();
+    assert_eq!(result.matches(r##"fo:background-color="#ffaabb""##).count(), 2);
+    assert!(result.contains("0.750000in"));
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "A1"), "2");
+}
+
+#[test]
+fn matrix_arithmetic_broadcasts_scalars_and_combines_equal_shapes() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=SUM({1;2|3;4}*2)");
+    set(&mut wb, "A2", "=INDEX(TRANSPOSE({1;2|3;4})+{10;20|30;40};1;2)");
+    set(&mut wb, "A3", "=SUMPRODUCT(({1;2;3}+{3;2;1});{1;2;3})");
+    assert_eq!(show(&wb, "A1"), "20");
+    assert_eq!(show(&wb, "A2"), "23");
+    assert_eq!(show(&wb, "A3"), "24");
+}
+
+#[test]
+fn irr_handles_positive_and_negative_rates_and_displays_percent() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "B1", "-100");
+    set(&mut wb, "B2", "0");
+    set(&mut wb, "B3", "121");
+    set(&mut wb, "C1", "-100");
+    set(&mut wb, "C2", "81");
+    set(&mut wb, "A1", "=IRR(B1:B3)");
+    set(&mut wb, "A2", "=IRR(C1:C2;-0.1)");
+    set(&mut wb, "A3", "=IRR({-100;0;121})");
+    assert_eq!(show(&wb, "A3"), "Err:504");
+    assert_eq!(show(&wb, "A1"), "10.00%");
+    assert_eq!(show(&wb, "A2"), "-19.00%");
+}
+
+#[test]
+fn matrix_unary_operations_apply_to_each_element() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "D2", "=SUM(-({1;2|3;4}%))");
+    assert_eq!(show(&wb, "D2"), "-0.1");
+}
+
+#[test]
+fn native_array_roundtrip_keeps_anchor_and_live_members() {
+    use calc_engine::workbook::{Area, LineOp};
+    let xml = sheet_xml(r#"
+      <table:table-row>
+        <table:table-cell office:value-type="float" office:value="2"/>
+        <table:table-cell office:value-type="float" office:value="3"/>
+        <table:table-cell/>
+        <table:table-cell table:formula="of:=TRANSPOSE([.A1:.B1])"
+          table:number-matrix-rows-spanned="2" table:number-matrix-columns-spanned="1"
+          office:value-type="float" office:value="2"/>
+      </table:table-row>
+      <table:table-row><table:table-cell table:number-columns-repeated="3"/>
+        <table:table-cell office:value-type="float" office:value="3"/></table:table-row>
+      "#);
+    let source = package(&xml);
+    let loaded = ods::load(&source).unwrap();
+    assert_eq!((loaded.compared, loaded.differing), (2, 0));
+    let mut wb = loaded.wb;
+    assert_eq!(wb.input_text(0, 0, 3), "=TRANSPOSE(A1:B1)");
+    assert!(wb.set_input(0, 1, 3, "100").is_err());
+    let touching = Area {sheet:0,r1:0,c1:2,r2:0,c2:3};
+    assert!(wb.clear_range(touching).is_err());
+    assert!(wb.edit_lines(LineOp {sheet:0,rows:true,at:1,n:1,insert:true}).is_err());
+    wb.edit_lines(LineOp {sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
+    set(&mut wb, "B2", "9");
+    assert_eq!(show(&wb, "D3"), "9");
+    let output = ods::save_patched(&mut wb, &ods::Original { package: source, sheets: 1 }).unwrap();
+    let saved = zip::Zip::open(&output).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let xml = String::from_utf8(saved).unwrap();
+    assert_eq!(xml.matches("table:formula=").count(), 1);
+    assert!(xml.contains(r#"table:number-matrix-rows-spanned="2""#));
+    let reopened = ods::load(&output).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "D3"), "9");
+    assert_eq!(reopened.wb.input_text(0, 1, 3), "=TRANSPOSE(A2:B2)");
+}
+
+#[test]
+fn authored_array_saves_as_a_native_block_and_clears_as_one_edit() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "B1", "3");
+    wb.fill_matrix(0, 0, 3, "=TRANSPOSE(A1:B1)").unwrap();
+    let bytes = ods::save(&wb);
+    let archive = zip::Zip::open(&bytes).unwrap();
+    let xml = String::from_utf8(archive.read("content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("table:formula=").count(), 1);
+    assert!(xml.contains(r#"table:number-matrix-rows-spanned="2""#));
+    assert!(xml.contains("TRANSPOSE"));
+    let area = Area {sheet:0,r1:0,c1:3,r2:1,c2:3};
+    assert!(wb.clear_range(Area {r2:0,..area}).is_err());
+    wb.clear_range(area).unwrap();
+    assert_eq!(show(&wb, "D2"), "");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "D2"), "3");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb, "D2"), "");
+    let mut reopened = ods::load(&bytes).unwrap().wb;
+    set(&mut reopened, "B1", "8");
+    assert_eq!(show(&reopened,"D2"), "8");
+}
+
+#[test]
+fn native_array_over_256_cells_recalculates_and_roundtrips() {
+    let mut wb = Workbook::new();
+    for row in 0..512 {
+        wb.set_deferred(0, row, 0, &(row + 1).to_string()).unwrap();
+    }
+    wb.finish_edit();
+    wb.fill_matrix(0, 0, 1, "=A1:A512").unwrap();
+    wb.set_input(0, 511, 0, "2048").unwrap();
+    assert_eq!(show(&wb, "B512"), "2048");
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(reopened.compared, 512);
+    assert_eq!(show(&reopened.wb, "B512"), "2048");
+}
+
+#[test]
+fn iterative_ods_cycles_converge_and_propagate_to_dependants() {
+    let xml = sheet_xml(r#"<table:table-row>
+        <table:table-cell table:formula="of:=([.B1]+10)/2"/>
+        <table:table-cell table:formula="of:=[.A1]/2"/>
+        <table:table-cell table:formula="of:=[.A1]+[.B1]"/>
+        <table:table-cell table:formula="of:=[.D1]+1"/>
+        </table:table-row>"#)
+        .replace("<office:spreadsheet>", r#"<office:spreadsheet><table:calculation-settings>
+           <table:iteration table:status="enable" table:steps="200" table:maximum-difference="0.000000001"/>
+          </table:calculation-settings>"#);
+    let loaded = ods::load(&package(&xml)).unwrap();
+    let Value::Num(total) = loaded.wb.value_at(0, 0, 2) else {panic!("numeric result expected")};
+    assert!((total - 10.0).abs() < 1e-8);
+    assert_eq!(show(&loaded.wb, "D1"), "Err:523");
+    let saved = ods::save(&loaded.wb);
+    let reopened = ods::load(&saved).unwrap();
+    assert_eq!(reopened.wb.iteration.unwrap().steps, 200);
+    let Value::Num(total) = reopened.wb.value_at(0, 0, 2) else {panic!("numeric result expected")};
+    assert!((total - 10.0).abs() < 1e-8);
+}
+
+#[test]
+fn saved_filter_criterion_reopens_and_can_be_cleared_without_unhiding_collapsed_rows() {
+    let base = sheet_xml(r#"
+       <table:table-row><table:table-cell office:value-type="string"><text:p>Header</text:p></table:table-cell></table:table-row>
+       <table:table-row><table:table-cell office:value-type="string"><text:p>Keep + item</text:p></table:table-cell></table:table-row>
+       <table:table-row><table:table-cell office:value-type="string"><text:p>Skip item</text:p></table:table-cell></table:table-row>
+       <table:table-row table:visibility="collapse"><table:table-cell office:value-type="string"><text:p>Keep + item</text:p></table:table-cell></table:table-row>
+       "#);
+    let source = package(&base);
+    let mut wb = ods::load(&source).unwrap().wb;
+    wb.set_grid_filter_criteria(0, 1, vec![true,false,true], (0,0), Some(0), "Keep +").unwrap();
+    let bytes = ods::save_patched(&mut wb, &ods::Original { package: source, sheets: 1 }).unwrap();
+    let mut reopened = ods::load(&bytes).unwrap().wb;
+    let filter = reopened.grid_filters.get(&0).unwrap();
+    assert_eq!(filter.matches, vec![true,false,true]);
+    assert_eq!(filter.criteria.as_ref().unwrap().query, "Keep +");
+    reopened.set_grid_filter(0,0,Vec::new()).unwrap();
+    let cleared = ods::save_patched(&mut reopened, &ods::Original { package: bytes, sheets: 1 }).unwrap();
+    assert!(ods::load(&cleared).unwrap().wb.grid_filters.is_empty());
+    let xml = zip::Zip::open(&cleared).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let xml = String::from_utf8(xml).unwrap();
+    assert!(!xml.contains("table:filter-condition"));
+    assert!(!xml.contains(r#"table:visibility="filter""#));
+    assert!(xml.contains(r#"table:visibility="collapse""#));
+}
+
+#[test]
+fn replacing_a_reopened_filter_reveals_its_former_rows() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "Group"), ("A2", "Keep"), ("A3", "Drop"), ("A4", "Keep"),
+        ("B2", "2"), ("B3", "3"), ("B4", "4"), ("A6", "Group"),
+        ("A7", "Keep"), ("A8", "Drop"), ("A9", "Keep"),
+        ("B7", "7"), ("B8", "8"), ("B9", "9"), ("D1", "=SUBTOTAL(9;B2:B9)"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    wb.set_grid_filter_criteria(0, 1, vec![true, false, true], (0, 1), Some(0), "Keep").unwrap();
+    assert_eq!(show(&wb, "D1"), "30");
+    let original = ods::Original { package: ods::save(&wb), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    wb.set_grid_filter_criteria(0, 6, vec![true, false, true], (0, 1), Some(0), "Keep").unwrap();
+    assert_eq!(show(&wb, "D1"), "25");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "D1"), "30");
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "D1"), "25");
+    wb.set_grid_filter(0, 0, Vec::new()).unwrap();
+    assert_eq!(show(&wb, "D1"), "33");
+}
+
+#[test]
+fn range_list_validation_uses_live_values_and_refuses_formula_entries() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    let sheet = wb.add_sheet("Allowed Values").unwrap();
+    wb.set_input(sheet, 0, 0, "Blue").unwrap();
+    wb.set_input(sheet, 1, 0, "Amber").unwrap();
+    let source = Area { sheet, r1: 0, r2: 1, c1: 0, c2: 0 };
+    wb.set_input_in_range_list(0, 0, 2, "blue", source, true).unwrap();
+    assert!(wb.set_input_in_range_list(0, 0, 2, "Green", source, true).is_err());
+    assert!(wb.set_input_in_range_list(0, 0, 2, r#"="Blue""#, source, true).is_err());
+    assert_eq!(show(&wb, "C1"), "blue");
+    wb.set_input(sheet, 0, 0, "Green").unwrap();
+    wb.set_input_in_range_list(0, 0, 2, "Green", source, true).unwrap();
+    assert!(wb.set_input_in_range_list(0, 0, 2, "", source, false).is_err());
+    assert_eq!(show(&wb, "C1"), "Green");
+}
+
+#[test]
+fn structural_save_moves_the_source_of_a_native_range_list() {
+    use calc_engine::workbook::{Area, LineOp};
+    let mut wb = Workbook::new();
+    let list = wb.add_sheet("Allowed Values").unwrap();
+    wb.set_input(list, 0, 0, "Red").unwrap();
+    wb.set_input(list, 1, 0, "Blue").unwrap();
+    wb.set_input(list, 2, 0, "Amber").unwrap();
+    let guarded_cell = Area { sheet: 0, r1: 0, r2: 0, c1: 2, c2: 2 };
+    let condition = "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])";
+    wb.set_validation(guarded_cell, condition).unwrap();
+    let original = ods::Original { package: ods::save(&wb), sheets: 2 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    wb.edit_lines(LineOp {sheet:list,rows:true,at:0,n:1,insert:true}).unwrap();
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let content = zip::Zip::open(&saved).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let content = std::str::from_utf8(&content).unwrap();
+    assert!(content.contains("cell-content-is-in-list([$'Allowed Values'.$A$2:.$A$4])"));
+    assert!(!content.contains(condition));
+    assert_eq!(ods::load(&saved).unwrap().wb.input_text(list, 1, 0), "Red");
+}
+
+#[test]
+fn authored_range_list_tracks_a_source_moved_before_saving() {
+    use calc_engine::workbook::{Area, LineOp};
+    let mut wb = Workbook::new();
+    let list = wb.add_sheet("Allowed Values").unwrap();
+    wb.set_input(list, 0, 0, "Red").unwrap();
+    wb.set_input(list, 1, 0, "Blue").unwrap();
+    wb.set_input(list, 2, 0, "Amber").unwrap();
+    let area = Area { sheet: 0, r1: 0, r2: 0, c1: 2, c2: 2 };
+    wb.set_validation(area, "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])").unwrap();
+    wb.edit_lines(LineOp {sheet:list,rows:true,at:0,n:1,insert:true}).unwrap();
+    let validated = calc_engine::workbook::cell_key(0,0,2);
+    assert_eq!(wb.validations[&validated].condition, "cell-content-is-in-list([$'Allowed Values'.$A$2:.$A$4])");
+    wb.undo().unwrap();
+    assert_eq!(wb.validations[&validated].condition, "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])");
+}
+
+#[test]
+fn irregular_finance_pairs_payments_with_their_original_dates() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "-1000"), ("A2", "400"), ("A3", "800"),
+        ("B1", "=DATE(2024;1;1)"), ("B2", "=DATE(2024;7;1)"), ("B3", "=DATE(2025;3;1)"),
+        ("D1", "=XIRR(A1:A3;B1:B3)"),
+        ("D2", "=XNPV(0.1;A1:A3;B1:B3)"),
+        ("D3", "=XNPV(D1;A1:A3;B1:B3)"),
+        ("D4", "=XNPV(0.1;A1:A3;B1:B2)"),
+        ("D5", "=COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR(A1:A3;B1:B3;-0.3)"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let result = |address| show(&wb, address).parse::<f64>().unwrap();
+    assert!((result("D1") - 0.2158898738157778).abs() < 1e-10);
+    assert!((result("D2") - 97.40186518460098).abs() < 1e-8);
+    assert!(result("D3").abs() < 1e-8);
+    assert!((result("D5") - result("D1")).abs() < 1e-10);
+    assert_eq!(show(&wb, "D4"), "Err:502");
+    set(&mut wb, "A2", "");
+    assert!((show(&wb, "D2").parse::<f64>().unwrap() + 284.03296811553264).abs() < 1e-8);
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "D2"), show(&wb, "D2"));
+}
+
+#[test]
+fn multiple_criteria_combine_positions_and_ignore_blank_cells() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "North"), ("A2", "South"), ("A3", "North"), ("A4", "North"),
+        ("B1", "3"), ("B2", "10"), ("B3", "7"), ("B4", "20"),
+        ("C1", "4"), ("C2", "8"), ("C3", "5"), ("C5", "100"),
+        ("E1", r#"=SUMIFS(C1:C5;A1:A5;"North";B1:B5;">=7")"#),
+        ("E2", r#"=COUNTIFS(A1:A5;"north";B1:B5;">=5")"#),
+        ("E3", r#"=AVERAGEIFS(C1:C5;A1:A5;"North";B1:B5;">=5")"#),
+        ("E4", r#"=COUNTIFS(A1:A5;"";B1:B5;"")"#),
+        ("E5", r#"=SUMIFS(C1:C5;A1:A4;"North")"#),
+        ("E6", r#"=AVERAGEIFS(C1:C5;A1:A5;"West")"#),
+    ] {
+        set(&mut wb, address, value);
+    }
+    assert_eq!(["E1","E2","E3","E4","E5","E6"].map(|a| show(&wb,a)),
+        ["5","2","5","0","Err:502","#DIV/0!"]);
+    set(&mut wb,"C3","9");
+    assert_eq!(show(&wb,"E1"),"9");
+    assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"E3"),"9");
+}
+
+#[test]
+fn explicit_matrix_if_selects_each_branch_without_exposing_unused_errors() {
+    let mut wb = Workbook::new();
+    for (address,value) in [("A1","-3"),("A2","0"),("A3","4"),("A4","7"),("B1","10"),("B2","20")] {
+        set(&mut wb,address,value);
+    }
+    wb.fill_matrix(0,0,3,"=IF(A1:A4>0;1/A1:A4;0)").unwrap();
+    wb.fill_matrix(0,0,4,"=IF(A1:A4>=0;B1:B2;0)").unwrap();
+    set(&mut wb,"F1","=IF(A1:A4>0;1/A1:A4;0)");
+    assert_eq!(["D1","D2","D3","D4","F1"].map(|a| show(&wb,a)),["0","0","0.25","0.1428571429","0"]);
+    assert_eq!(["E1","E2","E3","E4"].map(|a| show(&wb,a)),["0","20","#N/A","#N/A"]);
+    set(&mut wb,"A2","5");
+    assert_eq!(show(&wb,"D2"),"0.2");
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened,"D2"),"0.2");
+    assert_eq!(show(&reopened,"E4"),"#N/A");
+}
+
+#[test]
+fn sumproduct_accepts_range_comparisons_and_numeric_expressions() {
+    let mut wb = Workbook::new();
+    for (address,value) in [
+        ("A1","-3"),("A2","0"),("A3","4"),("A4","7"),
+        ("B1","10"),("B2","20"),("B3","30"),("B4","40"),
+        ("D1","=SUMPRODUCT((A1:A4>0);B1:B4)"),
+        ("D2","=SUMPRODUCT((A1:A4>0)*(A1:A4<7);B1:B4)"),
+        ("D3","=SUMPRODUCT(A1:A4+1;B1:B4)"),
+        ("D4","=SUMPRODUCT(1;B1:B4)"),
+        ("D5","=SUMPRODUCT(IF(A1:A4>0;1;0);B1:B4)"),
+    ] {
+        set(&mut wb,address,value);
+    }
+    assert_eq!(["D1","D2","D3","D4","D5"].map(|a| show(&wb,a)),["70","30","470","#VALUE!","#VALUE!"]);
+    set(&mut wb,"A2","5");
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb,a)),["90","50","570"]);
+}
+
+#[test]
+fn iterative_cycles_follow_computed_addresses_with_fixed_inputs() {
+    use calc_engine::workbook::IterationSettings;
+    let mut wb = Workbook::new();
+    wb.iteration = Some(IterationSettings { steps: 200, tolerance: 1e-9 });
+    for (address,value) in [
+        ("D1","10"),("E1","B1"),("F1","18"),
+        ("A1","=(INDIRECT(E1)+D1)/2"),("B1","=A1/2"),("C1","=A1+B1"),
+        ("H1","=(OFFSET(H1;0;1)+D1)/2"),("I1","=H1/2"),
+        ("G1",r#"=INDIRECT("G1")+1"#),
+    ] {
+        set(&mut wb,address,value);
+    }
+    let close = |wb: &Workbook, address: &str, expected: f64| {
+        assert!((show(wb,address).parse::<f64>().unwrap()-expected).abs()<1e-7);
+    };
+    close(&wb,"A1",20.0/3.0);
+    close(&wb,"H1",20.0/3.0);
+    assert_eq!(show(&wb,"G1"),"Err:523");
+    set(&mut wb,"D1","18");
+    close(&wb,"A1",12.0);
+    close(&wb,"B1",6.0);
+    set(&mut wb,"E1","F1");
+    close(&wb,"A1",18.0);
+    set(&mut wb,"F1","20");
+    close(&wb,"A1",19.0);
+    close(&ods::load(&ods::save(&wb)).unwrap().wb,"A1",19.0);
+}
+
+#[test]
+fn changing_a_chart_type_preserves_the_title_and_data_and_can_be_undone() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address,value) in [("A1","Month"),("B1","Amount"),("A2","Jan"),("B2","9")] {
+        set(&mut wb,address,value);
+    }
+    let original = ods::Original { package: ods::save_chart(&wb,0).unwrap(), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    let bar = ods::read_chart(&original,&wb,"Chart1").unwrap();
+    ods::set_chart_title(&original,&mut wb,0,"Chart1","Monthly amounts").unwrap();
+    ods::set_chart_kind(&original,&mut wb,0,"Chart1",1).unwrap();
+    let line = String::from_utf8(ods::read_chart(&original,&wb,"Chart1").unwrap()).unwrap();
+    assert_eq!(line.matches(r#"chart:class="chart:line""#).count(),2);
+    assert!(line.contains("Monthly amounts") && line.contains("Analysis.B2:.B2"));
+    wb.undo().unwrap();
+    let restored = String::from_utf8(ods::read_chart(&original,&wb,"Chart1").unwrap()).unwrap();
+    assert_eq!(restored.matches(r#"chart:class="chart:bar""#).count(),2);
+    assert!(restored.contains("Monthly amounts"));
+    wb.undo().unwrap();
+    assert_eq!(ods::read_chart(&original,&wb,"Chart1").unwrap(),bar);
+}
+
+#[test]
+fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    let input = wb.add_sheet("Source").unwrap();
+    for (address,value) in [
+        ("A1","Region"),("B1","Q1"),("C1","Q2"),("A2","North"),("B2","15"),("C2","12"),
+        ("A3","South"),("B3","7"),("C3","6"),
+    ] {
+        set(&mut wb,address,value);
+    }
+    for (r,row) in [["Region","Quarter","Revenue"],["North","Q1","15"],["West","Q3","6"]].iter().enumerate() {
+        for (c,value) in row.iter().enumerate() {
+            wb.set_input(input,r as u32,c as u32,value).unwrap();
+        }
+    }
+    let original = ods::Original { package: ods::save_pivot(&wb,0).unwrap(), sheets: 2 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    let previous = Area {sheet:0,r1:0,c1:0,r2:2,c2:2};
+    let expanded = Area {r2:4,c2:3,..previous};
+    let values = [
+        "tSum - Revenue\ttQuarter\t\t", "tRegion\ttQ1\ttQ2\ttQ3", "tNorth\tn15\tn12\t",
+        "tSouth\tn7\t\t", "tWest\t\t\tn6",
+    ].join("\n");
+    set(&mut wb,"D5","Keep");
+    assert!(ods::resize_pivot(&original,&mut wb,"AnalysisPivot",previous,expanded,&values).is_err());
+    assert_eq!(show(&wb,"A1"),"Region");
+    assert_eq!(show(&wb,"D5"),"Keep");
+    set(&mut wb,"D5","");
+    ods::resize_pivot(&original,&mut wb,"AnalysisPivot",previous,expanded,&values).unwrap();
+    assert_eq!(show(&wb,"D5"),"6");
+    let saved = ods::save_patched(&mut wb,&original).unwrap();
+    let xml = zip::Zip::open(&saved).unwrap().read("content.xml",100000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("$'Analysis'.$A$1:.$D$5"));
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A1"),"Region");
+    assert_eq!(show(&wb,"D5"),"");
+    let restored = ods::save_patched(&mut wb,&original).unwrap();
+    let xml = zip::Zip::open(&restored).unwrap().read("content.xml",100000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("Analysis.A1:.C3"));
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"D5"),"6");
+}
+
+#[test]
+fn criteria_use_the_workbooks_pattern_and_whole_cell_settings() {
+    use calc_engine::workbook::CriteriaPattern;
+    let mut wb = Workbook::new();
+    for (address,value) in [
+        ("A1","North"),("A2","northwest"),("A3","Beta north"),("A4","A+B"),("A5","("),
+        ("D1",r#"=COUNTIF(A1:A5;"N.*")"#),
+        ("D2",r#"=COUNTIF(A1:A5;"north")"#),
+        ("D3",r#"=COUNTIF(A1:A5;"(")"#),
+    ] {
+        set(&mut wb,address,value);
+    }
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb,a)),["2","1","1"]);
+    wb.criteria_whole_cell = false;
+    let wb_partial = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb_partial,a)),["3","3","1"]);
+    wb.criteria_pattern = CriteriaPattern::Literal;
+    let wb_literal = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb_literal,a)),["0","3","1"]);
+    wb.criteria_pattern = CriteriaPattern::Wildcard;
+    wb.criteria_whole_cell = true;
+    set(&mut wb,"D4",r#"=COUNTIF(A1:A5;"N*")"#);
+    assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"D4"),"2");
+}
+
+#[test]
+fn weeknum_matches_openoffice_modes_at_the_year_boundary() {
+    let mut wb = Workbook::new();
+    for (address,formula,result) in [
+        ("A1","=WEEKNUM(DATE(2021;1;3))","Err:511"),
+        ("A2","=WEEKNUM(DATE(2021;1;3);1)","1"),
+        ("A3","=WEEKNUM(DATE(2021;1;3);2)","53"),
+        ("A4","=WEEKNUM(DATE(2021;1;3);21)","53"),
+        ("A5","=WEEKNUM(DATE(2021;1;4);2)","1"),
+        ("A6","=WEEKNUM(DATE(2023;1;1);2)","52"),
+    ] {
+        set(&mut wb,address,formula);
+        assert_eq!(show(&wb,address),result);
+    }
+    let package = ods::save(&wb);
+    let xml = zip::Zip::open(&package).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("of:=ISOWEEKNUM("));
+    let saved = ods::load(&package).unwrap().wb;
+    assert_eq!(show(&saved,"A3"),"53");
+    assert_eq!(show(&saved,"A5"),"1");
+}
+
+#[test]
+fn chart_orientation_updates_the_plot_style_without_changing_series() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address,value) in [("A1","Month"),("B1","Amount"),("A2","Jan"),("B2","9")] {
+        set(&mut wb,address,value);
+    }
+    let original = ods::Original { package: ods::save_chart(&wb,0).unwrap(), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    let initial = ods::read_chart(&original,&wb,"Chart1").unwrap();
+    let text = |wb: &Workbook| String::from_utf8(ods::read_chart(&original,wb,"Chart1").unwrap()).unwrap();
+    ods::set_chart_kind(&original,&mut wb,0,"Chart1",2).unwrap();
+    let horizontal = text(&wb);
+    let plot = horizontal.split_once("<chart:plot-area").unwrap().1.split_once('>').unwrap().0;
+    assert!(plot.contains(r#"chart:style-name="HartOfficePlotOrientation""#), "{plot}");
+    assert!(horizontal.contains(r#"chart:vertical="true""#));
+    assert!(horizontal.contains("Analysis.B2:.B2"));
+    ods::set_chart_kind(&original,&mut wb,0,"Chart1",0).unwrap();
+    assert!(!text(&wb).contains(r#"chart:vertical="true""#));
+    wb.undo().unwrap();
+    assert_eq!(text(&wb),horizontal);
+    wb.undo().unwrap();
+    assert_eq!(ods::read_chart(&original,&wb,"Chart1").unwrap(),initial);
+}
+
+#[test]
+fn month_offsets_clip_dates_and_keep_calendar_month_ends() {
+    let mut wb = Workbook::new();
+    for (a, formula, display) in [
+        ("A1", "=EDATE(DATE(2024;1;31);1)", "45351"),
+        ("A2", r#"=EDATE("2024-02-29";-12)"#, "44985"),
+        ("A3", "=EOMONTH(DATE(2023;12;15);1)", "45322"),
+        ("A4", "=EDATE(DATE(2023;12;15);-1.9)", "45245"),
+        ("A5", "=EOMONTH(DATE(2024;1;31)+0.75;0.9)", "45322"),
+        ("A6", "=EDATE(DATE(2023;12;15))", "Err:504"),
+    ] {
+        set(&mut wb,a,formula);
+        assert_eq!(show(&wb,a),display);
+    }
+    let book = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&book,"A3"),"45322");
+}
+
+#[test]
+fn business_days_count_weekdays_and_unique_holidays_in_both_directions() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1","=DATE(2024;1;6)"),("A2","=DATE(2024;1;1)"),("A3","=DATE(2024;1;12)"),
+        ("B1","=DATE(2024;1;8)"),("B2","=DATE(2024;1;8)"),("B3","=DATE(2024;1;7)"),("B4","=DATE(2024;1;3)"),
+        ("D1","=WORKDAY(A1;0;B1:B4)"),("D2","=WORKDAY(A1;1;B1:B4)"),("D3","=WORKDAY(A1;-1;B1:B4)"),
+        ("D4","=NETWORKDAYS(A2;A3;B1:B4)"),("D5","=NETWORKDAYS(A3;A2;B1:B4)"),
+    ] {
+        set(&mut wb,address,value);
+    }
+    assert_eq!(["D1","D2","D3","D4","D5"].map(|a| show(&wb,a)),["45297","45300","45296","8","-8"]);
+    set(&mut wb,"B2","=DATE(2024;1;9)");
+    assert_eq!(show(&wb,"D2"),"45301");
+    assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"D4"),"7");
+}
+
+#[test]
+fn inserted_charts_survive_save_and_follow_structural_edits() {
+    use calc_engine::workbook::{Area, LineOp};
+
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address, value) in [
+        ("A1", "Category"), ("B1", "Value"), ("A2", "North"), ("B2", "12"),
+        ("A3", "South"), ("B3", "9"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 1 };
+    assert!(ods::insert_chart(None, &mut wb, Area { r2: 0, ..source }, 1, "").is_err());
+    ods::insert_chart(None, &mut wb, source, 1, "Sales & volume").unwrap();
+    assert!(ods::read_chart(None, &wb, "HartChart1").is_ok());
+    wb.undo().unwrap();
+    assert!(ods::read_chart(None, &wb, "HartChart1").is_err());
+    wb.redo().unwrap();
+    let blank_saved = ods::save(&wb);
+    let pkg = zip::Zip::open(&blank_saved).unwrap();
+    let before = pkg.read("HartChart1/content.xml", 100_000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&before).unwrap().contains("Sales &amp; volume"));
+    assert!(std::str::from_utf8(&before).unwrap().contains("Analysis.B2:.B3"));
+
+    let original = ods::Original { package: blank_saved, sheets: 1 };
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    ods::insert_chart(Some(&original), &mut loaded, source, 2, "Count").unwrap();
+    let op = LineOp { sheet: 0, rows: true, at: 0, n: 1, insert: true };
+    assert!(loaded.edit_lines(LineOp { insert: false, ..op }).is_err());
+    loaded.edit_lines(op).unwrap();
+    let preview = String::from_utf8(ods::read_chart(&original, &loaded, "HartChart2").unwrap()).unwrap();
+    assert!(preview.contains("Analysis.B3:.B4"));
+    loaded.undo().unwrap();
+    assert!(String::from_utf8(ods::read_chart(&original, &loaded, "HartChart2").unwrap()).unwrap().contains("Analysis.B2:.B3"));
+    loaded.redo().unwrap();
+
+    let saved = ods::save_patched(&mut loaded, &original).unwrap();
+    let pkg = zip::Zip::open(&saved).unwrap();
+    for path in ["HartChart1/content.xml", "HartChart2/content.xml"] {
+        let chart = pkg.read(path, 100_000).unwrap().unwrap();
+        assert!(std::str::from_utf8(&chart).unwrap().contains("Analysis.B3:.B4"));
+    }
+    let content = pkg.read("content.xml", 100_000).unwrap().unwrap();
+    let content = std::str::from_utf8(&content).unwrap();
+    assert_eq!(content.matches("<table:shapes>").count(), 1);
+    assert!(content.contains("./HartChart1") && content.contains("./HartChart2"));
+    let manifest = pkg.read("META-INF/manifest.xml", 100_000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&manifest).unwrap().contains("HartChart2/content.xml"));
+}
+
+#[test]
+fn days360_distinguishes_us_and_european_month_end_conventions() {
+    let mut wb = Workbook::new();
+    for (cell, formula, expected) in [
+        ("A1", "=DAYS360(DATE(2024;1;1);DATE(2024;1;31))", "30"),
+        ("A2", "=DAYS360(DATE(2024;1;1);DATE(2024;1;31);1)", "29"),
+        ("A3", "=DAYS360(DATE(2024;2;29);DATE(2024;3;31);0)", "30"),
+        ("A4", "=DAYS360(DATE(2024;2;29);DATE(2024;3;31);1)", "31"),
+        ("A5", "=DAYS360(DATE(2024;3;31);DATE(2024;2;29);0)", "-31"),
+        ("A6", "=DAYS360(DATE(2024;2;29);DATE(2025;2;28);0)", "358"),
+        ("A7", "=DAYS360(DATE(2024;1;31)+0.75;DATE(2024;1;31)+0.25)", "0"),
+        ("A8", "=DAYS360(DATE(2024;1;31))", "Err:511"),
+    ] {
+        set(&mut wb, cell, formula);
+        assert_eq!(show(&wb, cell), expected, "{formula}");
+    }
+}
+
+#[test]
+fn yearfrac_keeps_annual_basis_and_leap_anniversary_rules() {
+    let mut wb = Workbook::new();
+    for (cell, formula, expected) in [
+        ("A1", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);0)", 1.0),
+        ("A2", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);1)", 365.0 / 366.0),
+        ("A3", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);2)", 365.0 / 360.0),
+        ("A4", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);3)", 1.0),
+        ("A5", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);4)", 359.0 / 360.0),
+        ("A6", "=YEARFRAC(DATE(2025;3;1);DATE(2024;2;29);1)", 1.0),
+        ("A7", "=YEARFRAC(DATE(2024;7;1);DATE(2026;5;15);1)", 2.0 - 47.0 / 366.0),
+        ("A8", "=YEARFRAC(DATE(2023;7;1);DATE(2024;6;30);1)", 1.0),
+        ("A9", "=YEARFRAC(DATE(2024;7;1);DATE(2025;6;30);1)", 364.0 / 366.0),
+    ] {
+        set(&mut wb, cell, formula);
+        let actual = show(&wb, cell).parse::<f64>().unwrap();
+        assert!((actual - expected).abs() < 1e-9, "{formula}: {actual}");
+    }
+    set(&mut wb, "A10", "=YEARFRAC(DATE(2024;1;1);DATE(2024;12;31);5)");
+    assert_eq!(show(&wb, "A10"), "Err:502");
+    let saved = ods::save(&wb);
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "A7"), show(&wb, "A7"));
+}
+
+#[test]
+fn volatile_cells_and_dependants_recalculate_after_an_unrelated_edit() {
+    let mut wb = Workbook::new();
+    wb.now = 45_290.25;
+    set(&mut wb, "A1", "=RAND()");
+    set(&mut wb, "B1", "=A1*2");
+    set(&mut wb, "A2", "=NOW()");
+    set(&mut wb, "B2", "=TODAY()");
+    let random = wb.value_at(0, 0, 0);
+    wb.now = 45_291.75;
+
+    assert_eq!(set(&mut wb, "D1", "9"), 4);
+    let current = wb.value_at(0, 0, 0);
+    assert_ne!(current, random);
+    let Value::Num(n) = current else { panic!("RAND did not return a number") };
+    assert!((0.0..1.0).contains(&n));
+    assert_eq!(wb.value_at(0, 0, 1), Value::Num(2.0 * n));
+    assert_eq!(wb.value_at(0, 1, 0), Value::Num(45_291.75));
+    assert_eq!(wb.value_at(0, 1, 1), Value::Num(45_291.0));
+
+    set(&mut wb, "A1", "17");
+    set(&mut wb, "A3", "=7");
+    assert_eq!(set(&mut wb, "D1", "10"), 2);
+    assert_eq!(wb.value_at(0, 0, 1), Value::Num(34.0));
+}
+
+
+#[test]
+fn native_chart_axis_titles_preserve_literal_spaces_and_series_links() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address, value) in [("A1", "Period"), ("B1", "Revenue"), ("A2", "Q1"), ("B2", "4")] {
+        set(&mut wb, address, value);
+    }
+    let package = ods::save_chart(&wb, 0).unwrap();
+    assert_eq!(unsafe { calc_engine::wb_load(package.as_ptr(), package.len()) }, 1);
+    let labels = b"Chart1\nCalendar  quarter\nRevenue & cost";
+    assert_eq!(unsafe { calc_engine::wb_chart_axes(0, labels.as_ptr(), labels.len()) }, 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe {
+        std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec()
+    };
+    let package = zip::Zip::open(&saved).unwrap();
+    let data = package.read("Chart1/content.xml", 100_000).unwrap().unwrap();
+    let chart = std::str::from_utf8(&data).unwrap();
+    assert!(chart.contains("<text:p>Calendar  quarter</text:p>"));
+    assert!(chart.contains("<text:p>Revenue &amp; cost</text:p>"));
+    assert!(chart.contains("Analysis.B2:.B2"));
+}
+
+#[test]
+fn paired_statistics_use_numeric_pairs_and_openoffice_shape_rules() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "1"), ("A2", "2"), ("A3", "4"), ("A4", "missing"),
+        ("B1", "2"), ("B2", "3"), ("B3", "7"), ("B4", "12"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    set(&mut wb, "C1", "=SLOPE(B1:B4;A1:A4)");
+    let slope = show(&wb, "C1").parse::<f64>().unwrap();
+    assert!((slope - 12.0 / 7.0).abs() < 1e-9);
+    set(&mut wb, "C2", "=FORECAST(4;{3;5;7};{1;2;3})");
+    assert_eq!(show(&wb, "C2"), "9");
+    set(&mut wb, "C3", "=COVAR(B1:B2;A1:A3)");
+    assert_eq!(show(&wb, "C3"), "Err:502");
+    set(&mut wb, "C4", "=STEYX(B1:B2;A1:A2)");
+    assert_eq!(show(&wb, "C4"), "#VALUE!");
+    set(&mut wb, "C5", "=SLOPE(2;1)");
+    assert_eq!(show(&wb, "C5"), "#DIV/0!");
+    set(&mut wb, "C6", "=COVAR(TRUE();9)");
+    assert_eq!(show(&wb, "C6"), "0");
+}
+
+
+#[test]
+fn authored_numeric_limits_follow_inserted_columns() {
+    use calc_engine::workbook::{Area, LineOp};
+
+    let mut wb = Workbook::new();
+    let condition = "cell-content-is-whole-number() and cell-content-is-between([Sheet1.$B$1],[Sheet1.$C$1])";
+    let target = Area { sheet: 0, r1: 0, c1: 0, r2: 0, c2: 0 };
+    wb.set_validation(target, condition).unwrap();
+    set(&mut wb, "B1", "1");
+    set(&mut wb, "C1", "10");
+    wb.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
+    assert_eq!(wb.validations[&0].condition,
+        "cell-content-is-whole-number() and cell-content-is-between([Sheet1.$C$1],[Sheet1.$D$1])");
+    wb.undo().unwrap();
+    assert_eq!(wb.validations[&0].condition, condition);
+}
+
+#[test]
+fn linest_records_native_two_column_statistics() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "1"), ("A2", "2"), ("A3", "4"), ("A4", "8"),
+        ("B1", "2"), ("B2", "3"), ("B3", "7"), ("B4", "16"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    wb.fill_matrix(0, 0, 3, "=LINEST(B1:B4;A1:A4;1;1)").unwrap();
+    assert_eq!(show(&wb, "D1"), "2.052173913");
+    assert_eq!(show(&wb, "E4"), "2");
+    let saved = ods::save(&wb);
+    let reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "D2"), "0.1266106068");
+    assert_eq!(show(&reopened, "E5"), "0.9217391304");
+    wb.fill_matrix(0, 0, 6, "=LINEST(B1:B2;A1:A2;1;1)").unwrap();
+    assert_eq!(show(&wb, "G4"), "#N/A");
+    assert_eq!(show(&wb, "H4"), "0");
+    set(&mut wb, "I1", "=ISTEXT(G4)");
+    assert_eq!(show(&wb, "I1"), "TRUE");
+}
+
+
+#[test]
+fn linest_fits_multiple_predictors_in_both_orientations() {
+    let mut wb = Workbook::new();
+    for (row, x1, x2, y) in [
+        (1, 1, 2, "-3"), (2, 2, 2, "-1"), (3, 4, 0, "9"),
+        (4, 5, 1, "8.5"), (5, 7, 3, "6"), (6, 9, 4, "7"),
+    ] {
+        set(&mut wb, &format!("A{row}"), &x1.to_string());
+        set(&mut wb, &format!("B{row}"), &x2.to_string());
+        set(&mut wb, &format!("C{row}"), y);
+        set(&mut wb, &format!("D{row}"), &x1.to_string());
+        set(&mut wb, &format!("E{row}"), &(2 * x1).to_string());
+    }
+
+    wb.fill_matrix(0, 0, 6, "=LINEST(C1:C6;A1:B6;1;1)").unwrap();
+    for (address, expected) in [
+        ("G1", -3.0797413793), ("H1", 2.0247844828), ("I1", 1.1271551724),
+        ("G2", 0.0895974754), ("H2", 0.0420810866), ("I2", 0.2003460455),
+        ("G4", 1196.1524590164),
+    ] {
+        let actual = show(&wb, address).parse::<f64>().unwrap();
+        assert!((actual - expected).abs() < 1e-8, "{address}: {actual}");
+    }
+    assert_eq!(show(&wb, "I3"), "#N/A");
+
+    set(&mut wb, "K1", "=LINEST(TRANSPOSE(C1:C6);TRANSPOSE(A1:B6))");
+    assert_eq!(show(&wb, "K1"), show(&wb, "G1"));
+    set(&mut wb, "K2", "=LINEST(C1:C6;D1:E6)");
+    assert_eq!(show(&wb, "K2"), "#VALUE!");
+}

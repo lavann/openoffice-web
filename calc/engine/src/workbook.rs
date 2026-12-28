@@ -1,7 +1,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, Moved, MAX_COL, MAX_ROW, SAME_SHEET};
 use crate::value::{self, err, Fmt, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
@@ -25,6 +25,7 @@ impl Hasher for Fx {
 pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 pub const MAX_SHEETS: usize = 256;
+pub(crate) const MAX_NATIVE_ARRAY_CELLS: usize = 4096;
 const CLEAN: u8 = 0;
 const DIRTY: u8 = 1;
 const ON_STACK: u8 = 2;
@@ -47,6 +48,16 @@ impl Area {
     pub fn contains(&self, row: u32, col: u32) -> bool {
         row >= self.r1 && row <= self.r2 && col >= self.c1 && col <= self.c2
     }
+}
+
+#[derive(Clone)]
+pub(crate) struct NativeArray {
+    pub area: Area,
+    pub evaluated: bool,
+}
+
+pub(crate) fn areas_overlap(a: Area, b: Area) -> bool {
+    a.sheet == b.sheet && a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +112,8 @@ struct Listener {
 }
 
 pub struct Sheet {
+    // Original half-open row intervals, with true for filter-hidden rows.
+    pub(crate) hidden: Vec<(u32, u32, bool)>,
     pub name: String,
     pub cols: Vec<Column>,
     pub protected: bool,
@@ -115,6 +128,7 @@ impl Sheet {
         Sheet {
             name: name.to_string(),
             cols: Vec::new(),
+            hidden: Vec::new(),
             protected: false,
             protection_key: None,
             listeners: Vec::new(),
@@ -292,12 +306,254 @@ impl LineOp {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct RowVisibility {
+    pub sheet: u16,
+    pub start: u32,
+    pub end: u32,
+    pub hidden: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilterOperator {
+    Contains, Equal, NotEqual, Less, AtMost, Greater, AtLeast,
+}
+
+impl FilterOperator {
+    pub(crate) fn parse(operator: &str) -> Option<Self> {
+        Some(match operator {
+            "match" => Self::Contains,
+            "=" => Self::Equal,
+            "!=" => Self::NotEqual,
+            "<" => Self::Less,
+            "<=" => Self::AtMost,
+            ">" => Self::Greater,
+            ">=" => Self::AtLeast,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::Contains => "match",
+            Self::Equal => "=",
+            Self::NotEqual => "!=",
+            Self::Less => "<",
+            Self::AtMost => "<=",
+            Self::Greater => ">",
+            Self::AtLeast => ">=",
+        }
+    }
+
+    pub(crate) fn numeric(self) -> bool {
+        self != Self::Contains
+    }
+}
+
+#[derive(Clone)]
+pub struct FilterCriteria {
+    pub name: String,
+    pub first_col: u32,
+    pub last_col: u32,
+    pub field: Option<u32>,
+    pub query: String,
+    pub(crate) operator: FilterOperator,
+}
+
+#[derive(Clone)]
+pub struct GridFilter {
+    pub start: u32,
+    pub matches: Vec<bool>,
+    pub active: bool,
+    pub criteria: Option<FilterCriteria>,
+    pub original_rows: Option<(u32, u32)>,
+}
+
+impl GridFilter {
+    pub fn at(&self, row: u32) -> Option<bool> {
+        row.checked_sub(self.start)
+            .and_then(|index| self.matches.get(index as usize)).copied()
+            .or_else(|| self.original_rows.filter(|&(start, end)| start <= row && row < end).map(|_| true))
+    }
+
+    fn clear(&mut self) {
+        self.active = false;
+        self.matches.fill(true);
+    }
+
+    fn edit_lines(&mut self, op: LineOp) {
+        if op.rows {
+            self.original_rows = self.original_rows.and_then(|(start, end)| op.span(start, end - 1))
+                .map(|(start, end)| (start, end + 1));
+        }
+        if self.matches.is_empty() {
+            return;
+        }
+        if !op.rows {
+            if let Some(criteria) = &mut self.criteria {
+                let columns = op.span(criteria.first_col, criteria.last_col);
+                let field = match criteria.field {
+                    Some(col) => op.index(col).map(Some),
+                    None => Some(None),
+                };
+                if let (Some((first, last)), Some(field)) = (columns, field) {
+                    (criteria.first_col, criteria.last_col, criteria.field) = (first, last, field);
+                } else {
+                    self.clear();
+                }
+            }
+            return;
+        }
+        let old_start = self.start;
+        let Some((lo, hi)) = op.span(old_start, old_start + self.matches.len() as u32 - 1) else {
+            self.matches.clear();
+            self.active = false;
+            return;
+        };
+        if self.criteria.is_some() {
+            match old_start.checked_sub(1).and_then(|header| op.index(header)) {
+                Some(row) => self.start = row + 1,
+                None => {
+                    self.start = lo;
+                    self.clear();
+                }
+            }
+        } else {
+            self.start = lo;
+        }
+        if hi < self.start {
+            self.matches.clear();
+            self.active = false;
+            return;
+        }
+        let previous = std::mem::replace(&mut self.matches, vec![true; (hi - self.start + 1) as usize]);
+        for (offset, visible) in previous.into_iter().enumerate() {
+            if let Some(row) = op.index(old_start + offset as u32).filter(|r| *r >= self.start && *r <= hi) {
+                self.matches[(row - self.start) as usize] = visible;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ValidationAlert {
+    Stop,
+    Warning,
+    Information,
+    Disabled,
+}
+
+impl ValidationAlert {
+    pub(crate) fn from_index(index: u32) -> Option<Self> {
+        Some(match index {
+            0 => Self::Stop,
+            1 => Self::Warning,
+            2 => Self::Information,
+            3 => Self::Disabled,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::Stop => "stop",
+            Self::Warning => "warning",
+            Self::Information => "information",
+            Self::Disabled => "none",
+        }
+    }
+}
+
+#[derive(Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ValidationRule {
+    pub condition: String,
+    pub(crate) alert: ValidationAlert,
+    pub(crate) title: String,
+    pub(crate) message: String,
+}
+
+impl ValidationRule {
+    pub(crate) fn is_default_alert(&self) -> bool {
+        self.alert == ValidationAlert::Stop && self.title.is_empty() && self.message.is_empty()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PivotEdit {
+    pub area: Area,
+    pub method: Option<u32>,
+    pub swapped_axes: bool,
+}
+
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
+    ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
+    Visibility(Vec<RowVisibility>),
+    Filter { sheet: u16, before: Option<GridFilter> },
+    Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
+    Comment { key: u64, before: Option<String> },
+    Chart { part: String, before: Option<ChartChanges> },
+    Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
+    Width { key: (u16, u32), before: Option<u32> },
+    Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges> },
+}
+
+// Most source cells have only one dependent. Store that ID inline instead of
+// allocating a separate vector for every cell in a long calculation chain.
+enum Dependents {
+    One(u32),
+    Many(Vec<u32>),
+}
+
+impl Dependents {
+    fn add(&mut self, id: u32) {
+        match self {
+            Self::One(first) => *self = Self::Many(vec![*first, id]),
+            Self::Many(ids) => ids.push(id),
+        }
+    }
+
+    fn ids(&self) -> &[u32] {
+        match self {
+            Self::One(id) => std::slice::from_ref(id),
+            Self::Many(ids) => ids,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct IterationSettings {
+    pub steps: u32,
+    pub tolerance: f64,
+}
+
+type MatrixResults = FxMap<u64, Result<Vec<Vec<Value>>, u16>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CriteriaPattern {
+    Literal,
+    RegularExpression,
+    Wildcard,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ChartKind {
+    Column,
+    Line,
+    HorizontalBar,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct ChartChanges {
+    pub title: Option<String>,
+    pub kind: Option<ChartKind>,
+    pub source: Option<Area>,
+    pub data_range: Option<Area>,
+    pub axis_titles: Option<[String; 2]>,
 }
 
 pub struct Workbook {
@@ -305,16 +561,21 @@ pub struct Workbook {
     pub formulas: Vec<FCell>,
     free: Vec<u32>,
     pub null_date: i64,
+    pub iteration: Option<IterationSettings>,
     pub names: Vec<(String, Area)>,
     // Names defined in a loaded file that this build cannot evaluate (upper case).
     pub unsupported_names: Vec<String>,
     name_index: FxMap<String, Area>,
-    cell_deps: FxMap<u64, Vec<u32>>,
+    pub(crate) name_last_sheet: FxMap<String, u16>,
+    cell_deps: FxMap<u64, Dependents>,
     pending: Vec<(u16, u32, u32)>,
     dirty: Vec<u32>,
+    volatile: BTreeSet<u32>,
     pub now: f64,
     // Whether = < > on text distinguish upper and lower case (document setting).
     pub case_sensitive: bool,
+    pub criteria_pattern: CriteriaPattern,
+    pub criteria_whole_cell: bool,
     pub rng: std::cell::Cell<u64>,
     // When set, edits are recorded for undo and for saving back into the original file.
     pub tracking: bool,
@@ -322,6 +583,16 @@ pub struct Workbook {
     // Formatting travels with copied, moved and sorted cells. For a cell whose content came
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
+    pub comments: FxMap<u64, String>,
+    pub(crate) chart_changes: FxMap<String, ChartChanges>,
+    pub(crate) resized_pivots: FxMap<String, PivotEdit>,
+    pub widths: FxMap<(u16, u32), u32>,
+    pub heights: FxMap<(u16, u32), u32>,
+    pub row_visibility: Vec<RowVisibility>,
+    pub(crate) native_arrays: Vec<NativeArray>,
+    pub grid_filters: FxMap<u16, GridFilter>,
+    pub(crate) database_range_names: Vec<String>,
+    pub validations: FxMap<u64, Rc<ValidationRule>>,
     current: Vec<Change>,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -358,18 +629,33 @@ impl Workbook {
             formulas: Vec::new(),
             free: Vec::new(),
             null_date: value::NULL_DATE_1899,
+            iteration: None,
             names: Vec::new(),
             unsupported_names: Vec::new(),
             name_index: FxMap::default(),
+            name_last_sheet: FxMap::default(),
             cell_deps: FxMap::default(),
             pending: Vec::new(),
             dirty: Vec::new(),
+            volatile: BTreeSet::new(),
             now: 0.0,
             case_sensitive: true,
+            criteria_pattern: CriteriaPattern::RegularExpression,
+            criteria_whole_cell: true,
             rng: std::cell::Cell::new(0x9e37_79b9_7f4a_7c15),
             tracking: false,
             edited: FxMap::default(),
             style_from: FxMap::default(),
+            comments: FxMap::default(),
+            chart_changes: FxMap::default(),
+            resized_pivots: FxMap::default(),
+            widths: FxMap::default(),
+            heights: FxMap::default(),
+            row_visibility: Vec::new(),
+            native_arrays: Vec::new(),
+            grid_filters: FxMap::default(),
+            database_range_names: Vec::new(),
+            validations: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
             undo: Vec::new(),
@@ -477,7 +763,11 @@ impl Workbook {
             return src.to_string();
         }
         let mut out = String::new();
-        formula::print(&f.expr, odf, &|i| self.sheets.get(i as usize).map(|s| s.name.clone()).unwrap_or_default(), &mut out);
+        let expr = match &f.expr {
+            Expr::Func(formula::F::Index, args) if self.evaluated_array_at(f.sheet, f.row, f.col).is_some() => &args[0],
+            expr => expr,
+        };
+        formula::print(expr, odf, &|i| self.sheets.get(i as usize).map(|s| s.name.clone()).unwrap_or_default(), &mut out);
         out
     }
 
@@ -549,7 +839,7 @@ impl Workbook {
         Input::Text(text.into())
     }
 
-    fn resolve(&self, r: &CRef, home: u16) -> Option<u16> {
+    pub(crate) fn resolve(&self, r: &CRef, home: u16) -> Option<u16> {
         let s = if r.sheet == SAME_SHEET { home as i32 } else { r.sheet };
         if s >= 0 && (s as usize) < self.sheets.len() {
             Some(s as u16)
@@ -575,8 +865,21 @@ impl Workbook {
     fn collect_refs(&self, e: &Expr, home: u16, out: &mut Vec<Area>) {
         match e {
             Expr::Ref(r) => out.extend(self.area(r, r, home)),
-            Expr::Range(a, b) => out.extend(self.area(a, b, home)),
-            Expr::Name(n) => out.extend(self.named(n)),
+            Expr::Range(a, b) => {
+                if let (Some(area), Some(last)) = (self.area(a, b, home), self.resolve(b, home)) {
+                    for sheet in area.sheet.min(last)..=area.sheet.max(last) {
+                        out.push(Area { sheet, ..area });
+                    }
+                }
+            }
+            Expr::Name(n) => {
+                if let Some(area) = self.named(n) {
+                    let last = self.name_last_sheet.get(&n.to_uppercase()).copied().unwrap_or(area.sheet);
+                    for sheet in area.sheet.min(last)..=area.sheet.max(last) {
+                        out.push(Area { sheet, ..area });
+                    }
+                }
+            }
             Expr::Neg(x) | Expr::Plus(x) | Expr::Percent(x) | Expr::Paren(x) => self.collect_refs(x, home, out),
             Expr::Bin(_, a, b) => {
                 self.collect_refs(a, home, out);
@@ -614,7 +917,9 @@ impl Workbook {
         let refs = std::mem::take(&mut self.formulas[f as usize].refs);
         for a in refs.iter() {
             if a.is_cell() {
-                self.cell_deps.entry(cell_key(a.sheet, a.r1, a.c1)).or_default().push(f);
+                self.cell_deps.entry(cell_key(a.sheet, a.r1, a.c1))
+                    .and_modify(|ids| ids.add(f))
+                    .or_insert(Dependents::One(f));
                 continue;
             }
             let sh = &mut self.sheets[a.sheet as usize];
@@ -638,10 +943,21 @@ impl Workbook {
         let refs = std::mem::take(&mut self.formulas[f as usize].refs);
         for a in refs.iter() {
             if a.is_cell() {
-                if let Some(list) = self.cell_deps.get_mut(&cell_key(a.sheet, a.r1, a.c1)) {
-                    if let Some(i) = list.iter().position(|&x| x == f) {
-                        list.swap_remove(i);
+                let key = cell_key(a.sheet, a.r1, a.c1);
+                match self.cell_deps.get_mut(&key) {
+                    Some(Dependents::One(id)) if *id == f => {
+                        self.cell_deps.remove(&key);
                     }
+                    Some(Dependents::Many(ids)) => {
+                        if let Some(index) = ids.iter().position(|&id| id == f) {
+                            ids.swap_remove(index);
+                            if ids.len() == 1 {
+                                let remaining = ids[0];
+                                self.cell_deps.insert(key, Dependents::One(remaining));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
                 continue;
             }
@@ -659,6 +975,7 @@ impl Workbook {
     }
 
     fn drop_formula(&mut self, f: u32) {
+        self.volatile.remove(&f);
         self.unregister(f);
         let fc = &mut self.formulas[f as usize];
         fc.live = false;
@@ -705,6 +1022,7 @@ impl Workbook {
         let mut refs = Vec::new();
         self.collect_refs(&expr, sheet, &mut refs);
         let fixed_error = if self.has_undefined_name(&expr) { err::NO_NAME } else { 0 };
+        let volatile = expr.is_volatile();
         let fc = FCell {
             expr,
             value: Value::Empty,
@@ -732,11 +1050,36 @@ impl Workbook {
             }
         };
         self.store(sheet, row, col, Some(Cell::Formula(f)));
+        if volatile {
+            self.volatile.insert(f);
+        }
         self.register(f);
         self.dirty.push(f);
     }
 
-    fn check_editable(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
+    pub(crate) fn evaluated_array_at(&self, sheet: u16, row: u32, col: u32) -> Option<Area> {
+        self.native_arrays.iter().find(|array| {
+            array.evaluated && array.area.sheet == sheet && array.area.contains(row, col)
+        }).map(|array| array.area)
+    }
+
+    pub(crate) fn check_array_edit(&self, target: Area) -> Result<(), String> {
+        if self.native_arrays.iter().any(|array| areas_overlap(array.area, target)) {
+            return Err("This edit would change part of a native array formula.".into());
+        }
+        Ok(())
+    }
+
+    fn formula_context(&self, fc: &FCell) -> Ctx<'_> {
+        let matrix = self.evaluated_array_at(fc.sheet, fc.row, fc.col);
+        Ctx {
+            wb: self, sheet: fc.sheet,
+            row: matrix.map_or(fc.row, |area| area.r1),
+            col: matrix.map_or(fc.col, |area| area.c1),
+        }
+    }
+
+    pub(crate) fn check_editable(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
         let sh = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
         if row >= MAX_ROW || col >= MAX_COL {
             return Err("That cell is outside the sheet.".to_string());
@@ -748,8 +1091,64 @@ impl Workbook {
     }
 
     // Stores typed input without recalculating; call `finish_edit` afterwards.
+    /// Place a native ODS array. Its members share the anchor expression and recalculate live.
+    /// Preflight the entire target before writing so a collision cannot partially fill it.
+    pub fn fill_matrix(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        let source = text.strip_prefix('=').ok_or("Enter a matrix formula beginning with =.")?;
+        let expr = self.compile(source, false).map_err(|e| value::err_string(e))?;
+        if !Ctx::is_native_matrix_expression(&expr) {
+            return Err("Enter a matrix expression or a sheet range.".into());
+        }
+        let ctx = Ctx { wb: self, sheet, row, col };
+        let matrix = ctx.native_matrix(&expr).map_err(value::err_string)?;
+        let height = matrix.len() as u32;
+        let width = matrix[0].len() as u32;
+        if height as usize * width as usize > MAX_NATIVE_ARRAY_CELLS {
+            return Err(format!("A native array can contain up to {} live result cells.", MAX_NATIVE_ARRAY_CELLS));
+        }
+        if row + height > MAX_ROW || col + width > MAX_COL {
+            return Err("The matrix result extends beyond the sheet.".into());
+        }
+        self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 })?;
+        let mut refs = Vec::new();
+        self.collect_refs(&expr, sheet, &mut refs);
+        if refs.iter().any(|a| a.sheet == sheet && a.r1 < row + height && a.r2 >= row
+            && a.c1 < col + width && a.c2 >= col)
+        {
+            return Err("The result would overwrite a referenced cell.".into());
+        }
+        for r in row..row + height {
+            for c in col..col + width {
+                if self.cell(sheet, r, c).is_some() {
+                    return Err("Clear the matrix output area before filling it.".into());
+                }
+            }
+        }
+        let before = self.native_arrays.clone();
+        self.native_arrays.push(NativeArray {
+            area: Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 },
+            evaluated: true,
+        });
+        for r in 0..height {
+            for c in 0..width {
+                let cell_row = row + r;
+                let cell_col = col + c;
+                let formula = Expr::Func(formula::F::Index, vec![
+                    expr.clone(), Expr::Num((r + 1) as f64), Expr::Num((c + 1) as f64),
+                ]);
+                self.record(sheet, cell_row, cell_col);
+                self.put_formula(sheet, cell_row, cell_col, formula, None, Fmt::General, None);
+                self.pending.push((sheet, cell_row, cell_col));
+            }
+        }
+        Ok(self.finish_cells(Some(before)))
+    }
+
+    // Sets a cell without recalculating or closing the undo step. Use `finish_edit` afterwards.
     pub fn set_deferred(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
+        self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row, c2: col })?;
         self.record(sheet, row, col);
         match self.classify(sheet, text) {
             Input::Empty => self.store(sheet, row, col, None),
@@ -776,21 +1175,136 @@ impl Workbook {
         Ok(self.finish_edit())
     }
 
+    pub fn set_input_in_range_list(&mut self, sheet: u16, row: u32, col: u32, text: &str,
+        list: Area, allow_empty: bool,
+    ) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        let input = self.classify(sheet, text);
+        if matches!(input, Input::Empty) && allow_empty {
+            return self.set_input(sheet, row, col, text);
+        }
+        let source = self.sheets.get(list.sheet as usize).ok_or("The list sheet is missing.")?;
+        let folded = if let Input::Text(text) = &input { text.to_lowercase() } else { String::new() };
+        let end = (list.c2 + 1).min(source.cols.len() as u32);
+        let found = (list.c1..end).any(|column| {
+            let (_, values) = source.cols[column as usize].slice(list.r1, list.r2);
+            values.iter().any(|cell| match (&input, self.cell_value(cell)) {
+                (Input::Text(_), Value::Text(candidate)) => folded == candidate.to_lowercase(),
+                (Input::Num(a, _), Value::Num(b)) => *a == b,
+                _ => false,
+            })
+        });
+        if !found {
+            return Err("Enter a value from the allowed range.".into());
+        }
+        self.set_input(sheet, row, col, text)
+    }
+
+    pub(crate) fn set_input_in_numeric_bounds(
+        &mut self, sheet: u16, row: u32, col: u32, text: &str, lower: &str, upper: &str,
+        whole: bool, allow_empty: bool,
+    ) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        let input = self.classify(sheet, text);
+        if matches!(input, Input::Empty) && allow_empty {
+            return self.set_input(sheet, row, col, text);
+        }
+        let bound = |raw: &str| -> Option<f64> {
+            if let Ok(value) = raw.parse::<f64>() {
+                return value.is_finite().then_some(value);
+            }
+            let (first, last) = formula::parse_odf_address(raw, &|name| self.sheet_index(name))?;
+            let source = self.area(&first, &last, sheet)?;
+            if !source.is_cell() {
+                return None;
+            }
+            match self.value_at(source.sheet, source.r1, source.c1) {
+                Value::Num(value) => Some(value),
+                Value::Bool(value) => Some(value as u8 as f64),
+                _ => None,
+            }
+        };
+        if let (Input::Num(value, _), Some(min), Some(max)) = (input, bound(lower), bound(upper)) {
+            if (!whole || value.fract() == 0.0) && min <= value && value <= max {
+                return self.set_input(sheet, row, col, text);
+            }
+        }
+        Err("Enter a number within the allowed bounds.".into())
+    }
+
     // Recalculates after one or more deferred edits and closes them as a single undo step.
     pub fn finish_edit(&mut self) -> usize {
+        self.finish_cells(None)
+    }
+
+    fn finish_cells(&mut self, array_before: Option<Vec<NativeArray>>) -> usize {
+        self.finish_changes(|changes| match array_before {
+            Some(before) => Step::ArrayCells { changes, before },
+            None => Step::Cells(changes),
+        })
+    }
+
+    fn finish_changes(&mut self, step: impl FnOnce(Vec<Change>) -> Step) -> usize {
         let n = self.recalc();
         if self.current.len() > MAX_UNDO_CELLS {
             self.current.clear();
             self.undo.clear();
             self.redo.clear();
         } else if !self.current.is_empty() {
-            self.undo.push(Step::Cells(std::mem::take(&mut self.current)));
+            let changes = std::mem::take(&mut self.current);
+            self.undo.push(step(changes));
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
             }
         }
         n
+    }
+
+    pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str,
+        method: Option<u32>, swapped_axes: Option<bool>,
+    ) -> Result<usize, String> {
+        if (old.sheet, old.r1, old.c1) != (new.sheet, new.r1, new.c1) {
+            return Err("Refresh the pivot at its current anchor cell.".into());
+        }
+        self.check_editable(new.sheet, new.r2, new.c2)?;
+        let report = Area { r2: old.r2.max(new.r2), c2: old.c2.max(new.c2), ..old };
+        self.check_array_edit(report)?;
+        let sheet = &self.sheets[report.sheet as usize];
+        let end = (report.c2 + 1).min(sheet.cols.len() as u32);
+        for column in report.c1..end {
+            let (rows, _) = sheet.cols[column as usize].slice(report.r1, report.r2);
+            if rows.iter().any(|&row| !old.contains(row, column)) {
+                return Err("The resized pivot would overwrite cells outside the existing report.".into());
+            }
+        }
+        let rows: Vec<Vec<&str>> = data.split('\n').map(|line| line.split('\t').collect()).collect();
+        if rows.len() != (new.r2 - new.r1 + 1) as usize || rows.iter().any(|row| {
+            row.len() != (new.c2 - new.c1 + 1) as usize || row.iter().any(|field| {
+                !field.is_empty() && !field.starts_with('t')
+                    && !field.strip_prefix('n').is_some_and(|n| n.parse::<f64>().is_ok_and(f64::is_finite))
+            })
+        }) {
+            return Err("The pivot results do not match the new report dimensions.".into());
+        }
+        for r in report.r1..=report.r2 {
+            for c in report.c1..=report.c2 {
+                let field = rows.get((r - report.r1) as usize).and_then(|row| row.get((c - report.c1) as usize))
+                    .copied().unwrap_or("");
+                if let Some(text) = field.strip_prefix('t') {
+                    self.set_deferred(report.sheet, r, c, &format!("'{text}"))?;
+                } else if let Some(number) = field.strip_prefix('n') {
+                    self.set_deferred(report.sheet, r, c, number)?;
+                } else if self.cell(report.sheet, r, c).is_some() {
+                    self.set_deferred(report.sheet, r, c, "")?;
+                }
+            }
+        }
+        let current = self.resized_pivots.get(name);
+        let method = method.or_else(|| current.and_then(|edit| edit.method));
+        let swapped_axes = swapped_axes.unwrap_or_else(|| current.is_some_and(|edit| edit.swapped_axes));
+        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method, swapped_axes });
+        Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
     }
 
     fn snapshot(&self, sheet: u16, row: u32, col: u32) -> Snap {
@@ -867,6 +1381,229 @@ impl Workbook {
         inverse
     }
 
+    pub(crate) fn set_chart_title(&mut self, part: String, title: &str) {
+        self.edit_chart(part, |change| change.title = Some(title.to_owned()));
+    }
+
+    pub(crate) fn set_chart_data_range(&mut self, part: String, source: Area) {
+        self.edit_chart(part, |change| {
+            if change.source.is_some() {
+                change.source = Some(source);
+            } else {
+                change.data_range = Some(source);
+            }
+        });
+    }
+
+    pub(crate) fn set_chart_axis_titles(&mut self, part: String, titles: [&str; 2]) {
+        self.edit_chart(part, |change| change.axis_titles = Some(titles.map(str::to_owned)));
+    }
+
+    pub(crate) fn set_chart_kind(&mut self, part: String, kind: ChartKind) {
+        self.edit_chart(part, |change| change.kind = Some(kind));
+    }
+
+    pub(crate) fn insert_chart(&mut self, part: String, source: Area, kind: ChartKind, title: &str) {
+        self.edit_chart(part, |change| {
+            change.source = Some(source);
+            change.kind = Some(kind);
+            if !title.is_empty() {
+                change.title = Some(title.to_owned());
+            }
+        });
+    }
+
+    fn edit_chart(&mut self, part: String, edit: impl FnOnce(&mut ChartChanges)) {
+        let before = self.chart_changes.get(&part).cloned();
+        let mut change = before.clone().unwrap_or_default();
+        edit(&mut change);
+        self.chart_changes.insert(part.clone(), change);
+        self.undo.push(Step::Chart { part, before });
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+    }
+
+    pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
+        self.set_validation_rule(area, ValidationRule {
+            condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),
+        })
+    }
+
+    pub(crate) fn set_validation_rule(&mut self, area: Area, rule: ValidationRule) -> Result<usize, String> {
+        self.check_editable(area.sheet, area.r1, area.c1)?;
+        self.check_editable(area.sheet, area.r2, area.c2)?;
+        let count = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
+        if count > 100000 || rule.condition.len() > 4096 {
+            return Err("Choose up to 100,000 cells and a validation rule up to 4,096 bytes.".into());
+        }
+        if rule.title.chars().count() > 255 || rule.message.chars().count() > 4000
+            || rule.title.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+            || rule.message.chars().any(|c| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{fffe}' | '\u{ffff}'))
+        {
+            return Err("Use a title of up to 255 characters and a message of up to 4,000 characters.".into());
+        }
+        if rule.alert != ValidationAlert::Stop && !(rule.condition.starts_with("cell-content-is-whole-number()")
+            || rule.condition.starts_with("cell-content-is-decimal-number()"))
+        {
+            return Err("Warning and Information alerts are available for numeric rules.".into());
+        }
+        let rule = Rc::new(rule);
+        let mut changes = Vec::with_capacity(count as usize);
+        for r in area.r1..=area.r2 {
+            for c in area.c1..=area.c2 {
+                let key = cell_key(area.sheet, r, c);
+                changes.push((key, self.validations.insert(key, rule.clone())));
+            }
+        }
+        self.undo.push(Step::Validation(changes));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(0)
+    }
+
+    pub fn set_row_visibility(&mut self, sheet: u16, start: u32, end: u32, hidden: bool) -> Result<usize, String> {
+        self.check_editable(sheet, start, 0)?;
+        let used = self.sheets[sheet as usize].extent().0;
+        let end = end.min(used);
+        if end <= start {
+            return Err("Select rows within the used area.".into());
+        }
+        let before = self.row_visibility.clone();
+        self.row_visibility.retain(|edit| edit.sheet != sheet || edit.start < start || edit.end > end);
+        self.row_visibility.push(RowVisibility { sheet, start, end, hidden });
+        self.undo.push(Step::Visibility(before));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(self.recalc_subtotals())
+    }
+
+    pub fn set_grid_filter(&mut self, sheet: u16, start: u32, matches: Vec<bool>) -> Result<usize, String> {
+        self.change_grid_filter(sheet, start, matches, None)
+    }
+
+    pub fn set_grid_filter_criteria(
+        &mut self, sheet: u16, start: u32, matches: Vec<bool>,
+        columns: (u32, u32), field: Option<u32>, query: &str,
+    ) -> Result<usize, String> {
+        self.set_grid_filter_rule(sheet, start, matches, columns, field, FilterOperator::Contains, query)
+    }
+
+    pub(crate) fn set_grid_filter_rule(
+        &mut self, sheet: u16, start: u32, matches: Vec<bool>,
+        columns: (u32, u32), field: Option<u32>, operator: FilterOperator, query: &str,
+    ) -> Result<usize, String> {
+        let (first_col, last_col) = columns;
+        if operator.numeric() && (field.is_none() || !query.parse::<f64>().is_ok_and(f64::is_finite)) {
+            return Err("Choose a column and enter a number for this filter.".into());
+        }
+        if start == 0 || first_col > last_col || last_col >= MAX_COL
+            || field.is_some_and(|col| col < first_col || col > last_col) || query.len() > 4096
+        {
+            return Err("Invalid filter criteria.".into());
+        }
+        let name = self.grid_filters.get(&sheet).and_then(|filter| filter.criteria.as_ref())
+            .map(|saved| saved.name.clone()).unwrap_or_else(|| {
+                let stem = format!("HartOffice_Filter_{}", sheet as u32 + 1);
+                let mut name = stem.clone();
+                let mut suffix = 2;
+                while self.database_range_names.contains(&name) {
+                    name = format!("{stem}_{suffix}");
+                    suffix += 1;
+                }
+                name
+            });
+        let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into(), operator };
+        self.change_grid_filter(sheet, start, matches, Some(criteria))
+    }
+
+    fn change_grid_filter(
+        &mut self, sheet: u16, start: u32, matches: Vec<bool>, criteria: Option<FilterCriteria>,
+    ) -> Result<usize, String> {
+        self.check_editable(sheet, start, 0)?;
+        if matches.len() > (MAX_ROW - start) as usize {
+            return Err("The filter extends beyond the sheet.".into());
+        }
+        let before = if matches.is_empty() {
+            let Some(filter) = self.grid_filters.get_mut(&sheet) else { return Ok(0) };
+            let before = Some(filter.clone());
+            filter.clear();
+            before
+        } else {
+            let original_rows = self.grid_filters.get(&sheet).and_then(|filter| filter.original_rows);
+            self.grid_filters.insert(sheet, GridFilter { start, matches, active: true, criteria, original_rows })
+        };
+        self.undo.push(Step::Filter { sheet, before });
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(self.recalc_subtotals())
+    }
+
+    pub(crate) fn override_row_hidden(&self, sheet: u16, row: u32) -> Option<bool> {
+        self.row_visibility.iter().rev().find(|edit| edit.sheet == sheet && edit.start <= row && row < edit.end)
+            .map(|edit| edit.hidden)
+    }
+
+    pub fn resize_row(&mut self, sheet: u16, row: u32, pixels: u32) -> Result<usize, String> {
+        self.check_editable(sheet, row, 0)?;
+        if row >= self.sheets[sheet as usize].extent().0 {
+            return Err("Select a row within the used area.".into());
+        }
+        if !(1..=8192).contains(&pixels) {
+            return Err("The row height is outside the supported range.".into());
+        }
+        let key = (sheet, row);
+        let before = self.heights.insert(key, pixels);
+        if before != Some(pixels) {
+            self.undo.push(Step::Height { key, before });
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(0)
+    }
+
+    pub fn resize_column(&mut self, sheet: u16, col: u32, pixels: u32) -> Result<usize, String> {
+        self.check_editable(sheet, 0, col)?;
+        if !(1..=8192).contains(&pixels) {
+            return Err("The column width is outside the supported range.".into());
+        }
+        let key = (sheet, col);
+        let before = self.widths.insert(key, pixels);
+        if before != Some(pixels) {
+            self.undo.push(Step::Width { key, before });
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(0)
+    }
+
+    // Only overrides are stored. An empty override removes the original annotation.
+    pub fn comment(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
+        self.check_editable(sheet, row, col)?;
+        if text.len() > 65535 {
+            return Err("The comment is too long.".into());
+        }
+        let key = cell_key(sheet, row, col);
+        let before = self.comments.insert(key, text.to_string());
+        self.undo.push(Step::Comment { key, before });
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(0)
+    }
+
     // Reverses the last edit; None when there is nothing to undo.
     pub fn undo(&mut self) -> Option<usize> {
         let step = self.undo.pop()?;
@@ -884,23 +1621,100 @@ impl Workbook {
 
     fn reverse(&mut self, step: Step, direction: i32) -> (Step, usize) {
         match step {
+            Step::ArrayCells { changes, before } => {
+                let previous = std::mem::replace(&mut self.native_arrays, before);
+                let inverse = self.apply(changes);
+                (Step::ArrayCells { changes: inverse, before: previous }, self.recalc())
+            }
             Step::Cells(changes) => {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
             }
-            Step::Lines { op, restore, edited, styles } => {
+            Step::Filter { sheet, before } => {
+                let previous = match before {
+                    Some(filter) => self.grid_filters.insert(sheet, filter),
+                    None => self.grid_filters.remove(&sheet),
+                };
+                (Step::Filter { sheet, before: previous }, self.recalc_subtotals())
+            }
+            Step::Visibility(before) => {
+                let previous = std::mem::replace(&mut self.row_visibility, before);
+                (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::Validation(mut changes) => {
+                for (key, value) in &mut changes {
+                    *value = match value.take() {
+                        Some(rule) => self.validations.insert(*key, rule),
+                        None => self.validations.remove(key),
+                    };
+                }
+                (Step::Validation(changes), 0)
+            }
+            Step::Height { key, before } => {
+                let previous = match before {
+                    Some(height) => self.heights.insert(key, height),
+                    None => self.heights.remove(&key),
+                };
+                (Step::Height { key, before: previous }, 0)
+            }
+            Step::Width { key, before } => {
+                let previous = match before {
+                    Some(width) => self.widths.insert(key, width),
+                    None => self.widths.remove(&key),
+                };
+                (Step::Width { key, before: previous }, 0)
+            }
+            Step::Chart { part, before } => {
+                let previous = match before {
+                    Some(change) => self.chart_changes.insert(part.clone(), change),
+                    None => self.chart_changes.remove(&part),
+                };
+                (Step::Chart { part, before: previous }, 0)
+            }
+            Step::Comment { key, before } => {
+                let previous = match before {
+                    Some(text) => self.comments.insert(key, text),
+                    None => self.comments.remove(&key),
+                };
+                (Step::Comment { key, before: previous }, 0)
+            }
+            Step::Pivot { name, before, cells } => {
+                let previous = match before {
+                    Some(area) => self.resized_pivots.insert(name.clone(), area),
+                    None => self.resized_pivots.remove(&name),
+                };
+                let inverse = self.apply(cells);
+                (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
+            }
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts } => {
+                let current_comments = self.comments.clone();
+                let current_widths = self.widths.clone();
+                let current_validations = self.validations.clone();
+                let current_visibility = self.row_visibility.clone();
+                let current_filters = self.grid_filters.clone();
+                let current_heights = self.heights.clone();
+                let current_pivots = self.resized_pivots.clone();
+                let current_charts = self.chart_changes.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
                 self.apply(restore);
                 self.edited = edited;
                 self.style_from = styles;
+                self.comments = comments;
+                self.widths = widths;
+                self.validations = validations;
+                self.row_visibility = visibility;
+                self.grid_filters = filters;
+                self.heights = heights;
+                self.resized_pivots = pivots;
+                self.chart_changes = charts;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1 }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts }, self.recalc_moved())
             }
         }
     }
@@ -908,6 +1722,28 @@ impl Workbook {
     // True when rows or columns have been inserted or deleted since the workbook was opened.
     pub fn structure_changed(&self) -> bool {
         !self.line_ops.is_empty()
+    }
+
+    pub(crate) fn filtered_row(&self, sheet: u16, mut row: u32) -> bool {
+        if let Some(matches) = self.grid_filters.get(&sheet).and_then(|filter| filter.at(row)) {
+            return !matches;
+        }
+        if self.override_row_hidden(sheet, row) == Some(false) {
+            return false;
+        }
+        let intervals = &self.sheets[sheet as usize].hidden;
+        if intervals.is_empty() {
+            return false;
+        }
+        for op in self.line_ops.iter().rev().filter(|op| op.rows && op.sheet == sheet) {
+            if op.insert && row >= op.at && row < op.at + op.n {
+                return false;
+            }
+            let Some(original) = op.inverse().index(row) else { return false };
+            row = original;
+        }
+        let index = intervals.partition_point(|(_, end, _)| *end <= row);
+        intervals.get(index).is_some_and(|(start, _, filtered)| row >= *start && *filtered)
     }
 
     pub fn line_ops(&self) -> &[LineOp] {
@@ -944,16 +1780,46 @@ impl Workbook {
             return Err(format!("There are no such {}.", what));
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
+        if self.native_arrays.iter().any(|array| {
+            let a = array.area;
+            if a.sheet != op.sheet {
+                return false;
+            }
+            let (first, last) = if op.rows { (a.r1, a.r2) } else { (a.c1, a.c2) };
+            if op.insert {
+                (first < op.at && op.at <= last) || op.index(last).is_none()
+            } else {
+                op.at <= last && first < op.at + op.n
+            }
+        }) {
+            return Err("This row or column change would split or remove a native array formula.".into());
+        }
+        if self.chart_changes.values().filter_map(|change| change.source.or(change.data_range))
+            .filter(|source| source.sheet == op.sheet).any(|source| {
+                let (first, last) = if op.rows { (source.r1, source.r2) } else { (source.c1, source.c2) };
+                op.index(first).is_none() || !op.span(first, last).is_some_and(|(lo, hi)| lo < hi)
+            })
+        {
+            return Err("This change would remove the headers or data range of a new chart.".into());
+        }
         let (used_rows, used_cols) = self.sheets[op.sheet as usize].extent();
         let used = if op.rows { used_rows } else { used_cols };
         if op.insert && used > op.at && used + op.n > op.max() {
             return Err(format!("Inserting those {} would push filled cells off the sheet; nothing was changed.", what));
         }
         let (edited, styles) = (self.edited.clone(), self.style_from.clone());
+        let comments = self.comments.clone();
+        let widths = self.widths.clone();
+        let validations = self.validations.clone();
+        let visibility = self.row_visibility.clone();
+        let filters = self.grid_filters.clone();
+        let heights = self.heights.clone();
+        let pivots = self.resized_pivots.clone();
+        let charts = self.chart_changes.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1034,10 +1900,60 @@ impl Workbook {
                 (a.c1, a.c2) = (lo, hi);
             }
         };
+        self.native_arrays.iter_mut().for_each(|array| follow(&mut array.area));
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
+        self.resized_pivots.values_mut().for_each(|edit| follow(&mut edit.area));
+        for chart in self.chart_changes.values_mut() {
+            if let Some(source) = chart.source.as_mut().or(chart.data_range.as_mut()) {
+                follow(source);
+            }
+        }
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
+        if let Some(filter) = self.grid_filters.get_mut(&op.sheet) {
+            filter.edit_lines(op);
+        }
+        if op.rows {
+            self.heights = std::mem::take(&mut self.heights).into_iter().filter_map(|((sheet, row), height)| {
+                let moved = if sheet == op.sheet { op.index(row)? } else { row };
+                Some(((sheet, moved), height))
+            }).collect();
+        }
+        if op.rows {
+            self.row_visibility.retain_mut(|edit| {
+                if edit.sheet != op.sheet {
+                    return true;
+                }
+                if let Some((start, last)) = op.span(edit.start, edit.end - 1) {
+                    edit.start = start;
+                    edit.end = last + 1;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        if !op.rows {
+            self.widths = std::mem::take(&mut self.widths).into_iter().filter_map(|((sheet, col), width)| {
+                let moved = if sheet == op.sheet { op.index(col)? } else { col };
+                Some(((sheet, moved), width))
+            }).collect();
+        }
+        let mut mapped_rules = FxMap::<Rc<ValidationRule>, Rc<ValidationRule>>::default();
+        let edits = std::mem::take(&mut self.validations);
+        self.validations = edits.into_iter().filter_map(|(key, rule)| {
+            let key = op.key(key)?;
+            let applied = mapped_rules.entry(rule.clone()).or_insert_with(|| {
+                match crate::ods::map_validation_references(&rule.condition, None, self, std::slice::from_ref(&op)) {
+                    Some(condition) => Rc::new(ValidationRule { condition, ..(*rule).clone() }),
+                    None => rule,
+                }
+            });
+            Some((key, applied.clone()))
+        }).collect();
+        self.comments = std::mem::take(&mut self.comments).into_iter()
+            .filter_map(|(key, text)| op.key(key).map(|moved| (moved, text))).collect();
         self.style_from = self.style_from.iter().filter_map(|(k, v)| op.key(*k).map(|k| (k, *v))).collect();
         if self.tracking {
             for (i, _) in &rewritten {
@@ -1080,6 +1996,19 @@ impl Workbook {
 
     pub fn clear_range(&mut self, a: Area) -> Result<usize, String> {
         self.check_editable(a.sheet, a.r1, a.c1)?;
+        let overlaps = self.native_arrays.iter().filter(|native| areas_overlap(native.area, a));
+        let mut removes = false;
+        for native in overlaps {
+            let array = native.area;
+            if !a.contains(array.r1, array.c1) || !a.contains(array.r2, array.c2) {
+                return Err("Select the entire native array before clearing it.".into());
+            }
+            removes = true;
+        }
+        let before = removes.then(|| self.native_arrays.clone());
+        if removes {
+            self.native_arrays.retain(|native| !areas_overlap(native.area, a));
+        }
         let mut hits = Vec::new();
         let sh = &self.sheets[a.sheet as usize];
         for c in a.c1..=a.c2.min(sh.cols.len().saturating_sub(1) as u32) {
@@ -1092,7 +2021,7 @@ impl Workbook {
             self.store(a.sheet, r, c, None);
             self.pending.push((a.sheet, r, c));
         }
-        Ok(self.finish_edit())
+        Ok(self.finish_cells(before))
     }
 
     // Filled cells of an area as (row offset, column offset, content).
@@ -1149,6 +2078,11 @@ impl Workbook {
         if h as u64 * w as u64 * down as u64 * across as u64 > 5_000_000 {
             return Err("That would fill more than five million cells; nothing was changed.".to_string());
         }
+        self.check_array_edit(Area {
+            r2: (dst.r1 + down * h - 1).min(MAX_ROW - 1),
+            c2: (dst.c1 + across * w - 1).min(MAX_COL - 1),
+            ..dst
+        })?;
         let origins = self.origins(src);
         for i in 0..down {
             for k in 0..across {
@@ -1182,20 +2116,41 @@ impl Workbook {
     // Moves cells within a sheet. References to the moved cells follow them, wherever
     // the formula is; the moved formulas otherwise keep pointing where they did.
     pub fn move_range(&mut self, src: Area, row: u32, col: u32) -> Result<usize, String> {
-        self.check_editable(src.sheet, row, col)?;
+        self.move_to_sheet(src, src.sheet, row, col)
+    }
+
+    pub fn move_to_sheet(&mut self, src: Area, target: u16, row: u32, col: u32) -> Result<usize, String> {
+        self.check_editable(src.sheet, src.r1, src.c1)?;
+        self.check_editable(target, row, col)?;
+        if src.r2 - src.r1 >= MAX_ROW - row || src.c2 - src.c1 >= MAX_COL - col {
+            return Err("The moved range would extend beyond the sheet.".into());
+        }
+        if (src.r2 - src.r1 + 1) as u64 * (src.c2 - src.c1 + 1) as u64 > 5_000_000 {
+            return Err("The selection exceeds five million cells.".into());
+        }
         let (rows, cols) = (row as i64 - src.r1 as i64, col as i64 - src.c1 as i64);
-        if (rows, cols) == (0, 0) {
+        if target == src.sheet && (rows, cols) == (0, 0) {
             return Ok(0);
         }
         let follow = |home: u16, a: &CRef, b: &CRef| -> Moved {
             let sheet = if a.sheet == SAME_SHEET { home as i32 } else { a.sheet };
-            let inside = sheet == src.sheet as i32 && src.contains(a.row, a.col) && src.contains(b.row, b.col);
+            let inside = a.sheet == b.sheet && sheet == src.sheet as i32 && src.contains(a.row, a.col) && src.contains(b.row, b.col);
             if !inside {
                 return Moved::Same;
             }
-            let to = |r: &CRef| CRef { row: (r.row as i64 + rows) as u32, col: (r.col as i64 + cols) as u32, ..*r };
+            let destination = if target == src.sheet { a.sheet } else { target as i32 };
+            let to = |r: &CRef| CRef { sheet: destination, row: (r.row as i64 + rows) as u32, col: (r.col as i64 + cols) as u32, ..*r };
             Moved::To(to(a), to(b))
         };
+        let dst = Area {
+            sheet: target,
+            r1: row,
+            c1: col,
+            r2: (row + (src.r2 - src.r1)).min(MAX_ROW - 1),
+            c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
+        };
+        self.check_array_edit(src)?;
+        self.check_array_edit(dst)?;
         let cells = self.lift(src);
         let origins = self.origins(src);
         let width = src.c2 - src.c1 + 1;
@@ -1203,19 +2158,26 @@ impl Workbook {
         self.wipe(src);
         // The cells left behind lose their format, as in OpenOffice.
         self.restyle_block(src.sheet, src.r1, src.c1, width, &vec![None; origins.len()]);
-        let dst = Area {
-            sheet: src.sheet,
-            r1: row,
-            c1: col,
-            r2: (row + (src.r2 - src.r1)).min(MAX_ROW - 1),
-            c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
-        };
         self.wipe(dst);
-        let home = src.sheet;
-        self.drop_at(home, row, col, &cells, &|e, _, _| {
-            formula::rewrite(e, &mut |a, b| follow(home, a, b)).unwrap_or_else(|| e.clone())
+        self.drop_at(target, row, col, &cells, &|e, _, _| {
+            formula::rewrite(e, &mut |a, b| {
+                let moved = follow(src.sheet, a, b);
+                if src.sheet == target {
+                    return moved;
+                }
+                // Inside a moved formula, references outside the moved block keep
+                // pointing at the original sheet even if their sheet was implicit.
+                let explicit = |r: &CRef| CRef {
+                    sheet: if r.sheet == SAME_SHEET { src.sheet as i32 } else { r.sheet },
+                    ..*r
+                };
+                match moved {
+                    Moved::Same => Moved::To(explicit(a), explicit(b)),
+                    other => other,
+                }
+            }).unwrap_or_else(|| e.clone())
         });
-        self.restyle_block(home, row, col, width, &origins);
+        self.restyle_block(target, row, col, width, &origins);
         Ok(self.finish_edit())
     }
 
@@ -1240,12 +2202,20 @@ impl Workbook {
     // Sorts the rows of an area by one of its columns. Numbers come before text and
     // empty cells last, in either direction.
     pub fn sort_range(&mut self, a: Area, key_col: u32, ascending: bool) -> Result<usize, String> {
+        self.sort_by_columns(a, &[(key_col, ascending)], false)
+    }
+
+    pub fn sort_by_columns(&mut self, a: Area, keys: &[(u32, bool)], case_sensitive: bool) -> Result<usize, String> {
+        if keys.is_empty() || keys.iter().any(|(col, _)| *col < a.c1 || *col > a.c2) {
+            return Err("Select sort columns within the selected table.".into());
+        }
         self.check_editable(a.sheet, a.r1, a.c1)?;
         let (used, used_cols) = self.sheets[a.sheet as usize].extent();
         if used == 0 || a.r1 >= used || a.c1 >= used_cols {
             return Ok(0);
         }
         let a = Area { r2: a.r2.min(used - 1), c2: a.c2.min(used_cols - 1), ..a };
+        self.check_array_edit(a)?;
         let width = a.c2 - a.c1 + 1;
         if (a.r2 - a.r1 + 1) as u64 * width as u64 > 5_000_000 {
             return Err("That is more than five million cells to sort; nothing was changed.".to_string());
@@ -1255,28 +2225,29 @@ impl Workbook {
             Value::Text(_) => 1,
             _ => 0,
         };
-        let mut order: Vec<(u32, Value)> = (a.r1..=a.r2).map(|r| (r, self.value_at(a.sheet, r, key_col))).collect();
-        order.sort_by(|(_, x), (_, y)| {
+        let compare = |x: &Value, y: &Value, ascending: bool| {
             let (rx, ry) = (rank(x), rank(y));
             if rx == 2 || ry == 2 {
                 return rx.cmp(&ry);
             }
             let by_value = match (x, y) {
-                (Value::Text(p), Value::Text(q)) => crate::eval::collate(p, q, false),
+                (Value::Text(p), Value::Text(q)) => crate::eval::collate(p, q, case_sensitive),
                 (Value::Text(_), _) | (_, Value::Text(_)) => rx.cmp(&ry),
                 _ => sort_number(x).partial_cmp(&sort_number(y)).unwrap_or(std::cmp::Ordering::Equal),
             };
-            if ascending {
-                by_value
-            } else {
-                by_value.reverse()
-            }
-        });
+            if ascending { by_value } else { by_value.reverse() }
+        };
+        let mut order: Vec<u32> = (a.r1..=a.r2).collect();
+        // Stable sorting from the last key keeps one key column in memory at a time.
+        for &(column, ascending) in keys.iter().rev() {
+            let values: Vec<_> = (a.r1..=a.r2).map(|row| self.value_at(a.sheet, row, column)).collect();
+            order.sort_by(|x, y| compare(&values[(*x - a.r1) as usize], &values[(*y - a.r1) as usize], ascending));
+        }
         // Read every row that moves before writing any of them.
         let moves: Vec<(u32, u32, Vec<(u32, u32, Snap)>, Vec<Option<u64>>)> = order
             .iter()
             .enumerate()
-            .map(|(i, (from, _))| (a.r1 + i as u32, *from))
+            .map(|(i, from)| (a.r1 + i as u32, *from))
             .filter(|(to, from)| to != from)
             .map(|(to, from)| {
                 let line = Area { r1: from, r2: from, ..a };
@@ -1348,7 +2319,7 @@ impl Workbook {
                 }
             };
             if let Some(list) = cell_deps.get(&cell_key(s, r, c)) {
-                for &f in list {
+                for &f in list.ids() {
                     mark(f);
                 }
             }
@@ -1361,6 +2332,90 @@ impl Workbook {
                 }
             }
         }
+    }
+
+    // Resolve computed addresses after their arguments have recalculated. Register the
+    // selected ranges so edits to those cells also invalidate the referring formula.
+    fn update_dynamic_refs(&mut self, f: u32) -> bool {
+        let fc = &self.formulas[f as usize];
+        let ctx = self.formula_context(fc);
+        let mut dynamic = false;
+        let mut refs = Vec::new();
+        fc.expr.walk(&mut |expr| {
+            if matches!(expr, Expr::Func(formula::F::Indirect | formula::F::Offset, _)) {
+                dynamic = true;
+                if let crate::eval::Arg::R(area) = ctx.eval(expr) {
+                    refs.push(area);
+                }
+            }
+        });
+        if !dynamic {
+            return false;
+        }
+        self.collect_refs(&fc.expr, fc.sheet, &mut refs);
+        if fc.refs.as_ref() == refs {
+            return false;
+        }
+        self.unregister(f);
+        self.formulas[f as usize].refs = refs.into_boxed_slice();
+        self.register(f);
+        true
+    }
+
+    fn iteration_address_input_is_fixed(&self, expr: &Expr, sheet: u16) -> bool {
+        let mut stable = true;
+        expr.walk(&mut |part| {
+            stable &= !matches!(part,
+                Expr::Func(formula::F::Indirect | formula::F::Offset | formula::F::Rand |
+                    formula::F::Today | formula::F::Now, _) | Expr::Unknown(..) | Expr::Unsupported(_));
+        });
+        if !stable {
+            return false;
+        }
+        let mut refs = Vec::new();
+        self.collect_refs(expr, sheet, &mut refs);
+        refs.iter().all(|area| {
+            let sheet = &self.sheets[area.sheet as usize];
+            let end = (area.c2 + 1).min(sheet.cols.len() as u32);
+            (area.c1..end).all(|column| !sheet.cols[column as usize].slice(area.r1, area.r2).1
+                .iter().any(|cell| matches!(cell, Cell::Formula(_))))
+        })
+    }
+
+    fn prepare_iteration_references(&mut self, dirty: &[u32]) -> bool {
+        let mut computed = Vec::new();
+        for &id in dirty {
+            let cell = &self.formulas[id as usize];
+            let mut dynamic = false;
+            let mut stable = true;
+            cell.expr.walk(&mut |expr| {
+                let args = match expr {
+                    Expr::Func(formula::F::Indirect, args) => &args[..],
+                    Expr::Func(formula::F::Offset, args) => {
+                        if !matches!(args.first(), Some(Expr::Ref(_) | Expr::Range(..) | Expr::Name(_))) {
+                            stable = false;
+                            return;
+                        }
+                        &args[1..]
+                    }
+                    _ => return,
+                };
+                dynamic = true;
+                stable &= args.iter().all(|arg| self.iteration_address_input_is_fixed(arg, cell.sheet));
+            });
+            if !stable {
+                return false;
+            }
+            if dynamic {
+                computed.push(id);
+            }
+        }
+        // Select the actual targets before evaluating the dependency graph. Their
+        // selectors depend only on inputs that cannot change during iteration.
+        for id in computed {
+            self.update_dynamic_refs(id);
+        }
+        true
     }
 
     fn pending_precedents(&self, f: u32) -> Vec<u32> {
@@ -1384,8 +2439,22 @@ impl Workbook {
     // Interprets every dirty formula after the formulas it depends on.
     // Formulas on a reference cycle end with the circular-reference error.
     pub fn recalc(&mut self) -> usize {
+        for &id in &self.volatile {
+            let formula = &mut self.formulas[id as usize];
+            if formula.state == CLEAN {
+                formula.state = DIRTY;
+                self.dirty.push(id);
+                self.pending.push((formula.sheet, formula.row, formula.col));
+            }
+        }
         self.propagate();
         let list = std::mem::take(&mut self.dirty);
+        if let Some(settings) = self.iteration {
+            if self.prepare_iteration_references(&list) {
+                return self.recalc_iterative_static(&list, settings);
+            }
+        }
+        let mut matrix_results = MatrixResults::default();
         let mut count = 0;
         let mut stack: Vec<(u32, Vec<u32>, usize)> = Vec::new();
         for &start in &list {
@@ -1416,11 +2485,16 @@ impl Workbook {
                     }
                 } else {
                     let f = top.0;
+                    if !self.formulas[f as usize].circular && self.update_dynamic_refs(f) {
+                        top.1 = self.pending_precedents(f);
+                        top.2 = 0;
+                        continue;
+                    }
                     stack.pop();
                     let v = if self.formulas[f as usize].circular {
                         Value::Err(err::CIRCULAR)
                     } else {
-                        self.interpret(f)
+                        self.interpret(f, &mut matrix_results)
                     };
                     let fc = &mut self.formulas[f as usize];
                     fc.value = v;
@@ -1434,12 +2508,161 @@ impl Workbook {
         count
     }
 
-    fn interpret(&self, f: u32) -> Value {
+    // Tarjan's walk visits dependencies first and evaluates each strongly connected
+    // component on exit. Use an explicit stack so long workbook chains are safe.
+    fn recalc_iterative_static(&mut self, dirty: &[u32], settings: IterationSettings) -> usize {
+        const UNSEEN: usize = usize::MAX;
+        struct Frame {
+            id: u32,
+            precedents: Vec<u32>,
+            next: usize,
+        }
+        struct Walk {
+            sequence: usize,
+            order: Vec<usize>,
+            low: Vec<usize>,
+            on_stack: Vec<bool>,
+            active: Vec<u32>,
+            frames: Vec<Frame>,
+        }
+        impl Walk {
+            fn enter(&mut self, id: u32, precedents: Vec<u32>) {
+                let cell = id as usize;
+                self.order[cell] = self.sequence;
+                self.low[cell] = self.sequence;
+                self.sequence += 1;
+                self.on_stack[cell] = true;
+                self.active.push(id);
+                self.frames.push(Frame { id, precedents, next: 0 });
+            }
+        }
+        let count = self.formulas.len();
+        let mut walk = Walk {
+            sequence: 0, order: vec![UNSEEN; count], low: vec![0; count],
+            on_stack: vec![false; count], active: Vec::new(), frames: Vec::new(),
+        };
+        let mut recalculated = 0;
+        let mut matrices = MatrixResults::default();
+        for &id in dirty {
+            let index = id as usize;
+            if walk.order[index] != UNSEEN || !self.formulas[index].live || self.formulas[index].state != DIRTY {
+                continue;
+            }
+            walk.enter(id, self.pending_precedents(id));
+            while let Some(frame) = walk.frames.last_mut() {
+                let index = frame.id as usize;
+                if let Some(&target) = frame.precedents.get(frame.next) {
+                    frame.next += 1;
+                    let dependency = target as usize;
+                    if walk.order[dependency] == UNSEEN {
+                        walk.enter(target, self.pending_precedents(target));
+                    } else if walk.on_stack[dependency] {
+                        walk.low[index] = walk.low[index].min(walk.order[dependency]);
+                    }
+                    continue;
+                }
+                let frame = walk.frames.pop().unwrap();
+                if walk.low[index] == walk.order[index] {
+                    let mut group = Vec::new();
+                    loop {
+                        let member = walk.active.pop().unwrap();
+                        walk.on_stack[member as usize] = false;
+                        group.push(member);
+                        if member == frame.id {
+                            break;
+                        }
+                    }
+                    if group.len() > 1 || frame.precedents.contains(&frame.id) {
+                        self.calculate_cycle(&mut group, settings);
+                    } else {
+                        let result = self.interpret(frame.id, &mut matrices);
+                        self.formulas[index].value = result;
+                    }
+                    for member in &group {
+                        let formula = &mut self.formulas[*member as usize];
+                        formula.state = CLEAN;
+                        formula.touched |= self.tracking;
+                    }
+                    recalculated += group.len();
+                }
+                if let Some(parent) = walk.frames.last() {
+                    let parent = parent.id as usize;
+                    walk.low[parent] = walk.low[parent].min(walk.low[index]);
+                }
+            }
+        }
+        recalculated
+    }
+
+    fn calculate_cycle(&mut self, group: &mut [u32], settings: IterationSettings) {
+        if group.iter().any(|&id| {
+            let f = &self.formulas[id as usize];
+            self.evaluated_array_at(f.sheet, f.row, f.col).is_some()
+        }) {
+            for &id in group.iter() {
+                self.formulas[id as usize].value = Value::Err(err::CIRCULAR);
+            }
+            return;
+        }
+        group.sort_unstable_by_key(|&id| {
+            let f = &self.formulas[id as usize];
+            (f.sheet, f.row, f.col)
+        });
+        for &id in group.iter() {
+            let f = &mut self.formulas[id as usize];
+            if !matches!(f.value, Value::Num(_) | Value::Bool(_)) {
+                f.value = match &f.cached {
+                    Some(value @ (Value::Num(_) | Value::Bool(_))) => value.clone(),
+                    _ => Value::Num(0.0),
+                };
+            }
+        }
+        let mut matrices = MatrixResults::default();
+        for _ in 0..settings.steps {
+            let mut stable = true;
+            for &id in group.iter() {
+                let next = self.interpret(id, &mut matrices);
+                let f = &mut self.formulas[id as usize];
+                stable &= match (&f.value, &next) {
+                    (Value::Num(a), Value::Num(b)) => (a - b).abs() <= settings.tolerance,
+                    (a, b) => a == b && !matches!(a, Value::Err(_)),
+                };
+                f.value = next;
+            }
+            if stable {
+                return;
+            }
+        }
+        for &id in group.iter() {
+            self.formulas[id as usize].value = Value::Err(err::NO_CONVERGENCE);
+        }
+    }
+
+    fn interpret(&self, f: u32, matrices: &mut MatrixResults) -> Value {
         let fc = &self.formulas[f as usize];
         if fc.fixed_error != 0 {
             return Value::Err(fc.fixed_error);
         }
-        Ctx { wb: self, sheet: fc.sheet, row: fc.row, col: fc.col }.final_value(&fc.expr)
+        let context = self.formula_context(fc);
+        if let Some(area) = self.evaluated_array_at(fc.sheet, fc.row, fc.col) {
+            if let Expr::Func(formula::F::Index, args) = &fc.expr {
+                let anchor = cell_key(area.sheet, area.r1, area.c1);
+                // All members register the anchor's precedents and share one calculation
+                // once those precedents are clean. Drop it at the end of the pass.
+                let matrix = matrices.entry(anchor).or_insert_with(|| context.native_matrix(&args[0]));
+                let result = match matrix {
+                    Ok(rows) => rows.get((fc.row - area.r1) as usize)
+                        .and_then(|row| row.get((fc.col - area.c1) as usize))
+                        .cloned().unwrap_or(Value::Err(err::ILLEGAL_ARGUMENT)),
+                    Err(code) => Value::Err(*code),
+                };
+                return match result {
+                    Value::Bool(value) if fc.fmt != Fmt::Bool => Value::Num(u8::from(value) as f64),
+                    other => other,
+                };
+            }
+        }
+        context.final_value(&fc.expr)
     }
 
     // An undefined name fails the whole formula, except as an operand of the range operator.
@@ -1451,6 +2674,22 @@ impl Workbook {
             Expr::Func(_, args) | Expr::Unknown(_, args) => args.iter().any(|a| self.has_undefined_name(a)),
             _ => false,
         }
+    }
+
+    fn recalc_subtotals(&mut self) -> usize {
+        for (i, fc) in self.formulas.iter_mut().enumerate() {
+            if !fc.live || fc.state != CLEAN {
+                continue;
+            }
+            let mut subtotal = false;
+            fc.expr.walk(&mut |expr| subtotal |= matches!(expr, Expr::Func(formula::F::Subtotal, _)));
+            if subtotal {
+                fc.state = DIRTY;
+                self.dirty.push(i as u32);
+                self.pending.push((fc.sheet, fc.row, fc.col));
+            }
+        }
+        self.recalc()
     }
 
     pub fn recalc_all(&mut self) -> usize {

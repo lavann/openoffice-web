@@ -1,3 +1,4 @@
+mod complex;
 pub mod eval;
 pub mod formula;
 pub mod ods;
@@ -7,7 +8,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, Workbook};
+use workbook::{Area, FilterOperator, ValidationAlert, ValidationRule, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -162,12 +163,10 @@ pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
     match ods::load(bytes) {
         Ok(mut loaded) => {
             sync_now(&mut loaded.wb);
-            if loaded.wb.live_formulas().any(|f| f.expr.is_volatile()) {
-                // Refreshing today's date is not an edit, so it is not tracked.
-                loaded.wb.tracking = false;
-                loaded.wb.recalc_all();
-                loaded.wb.tracking = true;
-            }
+            // Refresh the clock-sensitive formulas and their dependants after loading.
+            loaded.wb.tracking = false;
+            loaded.wb.recalc();
+            loaded.wb.tracking = true;
             ORIGINAL.with(|o| {
                 *o.borrow_mut() = Some(ods::Original { package: bytes.to_vec(), sheets: loaded.wb.sheets.len() })
             });
@@ -186,6 +185,82 @@ pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
             0
         }
     }
+}
+
+/// Build a standalone analysis snapshot without touching the open document or its history.
+/// Fields prefixed with n are numeric totals. All other fields are literal labels or text.
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_export_table(ptr: *const u8, len: usize) -> i32 {
+    export_analysis(input(ptr, len), None, None)
+}
+
+/// Export a refreshable two-axis DataPilot table plus the filtered source fields.
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_export_pivot(method: u32, ptr: *const u8, len: usize) -> i32 {
+    let data = input(ptr, len);
+    let Some((summary, source)) = data.split_once('\u{c}') else { return 0 };
+    export_analysis(summary, Some((method, source)), None)
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes of tab-separated chart data.
+#[no_mangle]
+pub unsafe extern "C" fn wb_export_chart(kind: u32, ptr: *const u8, len: usize) -> i32 {
+    export_analysis(input(ptr, len), None, Some(kind))
+}
+
+fn export_analysis(summary: &str, pivot: Option<(u32, &str)>, chart: Option<u32>) -> i32 {
+    let mut book = Workbook::new();
+    book.tracking = false;
+    book.sheets[0].name = "Analysis".into();
+    let result = populate_table(&mut book, 0, summary).and_then(|()| {
+        if let Some((method, source)) = pivot {
+            let sheet = book.add_sheet("Source")?;
+            populate_table(&mut book, sheet, source)?;
+            ods::save_pivot(&book, method)
+        } else if let Some(kind) = chart {
+            ods::save_chart(&book, kind)
+        } else {
+            Ok(ods::save(&book))
+        }
+    });
+    match result {
+        Ok(bytes) => { out(bytes); 1 }
+        Err(error) => { out(error.into_bytes()); 0 }
+    }
+}
+
+fn populate_table(book: &mut Workbook, sheet: u16, data: &str) -> Result<(), String> {
+    let mut widths = Vec::new();
+    for (row, line) in data.split('\n').enumerate() {
+        for (col, field) in line.split('\t').enumerate() {
+            if row >= formula::MAX_ROW as usize || col >= formula::MAX_COL as usize {
+                return Err("The analysis exceeds the sheet size.".into());
+            }
+            if widths.len() <= col {
+                widths.resize(col + 1, 96);
+            }
+            if field.is_empty() {
+                continue;
+            }
+            let (kind, content) = field.split_at(field.chars().next().unwrap().len_utf8());
+            widths[col] = widths[col].max((content.chars().take(48).count() as u32 + 2) * 8);
+            let entry = if kind == "n" && content.parse::<f64>().is_ok_and(f64::is_finite) {
+                content.to_string()
+            } else {
+                format!("'{content}")
+            };
+            book.set_deferred(sheet, row as u32, col as u32, &entry)?;
+        }
+    }
+    for (col, width) in widths.into_iter().enumerate() {
+        book.widths.insert((sheet, col as u32), width);
+    }
+    Ok(())
 }
 
 /// Writes the workbook as an .ods file into the output buffer. A workbook opened from a
@@ -249,6 +324,121 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}}}", rows, cols, sh.protected));
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        s.push_str(&format!(",\"nullDate\":{},\"lineOps\":[", wb.null_date));
+        for (i, op) in wb.line_ops().iter().enumerate() {
+            if i != 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{},{},{},{},{}]", op.sheet, op.rows, op.at, op.n, op.insert));
+        }
+        s.push(']');
+        s.push_str(",\"comments\":{");
+        for (i, (key, text)) in wb.comments.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            json_string(&key.to_string(), &mut s);
+            s.push(':');
+            json_string(text, &mut s);
+        }
+        s.push('}');
+        s.push_str(",\"widths\":[");
+        for (i, ((sheet, col), width)) in wb.widths.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},{col},{width}]"));
+        }
+        s.push(']');
+        s.push_str(",\"validations\":{");
+        for (i, (key, rule)) in wb.validations.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            json_string(&key.to_string(), &mut s);
+            s.push(':');
+            if rule.is_default_alert() || rule.condition.is_empty() {
+                json_string(&rule.condition, &mut s);
+            } else {
+                s.push('[');
+                for (index, value) in [rule.condition.as_str(), rule.alert.symbol(), &rule.title, &rule.message].into_iter().enumerate() {
+                    if index != 0 { s.push(','); }
+                    json_string(value, &mut s);
+                }
+                s.push(']');
+            }
+        }
+        s.push('}');
+        s.push_str(",\"rowVisibility\":[");
+        for (i, edit) in wb.row_visibility.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{},{},{},{}]", edit.sheet, edit.start, edit.end, edit.hidden));
+        }
+        s.push(']');
+        s.push_str(",\"insertedCharts\":[");
+        let mut charts: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| {
+            Some((change.source?.sheet, path.strip_suffix("/content.xml")?, change.title.as_deref()))
+        }).collect();
+        charts.sort_unstable_by_key(|(sheet, path, _)| (*sheet, *path));
+        for (i, (sheet, path, title)) in charts.into_iter().enumerate() {
+            if i != 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},"));
+            json_string(path, &mut s);
+            s.push(',');
+            json_string(title.unwrap_or(""), &mut s);
+            s.push(']');
+        }
+        s.push(']');
+        s.push_str(",\"resizedPivots\":[");
+        for (i, (name, edit)) in wb.resized_pivots.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push('[');
+            json_string(name, &mut s);
+            let area = edit.area;
+            s.push_str(&format!(",{},{},{},{},{},{},{}]",
+                area.sheet, area.r1, area.c1, area.r2, area.c2, edit.method.map_or(-1, |m| m as i32), edit.swapped_axes));
+        }
+        s.push(']');
+        s.push_str(",\"gridFilters\":[");
+        for (i, (sheet, filter)) in wb.grid_filters.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},{},\"", filter.start));
+            for matches in &filter.matches {
+                s.push(if *matches { '1' } else { '0' });
+            }
+            s.push_str(&format!("\",{},", filter.active));
+            if let Some(criteria) = &filter.criteria {
+                s.push_str(&format!("[{},{},{},", criteria.first_col, criteria.last_col,
+                    criteria.field.map_or(-1, |col| col as i32)));
+                json_string(&criteria.query, &mut s);
+                s.push(',');
+                json_string(criteria.operator.symbol(), &mut s);
+                s.push(']');
+            } else {
+                s.push_str("null");
+            }
+            if let Some((start, end)) = filter.original_rows {
+                s.push_str(&format!(",[{start},{end}]"));
+            }
+            s.push(']');
+        }
+        s.push(']');
+        s.push_str(",\"rowHeights\":[");
+        for (i, ((sheet, row), height)) in wb.heights.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},{row},{height}]"));
+        }
+        s.push(']');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -265,6 +455,109 @@ pub extern "C" fn wb_info() {
     out(s.into_bytes());
 }
 
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_comment(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().comment(sheet as u16, row, col, input(ptr, len))))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_resize(sheet: u32, col: u32, pixels: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().resize_column(sheet as u16, col, pixels)))
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_validation(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let condition = input(ptr, len);
+    count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
+}
+
+/// Applies an authored numeric rule and its alert text.
+/// # Safety
+/// The buffer must contain condition-newline-title-newline-message in UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_numeric_validation(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, alert: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
+    let ([condition, title, message], Some(alert)) = (fields.as_slice(), ValidationAlert::from_index(alert)) else {
+        return count_or_error(Err("Invalid numeric validation.".into()));
+    };
+    let rule = ValidationRule {
+        condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
+    };
+    count_or_error(WB.with(|w| w.borrow_mut().set_validation_rule(area(sheet, r1, c1, r2, c2), rule)))
+}
+
+
+#[no_mangle]
+pub extern "C" fn wb_show_rows(sheet: u32, start: u32, end: u32, hidden: u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_row_visibility(sheet as u16, start, end, hidden != 0)
+    }))
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes, each one ASCII 0 or 1.
+#[no_mangle]
+pub unsafe extern "C" fn wb_grid_filter(sheet: u32, row: u32, ptr: *const u8, len: usize) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        if data.len() != len || !data.bytes().all(|b| b == b'0' || b == b'1') {
+            return Err("Invalid row filter data.".into());
+        }
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_grid_filter(sheet as u16, row, data.bytes().map(|b| b == b'1').collect())
+    }))
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_fill_matrix(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.fill_matrix(sheet as u16, row, col, input(ptr, len))
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_resize_row(sheet: u32, row: u32, pixels: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().resize_row(sheet as u16, row, pixels)))
+}
+
+/// # Safety
+/// The buffer contains the query, optional operator and row mask, separated by newlines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_grid_filter_criteria(
+    sheet: u32, start: u32, first: u32, last: u32, field: i32, ptr: *const u8, len: usize,
+) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let (query, rest) = data.split_once('\n').ok_or("Invalid filter data.")?;
+        let (operator, mask) = rest.split_once('\n').unwrap_or(("match", rest));
+        let operator = FilterOperator::parse(operator).ok_or("Invalid filter operator.")?;
+        if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
+            return Err("Invalid row filter data.".into());
+        }
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_grid_filter_rule(
+            sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
+            (first, last), u32::try_from(field).ok(), operator, query,
+        )
+    }))
+}
+
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.
 /// # Safety
 /// `ptr` must point to `len` readable bytes.
@@ -278,6 +571,86 @@ pub unsafe extern "C" fn wb_set(sheet: u32, row: u32, col: u32, ptr: *const u8, 
     }))
 }
 
+/// Enters a value present in a live local validity list.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
+    source: u32, r1: u32, c1: u32, r2: u32, c2: u32, allow_empty: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let text = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_input_in_range_list(sheet as u16, row, col, text, area(source, r1, c1, r2, c2), allow_empty != 0)
+    }))
+}
+
+/// Checks a numeric edit against two local cell addresses or literal bounds.
+/// # Safety
+/// The buffer contains UTF-8 in lower-bound-newline-upper-bound-newline-input order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_set_in_numeric_bounds(
+    sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        let mut fields = data.splitn(3, '\n');
+        let lower = fields.next().ok_or("The lower bound is missing.")?;
+        let upper = fields.next().ok_or("The upper bound is missing.")?;
+        let text = fields.next().ok_or("The edited value is missing.")?;
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_input_in_numeric_bounds(sheet as u16, row, col, text, lower, upper, whole != 0, allow_empty != 0)
+    }))
+}
+
+/// Resize and refresh an existing native pivot from tab-separated typed results.
+/// # Safety
+/// The input buffer must contain len readable UTF-8 bytes in name-newline-results order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_resize_pivot(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), None, None)
+}
+
+/// Change the aggregation and update the cached report of a native two-axis pivot.
+/// # Safety
+/// The buffer contains UTF-8 in name-newline-results order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_aggregate(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, method: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), Some(method), None)
+}
+
+/// Exchanges the axes of a saved pivot and replaces its cached report.
+/// # Safety
+/// The buffer contains UTF-8 in name-newline-results order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_axes(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, method: u32, swapped_axes: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2),
+        input(ptr, len), Some(method), Some(swapped_axes != 0))
+}
+
+fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, swapped_axes: Option<bool>) -> i32 {
+    let Some((name, results)) = input.split_once('\n') else {
+        return count_or_error(Err("Invalid pivot results.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let original = original.as_ref().ok_or("This workbook has no saved native pivot.")?;
+        WB.with(|w| {
+            let mut wb = w.borrow_mut();
+            sync_now(&mut wb);
+            ods::update_pivot(original, &mut wb, name, old, new, results, method, swapped_axes)
+        })
+    }))
+}
+
 /// Pastes tab-separated text with its top-left corner at the given cell.
 /// # Safety
 /// `ptr` must point to `len` readable bytes.
@@ -287,6 +660,16 @@ pub unsafe extern "C" fn wb_paste(sheet: u32, row: u32, col: u32, ptr: *const u8
     count_or_error(WB.with(|w| {
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
+        if !wb.native_arrays.is_empty() {
+            for (offset, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
+                let r = row.saturating_add(offset as u32);
+                if r >= formula::MAX_ROW || col >= formula::MAX_COL {
+                    continue;
+                }
+                let end = col.saturating_add(line.matches('\t').count() as u32).min(formula::MAX_COL - 1);
+                wb.check_array_edit(Area { sheet: sheet as u16, r1: r, r2: r, c1: col, c2: end })?;
+            }
+        }
         let mut result = Ok(());
         'lines: for (i, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
             for (k, field) in line.trim_end_matches('\r').split('\t').enumerate() {
@@ -319,6 +702,130 @@ pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
     out(WB.with(|w| w.borrow().input_text(sheet as u16, row, col)).into_bytes());
 }
 
+/// Returns an XML stream used for display. Reuse the same package reader as load and save.
+#[no_mangle]
+pub extern "C" fn wb_display_xml(part: u32) -> i32 {
+    let name = match part {
+        0 | 3 => "content.xml",
+        1 => "styles.xml",
+        2 => "settings.xml",
+        _ => return 0,
+    };
+    let data = ORIGINAL.with(|o| -> Option<Vec<u8>> {
+        let original = o.borrow();
+        let pkg = zip::Zip::open(&original.as_ref()?.package).ok()?;
+        pkg.read(name, ods::MAX_XML).ok()?
+    });
+    if let Some(bytes) = data {
+        if part == 3 {
+            let Ok(xml) = std::str::from_utf8(&bytes) else { return 0 };
+            let Ok(metadata) = ods::display_content(xml) else { return 0 };
+            out(metadata);
+        } else {
+            out(bytes);
+        }
+        1
+    } else {
+        0
+    }
+}
+
+/// Insert a column, horizontal bar or line chart over a local cell range.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_insert_chart(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, kind: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        let source = Area { sheet, r1, c1, r2, c2 };
+        WB.with(|wb| ods::insert_chart(original.as_ref(), &mut wb.borrow_mut(), source, kind, input(ptr, len)))
+    }))
+}
+
+/// Read only local chart XML from a new or existing embedded object.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_xml(ptr: *const u8, len: usize) -> i32 {
+    let path = input(ptr, len);
+    let data = ORIGINAL.with(|original| {
+        let original = original.borrow();
+        WB.with(|wb| ods::read_chart(original.as_ref(), &wb.borrow(), path).ok())
+    });
+    if let Some(bytes) = data {
+        out(bytes);
+        1
+    } else {
+        0
+    }
+}
+
+/// Set or remove the literal title of a local chart.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_title(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let Some((path, title)) = input(ptr, len).split_once('\n') else {
+        return count_or_error(Err("Invalid chart title.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_title(original.as_ref(), &mut wb.borrow_mut(), sheet, path, title))
+    }))
+}
+
+/// Relink a chart to a local range with one header column per series.
+/// # Safety
+/// The buffer contains the local object path and absolute source address separated by a newline.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_data_range(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let Some((path, range)) = input(ptr, len).split_once('\n') else {
+        return count_or_error(Err("Invalid chart data range.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_data_range(original.as_ref(), &mut wb.borrow_mut(), sheet, path, range))
+    }))
+}
+
+/// Edit the literal category and value titles of a local chart.
+/// # Safety
+/// The input buffer contains the path, category title and value title on separate lines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_axes(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
+    let [path, category, value] = fields.as_slice() else {
+        return count_or_error(Err("Invalid chart axis titles.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_axis_titles(original.as_ref(), &mut wb.borrow_mut(), sheet, path, [category, value]))
+    }))
+}
+
+/// Change a local chart between bar and line presentation.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_kind(sheet: u32, kind: u32, ptr: *const u8, len: usize) -> i32 {
+    let path = input(ptr, len);
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_kind(original.as_ref(), &mut wb.borrow_mut(), sheet, path, kind))
+    }))
+}
+
+/// Raw numeric value and source style for screen formatting, alongside the normal display text.
+#[no_mangle]
+pub extern "C" fn wb_screen(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
+    write_view(sheet, row, col, rows, cols, true);
+}
+
 fn one_line(s: &str, limit: usize) -> String {
     s.chars().take(limit).map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
 }
@@ -326,6 +833,14 @@ fn one_line(s: &str, limit: usize) -> String {
 /// Display text for a window of cells: one `row\tcol\tkind\ttext` line per filled cell.
 #[no_mangle]
 pub extern "C" fn wb_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
+    write_view(sheet, row, col, rows, cols, false);
+}
+
+fn write_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32, screen: bool) {
+    if rows == 0 || cols == 0 {
+        out(Vec::new());
+        return;
+    }
     let mut s = String::new();
     WB.with(|w| {
         let wb = w.borrow();
@@ -335,7 +850,21 @@ pub extern "C" fn wb_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) 
             let (rs, cells) = sh.cols[c as usize].slice(row, last_row);
             for (r, cell) in rs.iter().zip(cells) {
                 let (text, kind) = wb.display_cell(cell);
-                s.push_str(&format!("{}\t{}\t{}\t{}\n", r, c, kind, one_line(&text, 256)));
+                s.push_str(&format!("{}\t{}\t{}\t", r, c, kind));
+                if screen {
+                    if let value::Value::Num(n) = wb.cell_value(cell) {
+                        s.push_str(&n.to_string());
+                    }
+                    s.push('\t');
+                    match wb.style_origin(sheet as u16, *r, c) {
+                        None => {}
+                        Some(None) => s.push('-'),
+                        Some(Some(key)) => s.push_str(&key.to_string()),
+                    }
+                    s.push('\t');
+                }
+                s.push_str(&one_line(&text, 256));
+                s.push('\n');
             }
         }
     });
@@ -387,7 +916,7 @@ pub extern "C" fn wb_copy_cells(
         sync_now(&mut wb);
         let src = area(sheet, r1, c1, r2, c2);
         if cut != 0 {
-            wb.move_range(src, dr1, dc1)
+            wb.move_to_sheet(src, to_sheet as u16, dr1, dc1)
         } else {
             wb.copy_range(src, area(to_sheet, dr1, dc1, dr2, dc2))
         }
@@ -433,6 +962,23 @@ pub extern "C" fn wb_sort(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, key_co
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.sort_range(area(sheet, r1, c1, r2, c2), key_col, ascending != 0)
+    }))
+}
+
+/// Sort by a primary and optional secondary column as a single undoable operation.
+#[no_mangle]
+pub extern "C" fn wb_sort_keys(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    first: u32, ascending: u32, second: u32, second_ascending: u32, case_sensitive: u32,
+) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        let mut keys = vec![(first, ascending != 0)];
+        if second < formula::MAX_COL && first != second {
+            keys.push((second, second_ascending != 0));
+        }
+        wb.sort_by_columns(area(sheet, r1, c1, r2, c2), &keys, case_sensitive != 0)
     }))
 }
 
@@ -483,6 +1029,16 @@ pub extern "C" fn wb_demo(rows: u32) -> i32 {
     WB.with(|w| *w.borrow_mut() = wb);
     NOTE.with(|n| *n.borrow_mut() = None);
     n.min(i32::MAX as usize) as i32
+}
+
+/// Recalculates changed and volatile formulas along with their dependants.
+#[no_mangle]
+pub extern "C" fn wb_recalc() -> i32 {
+    WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.recalc().min(i32::MAX as usize) as i32
+    })
 }
 
 #[no_mangle]

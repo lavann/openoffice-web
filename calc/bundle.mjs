@@ -11,12 +11,13 @@ const hash = text => `'sha256-${createHash('sha256').update(text, 'utf8').digest
 
 const wasm = readFileSync(join(here, 'web', 'calc.wasm'));
 const style = read('style.css');
-const script = `const WASM_B64="${wasm.toString('base64')}";\n${read('app.js')}`;
+const script = `const WASM_B64="${wasm.toString('base64')}";\n${read('engine.js')}\n${read('display.js')}\n${read('analysis.js')}\n${read('app.js')}`;
 if (script.includes('</script')) throw new Error('script must not contain a closing script tag');
 
 // No source is allowed for connections, frames, forms or remote scripts: the page cannot send data anywhere.
 const csp = [
   "default-src 'none'",
+  "worker-src blob:",
   `script-src ${hash(script)} 'wasm-unsafe-eval'`,
   `style-src ${hash(style)}`,
   "base-uri 'none'",

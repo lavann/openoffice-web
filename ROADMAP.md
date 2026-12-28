@@ -12,22 +12,82 @@ running copy of OpenOffice are used only to check the result.
 | 0 First working version | Open, edit, calculate and save `.ods` in a browser tab | 198,510 formula results compared with OpenOffice's stored results | Done | 51 min |
 | 1 Safe to show | Undo and redo. Saving keeps the original's formatting | Saved files opened and compared in OpenOffice 4.1.17 | Done | 1 h 49 min |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Each operation compared with OpenOffice doing the same operation | Done | about 40 min, then about 45 min for saving after row and column changes |
-| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Not started | |
-| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | The 880 formulas currently skipped in OpenOffice's test files | Not started | |
-| 5 Scale | Less memory per cell; calculation off the main thread so the page never freezes | Measured on the 300,000-line demo and a full-size sheet | Not started | |
-| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | Not started | |
+| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Verified on representative files | |
+| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | Recheck the 880 previously excluded formulas in OpenOffice's test files | In progress | |
+| 5 Scale | Reduce memory per cell and keep the interface responsive during calculation | Measured on the 300,000-line demo and a full-size sheet | Verified on target workloads | |
+| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | In progress | |
 
 Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 
 ## Known gaps today
 
-- The page does not draw number formats, fonts, colours or column widths from a file. They are
-  kept when saving. Stage 3.
+- Chromium and graphical OpenOffice 4.1.17 were captured side by side with the same
+  styled ODS, before and after scrolling. The check covered saved widths, colours,
+  the title's font and merge, selected number formats, and pinned rows and columns.
+  Scientific formats with one, two and three mantissa digits, calendar weeks and
+  English quarter formats were checked against OpenOffice's saved styles.
+  Numeric conditional styles with literal thresholds and absolute or sheet-local
+  relative references were checked before and after an edit and in the saved file. The grid uses installed fonts and saved row heights where available. Exact default
+  row sizing and wider custom number-format coverage remain open. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
-- Sorting by more than one column, sort options, and filtering. Stage 6 for filtering.
-- 880 formulas in OpenOffice's test files use features not built yet. Stage 4.
-- About 192 MB of memory per 100,000 demo lines. Stage 5.
+- Analyse filters the grid and groups tables, including two-axis summaries. Its text
+  criteria or a single-column numeric comparison and resulting row visibility
+  persist as a native ODS database filter and can be reopened and cleared.
+  Other imported filters and automatic refresh
+  after edits remain open. Supported two-axis pivots update values, labels and
+  aggregation in place, can exchange row and column fields, and resize when the
+  additional report cells are clear. Column, horizontal bar and
+  line charts can be inserted into the current workbook or exported as native ODS
+  objects. Whole-number and decimal Stop
+  rules match OpenOffice's direct formula entry behavior. Imported numeric Warning
+  and Information alerts offer a choice before committing an invalid direct edit.
+  Numeric rules can be created with Stop, Warning, Information or no alert,
+  including a saved title and multiline message.
+  Absolute-range Stop lists can be opened or created in the browser and use live
+  worksheet values. Imported numeric Stop rules can use absolute cell references
+  for their minimum and maximum. Literal
+  chart titles, category and value axis titles, and column, horizontal bar or line
+  presentation can be edited in place. Linked charts can change their data range
+  while keeping the same number of series. Editing pivot layouts, other chart axis
+  settings and individual series, formula criteria and checking
+  recalculated values remain open. Stage 6.
+- The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
+  140 are volatile and 138 depend on exclusions. Live edits refresh `RAND`, `NOW`
+  and `TODAY` and their dependants, and the current results are cached on save.
+  Ctrl+Shift+Enter writes a native ODS
+  array block. Supported native arrays reopen with live results and retain their anchor
+  formula on save. `FREQUENCY` follows OpenOffice's bin order, including duplicate
+  bins and overflow. Text aggregates respect the saved pattern and whole-cell
+  settings. Irregular cash flows support `XIRR` and `XNPV`. The legacy OpenOffice
+  `WEEKNUM` calculation and its ODS compatibility name are supported, alongside
+  month offsets with `EDATE` and `EOMONTH`, and working-day calculations with
+  `WORKDAY` and `NETWORKDAYS`, including holiday ranges and weekends. `DAYS360`
+  supports the U.S. and European month-end conventions. `YEARFRAC` supports all
+  five OpenOffice day-count bases, including actual/actual leap-year boundaries.
+  Paired statistical functions cover slope, intercept, prediction, covariance,
+  correlation, R-squared and the standard error of the estimate. `LINEST` writes
+  single- and multiple-predictor coefficients and statistics as native ODS arrays.
+  Collinear predictors return `#VALUE!`. OpenOffice 4.1.17 returned unstable
+  coefficients for the collinear test fixture. Imported
+  iteration settings run circular formulas through direct references and computed
+  addresses with fixed inputs. Wider matrix expression coverage and cycles with
+  formula-derived address selectors remain open. Stage 4.
+- Chromium on a two-vCPU Ubuntu VM opened the formatting-heavy OpenOffice
+  fixture `complex_19s.ods` in 2.54 s, down from 3.83 s after reducing display XML
+  from 23.2 million to 4.4 million characters. The longest measured frame interval
+  fell from 1,600 ms to 317 ms after compaction, then to 100 ms in two runs after
+  yielding between layout batches. The 300,000-order demo built in 3.09 s and an
+  edit recalculated in 0.40 s. The browser harness exercised a full-height demo
+  through row 1,048,576 in 20.95 s, with a 2.44 s edit and a 17 ms maximum edit
+  frame interval. In two runs per build on the same styled workbook, the browser's
+  sampled proportional memory increase divided by populated cells fell from about
+  1,050 to 475–481 bytes per cell. This includes workbook opening and rendering.
+  The XML parser still runs synchronously, taking 109 ms on the sampled file.
+  A later build repeated these checks on the same VM. It opened the styled workbook
+  in 2.46 s with a 100 ms maximum frame interval, built 300,000 rows in 3.09 s and
+  reached row 1,048,576 in 18.80 s. The full-height edit took 2.35 s with a 17 ms
+  maximum frame interval. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.

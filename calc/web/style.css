@@ -39,3 +39,58 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #msg.error { color: #b3261e; }
 #agg { white-space: nowrap; color: #444; }
 body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
+
+#bar { flex-wrap: wrap; }
+#analysis { width: min(960px, 94vw); padding: 20px; border: 1px solid #c4c4c4; border-radius: 8px; color: inherit; }
+#analysis::backdrop { background: rgba(20, 33, 52, .3); }
+#analysis form, #analysis .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+#analysis form { justify-content: space-between; font-size: 16px; }
+#analysis .controls { margin-top: 16px; }
+#analysis label { display: grid; gap: 4px; }
+#analysis input, #analysis select { font: inherit; padding: 5px; border: 1px solid #b4bcc6; border-radius: 4px; max-width: 165px; }
+#analysis .results { max-height: 52vh; overflow: auto; }
+#analysis table { border-collapse: collapse; width: 100%; }
+#analysis th, #analysis td { padding: 6px 10px; border-bottom: 1px solid #e4e4e4; text-align: left; white-space: nowrap; }
+#analysis th { position: sticky; top: 0; background: #f1f5fa; z-index: 1; }
+#analysis .chart { width: 55%; }
+#analysis meter { width: 100%; }
+#exportOds { margin-left: auto; }
+
+#commentDialog { border: 1px solid #aab4c2; border-radius: 8px; max-width: 95vw; }
+#commentDialog textarea { display: block; width: 100%; padding: 8px; margin: 10px 0; font: inherit; }
+#commentDialog button[value="save"] { float: right; color: white; background: #185abc; }
+#commentDialog::backdrop { background: rgba(20,33,52,.3); }
+
+#sortDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; }
+#sortDialog form { display: grid; gap: 14px; }
+#sortDialog form > div { display: flex; justify-content: space-between; gap: 12px; }
+#sortDialog select { max-width: 190px; }
+#sortDialog::backdrop { background: rgba(20,33,52,.3); }
+
+#chartDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; width: min(780px, 90vw); }
+#chartDialog form { display: flex; justify-content: space-between; margin-bottom: 12px; }
+#chartDialog #chartEditForm { flex-wrap: wrap; gap: 8px; }
+#chartDialog::backdrop { background: rgba(20,33,52,.3); }
+#chartBars { overflow: auto; max-height: 62vh; }
+#chartBars section { padding: 8px 0; border-top: 1px solid #d9d9d9; }
+#chartBars div { display: grid; grid-template-columns: 22% 1fr 22%; align-items: center; gap: 8px; }
+#chartBars span { overflow-wrap: anywhere; }
+#chartBars span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#chartBars canvas { width: 100%; height: 22px; }
+
+#validationDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; max-width: 94vw; }
+#validationForm { display: grid; gap: 12px; }
+#validationForm input, #validationList { display: block; font: inherit; margin-top: 4px; padding: 5px; }
+#validationStatus { max-width: 340px; color: #b3261e; margin: 0; }
+#validationDialog::backdrop { background: rgba(20,33,52,.3); }
+#chartExportOptions[hidden] { display: none; }
+
+#chartBars .line-chart { height: auto; aspect-ratio: 640 / 260; }
+#chartBars table { border-collapse: collapse; width: 100%; }
+#chartBars th, #chartBars td { text-align: left; border-bottom: 1px solid #d9d9d9; padding: 4px 8px; }
+
+#resizeRowDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; }
+#resizeRowDialog form { display: grid; gap: 12px; }
+#rowHeightPixels { width: 100px; }
+#resizeRowDialog::backdrop { background: rgba(20,33,52,.3); }
+#validationAdviceMessage { white-space: pre-wrap; }

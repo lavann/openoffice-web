@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const scroller = $('scroller'), spacer = $('spacer'), canvas = $('grid'), ctx = canvas.getContext('2d');
   const editor = $('editor'), fbar = $('formula'), nameBox = $('name'), msg = $('msg'), agg = $('agg'), tabs = $('tabs');
-  const enc = new TextEncoder(), dec = new TextDecoder();
+  const enc = new TextEncoder();
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const int = n => Number(n).toLocaleString('en-GB');
   const ms = t => (t < 10 ? t.toFixed(1) : Math.round(t).toLocaleString('en-GB')) + ' ms';
@@ -16,50 +16,234 @@
     msg.classList.toggle('error', !!isError);
   }
 
-  let wasm;
+  let engine;
   try {
     const binary = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
-    wasm = (await WebAssembly.instantiate(binary, {})).instance.exports;
+    engine = await connectEngine(binary, say);
   } catch (e) {
     say('This browser could not start the WebAssembly engine: ' + e.message, true);
     return;
   }
-
-  const outBytes = () => new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len());
-  const outText = () => dec.decode(outBytes());
-  function withBytes(bytes, fn) {
-    const p = wasm.calc_alloc(bytes.length);
-    new Uint8Array(wasm.memory.buffer, p, bytes.length).set(bytes);
-    try { return fn(p, bytes.length); } finally { wasm.calc_free(p, bytes.length); }
+  const call = async (name, ...args) => engine({ name, args });
+  const send = async (name, input, ...args) => engine({ name, args, input });
+  let activeRequest = 0, drawRequest = 0, refreshRequest = 0, documentVersion = 0;
+  let copyCache = null, inputReady = false, editRequest = 0;
+  async function replaceDocument(operation) {
+    const version = ++documentVersion;
+    document.body.inert = true;
+    try {
+      await operation(version);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      if (documentVersion === version) {
+        document.body.inert = false;
+        scroller.focus();
+      }
+    }
   }
-  const withText = (text, fn) => withBytes(enc.encode(text), fn);
-  function clock() {
-    const d = new Date();
-    wasm.wb_now(d.getTime() - d.getTimezoneOffset() * 60000);
+  function reportError(error) {
+    say(error.message || String(error), true);
   }
+  window.addEventListener('unhandledrejection', e => reportError(e.reason));
 
   let sheet = 0, top = 0, left = 0, info = null, fileName = 'Untitled.ods', fileHandle = null;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
   let editing = false, editCell = null, editInitial = '', dragging = false, drawQueued = false;
   let headW = 46, rowScale = 1;
-  // Column widths the user has dragged, per sheet; not saved with the file.
+  // Live resize preview. Committed widths come back from the engine with undo history.
   const widths = new Map();
   let resizing = null, clip = null;
-  const W = c => widths.get(sheet + ':' + c) || COL_W;
-  // Left edge of a column on screen; columns far off screen get a far-off answer.
-  function colX(c) {
-    if (c <= left) return headW - (left - c) * COL_W;
-    let x = headW;
-    for (let i = left; i < c; i++) {
-      x += W(i);
-      if (x > 1e5) break;
+  let display = null, ops = [], merges = [], freezeRows = 0, freezeCols = 0;
+  const columnEdges = new Float64Array(MAX_COL + 1);
+  let widthSheet = -1, rowMetrics = [], rowMetricsDisplay, rowMetricsSheet = -1, rowMetricsOps = "";
+
+  // Read original coordinates for formatting after an insert/delete. Inserted rows inherit
+  // from above, while column widths inherit from the column being pushed to the right.
+  function originalIndex(index, rows, useLeft = rows) {
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const [, axis, at, count, insert] = ops[i];
+      if (axis !== rows || index < at) continue;
+      if (!insert) index += count;
+      else if (index >= at + count) index -= count;
+      else if (useLeft) index = at - 1;
+      if (index < 0) return -1;
     }
-    return x;
+    return index;
   }
-  function colAt(x) {
-    let c = left, edge = headW + W(c);
-    while (x >= edge && c < MAX_COL - 1) edge += W(++c);
-    return c;
+
+  function mapSpan(start, end, rows, changes = ops) {
+    for (const [, axis, at, count, insert] of changes) {
+      if (axis !== rows) continue;
+      if (insert) {
+        if (start >= at) start += count;
+        if (end > at) end += count;
+      } else {
+        const after = at + count;
+        const translate = x => x <= at ? x : Math.max(at, x - count);
+        if (start >= at && start < after) return null;
+        start = translate(start);
+        end = translate(end);
+      }
+    }
+    const limit = rows ? MAX_ROW : MAX_COL;
+    return end > start && start < limit ? [start, Math.min(end, limit)] : null;
+  }
+
+  function updateDisplay() {
+    const next = info.lineOps.filter(op => op[0] === sheet);
+    if (widthSheet === sheet && JSON.stringify(next) === JSON.stringify(ops)) return;
+    ops = next;
+    const frozen = display?.frozen(sheet);
+    freezeRows = frozen?.rows || 0;
+    freezeCols = frozen?.cols || 0;
+    merges = (display?.sheets[sheet]?.merges || []).map(merge => {
+      const rows = mapSpan(merge.r, merge.r + merge.down, true);
+      const cols = mapSpan(merge.c, merge.c + merge.across, false);
+      // Repeated anchors are stored as runs. Along a spanning axis, valid sheets
+      // normally encode the covered coordinates separately from the anchor.
+      const rowRun = mapSpan(merge.r, merge.re, true);
+      const colRun = mapSpan(merge.c, merge.ce, false);
+      return rows && cols && rowRun && colRun ? {
+        r: rows[0], c: cols[0], re: rowRun[1], ce: colRun[1],
+        down: rows[1] - rows[0], across: cols[1] - cols[0],
+      } : null;
+    }).filter(Boolean);
+    updateWidths();
+    const rowOps = ops.filter(op => op[1]);
+    const visibility = (info.rowVisibility || []).filter(edit => edit[0] === sheet);
+    const filter = info.gridFilters?.find(entry => entry[0] === sheet);
+    const heights = new Map((info.rowHeights || []).filter(entry => entry[0] === sheet)
+      .map(([, row, height]) => [row, height]));
+    const signature = JSON.stringify([rowOps, visibility, filter, Array.from(heights)]);
+    if (rowMetricsDisplay === display && rowMetricsSheet === sheet && rowMetricsOps === signature) return;
+    rowMetricsDisplay = display;
+    rowMetricsSheet = sheet;
+    rowMetricsOps = signature;
+    let boundaries = [0, ...(display?.sheets[sheet]?.rowStyles || []).flatMap(run => [run.start, run.end])];
+    for (const [, , at, count, insert] of rowOps) {
+      boundaries = boundaries.map(row => row < at ? row : insert ? row + count : Math.max(at, row - count));
+      boundaries.push(at);
+      if (insert) boundaries.push(at + count);
+    }
+    boundaries.push(...visibility.flatMap(edit => [edit[1], edit[2]]));
+    for (const row of heights.keys()) boundaries.push(row, row + 1);
+    if (filter) {
+      const [, start, matches, , , original] = filter;
+      boundaries.push(start, start + matches.length);
+      if (original) boundaries.push(...original);
+      for (let index = 1; index < matches.length; index++) {
+        if (matches[index] !== matches[index - 1]) boundaries.push(start + index);
+      }
+    }
+    boundaries = [...new Set([0, ...boundaries])].filter(row => row < MAX_ROW).sort((a, b) => a - b);
+    let offset = 0;
+    rowMetrics = boundaries.map((row, i) => {
+      const override = visibility.findLast(edit => edit[1] <= row && row < edit[2]);
+      const original = originalIndex(row, true);
+      const previousFilter = filter?.[5];
+      const inPreviousFilter = previousFilter && previousFilter[0] <= row && row < previousFilter[1];
+      const matches = filter?.[2][row - filter[1]] ?? (inPreviousFilter ? '1' : undefined);
+      const reveal = override?.[3] === false || (matches === '1' && display?.rowIsFiltered(sheet, original));
+      const savedHeight = display?.rowHeightAt(sheet, original, reveal);
+      const height = matches === '0' || override?.[3] || savedHeight === 0
+        ? 0 : heights.get(row) ?? savedHeight ?? ROW_H;
+      const segment = { row, height, offset };
+      offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
+      return segment;
+    });
+  }
+
+  function updateWidths() {
+    widthSheet = sheet;
+    for (let c = 0; c < MAX_COL; c++) {
+      const saved = display?.widthAt(sheet, originalIndex(c, false));
+      columnEdges[c + 1] = columnEdges[c] + (widths.get(sheet + ':' + c) ?? saved ?? COL_W);
+    }
+  }
+
+  const W = c => columnEdges[c + 1] - columnEdges[c];
+  const pinX = () => headW + columnEdges[freezeCols];
+  function segmentAt(value, property) {
+    let low = 0, high = rowMetrics.length;
+    while (low + 1 < high) {
+      const middle = (low + high) >>> 1;
+      if (rowMetrics[middle][property] <= value) low = middle;
+      else high = middle;
+    }
+    return low;
+  }
+  function rowOffset(row) {
+    const segment = rowMetrics[segmentAt(row, 'row')] || { row: 0, height: ROW_H, offset: 0 };
+    return segment.offset + (row - segment.row) * segment.height;
+  }
+  function rowAtOffset(offset) {
+    if (offset < 0) return 0;
+    const segment = rowMetrics[segmentAt(offset, 'offset')] || { row: 0, height: ROW_H, offset: 0 };
+    if (!segment.height) return Math.max(0, segment.row - 1);
+    return clamp(segment.row + Math.floor((offset - segment.offset) / segment.height), 0, MAX_ROW - 1);
+  }
+  function visibleRanges(begin, end) {
+    if (!rowMetrics.length) return [[begin, end]];
+    const ranges = [];
+    for (let index = segmentAt(begin, 'row'); begin < end; index++) {
+      const segment = rowMetrics[index];
+      const stop = Math.min(end, rowMetrics[index + 1]?.row ?? MAX_ROW);
+      if (segment.height && stop > begin) {
+        const last = ranges.at(-1);
+        if (last?.[1] === begin) last[1] = stop;
+        else ranges.push([begin, stop]);
+      }
+      begin = stop;
+    }
+    return ranges;
+  }
+  function nextVisibleRow(row, direction) {
+    if (rowHeight(row) || !rowMetrics.length) return row;
+    const index = segmentAt(row, 'row');
+    if (direction > 0) {
+      for (const segment of rowMetrics.slice(index + 1)) {
+        if (segment.height) return segment.row;
+      }
+    } else {
+      for (let i = index - 1; i >= 0; i--) {
+        if (rowMetrics[i].height) return rowMetrics[i + 1].row - 1;
+      }
+    }
+    return row;
+  }
+  const rowHeight = r => rowOffset(r + 1) - rowOffset(r);
+  const pinY = () => HEAD_H + rowOffset(freezeRows);
+  const firstCol = () => freezeCols + left;
+  const firstRow = () => freezeRows + top;
+  const colX = c => c < freezeCols
+    ? headW + columnEdges[c]
+    : pinX() + columnEdges[c] - columnEdges[firstCol()];
+  const rowY = r => r < freezeRows ? HEAD_H + rowOffset(r) : pinY() + rowOffset(r) - rowOffset(firstRow());
+
+  function columnAtOffset(offset) {
+    let lo = 0, hi = MAX_COL;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >>> 1;
+      if (columnEdges[mid] <= offset) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  }
+  const colAt = x => columnAtOffset(x < pinX() ? x - headW : x - pinX() + columnEdges[firstCol()]);
+  const rowAt = y => rowAtOffset(y < pinY() ? y - HEAD_H : y - pinY() + rowOffset(firstRow()));
+  const scrollY = () => rowOffset(firstRow()) - rowOffset(freezeRows);
+  const scrollX = () => columnEdges[firstCol()] - columnEdges[freezeCols];
+
+  function mergeAt(r, c, candidates = merges) {
+    for (const merge of candidates) {
+      if (r < merge.r || c < merge.c || r >= merge.re + merge.down - 1 || c >= merge.ce + merge.across - 1) continue;
+      return {
+        r: Math.min(r, merge.re - 1), c: Math.min(c, merge.ce - 1),
+        down: merge.down, across: merge.across,
+      };
+    }
+    return null;
   }
 
   function colName(c) {
@@ -67,32 +251,52 @@
     for (c += 1; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + (c - 1) % 26) + s;
     return s;
   }
-  const fullRows = () => Math.max(1, Math.floor((scroller.clientHeight - HEAD_H) / ROW_H));
+  const fullRows = () => Math.max(1, rowAt(scroller.clientHeight) - firstRow());
   const fullCols = () => {
     let n = 0;
-    for (let x = headW + W(left); x <= scroller.clientWidth && n < 200; x += W(left + n)) n++;
+    for (let c = firstCol(); c < MAX_COL && colX(c) + W(c) <= scroller.clientWidth; c++) n++;
     return Math.max(1, n);
   };
 
-  function refresh() {
-    wasm.wb_info();
-    info = JSON.parse(outText());
+  async function refresh() {
+    const request = ++refreshRequest;
+    activeRequest++;
+    copyCache = null;
+    const response = await call('wb_info');
+    if (request !== refreshRequest) return;
+    info = JSON.parse(response.text);
     if (sheet >= info.sheets.length) sheet = 0;
+    if (!resizing) {
+      widths.clear();
+      for (const [index, column, width] of info.widths) widths.set(index + ':' + column, width);
+      widthSheet = -1;
+    }
+    updateDisplay();
     tabs.replaceChildren();
     info.sheets.forEach((s, i) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = s.name + (s.protected ? ' (protected)' : '');
       if (i === sheet) b.className = 'active';
-      b.addEventListener('click', () => { finishEdit(); sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; refresh(); });
+      b.addEventListener('click', async () => { await finishEdit(); sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; refresh(); });
       tabs.append(b);
     });
     const add = document.createElement('button');
     add.type = 'button';
     add.textContent = '+';
     add.title = 'Add a sheet';
-    add.addEventListener('click', () => { finishEdit(); const i = wasm.wb_add_sheet(); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
+    add.addEventListener('click', async () => { await finishEdit(); const { result: i } = await call('wb_add_sheet'); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
     tabs.append(add);
+    const pivotMenu = $('pivots');
+    const selectedPivot = pivotMenu.value;
+    pivotMenu.replaceChildren();
+    display?.pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
+    pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
+    pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
+    $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
+    $('refreshPivot').hidden = !display?.pivots.length;
+    $('insertChart').disabled = info.sheets[sheet].protected;
+    $('charts').hidden = !chartObjects(sheet).length;
     $('undo').disabled = !info.undo;
     $('redo').disabled = !info.redo;
     layout();
@@ -102,21 +306,21 @@
   // Sizes the scroll area to the used range plus some room, scaling when it would be too tall.
   function layout() {
     const used = info.sheets[sheet];
-    const rows = Math.min(MAX_ROW, Math.max(used.rows, Math.min(sel.r, sel.r2), top) + fullRows() + 300);
-    rowScale = Math.max(1, rows * ROW_H / MAX_SCROLL);
-    spacer.style.height = (HEAD_H + rows * ROW_H / rowScale) + 'px';
-    const cols = Math.min(MAX_COL, Math.max(used.cols, Math.min(sel.c, sel.c2), left) + fullCols() + 20);
-    spacer.style.width = (headW + cols * COL_W) + 'px';
-    scroller.scrollTop = Math.round(top * ROW_H / rowScale);
-    scroller.scrollLeft = left * COL_W;
+    const rows = Math.min(MAX_ROW, Math.max(used.rows, Math.min(sel.r, sel.r2), firstRow()) + fullRows() + 300);
+    rowScale = Math.max(1, rowOffset(rows) / MAX_SCROLL);
+    spacer.style.height = (HEAD_H + rowOffset(rows) / rowScale) + 'px';
+    const cols = Math.min(MAX_COL, Math.max(used.cols, Math.min(sel.c, sel.c2), firstCol()) + fullCols() + 20);
+    spacer.style.width = (headW + columnEdges[cols]) + 'px';
+    scroller.scrollTop = Math.round(scrollY() / rowScale);
+    scroller.scrollLeft = scrollX();
     requestDraw();
   }
 
   scroller.addEventListener('scroll', () => {
     // Ignore the echo of a position we set ourselves, so rounding cannot move the view.
-    const y = Math.round(top * ROW_H / rowScale), x = left * COL_W;
-    if (Math.abs(scroller.scrollTop - y) >= 1) top = clamp(Math.floor(scroller.scrollTop * rowScale / ROW_H), 0, MAX_ROW - 1);
-    if (Math.abs(scroller.scrollLeft - x) >= 1) left = clamp(Math.floor(scroller.scrollLeft / COL_W), 0, MAX_COL - 1);
+    const y = Math.round(scrollY() / rowScale), x = Math.round(scrollX());
+    if (Math.abs(scroller.scrollTop - y) >= 1) top = clamp(rowAtOffset(scroller.scrollTop * rowScale + rowOffset(freezeRows) + 0.5 * rowScale) - freezeRows, 0, MAX_ROW - 1 - freezeRows);
+    if (Math.abs(scroller.scrollLeft - x) >= 1) left = columnAtOffset(scroller.scrollLeft + columnEdges[freezeCols]) - freezeCols;
     const nearEnd = scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 200
       || scroller.scrollLeft + scroller.clientWidth > scroller.scrollWidth - 200;
     if (nearEnd) layout();
@@ -125,17 +329,247 @@
   });
 
   function ensureVisible(r, c) {
-    if (r < top) top = r; else if (r >= top + fullRows()) top = r - fullRows() + 1;
-    if (c < left) left = c;
-    else while (left < c && colX(c) + W(c) > scroller.clientWidth) left++;
+    if (r >= freezeRows) {
+      if (r < firstRow()) top = r - freezeRows;
+      else if (r >= firstRow() + fullRows()) top = r - freezeRows - fullRows() + 1;
+    }
+    if (c >= freezeCols) {
+      if (c < firstCol()) left = c - freezeCols;
+      else while (firstCol() < c && colX(c) + W(c) > scroller.clientWidth) left++;
+    }
     layout();
   }
 
   function requestDraw() {
+    drawRequest++;
     if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); }
   }
 
-  function draw() {
+  async function screenCells(sheet, row, col, rows, cols, result) {
+    if (rows <= 0 || cols <= 0) return;
+    const response = await call('wb_screen', sheet, row, col, rows, cols);
+    for (const line of response.text.split('\n')) {
+      if (!line) continue;
+      const [r, c, kind, raw, origin, text] = line.split('\t');
+      result.set(+r * MAX_COL + +c, { kind, raw, origin, text });
+    }
+  }
+
+  function styleAt(r, c, cell, thresholds) {
+    if (!display || cell?.origin === '-') return {};
+    if (cell?.origin) {
+      const key = Number(cell.origin);
+      return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096, cell, thresholds);
+    }
+    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell, thresholds);
+  }
+
+  function conditionalTarget(rule, row, column) {
+    const target = currentLocalRange(rule.address);
+    if (target.width !== 1 || target.height !== 1) return null;
+    if (rule.relativeRow || rule.relativeColumn) {
+      const base = currentLocalRange(rule.base);
+      if (base.source !== sheet || target.source !== sheet || base.width !== 1 || base.height !== 1) return null;
+      if (rule.relativeRow) target.r += row - base.r;
+      if (rule.relativeColumn) target.c += column - base.c;
+    }
+    return target.r >= 0 && target.r < MAX_ROW && target.c >= 0 && target.c < MAX_COL ? target : null;
+  }
+
+  async function readConditionalThresholds(cells) {
+    const thresholds = new Map(), requests = new Map(), pending = [];
+    for (const [key, cell] of cells) {
+      if (cell.kind !== 'n') continue;
+      const row = Math.floor(key / MAX_COL), column = key % MAX_COL;
+      const style = styleAt(row, column, { origin: cell.origin });
+      let limits;
+      for (const rule of style.conditions || []) {
+        if (!rule.address) continue;
+        let target;
+        try {
+          target = conditionalTarget(rule, row, column);
+        } catch {
+          continue;
+        }
+        if (!target) continue;
+        const address = target.r * MAX_COL + target.c;
+        const visible = target.source === sheet ? cells.get(address) : undefined;
+        if (!limits) thresholds.set(key, limits = new Map());
+        if (visible) {
+          if (visible.kind === 'n' && visible.raw !== '') limits.set(rule.address, Number(visible.raw));
+          continue;
+        }
+        const requestKey = target.source + ':' + address;
+        if (!requests.has(requestKey)) {
+          const values = new Map();
+          requests.set(requestKey, screenCells(target.source, target.r, target.c, 1, 1, values)
+            .then(() => values.get(address)));
+        }
+        pending.push(requests.get(requestKey).then(value => {
+          if (value?.kind === 'n' && value.raw !== '') limits.set(rule.address, Number(value.raw));
+        }));
+      }
+    }
+    await Promise.all(pending);
+    return thresholds;
+  }
+
+  function cellDetails(r, c) {
+    const key = sheet * 2 ** 32 + c * MAX_ROW + r;
+    const details = display?.details(sheet, originalIndex(r, true), originalIndex(c, false, true));
+    const authored = info.validations?.[key];
+    let validation = details?.validation;
+    if (authored !== undefined) {
+      const [rule, mode = 'stop', title, message] = Array.isArray(authored) ? authored : [authored];
+      validation = rule ? {
+        rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
+        allowEmpty: true, stop: mode === 'stop', authored: true,
+        advice: mode === 'information' || mode === 'warning' ? mode : '',
+        entries: Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')),
+      } : undefined;
+    }
+    return { comment: info.comments?.[key] ?? details?.comment ?? '', validation };
+  }
+
+  function calendarDate(input) {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+    const formula = /^DATE\((\d{1,4});(\d{1,2});(\d{1,2})\)$/i.exec(input);
+    const match = iso || formula;
+    if (!match) return null;
+    const [, y, m, d] = match.map(Number);
+    if (y < 1 || m < 1 || m > 12 || d < 1) return null;
+    const date = new Date(0);
+    date.setUTCFullYear(y, m - 1, d);
+    if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+    return { iso: match.slice(1).map((part, i) => part.padStart(i ? 2 : 4, '0')).join('-'),
+      formula: 'DATE(' + [y, m, d].join(';') + ')' };
+  }
+
+  function dateRuleBounds(rule) {
+    const match = /cell-content-is-(not-)?between\(\s*(DATE\(\d+;\d+;\d+\))\s*[,;]\s*(DATE\(\d+;\d+;\d+\))\s*\)/i.exec(rule);
+    if (!match) return null;
+    const first = calendarDate(match[2]), last = calendarDate(match[3]);
+    return first && last ? { first, last, invert: !!match[1] } : null;
+  }
+
+  function clockTime(input) {
+    const literal = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(input);
+    const formula = /^TIME\((\d{1,2});(\d{1,2});(\d{1,2})\)$/i.exec(input);
+    const match = literal || formula;
+    if (!match) return null;
+    const parts = [Number(match[1]), Number(match[2]), Number(match[3] || 0)];
+    if (parts[0] > 23 || parts[1] > 59 || parts[2] > 59) return null;
+    return { normalized: parts.map(n => String(n).padStart(2, '0')).join(':'),
+      formula: 'TIME(' + parts.join(';') + ')' };
+  }
+
+  function timeRuleBounds(rule) {
+    const match = /cell-content-is-(not-)?between\(\s*(TIME\(\d+;\d+;\d+\))\s*[,;]\s*(TIME\(\d+;\d+;\d+\))\s*\)/i.exec(rule);
+    if (!match) return null;
+    const first = clockTime(match[2]), last = clockTime(match[3]);
+    return first && last ? { first, last, invert: !!match[1] } : null;
+  }
+
+  // Check the input before the spreadsheet interprets it.
+  function validationError(rule, input, directEntry = false) {
+    if (!(rule?.stop || (directEntry && rule?.advice)) || (!input && rule.allowEmpty)) return '';
+    const error = rule.message || 'Value must satisfy ' + rule.rule;
+    if (input.startsWith('=')) {
+      const requiresNumber = /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule);
+      return directEntry && requiresNumber ? error : '';
+    }
+    if (!input) return error;
+    if (rule.entries?.length) return rule.entries.includes(input) ? '' : error;
+    // ODF text-length rules compare the entered text, including spaces.
+    const lengthRule = /cell-content-text-length\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(\d+)\s*$/.exec(rule.rule);
+    if (lengthRule) {
+      const length = Array.from(input).length, limit = Number(lengthRule[2]);
+      const valid = { '<': length < limit, '<=': length <= limit, '>': length > limit,
+        '>=': length >= limit, '=': length === limit, '!=': length !== limit, '<>': length !== limit };
+      return valid[lengthRule[1]] ? '' : error;
+    }
+    if (rule.rule.includes('cell-content-is-date()')) {
+      const parsed = calendarDate(input);
+      if (!parsed || !/^\d{4}-\d{2}-\d{2}$/.test(input)) return error;
+      const bounds = dateRuleBounds(rule.rule);
+      if (!bounds) return '';
+      const inside = parsed.iso >= bounds.first.iso && parsed.iso <= bounds.last.iso;
+      return inside !== bounds.invert ? '' : error;
+    }
+    if (rule.rule.includes('cell-content-is-time()')) {
+      const parsed = clockTime(input);
+      if (!parsed || !input.includes(':')) return error;
+      const bounds = timeRuleBounds(rule.rule);
+      if (!bounds) return '';
+      const inside = parsed.normalized >= bounds.first.normalized && parsed.normalized <= bounds.last.normalized;
+      return inside !== bounds.invert ? '' : error;
+    }
+    const value = Number(input);
+    if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
+    if (rule.rule.includes('cell-content-is-decimal-number()') && !Number.isFinite(value)) return error;
+    const between = /cell-content-is-(not-)?between\(\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*[,;]\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*\)/.exec(rule.rule);
+    if (between) {
+      const inside = value >= Number(between[2]) && value <= Number(between[3]);
+      if (!Number.isFinite(value) || inside === !!between[1]) return error;
+    }
+    const comparison = /cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(-?[\d.]+)\s*$/.exec(rule.rule);
+    if (comparison) {
+      const limit = Number(comparison[2]);
+      const valid = { '<': value < limit, '<=': value <= limit, '>': value > limit, '>=': value >= limit,
+        '=': value === limit, '!=': value !== limit, '<>': value !== limit };
+      if (!Number.isFinite(value) || !valid[comparison[1]]) return error;
+    }
+    return '';
+  }
+
+  function clipRect(x, y, w, h) {
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+  }
+
+  function paintCell(x, y, cw, ch, appearance, cell, shaded, active) {
+    ctx.fillStyle = appearance.background && appearance.background !== 'transparent' ? appearance.background : '#fff';
+    ctx.fillRect(x, y, cw, ch);
+    if (shaded) {
+      ctx.fillStyle = 'rgba(26,115,232,0.10)';
+      ctx.fillRect(x, y, cw, ch);
+    }
+    ctx.lineWidth = active ? 2 : 1;
+    ctx.strokeStyle = active ? '#1a73e8' : '#e4e4e4';
+    ctx.strokeRect(x + (active ? 1 : 0.5), y + (active ? 1 : 0.5), cw - (active ? 1 : 0), ch - (active ? 1 : 0));
+    if (!cell || cw <= 2 || ch <= 2) return;
+
+    const { kind, raw, text } = cell;
+    const formatted = display?.formatted(appearance, raw, kind, text, info.nullDate);
+    let shown = formatted?.text ?? text;
+    if (!shown) return;
+    ctx.save();
+    clipRect(x + 1, y + 1, cw - 2, ch - 2);
+    ctx.font = FONT;
+    if (appearance.family || appearance.size || appearance.weight || appearance.slant) {
+      const family = appearance.family ? appearance.family + ', system-ui, sans-serif' : 'system-ui, sans-serif';
+      ctx.font = `${appearance.slant || 'normal'} ${appearance.weight || 'normal'} ${appearance.size || 13}px ${family}`;
+    }
+    ctx.fillStyle = formatted?.foreground || appearance.foreground || (kind === 'e' ? '#b3261e' : '#1f1f1f');
+    ctx.textBaseline = 'middle';
+    const align = appearance.align || (kind === 'n' ? 'right' : kind === 't' ? 'left' : 'center');
+    ctx.textAlign = align;
+    if (kind === 'n' && ctx.measureText(shown).width > cw - 8) shown = '###';
+    const tx = align === 'left' ? x + 5 : align === 'right' ? x + cw - 5 : x + cw / 2;
+    const ty = y + ch / 2 + 1;
+    ctx.fillText(shown, tx, ty);
+    if (appearance.underline || appearance.strike) {
+      const length = ctx.measureText(shown).width;
+      const start = align === 'left' ? tx : align === 'right' ? tx - length : tx - length / 2;
+      if (appearance.underline) ctx.fillRect(start, ty + (appearance.size || 13) * 0.33, length, 1);
+      if (appearance.strike) ctx.fillRect(start, ty, length, 1);
+    }
+    ctx.restore();
+  }
+
+  async function draw() {
+    const request = drawRequest;
     drawQueued = false;
     const dpr = window.devicePixelRatio || 1, w = scroller.clientWidth, h = scroller.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -145,86 +579,138 @@
       canvas.style.height = h + 'px';
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const rows = Math.ceil((h - HEAD_H) / ROW_H);
-    headW = Math.max(46, 16 + 8 * String(top + rows).length);
-    let cols = 0;
-    for (let x = headW; x < w && left + cols < MAX_COL; x += W(left + cols)) cols++;
-    const X = colX, Y = r => HEAD_H + (r - top) * ROW_H;
-    const r1 = Math.min(sel.r, sel.r2), r2 = Math.max(sel.r, sel.r2), c1 = Math.min(sel.c, sel.c2), c2 = Math.max(sel.c, sel.c2);
+    const visibleRows = Math.max(0, rowAtOffset(h - HEAD_H - 0.01) + 1);
+    headW = Math.max(46, 16 + 8 * String(Math.min(MAX_ROW, top + visibleRows)).length);
+    const vx = Math.min(w, pinX()), vy = Math.min(h, pinY());
+    const rows = [], cols = [];
+    if (freezeRows) rows.push({ begin: 0, end: Math.min(freezeRows, visibleRows), edge: HEAD_H, limit: vy });
+    if (vy < h) rows.push({
+      begin: firstRow(), end: rowAt(h - 0.01) + 1, edge: vy, limit: h,
+    });
+    if (freezeCols) cols.push({ begin: 0, end: Math.min(freezeCols, columnAtOffset(vx - headW) + 1), edge: headW, limit: vx });
+    if (vx < w) cols.push({
+      begin: firstCol(), end: columnAtOffset(columnEdges[firstCol()] + w - vx) + 1, edge: vx, limit: w,
+    });
+    for (const pane of rows) pane.visible = visibleRanges(pane.begin, pane.end);
+    const selection = box();
+    const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
+    const cells = new Map(), windows = [];
+    for (const rr of rows) for (const cc of cols) {
+      for (const [begin, end] of rr.visible) {
+        windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells));
+      }
+      for (const m of merges) {
+        if (m.r >= rr.end || m.c >= cc.end || m.re + m.down - 1 <= rr.begin || m.ce + m.across - 1 <= cc.begin) continue;
+        if (m.r < rr.begin || m.c < cc.begin) {
+          const r = Math.min(rr.begin, m.re - 1), c = Math.min(cc.begin, m.ce - 1);
+          windows.push(screenCells(sheet, r, c, Math.min(rr.end, m.re) - r, Math.min(cc.end, m.ce) - c, cells));
+        }
+      }
+    }
+    await Promise.all(windows);
+    if (request !== drawRequest) return;
+    const thresholds = display?.hasReferencedConditions ? await readConditionalThresholds(cells) : undefined;
+    if (request !== drawRequest) return;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(headW, HEAD_H, w - headW, h - HEAD_H);
-    ctx.clip();
-
-    const sx = clamp(X(c1), -10, w + 10), sy = clamp(Y(r1), -10, h + 10);
-    const sw = clamp(X(c2 + 1), -10, w + 10) - sx, sh = clamp(Y(r2 + 1), -10, h + 10) - sy;
-    if (r1 !== r2 || c1 !== c2) {
-      ctx.fillStyle = 'rgba(26,115,232,0.10)';
-      ctx.fillRect(sx, sy, sw, sh);
-    }
-
-    ctx.strokeStyle = '#e4e4e4';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = 0; i <= rows; i++) { ctx.moveTo(headW, HEAD_H + i * ROW_H + 0.5); ctx.lineTo(w, HEAD_H + i * ROW_H + 0.5); }
-    for (let i = 0; i <= cols; i++) { const x = X(left + i) + 0.5; ctx.moveTo(x, HEAD_H); ctx.lineTo(x, h); }
-    ctx.stroke();
-
-    wasm.wb_view(sheet, top, left, rows, cols);
-    ctx.font = FONT;
-    ctx.textBaseline = 'middle';
-    for (const line of outText().split('\n')) {
-      if (!line) continue;
-      const a = line.indexOf('\t'), b = line.indexOf('\t', a + 1), c = line.indexOf('\t', b + 1);
-      const row = +line.slice(0, a), col = +line.slice(a + 1, b), kind = line.slice(b + 1, c);
-      let text = line.slice(c + 1);
-      const x = X(col), y = Y(row), mid = y + ROW_H / 2 + 1, cw = W(col);
+    for (const rr of rows) for (const cc of cols) {
+      if (rr.limit <= rr.edge || cc.limit <= cc.edge) continue;
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(x + 1, y + 1, cw - 2, ROW_H - 2);
-      ctx.clip();
-      ctx.fillStyle = kind === 'e' ? '#b3261e' : '#1f1f1f';
-      if (kind === 'n') {
-        if (ctx.measureText(text).width > cw - 8) text = '###';
-        ctx.textAlign = 'right';
-        ctx.fillText(text, x + cw - 5, mid);
-      } else if (kind === 't') {
-        ctx.textAlign = 'left';
-        ctx.fillText(text, x + 5, mid);
-      } else {
-        ctx.textAlign = 'center';
-        ctx.fillText(text, x + cw / 2, mid);
+      clipRect(cc.edge, rr.edge, cc.limit - cc.edge, rr.limit - rr.edge);
+      // Project the entire merge into each pane, then clip at the frozen boundary.
+      const xAt = c => cc.edge + columnEdges[c] - columnEdges[cc.begin];
+      const yAt = r => rr.edge + rowOffset(r) - rowOffset(rr.begin);
+      const paneMerges = merges.filter(m => m.r < rr.end && m.c < cc.end
+        && m.re + m.down - 1 > rr.begin && m.ce + m.across - 1 > cc.begin);
+      const painted = new Set();
+      for (const [begin, end] of rr.visible) for (let r = begin; r < end; r++) {
+        for (let c = cc.begin; c < cc.end; c++) {
+          const merge = mergeAt(r, c, paneMerges);
+          const anchorRow = merge?.r ?? r;
+          const anchorCol = merge?.c ?? c;
+          const endRow = Math.min(MAX_ROW, anchorRow + (merge?.down || 1));
+          const endCol = Math.min(MAX_COL, anchorCol + (merge?.across || 1));
+          const key = anchorRow * MAX_COL + anchorCol;
+          if (merge) {
+            if (painted.has(key)) continue;
+            painted.add(key);
+          }
+          const cell = cells.get(key);
+          const shaded = ranged && selection.r1 < endRow && selection.r2 >= anchorRow
+            && selection.c1 < endCol && selection.c2 >= anchorCol;
+          const active = sel.r >= anchorRow && sel.r < endRow && sel.c >= anchorCol && sel.c < endCol;
+          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key));
+          const x = xAt(anchorCol), y = yAt(anchorRow);
+          paintCell(x, y, xAt(endCol) - x, yAt(endRow) - y, appearance, cell, shaded, active);
+          if (cellDetails(anchorRow, anchorCol).comment) {
+            ctx.fillStyle = '#c3482b';
+            ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
+          }
+        }
+      }
+      if (ranged) {
+        const sx = clamp(xAt(selection.c1), cc.edge - 1, cc.limit + 1);
+        const sy = clamp(yAt(selection.r1), rr.edge - 1, rr.limit + 1);
+        const ex = clamp(xAt(selection.c2 + 1), cc.edge - 1, cc.limit + 1);
+        const ey = clamp(yAt(selection.r2 + 1), rr.edge - 1, rr.limit + 1);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#1a73e8';
+        ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
       }
       ctx.restore();
     }
 
-    ctx.strokeStyle = '#1a73e8';
-    if (r1 !== r2 || c1 !== c2) { ctx.lineWidth = 1; ctx.strokeRect(sx + 0.5, sy + 0.5, sw, sh); }
-    ctx.lineWidth = 2;
-    ctx.strokeRect(X(sel.c) + 1, Y(sel.r) + 1, W(sel.c) - 1, ROW_H - 1);
-    ctx.restore();
-
     ctx.fillStyle = '#f5f5f5';
     ctx.fillRect(0, 0, w, HEAD_H);
     ctx.fillRect(0, 0, headW, h);
-    ctx.fillStyle = '#dbe7fb';
-    ctx.fillRect(clamp(X(c1), headW, w), 0, clamp(X(c2 + 1), headW, w) - clamp(X(c1), headW, w), HEAD_H);
-    ctx.fillRect(0, clamp(Y(r1), HEAD_H, h), headW, clamp(Y(r2 + 1), HEAD_H, h) - clamp(Y(r1), HEAD_H, h));
-    ctx.fillStyle = '#555';
     ctx.font = FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (let i = 0; i < cols && left + i < MAX_COL; i++) ctx.fillText(colName(left + i), X(left + i) + W(left + i) / 2, HEAD_H / 2 + 1);
-    for (let i = 0; i < rows && top + i < MAX_ROW; i++) ctx.fillText(String(top + i + 1), headW / 2, HEAD_H + i * ROW_H + ROW_H / 2 + 1);
+    for (const cc of cols) {
+      if (cc.limit <= cc.edge) continue;
+      ctx.save();
+      clipRect(cc.edge, 0, cc.limit - cc.edge, HEAD_H);
+      for (let c = cc.begin; c < cc.end; c++) {
+        const x = colX(c);
+        if (c >= selection.c1 && c <= selection.c2) {
+          ctx.fillStyle = '#dbe7fb';
+          ctx.fillRect(x, 0, W(c), HEAD_H);
+        }
+        ctx.fillStyle = '#555';
+        ctx.fillText(colName(c), x + W(c) / 2, HEAD_H / 2 + 1);
+        ctx.strokeStyle = '#cfcfcf';
+        ctx.beginPath();
+        ctx.moveTo(x + 0.5, 4);
+        ctx.lineTo(x + 0.5, HEAD_H - 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (const rr of rows) {
+      if (rr.limit <= rr.edge) continue;
+      ctx.save();
+      clipRect(0, rr.edge, headW, rr.limit - rr.edge);
+      for (const [begin, end] of rr.visible) for (let r = begin; r < end; r++) {
+        const y = rowY(r);
+        if (r >= selection.r1 && r <= selection.r2) {
+          ctx.fillStyle = '#dbe7fb';
+          ctx.fillRect(0, y, headW, rowHeight(r));
+        }
+        ctx.fillStyle = '#555';
+        ctx.fillText(String(r + 1), headW / 2, y + rowHeight(r) / 2 + 1);
+      }
+      ctx.restore();
+    }
     ctx.strokeStyle = '#cfcfcf';
-    ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let i = 1; i <= cols; i++) { const x = X(left + i) + 0.5; ctx.moveTo(x, 4); ctx.lineTo(x, HEAD_H - 4); }
     ctx.moveTo(0, HEAD_H + 0.5); ctx.lineTo(w, HEAD_H + 0.5);
     ctx.moveTo(headW + 0.5, 0); ctx.lineTo(headW + 0.5, h);
+    ctx.stroke();
+    ctx.strokeStyle = '#8d9299';
+    ctx.beginPath();
+    if (freezeCols && vx < w) { ctx.moveTo(vx + 0.5, 0); ctx.lineTo(vx + 0.5, h); }
+    if (freezeRows && vy < h) { ctx.moveTo(0, vy + 0.5); ctx.lineTo(w, vy + 0.5); }
     ctx.stroke();
   }
 
@@ -232,46 +718,118 @@
     const r1 = Math.min(sel.r, sel.r2), r2 = Math.max(sel.r, sel.r2), c1 = Math.min(sel.c, sel.c2), c2 = Math.max(sel.c, sel.c2);
     const single = r1 === r2 && c1 === c2;
     nameBox.value = single ? colName(c1) + (r1 + 1) : `${colName(c1)}${r1 + 1}:${colName(c2)}${r2 + 1}`;
+    const { comment, validation } = cellDetails(sel.r, sel.c);
+    $('comment').textContent = comment ? 'Edit comment' : 'Comment';
+    $('comment').title = comment || 'Add a comment to this cell';
+    const choices = $('allowedValues');
+    choices.replaceChildren();
+    for (const entry of validation?.entries || []) choices.append(new Option(entry, entry));
+    editor.title = validation?.message || validation?.rule || '';
+    fbar.title = editor.title;
+    const request = ++activeRequest;
+    copyCache = null;
     if (!editing) {
-      wasm.wb_input(sheet, sel.r, sel.c);
-      fbar.value = outText();
+      inputReady = false;
+      fbar.value = '';
+      call('wb_input', sheet, sel.r, sel.c).then(({ text }) => {
+        if (request === activeRequest && !editing) {
+          fbar.value = text;
+          inputReady = true;
+        }
+      });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells · ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells \u00b7 ${int(info.formulas)} formulas` : '';
     } else {
-      wasm.wb_stat(sheet, r1, c1, r2, c2);
-      const [sum, count] = outText().split('\t');
-      agg.textContent = `Sum ${sum} · ${int(count)} numbers`;
+      call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
+        if (request !== activeRequest) return;
+        const [sum, count] = text.split('\t');
+        agg.textContent = `Sum ${sum} \u00b7 ${int(count)} numbers`;
+      });
+    }
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
+      prepareCopy().then(data => { if (request === activeRequest) copyCache = data; });
     }
   }
 
   function select(r, c, extend, reveal) {
     r = clamp(r, 0, MAX_ROW - 1);
     c = clamp(c, 0, MAX_COL - 1);
+    const merge = mergeAt(r, c);
+    if (merge) ({ r, c } = merge);
     if (extend) { sel.r2 = r; sel.c2 = c; } else sel = { r, c, r2: r, c2: c };
     if (reveal) ensureVisible(r, c);
     showActive();
     requestDraw();
   }
 
+  // The name box also accepts A1-style addresses for navigation and selection.
+  nameBox.addEventListener('keydown', async event => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      showActive();
+      scroller.focus();
+      return;
+    }
+    const address = nameBox.value.trim().toUpperCase();
+    const match = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/.exec(address);
+    const parseColumn = value => Array.from(value).reduce((column, letter) => column * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+    if (match) {
+      const c = parseColumn(match[1]), r = Number(match[2]) - 1;
+      const c2 = parseColumn(match[3] || match[1]), r2 = Number(match[4] || match[2]) - 1;
+      if (c < MAX_COL && c2 < MAX_COL && r < MAX_ROW && r2 < MAX_ROW) {
+        await finishEdit();
+        const anchor = mergeAt(r, c);
+        sel = { r: anchor?.r ?? r, c: anchor?.c ?? c, r2: match[3] ? r2 : anchor?.r ?? r, c2: match[3] ? c2 : anchor?.c ?? c };
+        ensureVisible(sel.r, sel.c);
+        showActive();
+        scroller.focus();
+        return;
+      }
+    }
+    say('Enter a cell or range address within this sheet.', true);
+    nameBox.select();
+  });
+
   function placeEditor() {
     if (!editing || editor.hidden) return;
-    const x = colX(editCell.c), y = HEAD_H + (editCell.r - top) * ROW_H;
-    const visible = x >= headW && y >= HEAD_H && x < scroller.clientWidth && y < scroller.clientHeight;
+    const x = colX(editCell.c), y = rowY(editCell.r);
+    const merge = mergeAt(editCell.r, editCell.c);
+    const cw = columnEdges[editCell.c + (merge?.across || 1)] - columnEdges[editCell.c];
+    const visible = (editCell.c < freezeCols || editCell.c >= firstCol())
+      && (editCell.r < freezeRows || editCell.r >= firstRow())
+      && rowHeight(editCell.r) > 0 && x < scroller.clientWidth && y < scroller.clientHeight;
     editor.style.visibility = visible ? 'visible' : 'hidden';
     editor.style.left = x + 'px';
     editor.style.top = y + 'px';
-    editor.style.height = (ROW_H + 1) + 'px';
-    editor.style.width = Math.max(W(editCell.c) + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
+    editor.style.height = (rowOffset(editCell.r + (merge?.down || 1)) - rowOffset(editCell.r) + 1) + 'px';
+    editor.style.width = Math.max(cw + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
   }
 
   function startEdit(text, inBar) {
     if (editing) return;
-    wasm.wb_input(sheet, sel.r, sel.c);
-    editInitial = outText();
+    const request = ++editRequest;
+    editInitial = inputReady ? fbar.value : null;
+    if (editInitial === null && text === null) {
+      // F2 or a double-click may arrive before the selection's value.
+      call('wb_input', sheet, sel.r, sel.c).then(({ text: original }) => {
+        if (!editing || request !== editRequest) return;
+        editInitial = original;
+        if (fbar.value === '' && (inBar || editor.value === '')) {
+          fbar.value = original;
+          if (!inBar) {
+            editor.value = original;
+            editor.setSelectionRange(original.length, original.length);
+            placeEditor();
+          }
+        }
+      });
+    }
     editing = true;
     editCell = { r: sel.r, c: sel.c };
-    const value = text === null ? editInitial : text;
+    const value = text ?? editInitial ?? '';
     fbar.value = value;
     if (!inBar) {
       editor.value = value;
@@ -290,22 +848,75 @@
     requestDraw();
   }
 
-  // Commits the text being edited; reports refusals instead of pretending the edit happened.
+  let validationDecision = null;
+  function askValidation(validation, message) {
+    const dialog = $('validationAdvice');
+    const warning = validation.advice === 'warning';
+    $('validationAdviceTitle').textContent = validation.title || (warning ? 'Validation warning' : 'Validation information');
+    $('validationAdviceMessage').textContent = message;
+    dialog.returnValue = 'reject';
+    return new Promise(resolve => {
+      dialog.onclose = () => resolve(dialog.returnValue === 'accept');
+      dialog.showModal();
+      $(warning ? 'validationReject' : 'validationAccept').focus();
+    });
+  }
+
+  // Commits the editor after resolving any validation alert.
   function finishEdit(move) {
+    if (validationDecision) return validationDecision;
     if (!editing) return;
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
-    if (text !== editInitial) {
-      clock();
+    const changed = text !== editInitial && !(editInitial === null && text === '');
+    const validation = changed ? cellDetails(r, c).validation : null;
+    const error = changed ? validationError(validation, text, true) : '';
+    if (error && validation.advice) {
+      validationDecision = askValidation(validation, error).then(accepted => {
+        validationDecision = null;
+        if (accepted) applyEdit(text, r, c, move, validation, true);
+        else endEdit();
+      });
+      return validationDecision;
+    }
+    if (error) {
+      say(error, true);
+      endEdit();
+      return;
+    }
+    applyEdit(text, r, c, move, validation, changed);
+  }
+
+  function applyEdit(text, r, c, move, validation, changed) {
+    if (changed) {
       const t0 = performance.now();
-      const n = withText(text, (p, l) => wasm.wb_set(sheet, r, c, p, l));
-      const took = performance.now() - t0;
-      if (n < 0) say(outText(), true);
-      else say(n ? `Recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(took)}.` : 'Ready.');
+      const source = validityRange(validation);
+      const bounds = validityNumericBounds(validation);
+      let edit;
+      if (source) {
+        edit = send('wb_set_in_range_list', enc.encode(text), sheet, r, c, source.source,
+          source.r, source.c, source.r + source.height - 1, source.c + source.width - 1, Number(validation.allowEmpty));
+      } else if (bounds) {
+        edit = send('wb_set_in_numeric_bounds', enc.encode([...bounds, text].join('\n')), sheet, r, c,
+          Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty));
+      } else {
+        edit = send('wb_set', enc.encode(text), sheet, r, c);
+      }
+      edit.then(({ result, text: error }) => {
+        if (result < 0) {
+          const refused = error === 'Enter a value from the allowed range.' || error === 'Enter a number within the allowed bounds.';
+          say(refused ? validation.message || error : error, true);
+        }
+        else say(result ? `Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.` : 'Ready.');
+      });
     }
     endEdit();
     refresh();
-    if (move) select(r + move[0], c + move[1], false, true);
+    if (move) {
+      const merge = mergeAt(r, c);
+      select(r + (move[0] > 0 ? merge?.down || 1 : move[0]),
+        c + (move[1] > 0 ? merge?.across || 1 : move[1]), false, true);
+    }
   }
 
   function cancelEdit() {
@@ -317,7 +928,13 @@
     // The grid's own key handler must not see the key that ended the edit.
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === 'Enter') finishEdit([e.shiftKey ? -1 : 1, 0]);
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
+      const formula = editor.hidden ? fbar.value : editor.value;
+      const { r, c } = editCell;
+      const target = sheet;
+      endEdit();
+      run('Filled matrix results', () => send('wb_fill_matrix', enc.encode(formula), target, r, c));
+    } else if (e.key === 'Enter') finishEdit([e.shiftKey ? -1 : 1, 0]);
     else if (e.key === 'Tab') finishEdit([0, e.shiftKey ? -1 : 1]);
     else cancelEdit();
   }
@@ -335,15 +952,19 @@
     let edge = -1;
     if (y < HEAD_H && x >= headW) {
       if (Math.abs(colX(c) + W(c) - x) <= 4) edge = c;
-      else if (c > left && Math.abs(colX(c) - x) <= 4) edge = c - 1;
+      else if (c > 0 && c !== firstCol() && Math.abs(colX(c) - x) <= 4) edge = c - 1;
+      else if (c === firstCol() && freezeCols && Math.abs(pinX() - x) <= 4) edge = freezeCols - 1;
     }
-    return { r: top + Math.floor((y - HEAD_H) / ROW_H), c, colHead: y < HEAD_H, rowHead: x < headW, edge, x };
+    return { r: rowAt(y), c, colHead: y < HEAD_H, rowHead: x < headW, edge, x };
   }
 
   scroller.addEventListener('mousedown', e => {
     const at = cellAt(e);
     if (!at || e.button !== 0) return;
-    finishEdit();
+    if (finishEdit()) {
+      e.preventDefault();
+      return;
+    }
     if (at.edge >= 0) { resizing = { c: at.edge, x: at.x, w: W(at.edge) }; e.preventDefault(); return; }
     if (at.colHead && at.rowHead) sel = { r: 0, c: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1 };
     else if (at.colHead) sel = { r: 0, c: at.c, r2: MAX_ROW - 1, c2: at.c };
@@ -356,6 +977,7 @@
     if (resizing) {
       const x = e.clientX - scroller.getBoundingClientRect().left;
       widths.set(sheet + ':' + resizing.c, clamp(Math.round(resizing.w + x - resizing.x), 24, 800));
+      updateWidths();
       placeEditor();
       requestDraw();
       return;
@@ -366,81 +988,101 @@
       return;
     }
     const at = cellAt(e);
-    if (at && (at.r !== sel.r2 || at.c !== sel.c2)) select(Math.max(at.r, top), Math.max(at.c, left), true, false);
+    if (at && (at.r !== sel.r2 || at.c !== sel.c2)) select(at.r, at.c, true, false);
   });
-  window.addEventListener('mouseup', () => { dragging = false; resizing = null; });
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    if (resizing) {
+      const { c, w } = resizing;
+      resizing = null;
+      const width = Math.round(W(c));
+      if (width !== Math.round(w)) run('Resized column', () => call('wb_resize', sheet, c, width));
+      layout();
+    }
+  });
   scroller.addEventListener('dblclick', e => {
     const at = cellAt(e);
     if (at && !at.colHead && !at.rowHead) startEdit(null, false);
   });
 
   function clearSelection() {
-    clock();
-    const t0 = performance.now();
-    const n = wasm.wb_clear(sheet, sel.r, sel.c, sel.r2, sel.c2);
-    if (n < 0) say(outText(), true);
-    else say(n ? `Recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.` : 'Ready.');
-    refresh();
+    run('Cleared', () => call('wb_clear', sheet, sel.r, sel.c, sel.r2, sel.c2));
   }
 
-  function step(redo) {
-    finishEdit();
-    clock();
-    const t0 = performance.now();
-    const n = redo ? wasm.wb_redo() : wasm.wb_undo();
-    if (n < 0) say(redo ? 'Nothing to redo.' : 'Nothing to undo.');
-    else say(`${redo ? 'Redone' : 'Undone'}; recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.`);
-    refresh();
+  async function step(redo) {
+    await finishEdit();
+    const { result } = await call(redo ? 'wb_redo' : 'wb_undo');
+    if (result < 0) say(redo ? 'Nothing to redo.' : 'Nothing to undo.');
+    else say(`${redo ? 'Redone' : 'Undone'}; recalculated ${int(result)} formulas.`);
+    await refresh();
   }
 
-  // Runs an engine operation and reports how many formulas it recalculated, or why it refused.
-  function run(verb, op) {
-    finishEdit();
-    clock();
+  async function run(verb, op) {
+    await finishEdit();
     const t0 = performance.now();
-    const n = op();
-    if (n < 0) say(outText(), true);
-    else say(`${verb}; recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.`);
-    refresh();
-    return n;
+    const { result, text } = await op();
+    if (result < 0) say(text, true);
+    else say(`${verb}; recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.`);
+    await refresh();
+    return result;
   }
+  async function recalculate(all) {
+    await finishEdit();
+    const t0 = performance.now();
+    const { result } = await call(all ? 'wb_recalc_all' : 'wb_recalc');
+    say(`Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.`);
+    await refresh();
+    scroller.focus();
+  }
+
   const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });
 
   function fill(right) {
     const b = box();
-    run(right ? 'Filled right' : 'Filled down', () => wasm.wb_fill(sheet, b.r1, b.c1, b.r2, b.c2, right ? 1 : 0));
+    run(right ? 'Filled right' : 'Filled down', () => call('wb_fill', sheet, b.r1, b.c1, b.r2, b.c2, right ? 1 : 0));
   }
 
-  function sort(ascending) {
+  async function sort(ascending) {
+    await finishEdit();
+    const targetSheet = sheet, key = sel.c;
     let b = box();
     if (b.r1 === b.r2 && b.c1 === b.c2) {
       // One cell: sort the block of data around it, leaving a heading row in place.
-      wasm.wb_region(sheet, b.r1, b.c1);
-      const [r1, c1, r2, c2, header] = outText().split('\t').map(Number);
+      const { text } = await call('wb_region', sheet, b.r1, b.c1);
+      if (sheet !== targetSheet || sel.c !== key) return;
+      const [r1, c1, r2, c2, header] = text.split('\t').map(Number);
       b = { r1: r1 + header, c1, r2, c2 };
     }
     if (b.r1 >= b.r2) { say('Nothing to sort: select the rows to sort, or a cell inside a block of data.'); return; }
     run(`Sorted rows ${int(b.r1 + 1)} to ${int(Math.min(b.r2, info.sheets[sheet].rows - 1) + 1)} by column ${colName(sel.c)}`,
-      () => wasm.wb_sort(sheet, b.r1, b.c1, b.r2, b.c2, sel.c, ascending ? 1 : 0));
+      () => call('wb_sort', sheet, b.r1, b.c1, b.r2, b.c2, sel.c, ascending ? 1 : 0));
   }
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (e.key === 'F9' && !e.altKey && ctrl === e.shiftKey) {
+      e.preventDefault();
+      recalculate(ctrl);
+      return;
+    }
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
+    const merge = mergeAt(r, c);
+    const below = merge ? merge.r + merge.down : r + 1;
+    const right = merge ? merge.c + merge.across : c + 1;
     switch (e.key) {
-      case 'ArrowDown': return go(ctrl ? Math.max(used.rows - 1, 0) : r + 1, c);
-      case 'ArrowUp': return go(ctrl ? 0 : r - 1, c);
-      case 'ArrowRight': return go(r, ctrl ? Math.max(used.cols - 1, 0) : c + 1);
+      case 'ArrowDown': return go(nextVisibleRow(Math.min(MAX_ROW - 1, ctrl ? Math.max(used.rows - 1, 0) : below), 1), c);
+      case 'ArrowUp': return go(nextVisibleRow(Math.max(0, ctrl ? 0 : r - 1), -1), c);
+      case 'ArrowRight': return go(r, ctrl ? Math.max(used.cols - 1, 0) : right);
       case 'ArrowLeft': return go(r, ctrl ? 0 : c - 1);
       case 'PageDown': return go(r + fullRows(), c);
       case 'PageUp': return go(r - fullRows(), c);
       case 'Home': return go(ctrl ? 0 : r, 0);
       case 'End': return go(ctrl ? Math.max(used.rows - 1, 0) : r, Math.max(used.cols - 1, 0));
-      case 'Enter': e.preventDefault(); return select(sel.r + (e.shiftKey ? -1 : 1), sel.c, false, true);
-      case 'Tab': e.preventDefault(); return select(sel.r, sel.c + (e.shiftKey ? -1 : 1), false, true);
+      case 'Enter': e.preventDefault(); return select(e.shiftKey ? sel.r - 1 : below, sel.c, false, true);
+      case 'Tab': e.preventDefault(); return select(sel.r, e.shiftKey ? sel.c - 1 : right, false, true);
       case 'F2': e.preventDefault(); return startEdit(null, false);
       case 'Delete': case 'Backspace': e.preventDefault(); return clearSelection();
     }
@@ -453,65 +1095,140 @@
     else if (!ctrl && !e.altKey && e.key.length === 1) { e.preventDefault(); startEdit(e.key, false); }
   });
 
+  async function formattedCopy(source, range) {
+    if (!display) return source;
+    const request = activeRequest;
+    const lines = source.split('\n');
+    for (let r = range.r1; r <= range.r2; r += 128) {
+      const count = Math.min(128, range.r2 - r + 1);
+      const cells = new Map();
+      await screenCells(sheet, r, range.c1, count, range.c2 - range.c1 + 1, cells);
+      if (request !== activeRequest) return source;
+      for (let row = r; row < r + count; row++) {
+        const fields = lines[row - range.r1].split('\t');
+        for (let col = range.c1; col <= range.c2; col++) {
+          const cell = cells.get(row * MAX_COL + col);
+          if (!cell) continue;
+          const index = col - range.c1;
+          const appearance = styleAt(row, col, cell);
+          fields[index] = display.formatted(appearance, cell.raw, cell.kind, fields[index], info.nullDate).text
+            .replace(/[\t\r\n]/g, ' ');
+        }
+        lines[row - range.r1] = fields.join('\t');
+      }
+    }
+    return lines.join('\n');
+  }
+
   // Copying remembers where the cells came from, so that pasting inside this workbook
   // brings formulas with adjusted references. Other programs get the displayed text.
-  function copyOut(e, cut) {
-    if (editing || document.activeElement === fbar) return;
-    const b = box();
-    wasm.wb_copy(sheet, b.r1, b.c1, b.r2, b.c2);
-    const text = outText();
-    const used = info.sheets[sheet];
-    clip = { sheet, r1: b.r1, c1: b.c1, r2: Math.min(b.r2, Math.max(used.rows - 1, b.r1)), c2: Math.min(b.c2, Math.max(used.cols - 1, b.c1)), text, cut };
-    e.clipboardData.setData('text/plain', text);
+  async function prepareCopy() {
+    const request = activeRequest;
+    const b = box(), source = sheet, used = info.sheets[source];
+    const range = { ...b, r2: Math.min(b.r2, Math.max(used.rows - 1, b.r1)),
+      c2: Math.min(b.c2, Math.max(used.cols - 1, b.c1)) };
+    const { text: engineText } = await call('wb_copy', source, b.r1, b.c1, b.r2, b.c2);
+    if (request !== activeRequest) return null;
+    const text = await formattedCopy(engineText, range);
+    return { sheet: source, ...range, text, engineText };
+  }
+
+  async function copyOut(e, cut) {
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
+    const request = activeRequest;
+    if (copyCache) {
+      e.clipboardData.setData('text/plain', copyCache.text);
+    } else {
+      const data = await prepareCopy();
+      if (request !== activeRequest) return;
+      copyCache = data;
+      try {
+        await navigator.clipboard.writeText(data.text);
+      } catch {
+        say('Selection ready. Press Copy or Cut again to put it on the clipboard.');
+        return;
+      }
+    }
+    if (request !== activeRequest || !copyCache) return;
+    clip = { ...copyCache, cut };
     say(cut ? 'Cut: the cells move when you paste.' : 'Copied.');
   }
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
-  document.addEventListener('paste', e => {
-    if (editing || document.activeElement === fbar) return;
+  document.addEventListener('paste', async e => {
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
     const b = box();
     if (clip && clip.text === text) {
       // Still the cells we copied, and unchanged since? Then paste the cells themselves.
-      wasm.wb_copy(clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
-      if (outText() === text && (!clip.cut || clip.sheet === sheet)) {
+      const source = clip, request = activeRequest;
+      const current = await call('wb_copy', clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
+      if (request !== activeRequest || source !== clip) return;
+      if (current.text === clip.engineText) {
         const from = clip;
-        if (from.cut) clip = null;
-        run(from.cut ? 'Moved' : 'Pasted', () => wasm.wb_copy_cells(from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
+        const result = await run(from.cut ? 'Moved' : 'Pasted', () => call('wb_copy_cells', from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
+        if (result >= 0 && from.cut && clip === from) clip = null;
         return;
       }
     }
-    run('Pasted', () => withText(text, (p, l) => wasm.wb_paste(sheet, b.r1, b.c1, p, l)));
+    const rows = text.replace(/\r?\n$/, '').split(/\r?\n/);
+    for (let r = 0; r < rows.length; r++) {
+      const fields = rows[r].split('\t');
+      for (let c = 0; c < fields.length; c++) {
+        const error = validationError(cellDetails(b.r1 + r, b.c1 + c).validation, fields[c]);
+        if (error) {
+          say(colName(b.c1 + c) + (b.r1 + r + 1) + ': ' + error, true);
+          return;
+        }
+      }
+    }
+    run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
   });
 
-  function reset(name) {
+  async function reset(name) {
     fileName = name;
     fileHandle = null;
     clip = null;
     widths.clear();
+    widthSheet = -1;
     sheet = 0;
     top = left = 0;
     sel = { r: 0, c: 0, r2: 0, c2: 0 };
-    refresh();
+    await refresh();
     scroller.focus();
   }
 
   async function openFile(file) {
-    finishEdit();
-    say(`Opening ${file.name}…`);
+    await finishEdit();
+    return replaceDocument(version => loadFile(file, version));
+  }
+
+  async function loadFile(file, version) {
+    say(`Opening ${file.name}\u2026`);
     const data = new Uint8Array(await file.arrayBuffer());
-    clock();
+    if (version !== documentVersion) return;
     const t0 = performance.now();
-    const ok = withBytes(data, (p, l) => wasm.wb_load(p, l));
+    const { result: ok, text: error } = await send('wb_load', data);
+    if (version !== documentVersion) return;
     const took = performance.now() - t0;
     if (!ok) {
-      say(`Could not open ${file.name}. ${outText()} The workbook on screen is unchanged.`, true);
+      say(`Could not open ${file.name}. ${error} The workbook on screen is unchanged.`, true);
       return;
     }
-    reset(file.name.replace(/\.ots$/i, '.ods'));
+    const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
+    if (version !== documentVersion) return;
+    let loadedDisplay = null;
+    try {
+      loadedDisplay = await CalcDisplay.load(...streams.map(stream => stream.text));
+    } catch (error) {
+      console.warn('Could not read spreadsheet display styles', error);
+    }
+    if (version !== documentVersion) return;
+    display = loadedDisplay;
+    await reset(file.name.replace(/\.ots$/i, '.ods'));
     const check = info.load || {};
     let note = '';
     if (check.compared) {
@@ -519,17 +1236,19 @@
         ? ` ${int(check.differing)} of ${int(check.compared)} recalculated results differ from the values stored in the file.`
         : ` All ${int(check.compared)} recalculated results match the values stored in the file.`;
     }
-    if (check.unsupported) note += ` ${int(check.unsupported)} formulas were not checked (features not supported yet, or values that change every time).`;
+    if (check.unsupported) note += ` ${int(check.unsupported)} formulas were not checked (unsupported features, changing values or their dependants).`;
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
 
   async function save() {
-    finishEdit();
-    if (!wasm.wb_save()) {
-      say('Not saved: ' + outText(), true);
+    await finishEdit();
+    const version = documentVersion;
+    const { result, text, bytes: data } = await call('wb_save');
+    if (version !== documentVersion) return;
+    if (!result) {
+      say('Not saved: ' + text, true);
       return;
     }
-    const data = outBytes().slice();
     const kept = info.fromFile ? ' The formatting and other content of the file you opened were kept.' : '';
     try {
       if (window.showSaveFilePicker) {
@@ -557,10 +1276,751 @@
     }
   }
 
-  $('new').addEventListener('click', () => { cancelEdit(); wasm.wb_new(); reset('Untitled.ods'); say('New workbook.'); });
+  // Analyse the selected rectangle or the contiguous table around the active cell.
+  // Read in batches to avoid allocating a second workbook for a large selection.
+  async function analyse(preset = null) {
+    await finishEdit();
+    const version = documentVersion;
+    const source = preset?.sourceSheet ?? sheet;
+    const range = preset?.range || box();
+    const saved = !preset && info.gridFilters?.find(([index, , , active, criteria]) => index === source && active && criteria);
+    const restore = saved ? {
+      r1: saved[1] - 1, r2: saved[1] + saved[2].length - 1, c1: saved[4][0], c2: saved[4][1],
+    } : null;
+    if (range.r1 === range.r2 && range.c1 === range.c2) {
+      if (restore && restore.r1 <= range.r1 && range.r1 <= restore.r2
+        && restore.c1 <= range.c1 && range.c1 <= restore.c2) {
+        Object.assign(range, restore);
+      } else {
+        const { text } = await call('wb_region', source, range.r1, range.c1);
+        [range.r1, range.c1, range.r2, range.c2] = text.split('\t').map(Number);
+      }
+    }
+    const filterSeed = restore && ['r1', 'r2', 'c1', 'c2'].every(key => restore[key] === range[key])
+      ? { field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3], operator: saved[4][4] }
+      : null;
+    range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
+    range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
+    if (range.r2 <= range.r1 || range.c2 < range.c1) {
+      say('Select a table with a heading row and at least one data row.', true);
+      return;
+    }
+    const header = new Map();
+    await screenCells(source, range.r1, range.c1, 1, range.c2 - range.c1 + 1, header);
+    const headings = [];
+    for (let col = range.c1; col <= range.c2; col++) {
+      headings.push(header.get(range.r1 * MAX_COL + col)?.text || colName(col));
+    }
+    if (version !== documentVersion) return;
+    const indices = preset?.fields.map(name => headings.indexOf(name));
+    if (indices?.includes(-1)) {
+      say('The pivot fields no longer match the source headings.', true);
+      return;
+    }
+    const readRows = async function* () {
+      for (let first = range.r1 + 1; first <= range.r2; first += 256) {
+        const batch = new Map();
+        const size = Math.min(256, range.r2 - first + 1);
+        await screenCells(source, first, range.c1, size, headings.length, batch);
+        for (let r = first; r < first + size; r++) {
+          yield headings.map((_, index) => {
+            const col = range.c1 + index;
+            const cell = batch.get(r * MAX_COL + col);
+            if (!cell) return { text: '', number: null };
+            const formatted = display?.formatted(source === sheet ? styleAt(r, col, cell) : display.styleAt(source, r, col, cell), cell.raw, cell.kind, cell.text, info.nullDate);
+            return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw) };
+          });
+        }
+      }
+    };
+    return openAnalysis(headings, readRows, $, async (data, method) => {
+      const bytes = enc.encode(data);
+      const reply = typeof method === 'number' ? await send('wb_export_pivot', bytes, method)
+        : method?.chart !== undefined ? await send('wb_export_chart', bytes, method.chart)
+        : await send('wb_export_table', bytes);
+      if (!reply.result) throw new Error(reply.text);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([reply.bytes], { type: MIME }));
+      link.download = method?.chart !== undefined ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    }, preset && {
+      indices, method: preset.method, name: preset.name,
+      writePivot: preset.outputRange ? (headers, rows, method, swapAxes, current) =>
+        refreshPivotValues(preset, headers, rows, method, swapAxes, () => current() && version === documentVersion) : null,
+    }, preset ? null : async ({ mask, field, operator, query }) => {
+      if (version !== documentVersion) return;
+      const column = field < 0 ? -1 : range.c1 + field;
+      await run('Applied grid filter', () => send('wb_grid_filter_criteria',
+        enc.encode(query + '\n' + operator + '\n' + mask), source, range.r1 + 1, range.c1, range.c2, column));
+    }, filterSeed);
+  }
+
+  // Embedded chart addresses are local sheet ranges. Read their current values
+  // from the worker, so edits show up even when a chart has a stale cached table.
+  function localRange(address) {
+    const ref = /^(?:(?:\$?'((?:[^']|'')*)'|\$?([^.:]+))?\.)?\$?([A-Za-z]+)\$?(\d+)$/;
+    const [first, last = first] = address.split(':');
+    const start = ref.exec(first), end = ref.exec(last);
+    if (!start || !end) throw new Error('The source uses an unsupported range.');
+    const name = m => m[1]?.replaceAll("''", "'") || m[2];
+    const source = name(start) ? info.sheets.findIndex(sh => sh.name === name(start)) : sheet;
+    if (source < 0 || (name(end) && name(end) !== info.sheets[source].name)) {
+      throw new Error('The source refers to a sheet outside this workbook.');
+    }
+    const col = m => Array.from(m[3].toUpperCase()).reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+    const r = Number(start[4]) - 1, c = col(start);
+    const height = Number(end[4]) - r, width = col(end) - c + 1;
+    if (height < 1 || width < 1 || r < 0 || c < 0 || r + height > MAX_ROW || c + width > MAX_COL) {
+      throw new Error('The source range falls outside the sheet.');
+    }
+    return { source, r, c, height, width };
+  }
+
+  function currentLocalRange(address) {
+    const { source, r, c, height, width } = localRange(address);
+    const changes = info.lineOps.filter(([sheetIndex]) => sheetIndex === source);
+    const rows = mapSpan(r, r + height, true, changes), cols = mapSpan(c, c + width, false, changes);
+    if (!rows || !cols) throw new Error('The referenced range no longer exists.');
+    return { source, r: rows[0], c: cols[0], height: rows[1] - rows[0], width: cols[1] - cols[0] };
+  }
+
+  function validityRangeAddress(rule) {
+    const range = /^cell-content-is-in-list\(\s*\[([^\[\]]+)\]\s*\)$/i.exec(rule)?.[1];
+    return range && range.split(':').every(ref => /\$[a-z]+\$\d+$/i.test(ref)) ? range : '';
+  }
+
+  function absoluteRangeAddress(cells) {
+    const { source, r, c, width, height } = cells;
+    if (r < 0 || c < 0 || r + height > MAX_ROW || c + width > MAX_COL) {
+      throw new Error('The range is outside the sheet.');
+    }
+    return absoluteCellAddress(source, r, c) + ':.$' + colName(c + width - 1) + '$' + (r + height);
+  }
+
+  function absoluteCellAddress(source, row, column) {
+    const name = info.sheets[source].name.replaceAll("'", "''");
+    return "$'" + name + "'.$" + colName(column) + '$' + (row + 1);
+  }
+
+  function validityNumericBounds(validation) {
+    if (!validation?.stop || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
+    const number = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?`;
+    const bound = String.raw`(\[[^\[\]]+\]|${number})`;
+    const between = new RegExp(String.raw`cell-content-is-between\(\s*${bound}\s*[,;]\s*${bound}\s*\)`, 'i');
+    const limits = between.exec(validation.rule)?.slice(1);
+    const references = limits?.filter(limit => limit.startsWith('['));
+    if (!references?.length || references.some(reference => !/^\[(?:(?:\$?'(?:[^']|'')*'|\$?[^.:[\]]+)?\.)?\$[a-z]+\$\d+\]$/i.test(reference))) {
+      return null;
+    }
+    return limits.map(limit => {
+      if (!limit.startsWith('[')) return limit;
+      const address = limit.slice(1, -1);
+      try {
+        const { source, r, c, width, height } = validation.authored ? localRange(address) : currentLocalRange(address);
+        return width === 1 && height === 1 ? absoluteCellAddress(source, r, c) : '';
+      } catch {
+        return '';
+      }
+    });
+  }
+
+  function validityRange(validation) {
+    if (!validation?.stop) return null;
+    const range = validityRangeAddress(validation.rule);
+    if (!range) return null;
+    try {
+      return validation.authored ? localRange(range) : currentLocalRange(range);
+    } catch {
+      return null;
+    }
+  }
+
+  function pivotSortColumns(headers, compare) {
+    return headers.slice(1).map((label, index) => ({ label, index: index + 1 }))
+      .sort((a, b) => compare(a.label, b.label));
+  }
+
+  async function refreshPivotValues(preset, headers, rows, method, swapAxes, current) {
+    const { source, r, c, height, width } = preset.outputRange;
+    const labels = new Map();
+    await screenCells(source, r, c, Math.min(2, height), width, labels);
+    const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
+    const header = [r, r + 1].find(row => row < r + height && cell(row, c) === preset.fields[0]);
+    if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
+    if (!current()) return;
+    const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
+    const sortedColumns = pivotSortColumns(headers, sortLabels.compare);
+    const changedMethod = method !== preset.method;
+    if (swapAxes || changedMethod || width !== headers.length || (r + height - header - 1) !== rows.length) {
+      const measure = header > r && !changedMethod ? cell(r, c) : method + ' - ' + preset.fields[2];
+      const axis = swapAxes ? preset.fields[0] : (header > r ? cell(r, c + 1) : preset.fields[1]);
+      const text = value => value ? 't' + value : '';
+      const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
+      const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
+      const dataRows = orderedRows.map(values => [text(values[0]),
+        ...sortedColumns.map(item => values[item.index] === '' ? '' : 'n' + values[item.index])]);
+      const newBottom = r + dataRows.length + 1;
+      const newRight = c + headers.length - 1;
+      const data = preset.name + '\n' + [caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
+      const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
+      const bytes = enc.encode(data);
+      let result;
+      if (swapAxes) {
+        result = await run('Swapped pivot axes', () => send('wb_pivot_axes', bytes,
+          ...coordinates, pivotMethods.indexOf(method), Number(!preset.swappedAxes)));
+      } else if (changedMethod) {
+        result = await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, pivotMethods.indexOf(method)));
+      } else {
+        result = await run('Resized pivot', () => send('wb_resize_pivot', bytes, ...coordinates));
+      }
+      if (result < 0) throw new Error(msg.textContent);
+      return;
+    }
+    const columns = new Map(headers.slice(1).map((label, i) => [label, i + 1]));
+    const order = Array.from({ length: width - 1 }, (_, i) => columns.get(cell(header, c + i + 1)));
+    const groups = new Map(rows.map(row => [row[0], row]));
+    const previous = [];
+    for (let first = header + 1; first < r + height; first += 256) {
+      const names = new Map(), size = Math.min(256, r + height - first);
+      await screenCells(source, first, c, size, 1, names);
+      if (!current()) return;
+      for (let row = first; row < first + size; row++) {
+        previous.push(names.get(row * MAX_COL + c)?.text ?? '');
+      }
+    }
+    if (!current()) return;
+    const sameColumns = order.every(index => index !== undefined) && new Set(order).size === order.length;
+    const sameRows = previous.every(label => groups.has(label)) && new Set(previous).size === previous.length;
+    let firstRow = header + 1, firstColumn = c + 1;
+    let output;
+    if (sameColumns && sameRows) {
+      output = previous.map(label => order.map(index => groups.get(label)[index]).join('\t'));
+    } else {
+      const text = label => "'" + label;
+      firstRow = header;
+      firstColumn = c;
+      output = [[text(headers[0]), ...sortedColumns.map(item => text(item.label))].join('\t'),
+        ...orderedRows.map(values => [text(values[0]), ...sortedColumns.map(item => values[item.index])].join('\t'))];
+    }
+    const updated = await run('Updated pivot values', () => send('wb_paste',
+      enc.encode(output.join('\n')), source, firstRow, firstColumn));
+    if (updated < 0) throw new Error(msg.textContent);
+  }
+
+  async function chartVector(address) {
+    if (!address) return [];
+    const { source, r, c, height, width } = localRange(address);
+    if (Math.min(height, width) > 1) throw new Error('This chart needs a single row or column of data.');
+    const cells = new Map();
+    const limit = 500;
+    await screenCells(source, r, c, Math.min(height, limit), Math.min(width, limit), cells);
+    const values = Array.from({ length: Math.min(height * width, limit) }, (_, i) =>
+      cells.get((r + (height > 1 ? i : 0)) * MAX_COL + c + (width > 1 ? i : 0)));
+    return values;
+  }
+
+  function chartRangeText(chart) {
+    try {
+      const category = localRange(chart.categories);
+      if (category.width !== 1 || category.r < 1) return '';
+      const consecutive = chart.series.every(({ label, values }, index) => {
+        if (!label) return false;
+        const heading = localRange(label), data = localRange(values);
+        return heading.source === category.source && data.source === category.source
+          && heading.r === category.r - 1 && data.r === category.r
+          && heading.c === category.c + index + 1 && data.c === heading.c
+          && heading.width === 1 && heading.height === 1 && data.width === 1 && data.height === category.height;
+      });
+      if (!consecutive) return '';
+      const first = colName(category.c) + category.r;
+      const last = colName(category.c + chart.series.length) + (category.r + category.height);
+      const prefix = category.source === sheet ? '' : "'" + info.sheets[category.source].name.replaceAll("'", "''") + "'.";
+      return prefix + first + ':' + last;
+    } catch {
+      return '';
+    }
+  }
+
+  function chartObjects(index) {
+    const authored = info.insertedCharts.filter(([target]) => target === index).map(([, path, title]) => ({
+      path, name: title || 'Chart ' + path.slice('HartChart'.length),
+    }));
+    return [...(display?.sheets[index]?.objects || []), ...authored];
+  }
+
+  $('insertChart').addEventListener('click', async () => {
+    await finishEdit();
+    const area = box(), target = sheet, version = documentVersion;
+    if (area.c1 === area.c2 || area.r1 === area.r2) {
+      say('Select a range with column headings, categories and at least one series of values.', true);
+      return;
+    }
+    const dialog = $('insertChartDialog');
+    const name = $('insertChartName'), kind = $('insertChartKind');
+    $('insertChartRange').textContent = colName(area.c1) + (area.r1 + 1) + ':' + colName(area.c2) + (area.r2 + 1);
+    name.value = '';
+    kind.value = '0';
+    dialog.returnValue = 'cancel';
+    dialog.onclose = () => {
+      if (dialog.returnValue === 'insert' && version === documentVersion) {
+        run('Inserted chart', () => send('wb_insert_chart', enc.encode(name.value), target,
+          area.r1, area.c1, area.r2, area.c2, Number(kind.value)));
+      }
+    };
+    dialog.showModal();
+  });
+
+  $('charts').addEventListener('click', async () => {
+    await finishEdit();
+    const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
+    const status = $('chartStatus'), objects = chartObjects(sheet);
+    const chartSheet = sheet;
+    const editTools = $('chartEditTools');
+    const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText');
+    const kindTools = $('chartKindTools'), kindInput = $('chartKind');
+    const axesTools = $('chartAxesTools'), categoryTitle = $('chartCategoryTitle'), valueTitle = $('chartValueTitle');
+    const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
+    choice.replaceChildren();
+    objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
+    choice.value = '0';
+    let request = 0;
+    choice.onchange = async () => {
+      const current = ++request;
+      bars.replaceChildren();
+      editTools.hidden = true;
+      titleInput.value = '';
+      status.textContent = 'Reading data\u2026';
+      try {
+        const object = objects[Number(choice.value)];
+        const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
+        const chart = CalcDisplay.readChart(text);
+        if (!chart?.series.length) throw new Error('This object has no readable sheet-linked chart series.');
+        const categories = await chartVector(chart.categories);
+        const series = await Promise.all(chart.series.slice(0, 24).map(async (item, i) => ({
+          label: (await chartVector(item.label))[0]?.text || 'Series ' + (i + 1),
+          values: await chartVector(item.values),
+        })));
+        if (current !== request) return;
+        $('chartTitle').textContent = chart.title || object.name || 'Chart data';
+        const protectedSheet = info.sheets[chartSheet].protected;
+        titleTools.hidden = !chart.titleEditable || protectedSheet;
+        kindTools.hidden = !chart.kindEditable || protectedSheet;
+        axesTools.hidden = !chart.axesEditable || protectedSheet;
+        dataTools.hidden = !chart.kindEditable || !chart.categories || protectedSheet;
+        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && dataTools.hidden;
+        dataInput.value = chartRangeText(chart);
+        titleInput.value = chart.title;
+        [categoryTitle.value, valueTitle.value] = chart.axisTitles;
+        kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
+        const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
+        const min = Math.min(0, ...values), max = Math.max(0, ...values);
+        const x = value => Math.round((value - min) * 480 / (max - min || 1));
+        const count = Math.max(...series.map(s => s.values.length));
+        const columns = chart.kind === 'column';
+        if ((columns || chart.kind === 'line') && values.length) {
+          const canvas = document.createElement('canvas');
+          canvas.className = 'line-chart';
+          canvas.setAttribute('role', 'img');
+          canvas.setAttribute('aria-label', [chart.title || object.name || (columns ? 'Column chart' : 'Line chart'),
+            ...chart.axisTitles].filter(Boolean).join(', '));
+          canvas.width = 640;
+          canvas.height = 260;
+          const context = canvas.getContext('2d');
+          const minY = columns ? min : Math.min(...values), maxY = columns ? max : Math.max(...values);
+          const y = n => 236 - (n - minY) * 212 / (maxY - minY || 1);
+          const pointX = i => 40 + i * 580 / Math.max(1, count - 1);
+          context.strokeStyle = '#aab4c2';
+          context.beginPath();
+          context.moveTo(40, 20);
+          const axis = columns ? y(0) : 236;
+          context.lineTo(40, 236);
+          context.moveTo(40, axis);
+          context.lineTo(620, axis);
+          context.stroke();
+          const legend = document.createElement('p');
+          legend.textContent = series.map(item => item.label).join(' \u00b7 ');
+          bars.append(canvas, legend);
+          const data = document.createElement('table');
+          const header = data.insertRow();
+          for (const column of [chart.axisTitles[0] || 'Category', ...series.map(item => item.label)]) {
+            const th = document.createElement('th');
+            th.textContent = column;
+            header.append(th);
+          }
+          for (let i = 0; i < count; i++) {
+            const row = data.insertRow();
+            row.insertCell().textContent = categories[i]?.text || String(i + 1);
+            for (const item of series) row.insertCell().textContent = item.values[i]?.text || '';
+          }
+          bars.append(data);
+          series.forEach(({ values }, index) => {
+            const colour = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
+            if (columns) {
+              const slot = 580 / count, width = slot * 0.78 / series.length;
+              context.fillStyle = colour;
+              values.forEach((point, i) => {
+                if (!point?.raw) return;
+                const position = y(Number(point.raw));
+                const x = 40 + slot * (i + 0.11) + index * width;
+                context.fillRect(x, Math.min(axis, position), Math.max(1, width - 1), Math.abs(axis - position));
+              });
+              return;
+            }
+            context.strokeStyle = colour;
+            context.lineWidth = 2;
+            context.beginPath();
+            let connected = false;
+            values.forEach((point, i) => {
+              if (!point?.raw) {
+                connected = false;
+                return;
+              }
+              const px = pointX(i), py = y(Number(point.raw));
+              if (connected) context.lineTo(px, py);
+              else context.moveTo(px, py);
+              connected = true;
+            });
+            context.stroke();
+          });
+          context.fillStyle = '#263140';
+          context.font = '13px system-ui';
+          context.textAlign = 'center';
+          context.textBaseline = 'middle';
+          if (chart.axisTitles[0]) context.fillText(chart.axisTitles[0], 330, 249, 580);
+          if (chart.axisTitles[1]) {
+            context.save();
+            context.translate(17, 130);
+            context.rotate(-Math.PI / 2);
+            context.fillText(chart.axisTitles[1], 0, 0, 212);
+            context.restore();
+          }
+          status.textContent = (columns ? 'Column' : 'Line') + ' preview of the first 500 points per series, up to 24 series.';
+          return;
+        }
+        if (chart.axisTitles[0]) {
+          const label = document.createElement('p');
+          label.textContent = chart.axisTitles[0];
+          bars.append(label);
+        }
+        for (let i = 0; i < count; i++) {
+          const section = document.createElement('section');
+          const title = document.createElement('strong');
+          title.textContent = categories[i]?.text || String(i + 1);
+          section.append(title);
+          series.forEach(({ label, values }, j) => {
+            const line = document.createElement('div');
+            const heading = document.createElement('span'), amount = document.createElement('span');
+            const canvas = document.createElement('canvas');
+            canvas.width = 480;
+            canvas.height = 22;
+            const ctx = canvas.getContext('2d');
+            heading.textContent = label;
+            amount.textContent = values[i]?.text || '';
+            if (values[i]?.raw) {
+              const end = x(Number(values[i].raw));
+              ctx.fillStyle = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][j % 4];
+              ctx.fillRect(Math.min(x(0), end), 4, Math.abs(end - x(0)), 14);
+            }
+            ctx.fillStyle = '#666';
+            ctx.fillRect(x(0), 0, 1, 22);
+            line.append(heading, canvas, amount);
+            section.append(line);
+          });
+          bars.append(section);
+        }
+        if (chart.axisTitles[1]) {
+          const label = document.createElement('p');
+          label.textContent = chart.axisTitles[1];
+          bars.append(label);
+        }
+        status.textContent = 'Bar preview of the first 500 points per series, up to 24 series.';
+      } catch (error) {
+        if (current === request) status.textContent = error.message;
+      }
+    };
+    $('chartEditForm').onsubmit = async event => {
+      event.preventDefault();
+      const button = event.submitter;
+      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools }[button?.value];
+      if (!tool || tool.hidden || button.disabled) return;
+      const current = request;
+      const object = objects[Number(choice.value)];
+      const path = decodeURIComponent(object.path);
+      button.disabled = true;
+      try {
+        let result;
+        if (button.value === 'kind') {
+          result = await run('Updated chart type', () => send('wb_chart_kind', enc.encode(path), chartSheet, Number(kindInput.value)));
+        } else if (button.value === 'axes') {
+          const bytes = enc.encode([path, categoryTitle.value, valueTitle.value].join('\n'));
+          result = await run('Updated chart axis titles', () => send('wb_chart_axes', bytes, chartSheet));
+        } else if (button.value === 'data') {
+          const range = absoluteRangeAddress(localRange(dataInput.value.trim()));
+          result = await run('Updated chart data range', () => send('wb_chart_data_range', enc.encode(path + '\n' + range), chartSheet));
+        } else {
+          result = await run('Updated chart title', () => send('wb_chart_title', enc.encode(path + '\n' + titleInput.value), chartSheet));
+        }
+        if (dialog.open && current === request) {
+          if (result < 0) status.textContent = msg.textContent;
+          else await choice.onchange();
+        }
+      } catch (error) {
+        if (dialog.open && current === request) status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+    dialog.onclose = () => { request++; bars.replaceChildren(); };
+    dialog.showModal();
+    return choice.onchange();
+  });
+
+  $('sortOptions').addEventListener('click', async () => {
+    await finishEdit();
+    const range = box(), target = sheet, version = documentVersion;
+    const dialog = $('sortDialog'), first = $('firstKey'), second = $('secondKey');
+    let heading = 0;
+    if (range.r1 === range.r2 && range.c1 === range.c2) {
+      const { text } = await call('wb_region', sheet, range.r1, range.c1);
+      [range.r1, range.c1, range.r2, range.c2, heading] = text.split('\t').map(Number);
+    }
+    range.r2 = Math.min(range.r2, info.sheets[target].rows - 1);
+    range.c2 = Math.min(range.c2, info.sheets[target].cols - 1);
+    if (range.r2 <= range.r1 || range.c2 < range.c1) {
+      say('Select at least two rows to sort.', true);
+      return;
+    }
+    const cells = new Map();
+    await screenCells(target, range.r1, range.c1, 1, range.c2 - range.c1 + 1, cells);
+    if (target !== sheet || version !== documentVersion) return;
+    $('sortHeading').checked = !!heading;
+    first.replaceChildren();
+    second.replaceChildren();
+    second.append(new Option('None', String(MAX_COL)));
+    for (let col = range.c1; col <= range.c2; col++) {
+      const cell = cells.get(range.r1 * MAX_COL + col);
+      const label = colName(col) + (cell?.text ? ' \u00b7 ' + cell.text : '');
+      first.append(new Option(label, String(col)));
+      second.append(new Option(label, String(col)));
+    }
+    first.value = String(clamp(sel.c, range.c1, range.c2));
+    dialog.returnValue = 'cancel';
+    dialog.onclose = async () => {
+      if (dialog.returnValue !== 'sort' || version !== documentVersion) return;
+      const topRow = range.r1 + Number($('sortHeading').checked);
+      if (topRow >= range.r2) {
+        say('Select at least two data rows.', true);
+        return;
+      }
+      await run('Sorted rows', () => call('wb_sort_keys', target, topRow, range.c1, range.r2, range.c2,
+        Number(first.value), Number($('firstDirection').value), Number(second.value),
+        Number($('secondDirection').value), Number($('matchCase').checked)));
+      scroller.focus();
+    };
+    dialog.showModal();
+  });
+
+  $('validation').addEventListener('click', async () => {
+    await finishEdit();
+    const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
+    const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
+    const listRange = $('validationRange');
+    const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
+    const numeric = () => type.value === 'decimal' || type.value === 'whole';
+    const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
+    const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
+    const range = box(), target = sheet, version = documentVersion;
+    const current = cellDetails(sel.r, sel.c).validation;
+    alertMode.value = current?.mode || 'stop';
+    alertTitle.value = current?.title || '';
+    alertText.value = current?.message || '';
+    const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
+    $('validationTitle').textContent = 'Validation for ' + nameBox.value;
+    const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
+    const dates = dateRuleBounds(current?.rule || '');
+    const times = timeRuleBounds(current?.rule || '');
+    const listAddress = validityRangeAddress(current?.rule || '');
+    type.value = times ? 'time' : dates ? 'date' : length ? 'length' : listAddress ? 'range'
+      : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
+    list.value = current?.entries?.join('\n') || '';
+    const liveList = validityRange(current);
+    listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
+    min.value = limits?.[1] || '';
+    max.value = length?.[1] || limits?.[2] || '';
+    firstDate.value = dates?.first.iso || '';
+    lastDate.value = dates?.last.iso || '';
+    firstTime.value = times?.first.normalized || '';
+    lastTime.value = times?.last.normalized || '';
+    status.textContent = '';
+    type.onchange = () => {
+      const otherInput = ['list', 'range', 'date', 'time'].includes(type.value);
+      $('validationBounds').hidden = otherInput;
+      $('validationAlertOptions').hidden = !numeric();
+      $('validationRangeLabel').hidden = type.value !== 'range';
+      listRange.disabled = type.value !== 'range';
+      $('validationTimes').hidden = type.value !== 'time';
+      firstTime.disabled = lastTime.disabled = type.value !== 'time';
+      $('validationDates').hidden = type.value !== 'date';
+      firstDate.disabled = lastDate.disabled = type.value !== 'date';
+      $('validationListLabel').hidden = type.value !== 'list';
+      $('validationMinLabel').hidden = type.value === 'length';
+      max.disabled = otherInput;
+      min.disabled = max.disabled || type.value === 'length';
+    };
+    type.onchange();
+    dialog.returnValue = 'cancel';
+    let rule = '';
+    $('validationForm').onsubmit = event => {
+      if (event.submitter?.value !== 'apply') return;
+      if (type.value === 'list') {
+        const entries = list.value.split(/\r?\n/).filter(Boolean);
+        if (!entries.length) {
+          status.textContent = 'Enter at least one allowed value.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
+      } else if (type.value === 'range') {
+        try {
+          const address = absoluteRangeAddress(localRange(listRange.value.trim()));
+          rule = 'cell-content-is-in-list([' + address + '])';
+        } catch (error) {
+          status.textContent = error.message;
+          event.preventDefault();
+        }
+      } else if (type.value === 'time') {
+        const first = clockTime(firstTime.value), last = clockTime(lastTime.value);
+        if (!first || !last || first.normalized > last.normalized) {
+          status.textContent = 'Enter a valid earliest and latest time.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-time() and cell-content-is-between(' + first.formula + ',' + last.formula + ')';
+      } else if (type.value === 'date') {
+        const first = calendarDate(firstDate.value), last = calendarDate(lastDate.value);
+        if (!first || !last || first.iso > last.iso) {
+          status.textContent = 'Enter a valid first and last date.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-date() and cell-content-is-between(' + first.formula + ',' + last.formula + ')';
+      } else if (type.value === 'length') {
+        const upper = Number(max.value);
+        if (max.value === '' || !Number.isSafeInteger(upper) || upper < 0 || upper > 65535) {
+          status.textContent = 'Enter a maximum length from 0 to 65,535.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-text-length()<=' + upper;
+      } else {
+        const low = Number(min.value), high = Number(max.value);
+        if (min.value === '' || max.value === '' || !Number.isFinite(low) || !Number.isFinite(high) || low > high
+          || (type.value === 'whole' && (!Number.isInteger(low) || !Number.isInteger(high)))) {
+          status.textContent = 'Enter a valid minimum and maximum for this number type.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-is-' + type.value + '-number() and cell-content-is-between(' + low + ',' + high + ')';
+      }
+    };
+    dialog.onclose = async () => {
+      if (dialog.returnValue === 'cancel' || version !== documentVersion) return;
+      if (dialog.returnValue === 'remove') rule = '';
+      await run(rule ? 'Applied validation' : 'Removed validation', () => {
+        const bounds = [target, range.r1, range.c1, range.r2, range.c2];
+        if (!rule || !numeric()) return send('wb_validation', enc.encode(rule), ...bounds);
+        const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
+        const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
+        return send('wb_numeric_validation', bytes, ...bounds, mode);
+      });
+      scroller.focus();
+    };
+    dialog.showModal();
+  });
+
+  $('resizeRow').addEventListener('click', async () => {
+    await finishEdit();
+    const dialog = $('resizeRowDialog'), field = $('rowHeightPixels');
+    const row = sel.r, target = sheet, version = documentVersion;
+    $('resizeRowTitle').textContent = 'Height of row ' + (row + 1);
+    field.value = String(Math.max(1, Math.round(rowHeight(row))));
+    dialog.returnValue = 'cancel';
+    dialog.onclose = async () => {
+      if (dialog.returnValue !== 'apply' || version !== documentVersion) return;
+      const pixels = Number(field.value);
+      if (!Number.isInteger(pixels) || pixels < 1 || pixels > 8192) return;
+      await run('Resized row', () => call('wb_resize_row', target, row, pixels));
+      scroller.focus();
+    };
+    dialog.showModal();
+  });
+
+  for (const [button, hidden] of [['hideRows', true], ['showRows', false]]) {
+    $(button).addEventListener('click', async () => {
+      const { r1, r2 } = box();
+      const result = await run(hidden ? 'Hid rows' : 'Showed rows',
+        () => call('wb_show_rows', sheet, r1, r2 + 1, Number(hidden)));
+      if (hidden && result >= 0) {
+        select(nextVisibleRow(sel.r, 1), sel.c, false, true);
+      }
+      scroller.focus();
+    });
+  }
+
+  $('comment').addEventListener('click', async () => {
+    await finishEdit();
+    const dialog = $('commentDialog'), field = $('commentText');
+    const { r, c } = sel;
+    const targetSheet = sheet, version = documentVersion;
+    const initial = cellDetails(r, c).comment;
+    field.value = initial;
+    $('commentTitle').textContent = 'Comment on ' + colName(c) + (r + 1);
+    dialog.returnValue = 'cancel';
+    dialog.onclose = async () => {
+      if (dialog.returnValue === 'cancel' || version !== documentVersion) return;
+      const text = dialog.returnValue === 'remove' ? '' : field.value;
+      if (text === initial) return;
+      await run(text ? 'Comment updated' : 'Comment removed',
+        () => send('wb_comment', enc.encode(text), targetSheet, r, c));
+      scroller.focus();
+    };
+    dialog.showModal();
+    field.focus();
+  });
+
+  $('clearGridFilter').addEventListener('click', () =>
+    run('Cleared grid filter', () => send('wb_grid_filter', enc.encode(''), sheet, 0)));
+  $('analyse').addEventListener('click', () => analyse());
+  $('refreshPivot').addEventListener('click', async () => {
+    try {
+      const pivot = display.pivots[Number($('pivots').value)];
+      const { source, r, c, height, width } = currentLocalRange(pivot.source);
+      const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
+      const edited = info.resizedPivots?.find(([name]) => name === pivot.name);
+      let outputRange = pivot.target && (edited ? {
+        source: edited[1], r: edited[2], c: edited[3],
+        height: edited[4] - edited[2] + 1, width: edited[5] - edited[3] + 1,
+      } : currentLocalRange(pivot.target));
+      if (outputRange && (info.sheets[outputRange.source].protected ||
+        (source === outputRange.source && r < outputRange.r + outputRange.height && outputRange.r < r + height
+          && c < outputRange.c + outputRange.width && outputRange.c < c + width))) {
+        outputRange = null;
+      }
+      const method = pivotMethods[edited?.[6]] || pivot.method;
+      const swappedAxes = !!edited?.[7];
+      const fields = swappedAxes ? [pivot.fields[1], pivot.fields[0], pivot.fields[2]] : pivot.fields;
+      await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange });
+    } catch (error) {
+      reportError(error);
+    }
+  });
+  $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
   $('save').addEventListener('click', save);
+  $('recalculate').addEventListener('click', () => recalculate(true));
   $('undo').addEventListener('click', () => { step(false); scroller.focus(); });
   $('redo').addEventListener('click', () => { step(true); scroller.focus(); });
   $('sortAsc').addEventListener('click', () => { sort(true); scroller.focus(); });
@@ -571,22 +2031,23 @@
       const b = box(), at = rows ? b.r1 : b.c1, n = (rows ? b.r2 - b.r1 : b.c2 - b.c1) + 1;
       const what = `${int(n)} ${rows ? 'row' : 'column'}${n === 1 ? '' : 's'}`;
       if (n > 10000) { say(`That is ${what}. Select fewer; nothing was changed.`, true); return; }
-      run(`${insert ? 'Inserted' : 'Deleted'} ${what}`, () => wasm.wb_lines(sheet, rows, at, n, insert));
+      run(`${insert ? 'Inserted' : 'Deleted'} ${what}`, () => call('wb_lines', sheet, rows, at, n, insert));
       scroller.focus();
     });
   }
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('Building…');
-    setTimeout(() => {
-      clock();
+    say('Building\u2026');
+    replaceDocument(async version => {
       const t0 = performance.now();
-      const formulas = wasm.wb_demo(rows);
+      const { result: formulas } = await call('wb_demo', rows);
+      if (version !== documentVersion) return;
       const took = performance.now() - t0;
-      reset('Orders demo.ods');
+      display = null;
+      await reset('Orders demo.ods');
       say(`Built ${int(rows)} orders with ${int(formulas)} formulas in ${ms(took)}. Change a quantity in column B: every running total below it recalculates.`);
-    }, 20);
+    });
   });
 
   window.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragover'); });
@@ -599,8 +2060,7 @@
   });
   new ResizeObserver(() => { if (info) layout(); }).observe(scroller);
 
-  clock();
-  refresh();
+  await refresh();
   scroller.focus();
   say('Ready. Type in a cell, open an .ods file, or build the demo sheet.');
 })();

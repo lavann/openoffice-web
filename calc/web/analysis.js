@@ -1,0 +1,283 @@
+'use strict';
+
+const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
+
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed) {
+  const dialog = $('analysis'), table = $('summary');
+  const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
+  const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
+  const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
+  const pivot = $('pivotColumn');
+  const exportOds = $('exportOds'), exportPivot = $('exportPivot');
+  const exportChart = $('exportChart');
+  const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
+  applyPivot.hidden = !preset?.writePivot;
+  function pivotAxisSwap() {
+    if (!preset?.writePivot || query.value || Number(value.value) !== preset.indices[2]) return undefined;
+    const row = Number(group.value), column = Number(pivot.value);
+    const [savedRow, savedColumn] = preset.indices;
+    if (row === savedRow && column === savedColumn) return false;
+    if (row === savedColumn && column === savedRow) return true;
+    return undefined;
+  }
+  filterButton.hidden = !applyFilter;
+  let currentMask = '';
+  const size = 100;
+  let page = 0, generation = 0, output = [], headers = [], largest = 0;
+  let numericValues = new Map();
+  function columns(select, extra) {
+    select.replaceChildren();
+    if (extra) select.append(new Option(extra, '-1'));
+    headings.forEach((heading, i) => select.append(new Option(heading, String(i))));
+  }
+  columns(filter, 'All columns');
+  columns(group, 'Show rows');
+  columns(pivot, 'None');
+  pivot.value = '-1';
+  columns(value);
+  value.selectedIndex = headings.length - 1;
+  filter.value = String(filterSeed?.field ?? -1);
+  comparison.value = filterSeed?.operator || 'match';
+  setFilterInput();
+  query.value = filterSeed?.query ?? '';
+  operation.selectedIndex = 0;
+  $('analysisTitle').textContent = preset ? 'Refreshed pivot · ' + preset.name : 'Analyse selection';
+  if (preset) {
+    [group.value, pivot.value, value.value] = preset.indices.map(String);
+    operation.value = preset.method;
+  }
+
+  function render() {
+    table.replaceChildren();
+    const grouped = group.value !== '-1' && pivot.value === '-1';
+    const row = table.insertRow();
+    for (const label of grouped ? [...headers, 'Magnitude'] : headers) {
+      const cell = document.createElement('th');
+      cell.textContent = label;
+      row.append(cell);
+    }
+    for (const fields of output.slice(page * size, (page + 1) * size)) {
+      const row = table.insertRow();
+      for (const field of fields) row.insertCell().textContent = field;
+      if (grouped) {
+        const chart = row.insertCell();
+        chart.className = 'chart';
+        const bar = document.createElement('meter');
+        bar.max = largest || 1;
+        bar.value = Math.abs(Number(fields[1]));
+        bar.title = fields[1];
+        chart.append(bar);
+      }
+    }
+    previous.disabled = page === 0;
+    next.disabled = (page + 1) * size >= output.length;
+    exportOds.disabled = download.disabled = !output.length;
+    exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1';
+    exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
+    exportChart.disabled = exportPivot.disabled = false;
+    applyPivot.disabled = !output.length || pivotAxisSwap() === undefined;
+    table.parentElement.scrollTop = 0;
+  }
+
+  const numberMatches = {
+    '=': (value, limit) => value === limit, '!=': (value, limit) => value !== limit,
+    '<': (value, limit) => value < limit, '<=': (value, limit) => value <= limit,
+    '>': (value, limit) => value > limit, '>=': (value, limit) => value >= limit,
+  };
+
+  function filterRows() {
+    const index = Number(filter.value);
+    if (comparison.value === 'match') {
+      const needle = query.value.toLowerCase();
+      return row => !needle || row.some((cell, column) => (index < 0 || column === index)
+        && cell.text.toLowerCase().includes(needle));
+    }
+    const number = query.valueAsNumber, operator = comparison.value;
+    const compare = numberMatches[operator];
+    if (index < 0 || !Number.isFinite(number)) return null;
+    return row => Number.isFinite(row[index].number) ? compare(row[index].number, number) : operator === '!=';
+  }
+
+  async function update() {
+    const run = ++generation;
+    const groupIndex = Number(group.value), valueIndex = Number(value.value);
+    const matchesRow = filterRows(), method = operation.value;
+    const grouped = groupIndex >= 0;
+    pivot.disabled = value.disabled = operation.disabled = !grouped;
+    const pivotIndex = grouped ? Number(pivot.value) : -1;
+    previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
+    filterButton.disabled = applyPivot.disabled = true;
+    if (!matchesRow) {
+      status.textContent = 'Choose a column and enter a number.';
+      currentMask = '';
+      table.replaceChildren();
+      return;
+    }
+    const groups = new Map(), rows = [], categories = new Set(), mask = [];
+    let scanned = 0, matched = 0;
+    const numbers = new Map();
+    for await (const row of readRows()) {
+      if (++scanned % 4096 === 0) {
+        status.textContent = 'Reading ' + scanned.toLocaleString() + ' rows…';
+        await new Promise(requestAnimationFrame);
+        if (run !== generation) return;
+      }
+      const matches = matchesRow(row);
+      if (applyFilter) mask.push(matches ? '1' : '0');
+      if (!matches) continue;
+      matched++;
+      if (!grouped) {
+        row.forEach((cell, index) => {
+          if (cell.number !== null) numbers.set(rows.length * headings.length + index, cell.number);
+        });
+        rows.push(row.map(cell => cell.text));
+        continue;
+      }
+      const key = row[groupIndex].text;
+      const category = pivotIndex < 0 ? '' : row[pivotIndex].text;
+      categories.add(category);
+      if (!groups.has(key)) groups.set(key, new Map());
+      const groupStats = groups.get(key);
+      if (!groupStats.has(category)) {
+        groupStats.set(category, { count: 0, total: 0, min: Infinity, max: -Infinity });
+      }
+      const stats = groupStats.get(category), amount = row[valueIndex].number;
+      if (amount !== null) {
+        stats.count++;
+        stats.total += amount;
+        stats.min = Math.min(stats.min, amount);
+        stats.max = Math.max(stats.max, amount);
+      }
+    }
+    currentMask = mask.join('');
+    filterButton.disabled = !applyFilter || !currentMask;
+    largest = 0;
+    const columns = Array.from(categories);
+    if (columns.length > 1024 || groups.size * columns.length > 5000000) {
+      status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
+      table.replaceChildren();
+      return;
+    }
+    for (const [key, values] of groups) {
+      const fields = [key];
+      for (const column of columns) {
+        const stats = values.get(column);
+        if (!stats) {
+          fields.push('');
+          continue;
+        }
+        let result = stats.total;
+        if (method === 'Count') result = stats.count;
+        if (method === 'Average') result = stats.total / stats.count;
+        if (method === 'Min') result = stats.min;
+        if (method === 'Max') result = stats.max;
+        const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
+        largest = Math.max(largest, Math.abs(Number(shown)));
+        fields.push(shown);
+      }
+      rows.push(fields);
+    }
+    headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
+      ? [method + ' of ' + headings[valueIndex]] : columns)] : headings;
+    output = rows;
+    numericValues = numbers;
+    page = 0;
+    status.textContent = matched.toLocaleString() + ' of ' + scanned.toLocaleString() + ' rows'
+      + (grouped ? ' · ' + groups.size.toLocaleString() + ' groups' : '');
+    render();
+  }
+
+  filterButton.onclick = async () => {
+    if (!applyFilter || filterButton.disabled) return;
+    const mask = currentMask;
+    dialog.close();
+    await applyFilter({ mask, field: Number(filter.value), operator: comparison.value, query: query.value });
+  };
+  applyPivot.onclick = async () => {
+    if (applyPivot.disabled) return;
+    applyPivot.disabled = true;
+    const run = generation;
+    try {
+      await preset.writePivot(headers, output, operation.value, pivotAxisSwap(), () => generation === run);
+      if (generation === run) dialog.close();
+    } catch (error) {
+      if (generation === run) {
+        status.textContent = error.message;
+        applyPivot.disabled = false;
+      }
+    }
+  };
+  previous.onclick = () => { page--; render(); };
+  next.onclick = () => { page++; render(); };
+  for (const select of [filter, group, pivot, value, operation]) select.onchange = update;
+  function setFilterInput() {
+    const text = comparison.value === 'match';
+    query.type = text ? 'search' : 'number';
+    query.placeholder = text ? 'All values' : '';
+  }
+  comparison.onchange = () => { setFilterInput(); update(); };
+  query.oninput = update;
+  dialog.onclose = () => { generation++; output = []; numericValues.clear(); table.replaceChildren(); };
+  async function exportSpreadsheet(withSource, chart = false) {
+    exportChart.disabled = exportPivot.disabled = exportOds.disabled = true;
+    const run = generation;
+    try {
+      const grouped = group.value !== '-1';
+      const encode = (fields, row) => fields.map((field, i) => {
+        if (row >= 0 && !grouped && numericValues.has(row * headings.length + i)) {
+          return 'n' + numericValues.get(row * headings.length + i);
+        }
+        if (field === '') return '';
+        const type = grouped && row >= 0 && i > 0 ? 'n' : 't';
+        return type + field.replace(/[\r\n\t\f]/g, ' ');
+      }).join('\t');
+      const data = [encode(headers, -1), ...output.map(encode)].join('\n');
+      if (!withSource) {
+        await saveOds(data, chart ? { chart: Number($('chartExportType').value || '0') } : undefined);
+        return;
+      }
+      const indices = [Number(group.value), Number(pivot.value), Number(value.value)];
+      const sourceHeaders = indices.map((index, i) => headings[index] || ['Row', 'Column', 'Value'][i]);
+      const reserved = new Set();
+      for (let i = 0; i < sourceHeaders.length; i++) {
+        const name = sourceHeaders[i];
+        let suffix = 2;
+        while (reserved.has(sourceHeaders[i].toLowerCase())) sourceHeaders[i] = name + ' ' + suffix++;
+        reserved.add(sourceHeaders[i].toLowerCase());
+      }
+      const source = [encode(sourceHeaders, -1)];
+      const matchesRow = filterRows();
+      if (!matchesRow) return;
+      const method = pivotMethods.indexOf(operation.value);
+      for await (const row of readRows()) {
+        if (generation !== run) return;
+        if (!matchesRow(row)) continue;
+        const [rowField, columnField, measure] = indices.map(index => row[index]);
+        const labels = encode([rowField.text, columnField.text], -1);
+        source.push(labels + '\t' + (measure.number === null ? '' : 'n' + measure.number));
+      }
+      await saveOds(data + '\f' + source.join('\n'), method);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      if (generation === run) exportChart.disabled = exportPivot.disabled = exportOds.disabled = false;
+    }
+  }
+  exportChart.onclick = () => exportSpreadsheet(false, true);
+  exportOds.onclick = () => exportSpreadsheet(false);
+  exportPivot.onclick = () => exportSpreadsheet(true);
+  download.onclick = () => {
+    const csv = fields => fields.map(field => {
+      const safe = /^[=+@-]/.test(field) && !Number.isFinite(Number(field)) ? "'" + field : field;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    }).join(',') + '\r\n';
+    const blob = new Blob([csv(headers), ...output.map(csv)], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'Analysis.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  };
+  dialog.showModal();
+  return update();
+}

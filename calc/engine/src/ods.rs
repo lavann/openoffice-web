@@ -1,15 +1,15 @@
 // OpenDocument Spreadsheet (.ods) reading and writing.
-use crate::eval::result_fmt;
+use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{Area, Cell, LineOp, Workbook};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterCriteria, FilterOperator, GridFilter, IterationSettings, LineOp, NativeArray, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
-const MAX_XML: usize = 384 << 20;
+pub(crate) const MAX_XML: usize = 384 << 20;
 const MAX_CELLS: usize = 5_000_000;
 const MIME: &str = "application/vnd.oasis.opendocument.spreadsheet";
 // Sections whose tables and rows are not sheet content; the reader and the patcher must agree.
@@ -44,6 +44,7 @@ enum Data {
 struct RowCell {
     col: u32,
     repeat: u32,
+    matrix: Option<(u32, u32)>,
     data: Data,
 }
 
@@ -51,6 +52,7 @@ struct Pending {
     sheet: u16,
     row: u32,
     col: u32,
+    matrix: Option<(u32, u32)>,
     body: String,
     odf: bool,
     fmt: Fmt,
@@ -263,6 +265,7 @@ fn read_row(rd: &mut Reader, null_date: i64) -> Result<Vec<RowCell>, String> {
         match rd.next()?.ok_or("The document ends inside a table row.")? {
             Ev::Start { name, attrs, empty } if name == "table:table-cell" || name == "table:covered-table-cell" => {
                 let mut a = CellAttrs { repeat: 1, ..Default::default() };
+                let (mut matrix_rows, mut matrix_cols) = (None, None);
                 for (k, v) in xml::attrs(attrs) {
                     match k {
                         "table:number-columns-repeated" => a.repeat = v.parse().unwrap_or(1).max(1),
@@ -273,12 +276,14 @@ fn read_row(rd: &mut Reader, null_date: i64) -> Result<Vec<RowCell>, String> {
                         "office:boolean-value" => a.boolean = Some(v),
                         "office:string-value" => a.string = Some(v),
                         "table:formula" => a.formula = Some(v),
+                        "table:number-matrix-rows-spanned" => matrix_rows = v.parse::<u32>().ok(),
+                        "table:number-matrix-columns-spanned" => matrix_cols = v.parse::<u32>().ok(),
                         _ => {}
                     }
                 }
                 let text = if empty { String::new() } else { read_cell_text(rd)? };
                 if let Some(data) = build(&a, text, null_date)? {
-                    out.push(RowCell { col, repeat: a.repeat, data });
+                    out.push(RowCell { col, repeat: a.repeat, matrix: matrix_rows.zip(matrix_cols), data });
                 }
                 col = col.saturating_add(a.repeat);
             }
@@ -309,6 +314,26 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                 }
                 "table:calculation-settings" => {
                     wb.case_sensitive = xml::attr(attrs, "table:case-sensitive").as_deref() != Some("false");
+                    wb.criteria_whole_cell = xml::attr(attrs, "table:search-criteria-must-apply-to-whole-cell")
+                        .as_deref() != Some("false");
+                    wb.criteria_pattern = if xml::attr(attrs, "table:use-wildcards").as_deref() == Some("true") {
+                        CriteriaPattern::Wildcard
+                    } else if xml::attr(attrs, "table:use-regular-expressions").as_deref() == Some("false") {
+                        CriteriaPattern::Literal
+                    } else {
+                        CriteriaPattern::RegularExpression
+                    };
+                }
+                "table:iteration" if sheet.is_none() => {
+                    if xml::attr(attrs, "table:status").as_deref() == Some("enable") {
+                        let steps = xml::attr(attrs, "table:steps").and_then(|s| s.parse::<u32>().ok()).unwrap_or(100);
+                        let tolerance = xml::attr(attrs, "table:maximum-difference")
+                            .and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.001);
+                        if !(1..=10000).contains(&steps) || !tolerance.is_finite() || tolerance < 0.0 {
+                            return Err("Invalid iterative calculation settings.".into());
+                        }
+                        wb.iteration = Some(IterationSettings { steps, tolerance });
+                    }
                 }
                 "table:table" => {
                     if sheet.is_some() {
@@ -335,6 +360,13 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(1)
                         .max(1);
+                    if let Some(visibility) = xml::attr(attrs, "table:visibility") {
+                        if matches!(visibility.as_ref(), "filter" | "collapse") {
+                            wb.sheets[sheet.unwrap_or(0) as usize].hidden.push((
+                                row, row.saturating_add(repeat), visibility == "filter",
+                            ));
+                        }
+                    }
                     if !empty {
                         let s = sheet.unwrap_or(0);
                         let row_cells = read_row(&mut rd, wb.null_date)?;
@@ -363,6 +395,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                                             sheet: s,
                                             row: r,
                                             col: c,
+                                            matrix: rc.matrix,
                                             body: body.clone(),
                                             odf: *odf,
                                             fmt: *fmt,
@@ -402,7 +435,12 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
 
     for (name, addr) in names {
         let area = match formula::parse_odf_address(&addr, &|n| wb.sheet_index(n)) {
-            Some((a, b)) if a.sheet >= 0 => wb.area(&a, &b, a.sheet as u16),
+            Some((a, b)) if a.sheet >= 0 => {
+                if b.sheet >= 0 && b.sheet != a.sheet {
+                    wb.name_last_sheet.insert(name.to_uppercase(), b.sheet as u16);
+                }
+                wb.area(&a, &b, a.sheet as u16)
+            }
             _ => None,
         };
         match area {
@@ -411,14 +449,56 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
         }
     }
 
+    let formula_positions: std::collections::HashSet<_> = if pending.iter().any(|p| p.matrix.is_some()) {
+        pending.iter().map(|p| (p.sheet, p.row, p.col)).collect()
+    } else {
+        Default::default()
+    };
     for p in pending {
         let (expr, src) = match wb.compile(&p.body, p.odf) {
             Ok(e) => (e, None),
             Err(code) => (Expr::Err(code), Some(p.body.into_boxed_str())),
         };
+        if let Some((rows, cols)) = p.matrix.filter(|&(rows, cols)| {
+            rows > 0 && cols > 0 && rows <= MAX_ROW - p.row && cols <= MAX_COL - p.col
+        }) {
+            let area = Area {
+                sheet: p.sheet, r1: p.row, c1: p.col, r2: p.row + rows - 1, c2: p.col + cols - 1,
+            };
+            if !wb.native_arrays.iter().any(|saved| areas_overlap(saved.area, area)) {
+                let positions = || (area.r1..=area.r2).flat_map(|r| (area.c1..=area.c2).map(move |c| (r, c)));
+                let size = rows as usize * cols as usize;
+                let supported = src.is_none() && size <= MAX_NATIVE_ARRAY_CELLS && cells + size <= MAX_CELLS
+                    && Ctx::is_native_matrix_expression(&expr)
+                    && positions().skip(1).all(|(r, c)| !formula_positions.contains(&(p.sheet, r, c)));
+                wb.native_arrays.push(NativeArray { area, evaluated: supported });
+                if supported {
+                    cells += size;
+                    for (r, c) in positions() {
+                        let (fmt, cached) = if (r, c) == (p.row, p.col) {
+                            (p.fmt, p.cached.clone())
+                        } else {
+                            match wb.cell(p.sheet, r, c) {
+                                Some(cell) => {
+                                    let fmt = match cell { Cell::Num(_, fmt) => *fmt, _ => Fmt::General };
+                                    (fmt, Some(wb.cell_value(cell)))
+                                }
+                                None => (Fmt::General, None),
+                            }
+                        };
+                        let member = Expr::Func(formula::F::Index, vec![
+                            expr.clone(), Expr::Num((r - p.row + 1) as f64), Expr::Num((c - p.col + 1) as f64),
+                        ]);
+                        wb.put_formula(p.sheet, r, c, member, None, fmt, cached);
+                    }
+                    continue;
+                }
+            }
+        }
         let fmt = if p.fmt == Fmt::General { result_fmt(&expr) } else { p.fmt };
         wb.put_formula(p.sheet, p.row, p.col, expr, src, fmt, p.cached);
     }
+    load_filter_definitions(text, &mut wb)?;
     wb.recalc_all();
 
     let (mut compared, mut differing, mut unsupported) = (0, 0, 0);
@@ -442,9 +522,13 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
 // Formulas whose result cannot fairly be compared with the stored one: they use, or
 // depend on, a feature this build lacks or a value that changes on every calculation.
 pub fn not_comparable(wb: &mut Workbook) -> Vec<bool> {
+    result_exclusions(wb, true)
+}
+
+fn result_exclusions(wb: &mut Workbook, include_volatile: bool) -> Vec<bool> {
     let names = wb.unsupported_names.clone();
     wb.closure_of(&|f| {
-        let mut lacking = f.expr.has_unsupported() || f.expr.is_volatile();
+        let mut lacking = f.expr.has_unsupported() || (include_volatile && f.expr.is_volatile());
         if !names.is_empty() {
             f.expr.walk(&mut |e| {
                 if let Expr::Name(n) = e {
@@ -638,6 +722,310 @@ fn address(wb: &Workbook, a: &Area, out: &mut String) {
     }
 }
 
+fn validation_name(rule: &ValidationRule) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    if rule.is_default_alert() {
+        rule.condition.hash(&mut hash);
+    } else {
+        rule.hash(&mut hash);
+    }
+    format!("ow_rule_{:016x}", hash.finish())
+}
+
+fn validation_attr(wb: &Workbook, key: u64, out: &mut String) {
+    if let Some(rule) = wb.validations.get(&key).filter(|rule| !rule.condition.is_empty()) {
+        attr("table:content-validation-name", &validation_name(rule), out);
+    }
+}
+
+fn add_validations(xml: &mut String, wb: &Workbook) {
+    if wb.validations.is_empty() {
+        return;
+    }
+    let rules: std::collections::BTreeSet<_> = wb.validations.values().filter(|rule| !rule.condition.is_empty()).collect();
+    let mut definitions = String::new();
+    for rule in rules {
+        let name = validation_name(rule);
+        if xml.contains(&format!("table:name=\"{name}\"")) {
+            continue;
+        }
+        definitions.push_str("<table:content-validation");
+        attr("table:name", &name, &mut definitions);
+        attr("table:condition", &format!("of:{}", rule.condition), &mut definitions);
+        definitions.push_str(r#" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" table:allow-empty-cell="true" table:display-list="unsorted"><table:error-message"#);
+        let disabled = rule.alert == ValidationAlert::Disabled;
+        attr("table:display", if disabled { "false" } else { "true" }, &mut definitions);
+        attr("table:message-type", if disabled { "stop" } else { rule.alert.symbol() }, &mut definitions);
+        if !rule.title.is_empty() {
+            attr("table:title", &rule.title, &mut definitions);
+        }
+        definitions.push('>');
+        let message = if rule.message.is_empty() { "Enter a permitted value." } else { &rule.message };
+        for paragraph in message.split('\n') {
+            definitions.push_str("<text:p>");
+            xml::escape(paragraph, &mut definitions);
+            definitions.push_str("</text:p>");
+        }
+        definitions.push_str("</table:error-message></table:content-validation>");
+    }
+    if definitions.is_empty() {
+        return;
+    }
+    if let Some(i) = xml.find("</table:content-validations>") {
+        xml.insert_str(i, &definitions);
+    } else {
+        let wrapper = format!("<table:content-validations>{definitions}</table:content-validations>");
+        if let Some(i) = xml.find("<table:content-validations/>") {
+            xml.replace_range(i..i + "<table:content-validations/>".len(), &wrapper);
+        } else if let Some(i) = xml.find("<table:table ").or_else(|| xml.find("<table:table>")) {
+            xml.insert_str(i, &wrapper);
+        }
+    }
+}
+
+const FILTER_NAME_PREFIX: &str = "HartOffice_Filter_";
+const REGEX_META: &str = ".^$*+?()[]{}|";
+const BACKSLASH: char = 92 as char;
+
+fn filter_pattern(query: &str) -> String {
+    let mut pattern = String::from(".*");
+    for ch in query.chars() {
+        if REGEX_META.contains(ch) || ch == BACKSLASH {
+            pattern.push(BACKSLASH);
+        }
+        pattern.push(ch);
+    }
+    pattern.push_str(".*");
+    pattern
+}
+
+fn literal_substring(pattern: &str) -> Option<String> {
+    let mut body = pattern.strip_prefix(".*")?.strip_suffix(".*")?.chars();
+    let mut query = String::new();
+    while let Some(ch) = body.next() {
+        if ch == BACKSLASH {
+            let escaped = body.next()?;
+            if !REGEX_META.contains(escaped) && escaped != BACKSLASH {
+                return None;
+            }
+            query.push(escaped);
+        } else if REGEX_META.contains(ch) {
+            return None;
+        } else {
+            query.push(ch);
+        }
+    }
+    if query.is_empty() || query.len() > 4096 { None } else { Some(query) }
+}
+
+fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
+    let Some(start) = xml.find("<table:database-ranges") else { return Ok(()) };
+    let mut reader = Reader::new(&xml[start..]);
+    if matches!(reader.next()?, Some(Ev::Start { empty: true, .. })) {
+        return Ok(());
+    }
+    while let Some(event) = reader.next()? {
+        match event {
+            Ev::Start { name: "table:database-range", attrs, empty } => {
+                let body = reader.pos();
+                if !empty {
+                    reader.skip()?;
+                }
+                let Some(name) = xml::attr(attrs, "table:name").map(Cow::into_owned) else { continue };
+                wb.database_range_names.push(name.clone());
+                if empty || !name.starts_with(FILTER_NAME_PREFIX) {
+                    continue;
+                }
+                let Some(address) = xml::attr(attrs, "table:target-range-address") else { continue };
+                let Some((start_ref, end_ref)) = formula::parse_odf_address(&address, &|name| wb.sheet_index(name)) else { continue };
+                if start_ref.sheet < 0 || (end_ref.sheet >= 0 && end_ref.sheet != start_ref.sheet) {
+                    continue;
+                }
+                let sheet = start_ref.sheet as u16;
+                let Some(area) = wb.area(&start_ref, &end_ref, sheet) else { continue };
+                if area.r1 == area.r2 || wb.grid_filters.contains_key(&sheet) {
+                    continue;
+                }
+                let mut filter = Reader::new(element_body(&xml[start..], body, reader.pos(), empty));
+                let (mut query, mut operation, mut fields, mut disjunction, mut supported) =
+                    (None, None, Vec::new(), false, true);
+                while let Some(child) = filter.next()? {
+                    match child {
+                        Ev::Start { name: "table:filter-or", .. } => disjunction = true,
+                        Ev::Start { name: "table:filter-and", .. } => { supported = false; break; }
+                        Ev::Start { name: "table:filter-condition", attrs, .. } => {
+                            let operator = xml::attr(attrs, "table:operator").and_then(|op| FilterOperator::parse(&op));
+                            let Some(operator) = operator else { supported = false; break };
+                            let field = xml::attr(attrs, "table:field-number").and_then(|s| s.parse::<u32>().ok());
+                            let numeric = operator.numeric();
+                            let term = xml::attr(attrs, "table:value").and_then(|s| {
+                                if numeric && xml::attr(attrs, "table:data-type").as_deref() == Some("number") {
+                                    s.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string())
+                                } else if !numeric && xml::attr(attrs, "table:case-sensitive").as_deref() != Some("true") {
+                                    literal_substring(&s)
+                                } else {
+                                    None
+                                }
+                            });
+                            match (field, term) {
+                                (Some(field), Some(term)) if field <= area.c2 - area.c1
+                                    && operation.is_none_or(|old| old == operator)
+                                    && query.as_ref().is_none_or(|old| *old == term) =>
+                                {
+                                    fields.push(area.c1 + field);
+                                    query = Some(term);
+                                    operation = Some(operator);
+                                }
+                                _ => { supported = false; break; }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let Some(operator) = operation.filter(|_| supported && !fields.is_empty()) else { continue };
+                fields.sort_unstable();
+                fields.dedup();
+                let field = if fields.len() == 1 {
+                    fields.first().copied()
+                } else if !operator.numeric() && disjunction && fields.iter().copied().eq(area.c1..=area.c2) {
+                    None
+                } else {
+                    continue;
+                };
+                let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
+                wb.grid_filters.insert(sheet, GridFilter {
+                    start: area.r1 + 1, matches, active: true,
+                    original_rows: Some((area.r1 + 1, area.r2 + 1)),
+                    criteria: Some(FilterCriteria {
+                        name, first_col: area.c1, last_col: area.c2, field, query: query.unwrap(), operator,
+                    }),
+                });
+            }
+            Ev::End { name: "table:database-ranges" } => break,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, String> {
+    let mut filters: Vec<_> = wb.grid_filters.iter().filter_map(|(&sheet, filter)| {
+        filter.criteria.as_ref().map(|criteria| (sheet, filter, criteria))
+    }).collect();
+    if filters.is_empty() {
+        return Ok(xml);
+    }
+    filters.sort_unstable_by_key(|(sheet, _, _)| *sheet);
+    let mut entries = String::new();
+    for &(sheet, filter, criteria) in &filters {
+        if !filter.active || filter.start == 0 || criteria.query.is_empty() || filter.matches.is_empty() {
+            continue;
+        }
+        let header = filter.start - 1;
+        let last = header + filter.matches.len() as u32;
+        let mut target = String::new();
+        address(wb, &Area {sheet, r1:header, r2:header, c1:criteria.first_col, c2:criteria.first_col}, &mut target);
+        target.push(':');
+        address(wb, &Area {sheet, r1:last, r2:last, c1:criteria.last_col, c2:criteria.last_col}, &mut target);
+        entries.push_str("<table:database-range");
+        attr("table:name", &criteria.name, &mut entries);
+        attr("table:target-range-address", &target, &mut entries);
+        attr("table:display-filter-buttons", "true", &mut entries);
+        entries.push_str("><table:filter>");
+        let first = criteria.field.unwrap_or(criteria.first_col);
+        let last = criteria.field.unwrap_or(criteria.last_col);
+        if first < last { entries.push_str("<table:filter-or>"); }
+        let operator = criteria.operator;
+        let operand = if operator.numeric() { criteria.query.clone() } else { filter_pattern(&criteria.query) };
+        for col in first..=last {
+            entries.push_str("<table:filter-condition");
+            attr("table:field-number", &(col - criteria.first_col).to_string(), &mut entries);
+            attr("table:data-type", if operator.numeric() { "number" } else { "text" }, &mut entries);
+            if !operator.numeric() {
+                attr("table:case-sensitive", "false", &mut entries);
+            }
+            attr("table:operator", operator.symbol(), &mut entries);
+            attr("table:value", &operand, &mut entries);
+            entries.push_str("/>");
+        }
+        if first < last { entries.push_str("</table:filter-or>"); }
+        entries.push_str("</table:filter></table:database-range>");
+    }
+    if let Some(start) = xml.find("<table:database-ranges") {
+        let header = &xml[start..];
+        let mut reader = Reader::new(header);
+        let Some(Ev::Start { attrs, empty, .. }) = reader.next()? else {
+            return Err("Invalid database ranges".into());
+        };
+        let body = reader.pos();
+        let mut retained = String::new();
+        if !empty {
+            let mut copied = body;
+            loop {
+                let next = reader.pos();
+                match reader.next()?.ok_or("Unterminated database ranges")? {
+                    Ev::Start { name: "table:database-range", attrs, empty } => {
+                        if !empty { reader.skip()?; }
+                        if let Some(name) = xml::attr(attrs, "table:name") {
+                            if filters.iter().any(|(_, _, criteria)| criteria.name == name) {
+                                retained.push_str(&header[copied..next]);
+                                copied = reader.pos();
+                            }
+                        }
+                    }
+                    Ev::End { name: "table:database-ranges" } => {
+                        retained.push_str(&header[copied..next]);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut replacement = String::new();
+        start_tag("table:database-ranges", attrs, &|_| false, &mut replacement);
+        replacement.push('>');
+        replacement.push_str(&retained);
+        replacement.push_str(&entries);
+        replacement.push_str("</table:database-ranges>");
+        xml.replace_range(start..start+reader.pos(), &replacement);
+    } else if !entries.is_empty() {
+        let at = xml.find("<table:data-pilot-tables").or_else(|| xml.rfind("</office:spreadsheet>"))
+            .ok_or("Spreadsheet body missing")?;
+        xml.insert_str(at, &format!("<table:database-ranges>{entries}</table:database-ranges>"));
+    }
+    Ok(xml)
+}
+
+fn write_comment(text: &str, out: &mut String) {
+    if !text.is_empty() {
+        out.push_str("<office:annotation>");
+        write_text(text, out);
+        out.push_str("</office:annotation>");
+    }
+}
+
+fn without_comment(inner: &str) -> Result<String, String> {
+    let mut reader = Reader::new(inner);
+    let mut kept = String::new();
+    let mut copied = 0;
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        if let Ev::Start { name, empty, .. } = event {
+            if !empty {
+                reader.skip()?;
+            }
+            if name == "office:annotation" {
+                kept.push_str(&inner[copied..start]);
+                copied = reader.pos();
+            }
+        }
+    }
+    kept.push_str(&inner[copied..]);
+    Ok(kept)
+}
+
 // Writes one sheet from the model alone (no formatting beyond this writer's own styles).
 fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     let sh = &wb.sheets[sheet];
@@ -653,9 +1041,22 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     let (_, used_cols) = sh.extent();
     out.push_str(&format!("<table:table-column table:number-columns-repeated=\"{}\"/>", used_cols.max(1)));
 
-    let mut cells: Vec<(u32, u32, &Cell)> = Vec::new();
+    let mut cells: Vec<(u32, u32, Option<&Cell>)> = Vec::new();
     for (c, col) in sh.cols.iter().enumerate() {
-        cells.extend(col.rows.iter().zip(&col.cells).map(|(r, cell)| (*r, c as u32, cell)));
+        cells.extend(col.rows.iter().zip(&col.cells).map(|(r, cell)| (*r, c as u32, Some(cell))));
+    }
+    for (&key, text) in &wb.comments {
+        let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+        if key >> 32 == sheet as u64 && !text.is_empty() && sh.get(r, c).is_none() {
+            cells.push((r, c, None));
+        }
+    }
+    for (&key, rule) in &wb.validations {
+        let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+        if key >> 32 == sheet as u64 && !rule.condition.is_empty() && sh.get(r, c).is_none()
+            && !wb.comments.get(&key).is_some_and(|text| !text.is_empty()) {
+            cells.push((r, c, None));
+        }
     }
     cells.sort_by_key(|x| (x.0, x.1));
 
@@ -677,7 +1078,20 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
                 out.push_str(&format!("<table:table-cell table:number-columns-repeated=\"{}\"/>", c - next_col));
             }
             out.push_str("<table:table-cell");
-            write_cell(wb, cell, prefix, true, true, out);
+            validation_attr(wb, crate::workbook::cell_key(sheet as u16, r, c), out);
+            let start = out.len();
+            if let Some(cell) = cell {
+                write_cell(wb, cell, prefix, true, true, out);
+            } else {
+                out.push('>');
+            }
+            if let Some(comment) = wb.comments.get(&crate::workbook::cell_key(sheet as u16, r, c)) {
+                let mut annotation = String::new();
+                write_comment(comment, &mut annotation);
+                if let Some(close) = out[start..].find('>') {
+                    out.insert_str(start + close + 1, &annotation);
+                }
+            }
             out.push_str("</table:table-cell>");
             next_col = c + 1;
             i += 1;
@@ -693,13 +1107,30 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
 
 // Attributes, closing '>' and text of a cell; `with_result` is false when the engine's
 // result for a formula should not be stored (it uses something not supported here).
+// Native array formulas belong to the anchor. The other cells carry only results.
+fn write_formula_attributes(wb: &Workbook, fc: &FCell, prefix: &str, out: &mut String) {
+    if let Some(array) = wb.native_arrays.iter().find(|array| {
+        let a = array.area;
+        a.sheet == fc.sheet && (if array.evaluated { a.contains(fc.row, fc.col) }
+        else { (fc.row, fc.col) == (a.r1, a.c1) })
+    }) {
+        let area = array.area;
+        if (fc.row, fc.col) != (area.r1, area.c1) {
+            return;
+        }
+        attr("table:number-matrix-rows-spanned", &(area.r2 - area.r1 + 1).to_string(), out);
+        attr("table:number-matrix-columns-spanned", &(area.c2 - area.c1 + 1).to_string(), out);
+    }
+    attr("table:formula", &format!("{}{}", prefix, wb.formula_text(fc, true)), out);
+}
+
 fn write_cell(wb: &Workbook, cell: &Cell, prefix: &str, style: bool, with_result: bool, out: &mut String) {
     match cell {
         Cell::Num(n, fmt) => write_value(&Value::Num(*n), *fmt, wb.null_date, style, out),
         Cell::Text(s) => write_value(&Value::Text(s.clone()), Fmt::General, wb.null_date, style, out),
         Cell::Formula(f) => {
             let fc = &wb.formulas[*f as usize];
-            attr("table:formula", &format!("{}{}", prefix, wb.formula_text(fc, true)), out);
+            write_formula_attributes(wb, fc, prefix, out);
             if with_result {
                 write_value(&fc.value, fc.fmt, wb.null_date, style, out);
             } else {
@@ -719,10 +1150,27 @@ fn content_xml(wb: &Workbook) -> String {
     if !wb.case_sensitive {
         attr("table:case-sensitive", "false", &mut out);
     }
+    if !wb.criteria_whole_cell {
+        attr("table:search-criteria-must-apply-to-whole-cell", "false", &mut out);
+    }
+    if wb.criteria_pattern != CriteriaPattern::RegularExpression {
+        attr("table:use-regular-expressions", "false", &mut out);
+        if wb.criteria_pattern == CriteriaPattern::Wildcard {
+            attr("table:use-wildcards", "true", &mut out);
+        }
+    }
     out.push_str("><table:null-date");
     let (y, m, d) = value::civil_from_days(wb.null_date);
     attr("table:date-value", &format!("{:04}-{:02}-{:02}", y, m, d), &mut out);
-    out.push_str("/></table:calculation-settings>");
+    out.push_str("/>");
+    if let Some(iteration) = wb.iteration {
+        out.push_str("<table:iteration");
+        attr("table:status", "enable", &mut out);
+        attr("table:steps", &iteration.steps.to_string(), &mut out);
+        attr("table:maximum-difference", &iteration.tolerance.to_string(), &mut out);
+        out.push_str("/>");
+    }
+    out.push_str("</table:calculation-settings>");
 
     for s in 0..wb.sheets.len() {
         write_table(wb, s, "of:=", &mut out);
@@ -737,18 +1185,708 @@ fn content_xml(wb: &Workbook) -> String {
             address(wb, &Area { r2: area.r1, c2: area.c1, ..*area }, &mut base);
             attr("table:base-cell-address", &base, &mut out);
             let mut range = String::new();
-            address(wb, area, &mut range);
+            if let Some(&last) = wb.name_last_sheet.get(&name.to_uppercase()) {
+                range.push_str(&base);
+                range.push(':');
+                address(wb, &Area { sheet: last, r1: area.r2, c1: area.c2, ..*area }, &mut range);
+            } else {
+                address(wb, area, &mut range);
+            }
             attr("table:cell-range-address", &range, &mut out);
             out.push_str("/>");
         }
         out.push_str("</table:named-expressions>");
     }
     out.push_str("</office:spreadsheet></office:body></office:document-content>");
+    add_validations(&mut out, wb);
     out
 }
 
+// Extract the sheet metadata consumed by the grid. Cell values remain in WebAssembly.
+pub fn display_content(xml: &str) -> Result<Vec<u8>, String> {
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    let mut output = String::new();
+    let mut copied = 0;
+    let mut previous: Option<DisplayRow> = None;
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        let Ev::Start { name: "table:table-row", attrs, empty } = event else { continue };
+        let gap = &xml[copied..start];
+        let row = DisplayRow::read(xml, &mut reader, attrs, empty)?;
+        copied = reader.pos();
+        if let Some(prev) = &mut previous {
+            if gap.trim().is_empty() && prev.repeatable && row.repeatable
+                && prev.tag == row.tag && prev.body == row.body
+            {
+                prev.count = prev.count.saturating_add(row.count);
+                continue;
+            }
+            prev.write(&mut output);
+        }
+        output.push_str(gap);
+        previous = Some(row);
+    }
+    if let Some(row) = previous {
+        row.write(&mut output);
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output.into_bytes())
+}
+
+struct DisplayRow {
+    tag: String,
+    body: String,
+    count: u32,
+    repeatable: bool,
+}
+
+impl DisplayRow {
+    fn read(xml: &str, reader: &mut Reader<'_>, attrs: &str, empty: bool) -> Result<Self, String> {
+        let mut tag = String::new();
+        let repeat_attr = "table:number-rows-repeated";
+        start_tag("table:table-row", attrs, &|key| key == repeat_attr, &mut tag);
+        let count = xml::attr(attrs, repeat_attr).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).max(1);
+        let mut row = Self { tag, body: String::new(), count, repeatable: true };
+        if empty {
+            return Ok(row);
+        }
+        let mut plain = 0u32;
+        loop {
+            let start = reader.pos();
+            match reader.next()?.ok_or("Incomplete display row")? {
+                Ev::End { name: "table:table-row" } => break,
+                Ev::Start { name: name @ ("table:table-cell" | "table:covered-table-cell"), attrs, empty } => {
+                    let body_start = reader.pos();
+                    let mut metadata = String::new();
+                    if !empty {
+                        loop {
+                            let start = reader.pos();
+                            match reader.next()?.ok_or("Incomplete display cell")? {
+                                Ev::End { name: end } if end == name => break,
+                                Ev::Start { name, empty, .. } => {
+                                    if !empty {
+                                        reader.skip()?;
+                                    }
+                                    if !name.starts_with("text:") {
+                                        metadata.push_str(&xml[start..reader.pos()]);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    let keep = |key: &str| matches!(key,
+                        "table:style-name" | "table:content-validation-name" |
+                        "table:number-rows-spanned" | "table:number-columns-spanned" |
+                        "table:number-columns-repeated") || key.starts_with("xmlns");
+                    let plain_cell = name == "table:table-cell" && metadata.is_empty()
+                        && !xml::attrs(attrs).any(|(key, _)| keep(key) && key != "table:number-columns-repeated");
+                    if plain_cell {
+                        let count = xml::attr(attrs, "table:number-columns-repeated")
+                            .and_then(|s| s.parse().ok()).unwrap_or(1u32).max(1);
+                        plain = plain.saturating_add(count);
+                        continue;
+                    }
+                    row.flush_plain(&mut plain);
+                    if metadata.is_empty() {
+                        start_tag(name, attrs, &|key| !keep(key), &mut row.body);
+                        row.body.push_str("/>");
+                        if xml::attr(attrs, "table:number-rows-spanned").is_some() {
+                            row.repeatable = false;
+                        }
+                    } else {
+                        // Keep local declarations needed by notes and drawing objects.
+                        row.repeatable = false;
+                        row.body.push_str(&xml[start..body_start]);
+                        row.body.push_str(&metadata);
+                        row.body.push_str("</");
+                        row.body.push_str(name);
+                        row.body.push('>');
+                    }
+                }
+                Ev::Text(text) if text.trim().is_empty() => {}
+                event => {
+                    if matches!(event, Ev::Start { empty: false, .. }) {
+                        reader.skip()?;
+                    }
+                    row.flush_plain(&mut plain);
+                    row.repeatable = false;
+                    row.body.push_str(&xml[start..reader.pos()]);
+                }
+            }
+        }
+        row.flush_plain(&mut plain);
+        Ok(row)
+    }
+
+    fn flush_plain(&mut self, plain: &mut u32) {
+        if *plain != 0 {
+            self.body.push_str("<table:table-cell");
+            repeat_attr("table:number-columns-repeated", *plain, &mut self.body);
+            self.body.push_str("/>");
+            *plain = 0;
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        out.push_str(&self.tag);
+        repeat_attr("table:number-rows-repeated", self.count, out);
+        if self.body.is_empty() {
+            out.push_str("/>");
+        } else {
+            out.push('>');
+            out.push_str(&self.body);
+            out.push_str("</table:table-row>");
+        }
+    }
+}
+
+// Split only column runs affected by a manual resize. The cell defaults, column
+// visibility and all unaffected columns remain as written by the normal save path.
+fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
+    if wb.widths.is_empty() {
+        return Ok(xml);
+    }
+    let mut prefix = String::from("ow_width_");
+    while xml.contains(&prefix) {
+        prefix.push('_');
+    }
+    let mut styles = String::new();
+    let mut output = String::with_capacity(xml.len());
+    let mut reader = Reader::new(&xml);
+    let mut copied = 0;
+    let mut sheet = 0u16;
+    let mut column = 0u32;
+    let mut in_columns = false;
+    let mut last = 0u32;
+    let mut declarations = |sheet: u16, start: u32, end: u32, attrs: &str, out: &mut String| {
+        let mut c = start;
+        while c < end {
+            let size = wb.widths.get(&(sheet, c));
+            let mut next = c + 1;
+            while next < end && wb.widths.get(&(sheet, next)) == size {
+                next += 1;
+            }
+            start_tag("table:table-column", attrs, &|key| {
+                key == "table:number-columns-repeated" || (size.is_some() && key == "table:style-name")
+            }, out);
+            if let Some(pixels) = size {
+                let name = format!("{prefix}{sheet}_{c}");
+                attr("table:style-name", &name, out);
+                styles.push_str("<style:style style:family=\"table-column\"");
+                attr("style:name", &name, &mut styles);
+                styles.push_str("><style:table-column-properties");
+                attr("style:column-width", &format!("{:.6}in", *pixels as f64 / 96.0), &mut styles);
+                styles.push_str("/></style:style>");
+            }
+            repeat_attr("table:number-columns-repeated", next - c, out);
+            out.push_str("/>");
+            c = next;
+        }
+    };
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", empty, .. } => {
+                column = 0;
+                last = wb.widths.keys().filter(|(s, _)| *s == sheet).map(|(_, c)| *c + 1).max().unwrap_or(0);
+                in_columns = !empty && last > 0;
+                sheet += 1;
+            }
+            Ev::Start { name: "table:table-column", attrs, empty } if in_columns => {
+                let n = xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1u32).max(1);
+                let end = column.saturating_add(n);
+                if (column..end.min(last)).any(|c| wb.widths.contains_key(&(sheet - 1, c))) {
+                    if !empty {
+                        reader.skip()?;
+                    }
+                    output.push_str(&xml[copied..start]);
+                    declarations(sheet - 1, column, end.min(MAX_COL), attrs, &mut output);
+                    copied = reader.pos();
+                }
+                column = end;
+            }
+            Ev::Start { name: "table:table-row" | "table:table-rows" | "table:table-header-rows" | "table:table-row-group", .. }
+            | Ev::End { name: "table:table" } if in_columns => {
+                if column < last {
+                    output.push_str(&xml[copied..start]);
+                    declarations(sheet - 1, column, last, "", &mut output);
+                    copied = start;
+                }
+                in_columns = false;
+            }
+            Ev::Start { name: "table:table-row", empty: false, .. } => reader.skip()?,
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    if let Some(i) = output.find("</office:automatic-styles>") {
+        output.insert_str(i, &styles);
+    } else {
+        let wrapper = format!("<office:automatic-styles>{styles}</office:automatic-styles>");
+        if let Some(i) = output.find("<office:automatic-styles/>") {
+            output.replace_range(i..i + "<office:automatic-styles/>".len(), &wrapper);
+        } else if let Some(i) = output.find("<office:body") {
+            output.insert_str(i, &wrapper);
+        }
+    }
+    Ok(output)
+}
+
+fn row_style_templates<'a>(sources: &[&'a str]) -> Result<HashMap<String, (&'a str, &'a str)>, String> {
+    let mut result = HashMap::new();
+    for source in sources {
+        let mut rd = Reader::new(source);
+        while let Some(event) = rd.next()? {
+            if let Ev::Start { name: "style:style", attrs, empty } = event {
+                let body = rd.pos();
+                if !empty {
+                    rd.skip()?;
+                }
+                if xml::attr(attrs, "style:family").as_deref() == Some("table-row") {
+                    if let Some(name) = xml::attr(attrs, "style:name") {
+                        result.insert(name.into_owned(), (attrs, element_body(source, body, rd.pos(), empty)));
+                    }
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn resized_row_style(name: &str, pixels: u32, template: Option<(&str, &str)>, out: &mut String) -> Result<(), String> {
+    let (attrs, inner) = template.unwrap_or(("", ""));
+    start_tag("style:style", attrs, &|key| matches!(key, "style:name" | "style:family"), out);
+    attr("style:name", name, out);
+    attr("style:family", "table-row", out);
+    out.push('>');
+    let write_height = |props, body: &str, out: &mut String| {
+        start_tag("style:table-row-properties", props, &|key| {
+            matches!(key, "style:row-height" | "style:use-optimal-row-height")
+        }, out);
+        attr("style:use-optimal-row-height", "false", out);
+        attr("style:row-height", &format!("{:.6}in", pixels as f64 / 96.0), out);
+        if body.is_empty() {
+            out.push_str("/>");
+        } else {
+            out.push('>');
+            out.push_str(body);
+            out.push_str("</style:table-row-properties>");
+        }
+    };
+    let mut reader = Reader::new(inner);
+    let mut copied = 0;
+    while let Some(event) = {
+        let at = reader.pos();
+        reader.next()?.map(|event| (at, event))
+    } {
+        if let (at, Ev::Start { name: "style:table-row-properties", attrs, empty }) = event {
+            out.push_str(&inner[..at]);
+            let body = reader.pos();
+            if !empty {
+                reader.skip()?;
+            }
+            copied = reader.pos();
+            write_height(attrs, element_body(inner, body, copied, empty), out);
+            break;
+        }
+    }
+    if copied == 0 {
+        write_height("", "", out);
+    }
+    out.push_str(&inner[copied..]);
+    out.push_str("</style:style>");
+    Ok(())
+}
+
+fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<String, String> {
+    if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() && wb.heights.is_empty() {
+        return Ok(xml);
+    }
+    let templates = if wb.heights.is_empty() { HashMap::new() } else {
+        let before_body = xml.find("<office:body").unwrap_or(xml.len());
+        row_style_templates(&[style_xml, &xml[..before_body]])?
+    };
+    let mut prefix = String::from("ow_height_");
+    while xml.contains(&prefix) {
+        prefix.push('_');
+    }
+    let mut styles = String::new();
+    let mut heights = Vec::new();
+    let mut reader = Reader::new(&xml);
+    let mut output = String::new();
+    let mut copied = 0;
+    let mut sheets = 0u16;
+    let mut row = 0u32;
+    let mut edits = Vec::new();
+    let mut filter = None;
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", empty, .. } => {
+                edits = if empty { Vec::new() } else {
+                    wb.row_visibility.iter().filter(|edit| edit.sheet == sheets).collect()
+                };
+                filter = if empty { None } else { wb.grid_filters.get(&sheets) };
+                heights = wb.heights.iter().filter(|((sheet, _), _)| *sheet == sheets)
+                    .map(|((_, row), _)| *row).collect();
+                heights.sort_unstable();
+                sheets += 1;
+                row = 0;
+            }
+            Ev::End { name: "table:table" } => { edits.clear(); filter = None; }
+            Ev::Start { name: "table:table-row", attrs, empty } => {
+                let count = xml::attr(attrs, "table:number-rows-repeated")
+                    .and_then(|n| n.parse().ok()).unwrap_or(1u32).max(1);
+                let end = row.saturating_add(count);
+                let body = reader.pos();
+                if !empty {
+                    reader.skip()?;
+                }
+                let original_filter = filter.and_then(|active| active.original_rows)
+                    .filter(|&(start, finish)| start < end && row < finish);
+                let overlaps_filter = filter.is_some_and(|active| active.start < end
+                    && row < active.start + active.matches.len() as u32);
+                let first_height = heights.partition_point(|&item| item < row);
+                let new_heights = &heights[first_height..heights.partition_point(|&item| item < end)];
+                if !new_heights.is_empty() || overlaps_filter || original_filter.is_some()
+                    || edits.iter().any(|edit| edit.start < end && row < edit.end)
+                {
+                    let mut cuts = vec![row, end];
+                    for edit in &edits {
+                        cuts.extend([edit.start, edit.end].into_iter().filter(|at| row < *at && *at < end));
+                    }
+                    if let Some((start, finish)) = original_filter {
+                        cuts.extend([row.max(start), end.min(finish)]);
+                    }
+                    if let Some(active) = filter.filter(|_| overlaps_filter) {
+                        let from = row.max(active.start);
+                        let to = end.min(active.start + active.matches.len() as u32);
+                        cuts.extend([from, to]);
+                        for at in from + 1..to {
+                            if active.at(at) != active.at(at - 1) {
+                                cuts.push(at);
+                            }
+                        }
+                    }
+                    for &r in new_heights { cuts.extend([r, r + 1]); }
+                    cuts.sort_unstable();
+                    cuts.dedup();
+                    let old = xml::attr(attrs, "table:visibility");
+                    let inner = element_body(&xml, body, reader.pos(), empty);
+                    output.push_str(&xml[copied..start]);
+                    for range in cuts.windows(2) {
+                        let hidden = wb.override_row_hidden(sheets - 1, range[0]);
+                        let manual = match hidden {
+                            None => old.as_deref(),
+                            Some(true) if old.as_deref() == Some("filter") => Some("filter"),
+                            Some(true) => Some("collapse"),
+                            Some(false) => None,
+                        };
+                        let visibility = match filter.and_then(|active| active.at(range[0])) {
+                            Some(false) => Some("filter"),
+                            Some(true) if manual == Some("filter") => None,
+                            _ => manual,
+                        };
+                        let height = wb.heights.get(&(sheets - 1, range[0]));
+                        start_tag("table:table-row", attrs, &|key| {
+                            matches!(key, "table:number-rows-repeated" | "table:visibility")
+                                || (height.is_some() && key == "table:style-name")
+                        }, &mut output);
+                        if let Some(pixels) = height {
+                            let name = format!("{prefix}{}_{}", sheets - 1, range[0]);
+                            attr("table:style-name", &name, &mut output);
+                            let template = xml::attr(attrs, "table:style-name").and_then(|style| templates.get(style.as_ref()).copied());
+                            resized_row_style(&name, *pixels, template, &mut styles)?;
+                        }
+                        repeat_attr("table:number-rows-repeated", range[1] - range[0], &mut output);
+                        if let Some(value) = visibility {
+                            attr("table:visibility", value, &mut output);
+                        }
+                        output.push('>');
+                        output.push_str(inner);
+                        output.push_str("</table:table-row>");
+                    }
+                    copied = reader.pos();
+                }
+                row = end;
+            }
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    if !styles.is_empty() {
+        if let Some(i) = output.find("</office:automatic-styles>") {
+            output.insert_str(i, &styles);
+        } else {
+            let wrapper = format!("<office:automatic-styles>{styles}</office:automatic-styles>");
+            if let Some(i) = output.find("<office:automatic-styles/>") {
+                output.replace_range(i..i + "<office:automatic-styles/>".len(), &wrapper);
+            } else if let Some(i) = output.find("<office:body") {
+                output.insert_str(i, &wrapper);
+            }
+        }
+    }
+    Ok(output)
+}
+
 pub fn save(wb: &Workbook) -> Vec<u8> {
-    let content = content_xml(wb);
+    let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
+    let content = apply_row_layout(content, "", wb).expect("generated ODS XML");
+    let content = apply_filter_definitions(content, wb).expect("generated ODS XML");
+    let charts = inserted_charts(wb);
+    let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
+    package_with_charts(&content, &charts)
+}
+
+const PIVOT_METHODS: [&str; 5] = ["sum", "countnums", "average", "min", "max"];
+
+pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
+    let aggregate = PIVOT_METHODS.get(method as usize).ok_or("No such aggregation.")?;
+    let (height, width) = wb.sheets[0].extent();
+    let (source_rows, source_cols) = wb.sheets[1].extent();
+    if height < 2 || width < 2 || source_rows < 2 || source_cols != 3 {
+        return Err("Select a row field, column field and numeric values to export a pivot.".into());
+    }
+    let mut content = apply_widths(content_xml(wb), wb)?;
+    let mut pivot = String::from("<table:data-pilot-tables><table:data-pilot-table table:name=\"AnalysisPivot\" table:grand-total=\"none\" table:show-filter-button=\"false\"");
+    attr("table:target-range-address", &format!("Analysis.A1:.{}{height}", formula::col_name(width - 1)), &mut pivot);
+    pivot.push_str("><table:source-cell-range");
+    attr("table:cell-range-address", &format!("Source.A1:.C{source_rows}"), &mut pivot);
+    pivot.push_str("/>");
+    for (col, orientation) in ["row", "column", "data"].iter().enumerate() {
+        pivot.push_str("<table:data-pilot-field");
+        attr("table:source-field-name", &wb.input_text(1, 0, col as u32), &mut pivot);
+        attr("table:orientation", orientation, &mut pivot);
+        if col == 2 {
+            attr("table:function", aggregate, &mut pivot);
+        }
+        pivot.push_str("><table:data-pilot-level table:show-empty=\"false\"/></table:data-pilot-field>");
+    }
+    pivot.push_str("<table:data-pilot-field table:is-data-layout-field=\"true\" table:orientation=\"row\"/>");
+    pivot.push_str("</table:data-pilot-table></table:data-pilot-tables>");
+    let index = content.rfind("</office:spreadsheet>").ok_or("Missing spreadsheet body.")?;
+    content.insert_str(index, &pivot);
+    Ok(package_content(&content))
+}
+
+fn package_content(content: &str) -> Vec<u8> {
+    package_with_charts(content, &[])
+}
+
+struct ChartPart {
+    path: String,
+    sheet: u16,
+    frame: String,
+    content: String,
+}
+
+fn chart_kind(kind: u32) -> Result<ChartKind, String> {
+    match kind {
+        0 => Ok(ChartKind::Column),
+        1 => Ok(ChartKind::Line),
+        2 => Ok(ChartKind::HorizontalBar),
+        _ => Err("Choose a column, bar or line chart.".into()),
+    }
+}
+
+fn chart_address(wb: &Workbook, source: Area, single: bool) -> String {
+    let sheet = &wb.sheets[source.sheet as usize].name;
+    let name = if sheet.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+        sheet.clone()
+    } else {
+        format!("'{}'", sheet.replace('\'', "''"))
+    };
+    let first = format!("{name}.{}{}", formula::col_name(source.c1), source.r1 + 1);
+    if single {
+        first
+    } else {
+        format!("{first}:.{}{}", formula::col_name(source.c2), source.r2 + 1)
+    }
+}
+
+fn write_chart_title(title: &str, chart: &mut String) {
+    if !title.is_empty() {
+        chart.push_str(r#"<chart:title xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">"#);
+        write_chart_paragraph(title, chart);
+        chart.push_str("</chart:title>");
+    }
+}
+
+fn write_chart_paragraph(title: &str, chart: &mut String) {
+    chart.push_str("<text:p>");
+    xml::escape(title, chart);
+    chart.push_str("</text:p>");
+}
+
+fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes: Option<&[String; 2]>) -> String {
+    let (class, vertical) = match kind {
+        ChartKind::Column => ("bar", false),
+        ChartKind::HorizontalBar => ("bar", true),
+        ChartKind::Line => ("line", false),
+    };
+    let mut chart = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+      <office:document-content{NAMESPACES} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
+        xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
+        <office:automatic-styles>
+          <style:style style:name="plot" style:family="chart">
+            <style:chart-properties chart:series-source="columns" chart:vertical="{vertical}"/>
+          </style:style>
+        </office:automatic-styles>
+        <office:body><office:chart>
+          <chart:chart chart:class="chart:{class}" svg:width="16cm" svg:height="9cm">
+    "#);
+    write_chart_title(title, &mut chart);
+    chart.push_str(r#"<chart:legend chart:legend-position="end"/>
+        <chart:plot-area chart:style-name="plot" chart:data-source-has-labels="both""#);
+    attr("table:cell-range-address", &chart_address(wb, source, false), &mut chart);
+    chart.push_str(r#"><chart:axis chart:dimension="x" chart:name="primary-x">"#);
+    if let Some(titles) = axes { write_chart_title(&titles[0], &mut chart); }
+    chart.push_str("<chart:categories");
+    let categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
+    attr("table:cell-range-address", &chart_address(wb, categories, false), &mut chart);
+    chart.push_str(r#"/></chart:axis><chart:axis chart:dimension="y" chart:name="primary-y">"#);
+    if let Some(titles) = axes { write_chart_title(&titles[1], &mut chart); }
+    chart.push_str("</chart:axis>");
+    for col in source.c1 + 1..=source.c2 {
+        let label = Area { c1: col, c2: col, r2: source.r1, ..source };
+        let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
+        chart.push_str("<chart:series");
+        attr("chart:class", &format!("chart:{class}"), &mut chart);
+        attr("chart:label-cell-address", &chart_address(wb, label, true), &mut chart);
+        attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut chart);
+        chart.push_str("/>");
+    }
+    chart.push_str("</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
+    chart
+}
+
+fn chart_part_document(wb: &Workbook, path: &str, source: Area, content: String, name: &str, order: usize) -> ChartPart {
+    let object = path.strip_suffix("/content.xml").expect("chart part name");
+    let mut frame = String::from(r#"<draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+        xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+        xmlns:xlink="http://www.w3.org/1999/xlink" svg:width="16cm" svg:height="9cm""#);
+    attr("draw:name", name, &mut frame);
+    attr("svg:x", &format!("{}cm", ((source.c2 + 2) * 3).max(12)), &mut frame);
+    attr("svg:y", &format!("{}.5cm", order * 10), &mut frame);
+    frame.push_str(r#"><draw:object xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#);
+    attr("xlink:href", &format!("./{object}"), &mut frame);
+    attr("draw:notify-on-update-of-ranges", &chart_address(wb, source, false), &mut frame);
+    frame.push_str("/></draw:frame>");
+    ChartPart { path: path.into(), sheet: source.sheet, frame, content }
+}
+
+fn inserted_charts(wb: &Workbook) -> Vec<ChartPart> {
+    let mut authored: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| Some((path, change, change.source?, change.kind?))).collect();
+    authored.sort_unstable_by_key(|(path, _, area, _)| (area.sheet, path.as_str()));
+    let mut by_sheet = HashMap::<u16, usize>::new();
+    authored.into_iter().map(|(path, change, source, kind)| {
+        let order = by_sheet.entry(source.sheet).or_default();
+        let name = path.trim_end_matches("/content.xml");
+        let content = chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref());
+        let part = chart_part_document(wb, path, source, content, name, *order);
+        *order += 1;
+        part
+    }).collect()
+}
+
+fn apply_chart_frames(xml: String, charts: &[ChartPart]) -> Result<String, String> {
+    if charts.is_empty() {
+        return Ok(xml);
+    }
+    let mut output = String::with_capacity(xml.len());
+    let mut reader = Reader::new(&xml);
+    let mut copied = 0;
+    let mut sheet = 0;
+    let mut frames = String::new();
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", attrs, empty } => {
+                for chart in charts.iter().filter(|chart| chart.sheet == sheet) {
+                    frames.push_str(&chart.frame);
+                }
+                sheet += 1;
+                if frames.is_empty() && !empty {
+                    reader.skip()?;
+                } else if !frames.is_empty() && empty {
+                    output.push_str(&xml[copied..start]);
+                    start_tag("table:table", attrs, &|_| false, &mut output);
+                    output.push_str("><table:shapes>");
+                    output.push_str(&std::mem::take(&mut frames));
+                    output.push_str("</table:shapes></table:table>");
+                    copied = reader.pos();
+                }
+            }
+            Ev::Start { name: "table:shapes", attrs, empty } if !frames.is_empty() => {
+                output.push_str(&xml[copied..start]);
+                start_tag("table:shapes", attrs, &|_| false, &mut output);
+                output.push('>');
+                output.push_str(&std::mem::take(&mut frames));
+                if empty {
+                    output.push_str("</table:shapes>");
+                }
+                copied = reader.pos();
+            }
+            Ev::Start { name: "table:table-column" | "table:table-columns" | "table:table-header-columns"
+                | "table:table-column-group" | "table:table-row" | "table:table-rows"
+                | "table:table-header-rows" | "table:table-row-group", .. }
+            | Ev::End { name: "table:table" } if !frames.is_empty() => {
+                output.push_str(&xml[copied..start]);
+                output.push_str("<table:shapes>");
+                output.push_str(&std::mem::take(&mut frames));
+                output.push_str("</table:shapes>");
+                copied = start;
+            }
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
+fn add_chart_manifest(manifest: &str, charts: &[ChartPart]) -> Result<String, String> {
+    if charts.is_empty() {
+        return Ok(manifest.into());
+    }
+    let end = manifest.rfind("</manifest:manifest>").ok_or("Missing manifest root for embedded charts.")?;
+    let mut result = String::with_capacity(manifest.len());
+    result.push_str(&manifest[..end]);
+    for chart in charts {
+        result.push_str("<manifest:file-entry");
+        let object = chart.path.strip_suffix("content.xml").expect("chart part name");
+        attr("manifest:full-path", object, &mut result);
+        result.push_str(r#" manifest:media-type="application/vnd.oasis.opendocument.chart"/><manifest:file-entry"#);
+        attr("manifest:full-path", &chart.path, &mut result);
+        result.push_str(r#" manifest:media-type="text/xml"/>"#);
+    }
+    result.push_str(&manifest[end..]);
+    Ok(result)
+}
+
+// Export an Analysis sheet with one chart using the same writer as Insert chart.
+pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
+    let kind = chart_kind(match kind { 1 => 2, 2 => 1, other => other })?;
+    let (height, width) = wb.sheets[0].extent();
+    if height < 2 || width < 2 {
+        return Err("Select categories and at least one numeric series.".into());
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
+    let content = chart_content(wb, source, kind, "", None);
+    let charts = [chart_part_document(wb, "Chart1/content.xml", source, content, "Analysis chart", 0)];
+    let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
+    Ok(package_with_charts(&content, &charts))
+}
+
+fn package_with_charts(content: &str, charts: &[ChartPart]) -> Vec<u8> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>",
@@ -769,13 +1907,16 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
          </manifest:manifest>",
         MIME
     );
-    zip::write(&[
+    let manifest = add_chart_manifest(&manifest, charts).expect("generated ODS manifest");
+    let mut entries = vec![
         ("mimetype", MIME.as_bytes(), true),
         ("content.xml", content.as_bytes(), false),
         ("styles.xml", styles.as_bytes(), false),
         ("meta.xml", meta.as_bytes(), false),
         ("META-INF/manifest.xml", manifest.as_bytes(), false),
-    ])
+    ];
+    entries.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
+    zip::write(&entries)
 }
 
 // The package a workbook was opened from, kept so that saving changes only what was edited.
@@ -786,6 +1927,7 @@ pub struct Original {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
+    Metadata,
     // The user changed the cell: replace its content.
     Edited,
     // A formula whose result changed: keep the formula, store the new result.
@@ -1191,7 +2333,7 @@ fn split_outside_quotes(text: &str, sep: char) -> Vec<&str> {
 // One address such as `$Sheet1.$A$1:.$B$3`, moved by the row and column operations.
 // With `collapse`, an area whose cells are all deleted shrinks onto the place they were,
 // as OpenOffice does for chart data and print ranges; otherwise it becomes #REF!.
-fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
+fn map_address(entry: &str, wb: &Workbook, moves: &[LineOp], collapse: bool) -> Option<String> {
     let parts = split_outside_quotes(entry, ':');
     if parts.len() > 2 {
         return None;
@@ -1219,7 +2361,7 @@ fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
     let mut b = second.map_or(a, |(_, b)| b);
     (a.sheet, b.sheet) = (sheet as i32, sheet as i32);
     let mut changed = false;
-    for op in wb.line_ops().iter().filter(|op| op.sheet == sheet) {
+    for op in moves.iter().filter(|op| op.sheet == sheet) {
         if collapse {
             let (lo, hi) = if op.rows { (a.row.min(b.row), a.row.max(b.row)) } else { (a.col.min(b.col), a.col.max(b.col)) };
             let (new_lo, new_hi) = op.span(lo, hi).unwrap_or((op.at, op.at));
@@ -1245,6 +2387,58 @@ fn map_address(entry: &str, wb: &Workbook, collapse: bool) -> Option<String> {
     Some(out)
 }
 
+fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineOp]) -> Option<String> {
+    let expression = condition.strip_prefix("of:").or_else(|| condition.strip_prefix("oooc:"))
+        .unwrap_or(condition);
+    let argument = expression.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
+    let range = argument.strip_prefix('[')?.strip_suffix(']')?;
+    let moved = map_address(range, wb, moves, false)?;
+    let prefix = &condition[..condition.len() - expression.len()];
+    Some(format!("{prefix}cell-content-is-in-list([{moved}])"))
+}
+
+pub(crate) fn map_validation_references(
+    condition: &str, base: Option<&str>, wb: &Workbook, moves: &[LineOp],
+) -> Option<String> {
+    if let Some(list) = map_validation_list(condition, wb, moves) {
+        return Some(list);
+    }
+    if !condition.contains("cell-content-is-between(")
+        || !(condition.contains("cell-content-is-whole-number()") || condition.contains("cell-content-is-decimal-number()"))
+    {
+        return None;
+    }
+    let home = base.and_then(|address| {
+        let cell = split_outside_quotes(address, '.').pop()?;
+        address.get(..address.len().checked_sub(cell.len() + 1)?)
+    });
+    let mut rewritten = String::new();
+    let mut remaining = condition;
+    let mut changed = false;
+    while let Some((prefix, after_open)) = remaining.split_once('[') {
+        let Some((reference, tail)) = after_open.split_once(']') else { break };
+        let expanded = home.filter(|_| reference.starts_with('.')).map(|name| format!("{name}{reference}"));
+        let mapped = map_address(expanded.as_deref().unwrap_or(reference), wb, moves, false);
+        rewritten.push_str(prefix);
+        rewritten.push('[');
+        if let Some(mapped) = mapped {
+            let local = expanded.as_ref().and_then(|_| home).and_then(|name| mapped.strip_prefix(name));
+            rewritten.push_str(local.unwrap_or(&mapped));
+            changed = true;
+        } else {
+            rewritten.push_str(reference);
+        }
+        rewritten.push(']');
+        remaining = tail;
+    }
+    if changed {
+        rewritten.push_str(remaining);
+        Some(rewritten)
+    } else {
+        None
+    }
+}
+
 // Updates every address-holding attribute of a document for the rows and columns that moved.
 // `chart` is true for an embedded chart's own document.
 fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, str> {
@@ -1256,8 +2450,12 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         page_anchored.push((from + i, end));
         from = end;
     }
-    let mut spots: Vec<(usize, usize, bool)> = Vec::new();
-    for name in ADDRESS_ATTRS {
+    enum Mapping {
+        Addresses { collapse: bool },
+        ValidationCondition,
+    }
+    let mut spots = Vec::new();
+    for name in ADDRESS_ATTRS.iter().copied().chain((!chart).then_some("table:condition")) {
         // Named ranges and base cells behave like formula references.
         let collapse = chart || !name.ends_with("cell-range-address") && !name.ends_with("base-cell-address");
         let pattern = format!(" {}=\"", name);
@@ -1265,25 +2463,42 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         while let Some(i) = xml[from..].find(&pattern) {
             let start = from + i + pattern.len();
             let Some(len) = xml[start..].find('"') else { break };
-            if !(*name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
-                spots.push((start, start + len, collapse));
+            if !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
+                let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse } };
+                spots.push((start, start + len, mapping));
             }
             from = start + len;
         }
     }
-    spots.sort_unstable();
+    spots.sort_unstable_by_key(|entry| entry.0);
     let mut out = String::new();
     let mut copied = 0;
-    for (start, end, collapse) in spots {
+    for (start, end, mapping) in spots {
         let value = xml::unescape(&xml[start..end]);
-        let entries = split_outside_quotes(&value, ' ');
-        let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, collapse)).collect();
-        if mapped.iter().all(|m| m.is_none()) {
-            continue;
-        }
-        let joined: Vec<&str> = mapped.iter().zip(&entries).map(|(m, e)| m.as_deref().unwrap_or(e)).collect();
+        let replacement = match mapping {
+            Mapping::Addresses { collapse } => {
+                let entries = split_outside_quotes(&value, ' ');
+                let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, wb.line_ops(), collapse)).collect();
+                if mapped.iter().all(|m| m.is_none()) {
+                    continue;
+                }
+                let joined: Vec<&str> = mapped.iter().zip(&entries).map(|(m, e)| m.as_deref().unwrap_or(e)).collect();
+                joined.join(" ")
+            }
+            Mapping::ValidationCondition => {
+                let base = xml[..start].rfind('<').and_then(|tag| {
+                    match Reader::new(&xml[tag..]).next().ok().flatten()? {
+                        Ev::Start { name: "table:content-validation", attrs, .. } =>
+                            xml::attr(attrs, "table:base-cell-address"),
+                        _ => None,
+                    }
+                });
+                let Some(moved) = map_validation_references(&value, base.as_deref(), wb, wb.line_ops()) else { continue };
+                moved
+            }
+        };
         out.push_str(&xml[copied..start]);
-        xml::escape(&joined.join(" "), &mut out);
+        xml::escape(&replacement, &mut out);
         copied = end;
     }
     if copied == 0 {
@@ -1363,6 +2578,10 @@ impl<'a> Patch<'a> {
                 let mode = if excluded[i] { Mode::Strip } else { Mode::Refresh };
                 plan[f.sheet as usize].entry(f.row).or_default().entry(f.col).or_insert(mode);
             }
+        }
+        for &key in wb.comments.keys().chain(wb.validations.keys()) {
+            let (sheet, r, c) = ((key >> 32) as usize, (key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+            plan[sheet].entry(r).or_default().entry(c).or_insert(Mode::Metadata);
         }
         // Formulas are written in whichever formula namespace the document already declares.
         let prefix = if xml.contains("xmlns:of=") {
@@ -1825,6 +3044,28 @@ impl<'a> Patch<'a> {
         ocol: Option<u32>,
         out: &mut String,
     ) -> Result<(), String> {
+        let key = crate::workbook::cell_key(sheet as u16, r, c);
+        let comment = self.wb.comments.get(&key);
+        let filtered;
+        let inner = if comment.is_some() {
+            filtered = without_comment(inner)?;
+            &filtered
+        } else {
+            inner
+        };
+        let changed_rule = self.wb.validations.contains_key(&key);
+        if mode == Mode::Metadata {
+            start_tag(name, attrs, &|k| k == "table:number-columns-repeated"
+                || (changed_rule && k == "table:content-validation-name"), out);
+            validation_attr(self.wb, key, out);
+            out.push('>');
+            write_comment(comment.map_or("", String::as_str), out);
+            out.push_str(inner);
+            out.push_str("</");
+            out.push_str(name);
+            out.push('>');
+            return Ok(());
+        }
         let in_file = ocol.is_some();
         let cell = self.wb.cell(sheet as u16, r, c);
         let replace_formula = mode == Mode::Edited || !matches!(cell, Some(Cell::Formula(_)));
@@ -1839,11 +3080,13 @@ impl<'a> Patch<'a> {
             attrs,
             &|k| {
                 VALUE_ATTRS.contains(&k)
+                    || (changed_rule && k == "table:content-validation-name")
                     || (replace_formula && FORMULA_ATTRS.contains(&k))
                     || (carried.is_some() && k == "table:style-name")
             },
             out,
         );
+        validation_attr(self.wb, key, out);
         let kept = xml::attr(attrs, "table:style-name");
         let (own_style, in_file): (Option<&str>, bool) = match carried {
             Some(Some(style)) => {
@@ -1869,7 +3112,7 @@ impl<'a> Patch<'a> {
                     Cell::Text(s) => (Value::Text(s.clone()), Fmt::General),
                     Cell::Formula(f) => {
                         let fc = &self.wb.formulas[*f as usize];
-                        attr("table:formula", &format!("{}{}", self.prefix, self.wb.formula_text(fc, true)), &mut value);
+                        write_formula_attributes(self.wb, fc, self.prefix, &mut value);
                         if self.excluded.get(*f as usize).copied().unwrap_or(true) {
                             (Value::Empty, Fmt::General)
                         } else {
@@ -1889,6 +3132,9 @@ impl<'a> Patch<'a> {
             self.plain_attr(out);
         }
         out.push_str(&value[..close]);
+        if let Some(text) = comment {
+            write_comment(text, out);
+        }
         keep_children(inner, true, out)?;
         out.push_str(&value[close..]);
         keep_children(inner, false, out)?;
@@ -2150,14 +3396,684 @@ fn patch_content(
         }
     }
     out.push_str(&xml[copied..]);
+    add_validations(&mut out, wb);
     if p.styled.get() && p.can_style {
         add_style_defs(&mut out);
     }
     Ok(out)
 }
 
-// Saves into a copy of the original package: every part other than the edited cells,
-// including styles, column widths, charts and images, is carried over unchanged.
+fn chart_part(path: &str) -> Option<String> {
+    let path = path.trim_start_matches("./");
+    if path.is_empty() || path.contains([':', '/', '\\', '\n', '\r', '\0']) || path == ".." || path == "." {
+        return None;
+    }
+    Some(format!("{path}/content.xml"))
+}
+
+fn chart_after_line_changes(wb: &Workbook, data: Vec<u8>) -> Vec<u8> {
+    if wb.structure_changed() {
+        if let Ok(Cow::Owned(text)) = std::str::from_utf8(&data).map(|xml| rewrite_addresses(xml, wb, true)) {
+            return text.into_bytes();
+        }
+    }
+    data
+}
+
+pub fn read_chart<'a>(original: impl Into<Option<&'a Original>>, wb: &Workbook, object: &str) -> Result<Vec<u8>, String> {
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    if let Some(change) = wb.chart_changes.get(&part) {
+        if let (Some(source), Some(kind)) = (change.source, change.kind) {
+            return Ok(chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref()).into_bytes());
+        }
+    }
+    let original = original.into().ok_or("Embedded chart not found.")?;
+    let package = zip::Zip::open(&original.package)?;
+    let data = package.read(&part, 16 << 20)?.ok_or("Embedded chart not found.")?;
+    let data = chart_after_line_changes(wb, data);
+    match wb.chart_changes.get(&part) {
+        Some(change) => apply_chart_changes(data, change, wb),
+        None => Ok(data),
+    }
+}
+
+fn check_chart_title(title: &str) -> Result<(), String> {
+    if title.chars().count() > 255 || title.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}')) {
+        return Err("Use a chart title of up to 255 printable characters.".into());
+    }
+    Ok(())
+}
+
+pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area, kind: u32, title: &str) -> Result<usize, String> {
+    wb.check_editable(source.sheet, source.r1, source.c1)?;
+    wb.check_editable(source.sheet, source.r2, source.c2)?;
+    let kind = chart_kind(kind)?;
+    check_chart_title(title)?;
+    if source.r2 <= source.r1 || source.c2 <= source.c1 {
+        return Err("Select headings, categories and at least one series of values.".into());
+    }
+    if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
+        return Err("Select up to 500 categories and 24 series.".into());
+    }
+    let package = original.map(|file| zip::Zip::open(&file.package)).transpose()?;
+    for index in 1..=1000 {
+        let object = format!("HartChart{index}/");
+        let part = format!("{object}content.xml");
+        if !wb.chart_changes.contains_key(&part)
+            && !package.as_ref().is_some_and(|zip| zip.names().any(|name| name.starts_with(&object)))
+        {
+            wb.insert_chart(part, source, kind, title);
+            return Ok(0);
+        }
+    }
+    Err("This workbook has reached the chart insertion limit.".into())
+}
+
+pub fn set_chart_title<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Workbook, sheet: u16, object: &str, title: &str) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    check_chart_title(title)?;
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_title(&existing, title)?;
+    wb.set_chart_title(part, title);
+    Ok(0)
+}
+
+pub(crate) fn set_chart_data_range(
+    original: Option<&Original>, wb: &mut Workbook, sheet: u16, object: &str, range: &str,
+) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    let (first, last) = formula::parse_odf_address(range, &|name| wb.sheet_index(name))
+        .ok_or("Choose a data range in this workbook.")?;
+    if first.sheet < 0 || (last.sheet >= 0 && first.sheet != last.sheet) {
+        return Err("Choose a data range in this workbook.".into());
+    }
+    let source = wb.area(&first, &last, sheet).ok_or("Choose a data range in this workbook.")?;
+    if source.r2 <= source.r1 || source.c2 <= source.c1 {
+        return Err("Select headings, categories and at least one series of values.".into());
+    }
+    if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
+        return Err("Select up to 500 categories and 24 series.".into());
+    }
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_data(&existing, wb, source)?;
+    wb.set_chart_data_range(part, source);
+    Ok(0)
+}
+
+pub(crate) fn set_chart_axis_titles(
+    original: Option<&Original>, wb: &mut Workbook, sheet: u16, object: &str, titles: [&str; 2],
+) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    for title in titles { check_chart_title(title)?; }
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_axes(&existing, titles)?;
+    wb.set_chart_axis_titles(part, titles);
+    Ok(0)
+}
+
+pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Workbook, sheet: u16, object: &str, kind: u32) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    let kind = chart_kind(kind)?;
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_kind(&existing, kind)?;
+    wb.set_chart_kind(part, kind);
+    Ok(0)
+}
+
+fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges, wb: &Workbook) -> Result<Vec<u8>, String> {
+    if let Some(kind) = change.kind {
+        data = rewrite_chart_kind(&data, kind)?.into_bytes();
+    }
+    if let Some(title) = &change.title {
+        data = rewrite_chart_title(&data, title)?.into_bytes();
+    }
+    if let Some(titles) = &change.axis_titles {
+        data = rewrite_chart_axes(&data, [&titles[0], &titles[1]])?.into_bytes();
+    }
+    if let Some(source) = change.data_range {
+        data = rewrite_chart_data(&data, wb, source)?.into_bytes();
+    }
+    Ok(data)
+}
+
+fn rewrite_chart_data(bytes: &[u8], wb: &Workbook, source: Area) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut copied = 0;
+    let mut columns = source.c1 + 1..=source.c2;
+    let mut categories = false;
+    let mut plot = false;
+    loop {
+        let from = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "chart:chart", attrs, .. } => {
+                let class = xml::attr(attrs, "chart:class");
+                if !matches!(class.as_deref(), Some("chart:bar" | "chart:line")) {
+                    return Err("Choose a sheet-linked column, bar or line chart.".into());
+                }
+            }
+            Ev::Start { name: "chart:plot-area", attrs, empty } => {
+                if plot {
+                    return Err("The chart uses more than one plot area.".into());
+                }
+                plot = true;
+                output.push_str(&xml[copied..from]);
+                start_tag("chart:plot-area", attrs,
+                    &|key| matches!(key, "table:cell-range-address" | "chart:data-source-has-labels"), &mut output);
+                attr("table:cell-range-address", &chart_address(wb, source, false), &mut output);
+                attr("chart:data-source-has-labels", "both", &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Ev::Start { name: "chart:categories", attrs, empty } => {
+                if categories || xml::attr(attrs, "table:cell-range-address").is_none() {
+                    return Err("The chart needs one sheet-linked category range.".into());
+                }
+                categories = true;
+                let category_range = Area { r1: source.r1 + 1, c2: source.c1, ..source };
+                output.push_str(&xml[copied..from]);
+                start_tag("chart:categories", attrs, &|key| key == "table:cell-range-address", &mut output);
+                attr("table:cell-range-address", &chart_address(wb, category_range, false), &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Ev::Start { name: "chart:series", attrs, empty } => {
+                let column = columns.next().ok_or("Select one data column for each existing series.")?;
+                let class = xml::attr(attrs, "chart:class");
+                if !matches!(class.as_deref(), None | Some("chart:bar" | "chart:line"))
+                    || xml::attr(attrs, "chart:values-cell-range-address").is_none()
+                {
+                    return Err("The chart contains an unsupported series.".into());
+                }
+                let label = Area { c1: column, c2: column, r2: source.r1, ..source };
+                let values = Area { c1: column, c2: column, r1: source.r1 + 1, ..source };
+                output.push_str(&xml[copied..from]);
+                start_tag("chart:series", attrs,
+                    &|key| matches!(key, "chart:label-cell-address" | "chart:values-cell-range-address"), &mut output);
+                attr("chart:label-cell-address", &chart_address(wb, label, true), &mut output);
+                attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Ev::Start { name: "chart:domain", .. } => return Err("The chart uses separate series domains.".into()),
+            Ev::Start { name: "table:table", empty, .. } => {
+                // Discard the embedded cache so the chart uses its new worksheet cells.
+                if !empty { reader.skip()?; }
+                output.push_str(&xml[copied..from]);
+                copied = reader.pos();
+            }
+            _ => {}
+        }
+    }
+    if columns.next().is_some() {
+        return Err("Select one data column for each existing series.".into());
+    }
+    if !plot || !categories {
+        return Err("The chart needs one sheet-linked plot and category range.".into());
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
+fn local_chart_part_from_href(href: &str) -> Option<String> {
+    let mut bytes = href.bytes();
+    let mut decoded = Vec::with_capacity(href.len());
+    while let Some(byte) = bytes.next() {
+        let byte = if byte == b'%' {
+            let high = (bytes.next()? as char).to_digit(16)?;
+            let low = (bytes.next()? as char).to_digit(16)?;
+            (16 * high + low) as u8
+        } else {
+            byte
+        };
+        decoded.push(byte);
+    }
+    chart_part(std::str::from_utf8(&decoded).ok()?)
+}
+
+fn update_chart_notifications(xml: String, wb: &Workbook) -> Result<String, String> {
+    if !wb.chart_changes.values().any(|change| change.data_range.is_some()) {
+        return Ok(xml);
+    }
+    let mut reader = Reader::new(&xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut copied = 0;
+    loop {
+        let from = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        if let Ev::Start { name: "draw:object", attrs, empty } = event {
+            let Some(source) = xml::attr(attrs, "xlink:href").and_then(|href| local_chart_part_from_href(&href))
+                .and_then(|path| wb.chart_changes.get(&path)?.data_range) else { continue };
+            output.push_str(&xml[copied..from]);
+            start_tag("draw:object", attrs, &|key| key == "draw:notify-on-update-of-ranges", &mut output);
+            attr("draw:notify-on-update-of-ranges", &chart_address(wb, source, false), &mut output);
+            output.push_str(if empty { "/>" } else { ">" });
+            copied = reader.pos();
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
+fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut kind = None;
+    let mut copied = 0;
+    let replacement = match target {
+        ChartKind::Column | ChartKind::HorizontalBar => "chart:bar",
+        ChartKind::Line => "chart:line",
+    };
+    let mut series = 0;
+    loop {
+        let start = reader.pos();
+        match reader.next()? {
+            Some(Ev::Start { name: "chart:chart", attrs, empty: false }) if kind.is_none() => {
+                kind = match xml::attr(attrs, "chart:class") {
+                    Some(value) if matches!(&*value, "chart:bar" | "chart:line") => Some(value),
+                    _ => return Err("Choose an existing bar or line chart.".into()),
+                };
+                output.push_str(&xml[copied..start]);
+                start_tag("chart:chart", attrs, &|key| key == "chart:class", &mut output);
+                attr("chart:class", replacement, &mut output);
+                output.push('>');
+                copied = reader.pos();
+            }
+            Some(Ev::Start { name: "chart:series", attrs, empty }) if kind.is_some() => {
+                let series_kind = xml::attr(attrs, "chart:class");
+                if series_kind.as_deref().is_some_and(|series| Some(series) != kind.as_deref()) {
+                    return Err("A chart with mixed series types needs a separate layout edit.".into());
+                }
+                series += 1;
+                output.push_str(&xml[copied..start]);
+                start_tag("chart:series", attrs, &|key| key == "chart:class", &mut output);
+                attr("chart:class", replacement, &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Some(Ev::End { name: "chart:chart" }) if kind.is_some() => break,
+            Some(_) => {}
+            None => return Err("Incomplete embedded chart.".into()),
+        }
+    }
+    if series == 0 {
+        return Err("This chart has no series.".into());
+    }
+    output.push_str(&xml[copied..]);
+    rewrite_chart_orientation(output, matches!(target, ChartKind::HorizontalBar))
+}
+
+fn chart_orientation_style(xml: &str, previous: &str, name: &str, horizontal: bool) -> Result<String, String> {
+    let mut source = Reader::new(xml);
+    let mut attributes = "";
+    let mut body = "";
+    while let Some(event) = source.next()? {
+        if let Ev::Start { name: "style:style", attrs, empty } = event {
+            let matching = xml::attr(attrs, "style:name").as_deref() == Some(previous);
+            let from = source.pos();
+            if !empty {
+                source.skip()?;
+            }
+            if matching {
+                attributes = attrs;
+                body = element_body(xml, from, source.pos(), empty);
+                break;
+            }
+        }
+    }
+    let mut output = String::new();
+    start_tag("style:style", attributes, &|key| matches!(key, "style:name" | "style:display-name"), &mut output);
+    attr("style:name", name, &mut output);
+    if attributes.is_empty() {
+        attr("style:family", "chart", &mut output);
+        if !previous.is_empty() {
+            attr("style:parent-style-name", previous, &mut output);
+        }
+    }
+    output.push('>');
+    let mut properties = Reader::new(body);
+    let vertical = if horizontal { "true" } else { "false" };
+    let mut copied = 0;
+    loop {
+        let from = properties.pos();
+        match properties.next()? {
+            Some(Ev::Start { name: "style:chart-properties", attrs, empty }) => {
+                output.push_str(&body[..from]);
+                start_tag("style:chart-properties", attrs, &|key| key == "chart:vertical", &mut output);
+                attr("chart:vertical", vertical, &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = properties.pos();
+                break;
+            }
+            Some(_) => {}
+            None => {
+                output.push_str("<style:chart-properties");
+                attr("chart:vertical", vertical, &mut output);
+                output.push_str("/>");
+                break;
+            }
+        }
+    }
+    output.push_str(&body[copied..]);
+    output.push_str("</style:style>");
+    Ok(output)
+}
+
+fn rewrite_chart_orientation(mut xml: String, horizontal: bool) -> Result<String, String> {
+    let mut reader = Reader::new(&xml);
+    let mut name = String::from("HartOfficePlotOrientation");
+    while xml.contains(&name) {
+        name.push('_');
+    }
+    loop {
+        let start = reader.pos();
+        match reader.next()?.ok_or("The chart has no plot area.")? {
+            Ev::Start { name: "chart:plot-area", attrs, empty } => {
+                let previous = xml::attr(attrs, "chart:style-name").unwrap_or_default();
+                let style = chart_orientation_style(&xml, &previous, &name, horizontal)?;
+                let mut plot = String::new();
+                start_tag("chart:plot-area", attrs, &|key| key == "chart:style-name", &mut plot);
+                attr("chart:style-name", &name, &mut plot);
+                plot.push_str(if empty { "/>" } else { ">" });
+                let end = reader.pos();
+                xml.replace_range(start..end, &plot);
+                if let Some(at) = xml.find("</office:automatic-styles>") {
+                    xml.insert_str(at, &style);
+                } else {
+                    let wrapped = format!("<office:automatic-styles>{style}</office:automatic-styles>");
+                    if let Some(at) = xml.find("<office:automatic-styles") {
+                        let mut empty = Reader::new(&xml[at..]);
+                        if !matches!(empty.next()?, Some(Ev::Start { empty: true, .. })) {
+                            return Err("The chart's automatic styles are incomplete.".into());
+                        }
+                        xml.replace_range(at..at + empty.pos(), &wrapped);
+                    } else {
+                        let at = xml.find("<office:body").ok_or("The embedded chart has no document body.")?;
+                        xml.insert_str(at, &wrapped);
+                    }
+                }
+                return Ok(xml);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    loop {
+        match reader.next()? {
+            Some(Ev::Start { name: "chart:chart", empty: false, .. }) => break,
+            Some(_) => {}
+            None => return Err("This object is not a readable local chart.".into()),
+        }
+    }
+    rewrite_title_below(xml, &mut reader, "chart:chart", title)
+}
+
+fn rewrite_title_below(xml: &str, reader: &mut Reader<'_>, parent: &str, title: &str) -> Result<String, String> {
+    let insert = reader.pos();
+    let mut range = insert..insert;
+    let mut old_attrs = "";
+    loop {
+        let start = reader.pos();
+        match reader.next()?.ok_or("Incomplete embedded chart.")? {
+            Ev::Start { name: "chart:title", attrs, empty } => {
+                if xml::attr(attrs, "table:cell-range").is_some() {
+                    return Err("This chart title is linked to cells.".into());
+                }
+                if !empty {
+                    reader.skip()?;
+                }
+                old_attrs = attrs;
+                range = start..reader.pos();
+                break;
+            }
+            Ev::Start { empty: false, .. } => reader.skip()?,
+            Ev::End { name } if name == parent => break,
+            _ => {}
+        }
+    }
+    let mut result = String::with_capacity(xml.len() + title.len());
+    result.push_str(&xml[..range.start]);
+    if !title.is_empty() {
+        start_tag("chart:title", old_attrs, &|key| key == "xmlns:text", &mut result);
+        attr("xmlns:text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0", &mut result);
+        result.push('>');
+        if parent == "chart:axis" {
+            write_chart_paragraph(title, &mut result);
+        } else {
+            write_text(title, &mut result);
+        }
+        result.push_str("</chart:title>");
+    }
+    result.push_str(&xml[range.end..]);
+    Ok(result)
+}
+
+fn rewrite_chart_axis(xml: &str, dimension: &str, title: &str) -> Result<String, String> {
+    let mut reader = Reader::new(xml);
+    let Some((start, attrs, empty)) = (loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break None };
+        if let Ev::Start { name: "chart:axis", attrs, empty } = event {
+            let name = xml::attr(attrs, "chart:name");
+            if xml::attr(attrs, "chart:dimension").as_deref() == Some(dimension)
+                && !name.as_deref().is_some_and(|name| name.starts_with("secondary-"))
+            {
+                break Some((start, attrs, empty));
+            }
+        }
+    }) else {
+        return Err("The chart has no editable primary axis.".into());
+    };
+    if !empty {
+        return rewrite_title_below(xml, &mut reader, "chart:axis", title);
+    }
+    if title.is_empty() {
+        return Ok(xml.into());
+    }
+    let mut output = String::with_capacity(xml.len() + title.len());
+    output.push_str(&xml[..start]);
+    start_tag("chart:axis", attrs, &|_| false, &mut output);
+    output.push('>');
+    write_chart_title(title, &mut output);
+    output.push_str("</chart:axis>");
+    output.push_str(&xml[reader.pos()..]);
+    Ok(output)
+}
+
+fn rewrite_chart_axes(bytes: &[u8], titles: [&str; 2]) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let category = rewrite_chart_axis(xml, "x", titles[0])?;
+    rewrite_chart_axis(&category, "y", titles[1])
+}
+
+pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
+    data: &str,
+) -> Result<usize, String> {
+    update_pivot(original, wb, name, old, new, data, None, None)
+}
+
+pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
+    data: &str, method: Option<u32>, swapped_axes: Option<bool>,
+) -> Result<usize, String> {
+    if method.is_some_and(|index| index as usize >= PIVOT_METHODS.len()) {
+        return Err("No such pivot aggregation.".into());
+    }
+    let package = zip::Zip::open(&original.package)?;
+    let content = package.read("content.xml", MAX_XML)?.ok_or("The original workbook has no sheet content.")?;
+    let xml = std::str::from_utf8(&content).map_err(|_| "The original content is not valid UTF-8.")?;
+    let start = xml.find("<table:data-pilot-tables").ok_or("The workbook has no native pivot tables.")?;
+    let mut reader = Reader::new(&xml[start..]);
+    let mut source_area = None;
+    let mut current = None;
+    let resolve = |raw: &str, collapse: bool| {
+        let moved = map_address(raw, wb, wb.line_ops(), collapse);
+        let (begin, end) = formula::parse_odf_address(moved.as_deref().unwrap_or(raw), &|s| wb.sheet_index(s))?;
+        if begin.sheet < 0 || (end.sheet >= 0 && end.sheet != begin.sheet) {
+            return None;
+        }
+        wb.area(&begin, &end, begin.sheet as u16)
+    };
+    let footprint = Area { r2: old.r2.max(new.r2), c2: old.c2.max(new.c2), ..old };
+    while let Some(event) = reader.next()? {
+        match event {
+            Ev::Start { name: "table:data-pilot-table", attrs, empty } => {
+                let body = reader.pos();
+                if !empty {
+                    reader.skip()?;
+                }
+                let table_name = xml::attr(attrs, "table:name").ok_or("A native pivot is missing its name.")?;
+                let target = wb.resized_pivots.get(table_name.as_ref()).map(|edit| edit.area).or_else(||
+                    xml::attr(attrs, "table:target-range-address").and_then(|raw| resolve(&raw, true)))
+                    .ok_or("A native pivot has an unreadable output range.")?;
+                if table_name == name {
+                    if current.replace(target).is_some() {
+                        return Err("More than one pivot has this name.".into());
+                    }
+                    let contents = element_body(&xml[start..], body, reader.pos(), empty);
+                    let mut children = Reader::new(contents);
+                    let (mut data_fields, mut rows, mut columns) = (0, 0, 0);
+                    while let Some(child) = children.next()? {
+                        if let Ev::Start { name, attrs, empty } = child {
+                            if name == "table:source-cell-range" {
+                                source_area = xml::attr(attrs, "table:cell-range-address")
+                                    .and_then(|raw| resolve(&raw, false));
+                                if method.is_none() && swapped_axes.is_none() { break; }
+                            } else if name == "table:data-pilot-field"
+                                && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
+                            {
+                                match xml::attr(attrs, "table:orientation").as_deref() {
+                                    Some("row") => rows += 1,
+                                    Some("column") => columns += 1,
+                                    Some("data") => {
+                                        let aggregate = xml::attr(attrs, "table:function");
+                                        if !aggregate.as_deref().is_some_and(|name| PIVOT_METHODS.contains(&name)) {
+                                            return Err("This native pivot uses an unsupported aggregation.".into());
+                                        }
+                                        data_fields += 1;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if !empty { children.skip()?; }
+                        }
+                    }
+                    if method.is_some() && data_fields != 1 {
+                        return Err("Changing the aggregation requires one numeric pivot field.".into());
+                    }
+                    if swapped_axes.is_some() && (rows, columns, data_fields) != (1, 1, 1) {
+                        return Err("Exchanging axes requires one pivot field on each axis and one value field.".into());
+                    }
+                } else if areas_overlap(target, footprint) {
+                    return Err("The resized report would overlap another pivot.".into());
+                }
+            }
+            Ev::End { name: "table:data-pilot-tables" } => break,
+            _ => {}
+        }
+    }
+    if current != Some(old) {
+        return Err("The saved pivot area no longer matches this report.".into());
+    }
+    let source = source_area.ok_or("The native pivot has an unreadable source range.")?;
+    if areas_overlap(source, footprint) {
+        return Err("The resized report would overlap its source range.".into());
+    }
+    wb.resize_pivot(name, old, new, data, method, swapped_axes)
+}
+
+fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
+    if wb.resized_pivots.is_empty() {
+        return Ok(xml);
+    }
+    let start = xml.find("<table:data-pilot-tables").ok_or("The saved pivot definitions are missing.")?;
+    let mut reader = Reader::new(&xml[start..]);
+    let mut copied = start;
+    let mut output = String::with_capacity(xml.len());
+    output.push_str(&xml[..start]);
+    while let Some(event) = {
+        let at = start + reader.pos();
+        reader.next()?.map(|item| (at, item))
+    } {
+        match event {
+            (at, Ev::Start { name: "table:data-pilot-table", attrs, empty }) => {
+                let name = xml::attr(attrs, "table:name");
+                let edit = name.as_deref().and_then(|name| wb.resized_pivots.get(name));
+                if let Some(edit) = edit {
+                    output.push_str(&xml[copied..at]);
+                    start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address", &mut output);
+                    let mut target = String::new();
+                    address(wb, &edit.area, &mut target);
+                    attr("table:target-range-address", &target, &mut output);
+                    output.push_str(if empty { "/>" } else { ">" });
+                    copied = start + reader.pos();
+                }
+                if !empty {
+                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.swapped_axes) {
+                        loop {
+                            let child = start + reader.pos();
+                            match reader.next()? {
+                                Some(Ev::Start { name, attrs, empty }) => {
+                                    if name == "table:data-pilot-field"
+                                        && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
+                                    {
+                                        let old_axis = xml::attr(attrs, "table:orientation");
+                                        let new_axis = match (edit.swapped_axes, old_axis.as_deref()) {
+                                            (true, Some("row")) => Some("column"),
+                                            (true, Some("column")) => Some("row"),
+                                            _ => None,
+                                        };
+                                        let method = edit.method.filter(|_| old_axis.as_deref() == Some("data"));
+                                        if new_axis.is_some() || method.is_some() {
+                                            output.push_str(&xml[copied..child]);
+                                            start_tag(name, attrs, &|key| {
+                                                (new_axis.is_some() && key == "table:orientation")
+                                                    || (method.is_some() && key == "table:function")
+                                            }, &mut output);
+                                            if let Some(axis) = new_axis {
+                                                attr("table:orientation", axis, &mut output);
+                                            }
+                                            if let Some(method) = method {
+                                                attr("table:function", PIVOT_METHODS[method as usize], &mut output);
+                                            }
+                                            output.push_str(if empty { "/>" } else { ">" });
+                                            copied = start + reader.pos();
+                                        }
+                                    }
+                                    if !empty { reader.skip()?; }
+                                }
+                                Some(Ev::End { name: "table:data-pilot-table" }) | None => break,
+                                _ => {}
+                            }
+                        }
+                    } else {
+                        reader.skip()?;
+                    }
+                }
+            }
+            (_, Ev::End { name: "table:data-pilot-tables" }) => break,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
+// Saves into a copy of the original package, patching cells and authored document changes.
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
     let moved = wb.structure_changed();
     if moved && wb.unreadable_formulas() > 0 {
@@ -2174,21 +4090,38 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
     let styles = pkg.read("styles.xml", MAX_XML)?.unwrap_or_default();
     let styles = std::str::from_utf8(&styles).unwrap_or("");
-    let excluded = not_comparable(wb);
+    // Supported volatile formulas may differ from the input cache. Save the current results.
+    let excluded = result_exclusions(wb, false);
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
-    let mut patched = Some(patch_content(&xml, styles, wb, &excluded, original.sheets)?.into_bytes());
+    let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
+    let content = apply_widths(content, wb)?;
+    let content = apply_row_layout(content, styles, wb)?;
+    let content = apply_pivot_targets(content, wb)?;
+    let charts = inserted_charts(wb);
+    let content = update_chart_notifications(apply_filter_definitions(content, wb)?, wb)?;
+    let content = apply_chart_frames(content, &charts)?;
+    let mut patched = Some(content.into_bytes());
+    if !charts.is_empty() && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
+        return Err("The workbook has no manifest for new embedded charts.".into());
+    }
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {
         let data = match name {
             "content.xml" => patched.take().unwrap_or_default(),
+            "META-INF/manifest.xml" if !charts.is_empty() => {
+                let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
+                let manifest = std::str::from_utf8(&bytes).map_err(|_| "The manifest is not valid UTF-8.")?;
+                add_chart_manifest(manifest, &charts)?.into_bytes()
+            }
             // Embedded charts keep the addresses of their data in their own content.
-            _ if moved && name.ends_with("/content.xml") => {
-                let data = pkg.read(name, MAX_XML)?.unwrap_or_default();
-                match std::str::from_utf8(&data).map(|text| rewrite_addresses(text, wb, true)) {
-                    Ok(Cow::Owned(text)) => text.into_bytes(),
-                    _ => data,
+            _ if name.ends_with("/content.xml") && (moved || wb.chart_changes.contains_key(name)) => {
+                let data = chart_after_line_changes(wb, pkg.read(name, MAX_XML)?.unwrap_or_default());
+                if let Some(change) = wb.chart_changes.get(name) {
+                    apply_chart_changes(data, change, wb)?
+                } else {
+                    data
                 }
             }
             _ => pkg.read(name, MAX_XML)?.unwrap_or_default(),
@@ -2200,6 +4133,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
             entries.push(entry);
         }
     }
-    let refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
+    let mut refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
+    refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     Ok(zip::write(&refs))
 }

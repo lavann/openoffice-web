@@ -1,7 +1,9 @@
 # OpenOffice Calc in the browser, built from Wayfinder's understanding of it
 
-A working spreadsheet that opens, calculates and saves OpenOffice files in a browser tab, built
-in an afternoon from two documents that Wayfinder produced about Apache OpenOffice.
+Calc opens, recalculates and saves OpenOffice spreadsheets in a browser tab. The first working
+version took 51 minutes on 23 December 2026. The 28 December build adds spreadsheet formatting,
+background calculation, more formulas, comments, validation, pivots and charts. Both builds use
+the two Wayfinder documents in this repository.
 
 - **Part one** is for anyone deciding how to modernise an application: what was tested and what
   happened.
@@ -63,7 +65,26 @@ We then gave those two documents to an AI agent with three rules:
 - Target something the original never ran on: WebAssembly, in a browser, with every file staying
   on the user's machine.
 
-## The result
+## The result on 28 December 2026
+
+[Download the current Calc HTML file](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
+and open it locally. The application is one self-contained file of about 1.3 MB.
+
+| Check | Observed result |
+| --- | --- |
+| Apache OpenOffice sample workbooks | All 44 opened |
+| Formula results | 199,075 matched the stored values. Four more agreed with a fresh OpenOffice calculation. |
+| Formulas outside that comparison | 41 add-in or macro formulas, 140 volatile and 138 dependent |
+| Full-height sheet in the Node worker harness | 1,048,575 orders plus a heading. Editing the first quantity recalculated 1,048,582 formulas in 2.30 seconds on the final run. |
+| Pivot export | OpenOffice refreshed the report after a source edit. North/Q1 changed from 15 to 105. |
+| Chart export | OpenOffice read both series, both categories and the revised values after a save. |
+
+The 28 December checks exercise the bundled WebAssembly engine, the worker and the grid's
+drawing commands. Browser screenshots, frame timing and file-picker behaviour are still open.
+One large sample accounts for most formula comparisons. See [the roadmap](ROADMAP.md) for
+the remaining work.
+
+## Original build and measurements, 23 December 2026
 
 | | |
 | --- | --- |
@@ -143,8 +164,8 @@ its evidence.
 
 It does not show a finished product:
 
-- This is Calc only: the first three of seven steps towards full Calc. See
-  [ROADMAP.md](ROADMAP.md).
+- The initial session completed stages 0–2. The continuation covers features from stages
+  3–6. Each stage still has open checks or capabilities in [ROADMAP.md](ROADMAP.md).
 - It is a showcase of Wayfinder, not a competitor to existing browser office suites.
 - Wayfinder supplied the model and the rules. The file format and the meaning of each
   spreadsheet function came from the public OpenDocument standard. Part two says exactly which
@@ -154,11 +175,14 @@ It does not show a finished product:
 
 ## Try it
 
-Open <https://lavann.github.io/openoffice-web/calc/dist/calc.html>. The page is served from the
-web, but it blocks all network access once loaded, so the files you open stay on your machine.
+1. [Download the roadmap build](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
+   or open [the bundled file](calc/dist/calc.html) from this checkout.
+2. Open the saved HTML file in a browser. Build the demo or open an ODS file.
+3. Select the order data and choose **Analyse**. Group by Band, choose Line total
+   as the value and select Sum. Add another field under Pivot columns or export a chart.
 
-Or download [calc/dist/calc.html](calc/dist/calc.html) and open it from disk. Type in a cell,
-build the demo sheet from the toolbar, or open any `.ods` file.
+The [GitHub Pages demo](https://lavann.github.io/openoffice-web/calc/dist/calc.html) is the
+earlier published version. The download above follows the roadmap branch.
 
 ## Licence
 
@@ -200,12 +224,11 @@ In this repository:
 - [CHANGELOG.md](CHANGELOG.md) - what was built in each section and how long each took.
 - [ROADMAP.md](ROADMAP.md) - the stages to full Calc.
 
-## Calc (23 Dec 2026)
+## Calc as of 28 December 2026
 
-Open [calc/dist/calc.html](calc/dist/calc.html) in a browser (double-click it). It is one 852 KB
-file: a new spreadsheet engine written in Rust and compiled to WebAssembly (616 KB), plus a canvas
-grid. There is no server and nothing to install. The page's own security policy forbids every
-network request, so a document cannot leave the machine.
+The [offline bundle](calc/dist/calc.html) contains the Rust engine compiled to WebAssembly,
+a local calculation worker, the canvas grid and the analysis tools. Its content security
+policy blocks network connections and allows the embedded worker to run from a local blob.
 
 What it does:
 
@@ -214,21 +237,76 @@ What it does:
   widths, number formats, charts, drawings, comments. Checked by opening the result in OpenOffice.
 - Undo and redo (Ctrl+Z, Ctrl+Y), 200 steps.
 - Copy and paste inside the workbook carries formulas and adjusts their references; cut and
-  paste moves cells and every reference to them follows. Fill down and right (Ctrl+D, Ctrl+R).
-- Sort rows by a column, either direction. Insert and delete rows and columns; formulas
+  paste moves cells across sheets and updates references to the moved block. Fill down and right (Ctrl+D, Ctrl+R).
+- Sort by one or two columns, each in either direction. Choose whether to retain a heading row and match case. Insert and delete rows and columns; formulas
   everywhere are updated. Formats travel with copied, moved and sorted cells.
 - Saving after rows or columns have moved keeps the file's formatting, and the charts, print
   ranges and named ranges in it follow the cells.
-- Column widths can be dragged.
-- Formulas with 115 functions, cross-sheet references, named ranges, error values.
-- Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
+- Drag column boundaries to resize. Use **Row height** to set the selected row in pixels.
+  Both changes can be undone and are saved in ODS.
+- Select a table including its headings and choose **Analyse**. Filter by text, group by a
+  column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot.
+  To filter by number, choose one column and a comparison such as **At least**.
+  **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The ODS keeps
+  the criterion and row visibility as a native database filter. Choose **Analyse**
+  within the filtered range to see the saved criterion, or **Clear grid filter** to
+  remove it. Applying a filter to a new range restores the rows hidden by the previous
+  filter. With a single cell selected elsewhere, Calc uses the surrounding block.
+  **Save pivot with filtered source**
+  writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
+  Source sheet. The latter contains the three selected fields for matching rows.
+  On reopening a supported two-axis pivot, choose **Refresh pivot** to read its
+  current source values. **Update pivot in this workbook** updates its values and
+  labels and resizes the report when the new output area is clear. Choose Sum,
+  Count, Average, Min or Max to change the saved aggregation while keeping the
+  same fields. Exchange the row and column fields to turn the report around.
+  The edit saves with the native pivot and can be undone in one step.
+  **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
+  series refer to the result cells. For sheets containing linked charts, **Charts**
+  previews the current data, up to 500 points per series and 24 series. Select a
+  sheet-linked chart and use **Apply title** to add, edit or clear its literal
+  title, **Apply axis titles** to change its category and value labels, or
+  **Apply type** to choose columns, horizontal bars or lines. **Apply range** links
+  the chart to a rectangle with the same number of series, taking the labels from
+  its first row and the categories from its first column. These edits
+  are undoable and save into the original chart object. To add a chart to the
+  current workbook, select a range with series headings across the first row
+  and category labels down the first column, then choose **Insert chart**. The
+  chart is available under **Charts**, can be undone, and stays linked to its
+  cells in the saved ODS. OpenOffice reopened inserted charts in new and existing
+  workbooks, including a chart whose source moved after a row insertion.
+- Spreadsheet functions, cross-sheet references, named ranges and error values.
+- Recalculates formulas that depend on an edit, plus `RAND`, `NOW`, `TODAY` and
+  their dependants. Use F9 to refresh volatile formulas and their dependants.
+  **Recalculate all** or Ctrl+Shift+F9 recalculates every formula. Circular references return `Err:522` by
+  default. With imported iteration enabled, loops through direct references or
+  computed addresses with fixed inputs converge within the saved tolerance or
+  return `Err:523`.
+- To place live matrix results in a blank block, type a `TRANSPOSE`, `MMULT`, `MINVERSE`
+  `FREQUENCY` or `LINEST` formula and press **Ctrl+Shift+Enter**.
+  Range-based arithmetic and
+  `IF` also work in explicit arrays. Calc writes a native ODS array with live result
+  cells. The full block can be cleared or undone in one step.
+  The fill supports matrices of up to 4,096 cells.
 - On open it recalculates every formula and tells you how many results agree with the values
   stored in the file.
 - Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a
   running sum, protected sheets refuse edits.
+- Use **Comment** to read, add, edit or remove cell notes. Edits are undoable and saved
+  with the workbook. Editing a note replaces it with plain text.
+- Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
+  editor checks common literal Stop rules on direct entry and plain-text paste. Direct
+  formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.
+  Choose **Values from cells** to create a Stop list from a range, including on
+  another sheet. Imported and newly authored range lists check the live source
+  values. More complex formula criteria, recalculated values and internal copies
+  still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
+- A dedicated worker runs the embedded WebAssembly engine. Its code comes from the
+  same HTML file. If a worker cannot start, the engine runs on the page. XML style
+  parsing, drawing and interaction remain on the page.
 
-Measured on this desktop (WebAssembly engine; Edge and Node 24):
+Measurements from 23 December 2026 using Edge and Node 24
 
 | Action | Result |
 | --- | --- |
@@ -273,7 +351,7 @@ of the group cited for that paragraph.
 
 The remaining two tests (`common_functions`, `demo_workbook_is_consistent`) are not from Wayfinder.
 
-### Validation against the original
+### Original validation on 23 December 2026
 
 The 44 spreadsheets in the OpenOffice source tree were opened with the new engine and every
 formula recalculated and compared with the result OpenOffice had stored:
@@ -302,7 +380,7 @@ Source passages read for validation: `sc/source/core/data/global.cxx` (error str
 `sc/source/core/tool/interpr4.cxx` (text to number, number to text), `sc/inc/docoptio.hxx` and
 `sc/source/core/tool/docoptio.cxx` (case-sensitivity default).
 
-### Checked in OpenOffice itself
+### Original OpenOffice checks on 23 December 2026
 
 Apache OpenOffice 4.1.17 (official Linux binaries, checksum verified, unpacked without installing)
 runs headless in WSL as the judge. `calc/validate/roundtrip.sh` saves a file with the new engine,
@@ -371,23 +449,49 @@ This check found more defects, all fixed and now tests:
 
 ### Not done
 
-- The page does not yet display number formats from a file: it shows `250` where OpenOffice
-  shows `$250.00`, and dates as `2026-12-23`. The formats are kept on save. Fonts, colours and
-  column widths are also kept on save but not drawn.
-- The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
-  columns of each sheet.
-- After rows or columns have been inserted or deleted, a file is refused for saving if it
-  contains formulas this build cannot read (unions, intersections, formulas that failed to
-  compile), because their references could not be updated. One of the 44 test files is
-  affected (32 such formulas). Undoing the row and column steps makes it savable again.
-- After rows or columns move, conditional-format and validation conditions that mention cells
-  are not updated, and a chart or image anchored to the page stays where it was.
-- Sorting uses one column and has no options. Column widths you drag are not saved. Cutting
-  to another sheet pastes values only. No filtering, no charts on screen.
-- Iterative calculation, array formulas, `INDIRECT`, `OFFSET`, `TEXT` and references across
-  several sheets are not built (880 formulas in the test files).
-- The Save button's file picker was not exercised by the automated browser run; saving was
-  tested through the engine.
+- The grid draws common ODS number formats, cell fonts and colours, saved column widths,
+  merged cells and frozen panes. A paired Chromium and graphical OpenOffice check
+  covered those properties on a styled workbook, including panes after scrolling.
+  Existing numeric conditional styles follow live cell results when the rule uses
+  a literal threshold or a reference to a local cell. Mixed references can use a
+  different threshold for each styled row or column. Exact default row
+  sizing and wider custom number-format coverage remain
+  open. The separate batch property check samples the first 60 rows and 26 columns
+  of each sheet.
+- Saving after structural edits requires readable formula references. When a formula
+  could not be parsed, undo those structural edits before saving.
+- Saved absolute range lists and imported numeric Stop bounds follow the cells
+  they refer to when rows or columns move.
+  Structural updates for conditional formatting and other formula-based validation
+  criteria remain open. For a whole-number or decimal rule, **Validation** can
+  save a Stop, Warning, Information or disabled alert with a custom title and
+  message. Enter accepts an Information alert and declines a Warning alert, as
+  in OpenOffice. Page-anchored
+  charts and images retain their positions.
+- Simple two-axis pivots can be refreshed and re-exported. Embedded chart previews use
+  current data, and literal chart titles can be edited in place. Advanced pivot layouts
+  and editing chart series, axes and layout remain open.
+- Imported ODS iteration settings run circular formulas within the saved convergence
+  tolerance when address selectors stay fixed during recalculation. Selectors that
+  depend on recalculated formulas and wider native array expressions remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
+  criteria, common financial and complex functions, constant arrays, multi-sheet
+  aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks.
+  `SUMIFS`, `COUNTIFS` and `AVERAGEIFS` evaluate equally sized ranges. Text criteria
+  follow the saved whole-cell and pattern settings. Common regular expressions,
+  wildcards and literal text are supported. Expressions that use look-around or
+  backreferences remain outside the matcher. `SUMPRODUCT` accepts range comparisons and
+  arithmetic as operands. `XIRR` and
+  `XNPV` handle irregular payment dates using the actual day difference and a
+  365-day basis. `EDATE` and `EOMONTH` handle month boundaries, and `WORKDAY`
+  and `NETWORKDAYS` count Monday to Friday using optional holiday ranges.
+  The original 880 exclusions included volatile
+  values and dependent formulas.
+- Offline Chromium tests exercised the ODS file input, editing, download and reopen.
+  Headed Chromium on the Ubuntu test VM also used the operating system's Open and
+  Save dialogs. OpenOffice 4.1.17 reopened that edited file and recalculated all
+  seven demonstration checks without errors. Other browsers remain unverified.
+  The [roadmap](ROADMAP.md) records
+  the Chromium frame measurements on the full-height demo and large OpenOffice fixture.
 - Encrypted documents are refused with a clear message.
 
 ### Roadmap to full Calc
@@ -396,14 +500,28 @@ This check found more defects, all fixed and now tests:
 | --- | --- | --- |
 | 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
-| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Not started |
-| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Not started |
-| 5 Scale | Less memory per cell; calculation off the main thread | Not started |
-| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Not started |
+| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Verified on representative files |
+| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | In progress |
+| 5 Scale | Less memory per cell; calculation off the main thread | Verified on target workloads |
+| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | In progress |
 
 Encrypted files and `.xlsx` import can be added at any stage.
 
-### Build
+### Reproduce the 28 December build
+
+From the repository root, use Rust 1.101.0, the wasm32-unknown-unknown target and Node 24.
+The tests and build use the pinned dependency versions in the engine lockfile.
+
+```sh
+cargo test --locked --release --manifest-path calc/engine/Cargo.toml
+cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path calc/engine/Cargo.toml
+cp calc/engine/target/wasm32-unknown-unknown/release/calc_engine.wasm calc/web/calc.wasm
+node calc/bundle.mjs
+```
+
+The commands assume Cargo's default target directory. The final HTML can be opened from disk.
+
+### Original build environment and verification scripts, 23 December 2026
 
 - `calc/build.sh` (inside WSL) - runs the tests, the validation, and compiles the engine.
 - `node calc/bundle.mjs` (Windows) - writes `calc/dist/calc.html`.

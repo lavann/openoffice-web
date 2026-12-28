@@ -1,0 +1,646 @@
+'use strict';
+
+// Presentation metadata from the ODS package. The engine remains the source of live cell values.
+const CalcDisplay = (() => {
+  const ns = {
+    chart: 'urn:oasis:names:tc:opendocument:xmlns:chart:1.0',
+    draw: 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0',
+    xlink: 'http://www.w3.org/1999/xlink',
+    office: 'urn:oasis:names:tc:opendocument:xmlns:office:1.0',
+    style: 'urn:oasis:names:tc:opendocument:xmlns:style:1.0',
+    text: 'urn:oasis:names:tc:opendocument:xmlns:text:1.0',
+    table: 'urn:oasis:names:tc:opendocument:xmlns:table:1.0',
+    number: 'urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0',
+    config: 'urn:oasis:names:tc:opendocument:xmlns:config:1.0',
+    fo: 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0',
+    svg: 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0',
+  };
+  const maxRows = 1048576, maxCols = 1024;
+  const emptyStyle = Object.freeze({});
+  const elements = node => Array.from(node?.children || []);
+  const is = (node, prefix, name) => node.namespaceURI === ns[prefix] && node.localName === name;
+  const all = (node, prefix, name) => Array.from(node?.getElementsByTagNameNS(ns[prefix], name) || []);
+  const compatible = { fo: 'http://www.w3.org/1999/XSL/Format', svg: 'http://www.w3.org/2000/svg' };
+  const attr = (node, prefix, name) => node.getAttributeNS(ns[prefix], name)
+    || (compatible[prefix] ? node.getAttributeNS(compatible[prefix], name) : '') || '';
+  const integer = (value, fallback, min, max) => {
+    const number = Number(value);
+    return value && Number.isSafeInteger(number) ? Math.max(min, Math.min(max, number)) : fallback;
+  };
+  const repeat = (node, axis, max) => integer(attr(node, 'table', 'number-' + axis + '-repeated'), 1, 1, max);
+  const colour = value => /^#[\da-f]{6}$/i.test(value) ? value : value === 'transparent' ? value : undefined;
+  const measure = value => {
+    const match = /^(\d+(?:\.\d+)?|\.\d+)(cm|mm|in|pt|pc|px)$/.exec(value);
+    const units = { cm: 96 / 2.54, mm: 96 / 25.4, in: 96, pt: 96 / 72, pc: 16, px: 1 };
+    return match ? Number(match[1]) * units[match[2]] : undefined;
+  };
+
+  function xml(text) {
+    if (!text) return null;
+    const doc = new DOMParser().parseFromString(text, 'application/xml');
+    return doc.documentElement.localName === 'parsererror' ? null : doc;
+  }
+
+  function fontFamily(value) {
+    return value.split(',').map(name => name.trim().replace(/^(['"])(.*)\1$/, '$2'))
+      .filter(Boolean).map(name => JSON.stringify(name)).join(', ');
+  }
+
+  function styleProperties(node, fonts) {
+    const props = {};
+    const format = attr(node, 'style', 'data-style-name');
+    if (format) props.format = format;
+    for (const part of elements(node)) {
+      if (is(part, 'style', 'table-column-properties')) {
+        const width = measure(attr(part, 'style', 'column-width'));
+        if (width !== undefined) props.width = Math.max(1, Math.min(8192, width));
+      } else if (is(part, 'style', 'table-row-properties')) {
+        const height = measure(attr(part, 'style', 'row-height'));
+        if (height !== undefined) props.height = Math.max(1, Math.min(8192, height));
+      } else if (is(part, 'style', 'table-cell-properties')) {
+        const background = colour(attr(part, 'fo', 'background-color'));
+        if (background) props.background = background;
+      } else if (is(part, 'style', 'text-properties')) {
+        const face = attr(part, 'style', 'font-name');
+        const family = attr(part, 'fo', 'font-family') || fonts.get(face) || face;
+        const size = measure(attr(part, 'fo', 'font-size'));
+        const weight = attr(part, 'fo', 'font-weight');
+        const style = attr(part, 'fo', 'font-style');
+        const foreground = colour(attr(part, 'fo', 'color'));
+        if (family) props.family = fontFamily(family);
+        if (size > 0) props.size = Math.min(240, size);
+        if (/^(normal|bold|[1-9]00)$/.test(weight)) props.weight = weight;
+        if (/^(normal|italic|oblique)$/.test(style)) props.slant = style;
+        if (foreground) props.foreground = foreground;
+        if (attr(part, 'style', 'use-window-font-color') === 'true') props.foreground = null;
+        const underline = attr(part, 'style', 'text-underline-style');
+        const strike = attr(part, 'style', 'text-line-through-style');
+        if (underline) props.underline = underline !== 'none';
+        if (strike) props.strike = strike !== 'none';
+      } else if (is(part, 'style', 'paragraph-properties')) {
+        const align = attr(part, 'fo', 'text-align');
+        if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
+      } else if (is(part, 'style', 'map')) {
+        const condition = numericCellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
+        const name = attr(part, 'style', 'apply-style-name');
+        if (condition && name) (props.conditions ||= []).push({ ...condition, name });
+      }
+    }
+    return props;
+  }
+
+  // A sheet's rows, columns and styled cells are recorded as runs, including repeated blanks.
+  function runAt(runs, index) {
+    let lo = 0, hi = runs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (index < runs[mid].end) hi = mid;
+      else lo = mid + 1;
+    }
+    const run = runs[lo];
+    return run && index >= run.start ? run : undefined;
+  }
+
+  async function readSheet(table, pause) {
+    const rows = [], columns = [], merges = [], rowStyles = [];
+    let rowIndex = 0, colIndex = 0, visitedRows = 0, visitedCells = 0;
+    async function readEntries(node) {
+      for (const child of node.children) {
+        if (is(child, 'table', 'table-column') && colIndex < maxCols) {
+          const end = Math.min(maxCols, colIndex + repeat(child, 'columns', maxCols));
+          columns.push({ start: colIndex, end, style: attr(child, 'table', 'style-name'),
+            cellStyle: attr(child, 'table', 'default-cell-style-name') });
+          colIndex = end;
+        } else if (is(child, 'table', 'table-row') && rowIndex < maxRows) {
+          if (++visitedRows % 256 === 0) {
+            const delay = pause();
+            if (delay) await delay;
+          }
+          const end = Math.min(maxRows, rowIndex + repeat(child, 'rows', maxRows));
+          const rowStyle = attr(child, 'table', 'style-name');
+          const visibility = attr(child, 'table', 'visibility');
+          const hidden = visibility === 'filter' || visibility === 'collapse';
+          if (rowStyle || hidden) rowStyles.push({ start: rowIndex, end, style: rowStyle, hidden, filtered: visibility === "filter" });
+          const cellStyle = attr(child, 'table', 'default-cell-style-name');
+          const cells = [];
+          let c = 0;
+          for (const cell of child.children) {
+            if (c >= maxCols) break;
+            if (++visitedCells % 2048 === 0) {
+              const delay = pause();
+              if (delay) await delay;
+            }
+            if (!is(cell, 'table', 'table-cell') && !is(cell, 'table', 'covered-table-cell')) continue;
+            const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));
+            const style = attr(cell, 'table', 'style-name');
+            const validation = attr(cell, 'table', 'content-validation-name');
+            const annotation = cell.firstElementChild && elements(cell).find(child => is(child, 'office', 'annotation'));
+            const comment = annotation ? all(annotation, 'text', 'p').map(node => node.textContent).join('\n') : '';
+            if (style || comment || validation) cells.push({ start: c, end: next, style, comment, validation });
+            if (is(cell, 'table', 'table-cell')) {
+              const down = integer(attr(cell, 'table', 'number-rows-spanned'), 1, 1, maxRows);
+              const across = integer(attr(cell, 'table', 'number-columns-spanned'), 1, 1, maxCols);
+              if (down > 1 || across > 1) {
+                merges.push({ r: rowIndex, c, re: end, ce: next, down, across });
+              }
+            }
+            c = next;
+          }
+          if (c > 0 || cellStyle) {
+            const prev = rows[rows.length - 1];
+            if (prev?.end === rowIndex && !prev.cells.length && !cells.length
+                && prev.limit === c && prev.cellStyle === cellStyle) {
+              prev.end = end;
+            } else {
+              rows.push({ start: rowIndex, end, cells, cellStyle, limit: c });
+            }
+          }
+          rowIndex = end;
+        } else if (child.namespaceURI === ns.table && [
+          'table-header-rows', 'table-rows', 'table-row-group',
+          'table-header-columns', 'table-columns', 'table-column-group',
+        ].includes(child.localName)) {
+          await readEntries(child);
+        }
+      }
+    }
+    await readEntries(table);
+    const objects = all(table, 'draw', 'object').map(node => ({
+      name: attr(node.parentNode, 'draw', 'name'),
+      path: attr(node, 'xlink', 'href'),
+    })).filter(item => /^(?:\.\/)?[^:/\\]+$/.test(item.path));
+    return { name: attr(table, 'table', 'name'), rows, columns, merges, rowStyles, objects };
+  }
+
+  function readFreeze(settings) {
+    const result = new Map();
+    const views = all(settings, 'config', 'config-item-map-indexed')
+      .find(node => attr(node, 'config', 'name') === 'Views');
+    const view = elements(views)[0];
+    const tables = elements(view).find(node => is(node, 'config', 'config-item-map-named')
+      && attr(node, 'config', 'name') === 'Tables');
+    for (const table of elements(tables)) {
+      const fields = new Map(elements(table).filter(node => is(node, 'config', 'config-item'))
+        .map(node => [attr(node, 'config', 'name'), node.textContent.trim()]));
+      const count = (axis, max) => fields.get(axis + 'SplitMode') === '2'
+        ? integer(fields.get(axis + 'SplitPosition'), 0, 0, max - 1) : 0;
+      result.set(attr(table, 'config', 'name'), { rows: count('Vertical', maxRows), cols: count('Horizontal', maxCols) });
+    }
+    return result;
+  }
+
+  async function load(contentText, stylesText, settingsText) {
+    // Let the browser paint its opening status between batches of layout work.
+    let lastYield = performance.now();
+    function pause() {
+      if (performance.now() - lastYield < 12) return null;
+      return new Promise(resolve => setTimeout(() => {
+        lastYield = performance.now();
+        resolve();
+      }, 0));
+    }
+    const content = xml(contentText);
+    const afterContent = pause();
+    if (afterContent) await afterContent;
+    const styles = xml(stylesText);
+    const fonts = new Map(), formats = new Map(), definitions = new Map(), defaults = new Map(), computed = new Map();
+    for (const doc of [styles, content]) {
+      for (const face of all(doc, 'style', 'font-face')) {
+        fonts.set(attr(face, 'style', 'name'), attr(face, 'svg', 'font-family') || attr(face, 'fo', 'font-family'));
+      }
+    }
+    for (const doc of [styles, content]) {
+      for (const container of ['styles', 'automatic-styles'].flatMap(name => all(doc, 'office', name))) {
+        for (const node of elements(container)) {
+          const family = attr(node, 'style', 'family');
+          const name = attr(node, 'style', 'name');
+          if (is(node, 'style', 'default-style')) defaults.set(family, styleProperties(node, fonts));
+          else if (is(node, 'style', 'style')) definitions.set(family + ':' + name, {
+            props: styleProperties(node, fonts), parent: attr(node, 'style', 'parent-style-name'),
+          });
+          else if (node.namespaceURI === ns.number && name) formats.set(name, readFormat(node));
+        }
+      }
+    }
+    function resolve(family, name) {
+      const key = family + ':' + name;
+      if (computed.has(key)) return computed.get(key);
+      const chain = [], seen = new Set();
+      for (let current = name; current && !seen.has(current);) {
+        seen.add(current);
+        const definition = definitions.get(family + ':' + current);
+        if (!definition) break;
+        chain.push(definition.props);
+        current = definition.parent;
+      }
+      const style = Object.assign({}, defaults.get(family), ...chain.reverse());
+      computed.set(key, style);
+      return style;
+    }
+    const sheetList = [];
+    for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
+      if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
+    }
+    const validations = new Map();
+    for (const definition of all(content, 'table', 'content-validation')) {
+      const error = elements(definition).find(node => is(node, 'table', 'error-message'));
+      const rule = attr(definition, 'table', 'condition').replace(/^\w+:/, '');
+      const message = all(error, 'text', 'p').map(p => p.textContent).join('\n');
+      const mode = error && attr(error, 'table', 'display') !== 'false'
+        ? attr(error, 'table', 'message-type') || 'stop' : '';
+      const list = /^cell-content-is-in-list\((.*)\)$/.exec(rule);
+      const entries = list && Array.from(list[1].matchAll(/"((?:[^"]|"")*)"/g), match => match[1].replaceAll('""', '"'));
+      validations.set(attr(definition, 'table', 'name'), {
+        rule, message, entries, mode: mode || 'none',
+        allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
+        stop: mode === 'stop',
+        advice: /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)
+          && (mode === 'warning' || mode === 'information') ? mode : '',
+        title: error && attr(error, 'table', 'title'),
+      });
+    }
+    const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
+      const source = elements(table).find(node => is(node, 'table', 'source-cell-range'));
+      if (!source) return [];
+      const fields = elements(table).filter(node => is(node, 'table', 'data-pilot-field')
+        && attr(node, 'table', 'is-data-layout-field') !== 'true');
+      const select = axis => fields.filter(node => attr(node, 'table', 'orientation') === axis);
+      const rows = select('row'), columns = select('column'), values = select('data');
+      if (rows.length !== 1 || columns.length !== 1 || values.length !== 1 || select('page').length) return [];
+      const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
+        [attr(values[0], 'table', 'function')];
+      if (!method || all(source, 'table', 'filter').length) return [];
+      return [{
+        name: attr(table, 'table', 'name'),
+        source: attr(source, 'table', 'cell-range-address'),
+        target: attr(table, 'table', 'grand-total') === 'none'
+          && attr(table, 'table', 'show-filter-button') === 'false'
+          ? attr(table, 'table', 'target-range-address') : '',
+        fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
+        method,
+      }];
+    });
+    const freeze = readFreeze(xml(settingsText));
+    const hasReferencedConditions = [...definitions.values()].some(
+      definition => definition.props.conditions?.some(rule => rule.address));
+    return {
+      sheets: sheetList, pivots, hasReferencedConditions,
+      details(sheet, row, col) {
+        const sh = sheetList[sheet];
+        const record = sh && runAt(sh.rows, row);
+        const cell = record && runAt(record.cells, col);
+        return { comment: cell?.comment || '', validation: validations.get(cell?.validation) };
+      },
+      styleAt(sheet, row, col, cell, thresholds) {
+        const sh = sheetList[sheet];
+        if (!sh) return emptyStyle;
+        const run = runAt(sh.rows, row);
+        const column = runAt(sh.columns, col);
+        const cellStyle = run && runAt(run.cells, col)?.style;
+        const columnStyle = run && col < run.limit ? column?.cellStyle : '';
+        const style = resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
+        if (!style.conditions || cell?.kind !== 'n' || cell.raw === '') return style;
+        const value = Number(cell.raw);
+        if (!Number.isFinite(value)) return style;
+        const selected = style.conditions.find(rule => definitions.has('table-cell:' + rule.name)
+          && rule.test(value, thresholds?.get(rule.address)));
+        return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
+      },
+      rowIsFiltered(sheet, row) {
+        return !!runAt(sheetList[sheet]?.rowStyles || [], row)?.filtered;
+      },
+      rowHeightAt(sheet, row, showHidden = false) {
+        const run = runAt(sheetList[sheet]?.rowStyles || [], row);
+        return run?.hidden && !showHidden ? 0 : resolve('table-row', run?.style || '').height;
+      },
+      widthAt(sheet, col) {
+        const sh = sheetList[sheet];
+        return sh ? resolve('table-column', runAt(sh.columns, col)?.style || '').width : undefined;
+      },
+      frozen(sheet) { return freeze.get(sheetList[sheet]?.name); },
+      formatted(style, raw, kind, text, nullDate) {
+        return formatValue(formats, style?.format, raw, kind, text, nullDate);
+      },
+    };
+  }
+
+  function readFormat(node) {
+    const terms = [], rules = [];
+    let ink;
+    const language = attr(node, 'number', 'language');
+    const country = attr(node, 'number', 'country');
+    const locale = language && /^[a-z]{2,3}$/i.test(language)
+      ? language + (/^[a-z]{2}$/i.test(country) ? '-' + country : '') : 'en-US';
+    for (const part of elements(node)) {
+      if (is(part, 'style', 'map')) {
+        const condition = /^value\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i.exec(attr(part, 'style', 'condition'));
+        if (condition) rules.push({ op: condition[1], value: +condition[2], name: attr(part, 'style', 'apply-style-name') });
+      } else if (is(part, 'style', 'text-properties')) {
+        ink = colour(attr(part, 'fo', 'color'));
+      } else if (part.namespaceURI === ns.number) {
+        const field = (name, fallback, min, max) => integer(attr(part, 'number', name), fallback, min, max);
+        terms.push({
+          type: part.localName,
+          text: part.textContent,
+          long: attr(part, 'number', 'style') === 'long',
+          textual: attr(part, 'number', 'textual') === 'true',
+          decimals: field('decimal-places', 0, 0, 20),
+          explicitDecimals: attr(part, 'number', 'decimal-places') !== '',
+          minDecimals: field('min-decimal-places', undefined, 0, 20),
+          integers: field('min-integer-digits', 1, 0, 21),
+          group: attr(part, 'number', 'grouping') === 'true',
+          factor: Number(attr(part, 'number', 'display-factor') || '1'),
+          exponent: field('min-exponent-digits', 1, 1, 10),
+          exponentSign: attr(part, 'number', 'forced-exponent-sign') !== 'false',
+          denominator: field('denominator-value', undefined, 1, 100000),
+          denominatorDigits: field('min-denominator-digits', 1, 1, 5),
+          numeratorDigits: field('min-numerator-digits', 1, 1, 5),
+          embedded: elements(part).filter(child => is(child, 'number', 'embedded-text'))
+            .map(child => ({ position: integer(attr(child, 'number', 'position'), 0, 0, 99), text: child.textContent })),
+        });
+      }
+    }
+    return {
+      type: node.localName, terms, rules, ink, locale,
+      elapsed: attr(node, 'number', 'truncate-on-overflow') === 'false',
+    };
+  }
+
+  const compare = {
+    '<': (a, b) => a < b, '>': (a, b) => a > b, '<=': (a, b) => a <= b, '>=': (a, b) => a >= b,
+    '=': (a, b) => a === b, '!=': (a, b) => a !== b, '<>': (a, b) => a !== b,
+  };
+  const cellLiteral = '([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)';
+  const cellComparison = new RegExp('^cell-content\\(\\)\\s*(<=|>=|!=|<>|=|<|>)\\s*' + cellLiteral + '\\s*$', 'i');
+  const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
+  const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+)\]\s*$/i;
+  const referenceAxes = /(?:^|\.)(\$?)[a-z]+(\$?)\d+$/i;
+
+  function numericCellCondition(condition, base) {
+    const expression = condition.replace(/^(?:of|oooc):/, '');
+    const relation = cellComparison.exec(expression);
+    if (relation && Number.isFinite(+relation[2])) {
+      return { test: value => compare[relation[1]](value, +relation[2]) };
+    }
+    const interval = cellBetween.exec(expression);
+    if (interval && Number.isFinite(+interval[2]) && Number.isFinite(+interval[3])) {
+      return { test: value => (value >= +interval[2] && value <= +interval[3]) !== !!interval[1] };
+    }
+    const reference = cellReference.exec(expression);
+    if (reference) {
+      const axes = referenceAxes.exec(reference[2]);
+      if (!axes || ((!axes[1] || !axes[2]) && !base)) return null;
+      return {
+        address: reference[2], base, relativeColumn: !axes[1], relativeRow: !axes[2],
+        test: (value, limit) => Number.isFinite(limit) && compare[reference[1]](value, limit),
+      };
+    }
+    return null;
+  }
+
+  const numberCache = new Map(), dateCache = new Map();
+  function intl(cache, constructor, locale, options) {
+    const key = JSON.stringify([locale, options]);
+    if (!cache.has(key)) {
+      if (cache.size >= 128) cache.clear();
+      cache.set(key, new constructor(locale, options));
+    }
+    return cache.get(key);
+  }
+  const number = (value, locale, options) => intl(numberCache, Intl.NumberFormat, locale, options).format(value);
+  const date = (value, locale, options) => intl(dateCache, Intl.DateTimeFormat, locale, {
+    timeZone: 'UTC', calendar: 'gregory', ...options,
+  }).format(value);
+
+  const weekRules = new Map();
+  const calendarLocale = new Intl.DateTimeFormat().resolvedOptions().locale;
+  // CLDR weekData supplies the four-day territories for browsers that omit minimalDays.
+  const fourDayWeek = new Set(('AD AN AT AX BE BG CH CZ DE DK EE ES FI FJ FO FR GB GF GG GI GP GR '
+    + 'HU IE IM IS IT JE LI LT LU MC MQ NL NO PL PT RE RU SE SJ SK SM VA').split(' '));
+  const dayMs = 86400000;
+
+  function calendarWeek(timestamp, locale) {
+    if (!weekRules.has(locale)) {
+      if (weekRules.size >= 128) weekRules.clear();
+      const language = new Intl.Locale(locale);
+      const info = language.getWeekInfo?.() || language.weekInfo;
+      weekRules.set(locale, {
+        firstDay: info?.firstDay ?? 1,
+        minimalDays: info?.minimalDays ?? (fourDayWeek.has(language.maximize().region) ? 4 : 1),
+      });
+    }
+    const { firstDay, minimalDays } = weekRules.get(locale);
+    function firstWeek(year) {
+      const january = new Date(0);
+      january.setUTCFullYear(year, 0, 1);
+      const preceding = ((january.getUTCDay() || 7) + 7 - firstDay) % 7;
+      return january.valueOf() + ((7 - preceding < minimalDays ? 7 : 0) - preceding) * dayMs;
+    }
+    const year = timestamp.getUTCFullYear();
+    const time = timestamp.valueOf();
+    const current = firstWeek(year);
+    const next = firstWeek(year + 1);
+    const start = time < current ? firstWeek(year - 1) : time >= next ? next : current;
+    return 1 + Math.floor((time - start) / (7 * dayMs));
+  }
+
+  function decimal(value, term, locale) {
+    let result = number(value, locale, {
+      useGrouping: term.group, minimumIntegerDigits: Math.max(1, term.integers),
+      minimumFractionDigits: Math.min(term.decimals, term.minDecimals ?? term.decimals),
+      maximumFractionDigits: term.decimals,
+    });
+    for (const { position, text } of term.embedded.slice().sort((a, b) => a.position - b.position)) {
+      const separator = number(1.1, locale, { useGrouping: false }).replace(/\p{Number}/gu, '');
+      const integerEnd = result.includes(separator) ? result.indexOf(separator) : result.length;
+      let at = integerEnd, digits = position;
+      while (at > 0 && digits > 0) {
+        if (/\p{Number}/u.test(result[--at])) digits--;
+      }
+      result = result.slice(0, at) + text + result.slice(at);
+    }
+    return result;
+  }
+
+  function fraction(value, term, locale) {
+    const whole = term.integers ? Math.floor(value) : 0;
+    const remainder = value - whole;
+    let d = term.denominator || 1, n = Math.round(remainder * d);
+    // Choose the nearest representable rational with the available number of digits.
+    if (!term.denominator && !Number.isInteger(remainder)) {
+      const limit = 10 ** term.denominatorDigits - 1;
+      let error = Math.abs(remainder - n);
+      // Continued fractions and the last denominator that fits.
+      let p0 = 0, q0 = 1, p1 = 1, q1 = 0, x = remainder;
+      while (Number.isFinite(x)) {
+        const a = Math.floor(x), p = p0 + a * p1, q = q0 + a * q1;
+        if (q > limit) {
+          const k = Math.floor((limit - q0) / q1);
+          const top = p0 + k * p1, bottom = q0 + k * q1;
+          if (bottom && Math.abs(remainder - top / bottom) < error) { n = top; d = bottom; }
+          break;
+        }
+        const nextError = Math.abs(remainder - p / q);
+        if (nextError < error) { n = p; d = q; error = nextError; }
+        if (!error || x === a) break;
+        [p0, q0, p1, q1] = [p1, q1, p, q];
+        x = 1 / (x - a);
+      }
+    }
+    const w = whole + (term.integers ? Math.floor(n / d) : 0);
+    const rest = term.integers ? n % d : n;
+    const digits = (v, minimumIntegerDigits) => number(v, locale, { minimumIntegerDigits, useGrouping: false });
+    return (w || (term.integers && !rest) ? digits(w, Math.max(1, term.integers)) + (rest ? ' ' : '') : '')
+      + (rest ? digits(rest, term.numeratorDigits) + '/' + digits(d, term.denominatorDigits) : '');
+  }
+
+  function formatValue(formats, name, raw, kind, fallback, nullDate) {
+    const numeric = raw !== '' && Number.isFinite(+raw);
+    let fmt = formats.get(name);
+    if (!fmt || kind === 'e' || (kind === 't' && fmt.type !== 'text-style')) return { text: fallback };
+    if (!numeric && kind !== 't' && fmt.type !== 'boolean-style') return { text: fallback };
+    const value = +raw;
+    const rules = fmt.rules.filter(rule => formats.has(rule.name));
+    const rule = numeric && rules.find(rule => compare[rule.op](value, rule.value));
+    // Either the selected map or the fallback can be the explicit negative section.
+    const negativeSection = value < 0 && (rule
+      ? !compare[rule.op](0, rule.value)
+      : rules.some(other => other.value === 0 && compare[other.op](0, other.value)));
+    if (rule) fmt = formats.get(rule.name);
+    const [only] = fmt.terms;
+    if (fmt.type === 'number-style' && fmt.terms.length === 1 && only.type === 'number'
+      && !only.explicitDecimals && only.integers === 1 && !only.group && only.factor === 1 && !only.embedded.length) {
+      return { text: fallback, foreground: fmt.ink };
+    }
+    const magnitude = Math.abs(value);
+    const hasAmPm = fmt.terms.some(term => term.type === 'am-pm');
+    const secondsTerm = fmt.terms.find(term => term.type === 'seconds');
+    const precision = 10 ** (secondsTerm?.decimals || 0);
+    const seconds = value * 86400;
+    // Round the clock once so a seconds carry also reaches minutes and hours.
+    const rounded = Math.sign(seconds) * Math.round(Math.abs(seconds) * precision) / precision;
+    const elapsedSeconds = Math.floor(Math.abs(rounded));
+    const timestamp = new Date((value + nullDate) * 86400000);
+    const clock = new Date(Math.floor(rounded) * 1000);
+    const parts = [];
+    for (const term of fmt.terms) {
+      const { locale } = fmt;
+      const long = term.long ? '2-digit' : 'numeric';
+      const field = (name, width) => date(timestamp, locale, { [name]: width });
+      const digits = (v, size) => number(v, locale, { minimumIntegerDigits: size, useGrouping: false });
+      const time = (regular, total) => digits(fmt.elapsed ? total : regular, term.long ? 2 : 1);
+      const multiplier = Number.isFinite(term.factor) ? term.factor : 1;
+      const scaled = magnitude * multiplier * (fmt.type === 'percentage-style' ? 100 : 1);
+      if ((fmt.type === 'date-style' || fmt.type === 'time-style') && !Number.isFinite(timestamp.valueOf())) {
+        return { text: fallback };
+      }
+      switch (term.type) {
+        case 'text': parts.push(term.text); break;
+        case 'text-content': parts.push(fallback); break;
+        case 'currency-symbol': parts.push(term.text); break;
+        case 'boolean': parts.push(numeric ? (value ? 'TRUE' : 'FALSE') : fallback); break;
+        case 'number': parts.push(decimal(scaled, term, locale)); break;
+        case 'scientific-number': {
+          const integerDigits = Math.max(1, term.integers);
+          const shift = integerDigits - 1;
+          const [standard, exponent] = scaled.toExponential(term.decimals + shift).split('e').map(Number);
+          if (!Number.isFinite(exponent)) return { text: fallback };
+          const mantissa = standard * 10 ** shift;
+          const exp = exponent - shift;
+          parts.push(decimal(mantissa, term, locale) + 'E' + (exp < 0 ? '-' : term.exponentSign ? '+' : '')
+            + digits(Math.abs(exp), term.exponent));
+          break;
+        }
+        case 'fraction': parts.push(fraction(scaled, term, locale)); break;
+        case 'day': parts.push(field('day', long)); break;
+        case 'month': parts.push(field('month', term.textual ? (term.long ? 'long' : 'short') : long)); break;
+        case 'year': parts.push(field('year', term.long ? 'numeric' : '2-digit')); break;
+        case 'day-of-week': parts.push(field('weekday', term.long ? 'long' : 'short')); break;
+        case 'week-of-year': parts.push(digits(calendarWeek(timestamp, calendarLocale), 1)); break;
+        case 'quarter': {
+          const quarter = Math.floor(timestamp.getUTCMonth() / 3) + 1;
+          const label = digits(quarter, 1);
+          if (/^en(?:-|$)/i.test(locale)) {
+            const suffix = ['st', 'nd', 'rd', 'th'][quarter - 1];
+            parts.push(term.long ? label + suffix + ' quarter' : 'Q' + label);
+          } else {
+            parts.push(label);
+          }
+          break;
+        }
+        case 'era': {
+          const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar: 'gregory', era: term.long ? 'long' : 'short', year: 'numeric' });
+          parts.push(format.formatToParts(timestamp).find(part => part.type === 'era')?.value || '');
+          break;
+        }
+        case 'hours': {
+          const hours = clock.getUTCHours();
+          parts.push(time(hasAmPm ? hours % 12 || 12 : hours, Math.floor(elapsedSeconds / 3600)));
+          break;
+        }
+        case 'minutes': parts.push(time(clock.getUTCMinutes(), Math.floor(elapsedSeconds / 60) % (fmt.terms.some(t => t.type === 'hours') ? 60 : Infinity))); break;
+        case 'seconds': {
+          const hasLargerUnit = fmt.terms.some(t => t.type === 'hours' || t.type === 'minutes');
+          if (term.decimals > 0) {
+            const shown = fmt.elapsed && !hasLargerUnit ? Math.abs(rounded) : ((rounded % 60) + 60) % 60;
+            parts.push(decimal(shown, { ...term, integers: term.long ? 2 : 1 }, locale));
+          } else parts.push(time(clock.getUTCSeconds(), elapsedSeconds % (hasLargerUnit ? 60 : Infinity)));
+          break;
+        }
+        case 'am-pm': {
+          const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', hour: 'numeric', hour12: true });
+          parts.push(format.formatToParts(clock).find(part => part.type === 'dayPeriod')?.value || '');
+          break;
+        }
+        default: return { text: fallback };
+      }
+    }
+    if (!parts.length) return { text: fallback };
+    const sign = value < 0 && !negativeSection && /^(number|percentage|currency)-style$/.test(fmt.type)
+      || value < 0 && fmt.elapsed ? '-' : '';
+    return { text: sign + parts.join(''), foreground: fmt.ink };
+  }
+
+  function chartTitleText(title) {
+    for (const space of all(title, 'text', 's')) {
+      space.replaceWith(' '.repeat(integer(attr(space, 'text', 'c'), 1, 1, 255)));
+    }
+    return title?.textContent || '';
+  }
+
+  function readChart(text) {
+    const doc = xml(text);
+    const chart = all(doc, 'chart', 'chart')[0];
+    if (!chart) return null;
+    const categories = all(chart, 'chart', 'categories')[0];
+    const title = elements(chart).find(node => is(node, 'chart', 'title'));
+    const chartClass = attr(chart, 'chart', 'class');
+    const plot = all(chart, 'chart', 'plot-area')[0];
+    const axes = ['x', 'y'].map(dimension => elements(plot).find(node => is(node, 'chart', 'axis')
+      && attr(node, 'chart', 'dimension') === dimension && !attr(node, 'chart', 'name').startsWith('secondary-')));
+    const axisTitles = axes.map(axis => elements(axis).find(node => is(node, 'chart', 'title')));
+    const plotStyle = plot && attr(plot, 'chart', 'style-name');
+    const style = plotStyle && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === plotStyle);
+    const properties = elements(style).find(item => is(item, 'style', 'chart-properties'));
+    const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
+    const seriesNodes = all(chart, 'chart', 'series');
+    const series = seriesNodes.map(node => ({
+      values: attr(node, 'chart', 'values-cell-range-address'),
+      label: attr(node, 'chart', 'label-cell-address'),
+    })).filter(item => item.values);
+    return {
+      title: chartTitleText(title),
+      titleEditable: !title || !attr(title, 'table', 'cell-range'),
+      axisTitles: axisTitles.map(chartTitleText),
+      axesEditable: ['chart:bar', 'chart:line'].includes(chartClass) && axes.every(Boolean)
+        && axisTitles.every(item => !item || !attr(item, 'table', 'cell-range')),
+      kind: columns ? 'column' : chartClass.split(':').at(-1),
+      kindEditable: ['chart:bar', 'chart:line'].includes(chartClass)
+        && seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass),
+      categories: categories ? attr(categories, 'table', 'cell-range-address') : '',
+      series,
+    };
+  }
+
+  return { load, readChart };
+})();

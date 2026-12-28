@@ -16,12 +16,25 @@
   <span class="gap"></span>
   <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
   <button id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
+  <button id="recalculate" type="button" title="Recalculate every formula (Ctrl+Shift+F9)">Recalculate all</button>
   <span class="gap"></span>
   <button id="sortAsc" type="button" title="Sort the selected rows by the active cell's column, smallest first. With one cell selected, sorts the block of data around it.">Sort A&rarr;Z</button>
   <button id="sortDesc" type="button" title="Sort the selected rows by the active cell's column, largest first">Sort Z&rarr;A</button>
+  <button id="sortOptions" type="button">Sort options</button>
+  <button id="validation" type="button">Validation</button>
+  <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
+  <select id="pivots" aria-label="Workbook pivots" hidden></select>
+  <button id="refreshPivot" type="button" hidden>Refresh pivot</button>
+  <button id="insertChart" type="button">Insert chart</button>
+  <button id="charts" type="button" hidden>Charts</button>
+  <button id="clearGridFilter" type="button" hidden>Clear grid filter</button>
+  <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
   <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
   <span class="gap"></span>
   <button id="insRow" type="button" title="Insert as many rows as are selected, above the selection">+ Row</button>
+  <button id="resizeRow" type="button">Row height</button>
+  <button id="hideRows" type="button" title="Hide selected rows">Hide rows</button>
+  <button id="showRows" type="button" title="Show selected rows. Use the address box to select hidden rows.">Show rows</button>
   <button id="delRow" type="button" title="Delete the selected rows">&minus; Row</button>
   <button id="insCol" type="button" title="Insert as many columns as are selected, before the selection">+ Column</button>
   <button id="delCol" type="button" title="Delete the selected columns">&minus; Column</button>
@@ -36,14 +49,177 @@
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
 </header>
 <div id="fbar">
-  <input id="name" readonly aria-label="Selected cell" tabindex="-1">
-  <input id="formula" spellcheck="false" autocomplete="off" aria-label="Cell content">
+  <input id="name" aria-label="Cell or range address" title="Type a cell or range address and press Enter" spellcheck="false" autocomplete="off">
+  <input id="formula" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Press Ctrl+Shift+Enter to fill a matrix result from the active cell">
 </div>
 <main id="gridwrap">
   <canvas id="grid"></canvas>
   <div id="scroller" tabindex="0"><div id="spacer"></div></div>
-  <input id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
+  <datalist id="allowedValues"></datalist>
+  <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="insertChartDialog" aria-labelledby="insertChartTitle">
+  <form method="dialog">
+    <strong id="insertChartTitle">Insert chart</strong>
+    <p id="insertChartRange"></p>
+    <label>Title <input id="insertChartName" maxlength="255" autocomplete="off"></label>
+    <label>Type <select id="insertChartKind">
+      <option value="0">Column</option><option value="2">Horizontal bar</option><option value="1">Line</option>
+    </select></label>
+    <div><button value="cancel">Cancel</button><button value="insert">Insert</button></div>
+  </form>
+</dialog>
+<dialog id="chartDialog" aria-labelledby="chartTitle">
+  <form method="dialog"><strong id="chartTitle">Chart data</strong><button>Close</button></form>
+  <label>Embedded object <select id="chartChoice"></select></label>
+  <div id="chartEditTools" hidden>
+    <form id="chartEditForm">
+      <div id="chartTitleTools">
+        <label>Chart title <input id="chartTitleText" maxlength="255" autocomplete="off"></label>
+        <button id="applyChartTitle" type="submit" value="title">Apply title</button>
+      </div>
+      <div id="chartKindTools">
+        <label>Chart type <select id="chartKind">
+          <option value="0">Column</option><option value="2">Horizontal bar</option><option value="1">Line</option>
+        </select></label>
+        <button id="applyChartKind" type="submit" value="kind">Apply type</button>
+      </div>
+      <div id="chartAxesTools">
+        <label>Category axis <input id="chartCategoryTitle" maxlength="255" autocomplete="off"></label>
+        <label>Value axis <input id="chartValueTitle" maxlength="255" autocomplete="off"></label>
+        <button id="applyChartAxes" type="submit" value="axes">Apply axis titles</button>
+      </div>
+      <div id="chartDataTools">
+        <label>Data range <input id="chartDataRange" maxlength="512" placeholder="A1:C10" autocomplete="off" spellcheck="false"></label>
+        <button id="applyChartDataRange" type="submit" value="data">Apply range</button>
+      </div>
+    </form>
+  </div>
+  <p id="chartStatus" aria-live="polite"></p>
+  <div id="chartBars"></div>
+</dialog>
+<dialog id="sortDialog" aria-labelledby="sortTitle">
+  <form method="dialog">
+    <strong id="sortTitle">Sort rows</strong>
+    <label><input type="checkbox" id="sortHeading"> First row contains headings</label>
+    <div><label>Sort by <select id="firstKey"></select></label>
+      <select id="firstDirection" aria-label="First direction"><option value="1">Ascending</option><option value="0">Descending</option></select></div>
+    <div><label>Then by <select id="secondKey"></select></label>
+      <select id="secondDirection" aria-label="Second direction"><option value="1">Ascending</option><option value="0">Descending</option></select></div>
+    <label><input type="checkbox" id="matchCase"> Case sensitive</label>
+    <div><button value="cancel">Cancel</button> <button value="sort">Sort</button></div>
+  </form>
+</dialog>
+<dialog id="resizeRowDialog" aria-labelledby="resizeRowTitle">
+  <form method="dialog">
+    <strong id="resizeRowTitle">Row height</strong>
+    <label>Height in pixels <input id="rowHeightPixels" type="number" min="1" max="8192" step="1" required></label>
+    <div><button value="cancel" formnovalidate>Cancel</button> <button value="apply">Apply</button></div>
+  </form>
+</dialog>
+<dialog id="validationDialog" aria-labelledby="validationTitle">
+  <form method="dialog" id="validationForm">
+    <strong id="validationTitle">Data validation</strong>
+    <label>Allow <select id="validationType">
+      <option value="whole">Whole numbers</option>
+      <option value="decimal">Decimal numbers</option>
+      <option value="list">Values from a list</option>
+      <option value="range">Values from cells</option>
+      <option value="length">Maximum text length</option>
+      <option value="date">Date range</option>
+      <option value="time">Time range</option>
+    </select></label>
+    <div id="validationBounds">
+      <label id="validationMinLabel">Minimum <input type="number" step="any" id="validationMin"></label>
+      <label>Maximum <input type="number" step="any" id="validationMax"></label>
+    </div>
+    <div id="validationDates" hidden>
+      <label>First date <input type="date" id="validationFirstDate"></label>
+      <label>Last date <input type="date" id="validationLastDate"></label>
+    </div>
+    <div id="validationTimes" hidden>
+      <label>Earliest time <input type="time" step="1" id="validationFirstTime"></label>
+      <label>Latest time <input type="time" step="1" id="validationLastTime"></label>
+    </div>
+    <label id="validationListLabel" hidden>One value per line
+      <textarea id="validationList" rows="5" cols="30" maxlength="4000"></textarea>
+    </label>
+    <label id="validationRangeLabel" hidden>Allowed cells
+      <input id="validationRange" type="text" maxlength="512" placeholder="A1:A10" autocomplete="off" spellcheck="false">
+    </label>
+    <fieldset id="validationAlertOptions">
+      <legend>Invalid input</legend>
+      <label>Alert <select id="validationAlertMode">
+        <option value="stop">Stop</option>
+        <option value="warning">Warning</option>
+        <option value="information">Information</option>
+        <option value="none">No alert</option>
+      </select></label>
+      <label>Title <input id="validationAlertTitle" maxlength="255" autocomplete="off"></label>
+      <label>Message <textarea id="validationAlertText" rows="2" cols="32" maxlength="4000"></textarea></label>
+    </fieldset>
+    <p id="validationStatus" role="alert"></p>
+    <div><button value="cancel" formnovalidate>Cancel</button>
+      <button value="remove" formnovalidate>Remove</button>
+      <button value="apply">Apply</button></div>
+  </form>
+</dialog>
+<dialog id="validationAdvice" aria-labelledby="validationAdviceTitle" aria-describedby="validationAdviceMessage">
+  <form method="dialog">
+    <strong id="validationAdviceTitle"></strong>
+    <p id="validationAdviceMessage"></p>
+    <div><button id="validationAccept" value="accept">Yes</button>
+      <button id="validationReject" value="reject">No</button></div>
+  </form>
+</dialog>
+<dialog id="commentDialog" aria-labelledby="commentTitle">
+  <form method="dialog">
+    <label id="commentTitle" for="commentText">Cell comment</label>
+    <textarea id="commentText" rows="6" cols="48" maxlength="65535"></textarea>
+    <button value="cancel">Cancel</button>
+    <button value="remove">Remove</button>
+    <button value="save">Apply</button>
+  </form>
+</dialog>
+<dialog id="analysis" aria-labelledby="analysisTitle">
+  <form method="dialog"><strong id="analysisTitle">Analyse selection</strong><button>Close</button></form>
+  <div class="controls">
+    <label>Filter column <select id="filterColumn"></select></label>
+    <label>Condition <select id="filterOperator">
+      <option value="match">Contains text</option>
+      <option value="=">Equals number</option>
+      <option value="!=">Does not equal number</option>
+      <option value="&gt;">Greater than</option>
+      <option value="&gt;=">At least</option>
+      <option value="&lt;">Less than</option>
+      <option value="&lt;=">At most</option>
+    </select></label>
+    <label>Value <input id="filterText" type="search" placeholder="All values" step="any"></label>
+    <label>Group by <select id="groupColumn"></select></label>
+    <label>Pivot columns <select id="pivotColumn"></select></label>
+    <label>Value <select id="valueColumn"></select></label>
+    <label>Calculate <select id="aggregate">
+      <option>Sum</option><option>Count</option><option>Average</option><option>Min</option><option>Max</option>
+    </select></label>
+  </div>
+  <p id="analysisStatus" aria-live="polite"></p>
+  <div class="results"><table id="summary"></table></div>
+  <div class="controls">
+    <button id="previousPage" type="button">Previous</button>
+    <button id="nextPage" type="button">Next</button>
+    <button id="applyGridFilter" type="button">Apply filter to sheet</button>
+    <label id="chartExportOptions" hidden>Chart type <select id="chartExportType">
+      <option value="0">Column</option>
+      <option value="1">Horizontal bar</option>
+      <option value="2">Line</option>
+    </select></label>
+    <button id="exportChart" type="button" hidden>Save chart as ODS</button>
+    <button id="applyPivot" type="button" hidden>Update pivot in this workbook</button>
+    <button id="exportPivot" type="button" hidden>Save pivot with filtered source</button>
+    <button id="exportOds" type="button">Save results as ODS</button>
+    <button id="exportSummary" type="button">Save results as CSV</button>
+  </div>
+</dialog>
 <nav id="tabs" aria-label="Sheets"></nav>
 <footer id="status"><span id="msg">Loading&hellip;</span><span id="agg"></span></footer>
 <input type="file" id="file" accept=".ods,.ots,application/vnd.oasis.opendocument.spreadsheet" hidden>

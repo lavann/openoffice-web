@@ -1,6 +1,6 @@
 # Change log
 
-Everything here happened on 23 December 2026, in one working session between one operator (Lavan)
+The original session took place on 23 December 2026, in one working session between one operator (Lavan)
 and one AI agent (Hart). Times are local.
 
 ## How the times were measured
@@ -28,7 +28,8 @@ stopwatch, and no figure has been adjusted.
 From the first prompt to the end of stage 1: 3 hours 46 minutes. The four sections that built
 the application (4, 6, 9 and 11) took about 4 hours 5 minutes and one prompt each.
 
-Roadmap stages 3 to 6 have not been started; see [ROADMAP.md](ROADMAP.md).
+At the end of the 23 December session, stages 3 to 6 were still open. See [ROADMAP.md](ROADMAP.md)
+for the current status.
 
 ## Before the session: Wayfinder (61 h 43 min)
 
@@ -223,3 +224,90 @@ Not done:
 - Conditional-format and validation conditions that mention cells are not updated.
 
 Tests: 22. Page size: 852 KB.
+
+## 28 December 2026 — Calc roadmap
+
+- The grid reads ODS number styles, fonts, colours, column widths, merges and frozen
+  panes. The check against OpenOffice 4.1.17 covered 309 displayed strings and 36
+  column widths across six files, including the original and edited test workbook.
+  Side-by-side screenshots remain outstanding.
+- Added A1 indirect addresses, offset ranges, financial, database and complex-number
+  functions, common TEXT masks, Roman numerals and constant tables in lookups.
+- All 44 Apache workbooks opened. Of 198,965 formula results checked, 198,961 matched
+  the saved values. The four differences in DGET on formulas.ods matched a fresh
+  calculation in OpenOffice 4.1.17. The other 425 formulas comprised 67 directly
+  unsupported, 140 volatile and 218 dependent formulas.
+- Single-dependent cells now keep the formula ID inline. In a local WebAssembly run
+  building 100,000 then 300,000 orders, allocated linear memory after the second edit
+  fell from 480.375 to 454.875 MiB. This measures the engine in Node, excluding browser
+  rendering.
+- Analyse filters a table, groups values, draws magnitude bars and exports CSV.
+  This temporary view uses the first row as headings.
+- Moved the engine to a dedicated worker with a local fallback. A Node worker harness
+  ran the bundled application with 300,000 orders and then a full-height sheet
+  (1,048,575 orders and a heading). Edits recalculated 300,007 formulas in 290 ms and
+  1,048,582 formulas in 1.95 s. Main-thread timer events continued during both builds
+  and edits. Browser frame timing remains unmeasured.
+- Added direct and named multi-sheet aggregates, constant arrays, array/range SUMPRODUCT,
+  editable cell comments, and literal list and numeric Stop rules for manual entries.
+  The expanded 44-file comparison covered 199,056 stored results. The same four DGET
+  differences agreed with OpenOffice after recalculation. The 334 exclusions comprise
+  44 directly unsupported, 140 volatile and 150 dependent formulas.
+- Added R1C1 addresses in INDIRECT, two-key sorting with optional heading and case
+  handling, and undoable column widths that persist on save. OpenOffice read the
+  resized column as 5,874 hundredths of a millimetre (222.01 CSS pixels for 222 requested).
+- Analyse now pivots on two fields and exports a separate static spreadsheet. The
+  region-by-quarter example opened and recalculated in OpenOffice with the four
+  expected totals. The 36 engine tests and both calculation paths passed.
+- Added a separate refreshable pivot export with the three filtered source fields.
+  OpenOffice recognised AnalysisPivot and refreshed all four totals. After changing
+  one input from 10 to 100, North/Q1 changed from 15 to 105. The other totals stayed
+  at 12, 7 and 6.
+- Exported a grouped result with a native column chart. OpenOffice 4.1.17 identified
+  one chart with Q1 and Q2 as series and North and South as categories, referencing
+  A1:C3. Its data matched all four exported numeric values.
+- Linked-chart preview follows data edits. The bundled worker opened the exported
+  chart, changed North/Q1 from 15 to 105 and saved. OpenOffice read the chart back
+  with 105, 12, 7 and 6, the same series and categories and the original range.
+- Reopened the native pivot, edited its Source sheet and refreshed it in the offline
+  app. OpenOffice read 105 for North/Q1 in the new report and changed it back to 15
+  after another source edit and refresh.
+- Added whole-number, decimal and list validation for selected cells, undo/redo,
+  and checks before plain-text paste. OpenOffice initially read a numeric rule as
+  unrestricted. Using a comma between its bounds fixed the export. OpenOffice then
+  read WHOLE with limits 1 and 10, and LIST with Yes and No. All 38 engine tests passed.
+- Added reference unions and intersections, SUBTOTAL and cross-sheet cut with undo.
+  All 41 engine tests passed. The 44-file comparison reached 199,071 checked results.
+  The same four DGET cells matched fresh OpenOffice calculations. The remaining 319
+  exclusions were 41 macro or add-in formulas, 140 volatile and 138 dependent formulas.
+- OpenOffice returned 9 for a subtotal that skips a filtered row and 4.5 for an average
+  that skips nested subtotals. It returned Err:502 for code 109. The engine now follows
+  OpenOffice's 1–11 range. Reopening the cut example preserved the moved value 3, its
+  formula result 10 and the dependent result 20 on the source sheet.
+- The last worker run built 300,000 orders in 3.27 seconds and a sheet with 1,048,575
+  orders in 19.36 seconds. The measured recalculations took 310 ms and 2.30 seconds.
+  These timings include different workloads and are specific to the local Node run.
+
+
+### Roadmap continuation, 12:08 UTC session
+
+- Added database variance and standard-deviation functions, IRR and MIRR, and loan
+  interest and principal components. The saved IRR and MIRR examples match OpenOffice's
+  percentage display. Loan component results match numerically.
+- Added composable transposition, multiplication, inverse and determinant, plus
+  matrix-aware lookup, dimensions and arithmetic. Ctrl+Shift+Enter can fill a blank
+  block with up to 256 live INDEX formulas as one undoable edit.
+- Added address navigation, imported and adjustable row heights, Hide and Show rows,
+  and worksheet filtering from Analyse. The filter recalculates subtotals and saves
+  the resulting row visibility. The criterion stays in the active session.
+- Added text-length, date-range and time-range validation. OpenOffice recognised
+  the saved Stop constraints and the test values.
+- Added native column, horizontal bar and line chart export and a live line preview.
+  OpenOffice identified the three chart types and read the expected series values.
+- The largest Apache fixture sends 23.2 MB of worksheet layout XML to the browser
+  thread instead of 85.2 MB. The worker strips cell text and values from this layout
+  payload and still supplies calculated cell values to the grid.
+- The continuation harness opened and drew the 593,605-cell Apache workbook in
+  8.9 seconds while a timer on the harness main thread fired 147 times. That test
+  includes JavaScript XML work on the main thread. It measures neither browser
+  frame timing nor responsiveness during native browser layout.

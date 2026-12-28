@@ -31,6 +31,8 @@ pub enum Op {
     Div,
     Pow,
     Concat,
+    Union,
+    Intersect,
     Eq,
     Ne,
     Lt,
@@ -48,10 +50,22 @@ macro_rules! funcs {
 }
 
 funcs! {
-    Sum => "SUM", Product => "PRODUCT", Average => "AVERAGE", Min => "MIN", Max => "MAX",
+    Subtotal => "SUBTOTAL", Sum => "SUM", Product => "PRODUCT", Average => "AVERAGE", Min => "MIN", Max => "MAX",
     Count => "COUNT", CountA => "COUNTA", CountBlank => "COUNTBLANK",
     SumIf => "SUMIF", CountIf => "COUNTIF", AverageIf => "AVERAGEIF",
     SumProduct => "SUMPRODUCT", SumSq => "SUMSQ",
+    Complex => "COMPLEX", ImReal => "IMREAL", Imaginary => "IMAGINARY", ImAbs => "IMABS",
+    ImArgument => "IMARGUMENT", ImConjugate => "IMCONJUGATE", ImCos => "IMCOS", ImCosh => "IMCOSH",
+    ImCot => "IMCOT", ImCsc => "IMCSC", ImCsch => "IMCSCH", ImDiv => "IMDIV", ImExp => "IMEXP",
+    ImLn => "IMLN", ImLog10 => "IMLOG10", ImLog2 => "IMLOG2", ImPower => "IMPOWER",
+    ImProduct => "IMPRODUCT", ImSec => "IMSEC", ImSech => "IMSECH", ImSin => "IMSIN",
+    ImSinh => "IMSINH", ImSqrt => "IMSQRT", ImSub => "IMSUB", ImSum => "IMSUM", ImTan => "IMTAN",
+    TextFn => "TEXT", Roman => "ROMAN",
+    Indirect => "INDIRECT", Offset => "OFFSET",
+    Pv => "PV", Fv => "FV", Pmt => "PMT", Ipmt => "IPMT", Ppmt => "PPMT", Nper => "NPER", Npv => "NPV", Irr => "IRR", Mirr => "MIRR", Sln => "SLN", Syd => "SYD",
+    DSum => "DSUM", DCount => "DCOUNT", DCountA => "DCOUNTA", DAverage => "DAVERAGE",
+    DStDev => "DSTDEV", DStDevP => "DSTDEVP", DVar => "DVAR", DVarP => "DVARP",
+    DMin => "DMIN", DMax => "DMAX", DProduct => "DPRODUCT", DGet => "DGET",
     Abs => "ABS", Sqrt => "SQRT", Int => "INT", Round => "ROUND", RoundUp => "ROUNDUP",
     RoundDown => "ROUNDDOWN", Trunc => "TRUNC", Mod => "MOD", Power => "POWER", Exp => "EXP",
     Ln => "LN", Log => "LOG", Log10 => "LOG10", Sin => "SIN", Cos => "COS", Tan => "TAN",
@@ -59,6 +73,8 @@ funcs! {
     Sign => "SIGN", Ceiling => "CEILING", Floor => "FLOOR", Even => "EVEN", Odd => "ODD",
     Fact => "FACT", Degrees => "DEGREES", Radians => "RADIANS",
     Median => "MEDIAN", StDev => "STDEV", StDevP => "STDEVP", Var => "VAR", VarP => "VARP",
+    Slope => "SLOPE", Intercept => "INTERCEPT", Forecast => "FORECAST", Steyx => "STEYX", Linest => "LINEST",
+    Correl => "CORREL", Pearson => "PEARSON", Rsq => "RSQ", Covar => "COVAR",
     Large => "LARGE", Small => "SMALL",
     If => "IF", And => "AND", Or => "OR", Not => "NOT", True => "TRUE", False => "FALSE",
     IsNumber => "ISNUMBER", IsText => "ISTEXT", IsNonText => "ISNONTEXT", IsBlank => "ISBLANK",
@@ -68,13 +84,18 @@ funcs! {
     Lower => "LOWER", Proper => "PROPER", Trim => "TRIM", Concatenate => "CONCATENATE",
     Find => "FIND", Search => "SEARCH", Substitute => "SUBSTITUTE", Replace => "REPLACE",
     Rept => "REPT", Exact => "EXACT", ValueFn => "VALUE", Char => "CHAR", Code => "CODE",
-    VLookup => "VLOOKUP", HLookup => "HLOOKUP", Index => "INDEX", Match => "MATCH",
+    VLookup => "VLOOKUP", HLookup => "HLOOKUP", Index => "INDEX", Transpose => "TRANSPOSE", MMult => "MMULT", MInverse => "MINVERSE", MDeterm => "MDETERM", Frequency => "FREQUENCY", Match => "MATCH",
     Choose => "CHOOSE", Row => "ROW", Column => "COLUMN", Rows => "ROWS", Columns => "COLUMNS",
     Date => "DATE", Year => "YEAR", Month => "MONTH", Day => "DAY", Today => "TODAY",
     Now => "NOW", Weekday => "WEEKDAY", Hour => "HOUR", Minute => "MINUTE", Second => "SECOND",
-    Time => "TIME", Days => "DAYS",
+    Time => "TIME", Days => "DAYS", Days360 => "DAYS360", YearFrac => "YEARFRAC",
     Rank => "RANK", Address => "ADDRESS", FormulaFn => "FORMULA", Hyperlink => "HYPERLINK",
     Unichar => "UNICHAR", Unicode => "UNICODE", Rand => "RAND",
+    Xirr => "XIRR", Xnpv => "XNPV",
+    SumIfs => "SUMIFS", CountIfs => "COUNTIFS", AverageIfs => "AVERAGEIFS",
+    WeekNum => "WEEKNUM",
+    EDate => "EDATE", EoMonth => "EOMONTH",
+    Workday => "WORKDAY", NetworkDays => "NETWORKDAYS",
 }
 
 thread_local! {
@@ -82,7 +103,16 @@ thread_local! {
 }
 
 pub fn func_by_name(upper: &str) -> Option<F> {
-    BY_NAME.with(|m| m.borrow().get(upper).copied())
+    match upper {
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR" => Some(F::Xirr),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXNPV" => Some(F::Xnpv),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEDATE" => Some(F::EDate),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEOMONTH" => Some(F::EoMonth),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETYEARFRAC" => Some(F::YearFrac),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETWORKDAY" => Some(F::Workday),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETNETWORKDAYS" => Some(F::NetworkDays),
+        _ => BY_NAME.with(|m| m.borrow().get(upper).copied()),
+    }
 }
 
 pub fn func_name(f: F) -> &'static str {
@@ -107,6 +137,7 @@ pub enum Expr {
     Unknown(Rc<str>, Vec<Expr>),
     // Syntax this build does not evaluate; kept verbatim so it survives a save.
     Unsupported(Rc<str>),
+    Array(Rc<str>),
     Missing,
     Err(u16),
 }
@@ -323,6 +354,45 @@ pub struct Parser<'a> {
     sheets: &'a dyn Fn(&str) -> Option<u16>,
 }
 
+// ODF constant tables use semicolons between columns and pipes between rows.
+// Preserve the original spelling for saving, including doubled quotes in text.
+pub fn constant_array(raw: &str) -> Option<Vec<Vec<crate::value::Value>>> {
+    use crate::value::Value;
+    let inner = raw.strip_prefix('{')?.strip_suffix('}')?;
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    for (index, ch) in inner.char_indices().chain(std::iter::once((inner.len(), '|'))) {
+        if ch == '"' {
+            quoted = !quoted;
+        }
+        if quoted || !matches!(ch, ';' | '|') {
+            continue;
+        }
+        let field = inner[start..index].trim();
+        let value = if let Some(s) = field.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+            Value::Text(s.replace("\"\"", "\"").into())
+        } else if field.eq_ignore_ascii_case("TRUE") || field.eq_ignore_ascii_case("FALSE") {
+            Value::Bool(field.eq_ignore_ascii_case("TRUE"))
+        } else if crate::value::err_from_string(field).is_some() {
+            // OpenOffice reports a compilation error for error tokens inside inline arrays.
+            Value::Err(err::CODE_OVERFLOW)
+        } else {
+            Value::Num(field.parse::<f64>().ok().filter(|n| n.is_finite())?)
+        };
+        row.push(value);
+        if ch == '|' {
+            rows.push(std::mem::take(&mut row));
+        }
+        start = index + 1;
+    }
+    if quoted || rows.is_empty() || rows.iter().any(|row| row.len() != rows[0].len()) {
+        return None;
+    }
+    Some(rows)
+}
+
 pub fn parse(src: &str, odf: bool, sheets: &dyn Fn(&str) -> Option<u16>) -> Result<Expr, u16> {
     let mut p = Parser { src, b: src.as_bytes(), pos: 0, odf, depth: 0, sheets };
     let result = p.expr().and_then(|e| {
@@ -333,7 +403,7 @@ pub fn parse(src: &str, odf: bool, sheets: &dyn Fn(&str) -> Option<u16>) -> Resu
             Some(_) => Err(err::OPERATOR_EXPECTED),
         }
     });
-    // Union (~) and intersection (!) of references are not evaluated by this build.
+    // Keep reference expressions outside this grammar intact for round-trip saving.
     if result.is_err() && has_reference_operator(src) {
         return Ok(Expr::Unsupported(src.into()));
     }
@@ -492,6 +562,30 @@ impl<'a> Parser<'a> {
             self.depth -= 1;
             return Ok(Expr::Plus(Box::new(e)));
         }
+        let mut e = self.intersection()?;
+        loop {
+            self.ws();
+            if !self.eat("~") {
+                break;
+            }
+            e = Expr::Bin(Op::Union, Box::new(e), Box::new(self.intersection()?));
+        }
+        Ok(e)
+    }
+
+    fn intersection(&mut self) -> Result<Expr, u16> {
+        let mut e = self.reference_term()?;
+        loop {
+            self.ws();
+            if !self.eat("!") {
+                break;
+            }
+            e = Expr::Bin(Op::Intersect, Box::new(e), Box::new(self.reference_term()?));
+        }
+        Ok(e)
+    }
+
+    fn reference_term(&mut self) -> Result<Expr, u16> {
         let mut e = self.primary()?;
         loop {
             self.ws();
@@ -556,7 +650,12 @@ impl<'a> Parser<'a> {
                         b'}' if !quoted => {
                             depth -= 1;
                             if depth == 0 {
-                                return Ok(Expr::Unsupported(self.src[start..self.pos].into()));
+                                let raw = &self.src[start..self.pos];
+                                return Ok(if constant_array(raw).is_some() {
+                                    Expr::Array(raw.into())
+                                } else {
+                                    Expr::Unsupported(raw.into())
+                                });
                             }
                         }
                         _ => {}
@@ -710,9 +809,6 @@ impl<'a> Parser<'a> {
                 if second.sheet == SAME_SHEET {
                     second.sheet = first.sheet;
                 }
-                if second.sheet != first.sheet {
-                    return Ok(Expr::Unsupported(self.src[save..self.pos].into()));
-                }
                 Ok(Expr::Range(first, second))
             }
             Ok(Expr::Err(e)) => Ok(Expr::Err(e)),
@@ -761,7 +857,12 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             let args = self.args()?;
             let upper = word.to_ascii_uppercase();
-            return Ok(match func_by_name(&upper) {
+            let function = if self.odf && upper == "ISOWEEKNUM" {
+                Some(F::WeekNum)
+            } else {
+                func_by_name(&upper)
+            };
+            return Ok(match function {
                 Some(f) => Expr::Func(f, args),
                 None => Expr::Unknown(upper.into(), args),
             });
@@ -862,11 +963,7 @@ impl<'a> Parser<'a> {
                     if b.sheet == SAME_SHEET {
                         b.sheet = a.sheet;
                     }
-                    if a.sheet != b.sheet {
-                        Expr::Unsupported(format!("[{}]", inner).into())
-                    } else {
-                        Expr::Range(a, b)
-                    }
+                    Expr::Range(a, b)
                 }
                 _ => Expr::Err(err::NO_REF),
             },
@@ -934,6 +1031,8 @@ fn op_str(op: Op) -> &'static str {
         Op::Div => "/",
         Op::Pow => "^",
         Op::Concat => "&",
+        Op::Union => "~",
+        Op::Intersect => "!",
         Op::Eq => "=",
         Op::Ne => "<>",
         Op::Lt => "<",
@@ -967,7 +1066,7 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
             }
             print_ref(a, odf, true, names, out);
             out.push(':');
-            print_ref(b, odf, false, names, out);
+            print_ref(b, odf, a.sheet != b.sheet, names, out);
             if odf {
                 out.push(']');
             }
@@ -1000,9 +1099,10 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
             out.push(':');
             print(b, odf, names, out);
         }
+        Expr::Func(F::WeekNum, args) if odf => print_call("ISOWEEKNUM", args, odf, names, out),
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
         Expr::Unknown(n, args) => print_call(n, args, odf, names, out),
-        Expr::Unsupported(raw) => out.push_str(raw),
+        Expr::Unsupported(raw) | Expr::Array(raw) => out.push_str(raw),
         Expr::Missing => {}
         Expr::Err(code) => out.push_str(&crate::value::err_string(*code)),
     }

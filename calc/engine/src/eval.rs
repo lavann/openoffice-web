@@ -24,6 +24,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Today | F::Date, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
+        Expr::Func(F::Irr | F::Mirr, _) => Fmt::Percent,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
             (Fmt::General, f) | (f, Fmt::General) => f,
@@ -43,6 +44,221 @@ fn truthy(n: f64) -> bool {
 
 fn num(v: f64) -> Result<Arg, u16> {
     finite(v).map(|v| Arg::V(Value::Num(v)))
+}
+
+#[derive(Default)]
+struct PairedStats {
+    count: usize,
+    mean_x: f64,
+    mean_y: f64,
+    xx: f64,
+    yy: f64,
+    xy: f64,
+}
+
+impl PairedStats {
+    fn push(&mut self, x: f64, y: f64) {
+        self.count += 1;
+        let n = self.count as f64;
+        let dx = x - self.mean_x;
+        let dy = y - self.mean_y;
+        self.mean_x += dx / n;
+        self.mean_y += dy / n;
+        self.xx += dx * (x - self.mean_x);
+        self.yy += dy * (y - self.mean_y);
+        self.xy += dx * (y - self.mean_y);
+    }
+}
+
+fn linest_unavailable() -> Value {
+    Value::Text("#N/A".into())
+}
+
+// Solve the triangular factor stored in the first rows of the predictor columns.
+fn solve_upper(columns: &[Vec<f64>], mut right: Vec<f64>) -> Result<Vec<f64>, u16> {
+    for row in (0..columns.len()).rev() {
+        let known: f64 = (row + 1..columns.len()).map(|col| columns[col][row] * right[col]).sum();
+        right[row] = finite((right[row] - known) / columns[row][row])?;
+    }
+    Ok(right)
+}
+
+fn linest_multiple(
+    mut columns: Vec<Vec<f64>>, mut ys: Vec<f64>, fit_intercept: bool, verbose: bool,
+) -> Result<Vec<Vec<Value>>, u16> {
+    let predictors = columns.len();
+    let count = ys.len();
+    let parameters = predictors + usize::from(fit_intercept);
+    if count < parameters {
+        return Err(err::ILLEGAL_PARAMETER);
+    }
+    let mean = |values: &[f64]| if fit_intercept {
+        values.iter().sum::<f64>() / count as f64
+    } else {
+        0.0
+    };
+    let y_mean = mean(&ys);
+    ys.iter_mut().for_each(|y| *y -= y_mean);
+    let means: Vec<f64> = columns.iter_mut().map(|column| {
+        let x_mean = mean(column);
+        column.iter_mut().for_each(|x| *x -= x_mean);
+        x_mean
+    }).collect();
+    let norm = |values: &[f64]| values.iter().fold(0.0_f64, |n, value| n.hypot(*value));
+    let norms: Vec<_> = columns.iter().map(|column| norm(column)).collect();
+    let total: f64 = ys.iter().map(|y| y * y).sum();
+
+    // Householder QR fits the model without forming the less stable normal equations.
+    for (i, initial_norm) in norms.into_iter().enumerate() {
+        let (column, remaining) = columns[i..].split_first_mut().unwrap();
+        let reflector = &mut column[i..];
+        let length = finite(norm(reflector))?;
+        if length <= initial_norm * f64::EPSILON * count as f64 {
+            return Err(err::NO_VALUE);
+        }
+        let sign = if reflector[0] < 0.0 { -1.0 } else { 1.0 };
+        reflector.iter_mut().for_each(|value| *value /= length);
+        reflector[0] += sign;
+        let denominator: f64 = reflector.iter().map(|value| value * value).sum();
+        let reflect = |target: &mut [f64]| {
+            let product: f64 = reflector.iter().zip(target.iter()).map(|(a, b)| a * b).sum();
+            let factor = 2.0 * product / denominator;
+            for (value, component) in target.iter_mut().zip(reflector.iter()) {
+                *value -= factor * component;
+            }
+        };
+        for target in remaining {
+            reflect(&mut target[i..]);
+        }
+        reflect(&mut ys[i..]);
+        column[i] = -sign * length;
+    }
+
+    let coefficients = solve_upper(&columns, ys[..predictors].to_vec())?;
+    let intercept = finite(y_mean - coefficients.iter().zip(&means).map(|(b, x)| b * x).sum::<f64>())?;
+    let mut first: Vec<Value> = coefficients.into_iter().rev().map(Value::Num).collect();
+    first.push(Value::Num(intercept));
+    let mut result = vec![first];
+    if !verbose {
+        return Ok(result);
+    }
+
+    let residual = finite(ys[predictors..].iter().map(|y| y * y).sum())?;
+    let residual = if approx_eq(total - residual, total) { 0.0 } else { residual };
+    let fitted = finite(total - residual)?.max(0.0);
+    let degrees = count - parameters;
+    let variance = if degrees == 0 { 0.0 } else { residual / degrees as f64 };
+    let standard_error = variance.sqrt();
+    let (mut intercept_variance, mut diagonal) = (1.0 / count as f64, vec![0.0; predictors]);
+    for col in 0..predictors {
+        let mut unit = vec![0.0; predictors];
+        unit[col] = 1.0;
+        let inverse_column = solve_upper(&columns, unit)?;
+        for (item, coefficient) in diagonal.iter_mut().zip(&inverse_column) {
+            *item += coefficient * coefficient;
+        }
+        let projection: f64 = means.iter().zip(inverse_column).map(|(mean, value)| mean * value).sum();
+        intercept_variance += projection * projection;
+    }
+    let mut errors: Vec<Value> = diagonal.into_iter().rev()
+        .map(|value| Value::Num(standard_error * value.sqrt())).collect();
+    errors.push(if fit_intercept { Value::Num(standard_error * intercept_variance.sqrt()) } else { linest_unavailable() });
+    result.push(errors);
+
+    let r_squared = if residual == 0.0 { 1.0 } else { fitted / total };
+    let f_value = if variance == 0.0 { linest_unavailable() } else { Value::Num((fitted / predictors as f64) / variance) };
+    for values in [
+        [Value::Num(r_squared), Value::Num(standard_error)],
+        [f_value, Value::Num(degrees as f64)],
+        [Value::Num(fitted), Value::Num(residual)],
+    ] {
+        let mut row = values.to_vec();
+        row.resize(predictors + 1, linest_unavailable());
+        result.push(row);
+    }
+    Ok(result)
+}
+
+fn days_360(start: (i64, i64, i64), end: (i64, i64, i64), european: bool) -> i64 {
+    let (first_year, first_month, first_day) = start;
+    let (last_year, last_month, last_day) = end;
+    // The US convention also starts a last-of-February interval on day 30.
+    let first_day = if first_day == 31
+        || (!european && first_month == 2 && first_day == value::days_in_month(first_year, first_month))
+    {
+        30
+    } else {
+        first_day
+    };
+    let last_day = if last_day == 31 && (european || first_day == 30) { 30 } else { last_day };
+    (last_year - first_year) * 360 + (last_month - first_month) * 30 + last_day - first_day
+}
+
+fn is_weekday(day: i64) -> bool {
+    (day + 3).rem_euclid(7) < 5
+}
+
+fn working_days_between(first: i64, last: i64, holidays: &[i64]) -> i64 {
+    let days = last - first + 1;
+    let weekday_count = days / 7 * 5 + (0..days % 7).filter(|&offset| is_weekday(first + offset)).count() as i64;
+    let low = holidays.partition_point(|&day| day < first);
+    let high = holidays.partition_point(|&day| day <= last);
+    weekday_count - (high - low) as i64
+}
+
+fn matrix_item(values: &[Vec<Value>], row: usize, col: usize) -> Value {
+    let row = if values.len() == 1 { 0 } else { row };
+    let col = if values[0].len() == 1 { 0 } else { col };
+    values.get(row).and_then(|items| items.get(col)).cloned().unwrap_or(Value::Err(err::NA))
+}
+
+fn solve_return(flows: &[f64], period: impl Fn(usize) -> f64,
+    guess: impl FnOnce() -> Result<f64, u16>,
+) -> Result<Arg, u16> {
+    if !flows.iter().any(|&n| n < 0.0) || !flows.iter().any(|&n| n > 0.0) {
+        return Err(err::ILLEGAL_ARGUMENT);
+    }
+    let guess = guess()?;
+    if guess <= -1.0 {
+        return Err(err::ILLEGAL_ARGUMENT);
+    }
+    let mut scale = 0.0_f64;
+    let (mut first, mut last) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (index, amount) in flows.iter().enumerate().filter(|&(_, &n)| n != 0.0) {
+        scale = scale.max(amount.abs());
+        let t = period(index);
+        first = first.min(t);
+        last = last.max(t);
+    }
+    // In log(1 + rate), all trial rates stay above -100%.
+    let mut point = guess.ln_1p();
+    for _ in 0..100 {
+        let (mut sum, mut gradient, mut absolute_sum) = (0.0, 0.0, 0.0);
+        // Factor out the largest exponential to keep extreme discount terms finite.
+        let offset = if point < 0.0 { last } else { first };
+        for (index, &amount) in flows.iter().enumerate() {
+            if amount == 0.0 {
+                continue;
+            }
+            let distance = offset - period(index);
+            let term = amount / scale * (distance * point).exp();
+            absolute_sum += term.abs();
+            sum += term;
+            gradient += distance * term;
+        }
+        if sum.abs() <= absolute_sum * 1e-12 {
+            return num(point.exp_m1());
+        }
+        if gradient == 0.0 || !gradient.is_finite() {
+            break;
+        }
+        let next = point - (sum / gradient).clamp(-1.0, 1.0);
+        if !next.is_finite() {
+            break;
+        }
+        point = next;
+    }
+    Err(err::ILLEGAL_FP)
 }
 
 // Not-a-number becomes #VALUE!, overflow becomes #NUM!.
@@ -131,6 +347,44 @@ fn round_to(x: f64, digits: f64, mode: u8) -> f64 {
 enum Crit {
     Num(Op, f64),
     Text(Op, String),
+    Pattern(Op, regex::Regex),
+}
+
+fn criterion_pattern(text: &str, mode: crate::workbook::CriteriaPattern, whole_cell: bool) -> Option<regex::Regex> {
+    use crate::workbook::CriteriaPattern;
+    let pattern = match mode {
+        CriteriaPattern::RegularExpression if text.contains(
+            ['.', '^', '$', '+', '*', '?', '(', ')', '[', ']', '{', '}', '|', '\\'],
+        ) => std::borrow::Cow::Borrowed(text),
+        CriteriaPattern::Wildcard if text.contains(['*', '?', '~']) => {
+            let mut pattern = String::new();
+            let mut chars = text.chars().peekable();
+            while let Some(c) = chars.next() {
+                match c {
+                    '*' => pattern.push_str(".*"),
+                    '?' => pattern.push('.'),
+                    '~' if chars.peek().is_some_and(|c| matches!(c, '*' | '?' | '~')) => {
+                        pattern.push_str(&regex::escape(&chars.next().unwrap().to_string()));
+                    }
+                    _ => pattern.push_str(&regex::escape(&c.to_string())),
+                }
+            }
+            std::borrow::Cow::Owned(pattern)
+        }
+        _ => return None,
+    };
+    let delimited;
+    let expression = if whole_cell {
+        delimited = format!(r"\A(?:{pattern})\z");
+        delimited.as_str()
+    } else {
+        pattern.as_ref()
+    };
+    regex::RegexBuilder::new(expression)
+        .case_insensitive(true)
+        .dot_matches_new_line(mode == CriteriaPattern::Wildcard)
+        .size_limit(1 << 20)
+        .build().ok()
 }
 
 fn op_holds(op: Op, o: Ordering) -> bool {
@@ -191,6 +445,23 @@ impl<'a> Ctx<'a> {
                 Ok(n) => Value::Num(n / 100.0),
                 Err(e) => Value::Err(e),
             }),
+            Expr::Bin(Op::Intersect, a, b) => match (self.range(a), self.range(b)) {
+                (Ok(x), Ok(y)) if x.sheet == y.sheet => {
+                    let overlap = Area {
+                        sheet: x.sheet,
+                        r1: x.r1.max(y.r1), r2: x.r2.min(y.r2),
+                        c1: x.c1.max(y.c1), c2: x.c2.min(y.c2),
+                    };
+                    if overlap.r1 > overlap.r2 || overlap.c1 > overlap.c2 {
+                        Arg::V(Value::Err(err::NO_CODE))
+                    } else {
+                        Arg::R(overlap)
+                    }
+                }
+                (Err(code), _) | (_, Err(code)) => Arg::V(Value::Err(code)),
+                _ => Arg::V(Value::Err(err::NO_REF)),
+            },
+            Expr::Bin(Op::Union, _, _) => Arg::V(Value::Err(err::NO_VALUE)),
             Expr::Bin(op, a, b) => Arg::V(match self.binary(*op, a, b) {
                 Ok(v) => v,
                 Err(e) => Value::Err(e),
@@ -210,6 +481,12 @@ impl<'a> Ctx<'a> {
                 Ok(a) => a,
                 Err(e) => Arg::V(Value::Err(e)),
             },
+            Expr::Array(raw) => {
+                let value = crate::formula::constant_array(raw)
+                    .and_then(|rows| rows.into_iter().next()?.into_iter().next())
+                    .unwrap_or(Value::Err(err::ILLEGAL_ARGUMENT));
+                Arg::V(value)
+            }
             Expr::Unknown(..) | Expr::Unsupported(_) => Arg::V(Value::Err(err::NO_NAME)),
             Expr::Missing => Arg::V(Value::Empty),
             Expr::Err(code) => Arg::V(Value::Err(*code)),
@@ -318,30 +595,27 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    fn arithmetic(&self, op: Op, x: f64, y: f64) -> Result<f64, u16> {
+        let result = match op {
+            Op::Add => x + y,
+            Op::Sub if approx_eq(x, y) => 0.0,
+            Op::Sub => x - y,
+            Op::Mul => x * y,
+            Op::Div if y == 0.0 => return Err(err::DIV_ZERO),
+            Op::Div => x / y,
+            Op::Pow if x == 0.0 && y < 0.0 => return Err(err::DIV_ZERO),
+            Op::Pow => x.powf(y),
+            _ => return Err(err::ILLEGAL_ARGUMENT),
+        };
+        finite(result)
+    }
+
     fn binary(&self, op: Op, a: &Expr, b: &Expr) -> Result<Value, u16> {
         match op {
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => {
                 let x = self.num(a);
                 let y = self.num(b);
-                let (x, y) = (x?, y?);
-                let r = match op {
-                    Op::Add => x + y,
-                    Op::Sub => x - y,
-                    Op::Mul => x * y,
-                    Op::Div => {
-                        if y == 0.0 {
-                            return Err(err::DIV_ZERO);
-                        }
-                        x / y
-                    }
-                    _ => {
-                        if x == 0.0 && y < 0.0 {
-                            return Err(err::DIV_ZERO);
-                        }
-                        x.powf(y)
-                    }
-                };
-                finite(r).map(Value::Num)
+                self.arithmetic(op, x?, y?).map(Value::Num)
             }
             Op::Concat => {
                 let mut s = self.text(a)?.to_string();
@@ -415,7 +689,17 @@ impl<'a> Ctx<'a> {
                     .unwrap_or((Op::Eq, s));
                 match value::recognise(rest, self.wb.null_date) {
                     Some((n, _)) => Crit::Num(op, n),
-                    None => Crit::Text(op, rest.to_lowercase()),
+                    None => {
+                        let pattern = if matches!(op, Op::Eq | Op::Ne) {
+                            criterion_pattern(rest, self.wb.criteria_pattern, self.wb.criteria_whole_cell)
+                        } else {
+                            None
+                        };
+                        match pattern {
+                            Some(regex) => Crit::Pattern(op, regex),
+                            None => Crit::Text(op, rest.to_lowercase()),
+                        }
+                    }
                 }
             }
         })
@@ -425,8 +709,17 @@ impl<'a> Ctx<'a> {
         match (c, v) {
             (Crit::Num(op, n), Value::Num(x)) => op_holds(*op, cmp_num(*x, *n)),
             (Crit::Num(op, n), Value::Bool(b)) => op_holds(*op, cmp_num(*b as u8 as f64, *n)),
-            (Crit::Text(op, s), Value::Text(t)) => op_holds(*op, t.to_lowercase().as_str().cmp(s.as_str())),
-            (Crit::Num(op, _), _) | (Crit::Text(op, _), _) => *op == Op::Ne && !matches!(v, Value::Err(_)),
+            (Crit::Text(op, s), Value::Text(t)) => {
+                let t = t.to_lowercase();
+                if !self.wb.criteria_whole_cell && !s.is_empty() && matches!(op, Op::Eq | Op::Ne) {
+                    t.contains(s.as_str()) == (*op == Op::Eq)
+                } else {
+                    op_holds(*op, t.as_str().cmp(s.as_str()))
+                }
+            }
+            (Crit::Pattern(op, regex), Value::Text(t)) => regex.is_match(t) == (*op == Op::Eq),
+            (Crit::Num(op, _), _) | (Crit::Text(op, _), _) | (Crit::Pattern(op, _), _) =>
+                *op == Op::Ne && !matches!(v, Value::Err(_)),
         }
     }
 
@@ -515,14 +808,625 @@ impl<'a> Ctx<'a> {
         found.ok_or(err::NA)
     }
 
+    pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
+        match expr {
+            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency | F::Linest, _) => true,
+            Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
+                Self::is_matrix_expression(inner),
+            Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow, a, b) =>
+                Self::is_matrix_expression(a) || Self::is_matrix_expression(b),
+            _ => false,
+        }
+    }
+
+    // Evaluate matrix expressions used as arguments without changing scalar or
+    // reference behaviour for callers that work directly with a sheet range.
+    pub(crate) fn matrix(&self, expr: &Expr) -> Result<Option<Vec<Vec<Value>>>, u16> {
+        match expr {
+            Expr::Paren(inner) => self.matrix(inner),
+            Expr::Array(raw) => crate::formula::constant_array(raw).map(Some).ok_or(err::ILLEGAL_ARGUMENT),
+            Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) if Self::is_matrix_expression(inner) => {
+                let factor = match expr {
+                    Expr::Neg(_) => -1.0,
+                    Expr::Percent(_) => 0.01,
+                    _ => 1.0,
+                };
+                let mut matrix = self.matrix(inner)?.ok_or(err::NO_VALUE)?;
+                for row in &mut matrix {
+                    for cell in row {
+                        *cell = match self.to_num(cell).and_then(|n| finite(n * factor)) {
+                            Ok(value) => Value::Num(value),
+                            Err(code) => Value::Err(code),
+                        };
+                    }
+                }
+                Ok(Some(matrix))
+            }
+            Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow), a, b)
+                if Self::is_matrix_expression(expr) =>
+            {
+                let left = self.matrix(a)?;
+                let right = self.matrix(b)?;
+                let shape = |m: &[Vec<Value>]| (m.len(), m[0].len());
+                let (rows, cols) = shape(left.as_deref().or(right.as_deref()).ok_or(err::NO_VALUE)?);
+                if left.as_deref().is_some_and(|m| shape(m) != (rows, cols))
+                    || right.as_deref().is_some_and(|m| shape(m) != (rows, cols))
+                {
+                    return Err(err::NO_VALUE);
+                }
+                let left_scalar = left.is_none().then(|| self.val(a));
+                let right_scalar = right.is_none().then(|| self.val(b));
+                let result = (0..rows).map(|r| (0..cols).map(|c| {
+                    let x = left.as_ref().map_or_else(|| left_scalar.as_ref().unwrap(), |m| &m[r][c]);
+                    let y = right.as_ref().map_or_else(|| right_scalar.as_ref().unwrap(), |m| &m[r][c]);
+                    let value = self.to_num(x).and_then(|x| self.to_num(y).and_then(|y| self.arithmetic(*op, x, y)));
+                    match value {
+                        Ok(value) => Value::Num(value),
+                        Err(code) => Value::Err(code),
+                    }
+                }).collect()).collect();
+                Ok(Some(result))
+            }
+            Expr::Func(F::Frequency, args) => Ok(Some(self.frequency(args)?.into_iter()
+                .map(|count| vec![Value::Num(count as f64)]).collect())),
+            Expr::Func(F::Linest, args) => self.linest(args).map(Some),
+            Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
+            Expr::Func(F::MInverse, args) => {
+                let (_, inverse) = self.square_matrix(args, true)?;
+                inverse.map(Some).ok_or(err::ILLEGAL_ARGUMENT)
+            }
+            Expr::Func(F::Transpose, args) => {
+                argc(args, 1, 1)?;
+                let rows = self.matrix_argument(&args[0])?;
+                let mut columns = (0..rows[0].len()).map(|_| Vec::with_capacity(rows.len())).collect::<Vec<_>>();
+                for row in rows {
+                    for (column, value) in columns.iter_mut().zip(row) {
+                        column.push(value);
+                    }
+                }
+                Ok(Some(columns))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn matrix_argument(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+        if let Some(matrix) = self.matrix(expr)? {
+            return Ok(matrix);
+        }
+        self.matrix_range(self.range(expr)?)
+    }
+
+    fn statistic_values(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+        if let Some(matrix) = self.matrix(expr)? {
+            return Ok(matrix);
+        }
+        match self.eval(expr) {
+            Arg::R(area) => self.matrix_range(area),
+            Arg::V(value) => Ok(vec![vec![value]]),
+        }
+    }
+
+    fn paired_statistic(&self, function: F, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        let count = if function == Forecast { 3 } else { 2 };
+        argc(args, count, count)?;
+        let target = if function == Forecast { self.num(&args[0])? } else { 0.0 };
+        let ys = self.statistic_values(&args[count - 2])?;
+        let xs = self.statistic_values(&args[count - 1])?;
+        if ys.len() != xs.len() || ys.first().map(Vec::len) != xs.first().map(Vec::len) {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let number = |value| match value {
+            Value::Num(value) => Ok(Some(value)),
+            Value::Bool(value) => Ok(Some(value as u8 as f64)),
+            Value::Err(code) => Err(code),
+            _ => Ok(None),
+        };
+        let mut stats = PairedStats::default();
+        for (y, x) in ys.into_iter().flatten().zip(xs.into_iter().flatten()) {
+            if let (Some(y), Some(x)) = (number(y)?, number(x)?) {
+                stats.push(x, y);
+            }
+        }
+        if stats.count == 0 || (function == Steyx && stats.count < 3) {
+            return Err(err::NO_VALUE);
+        }
+        if function == Covar {
+            return num(stats.xy / stats.count as f64);
+        }
+        if stats.xx == 0.0 {
+            return Err(err::DIV_ZERO);
+        }
+        if matches!(function, Correl | Pearson | Rsq) {
+            if stats.yy == 0.0 {
+                return Err(err::DIV_ZERO);
+            }
+            let r = finite(stats.xy / stats.xx.sqrt() / stats.yy.sqrt())?.clamp(-1.0, 1.0);
+            return num(if function == Rsq { r * r } else { r });
+        }
+        let slope = stats.xy / stats.xx;
+        num(match function {
+            Slope => slope,
+            Intercept => stats.mean_y - slope * stats.mean_x,
+            Forecast => stats.mean_y + slope * (target - stats.mean_x),
+            Steyx => {
+                let residual = finite(stats.yy - slope * stats.xy)?;
+                (residual.max(0.0) / (stats.count - 2) as f64).sqrt()
+            }
+            _ => unreachable!("paired statistic"),
+        })
+    }
+
+    fn linest(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 1, 4)?;
+        let fit_intercept = truthy(self.opt_num(args, 2, 1.0)?);
+        let verbose = truthy(self.opt_num(args, 3, 0.0)?);
+        let ys = self.statistic_values(&args[0])?;
+        let shape = (ys.len(), ys.first().map_or(0, Vec::len));
+        if shape.0 > 1 && shape.1 > 1 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let xm = match args.get(1) {
+            None | Some(Expr::Missing) => None,
+            Some(expr) => Some(self.statistic_values(expr)?),
+        };
+
+        let number = |value| match value {
+            Value::Num(number) => Ok(number),
+            Value::Bool(flag) => Ok(flag as u8 as f64),
+            Value::Err(code) => Err(code),
+            _ => Err(err::ILLEGAL_ARGUMENT),
+        };
+        let ys: Vec<f64> = ys.into_iter().flatten().map(number).collect::<Result<_, _>>()?;
+        let xs: Vec<f64> = match xm {
+            Some(matrix) => {
+                let column_response = shape.1 == 1;
+                let width = matrix.first().map_or(0, Vec::len);
+                let (observations, predictors) = if column_response { (matrix.len(), width) } else { (width, matrix.len()) };
+                if observations != ys.len() || predictors == 0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                if predictors > 1 {
+                    if predictors > 256 || observations as u64 * (predictors as u64).pow(2) > 10_000_000 {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    let mut columns: Vec<Vec<f64>> = (0..predictors).map(|_| Vec::with_capacity(observations)).collect();
+                    for (row, values) in matrix.into_iter().enumerate() {
+                        for (column, item) in values.into_iter().enumerate() {
+                            let index = if column_response { column } else { row };
+                            columns[index].push(number(item)?);
+                        }
+                    }
+                    return linest_multiple(columns, ys, fit_intercept, verbose);
+                }
+                matrix.into_iter().flatten().map(number).collect::<Result<_, _>>()?
+            }
+            None => (1..=ys.len()).map(|i| i as f64).collect(),
+        };
+        let parameters = if fit_intercept { 2 } else { 1 };
+        if ys.len() < parameters {
+            return Err(err::ILLEGAL_PARAMETER);
+        }
+
+        let mut stats = PairedStats::default();
+        for (&x, &y) in xs.iter().zip(&ys) {
+            stats.push(x, y);
+        }
+        let count = stats.count as f64;
+        let (xx, xy) = if fit_intercept {
+            (stats.xx, stats.xy)
+        } else {
+            (stats.xx + count * stats.mean_x.powi(2), stats.xy + count * stats.mean_x * stats.mean_y)
+        };
+        if xx == 0.0 {
+            return Err(err::NO_VALUE);
+        }
+        let slope = finite(xy / xx)?;
+        let intercept = if fit_intercept { finite(stats.mean_y - slope * stats.mean_x)? } else { 0.0 };
+        let mut result = vec![vec![Value::Num(slope), Value::Num(intercept)]];
+        if !verbose {
+            return Ok(result);
+        }
+
+        let fitted_sum = finite(slope * xy)?;
+        let residual = finite(xs.iter().zip(&ys).map(|(&x, &y)| {
+            let error = if fit_intercept {
+                (y - stats.mean_y) - slope * (x - stats.mean_x)
+            } else {
+                y - slope * x
+            };
+            error * error
+        }).sum())?;
+        let residual = if approx_eq(fitted_sum + residual, fitted_sum) { 0.0 } else { residual };
+        let df = stats.count - parameters;
+        let variance = if df == 0 { 0.0 } else { residual / df as f64 };
+        let standard_error = variance.sqrt();
+        let r_squared = if residual == 0.0 { 1.0 } else { fitted_sum / (fitted_sum + residual) };
+        let f_value = if variance == 0.0 { linest_unavailable() } else { Value::Num(fitted_sum / variance) };
+        result.push(vec![Value::Num(standard_error / xx.sqrt()),
+            if fit_intercept {
+                Value::Num(standard_error * (1.0 / count + stats.mean_x.powi(2) / xx).sqrt())
+            } else {
+                linest_unavailable()
+            }]);
+        result.push(vec![Value::Num(r_squared), Value::Num(standard_error)]);
+        result.push(vec![f_value, Value::Num(df as f64)]);
+        result.push(vec![Value::Num(fitted_sum), Value::Num(residual)]);
+        Ok(result)
+    }
+
+    fn matrix_range(&self, area: Area) -> Result<Vec<Vec<Value>>, u16> {
+        let cells = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
+        if cells > 1_000_000 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        Ok((area.r1..=area.r2).map(|r| (area.c1..=area.c2)
+            .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect())
+    }
+
+    pub(crate) fn is_native_matrix_expression(expr: &Expr) -> bool {
+        if Self::is_matrix_expression(expr) {
+            return true;
+        }
+        match expr {
+            Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_) | Expr::Func(F::If, _) => true,
+            Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
+                Self::is_native_matrix_expression(inner),
+            Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+                Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, a, b) =>
+                Self::is_native_matrix_expression(a) || Self::is_native_matrix_expression(b),
+            _ => false,
+        }
+    }
+
+    // An explicit array formula evaluates its operators against all cells in a range.
+    // Scalar consumers keep the normal implicit-intersection behavior.
+    pub(crate) fn native_matrix(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+        match expr {
+            Expr::Paren(value) | Expr::Plus(value) => self.native_matrix(value),
+            Expr::Neg(value) | Expr::Percent(value) => {
+                let factor = if matches!(expr, Expr::Neg(_)) { -1.0 } else { 0.01 };
+                let mut values = self.native_matrix(value)?;
+                for cell in values.iter_mut().flatten() {
+                    *cell = match self.to_num(cell).and_then(|number| finite(number * factor)) {
+                        Ok(number) => Value::Num(number),
+                        Err(error) => Value::Err(error),
+                    };
+                }
+                Ok(values)
+            }
+            Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+                Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge), left, right) => {
+                let left = self.native_matrix(left)?;
+                let right = self.native_matrix(right)?;
+                let rows = left.len().max(right.len());
+                let cols = left[0].len().max(right[0].len());
+                if rows.saturating_mul(cols) > 1_000_000 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                Ok((0..rows).map(|row| (0..cols).map(|col| {
+                    let a = matrix_item(&left, row, col);
+                    let b = matrix_item(&right, row, col);
+                    let result = if matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow) {
+                        self.to_num(&a).and_then(|a| self.to_num(&b)
+                            .and_then(|b| self.arithmetic(*op, a, b))).map(Value::Num)
+                    } else {
+                        self.compare(&a, &b, self.wb.case_sensitive).map(|order| Value::Bool(op_holds(*op, order)))
+                    };
+                    result.unwrap_or_else(Value::Err)
+                }).collect()).collect())
+            }
+            Expr::Func(F::If, args) => self.native_if(args),
+            _ => {
+                if let Some(values) = self.matrix(expr)? {
+                    return Ok(values);
+                }
+                match self.eval(expr) {
+                    Arg::R(area) => self.matrix_range(area),
+                    Arg::V(value) => Ok(vec![vec![value]]),
+                }
+            }
+        }
+    }
+
+    fn native_if(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 1, 3)?;
+        let condition: Vec<Vec<_>> = self.native_matrix(&args[0])?.into_iter()
+            .map(|row| row.into_iter().map(|value| self.to_num(&value).map(truthy)).collect())
+            .collect();
+        let branch = |pass: bool| match args.get(if pass { 1 } else { 2 }) {
+            Some(argument) => self.native_matrix(argument),
+            None => Ok(vec![vec![Value::Bool(pass)]]),
+        };
+        if condition.len() == 1 && condition[0].len() == 1 {
+            return match condition[0][0] {
+                Ok(pass) => branch(pass),
+                Err(error) => Ok(vec![vec![Value::Err(error)]]),
+            };
+        }
+        let selected_true = condition.iter().flatten().any(|value| *value == Ok(true));
+        let selected_false = condition.iter().flatten().any(|value| *value == Ok(false));
+        let yes = selected_true.then(|| branch(true));
+        let no = selected_false.then(|| branch(false));
+        Ok(condition.into_iter().enumerate().map(|(row, tests)| {
+            tests.into_iter().enumerate().map(|(col, test)| {
+                let selected = match test {
+                    Ok(true) => yes.as_ref(),
+                    Ok(false) => no.as_ref(),
+                    Err(error) => return Value::Err(error),
+                };
+                match selected {
+                    Some(Ok(values)) => matrix_item(values, row, col),
+                    Some(Err(error)) => Value::Err(*error),
+                    None => Value::Err(err::NA),
+                }
+            }).collect()
+        }).collect())
+    }
+
+    fn workday_date(&self, serial: f64) -> Result<i64, u16> {
+        let (year, month, day) = value::serial_to_ymd(serial.trunc(), self.wb.null_date)
+            .ok_or(err::ILLEGAL_ARGUMENT)?;
+        Ok(value::days_from_civil(year, month, day))
+    }
+
+    fn business_days(&self, method: F, args: &[Expr]) -> Result<Arg, u16> {
+        if !(2..=3).contains(&args.len()) {
+            return Err(err::ILLEGAL_PARAMETER);
+        }
+        let start = self.workday_date(self.num(&args[0])?)?;
+        let mut holidays = Vec::new();
+        if let Some(arg) = args.get(2) {
+            for serial in self.nums(std::slice::from_ref(arg))? {
+                let day = self.workday_date(serial)?;
+                if is_weekday(day) {
+                    holidays.push(day);
+                }
+            }
+            holidays.sort_unstable();
+            holidays.dedup();
+        }
+        let other = self.num(&args[1])?;
+        if method == F::NetworkDays {
+            let end = self.workday_date(other)?;
+            let days = if start <= end { working_days_between(start, end, &holidays) }
+                else { -working_days_between(end, start, &holidays) };
+            return num(days as f64);
+        }
+        let offset = other.trunc();
+        if offset.abs() > 4.0e6 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        if offset == 0.0 {
+            return num((start - self.wb.null_date) as f64);
+        }
+        let days = offset.abs() as i64;
+        let direction = if offset < 0.0 { -1 } else { 1 };
+        // Whole weeks skip weekends. Including every holiday in the upper bound
+        // gives the search room even when several holidays are consecutive.
+        let (mut low, mut high) = (1, ((days + holidays.len() as i64) / 5 + 1) * 7);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let count = if direction > 0 { working_days_between(start + 1, start + mid, &holidays) }
+                else { working_days_between(start - mid, start - 1, &holidays) };
+            if count >= days {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        let result = (start + direction * low - self.wb.null_date) as f64;
+        self.workday_date(result)?;
+        num(result)
+    }
+
+    fn dated_flows(&self, values: &Expr, dates: &Expr) -> Result<(Vec<f64>, Vec<f64>), u16> {
+        let amounts: Vec<f64> = self.matrix_argument(values)?.into_iter().flatten()
+            .map(|cell| self.to_num(&cell)).collect::<Result<_, _>>()?;
+        let mut dates: Vec<f64> = self.matrix_argument(dates)?.into_iter().flatten()
+            .map(|cell| match cell {
+                Value::Num(date) => Ok(date.floor()),
+                Value::Err(error) => Err(error),
+                _ => Err(err::ILLEGAL_ARGUMENT),
+            }).collect::<Result<_, _>>()?;
+        if amounts.len() != dates.len() || dates.is_empty() {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let first = dates[0];
+        for date in &mut dates {
+            *date = (*date - first) / 365.0;
+        }
+        Ok((amounts, dates))
+    }
+
+    fn aggregate_criteria(&self, method: F, args: &[Expr]) -> Result<Arg, u16> {
+        let count_only = method == F::CountIfs;
+        let start = usize::from(!count_only);
+        argc(args, start + 2, 255)?;
+        let mut pairs = args[start..].chunks_exact(2);
+        if !pairs.remainder().is_empty() {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let criteria = pairs.by_ref().map(|pair| {
+            Ok((self.range(&pair[0])?, self.criterion(&self.val(&pair[1]))?))
+        }).collect::<Result<Vec<_>, u16>>()?;
+        let base = if count_only { criteria[0].0 } else { self.range(&args[0])? };
+        if criteria.iter().any(|(area, _)| area.r2 - area.r1 != base.r2 - base.r1
+            || area.c2 - area.c1 != base.c2 - base.c1)
+        {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let (mut sum, mut count) = (0.0, 0.0);
+        self.each_cell(&base, &mut |row, col, cell| {
+            let matched = criteria.iter().all(|(area, criterion)| {
+                let value = self.wb.value_at(area.sheet, area.r1 + row - base.r1, area.c1 + col - base.c1);
+                !matches!(value, Value::Empty) && self.crit_match(criterion, &value)
+            });
+            if matched {
+                if count_only {
+                    count += 1.0;
+                } else {
+                    match self.wb.cell_value(cell) {
+                        Value::Num(value) => { sum += value; count += 1.0; }
+                        Value::Bool(value) => { sum += value as u8 as f64; count += 1.0; }
+                        Value::Err(error) => return Err(error),
+                        _ => {}
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        match method {
+            F::CountIfs => num(count),
+            F::AverageIfs if count == 0.0 => Err(err::DIV_ZERO),
+            F::AverageIfs => num(sum / count),
+            _ => num(sum),
+        }
+    }
+
+    fn frequency_numbers(&self, expr: &Expr) -> Result<Vec<f64>, u16> {
+        let Some(matrix) = self.matrix(expr)? else {
+            return self.nums(std::slice::from_ref(expr));
+        };
+        let mut result = Vec::new();
+        for cell in matrix.into_iter().flatten() {
+            match cell {
+                Value::Num(number) => result.push(number),
+                Value::Bool(logical) => result.push(logical as u8 as f64),
+                Value::Err(error) => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(result)
+    }
+
+    fn frequency(&self, args: &[Expr]) -> Result<Vec<usize>, u16> {
+        argc(args, 2, 2)?;
+        let data = self.frequency_numbers(&args[0])?;
+        let bins = self.frequency_numbers(&args[1])?;
+        // OpenOffice reports a value error when either sequence has no numeric entries.
+        if data.is_empty() || bins.is_empty() {
+            return Err(err::NO_VALUE);
+        }
+        let overflow = bins.len();
+        let mut bins: Vec<_> = bins.into_iter().enumerate().collect();
+        bins.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+        let mut counts = vec![0; overflow + 1];
+        for value in data {
+            let bin = bins.partition_point(|&(_, upper)| cmp_num(upper, value) == Ordering::Less);
+            // Count in sorted order while leaving the result in the caller's bin order.
+            let target = bins.get(bin).map_or(overflow, |&(original, _)| original);
+            counts[target] += 1;
+        }
+        Ok(counts)
+    }
+
+    fn numeric_matrix(&self, expr: &Expr) -> Result<Vec<Vec<f64>>, u16> {
+        self.matrix_argument(expr)?.into_iter().map(|row| row.into_iter().map(|value| {
+            match value {
+                Value::Num(n) => Ok(n),
+                Value::Bool(b) => Ok(b as u8 as f64),
+                Value::Err(e) => Err(e),
+                _ => Err(err::NO_VALUE),
+            }
+        }).collect()).collect()
+    }
+
+    // Eliminate with partial pivoting and, when requested, apply the same row
+    // operations to an identity matrix to obtain the inverse.
+    fn square_matrix(&self, args: &[Expr], invert: bool) -> Result<(f64, Option<Vec<Vec<Value>>>), u16> {
+        argc(args, 1, 1)?;
+        let mut left = self.numeric_matrix(&args[0])?;
+        let size = left.len();
+        if left[0].len() != size || size > 256 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let mut right = invert.then(|| (0..size).map(|r|
+            (0..size).map(|c| if r == c { 1.0 } else { 0.0 }).collect::<Vec<_>>()
+        ).collect::<Vec<_>>());
+        let mut determinant = 1.0;
+        for col in 0..size {
+            let pivot = (col..size).max_by(|&r, &s| left[r][col].abs().total_cmp(&left[s][col].abs())).unwrap();
+            let divisor = left[pivot][col];
+            if divisor == 0.0 {
+                return Ok((0.0, None));
+            }
+            if pivot != col {
+                left.swap(col, pivot);
+                if let Some(ref mut rhs) = right {
+                    rhs.swap(col, pivot);
+                }
+                determinant = -determinant;
+            }
+            determinant *= divisor;
+            for c in col..size {
+                left[col][c] /= divisor;
+            }
+            if let Some(ref mut rhs) = right {
+                for value in &mut rhs[col] {
+                    *value /= divisor;
+                }
+            }
+            for r in if invert { 0 } else { col + 1 }..size {
+                if r == col {
+                    continue;
+                }
+                let multiplier = left[r][col];
+                if multiplier == 0.0 {
+                    continue;
+                }
+                for c in col..size {
+                    left[r][c] -= multiplier * left[col][c];
+                }
+                if let Some(ref mut rhs) = right {
+                    for c in 0..size {
+                        rhs[r][c] -= multiplier * rhs[col][c];
+                    }
+                }
+            }
+        }
+        let inverse = right.map(|rows| rows.into_iter().map(|row| row.into_iter()
+            .map(|n| finite(n).map(Value::Num)).collect()).collect::<Result<Vec<_>, _>>()).transpose()?;
+        Ok((determinant, inverse))
+    }
+
+    fn multiply_matrices(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 2, 2)?;
+        let left = self.numeric_matrix(&args[0])?;
+        let right = self.numeric_matrix(&args[1])?;
+        let width = right[0].len();
+        if left[0].len() != right.len()
+            || left.len() as u64 * width as u64 * right.len() as u64 > 10_000_000
+        {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        left.iter().map(|row| (0..width).map(|col| {
+            let result = row.iter().zip(&right).map(|(a, b)| a * b[col]).sum();
+            finite(result).map(Value::Num)
+        }).collect()).collect()
+    }
+
     fn table_lookup(&self, a: &[Expr], vertical: bool) -> Result<Arg, u16> {
         argc(a, 3, 4)?;
         let key = self.val(&a[0]);
         if let Value::Err(e) = key {
             return Err(e);
         }
-        let t = self.range(&a[1])?;
         let idx = self.num(&a[2])?.floor();
+        if let Some(table) = self.matrix(&a[1])? {
+            let span = if vertical { table[0].len() } else { table.len() };
+            if idx < 1.0 || idx > span as f64 {
+                return Err(err::ILLEGAL_ARGUMENT);
+            }
+            let count = if vertical { table.len() } else { table[0].len() };
+            let item = |i: usize, j: usize| if vertical { &table[i][j] } else { &table[j][i] };
+            let keys: Vec<_> = (0..count).map(|i| (i as u32, item(i, 0).clone())).collect();
+            let sorted = truthy(self.opt_num(a, 3, 1.0)?);
+            let pos = self.lookup(&key, &keys, sorted as i32)?;
+            return Ok(Arg::V(item(pos as usize, idx as usize - 1).clone()));
+        }
+        let t = self.range(&a[1])?;
         let span = if vertical { t.c2 - t.c1 } else { t.r2 - t.r1 } as f64 + 1.0;
         if idx < 1.0 || idx > span {
             return Err(err::ILLEGAL_ARGUMENT);
@@ -538,13 +1442,506 @@ impl<'a> Ctx<'a> {
         }))
     }
 
+    fn indirect_r1c1(&self, reference: &str) -> Result<Arg, u16> {
+        let (sheet, cells) = match reference.rsplit_once(['!', '.']) {
+            Some((name, cells)) => {
+                let name = name.trim_start_matches('$');
+                let name = name.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(name);
+                let sheet = self.wb.sheet_index(&name.replace("''", "'")).ok_or(err::NO_REF)?;
+                (sheet, cells)
+            }
+            None => (self.sheet, reference),
+        };
+        let axis = |s: &str, home: u32, limit: u32| {
+            let index = if s.is_empty() {
+                home as i64
+            } else if let Some(offset) = s.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                home as i64 + offset.parse::<i32>().map_err(|_| err::NO_REF)? as i64
+            } else {
+                s.parse::<u32>().map_err(|_| err::NO_REF)? as i64 - 1
+            };
+            if (0..limit as i64).contains(&index) { Ok(index as u32) } else { Err(err::NO_REF) }
+        };
+        let endpoint = |address: &str| -> Result<(u32, u32), u16> {
+            let (r, c) = address.strip_prefix('R').and_then(|s| s.split_once('C')).ok_or(err::NO_REF)?;
+            Ok((axis(r, self.row, crate::formula::MAX_ROW)?, axis(c, self.col, crate::formula::MAX_COL)?))
+        };
+        let cells = cells.to_ascii_uppercase();
+        let (first, last) = cells.split_once(':').unwrap_or((&cells, &cells));
+        let (r, c) = endpoint(first)?;
+        let (rr, cc) = endpoint(last)?;
+        Ok(Arg::R(Area { sheet, r1: r.min(rr), c1: c.min(cc), r2: r.max(rr), c2: c.max(cc) }))
+    }
+
     fn serial_parts(&self, e: &Expr) -> Result<(i64, i64, i64), u16> {
         value::serial_to_ymd(self.num(e)?, self.wb.null_date).ok_or(err::ILLEGAL_ARGUMENT)
     }
 
+    fn complex(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        use crate::complex::Number;
+        if f == Complex {
+            argc(args, 2, 3)?;
+            let suffix = if args.len() == 3 { self.text(&args[2])? } else { "i".into() };
+            if !matches!(&*suffix, "i" | "j") {
+                return Err(err::ILLEGAL_ARGUMENT);
+            }
+            return text(Number(self.num(&args[0])?, self.num(&args[1])?).render(&suffix)?);
+        }
+        match f {
+            ImSum | ImProduct => argc(args, 1, 255)?,
+            ImPower | ImDiv | ImSub => argc(args, 2, 2)?,
+            _ => argc(args, 1, 1)?,
+        }
+        let mut suffix = None;
+        let mut read = |v: Value| {
+            let raw = self.to_text(&v)?;
+            Number::parse(&raw, &mut suffix)
+        };
+        let result = if matches!(f, ImSum | ImProduct) {
+            let mut total = Number(if f == ImSum { 0.0 } else { 1.0 }, 0.0);
+            let mut add = |v: Value| -> Result<(), u16> {
+                let number = read(v)?;
+                total = if f == ImSum { total + number } else { total * number };
+                Ok(())
+            };
+            for arg in args {
+                match self.eval(arg) {
+                    Arg::R(area) => self.each_cell(&area, &mut |_, _, cell| add(self.wb.cell_value(cell)))?,
+                    Arg::V(v) => add(v)?,
+                }
+            }
+            total
+        } else {
+            let z = read(self.val(&args[0]))?;
+            match f {
+                ImReal => return num(z.0),
+                Imaginary => return num(z.1),
+                ImAbs => return num(z.0.hypot(z.1)),
+                ImArgument if z.0 == 0.0 && z.1 == 0.0 => return Err(err::DIV_ZERO),
+                ImArgument => return num(z.1.atan2(z.0)),
+                ImDiv => z.divide(read(self.val(&args[1]))?)?,
+                ImSub => z - read(self.val(&args[1]))?,
+                ImPower => z.power(self.num(&args[1])?),
+                _ => z.unary(f)?,
+            }
+        };
+        text(result.render(suffix.unwrap_or("i"))?)
+    }
+
+    fn subtotal(&self, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        argc(args, 2, 255)?;
+        let code = self.num(&args[0])?;
+        if code != code.trunc() || !(1.0..=11.0).contains(&code) {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let methods = [Average, Count, CountA, Max, Min, Product, StDev, StDevP, Sum, Var, VarP];
+        let method = *methods.get(code as usize - 1).ok_or(err::ILLEGAL_ARGUMENT)?;
+        let mut values = Vec::new();
+        for arg in &args[1..] {
+            let area = self.range(arg)?;
+            self.each_cell(&area, &mut |row, _, cell| {
+                if self.wb.filtered_row(area.sheet, row) {
+                    return Ok(());
+                }
+                if let Cell::Formula(id) = cell {
+                    let mut nested = false;
+                    self.wb.formulas[*id as usize].expr.walk(&mut |e| {
+                        nested |= matches!(e, Expr::Func(Subtotal, _));
+                    });
+                    if nested {
+                        return Ok(());
+                    }
+                }
+                match self.wb.cell_value(cell) {
+                    Value::Num(n) => values.push(Expr::Num(n)),
+                    Value::Bool(b) => values.push(Expr::Num(b as u8 as f64)),
+                    Value::Text(t) if method == CountA => values.push(Expr::Str(t)),
+                    Value::Err(e) => values.push(Expr::Err(e)),
+                    _ => {}
+                }
+                Ok(())
+            })?;
+        }
+        if values.is_empty() && method == Product {
+            return num(0.0);
+        }
+        self.call(method, &values)
+    }
+
+    fn database(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        argc(args, 3, 3)?;
+        let db = self.range(&args[0])?;
+        let criteria = self.range(&args[2])?;
+        if db.r1 == db.r2 || criteria.r1 == criteria.r2 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let header = |name: &Value| {
+            (db.c1..=db.c2).find(|&col| {
+                self.compare(&self.wb.value_at(db.sheet, db.r1, col), name, false) == Ok(Ordering::Equal)
+            }).ok_or(err::ILLEGAL_ARGUMENT)
+        };
+        let field = match self.val(&args[1]) {
+            Value::Num(n) if n >= 1.0 && n <= (db.c2 - db.c1 + 1) as f64 => db.c1 + n as u32 - 1,
+            Value::Text(name) => header(&Value::Text(name))?,
+            Value::Err(e) => return Err(e),
+            _ => return Err(err::ILLEGAL_ARGUMENT),
+        };
+        // Conditions on one row are ANDed. Each further row is an alternative.
+        let mut alternatives = std::collections::BTreeMap::<u32, Vec<(u32, Crit)>>::new();
+        self.each_cell(&criteria, &mut |row, col, cell| {
+            if row != criteria.r1 {
+                let field = header(&self.wb.value_at(criteria.sheet, criteria.r1, col))?;
+                alternatives.entry(row).or_default().push((field, self.criterion(&self.wb.cell_value(cell))?));
+            }
+            Ok(())
+        })?;
+        let mut count = 0;
+        let mut total = 0.0;
+        let mut selected = None;
+        let mut samples = Vec::new();
+        let end = db.r2.min(self.wb.sheets[db.sheet as usize].extent().0.saturating_sub(1));
+        for row in db.r1 + 1..=end {
+            if !alternatives.is_empty() && !alternatives.values().any(|conditions| {
+                conditions.iter().all(|(col, test)| self.crit_match(test, &self.wb.value_at(db.sheet, row, *col)))
+            }) {
+                continue;
+            }
+            let value = self.wb.value_at(db.sheet, row, field);
+            if f == DGet {
+                if selected.replace(value).is_some() {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                continue;
+            }
+            match value {
+                Value::Empty => {}
+                _ if f == DCountA => count += 1,
+                Value::Err(e) if f != DCount => return Err(e),
+                Value::Num(x) => {
+                    if matches!(f, DStDev | DStDevP | DVar | DVarP) {
+                        samples.push(Expr::Num(x));
+                    }
+                    total = match f {
+                        DMin | DMax | DProduct if count == 0 => x,
+                        DMin => f64::min(total, x),
+                        DMax => f64::max(total, x),
+                        DProduct => total * x,
+                        _ => total + x,
+                    };
+                    count += 1;
+                }
+                _ => {}
+            }
+        }
+        match f {
+            DStDev => self.call(StDev, &samples),
+            DStDevP => self.call(StDevP, &samples),
+            DVar => self.call(Var, &samples),
+            DVarP => self.call(VarP, &samples),
+            DGet => selected.map(Arg::V).ok_or(err::NO_VALUE),
+            DCount | DCountA => num(count as f64),
+            DAverage if count == 0 => Err(err::DIV_ZERO),
+            DAverage => num(total / count as f64),
+            _ => num(total),
+        }
+    }
+
+    fn loan_components(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 4, 6)?;
+        let rate = self.num(&args[0])?;
+        let period = self.num(&args[1])?;
+        let periods = self.num(&args[2])?;
+        let principal = self.num(&args[3])?;
+        let future = self.opt_num(args, 4, 0.0)?;
+        let timing = self.opt_num(args, 5, 0.0)?;
+        if rate <= -1.0 || period < 1.0 || period > periods || period.fract() != 0.0
+            || (timing != 0.0 && timing != 1.0)
+        {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        if rate == 0.0 {
+            return num(if f == F::Ipmt { 0.0 } else { -(principal + future) / periods });
+        }
+        let growth = |n| n * rate.ln_1p();
+        let factor = 1.0 + rate * timing;
+        let payment = -(future + principal * growth(periods).exp()) / (growth(periods).exp_m1() / rate * factor);
+        let previous = growth(period - 1.0);
+        let balance = principal * previous.exp() + payment * factor * (previous.exp_m1() / rate);
+        let interest = if timing == 1.0 && period == 1.0 { 0.0 } else { -balance * rate / factor };
+        num(if f == F::Ipmt { interest } else { payment - interest })
+    }
+
+    fn annuity(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 3, 5)?;
+        let rate = self.num(&args[0])?;
+        let second = self.num(&args[1])?;
+        let third = self.num(&args[2])?;
+        let fourth = self.opt_num(args, 3, 0.0)?;
+        let timing = if self.opt_num(args, 4, 0.0)? == 0.0 { 1.0 } else { 1.0 + rate };
+        if f == F::Nper {
+            if rate == 0.0 {
+                return if second == 0.0 { Err(err::DIV_ZERO) } else { num(-(third + fourth) / second) };
+            }
+            let payment = second * timing;
+            return num(((payment - fourth * rate) / (payment + third * rate)).ln() / rate.ln_1p());
+        }
+        let growth = (1.0 + rate).powf(second);
+        let factor = if rate == 0.0 {
+            second
+        } else if rate > -1.0 {
+            (second * rate.ln_1p()).exp_m1() / rate
+        } else {
+            (growth - 1.0) / rate
+        } * timing;
+        match f {
+            F::Fv => num(-(fourth * growth + third * factor)),
+            F::Pv if growth == 0.0 => Err(err::DIV_ZERO),
+            F::Pv => num(-(fourth + third * factor) / growth),
+            _ if factor == 0.0 => Err(err::DIV_ZERO),
+            _ => num(-(fourth + third * growth) / factor),
+        }
+    }
+
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
         use F::*;
+        // Preserve duplicate references in unions. A cell in two input areas
+        // contributes once for each area, just as it would in separate arguments.
+        fn unwrapped(mut expr: &Expr) -> &Expr {
+            while let Expr::Paren(inner) = expr {
+                expr = inner;
+            }
+            expr
+        }
+        fn append_union(expr: &Expr, out: &mut Vec<Expr>) {
+            match unwrapped(expr) {
+                Expr::Bin(Op::Union, left, right) => {
+                    append_union(left, out);
+                    append_union(right, out);
+                }
+                term => out.push(term.clone()),
+            }
+        }
+        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
+            && a.iter().any(|e| matches!(unwrapped(e), Expr::Bin(Op::Union, _, _)))
+        {
+            let mut references = Vec::new();
+            for expr in a {
+                append_union(expr, &mut references);
+            }
+            return self.call(f, &references);
+        }
+        // Scalar aggregates consume each sheet of a 3D range and every entry of
+        // a constant array. Other functions retain their own argument semantics.
+        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
+            && a.iter().any(|e| Self::is_matrix_expression(e)
+                || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
+                || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
+        {
+            let mut expanded = Vec::new();
+            for expr in a {
+                match expr {
+                    Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase()) => {
+                        let area = self.wb.named(name).ok_or(err::NO_NAME)?;
+                        let last = self.wb.name_last_sheet[&name.to_uppercase()];
+                        for sheet in area.sheet.min(last)..=area.sheet.max(last) {
+                            let cell = |row, col| CRef { sheet: sheet as i32, row, col, flags: 0 };
+                            expanded.push(Expr::Range(cell(area.r1, area.c1), cell(area.r2, area.c2)));
+                        }
+                    }
+                    Expr::Range(x, y) if x.sheet != y.sheet => {
+                        let first = self.wb.resolve(x, self.sheet).ok_or(err::NO_REF)?;
+                        let last = self.wb.resolve(y, self.sheet).ok_or(err::NO_REF)?;
+                        for index in first.min(last)..=first.max(last) {
+                            let sheet = index as i32;
+                            expanded.push(Expr::Range(CRef { sheet, ..*x }, CRef { sheet, ..*y }));
+                        }
+                    }
+                    expression if Self::is_matrix_expression(expression) => {
+                        let rows = self.matrix(expression)?.ok_or(err::ILLEGAL_ARGUMENT)?;
+                        for value in rows.into_iter().flatten() {
+                            match value {
+                                Value::Num(n) => expanded.push(Expr::Num(n)),
+                                Value::Bool(b) => expanded.push(Expr::Num(b as u8 as f64)),
+                                Value::Text(t) if f == CountA => expanded.push(Expr::Str(t)),
+                                Value::Err(code) => expanded.push(Expr::Err(code)),
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => expanded.push(expr.clone()),
+                }
+            }
+            return self.call(f, &expanded);
+        }
         match f {
+            Subtotal => self.subtotal(a),
+            Complex | ImReal | Imaginary | ImAbs | ImArgument | ImConjugate | ImCos | ImCosh | ImCot
+            | ImCsc | ImCsch | ImDiv | ImExp | ImLn | ImLog10 | ImLog2 | ImPower | ImProduct | ImSec
+            | ImSech | ImSin | ImSinh | ImSqrt | ImSub | ImSum | ImTan => self.complex(f, a),
+            TextFn => {
+                argc(a, 2, 2)?;
+                let pattern = self.text(&a[1])?;
+                text(value::format_pattern(self.num(&a[0])?, &pattern, self.wb.null_date)?)
+            }
+            Roman => {
+                argc(a, 1, 2)?;
+                let mut n = self.num(&a[0])?.trunc() as i32;
+                let mode = self.opt_num(a, 1, 0.0)?.trunc() as i32;
+                if !(0..=3999).contains(&n) || !(0..=4).contains(&mode) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let symbols = [(1000, 'M'), (500, 'D'), (100, 'C'), (50, 'L'), (10, 'X'), (5, 'V'), (1, 'I')];
+                let mut result = String::new();
+                for (index, &(unit, symbol)) in symbols.iter().enumerate() {
+                    while n >= unit {
+                        n -= unit;
+                        result.push(symbol);
+                    }
+                    let start = index + 2 - index % 2;
+                    if start < symbols.len() && n >= unit - symbols[start].0 {
+                        let mut smaller = start;
+                        while smaller < (start + mode as usize).min(symbols.len() - 1) && n >= unit - symbols[smaller + 1].0 {
+                            smaller += 1;
+                        }
+                        result.push(symbols[smaller].1);
+                        result.push(symbol);
+                        n -= unit - symbols[smaller].0;
+                    }
+                }
+                text(result)
+            }
+            Indirect => {
+                argc(a, 1, 2)?;
+                let address = self.text(&a[0])?;
+                if self.opt_num(a, 1, 1.0)? == 0.0 {
+                    return self.indirect_r1c1(address.trim());
+                }
+                let address = address.trim();
+                let normalized;
+                let target = if let Some((sheet, cell)) = address.rsplit_once('!') {
+                    let sheet = sheet.strip_prefix('$').unwrap_or(sheet);
+                    let quoted = if sheet.starts_with('\'') && sheet.ends_with('\'') {
+                        sheet.to_string()
+                    } else {
+                        format!("'{}'", sheet.replace('\'', "''"))
+                    };
+                    normalized = format!("{quoted}.{cell}");
+                    normalized.as_str()
+                } else {
+                    address
+                };
+                let target = self.wb.compile(target, false).map_err(|_| err::NO_REF)?;
+                match target {
+                    Expr::Ref(_) | Expr::Range(..) | Expr::Name(_) => {
+                        self.range(&target).map(Arg::R).map_err(|_| err::NO_REF)
+                    }
+                    _ => Err(err::NO_REF),
+                }
+            }
+            Offset => {
+                argc(a, 3, 5)?;
+                let base = self.range(&a[0])?;
+                let axis = |first: u32, last: u32, delta: f64, size: usize, limit: u32| {
+                    let start = first as f64 + delta.trunc();
+                    let length = self.opt_num(a, size, (last - first + 1) as f64)?.trunc();
+                    if start < 0.0 || length < 1.0 || start + length > limit as f64 {
+                        return Err(err::NO_REF);
+                    }
+                    Ok((start as u32, (start + length - 1.0) as u32))
+                };
+                let (r1, r2) = axis(base.r1, base.r2, self.num(&a[1])?, 3, crate::formula::MAX_ROW)?;
+                let (c1, c2) = axis(base.c1, base.c2, self.num(&a[2])?, 4, crate::formula::MAX_COL)?;
+                Ok(Arg::R(Area { sheet: base.sheet, r1, r2, c1, c2 }))
+            }
+            DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet | DStDev | DStDevP | DVar | DVarP => self.database(f, a),
+            Pv | Fv | Pmt | Nper => self.annuity(f, a),
+            Ipmt | Ppmt => self.loan_components(f, a),
+            Irr => {
+                argc(a, 1, 2)?;
+                self.range(&a[0])?;
+                let flows = self.nums(&a[..1])?;
+                solve_return(&flows, |index| index as f64, || self.opt_num(a, 1, 0.1))
+            }
+            Xirr => {
+                argc(a, 2, 3)?;
+                let (flows, periods) = self.dated_flows(&a[0], &a[1])?;
+                if periods.iter().any(|&period| period < 0.0) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                solve_return(&flows, |index| periods[index], || self.opt_num(a, 2, 0.1))
+            }
+            Xnpv => {
+                argc(a, 3, 3)?;
+                let rate = self.num(&a[0])?;
+                if rate <= -1.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let (flows, periods) = self.dated_flows(&a[1], &a[2])?;
+                let log_rate = rate.ln_1p();
+                let (mut value, mut magnitude) = (0.0, 0.0);
+                for (amount, period) in flows.into_iter().zip(periods) {
+                    let term = amount * (-period * log_rate).exp();
+                    value += term;
+                    magnitude += term.abs();
+                }
+                if magnitude.is_finite() && value.abs() <= magnitude * (4.0 * f64::EPSILON) {
+                    return num(0.0);
+                }
+                num(value)
+            }
+            Mirr => {
+                argc(a, 3, 3)?;
+                let flows = self.nums(&a[..1])?;
+                let financing = 1.0 + self.num(&a[1])?;
+                let reinvestment = 1.0 + self.num(&a[2])?;
+                if financing <= 0.0 || reinvestment <= 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let mut present_cost = 0.0;
+                let mut future_return = 0.0;
+                let mut discount = 1.0;
+                for flow in &flows {
+                    future_return = future_return * reinvestment + flow.max(0.0);
+                    present_cost -= flow.min(0.0) * discount;
+                    discount /= financing;
+                }
+                if flows.len() < 2 || present_cost == 0.0 || future_return == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                num(((future_return.ln() - present_cost.ln()) / (flows.len() - 1) as f64).exp_m1())
+            }
+            Npv => {
+                argc(a, 2, 255)?;
+                let base = 1.0 + self.num(&a[0])?;
+                if base == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                let mut discount = 1.0;
+                let mut total = 0.0;
+                self.each_num(&a[1..], &mut |cash| {
+                    discount /= base;
+                    total += cash * discount;
+                })?;
+                num(total)
+            }
+            Sln | Syd => {
+                let size = if f == Sln { 3 } else { 4 };
+                argc(a, size, size)?;
+                let amount = self.num(&a[0])? - self.num(&a[1])?;
+                let life = self.num(&a[2])?;
+                if life == 0.0 {
+                    return Err(err::DIV_ZERO);
+                }
+                if f == Sln {
+                    num(amount / life)
+                } else {
+                    let period = self.num(&a[3])?;
+                    num(amount * 2.0 * (life - period + 1.0) / (life * (life + 1.0)))
+                }
+            }
             Sum => {
                 let mut s = 0.0;
                 self.each_num(a, &mut |n| s += n)?;
@@ -615,6 +2012,7 @@ impl<'a> Ctx<'a> {
                 })?;
                 num((area.r2 - area.r1 + 1) as f64 * (area.c2 - area.c1 + 1) as f64 - filled)
             }
+            SumIfs | CountIfs | AverageIfs => self.aggregate_criteria(f, a),
             SumIf => num(self.conditional(a, true)?.0),
             CountIf => num(self.conditional(a, false)?.1),
             AverageIf => {
@@ -626,30 +2024,66 @@ impl<'a> Ctx<'a> {
             }
             SumProduct => {
                 argc(a, 1, 255)?;
-                let areas = a.iter().map(|e| self.range(e)).collect::<Result<Vec<_>, _>>()?;
-                let (rows, cols) = (areas[0].r2 - areas[0].r1, areas[0].c2 - areas[0].c1);
-                if areas.iter().any(|x| x.r2 - x.r1 != rows || x.c2 - x.c1 != cols) {
-                    return Err(err::NO_VALUE);
+                enum Grid {
+                    Range(Area),
+                    Values(Vec<Vec<Value>>),
+                }
+                let mut grids = Vec::new();
+                let mut shape = None;
+                for expr in a {
+                    let mut operation = expr;
+                    while let Expr::Paren(inner) = operation {
+                        operation = inner;
+                    }
+                    let matrix = match operation {
+                        Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow |
+                            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, _, _) =>
+                            Some(self.native_matrix(operation)?),
+                        _ => self.matrix(expr)?,
+                    };
+                    let (grid, dimensions) = if let Some(rows) = matrix {
+                        let dimensions = (rows.len() as u32, rows[0].len() as u32);
+                        (Grid::Values(rows), dimensions)
+                    } else {
+                        match self.eval(expr) {
+                            Arg::R(area) => (Grid::Range(area), (area.r2 - area.r1 + 1, area.c2 - area.c1 + 1)),
+                            Arg::V(Value::Err(error)) => return Err(error),
+                            Arg::V(value) => (Grid::Values(vec![vec![value]]), (1, 1)),
+                        }
+                    };
+                    if shape.replace(dimensions).is_some_and(|previous| previous != dimensions) {
+                        return Err(err::NO_VALUE);
+                    }
+                    grids.push(grid);
                 }
                 let mut total = 0.0;
-                self.each_cell(&areas[0], &mut |r, c, cell| {
-                    let mut p = match self.wb.cell_value(cell) {
-                        Value::Num(n) => n,
-                        Value::Bool(b) => b as u8 as f64,
-                        Value::Err(e) => return Err(e),
-                        _ => return Ok(()),
-                    };
-                    for x in &areas[1..] {
-                        match self.wb.value_at(x.sheet, x.r1 + (r - areas[0].r1), x.c1 + (c - areas[0].c1)) {
-                            Value::Num(n) => p *= n,
-                            Value::Bool(b) => p *= b as u8 as f64,
+                let mut accumulate = |row: u32, col: u32| -> Result<(), u16> {
+                    let mut product = 1.0;
+                    for grid in &grids {
+                        let value = match grid {
+                            Grid::Range(area) => self.wb.value_at(area.sheet, area.r1 + row, area.c1 + col),
+                            Grid::Values(rows) => rows[row as usize][col as usize].clone(),
+                        };
+                        match value {
+                            Value::Num(n) => product *= n,
+                            Value::Bool(b) => product *= b as u8 as f64,
                             Value::Err(e) => return Err(e),
-                            _ => p = 0.0,
+                            _ => product = 0.0,
                         }
                     }
-                    total += p;
+                    total += product;
                     Ok(())
-                })?;
+                };
+                match &grids[0] {
+                    Grid::Range(area) => self.each_cell(area, &mut |r, c, _| accumulate(r - area.r1, c - area.c1))?,
+                    Grid::Values(rows) => {
+                        for r in 0..rows.len() {
+                            for c in 0..rows[r].len() {
+                                accumulate(r as u32, c as u32)?;
+                            }
+                        }
+                    }
+                }
                 num(total)
             }
             SumSq => {
@@ -787,6 +2221,8 @@ impl<'a> Ctx<'a> {
                 };
                 num(steps * sig)
             }
+            Slope | Intercept | Forecast | Steyx | Correl | Pearson | Rsq | Covar =>
+                self.paired_statistic(f, a),
             Median | StDev | StDevP | Var | VarP => {
                 let mut v = self.nums(a)?;
                 let n = v.len() as f64;
@@ -1068,7 +2504,14 @@ impl<'a> Ctx<'a> {
                 if let Value::Err(e) = key {
                     return Err(e);
                 }
-                let items = self.vector(&self.range(&a[1])?)?;
+                let items = if let Some(matrix) = self.matrix(&a[1])? {
+                    if matrix.len() > 1 && matrix[0].len() > 1 {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    matrix.into_iter().flatten().enumerate().map(|(i, value)| (i as u32 + 1, value)).collect()
+                } else {
+                    self.vector(&self.range(&a[1])?)?
+                };
                 let mode = self.opt_num(a, 2, 1.0)?;
                 let mode = if mode > 0.0 {
                     1
@@ -1079,8 +2522,32 @@ impl<'a> Ctx<'a> {
                 };
                 num(self.lookup(&key, &items, mode)? as f64)
             }
+            MMult => Ok(Arg::V(self.multiply_matrices(a)?[0][0].clone())),
+            MInverse => {
+                let (_, inverse) = self.square_matrix(a, true)?;
+                Ok(Arg::V(inverse.ok_or(err::ILLEGAL_ARGUMENT)?[0][0].clone()))
+            }
+            MDeterm => num(self.square_matrix(a, false)?.0),
+            Frequency => num(self.frequency(a)?[0] as f64),
+            Linest => Ok(Arg::V(self.linest(a)?[0][0].clone())),
+            Transpose => {
+                let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
+                Ok(Arg::V(matrix.into_iter().next().unwrap().into_iter().next().unwrap()))
+            }
             Index => {
                 argc(a, 1, 3)?;
+                if let Some(matrix) = self.matrix(&a[0])? {
+                    let mut row = self.opt_num(a, 1, 0.0)?.floor();
+                    let mut col = self.opt_num(a, 2, 0.0)?.floor();
+                    if a.len() == 2 && matrix.len() == 1 && matrix[0].len() > 1 {
+                        col = row;
+                        row = 0.0;
+                    }
+                    if row < 0.0 || col < 0.0 || row > matrix.len() as f64 || col > matrix[0].len() as f64 {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    return Ok(Arg::V(matrix[(row as usize).saturating_sub(1)][(col as usize).saturating_sub(1)].clone()));
+                }
                 let t = self.range(&a[0])?;
                 let mut r = self.opt_num(a, 1, 0.0)?.floor();
                 let mut c = self.opt_num(a, 2, 0.0)?.floor();
@@ -1122,6 +2589,9 @@ impl<'a> Ctx<'a> {
             }
             Rows | Columns => {
                 argc(a, 1, 1)?;
+                if let Some(matrix) = self.matrix(&a[0])? {
+                    return num(if f == Rows { matrix.len() } else { matrix[0].len() } as f64);
+                }
                 let t = self.range(&a[0])?;
                 num(if f == Rows { t.r2 - t.r1 } else { t.c2 - t.c1 } as f64 + 1.0)
             }
@@ -1160,15 +2630,49 @@ impl<'a> Ctx<'a> {
                 argc(a, 0, 0)?;
                 num(self.wb.now)
             }
-            Weekday => {
-                argc(a, 1, 2)?;
+            Workday | NetworkDays => self.business_days(f, a),
+            EDate | EoMonth => {
+                if a.len() != 2 {
+                    return Err(err::ILLEGAL_PARAMETER);
+                }
+                let start = self.num(&a[0])?.trunc();
+                let offset = self.num(&a[1])?.trunc() as i64;
+                let (year, month, day) = value::serial_to_ymd(start, self.wb.null_date)
+                    .ok_or(err::ILLEGAL_ARGUMENT)?;
+                let absolute_month = (year * 12 + month - 1).checked_add(offset).ok_or(err::ILLEGAL_ARGUMENT)?;
+                let year = absolute_month.div_euclid(12);
+                let month = absolute_month.rem_euclid(12) + 1;
+                if !(1..=9999).contains(&year) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let last = value::days_in_month(year, month);
+                let day = if f == EoMonth { last } else { day.min(last) };
+                num((value::days_from_civil(year, month, day) - self.wb.null_date) as f64)
+            }
+            Weekday | WeekNum => {
+                argc(a, if f == WeekNum { 2 } else { 1 }, 2)?;
                 let serial = self.num(&a[0])?;
                 let kind = self.opt_num(a, 1, 1.0)?.floor();
                 if !serial.is_finite() || serial.abs() > 4.0e6 {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
+                let date = serial.floor() as i64 + self.wb.null_date;
+                if f == WeekNum {
+                    // OpenOffice's WEEKNUM uses four days for the opening week.
+                    let first_day = i64::from(kind != 1.0);
+                    let (year, _, _) = value::civil_from_days(date);
+                    let week_start = |year| {
+                        let january = value::days_from_civil(year, 1, 1);
+                        let preceding = (january + 4 - first_day).rem_euclid(7);
+                        january - preceding + if preceding > 3 { 7 } else { 0 }
+                    };
+                    let start = week_start(year);
+                    let next = week_start(year + 1);
+                    let base = if date < start { week_start(year - 1) } else if date >= next { next } else { start };
+                    return num((1 + (date - base) / 7) as f64);
+                }
                 // 1970-01-01 was a Thursday; 0 = Monday here.
-                let monday0 = (serial.floor() as i64 + self.wb.null_date + 3).rem_euclid(7);
+                let monday0 = (date + 3).rem_euclid(7);
                 num(match kind as i64 {
                     1 => (monday0 + 1) % 7 + 1,
                     2 => monday0 + 1,
@@ -1197,6 +2701,40 @@ impl<'a> Ctx<'a> {
             Days => {
                 argc(a, 2, 2)?;
                 num(self.num(&a[0])? - self.num(&a[1])?)
+            }
+            Days360 => {
+                argc(a, 2, 3)?;
+                let start = self.serial_parts(&a[0])?;
+                let end = self.serial_parts(&a[1])?;
+                let european = truthy(self.opt_num(a, 2, 0.0)?);
+                num(days_360(start, end, european) as f64)
+            }
+            YearFrac => {
+                argc(a, 2, 3)?;
+                let first = self.serial_parts(&a[0])?;
+                let second = self.serial_parts(&a[1])?;
+                let (start, end) = if first <= second { (first, second) } else { (second, first) };
+                let start_day = value::days_from_civil(start.0, start.1, start.2);
+                let end_day = value::days_from_civil(end.0, end.1, end.2);
+                let elapsed = (end_day - start_day) as f64;
+                let basis = self.opt_num(a, 2, 0.0)?.trunc() as i64;
+                num(match basis {
+                    0 | 4 => days_360(start, end, basis == 4) as f64 / 360.0,
+                    2 => elapsed / 360.0,
+                    3 => elapsed / 365.0,
+                    1 => {
+                        let length = (337 + value::days_in_month(start.0, 2)) as f64;
+                        let years = end.0 - start.0;
+                        // An anniversary of 29 February falls on 1 March in a common year.
+                        let anniversary = value::days_from_civil(end.0, start.1, 1) + start.2 - 1;
+                        if years == 1 && end_day < anniversary {
+                            elapsed / length
+                        } else {
+                            years as f64 + (end_day - anniversary) as f64 / length
+                        }
+                    }
+                    _ => return Err(err::ILLEGAL_ARGUMENT),
+                })
             }
             Rank => {
                 argc(a, 2, 3)?;
