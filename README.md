@@ -449,7 +449,10 @@ This check found more defects, all fixed and now tests:
   and editing chart series, axes and layout remain open.
 - Imported ODS iteration settings run static circular formulas within the saved convergence tolerance.
   Cycles involving computed addresses and general spilling arrays remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
-  criteria, common financial and complex functions, constant arrays, multi-sheet aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks. The original 880 exclusions included volatile
+  criteria, common financial and complex functions, constant arrays, multi-sheet
+  aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks. `XIRR` and
+  `XNPV` handle irregular payment dates using the actual day difference and a
+  365-day basis. The original 880 exclusions included volatile
   values and dependent formulas.
 - Offline Chromium tests exercised the ODS file input, editing, download and reopen.
   OpenOffice 4.1.17 recalculated the exported workbooks. The operating system's file

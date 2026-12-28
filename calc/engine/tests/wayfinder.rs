@@ -1506,3 +1506,29 @@ fn authored_range_list_tracks_a_source_moved_before_saving() {
     wb.undo().unwrap();
     assert_eq!(&*wb.validations[&validated], "cell-content-is-in-list([$'Allowed Values'.$A$1:.$A$3])");
 }
+
+#[test]
+fn irregular_finance_pairs_payments_with_their_original_dates() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "-1000"), ("A2", "400"), ("A3", "800"),
+        ("B1", "=DATE(2024;1;1)"), ("B2", "=DATE(2024;7;1)"), ("B3", "=DATE(2025;3;1)"),
+        ("D1", "=XIRR(A1:A3;B1:B3)"),
+        ("D2", "=XNPV(0.1;A1:A3;B1:B3)"),
+        ("D3", "=XNPV(D1;A1:A3;B1:B3)"),
+        ("D4", "=XNPV(0.1;A1:A3;B1:B2)"),
+        ("D5", "=COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR(A1:A3;B1:B3;-0.3)"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let result = |address| show(&wb, address).parse::<f64>().unwrap();
+    assert!((result("D1") - 0.2158898738157778).abs() < 1e-10);
+    assert!((result("D2") - 97.40186518460098).abs() < 1e-8);
+    assert!(result("D3").abs() < 1e-8);
+    assert!((result("D5") - result("D1")).abs() < 1e-10);
+    assert_eq!(show(&wb, "D4"), "Err:502");
+    set(&mut wb, "A2", "");
+    assert!((show(&wb, "D2").parse::<f64>().unwrap() + 284.03296811553264).abs() < 1e-8);
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "D2"), show(&wb, "D2"));
+}

@@ -89,6 +89,7 @@ funcs! {
     Time => "TIME", Days => "DAYS",
     Rank => "RANK", Address => "ADDRESS", FormulaFn => "FORMULA", Hyperlink => "HYPERLINK",
     Unichar => "UNICHAR", Unicode => "UNICODE", Rand => "RAND",
+    Xirr => "XIRR", Xnpv => "XNPV",
 }
 
 thread_local! {
@@ -96,7 +97,11 @@ thread_local! {
 }
 
 pub fn func_by_name(upper: &str) -> Option<F> {
-    BY_NAME.with(|m| m.borrow().get(upper).copied())
+    match upper {
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR" => Some(F::Xirr),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXNPV" => Some(F::Xnpv),
+        _ => BY_NAME.with(|m| m.borrow().get(upper).copied()),
+    }
 }
 
 pub fn func_name(f: F) -> &'static str {

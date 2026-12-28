@@ -46,6 +46,55 @@ fn num(v: f64) -> Result<Arg, u16> {
     finite(v).map(|v| Arg::V(Value::Num(v)))
 }
 
+fn solve_return(flows: &[f64], period: impl Fn(usize) -> f64,
+    guess: impl FnOnce() -> Result<f64, u16>,
+) -> Result<Arg, u16> {
+    if !flows.iter().any(|&n| n < 0.0) || !flows.iter().any(|&n| n > 0.0) {
+        return Err(err::ILLEGAL_ARGUMENT);
+    }
+    let guess = guess()?;
+    if guess <= -1.0 {
+        return Err(err::ILLEGAL_ARGUMENT);
+    }
+    let mut scale = 0.0_f64;
+    let (mut first, mut last) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (index, amount) in flows.iter().enumerate().filter(|&(_, &n)| n != 0.0) {
+        scale = scale.max(amount.abs());
+        let t = period(index);
+        first = first.min(t);
+        last = last.max(t);
+    }
+    // In log(1 + rate), all trial rates stay above -100%.
+    let mut point = guess.ln_1p();
+    for _ in 0..100 {
+        let (mut sum, mut gradient, mut absolute_sum) = (0.0, 0.0, 0.0);
+        // Factor out the largest exponential to keep extreme discount terms finite.
+        let offset = if point < 0.0 { last } else { first };
+        for (index, &amount) in flows.iter().enumerate() {
+            if amount == 0.0 {
+                continue;
+            }
+            let distance = offset - period(index);
+            let term = amount / scale * (distance * point).exp();
+            absolute_sum += term.abs();
+            sum += term;
+            gradient += distance * term;
+        }
+        if sum.abs() <= absolute_sum * 1e-12 {
+            return num(point.exp_m1());
+        }
+        if gradient == 0.0 || !gradient.is_finite() {
+            break;
+        }
+        let next = point - (sum / gradient).clamp(-1.0, 1.0);
+        if !next.is_finite() {
+            break;
+        }
+        point = next;
+    }
+    Err(err::ILLEGAL_FP)
+}
+
 // Not-a-number becomes #VALUE!, overflow becomes #NUM!.
 fn finite(v: f64) -> Result<f64, u16> {
     if v.is_finite() {
@@ -630,6 +679,25 @@ impl<'a> Ctx<'a> {
             .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect())
     }
 
+    fn dated_flows(&self, values: &Expr, dates: &Expr) -> Result<(Vec<f64>, Vec<f64>), u16> {
+        let amounts: Vec<f64> = self.matrix_argument(values)?.into_iter().flatten()
+            .map(|cell| self.to_num(&cell)).collect::<Result<_, _>>()?;
+        let mut dates: Vec<f64> = self.matrix_argument(dates)?.into_iter().flatten()
+            .map(|cell| match cell {
+                Value::Num(date) => Ok(date.floor()),
+                Value::Err(error) => Err(error),
+                _ => Err(err::ILLEGAL_ARGUMENT),
+            }).collect::<Result<_, _>>()?;
+        if amounts.len() != dates.len() || dates.is_empty() {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let first = dates[0];
+        for date in &mut dates {
+            *date = (*date - first) / 365.0;
+        }
+        Ok((amounts, dates))
+    }
+
     fn frequency_numbers(&self, expr: &Expr) -> Result<Vec<f64>, u16> {
         let Some(matrix) = self.matrix(expr)? else {
             return self.nums(std::slice::from_ref(expr));
@@ -1208,48 +1276,34 @@ impl<'a> Ctx<'a> {
                 argc(a, 1, 2)?;
                 self.range(&a[0])?;
                 let flows = self.nums(&a[..1])?;
-                if !flows.iter().any(|&n| n < 0.0) || !flows.iter().any(|&n| n > 0.0) {
+                solve_return(&flows, |index| index as f64, || self.opt_num(a, 1, 0.1))
+            }
+            Xirr => {
+                argc(a, 2, 3)?;
+                let (flows, periods) = self.dated_flows(&a[0], &a[1])?;
+                if periods.iter().any(|&period| period < 0.0) {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
-                let scale = flows.iter().fold(0.0f64, |m, n| m.max(n.abs()));
-                // Solve in log(1 + rate) so Newton steps stay above -100%.
-                let guess = self.opt_num(a, 1, 0.1)?;
-                if guess <= -1.0 {
+                solve_return(&flows, |index| periods[index], || self.opt_num(a, 2, 0.1))
+            }
+            Xnpv => {
+                argc(a, 3, 3)?;
+                let rate = self.num(&a[0])?;
+                if rate <= -1.0 {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
-                let mut point = guess.ln_1p();
-                for _ in 0..100 {
-                    let (mut sum, mut gradient, mut absolute_sum) = (0.0, 0.0, 0.0);
-                    // Factor out the largest exponential to avoid overflowing
-                    // when the candidate rate is very close to -100%.
-                    let offset = if point < 0.0 {
-                        flows.iter().rposition(|&amount| amount != 0.0).unwrap() as f64
-                    } else {
-                        flows.iter().position(|&amount| amount != 0.0).unwrap() as f64
-                    };
-                    for (index, &amount) in flows.iter().enumerate() {
-                        if amount == 0.0 {
-                            continue;
-                        }
-                        let period = index as f64;
-                        let term = amount / scale * ((offset - period) * point).exp();
-                        absolute_sum += term.abs();
-                        sum += term;
-                        gradient += (offset - period) * term;
-                    }
-                    if sum.abs() <= absolute_sum * 1e-12 {
-                        return num(point.exp_m1());
-                    }
-                    if gradient == 0.0 || !gradient.is_finite() {
-                        break;
-                    }
-                    let next = point - (sum / gradient).clamp(-1.0, 1.0);
-                    if !next.is_finite() {
-                        break;
-                    }
-                    point = next;
+                let (flows, periods) = self.dated_flows(&a[1], &a[2])?;
+                let log_rate = rate.ln_1p();
+                let (mut value, mut magnitude) = (0.0, 0.0);
+                for (amount, period) in flows.into_iter().zip(periods) {
+                    let term = amount * (-period * log_rate).exp();
+                    value += term;
+                    magnitude += term.abs();
                 }
-                Err(err::ILLEGAL_FP)
+                if magnitude.is_finite() && value.abs() <= magnitude * (4.0 * f64::EPSILON) {
+                    return num(0.0);
+                }
+                num(value)
             }
             Mirr => {
                 argc(a, 3, 3)?;
