@@ -189,6 +189,48 @@ pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
     }
 }
 
+/// Build a standalone analysis snapshot without touching the open document or its history.
+/// Fields prefixed with n are numeric totals. All other fields are literal labels or text.
+/// # Safety
+/// The input buffer must contain len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_export_table(ptr: *const u8, len: usize) -> i32 {
+    let mut book = Workbook::new();
+    book.tracking = false;
+    book.sheets[0].name = "Analysis".into();
+    let mut widths = Vec::new();
+    for (row, line) in input(ptr, len).split('\n').enumerate() {
+        for (col, field) in line.split('\t').enumerate() {
+            if row >= formula::MAX_ROW as usize || col >= formula::MAX_COL as usize {
+                out(b"The analysis exceeds the sheet size.".to_vec());
+                return 0;
+            }
+            if widths.len() <= col {
+                widths.resize(col + 1, 96);
+            }
+            if field.is_empty() {
+                continue;
+            }
+            let (kind, content) = field.split_at(field.chars().next().unwrap().len_utf8());
+            widths[col] = widths[col].max((content.chars().take(48).count() as u32 + 2) * 8);
+            let entry = if kind == "n" && content.parse::<f64>().is_ok_and(f64::is_finite) {
+                content.to_string()
+            } else {
+                format!("'{content}")
+            };
+            if let Err(error) = book.set_deferred(0, row as u32, col as u32, &entry) {
+                out(error.into_bytes());
+                return 0;
+            }
+        }
+    }
+    for (col, width) in widths.into_iter().enumerate() {
+        book.widths.insert((0, col as u32), width);
+    }
+    out(ods::save(&book));
+    1
+}
+
 /// Writes the workbook as an .ods file into the output buffer. A workbook opened from a
 /// file is saved into a copy of that file, so its formatting and other parts are kept.
 /// Returns 1 with the file bytes, or 0 with a message.
@@ -268,6 +310,14 @@ pub extern "C" fn wb_info() {
             json_string(text, &mut s);
         }
         s.push('}');
+        s.push_str(",\"widths\":[");
+        for (i, ((sheet, col), width)) in wb.widths.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},{col},{width}]"));
+        }
+        s.push(']');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -289,6 +339,11 @@ pub extern "C" fn wb_info() {
 #[no_mangle]
 pub unsafe extern "C" fn wb_comment(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().comment(sheet as u16, row, col, input(ptr, len))))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_resize(sheet: u32, col: u32, pixels: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().resize_column(sheet as u16, col, pixels)))
 }
 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.
@@ -509,6 +564,23 @@ pub extern "C" fn wb_sort(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, key_co
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.sort_range(area(sheet, r1, c1, r2, c2), key_col, ascending != 0)
+    }))
+}
+
+/// Sort by a primary and optional secondary column as a single undoable operation.
+#[no_mangle]
+pub extern "C" fn wb_sort_keys(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    first: u32, ascending: u32, second: u32, second_ascending: u32, case_sensitive: u32,
+) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        let mut keys = vec![(first, ascending != 0)];
+        if second < formula::MAX_COL && first != second {
+            keys.push((second, second_ascending != 0));
+        }
+        wb.sort_by_columns(area(sheet, r1, c1, r2, c2), &keys, case_sensitive != 0)
     }))
 }
 

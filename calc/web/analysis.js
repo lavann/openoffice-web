@@ -1,12 +1,15 @@
 'use strict';
 
-function openAnalysis(headings, readRows, $) {
+function openAnalysis(headings, readRows, $, saveOds) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), query = $('filterText'), group = $('groupColumn');
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
+  const pivot = $('pivotColumn');
+  const exportOds = $('exportOds');
   const size = 100;
   let page = 0, generation = 0, output = [], headers = [], largest = 0;
+  let numericValues = new Map();
   function columns(select, extra) {
     select.replaceChildren();
     if (extra) select.append(new Option(extra, '-1'));
@@ -14,6 +17,8 @@ function openAnalysis(headings, readRows, $) {
   }
   columns(filter, 'All columns');
   columns(group, 'Show rows');
+  columns(pivot, 'None');
+  pivot.value = '-1';
   columns(value);
   value.selectedIndex = headings.length - 1;
   query.value = '';
@@ -21,7 +26,7 @@ function openAnalysis(headings, readRows, $) {
 
   function render() {
     table.replaceChildren();
-    const grouped = group.value !== '-1';
+    const grouped = group.value !== '-1' && pivot.value === '-1';
     const row = table.insertRow();
     for (const label of grouped ? [...headers, 'Magnitude'] : headers) {
       const cell = document.createElement('th');
@@ -43,7 +48,7 @@ function openAnalysis(headings, readRows, $) {
     }
     previous.disabled = page === 0;
     next.disabled = (page + 1) * size >= output.length;
-    download.disabled = !output.length;
+    exportOds.disabled = download.disabled = !output.length;
     table.parentElement.scrollTop = 0;
   }
 
@@ -52,10 +57,12 @@ function openAnalysis(headings, readRows, $) {
     const filterIndex = Number(filter.value), groupIndex = Number(group.value), valueIndex = Number(value.value);
     const needle = query.value.toLowerCase(), method = operation.value;
     const grouped = groupIndex >= 0;
-    value.disabled = operation.disabled = !grouped;
-    previous.disabled = next.disabled = download.disabled = true;
-    const groups = new Map(), rows = [];
+    pivot.disabled = value.disabled = operation.disabled = !grouped;
+    const pivotIndex = grouped ? Number(pivot.value) : -1;
+    previous.disabled = next.disabled = exportOds.disabled = download.disabled = true;
+    const groups = new Map(), rows = [], categories = new Set();
     let scanned = 0, matched = 0;
+    const numbers = new Map();
     for await (const row of readRows()) {
       if (++scanned % 4096 === 0) {
         status.textContent = 'Reading ' + scanned.toLocaleString() + ' rows…';
@@ -66,12 +73,21 @@ function openAnalysis(headings, readRows, $) {
         && cell.text.toLowerCase().includes(needle))) continue;
       matched++;
       if (!grouped) {
+        row.forEach((cell, index) => {
+          if (cell.number !== null) numbers.set(rows.length * headings.length + index, cell.number);
+        });
         rows.push(row.map(cell => cell.text));
         continue;
       }
       const key = row[groupIndex].text;
-      if (!groups.has(key)) groups.set(key, { count: 0, total: 0, min: Infinity, max: -Infinity });
-      const stats = groups.get(key), amount = row[valueIndex].number;
+      const category = pivotIndex < 0 ? '' : row[pivotIndex].text;
+      categories.add(category);
+      if (!groups.has(key)) groups.set(key, new Map());
+      const groupStats = groups.get(key);
+      if (!groupStats.has(category)) {
+        groupStats.set(category, { count: 0, total: 0, min: Infinity, max: -Infinity });
+      }
+      const stats = groupStats.get(category), amount = row[valueIndex].number;
       if (amount !== null) {
         stats.count++;
         stats.total += amount;
@@ -80,18 +96,35 @@ function openAnalysis(headings, readRows, $) {
       }
     }
     largest = 0;
-    for (const [key, stats] of groups) {
-      let result = stats.total;
-      if (method === 'Count') result = stats.count;
-      if (method === 'Average') result = stats.total / stats.count;
-      if (method === 'Min') result = stats.min;
-      if (method === 'Max') result = stats.max;
-      const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
-      largest = Math.max(largest, Math.abs(Number(shown)));
-      rows.push([key, shown]);
+    const columns = Array.from(categories);
+    if (columns.length > 1024 || groups.size * columns.length > 5000000) {
+      status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
+      table.replaceChildren();
+      return;
     }
-    headers = grouped ? [headings[groupIndex], method + ' of ' + headings[valueIndex]] : headings;
+    for (const [key, values] of groups) {
+      const fields = [key];
+      for (const column of columns) {
+        const stats = values.get(column);
+        if (!stats) {
+          fields.push('');
+          continue;
+        }
+        let result = stats.total;
+        if (method === 'Count') result = stats.count;
+        if (method === 'Average') result = stats.total / stats.count;
+        if (method === 'Min') result = stats.min;
+        if (method === 'Max') result = stats.max;
+        const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
+        largest = Math.max(largest, Math.abs(Number(shown)));
+        fields.push(shown);
+      }
+      rows.push(fields);
+    }
+    headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
+      ? [method + ' of ' + headings[valueIndex]] : columns)] : headings;
     output = rows;
+    numericValues = numbers;
     page = 0;
     status.textContent = matched.toLocaleString() + ' of ' + scanned.toLocaleString() + ' rows'
       + (grouped ? ' · ' + groups.size.toLocaleString() + ' groups' : '');
@@ -100,9 +133,30 @@ function openAnalysis(headings, readRows, $) {
 
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
-  for (const select of [filter, group, value, operation]) select.onchange = update;
+  for (const select of [filter, group, pivot, value, operation]) select.onchange = update;
   query.oninput = update;
-  dialog.onclose = () => { generation++; output = []; table.replaceChildren(); };
+  dialog.onclose = () => { generation++; output = []; numericValues.clear(); table.replaceChildren(); };
+  exportOds.onclick = async () => {
+    exportOds.disabled = true;
+    const run = generation;
+    try {
+      const grouped = group.value !== '-1';
+      const encode = (fields, row) => fields.map((field, i) => {
+        if (row >= 0 && !grouped && numericValues.has(row * headings.length + i)) {
+          return 'n' + numericValues.get(row * headings.length + i);
+        }
+        if (field === '') return '';
+        const type = grouped && row >= 0 && i > 0 ? 'n' : 't';
+        return type + field.replace(/[\r\n\t]/g, ' ');
+      }).join('\t');
+      const data = [encode(headers, -1), ...output.map(encode)].join('\n');
+      await saveOds(data);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      if (generation === run) exportOds.disabled = false;
+    }
+  };
   download.onclick = () => {
     const csv = fields => fields.map(field => {
       const safe = /^[=+@-]/.test(field) && !Number.isFinite(Number(field)) ? "'" + field : field;

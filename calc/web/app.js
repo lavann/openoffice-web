@@ -51,7 +51,7 @@
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
   let editing = false, editCell = null, editInitial = '', dragging = false, drawQueued = false;
   let headW = 46, rowScale = 1;
-  // Column widths the user has dragged, per sheet; not saved with the file.
+  // Live resize preview. Committed widths come back from the engine with undo history.
   const widths = new Map();
   let resizing = null, clip = null;
   let display = null, ops = [], merges = [], freezeRows = 0, freezeCols = 0;
@@ -176,6 +176,11 @@
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
     if (sheet >= info.sheets.length) sheet = 0;
+    if (!resizing) {
+      widths.clear();
+      for (const [index, column, width] of info.widths) widths.set(index + ':' + column, width);
+      widthSheet = -1;
+    }
     updateDisplay();
     tabs.replaceChildren();
     info.sheets.forEach((s, i) => {
@@ -672,7 +677,10 @@
   window.addEventListener('mouseup', () => {
     dragging = false;
     if (resizing) {
+      const { c, w } = resizing;
       resizing = null;
+      const width = Math.round(W(c));
+      if (width !== Math.round(w)) run('Resized column', () => call('wb_resize', sheet, c, width));
       layout();
     }
   });
@@ -727,7 +735,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -796,7 +804,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     if (copyCache) {
@@ -819,7 +827,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -962,8 +970,61 @@
         }
       }
     };
-    openAnalysis(headings, readRows, $);
+    openAnalysis(headings, readRows, $, async data => {
+      const reply = await send('wb_export_table', enc.encode(data));
+      if (!reply.result) throw new Error(reply.text);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([reply.bytes], { type: MIME }));
+      link.download = 'Analysis.ods';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    });
   }
+
+  $('sortOptions').addEventListener('click', async () => {
+    finishEdit();
+    const range = box(), target = sheet, version = documentVersion;
+    const dialog = $('sortDialog'), first = $('firstKey'), second = $('secondKey');
+    let heading = 0;
+    if (range.r1 === range.r2 && range.c1 === range.c2) {
+      const { text } = await call('wb_region', sheet, range.r1, range.c1);
+      [range.r1, range.c1, range.r2, range.c2, heading] = text.split('\t').map(Number);
+    }
+    range.r2 = Math.min(range.r2, info.sheets[target].rows - 1);
+    range.c2 = Math.min(range.c2, info.sheets[target].cols - 1);
+    if (range.r2 <= range.r1 || range.c2 < range.c1) {
+      say('Select at least two rows to sort.', true);
+      return;
+    }
+    const cells = new Map();
+    await screenCells(target, range.r1, range.c1, 1, range.c2 - range.c1 + 1, cells);
+    if (target !== sheet || version !== documentVersion) return;
+    $('sortHeading').checked = !!heading;
+    first.replaceChildren();
+    second.replaceChildren();
+    second.append(new Option('None', String(MAX_COL)));
+    for (let col = range.c1; col <= range.c2; col++) {
+      const cell = cells.get(range.r1 * MAX_COL + col);
+      const label = colName(col) + (cell?.text ? ' · ' + cell.text : '');
+      first.append(new Option(label, String(col)));
+      second.append(new Option(label, String(col)));
+    }
+    first.value = String(clamp(sel.c, range.c1, range.c2));
+    dialog.returnValue = 'cancel';
+    dialog.onclose = async () => {
+      if (dialog.returnValue !== 'sort' || version !== documentVersion) return;
+      const topRow = range.r1 + Number($('sortHeading').checked);
+      if (topRow >= range.r2) {
+        say('Select at least two data rows.', true);
+        return;
+      }
+      await run('Sorted rows', () => call('wb_sort_keys', target, topRow, range.c1, range.r2, range.c2,
+        Number(first.value), Number($('firstDirection').value), Number(second.value),
+        Number($('secondDirection').value), Number($('matchCase').checked)));
+      scroller.focus();
+    };
+    dialog.showModal();
+  });
 
   $('comment').addEventListener('click', () => {
     finishEdit();

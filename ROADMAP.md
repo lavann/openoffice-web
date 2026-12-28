@@ -25,7 +25,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   screenshots and wider coverage of custom number formats are pending. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
-- Sorting by more than one column, sort options, and filtering. Stage 6 for filtering.
+- Analyse filters and groups a table, including two-axis summaries. Native pivot objects
+  and embedded chart editing remain open. Stage 6.
 - The latest 44-file check excluded 334 formulas. Of these, 44 use unsupported features
   directly, 140 are volatile and 150 depend on exclusions. Stage 4 is in progress.
 - The worker ran the 300,000-order and full-height demo in a Node harness. The

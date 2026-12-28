@@ -215,13 +215,13 @@ What it does:
 - Undo and redo (Ctrl+Z, Ctrl+Y), 200 steps.
 - Copy and paste inside the workbook carries formulas and adjusts their references; cut and
   paste moves cells and every reference to them follows. Fill down and right (Ctrl+D, Ctrl+R).
-- Sort rows by a column, either direction. Insert and delete rows and columns; formulas
+- Sort by one or two columns, each in either direction. Choose whether to retain a heading row and match case. Insert and delete rows and columns; formulas
   everywhere are updated. Formats travel with copied, moved and sorted cells.
 - Saving after rows or columns have moved keeps the file's formatting, and the charts, print
   ranges and named ranges in it follow the cells.
-- Column widths can be dragged.
+- Drag column boundaries to resize. Width changes can be undone and are saved in ODS.
 - Select a table including its headings and choose **Analyse**. Filter by text, group by a
-  column, compare totals in the bar view or download the results as CSV. With a single
+  column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot. With a single
   cell selected, Calc uses the surrounding block. The analysis is a temporary view.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
@@ -392,9 +392,9 @@ This check found more defects, all fixed and now tests:
   affected (32 such formulas). Undoing the row and column steps makes it savable again.
 - After rows or columns move, conditional-format and validation conditions that mention cells
   are not updated, and a chart or image anchored to the page stays where it was.
-- Sorting uses one column and has no options. Column widths you drag are not saved. Cutting
-  to another sheet pastes values only. The Analyse view filters and groups rows with magnitude bars. Embedded charts remain open.
-- Iterative calculation, general spilling arrays and R1C1 indirect addresses remain open. Stage 4 now covers A1-style `INDIRECT`, `OFFSET`, database
+- Cutting to another sheet pastes values only. The analysis view produces static results.
+  Native pivot objects and embedded chart editing remain open.
+- Iterative calculation and general spilling arrays remain open. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet aggregates and common `TEXT` masks. The original 880 exclusions included volatile
   values and dependent formulas.
 - The Save button's file picker was not exercised by the automated browser run; saving was

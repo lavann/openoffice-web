@@ -805,8 +805,102 @@ fn content_xml(wb: &Workbook) -> String {
     out
 }
 
+// Split only column runs affected by a manual resize. The cell defaults, column
+// visibility and all unaffected columns remain as written by the normal save path.
+fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
+    if wb.widths.is_empty() {
+        return Ok(xml);
+    }
+    let mut prefix = String::from("ow_width_");
+    while xml.contains(&prefix) {
+        prefix.push('_');
+    }
+    let mut styles = String::new();
+    let mut output = String::with_capacity(xml.len());
+    let mut reader = Reader::new(&xml);
+    let mut copied = 0;
+    let mut sheet = 0u16;
+    let mut column = 0u32;
+    let mut in_columns = false;
+    let mut last = 0u32;
+    let mut declarations = |sheet: u16, start: u32, end: u32, attrs: &str, out: &mut String| {
+        let mut c = start;
+        while c < end {
+            let size = wb.widths.get(&(sheet, c));
+            let mut next = c + 1;
+            while next < end && wb.widths.get(&(sheet, next)) == size {
+                next += 1;
+            }
+            start_tag("table:table-column", attrs, &|key| {
+                key == "table:number-columns-repeated" || (size.is_some() && key == "table:style-name")
+            }, out);
+            if let Some(pixels) = size {
+                let name = format!("{prefix}{sheet}_{c}");
+                attr("table:style-name", &name, out);
+                styles.push_str("<style:style style:family=\"table-column\"");
+                attr("style:name", &name, &mut styles);
+                styles.push_str("><style:table-column-properties");
+                attr("style:column-width", &format!("{:.6}in", *pixels as f64 / 96.0), &mut styles);
+                styles.push_str("/></style:style>");
+            }
+            repeat_attr("table:number-columns-repeated", next - c, out);
+            out.push_str("/>");
+            c = next;
+        }
+    };
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", empty, .. } => {
+                column = 0;
+                last = wb.widths.keys().filter(|(s, _)| *s == sheet).map(|(_, c)| *c + 1).max().unwrap_or(0);
+                in_columns = !empty && last > 0;
+                sheet += 1;
+            }
+            Ev::Start { name: "table:table-column", attrs, empty } if in_columns => {
+                let n = xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1u32).max(1);
+                let end = column.saturating_add(n);
+                if (column..end.min(last)).any(|c| wb.widths.contains_key(&(sheet - 1, c))) {
+                    if !empty {
+                        reader.skip()?;
+                    }
+                    output.push_str(&xml[copied..start]);
+                    declarations(sheet - 1, column, end.min(MAX_COL), attrs, &mut output);
+                    copied = reader.pos();
+                }
+                column = end;
+            }
+            Ev::Start { name: "table:table-row" | "table:table-rows" | "table:table-header-rows" | "table:table-row-group", .. }
+            | Ev::End { name: "table:table" } if in_columns => {
+                if column < last {
+                    output.push_str(&xml[copied..start]);
+                    declarations(sheet - 1, column, last, "", &mut output);
+                    copied = start;
+                }
+                in_columns = false;
+            }
+            Ev::Start { name: "table:table-row", empty: false, .. } => reader.skip()?,
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    if let Some(i) = output.find("</office:automatic-styles>") {
+        output.insert_str(i, &styles);
+    } else {
+        let wrapper = format!("<office:automatic-styles>{styles}</office:automatic-styles>");
+        if let Some(i) = output.find("<office:automatic-styles/>") {
+            output.replace_range(i..i + "<office:automatic-styles/>".len(), &wrapper);
+        } else if let Some(i) = output.find("<office:body") {
+            output.insert_str(i, &wrapper);
+        }
+    }
+    Ok(output)
+}
+
 pub fn save(wb: &Workbook) -> Vec<u8> {
-    let content = content_xml(wb);
+    let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>",
@@ -2262,7 +2356,8 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let excluded = not_comparable(wb);
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
-    let mut patched = Some(patch_content(&xml, styles, wb, &excluded, original.sheets)?.into_bytes());
+    let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
+    let mut patched = Some(apply_widths(content, wb)?.into_bytes());
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {

@@ -19,6 +19,7 @@
   <span class="gap"></span>
   <button id="sortAsc" type="button" title="Sort the selected rows by the active cell's column, smallest first. With one cell selected, sorts the block of data around it.">Sort A&rarr;Z</button>
   <button id="sortDesc" type="button" title="Sort the selected rows by the active cell's column, largest first">Sort Z&rarr;A</button>
+  <button id="sortOptions" type="button">Sort options</button>
   <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
   <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
   <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
@@ -47,6 +48,18 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="sortDialog" aria-labelledby="sortTitle">
+  <form method="dialog">
+    <strong id="sortTitle">Sort rows</strong>
+    <label><input type="checkbox" id="sortHeading"> First row contains headings</label>
+    <div><label>Sort by <select id="firstKey"></select></label>
+      <select id="firstDirection" aria-label="First direction"><option value="1">Ascending</option><option value="0">Descending</option></select></div>
+    <div><label>Then by <select id="secondKey"></select></label>
+      <select id="secondDirection" aria-label="Second direction"><option value="1">Ascending</option><option value="0">Descending</option></select></div>
+    <label><input type="checkbox" id="matchCase"> Case sensitive</label>
+    <div><button value="cancel">Cancel</button> <button value="sort">Sort</button></div>
+  </form>
+</dialog>
 <dialog id="commentDialog" aria-labelledby="commentTitle">
   <form method="dialog">
     <label id="commentTitle" for="commentText">Cell comment</label>
@@ -62,6 +75,7 @@
     <label>Filter column <select id="filterColumn"></select></label>
     <label>Contains <input id="filterText" type="search" placeholder="All values"></label>
     <label>Group by <select id="groupColumn"></select></label>
+    <label>Pivot columns <select id="pivotColumn"></select></label>
     <label>Value <select id="valueColumn"></select></label>
     <label>Calculate <select id="aggregate">
       <option>Sum</option><option>Count</option><option>Average</option><option>Min</option><option>Max</option>
@@ -72,6 +86,7 @@
   <div class="controls">
     <button id="previousPage" type="button">Previous</button>
     <button id="nextPage" type="button">Next</button>
+    <button id="exportOds" type="button">Save results as ODS</button>
     <button id="exportSummary" type="button">Save results as CSV</button>
   </div>
 </dialog>

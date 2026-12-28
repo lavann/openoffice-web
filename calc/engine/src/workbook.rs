@@ -296,9 +296,10 @@ impl LineOp {
 enum Step {
     Cells(Vec<Change>),
     Comment { key: u64, before: Option<String> },
+    Width { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -348,6 +349,7 @@ pub struct Workbook {
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
+    pub widths: FxMap<(u16, u32), u32>,
     current: Vec<Change>,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -398,6 +400,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
+            widths: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
             undo: Vec::new(),
@@ -921,6 +924,23 @@ impl Workbook {
         inverse
     }
 
+    pub fn resize_column(&mut self, sheet: u16, col: u32, pixels: u32) -> Result<usize, String> {
+        self.check_editable(sheet, 0, col)?;
+        if !(1..=8192).contains(&pixels) {
+            return Err("The column width is outside the supported range.".into());
+        }
+        let key = (sheet, col);
+        let before = self.widths.insert(key, pixels);
+        if before != Some(pixels) {
+            self.undo.push(Step::Width { key, before });
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS {
+                self.undo.remove(0);
+            }
+        }
+        Ok(0)
+    }
+
     // Only overrides are stored. An empty override removes the original annotation.
     pub fn comment(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
         self.check_editable(sheet, row, col)?;
@@ -958,6 +978,13 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
             }
+            Step::Width { key, before } => {
+                let previous = match before {
+                    Some(width) => self.widths.insert(key, width),
+                    None => self.widths.remove(&key),
+                };
+                (Step::Width { key, before: previous }, 0)
+            }
             Step::Comment { key, before } => {
                 let previous = match before {
                     Some(text) => self.comments.insert(key, text),
@@ -965,8 +992,9 @@ impl Workbook {
                 };
                 (Step::Comment { key, before: previous }, 0)
             }
-            Step::Lines { op, restore, edited, styles, comments } => {
+            Step::Lines { op, restore, edited, styles, comments, widths } => {
                 let current_comments = self.comments.clone();
+                let current_widths = self.widths.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -974,12 +1002,13 @@ impl Workbook {
                 self.edited = edited;
                 self.style_from = styles;
                 self.comments = comments;
+                self.widths = widths;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths }, self.recalc_moved())
             }
         }
     }
@@ -1030,10 +1059,11 @@ impl Workbook {
         }
         let (edited, styles) = (self.edited.clone(), self.style_from.clone());
         let comments = self.comments.clone();
+        let widths = self.widths.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1118,6 +1148,12 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
+        if !op.rows {
+            self.widths = std::mem::take(&mut self.widths).into_iter().filter_map(|((sheet, col), width)| {
+                let moved = if sheet == op.sheet { op.index(col)? } else { col };
+                Some(((sheet, moved), width))
+            }).collect();
+        }
         self.comments = std::mem::take(&mut self.comments).into_iter()
             .filter_map(|(key, text)| op.key(key).map(|moved| (moved, text))).collect();
         self.style_from = self.style_from.iter().filter_map(|(k, v)| op.key(*k).map(|k| (k, *v))).collect();
@@ -1322,6 +1358,13 @@ impl Workbook {
     // Sorts the rows of an area by one of its columns. Numbers come before text and
     // empty cells last, in either direction.
     pub fn sort_range(&mut self, a: Area, key_col: u32, ascending: bool) -> Result<usize, String> {
+        self.sort_by_columns(a, &[(key_col, ascending)], false)
+    }
+
+    pub fn sort_by_columns(&mut self, a: Area, keys: &[(u32, bool)], case_sensitive: bool) -> Result<usize, String> {
+        if keys.is_empty() || keys.iter().any(|(col, _)| *col < a.c1 || *col > a.c2) {
+            return Err("Select sort columns within the selected table.".into());
+        }
         self.check_editable(a.sheet, a.r1, a.c1)?;
         let (used, used_cols) = self.sheets[a.sheet as usize].extent();
         if used == 0 || a.r1 >= used || a.c1 >= used_cols {
@@ -1337,28 +1380,29 @@ impl Workbook {
             Value::Text(_) => 1,
             _ => 0,
         };
-        let mut order: Vec<(u32, Value)> = (a.r1..=a.r2).map(|r| (r, self.value_at(a.sheet, r, key_col))).collect();
-        order.sort_by(|(_, x), (_, y)| {
+        let compare = |x: &Value, y: &Value, ascending: bool| {
             let (rx, ry) = (rank(x), rank(y));
             if rx == 2 || ry == 2 {
                 return rx.cmp(&ry);
             }
             let by_value = match (x, y) {
-                (Value::Text(p), Value::Text(q)) => crate::eval::collate(p, q, false),
+                (Value::Text(p), Value::Text(q)) => crate::eval::collate(p, q, case_sensitive),
                 (Value::Text(_), _) | (_, Value::Text(_)) => rx.cmp(&ry),
                 _ => sort_number(x).partial_cmp(&sort_number(y)).unwrap_or(std::cmp::Ordering::Equal),
             };
-            if ascending {
-                by_value
-            } else {
-                by_value.reverse()
-            }
-        });
+            if ascending { by_value } else { by_value.reverse() }
+        };
+        let mut order: Vec<u32> = (a.r1..=a.r2).collect();
+        // Stable sorting from the last key keeps one key column in memory at a time.
+        for &(column, ascending) in keys.iter().rev() {
+            let values: Vec<_> = (a.r1..=a.r2).map(|row| self.value_at(a.sheet, row, column)).collect();
+            order.sort_by(|x, y| compare(&values[(*x - a.r1) as usize], &values[(*y - a.r1) as usize], ascending));
+        }
         // Read every row that moves before writing any of them.
         let moves: Vec<(u32, u32, Vec<(u32, u32, Snap)>, Vec<Option<u64>>)> = order
             .iter()
             .enumerate()
-            .map(|(i, (from, _))| (a.r1 + i as u32, *from))
+            .map(|(i, from)| (a.r1 + i as u32, *from))
             .filter(|(to, from)| to != from)
             .map(|(to, from)| {
                 let line = Area { r1: from, r2: from, ..a };

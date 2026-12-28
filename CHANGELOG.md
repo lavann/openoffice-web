@@ -253,3 +253,9 @@ Tests: 22. Page size: 852 KB.
   The expanded 44-file comparison covered 199,056 stored results. The same four DGET
   differences agreed with OpenOffice after recalculation. The 334 exclusions comprise
   44 directly unsupported, 140 volatile and 150 dependent formulas.
+- Added R1C1 addresses in INDIRECT, two-key sorting with optional heading and case
+  handling, and undoable column widths that persist on save. OpenOffice read the
+  resized column as 5,874 hundredths of a millimetre (222.01 CSS pixels for 222 requested).
+- Analyse now pivots on two fields and exports a separate static spreadsheet. The
+  region-by-quarter example opened and recalculated in OpenOffice with the four
+  expected totals. The 36 engine tests and both calculation paths passed.

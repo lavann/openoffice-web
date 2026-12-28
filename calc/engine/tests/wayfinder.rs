@@ -868,3 +868,56 @@ fn sumproduct_matches_array_and_range_shapes() {
     let loaded = ods::load(&saved).unwrap();
     assert_eq!(show(&loaded.wb, "B2"), "11");
 }
+
+#[test]
+fn multikey_sort_is_stable_and_undoes_as_one_edit() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "B"), ("B1", "10"), ("A2", "A"), ("B2", "2"), ("A3", "A"), ("B3", "9"),
+        ("C2", "=B2*2"), ("C3", "=B3*2"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let area = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 2 };
+    wb.sort_by_columns(area, &[(0, true), (1, false)], false).unwrap();
+    assert_eq!(show(&wb, "C1"), "18");
+    assert_eq!(show(&wb, "A3"), "B");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "A1"), "B");
+    assert_eq!(show(&wb, "C3"), "18");
+}
+
+#[test]
+fn manual_width_splits_column_runs_and_survives_an_edited_save() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "D1", "unchanged");
+    wb.resize_column(0, 1, 192).unwrap();
+    let bytes = ods::save(&wb);
+    let mut loaded = ods::load(&bytes).unwrap().wb;
+    loaded.resize_column(0, 5, 96).unwrap();
+    loaded.undo().unwrap();
+    assert!(loaded.widths.is_empty());
+    loaded.redo().unwrap();
+    let original = ods::Original { package: bytes, sheets: 1 };
+    let output = ods::save_patched(&mut loaded, &original).unwrap();
+    let xml = zip::Zip::open(&output).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    let xml = String::from_utf8(xml).unwrap();
+    assert!(xml.contains("2.000000in") && xml.contains("1.000000in"));
+    assert_eq!(show(&ods::load(&output).unwrap().wb, "D1"), "unchanged");
+}
+
+#[test]
+fn indirect_r1c1_tracks_relative_absolute_and_invalid_coordinates() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "5");
+    set(&mut wb, "A2", "7");
+    set(&mut wb, "B2", r#"=SUM(INDIRECT("R[-1]C[-1]:RC[-1]";0))"#);
+    assert_eq!(show(&wb, "B2"), "12");
+    set(&mut wb, "A2", "10");
+    assert_eq!(show(&wb, "B2"), "15");
+    set(&mut wb, "B2", r#"=INDIRECT("R1C1";0)"#);
+    assert_eq!(show(&wb, "B2"), "5");
+    set(&mut wb, "B2", r#"=INDIRECT("R0C1";0)"#);
+    assert_eq!(show(&wb, "B2"), "#REF!");
+}

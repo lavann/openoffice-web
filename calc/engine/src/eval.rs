@@ -558,6 +558,37 @@ impl<'a> Ctx<'a> {
         }))
     }
 
+    fn indirect_r1c1(&self, reference: &str) -> Result<Arg, u16> {
+        let (sheet, cells) = match reference.rsplit_once(['!', '.']) {
+            Some((name, cells)) => {
+                let name = name.trim_start_matches('$');
+                let name = name.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(name);
+                let sheet = self.wb.sheet_index(&name.replace("''", "'")).ok_or(err::NO_REF)?;
+                (sheet, cells)
+            }
+            None => (self.sheet, reference),
+        };
+        let axis = |s: &str, home: u32, limit: u32| {
+            let index = if s.is_empty() {
+                home as i64
+            } else if let Some(offset) = s.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                home as i64 + offset.parse::<i32>().map_err(|_| err::NO_REF)? as i64
+            } else {
+                s.parse::<u32>().map_err(|_| err::NO_REF)? as i64 - 1
+            };
+            if (0..limit as i64).contains(&index) { Ok(index as u32) } else { Err(err::NO_REF) }
+        };
+        let endpoint = |address: &str| -> Result<(u32, u32), u16> {
+            let (r, c) = address.strip_prefix('R').and_then(|s| s.split_once('C')).ok_or(err::NO_REF)?;
+            Ok((axis(r, self.row, crate::formula::MAX_ROW)?, axis(c, self.col, crate::formula::MAX_COL)?))
+        };
+        let cells = cells.to_ascii_uppercase();
+        let (first, last) = cells.split_once(':').unwrap_or((&cells, &cells));
+        let (r, c) = endpoint(first)?;
+        let (rr, cc) = endpoint(last)?;
+        Ok(Arg::R(Area { sheet, r1: r.min(rr), c1: c.min(cc), r2: r.max(rr), c2: c.max(cc) }))
+    }
+
     fn serial_parts(&self, e: &Expr) -> Result<(i64, i64, i64), u16> {
         value::serial_to_ymd(self.num(e)?, self.wb.null_date).ok_or(err::ILLEGAL_ARGUMENT)
     }
@@ -801,7 +832,7 @@ impl<'a> Ctx<'a> {
                 argc(a, 1, 2)?;
                 let address = self.text(&a[0])?;
                 if self.opt_num(a, 1, 1.0)? == 0.0 {
-                    return Err(err::NO_REF);
+                    return self.indirect_r1c1(address.trim());
                 }
                 let address = address.trim();
                 let normalized;
