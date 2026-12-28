@@ -34,9 +34,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - Analyse filters the grid and groups tables, including two-axis summaries. Its text
   criteria or a single-column numeric comparison and resulting row visibility
   persist as a native ODS database filter and can be reopened and cleared.
-  Supported single-condition imports retain their database range. Compound
-  imported filters and automatic refresh
-  after edits remain open. Supported two-axis pivots update values, labels and
+  Supported imports retain their database range and can combine flat AND/OR
+  criteria. Reapply a filter after changing its source values, as in OpenOffice.
+  Nested criteria and filter outputs to other ranges remain open. Supported
+  two-axis pivots update values, labels and
   aggregation in place, can exchange row and column fields, and resize when the
   additional report cells are clear. Column, horizontal bar and
   line charts can be inserted into the current workbook or exported as native ODS

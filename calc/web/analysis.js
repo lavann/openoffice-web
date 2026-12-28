@@ -6,7 +6,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
   const matchCase = $('filterMatchCase');
-  const textFilter = () => comparison.value === 'match' || comparison.value === 'text-equal';
+  const additional = $('additionalFilters'), join = $('filterJoin'), joinLabel = $('filterJoinLabel');
+  const conditions = [{ field: filter, comparison, query, matchCase }];
+  const textFilter = operator => operator === 'match' || operator === 'text-equal';
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
@@ -15,7 +17,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
   applyPivot.hidden = !preset?.writePivot;
   function pivotAxisSwap() {
-    if (!preset?.writePivot || query.value || Number(value.value) !== preset.indices[2]) return undefined;
+    if (!preset?.writePivot || conditions.length > 1 || query.value || Number(value.value) !== preset.indices[2]) return undefined;
     const row = Number(group.value), column = Number(pivot.value);
     const [savedRow, savedColumn] = preset.indices;
     if (row === savedRow && column === savedColumn) return false;
@@ -41,8 +43,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   filter.value = String(filterSeed?.field ?? -1);
   comparison.value = filterSeed?.operator || 'match';
   matchCase.checked = !!filterSeed?.caseSensitive;
-  setFilterInput();
+  setFilterInput(conditions[0]);
   query.value = filterSeed?.query ?? '';
+  additional.replaceChildren();
+  join.value = filterSeed?.join || 'and';
+  for (const initial of filterSeed?.clauses?.slice(1) || []) {
+    appendCondition(initial);
+  }
+  joinLabel.hidden = conditions.length === 1;
   operation.selectedIndex = 0;
   $('analysisTitle').textContent = preset ? 'Refreshed pivot · ' + preset.name : 'Analyse selection';
   if (preset) {
@@ -89,21 +97,25 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   };
 
   function filterRows() {
-    const index = Number(filter.value);
-    if (textFilter()) {
-      const fold = matchCase.checked ? value => value : value => value.toLowerCase();
-      const needle = fold(query.value);
-      const equals = comparison.value === 'text-equal';
-      return row => !needle || row.some((cell, column) => {
-        if (index >= 0 && column !== index) return false;
-        const text = fold(cell.text);
-        return equals ? text === needle : text.includes(needle);
-      });
-    }
-    const number = query.valueAsNumber, operator = comparison.value;
-    const compare = numberMatches[operator];
-    if (index < 0 || !Number.isFinite(number)) return null;
-    return row => Number.isFinite(row[index].number) ? compare(row[index].number, number) : operator === '!=';
+    const predicates = conditions.map(({ field, comparison, query, matchCase }) => {
+      const index = Number(field.value), operator = comparison.value;
+      if (conditions.length > 1 && (index < 0 || !query.value)) return null;
+      if (textFilter(operator)) {
+        const fold = matchCase.checked ? value => value : value => value.toLowerCase();
+        const needle = fold(query.value);
+        return row => !needle || row.some((cell, column) => {
+          if (index >= 0 && column !== index) return false;
+          const text = fold(cell.text);
+          return operator === 'text-equal' ? text === needle : text.includes(needle);
+        });
+      }
+      const number = query.valueAsNumber, compare = numberMatches[operator];
+      if (index < 0 || !Number.isFinite(number)) return null;
+      return row => Number.isFinite(row[index].number) ? compare(row[index].number, number) : operator === '!=';
+    });
+    if (predicates.some(predicate => !predicate)) return null;
+    return join.value === 'or' ? row => predicates.some(predicate => predicate(row))
+      : row => predicates.every(predicate => predicate(row));
   }
 
   async function update() {
@@ -116,7 +128,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     filterButton.disabled = applyPivot.disabled = true;
     if (!matchesRow) {
-      status.textContent = 'Choose a column and enter a number.';
+      status.textContent = conditions.length > 1 ? 'Choose a column and value for each condition.'
+        : 'Choose a column and enter a number.';
       currentMask = '';
       table.replaceChildren();
       return;
@@ -199,8 +212,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (!applyFilter || filterButton.disabled) return;
     const mask = currentMask;
     dialog.close();
-    await applyFilter({ mask, field: Number(filter.value), operator: comparison.value, query: query.value,
-      caseSensitive: textFilter() && matchCase.checked });
+    const clauses = conditions.map(({ field, comparison, query, matchCase }) => ({
+      field: Number(field.value), operator: comparison.value, query: query.value,
+      caseSensitive: textFilter(comparison.value) && matchCase.checked,
+    }));
+    await applyFilter({ mask, clauses, join: join.value });
   };
   applyPivot.onclick = async () => {
     if (applyPivot.disabled) return;
@@ -219,13 +235,44 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
   for (const select of [filter, group, pivot, value, operation]) select.onchange = update;
-  function setFilterInput() {
-    const text = textFilter();
+  function setFilterInput({ comparison, query, matchCase }) {
+    const text = textFilter(comparison.value);
     query.type = text ? 'search' : 'number';
     query.placeholder = text ? 'All values' : '';
     matchCase.parentElement.hidden = !text;
   }
-  comparison.onchange = () => { setFilterInput(); update(); };
+
+  function appendCondition(initial = {}) {
+    const row = $('filterConditionTemplate').content.firstElementChild.cloneNode(true);
+    const condition = {
+      field: row.querySelector('[data-field]'), comparison: row.querySelector('[data-operator]'),
+      query: row.querySelector('[data-query]'), matchCase: row.querySelector('[data-case]'),
+    };
+    columns(condition.field, 'Choose column');
+    for (const option of comparison.options) condition.comparison.append(option.cloneNode(true));
+    condition.field.value = String(initial.field ?? -1);
+    condition.comparison.value = initial.operator || 'match';
+    condition.matchCase.checked = !!initial.caseSensitive;
+    setFilterInput(condition);
+    condition.query.value = initial.query ?? '';
+    condition.field.onchange = condition.matchCase.onchange = condition.query.oninput = update;
+    condition.comparison.onchange = () => { setFilterInput(condition); update(); };
+    row.querySelector('[data-remove]').onclick = () => {
+      conditions.splice(conditions.indexOf(condition), 1);
+      row.remove();
+      joinLabel.hidden = conditions.length === 1;
+      update();
+    };
+    conditions.push(condition);
+    additional.append(row);
+  }
+  $('addFilterCondition').onclick = () => {
+    appendCondition();
+    joinLabel.hidden = false;
+    update();
+  };
+  join.onchange = update;
+  comparison.onchange = () => { setFilterInput(conditions[0]); update(); };
   query.oninput = update;
   matchCase.onchange = update;
   dialog.onclose = () => { generation++; output = []; numericValues.clear(); table.replaceChildren(); };

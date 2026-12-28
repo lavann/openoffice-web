@@ -197,6 +197,22 @@
     </select></label>
     <label>Value <input id="filterText" type="search" placeholder="All values" step="any"></label>
     <label><input id="filterMatchCase" type="checkbox"> Match case</label>
+    <button id="addFilterCondition" type="button">Add condition</button>
+    <label id="filterJoinLabel" hidden>Match <select id="filterJoin">
+      <option value="and">All conditions</option><option value="or">Any condition</option>
+    </select></label>
+  </div>
+  <div id="additionalFilters"></div>
+  <template id="filterConditionTemplate">
+    <div class="controls">
+      <label>Filter column <select data-field></select></label>
+      <label>Condition <select data-operator></select></label>
+      <label>Value <input data-query type="search" step="any"></label>
+      <label><input data-case type="checkbox"> Match case</label>
+      <button data-remove type="button">Remove condition</button>
+    </div>
+  </template>
+  <div class="controls">
     <label>Group by <select id="groupColumn"></select></label>
     <label>Pivot columns <select id="pivotColumn"></select></label>
     <label>Value <select id="valueColumn"></select></label>

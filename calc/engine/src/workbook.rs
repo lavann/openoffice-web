@@ -352,15 +352,42 @@ impl FilterOperator {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilterJoin {
+    All,
+    Any,
+}
+
+impl FilterJoin {
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::All => "and",
+            Self::Any => "or",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct FilterClause {
+    pub field: Option<u32>,
+    pub query: String,
+    pub operator: FilterOperator,
+    pub case_sensitive: bool,
+}
+
 #[derive(Clone)]
 pub struct FilterCriteria {
     pub name: String,
     pub first_col: u32,
     pub last_col: u32,
-    pub field: Option<u32>,
-    pub query: String,
-    pub(crate) operator: FilterOperator,
-    pub(crate) case_sensitive: bool,
+    pub(crate) clauses: Vec<FilterClause>,
+    pub(crate) join: FilterJoin,
+}
+
+impl FilterCriteria {
+    pub fn query(&self) -> &str {
+        &self.clauses[0].query
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -406,12 +433,19 @@ impl GridFilter {
         if !op.rows {
             if let Some(criteria) = &mut self.criteria {
                 let columns = op.span(criteria.first_col, criteria.last_col);
-                let field = match criteria.field {
-                    Some(col) => op.index(col).map(Some),
-                    None => Some(None),
-                };
-                if let (Some((first, last)), Some(field)) = (columns, field) {
-                    (criteria.first_col, criteria.last_col, criteria.field) = (first, last, field);
+                if let Some((first, last)) = columns {
+                    let moved: Option<Vec<_>> = criteria.clauses.iter().map(|clause| match clause.field {
+                        Some(col) => op.index(col).map(Some),
+                        None => Some(None),
+                    }).collect();
+                    if let Some(fields) = moved {
+                        (criteria.first_col, criteria.last_col) = (first, last);
+                        for (clause, field) in criteria.clauses.iter_mut().zip(fields) {
+                            clause.field = field;
+                        }
+                    } else {
+                        self.clear();
+                    }
                 } else {
                     self.clear();
                 }
@@ -1512,14 +1546,27 @@ impl Workbook {
         &mut self, sheet: u16, start: u32, matches: Vec<bool>,
         columns: (u32, u32), field: Option<u32>, operator: FilterOperator, query: &str, case_sensitive: bool,
     ) -> Result<usize, String> {
+        let clauses = vec![FilterClause { field, query: query.into(), operator, case_sensitive }];
+        self.set_grid_filter_clauses(sheet, start, matches, columns, clauses, FilterJoin::All)
+    }
+
+    pub(crate) fn set_grid_filter_clauses(
+        &mut self, sheet: u16, start: u32, matches: Vec<bool>,
+        columns: (u32, u32), clauses: Vec<FilterClause>, join: FilterJoin,
+    ) -> Result<usize, String> {
         let (first_col, last_col) = columns;
-        if operator.numeric() && (field.is_none() || !query.parse::<f64>().is_ok_and(f64::is_finite)) {
-            return Err("Choose a column and enter a number for this filter.".into());
-        }
-        if start == 0 || first_col > last_col || last_col >= MAX_COL
-            || field.is_some_and(|col| col < first_col || col > last_col) || query.len() > 4096
-        {
+        if start == 0 || first_col > last_col || last_col >= MAX_COL || clauses.is_empty() {
             return Err("Invalid filter criteria.".into());
+        }
+        for clause in &clauses {
+            if clause.operator.numeric() && (clause.field.is_none() || !clause.query.parse::<f64>().is_ok_and(f64::is_finite)) {
+                return Err("Choose a column and enter a number for this filter.".into());
+            }
+            if clause.field.is_some_and(|col| col < first_col || col > last_col) || clause.query.len() > 4096
+                || (clauses.len() > 1 && (clause.field.is_none() || clause.query.is_empty()))
+            {
+                return Err("Choose a column and value for every filter condition.".into());
+            }
         }
         let current = self.grid_filters.get(&sheet);
         let same_range = current.is_some_and(|filter| {
@@ -1540,7 +1587,7 @@ impl Workbook {
                 }
                 name
             });
-        let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into(), operator, case_sensitive };
+        let criteria = FilterCriteria { name, first_col, last_col, clauses, join };
         self.change_grid_filter(sheet, start, matches, Some(criteria), imported)
     }
 
