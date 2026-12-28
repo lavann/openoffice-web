@@ -45,6 +45,10 @@ impl Area {
     pub fn is_cell(&self) -> bool {
         self.r1 == self.r2 && self.c1 == self.c2
     }
+
+    pub(crate) fn same_start(self, other: Area) -> bool {
+        (self.sheet, self.r1, self.c1) == (other.sheet, other.r1, other.c1)
+    }
     pub fn contains(&self, row: u32, col: u32) -> bool {
         row >= self.r1 && row <= self.r2 && col >= self.c1 && col <= self.c2
     }
@@ -422,6 +426,7 @@ impl FilterCriteria {
 pub(crate) struct FilterOutput {
     pub source: Area,
     pub destination: Area,
+    pub original_destination: Option<Area>,
     pub criteria: FilterCriteria,
     pub modified: bool,
 }
@@ -444,15 +449,21 @@ impl FilterOutput {
                 }
             }
         }
-        if self.destination.sheet == op.sheet {
+        let move_output = |mut area: Area| {
+            if area.sheet != op.sheet { return Some(area); }
             if op.rows {
-                let row = op.index(self.destination.r1)?;
-                (self.destination.r1, self.destination.r2) = (row, row);
+                let first = op.index(area.r1)?;
+                let (_, last) = op.span(area.r1, area.r2)?;
+                (area.r1, area.r2) = (first, last);
             } else {
-                let col = op.index(self.destination.c1)?;
-                (self.destination.c1, self.destination.c2) = (col, col);
+                let first = op.index(area.c1)?;
+                let (_, last) = op.span(area.c1, area.c2)?;
+                (area.c1, area.c2) = (first, last);
             }
-        }
+            Some(area)
+        };
+        self.destination = move_output(self.destination)?;
+        self.original_destination = self.original_destination.and_then(move_output);
         Some(())
     }
 }
@@ -2380,12 +2391,31 @@ impl Workbook {
         if areas_overlap(source, output) {
             return Err("Choose a destination outside the original table.".into());
         }
+        let prior = self.filter_outputs.iter().find(|saved| saved.source == source);
+        let name = prior.map(|saved| saved.criteria.name.clone()).unwrap_or_default();
+        let previous = prior.filter(|saved| saved.destination.same_start(destination));
+        let original_destination = previous.and_then(|saved| saved.original_destination);
+        let shared = self.filter_outputs.iter().any(|saved| saved.source != source && saved.destination.same_start(destination));
+        let mut obsolete = Vec::new();
+        if let Some(old) = previous.filter(|_| !shared).map(|saved| saved.destination) {
+            if old.r2 > output.r2 {
+                obsolete.push(Area { r1: output.r2 + 1, ..old });
+            }
+            if old.c2 > output.c2 {
+                obsolete.push(Area { c1: output.c2 + 1, r2: old.r2.min(output.r2), ..old });
+            }
+        }
+        for &area in &obsolete {
+            if areas_overlap(source, area) {
+                return Err("The previous output overlaps the original table.".into());
+            }
+            self.check_array_edit(area)?;
+        }
         self.copy_range_rows(source, output, Some(&rows))?;
+        for area in obsolete { self.wipe(area); }
         let before = self.filter_outputs.clone();
-        let name = self.filter_outputs.iter().find(|saved| saved.source == source)
-            .map(|saved| saved.criteria.name.clone()).unwrap_or_default();
         self.filter_outputs.retain(|saved| saved.source != source);
-        self.filter_outputs.push(FilterOutput { source, destination, modified: true, criteria: FilterCriteria {
+        self.filter_outputs.push(FilterOutput { source, destination: output, original_destination, modified: true, criteria: FilterCriteria {
             name, first_col: source.c1, last_col: source.c2, clauses, join,
         } });
         Ok(self.finish_changes(|changes| Step::FilterOutput { changes, before }))
