@@ -1130,3 +1130,16 @@ fn matrix_fill_is_atomic_recalculates_and_undoes_as_one_edit() {
     let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
     assert_eq!(show(&reopened, "D2"), "9");
 }
+
+#[test]
+fn loan_payment_splits_into_interest_and_principal() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=IPMT(0.1;1;2;100)");
+    assert_eq!(show(&wb, "A1"), "-10");
+    set(&mut wb, "A2", "=IPMT(0.1;1;2;100;0;1)");
+    assert_eq!(show(&wb, "A2"), "0");
+    set(&mut wb, "A3", "=PPMT(0;2;2;100)");
+    assert_eq!(show(&wb, "A3"), "-50");
+    set(&mut wb, "A4", "=ROUND(IPMT(0.1;2;2;100)+PPMT(0.1;2;2;100)-PMT(0.1;2;100);8)");
+    assert_eq!(show(&wb, "A4"), "0");
+}

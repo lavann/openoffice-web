@@ -843,6 +843,31 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    fn loan_components(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 4, 6)?;
+        let rate = self.num(&args[0])?;
+        let period = self.num(&args[1])?;
+        let periods = self.num(&args[2])?;
+        let principal = self.num(&args[3])?;
+        let future = self.opt_num(args, 4, 0.0)?;
+        let timing = self.opt_num(args, 5, 0.0)?;
+        if rate <= -1.0 || period < 1.0 || period > periods || period.fract() != 0.0
+            || (timing != 0.0 && timing != 1.0)
+        {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        if rate == 0.0 {
+            return num(if f == F::Ipmt { 0.0 } else { -(principal + future) / periods });
+        }
+        let growth = |n| n * rate.ln_1p();
+        let factor = 1.0 + rate * timing;
+        let payment = -(future + principal * growth(periods).exp()) / (growth(periods).exp_m1() / rate * factor);
+        let previous = growth(period - 1.0);
+        let balance = principal * previous.exp() + payment * factor * (previous.exp_m1() / rate);
+        let interest = if timing == 1.0 && period == 1.0 { 0.0 } else { -balance * rate / factor };
+        num(if f == F::Ipmt { interest } else { payment - interest })
+    }
+
     fn annuity(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
         argc(args, 3, 5)?;
         let rate = self.num(&args[0])?;
@@ -1027,6 +1052,7 @@ impl<'a> Ctx<'a> {
             }
             DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet | DStDev | DStDevP | DVar | DVarP => self.database(f, a),
             Pv | Fv | Pmt | Nper => self.annuity(f, a),
+            Ipmt | Ppmt => self.loan_components(f, a),
             Mirr => {
                 argc(a, 3, 3)?;
                 let flows = self.nums(&a[..1])?;
