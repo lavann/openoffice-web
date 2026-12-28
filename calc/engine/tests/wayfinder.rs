@@ -1024,3 +1024,19 @@ fn mirr_keeps_percentage_format_after_reopening() {
     let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
     assert_eq!(show(&reopened, "B1"), "10.00%");
 }
+
+#[test]
+fn transpose_matrices_are_consumed_by_index_and_sumproduct() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "1");
+    set(&mut wb, "B1", "2");
+    set(&mut wb, "A2", "3");
+    set(&mut wb, "B2", "4");
+    set(&mut wb, "D1", "=INDEX(TRANSPOSE(A1:B2);1;2)");
+    set(&mut wb, "D2", "=SUMPRODUCT(TRANSPOSE(A1:B2);{1;2|3;4})");
+    assert_eq!(show(&wb, "D1"), "3");
+    assert_eq!(show(&wb, "D2"), "29");
+    set(&mut wb, "A2", "5");
+    assert_eq!(show(&wb, "D1"), "5");
+    assert_eq!(show(&wb, "D2"), "33");
+}

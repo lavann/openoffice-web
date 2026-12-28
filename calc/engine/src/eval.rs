@@ -540,6 +540,38 @@ impl<'a> Ctx<'a> {
         found.ok_or(err::NA)
     }
 
+    // Evaluate matrix expressions used as arguments without changing scalar or
+    // reference behaviour for callers that work directly with a sheet range.
+    fn matrix(&self, expr: &Expr) -> Result<Option<Vec<Vec<Value>>>, u16> {
+        match expr {
+            Expr::Paren(inner) => self.matrix(inner),
+            Expr::Array(raw) => crate::formula::constant_array(raw).map(Some).ok_or(err::ILLEGAL_ARGUMENT),
+            Expr::Func(F::Transpose, args) => {
+                argc(args, 1, 1)?;
+                let rows = match self.matrix(&args[0])? {
+                    Some(matrix) => matrix,
+                    None => {
+                        let area = self.range(&args[0])?;
+                        let cells = (area.r2 - area.r1 + 1) as u64 * (area.c2 - area.c1 + 1) as u64;
+                        if cells > 1_000_000 {
+                            return Err(err::ILLEGAL_ARGUMENT);
+                        }
+                        (area.r1..=area.r2).map(|r| (area.c1..=area.c2)
+                            .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect()
+                    }
+                };
+                let mut columns = (0..rows[0].len()).map(|_| Vec::with_capacity(rows.len())).collect::<Vec<_>>();
+                for row in rows {
+                    for (column, value) in columns.iter_mut().zip(row) {
+                        column.push(value);
+                    }
+                }
+                Ok(Some(columns))
+            }
+            _ => Ok(None),
+        }
+    }
+
     fn table_lookup(&self, a: &[Expr], vertical: bool) -> Result<Arg, u16> {
         argc(a, 3, 4)?;
         let key = self.val(&a[0]);
@@ -547,8 +579,7 @@ impl<'a> Ctx<'a> {
             return Err(e);
         }
         let idx = self.num(&a[2])?.floor();
-        if let Expr::Array(raw) = &a[1] {
-            let table = crate::formula::constant_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
+        if let Some(table) = self.matrix(&a[1])? {
             let span = if vertical { table[0].len() } else { table.len() };
             if idx < 1.0 || idx > span as f64 {
                 return Err(err::ILLEGAL_ARGUMENT);
@@ -1105,8 +1136,7 @@ impl<'a> Ctx<'a> {
                 let mut grids = Vec::new();
                 let mut shape = None;
                 for expr in a {
-                    let (grid, dimensions) = if let Expr::Array(raw) = expr {
-                        let rows = crate::formula::constant_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
+                    let (grid, dimensions) = if let Some(rows) = self.matrix(expr)? {
                         let dimensions = (rows.len() as u32, rows[0].len() as u32);
                         (Grid::Constant(rows), dimensions)
                     } else {
@@ -1575,8 +1605,24 @@ impl<'a> Ctx<'a> {
                 };
                 num(self.lookup(&key, &items, mode)? as f64)
             }
+            Transpose => {
+                let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
+                Ok(Arg::V(matrix.into_iter().next().unwrap().into_iter().next().unwrap()))
+            }
             Index => {
                 argc(a, 1, 3)?;
+                if let Some(matrix) = self.matrix(&a[0])? {
+                    let mut row = self.opt_num(a, 1, 0.0)?.floor();
+                    let mut col = self.opt_num(a, 2, 0.0)?.floor();
+                    if a.len() == 2 && matrix.len() == 1 && matrix[0].len() > 1 {
+                        col = row;
+                        row = 0.0;
+                    }
+                    if row < 0.0 || col < 0.0 || row > matrix.len() as f64 || col > matrix[0].len() as f64 {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    return Ok(Arg::V(matrix[(row as usize).saturating_sub(1)][(col as usize).saturating_sub(1)].clone()));
+                }
                 let t = self.range(&a[0])?;
                 let mut r = self.opt_num(a, 1, 0.0)?.floor();
                 let mut c = self.opt_num(a, 2, 0.0)?.floor();
