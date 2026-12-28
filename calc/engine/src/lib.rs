@@ -985,6 +985,16 @@ pub extern "C" fn wb_demo(rows: u32) -> i32 {
     n.min(i32::MAX as usize) as i32
 }
 
+/// Recalculates changed and volatile formulas along with their dependants.
+#[no_mangle]
+pub extern "C" fn wb_recalc() -> i32 {
+    WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.recalc().min(i32::MAX as usize) as i32
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn wb_recalc_all() -> i32 {
     WB.with(|w| {

@@ -1018,6 +1018,15 @@
     await refresh();
     return result;
   }
+  async function recalculate(all) {
+    await finishEdit();
+    const t0 = performance.now();
+    const { result } = await call(all ? 'wb_recalc_all' : 'wb_recalc');
+    say(`Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.`);
+    await refresh();
+    scroller.focus();
+  }
+
   const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });
 
   function fill(right) {
@@ -1045,6 +1054,11 @@
     const el = document.activeElement;
     if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (e.key === 'F9' && !e.altKey && ctrl === e.shiftKey) {
+      e.preventDefault();
+      recalculate(ctrl);
+      return;
+    }
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
     const merge = mergeAt(r, c);
@@ -1935,6 +1949,7 @@
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
   $('save').addEventListener('click', save);
+  $('recalculate').addEventListener('click', () => recalculate(true));
   $('undo').addEventListener('click', () => { step(false); scroller.focus(); });
   $('redo').addEventListener('click', () => { step(true); scroller.focus(); });
   $('sortAsc').addEventListener('click', () => { sort(true); scroller.focus(); });

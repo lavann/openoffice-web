@@ -274,7 +274,8 @@ What it does:
   workbooks, including a chart whose source moved after a row insertion.
 - Spreadsheet functions, cross-sheet references, named ranges and error values.
 - Recalculates formulas that depend on an edit, plus `RAND`, `NOW`, `TODAY` and
-  their dependants. Circular references return `Err:522` by
+  their dependants. Use F9 to refresh volatile formulas and their dependants.
+  **Recalculate all** or Ctrl+Shift+F9 recalculates every formula. Circular references return `Err:522` by
   default. With imported iteration enabled, loops through direct references or
   computed addresses with fixed inputs converge within the saved tolerance or
   return `Err:523`.
