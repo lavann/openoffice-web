@@ -371,9 +371,9 @@ This check found more defects, all fixed and now tests:
 
 ### Not done
 
-- The page does not yet display number formats from a file: it shows `250` where OpenOffice
-  shows `$250.00`, and dates as `2026-12-23`. The formats are kept on save. Fonts, colours and
-  column widths are also kept on save but not drawn.
+- The grid draws common ODS number formats, cell fonts and colours, saved column widths,
+  merged cells and frozen panes. It uses installed fonts and fixed row heights. Side-by-side
+  screenshots and wider coverage of custom number formats are pending.
 - The OpenOffice check compares properties, not pictures, and only the first 60 rows and 26
   columns of each sheet.
 - After rows or columns have been inserted or deleted, a file is refused for saving if it
@@ -396,7 +396,7 @@ This check found more defects, all fixed and now tests:
 | --- | --- | --- |
 | 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
-| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Not started |
+| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Implemented locally; visual comparison pending |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Not started |
 | 5 Scale | Less memory per cell; calculation off the main thread | Not started |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Not started |

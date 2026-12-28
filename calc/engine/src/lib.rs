@@ -249,6 +249,14 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}}}", rows, cols, sh.protected));
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        s.push_str(&format!(",\"nullDate\":{},\"lineOps\":[", wb.null_date));
+        for (i, op) in wb.line_ops().iter().enumerate() {
+            if i != 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{},{},{},{},{}]", op.sheet, op.rows, op.at, op.n, op.insert));
+        }
+        s.push(']');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -319,6 +327,34 @@ pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
     out(WB.with(|w| w.borrow().input_text(sheet as u16, row, col)).into_bytes());
 }
 
+/// Returns an XML stream used for display. Reuse the same package reader as load and save.
+#[no_mangle]
+pub extern "C" fn wb_display_xml(part: u32) -> i32 {
+    let name = match part {
+        0 => "content.xml",
+        1 => "styles.xml",
+        2 => "settings.xml",
+        _ => return 0,
+    };
+    let data = ORIGINAL.with(|o| -> Option<Vec<u8>> {
+        let original = o.borrow();
+        let pkg = zip::Zip::open(&original.as_ref()?.package).ok()?;
+        pkg.read(name, ods::MAX_XML).ok()?
+    });
+    if let Some(bytes) = data {
+        out(bytes);
+        1
+    } else {
+        0
+    }
+}
+
+/// Raw numeric value and source style for screen formatting, alongside the normal display text.
+#[no_mangle]
+pub extern "C" fn wb_screen(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
+    write_view(sheet, row, col, rows, cols, true);
+}
+
 fn one_line(s: &str, limit: usize) -> String {
     s.chars().take(limit).map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
 }
@@ -326,6 +362,14 @@ fn one_line(s: &str, limit: usize) -> String {
 /// Display text for a window of cells: one `row\tcol\tkind\ttext` line per filled cell.
 #[no_mangle]
 pub extern "C" fn wb_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
+    write_view(sheet, row, col, rows, cols, false);
+}
+
+fn write_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32, screen: bool) {
+    if rows == 0 || cols == 0 {
+        out(Vec::new());
+        return;
+    }
     let mut s = String::new();
     WB.with(|w| {
         let wb = w.borrow();
@@ -335,7 +379,21 @@ pub extern "C" fn wb_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) 
             let (rs, cells) = sh.cols[c as usize].slice(row, last_row);
             for (r, cell) in rs.iter().zip(cells) {
                 let (text, kind) = wb.display_cell(cell);
-                s.push_str(&format!("{}\t{}\t{}\t{}\n", r, c, kind, one_line(&text, 256)));
+                s.push_str(&format!("{}\t{}\t{}\t", r, c, kind));
+                if screen {
+                    if let value::Value::Num(n) = wb.cell_value(cell) {
+                        s.push_str(&n.to_string());
+                    }
+                    s.push('\t');
+                    match wb.style_origin(sheet as u16, *r, c) {
+                        None => {}
+                        Some(None) => s.push('-'),
+                        Some(Some(key)) => s.push_str(&key.to_string()),
+                    }
+                    s.push('\t');
+                }
+                s.push_str(&one_line(&text, 256));
+                s.push('\n');
             }
         }
     });

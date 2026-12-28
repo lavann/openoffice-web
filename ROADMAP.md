@@ -12,7 +12,7 @@ running copy of OpenOffice are used only to check the result.
 | 0 First working version | Open, edit, calculate and save `.ods` in a browser tab | 198,510 formula results compared with OpenOffice's stored results | Done | 51 min |
 | 1 Safe to show | Undo and redo. Saving keeps the original's formatting | Saved files opened and compared in OpenOffice 4.1.17 | Done | 1 h 49 min |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Each operation compared with OpenOffice doing the same operation | Done | about 40 min, then about 45 min for saving after row and column changes |
-| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Not started | |
+| 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Implemented locally; visual comparison pending | |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | The 880 formulas currently skipped in OpenOffice's test files | Not started | |
 | 5 Scale | Less memory per cell; calculation off the main thread so the page never freezes | Measured on the 300,000-line demo and a full-size sheet | Not started | |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | Not started | |
@@ -21,8 +21,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 
 ## Known gaps today
 
-- The page does not draw number formats, fonts, colours or column widths from a file. They are
-  kept when saving. Stage 3.
+- The grid uses the installed fonts and its existing fixed row heights. Side-by-side
+  screenshots and wider coverage of custom number formats are pending. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
 - Sorting by more than one column, sort options, and filtering. Stage 6 for filtering.

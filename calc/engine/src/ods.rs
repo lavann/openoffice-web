@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
-const MAX_XML: usize = 384 << 20;
+pub(crate) const MAX_XML: usize = 384 << 20;
 const MAX_CELLS: usize = 5_000_000;
 const MIME: &str = "application/vnd.oasis.opendocument.spreadsheet";
 // Sections whose tables and rows are not sheet content; the reader and the patcher must agree.

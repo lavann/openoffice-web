@@ -28,7 +28,8 @@ stopwatch, and no figure has been adjusted.
 From the first prompt to the end of stage 1: 3 hours 46 minutes. The four sections that built
 the application (4, 6, 9 and 11) took about 4 hours 5 minutes and one prompt each.
 
-Roadmap stages 3 to 6 have not been started; see [ROADMAP.md](ROADMAP.md).
+At the end of the 23 December session, stages 3 to 6 were still open. See [ROADMAP.md](ROADMAP.md)
+for the current status.
 
 ## Before the session: Wayfinder (61 h 43 min)
 
