@@ -499,8 +499,12 @@ const CalcDisplay = (() => {
         case 'boolean': parts.push(numeric ? (value ? 'TRUE' : 'FALSE') : fallback); break;
         case 'number': parts.push(decimal(scaled, term, locale)); break;
         case 'scientific-number': {
-          const [mantissa, exp] = scaled.toExponential(term.decimals).split('e').map(Number);
-          if (!Number.isFinite(exp)) return { text: fallback };
+          const integerDigits = Math.max(1, term.integers);
+          const shift = integerDigits - 1;
+          const [standard, exponent] = scaled.toExponential(term.decimals + shift).split('e').map(Number);
+          if (!Number.isFinite(exponent)) return { text: fallback };
+          const mantissa = standard * 10 ** shift;
+          const exp = exponent - shift;
           parts.push(decimal(mantissa, term, locale) + 'E' + (exp < 0 ? '-' : term.exponentSign ? '+' : '')
             + digits(Math.abs(exp), term.exponent));
           break;

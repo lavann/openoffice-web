@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-gOgAnahI2aIXPXYRCvxb0h6QS/7LizZvkTA7DX+U7k4=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-w4MVpGNCgmQTPomaHaqM1mDBYRVvzjJ2Ypk0D15qKOM=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -856,8 +856,12 @@ const CalcDisplay = (() => {
         case 'boolean': parts.push(numeric ? (value ? 'TRUE' : 'FALSE') : fallback); break;
         case 'number': parts.push(decimal(scaled, term, locale)); break;
         case 'scientific-number': {
-          const [mantissa, exp] = scaled.toExponential(term.decimals).split('e').map(Number);
-          if (!Number.isFinite(exp)) return { text: fallback };
+          const integerDigits = Math.max(1, term.integers);
+          const shift = integerDigits - 1;
+          const [standard, exponent] = scaled.toExponential(term.decimals + shift).split('e').map(Number);
+          if (!Number.isFinite(exponent)) return { text: fallback };
+          const mantissa = standard * 10 ** shift;
+          const exp = exponent - shift;
           parts.push(decimal(mantissa, term, locale) + 'E' + (exp < 0 ? '-' : term.exponentSign ? '+' : '')
             + digits(Math.abs(exp), term.exponent));
           break;
