@@ -1641,9 +1641,10 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     package_with_charts(&content, &charts)
 }
 
+const PIVOT_METHODS: [&str; 5] = ["sum", "countnums", "average", "min", "max"];
+
 pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
-    let aggregate = ["sum", "countnums", "average", "min", "max"]
-        .get(method as usize).ok_or("No such aggregation.")?;
+    let aggregate = PIVOT_METHODS.get(method as usize).ok_or("No such aggregation.")?;
     let (height, width) = wb.sheets[0].extent();
     let (source_rows, source_cols) = wb.sheets[1].extent();
     if height < 2 || width < 2 || source_rows < 2 || source_cols != 3 {
@@ -3614,6 +3615,15 @@ fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
 pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
     data: &str,
 ) -> Result<usize, String> {
+    update_pivot(original, wb, name, old, new, data, None)
+}
+
+pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
+    data: &str, method: Option<u32>,
+) -> Result<usize, String> {
+    if method.is_some_and(|index| index as usize >= PIVOT_METHODS.len()) {
+        return Err("No such pivot aggregation.".into());
+    }
     let package = zip::Zip::open(&original.package)?;
     let content = package.read("content.xml", MAX_XML)?.ok_or("The original workbook has no sheet content.")?;
     let xml = std::str::from_utf8(&content).map_err(|_| "The original content is not valid UTF-8.")?;
@@ -3638,7 +3648,7 @@ pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Are
                     reader.skip()?;
                 }
                 let table_name = xml::attr(attrs, "table:name").ok_or("A native pivot is missing its name.")?;
-                let target = wb.resized_pivots.get(table_name.as_ref()).copied().or_else(||
+                let target = wb.resized_pivots.get(table_name.as_ref()).map(|edit| edit.area).or_else(||
                     xml::attr(attrs, "table:target-range-address").and_then(|raw| resolve(&raw, true)))
                     .ok_or("A native pivot has an unreadable output range.")?;
                 if table_name == name {
@@ -3647,12 +3657,28 @@ pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Are
                     }
                     let contents = element_body(&xml[start..], body, reader.pos(), empty);
                     let mut children = Reader::new(contents);
+                    let mut data_fields = 0;
                     while let Some(child) = children.next()? {
-                        if let Ev::Start { name: "table:source-cell-range", attrs, .. } = child {
-                            source_area = xml::attr(attrs, "table:cell-range-address")
-                                .and_then(|raw| resolve(&raw, false));
-                            break;
+                        if let Ev::Start { name, attrs, empty } = child {
+                            if name == "table:source-cell-range" {
+                                source_area = xml::attr(attrs, "table:cell-range-address")
+                                    .and_then(|raw| resolve(&raw, false));
+                                if method.is_none() { break; }
+                            } else if name == "table:data-pilot-field"
+                                && xml::attr(attrs, "table:orientation").as_deref() == Some("data")
+                                && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
+                            {
+                                let aggregate = xml::attr(attrs, "table:function");
+                                if !aggregate.as_deref().is_some_and(|name| PIVOT_METHODS.contains(&name)) {
+                                    return Err("This native pivot uses an unsupported aggregation.".into());
+                                }
+                                data_fields += 1;
+                            }
+                            if !empty { children.skip()?; }
                         }
+                    }
+                    if method.is_some() && data_fields != 1 {
+                        return Err("Changing the aggregation requires one numeric pivot field.".into());
                     }
                 } else if areas_overlap(target, footprint) {
                     return Err("The resized report would overlap another pivot.".into());
@@ -3669,7 +3695,7 @@ pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Are
     if areas_overlap(source, footprint) {
         return Err("The resized report would overlap its source range.".into());
     }
-    wb.resize_pivot(name, old, new, data)
+    wb.resize_pivot(name, old, new, data, method)
 }
 
 fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
@@ -3687,19 +3713,42 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
     } {
         match event {
             (at, Ev::Start { name: "table:data-pilot-table", attrs, empty }) => {
-                if let Some(name) = xml::attr(attrs, "table:name") {
-                    if let Some(area) = wb.resized_pivots.get(name.as_ref()) {
-                        output.push_str(&xml[copied..at]);
-                        start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address", &mut output);
-                        let mut target = String::new();
-                        address(wb, area, &mut target);
-                        attr("table:target-range-address", &target, &mut output);
-                        output.push_str(if empty { "/>" } else { ">" });
-                        copied = start + reader.pos();
-                    }
+                let name = xml::attr(attrs, "table:name");
+                let edit = name.as_deref().and_then(|name| wb.resized_pivots.get(name));
+                if let Some(edit) = edit {
+                    output.push_str(&xml[copied..at]);
+                    start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address", &mut output);
+                    let mut target = String::new();
+                    address(wb, &edit.area, &mut target);
+                    attr("table:target-range-address", &target, &mut output);
+                    output.push_str(if empty { "/>" } else { ">" });
+                    copied = start + reader.pos();
                 }
                 if !empty {
-                    reader.skip()?;
+                    if let Some(method) = edit.and_then(|edit| edit.method) {
+                        loop {
+                            let child = start + reader.pos();
+                            match reader.next()? {
+                                Some(Ev::Start { name, attrs, empty }) => {
+                                    if name == "table:data-pilot-field"
+                                        && xml::attr(attrs, "table:orientation").as_deref() == Some("data")
+                                        && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
+                                    {
+                                        output.push_str(&xml[copied..child]);
+                                        start_tag(name, attrs, &|key| key == "table:function", &mut output);
+                                        attr("table:function", PIVOT_METHODS[method as usize], &mut output);
+                                        output.push_str(if empty { "/>" } else { ">" });
+                                        copied = start + reader.pos();
+                                    }
+                                    if !empty { reader.skip()?; }
+                                }
+                                Some(Ev::End { name: "table:data-pilot-table" }) | None => break,
+                                _ => {}
+                            }
+                        }
+                    } else {
+                        reader.skip()?;
+                    }
                 }
             }
             (_, Ev::End { name: "table:data-pilot-tables" }) => break,

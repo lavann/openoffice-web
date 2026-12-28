@@ -1,5 +1,7 @@
 'use strict';
 
+const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
+
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
@@ -10,8 +12,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const exportChart = $('exportChart');
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
   applyPivot.hidden = !preset?.writePivot;
-  function originalPivotFields() {
-    return !!preset?.writePivot && !query.value && preset.method === operation.value
+  function usesSavedPivotFields() {
+    return !!preset?.writePivot && !query.value
       && [group, pivot, value].every((control, i) => Number(control.value) === preset.indices[i]);
   }
   filterButton.hidden = !applyFilter;
@@ -69,7 +71,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1';
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
     exportChart.disabled = exportPivot.disabled = false;
-    applyPivot.disabled = !output.length || !originalPivotFields();
+    applyPivot.disabled = !output.length || !usesSavedPivotFields();
     table.parentElement.scrollTop = 0;
   }
 
@@ -192,7 +194,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot(headers, output, () => generation === run);
+      await preset.writePivot(headers, output, operation.value, () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
       if (generation === run) {
@@ -242,7 +244,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const source = [encode(sourceHeaders, -1)];
       const matchesRow = filterRows();
       if (!matchesRow) return;
-      const method = ['Sum', 'Count', 'Average', 'Min', 'Max'].indexOf(operation.value);
+      const method = pivotMethods.indexOf(operation.value);
       for await (const row of readRows()) {
         if (generation !== run) return;
         if (!matchesRow(row)) continue;

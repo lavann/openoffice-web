@@ -478,6 +478,12 @@ impl ValidationRule {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct PivotEdit {
+    pub area: Area,
+    pub method: Option<u32>,
+}
+
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
@@ -487,12 +493,12 @@ enum Step {
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<String> },
     Chart { part: String, before: Option<ChartChanges> },
-    Pivot { name: String, before: Option<Area>, cells: Vec<Change> },
+    Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, Area>, charts: FxMap<String, ChartChanges> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -575,7 +581,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
-    pub(crate) resized_pivots: FxMap<String, Area>,
+    pub(crate) resized_pivots: FxMap<String, PivotEdit>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
@@ -1213,7 +1219,7 @@ impl Workbook {
         n
     }
 
-    pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str) -> Result<usize, String> {
+    pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str, method: Option<u32>) -> Result<usize, String> {
         if (old.sheet, old.r1, old.c1) != (new.sheet, new.r1, new.c1) {
             return Err("Refresh the pivot at its current anchor cell.".into());
         }
@@ -1250,7 +1256,8 @@ impl Workbook {
                 }
             }
         }
-        let before = self.resized_pivots.insert(name.to_owned(), new);
+        let method = method.or_else(|| self.resized_pivots.get(name).and_then(|edit| edit.method));
+        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
     }
 
@@ -1836,7 +1843,7 @@ impl Workbook {
         self.native_arrays.iter_mut().for_each(|array| follow(&mut array.area));
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
-        self.resized_pivots.values_mut().for_each(follow);
+        self.resized_pivots.values_mut().for_each(|edit| follow(&mut edit.area));
         self.chart_changes.values_mut().filter_map(|change| change.source.as_mut()).for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();

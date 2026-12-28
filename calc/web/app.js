@@ -1324,8 +1324,8 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name,
-      writePivot: preset.outputRange ? (headers, rows, current) =>
-        refreshPivotValues(preset, headers, rows, () => current() && version === documentVersion) : null,
+      writePivot: preset.outputRange ? (headers, rows, method, current) =>
+        refreshPivotValues(preset, headers, rows, method, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, field, operator, query }) => {
       if (version !== documentVersion) return;
       const column = field < 0 ? -1 : range.c1 + field;
@@ -1394,7 +1394,7 @@
       .sort((a, b) => compare(a.label, b.label));
   }
 
-  async function refreshPivotValues(preset, headers, rows, current) {
+  async function refreshPivotValues(preset, headers, rows, method, current) {
     const { source, r, c, height, width } = preset.outputRange;
     const labels = new Map();
     await screenCells(source, r, c, Math.min(2, height), width, labels);
@@ -1405,8 +1405,9 @@
     const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
     const sortedColumns = pivotSortColumns(headers, sortLabels.compare);
-    if (width !== headers.length || (r + height - header - 1) !== rows.length) {
-      const measure = header > r ? cell(r, c) : preset.method + ' - ' + preset.fields[2];
+    const changedMethod = method !== preset.method;
+    if (changedMethod || width !== headers.length || (r + height - header - 1) !== rows.length) {
+      const measure = header > r && !changedMethod ? cell(r, c) : method + ' - ' + preset.fields[2];
       const axis = header > r ? cell(r, c + 1) : preset.fields[1];
       const text = value => value ? 't' + value : '';
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
@@ -1416,8 +1417,11 @@
       const newBottom = r + dataRows.length + 1;
       const newRight = c + headers.length - 1;
       const data = preset.name + '\n' + [caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
-      const result = await run('Resized pivot', () => send('wb_resize_pivot', enc.encode(data),
-        source, r, c, r + height - 1, c + width - 1, newBottom, newRight));
+      const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
+      const bytes = enc.encode(data);
+      const result = changedMethod
+        ? await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, pivotMethods.indexOf(method)))
+        : await run('Resized pivot', () => send('wb_resize_pivot', bytes, ...coordinates));
       if (result < 0) throw new Error(msg.textContent);
       return;
     }
@@ -1889,7 +1893,8 @@
           && c < outputRange.c + outputRange.width && outputRange.c < c + width))) {
         outputRange = null;
       }
-      await analyse({ ...pivot, sourceSheet: source, range, outputRange });
+      const method = pivotMethods[edited?.[6]] || pivot.method;
+      await analyse({ ...pivot, method, sourceSheet: source, range, outputRange });
     } catch (error) {
       reportError(error);
     }

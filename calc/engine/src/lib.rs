@@ -396,13 +396,14 @@ pub extern "C" fn wb_info() {
         }
         s.push(']');
         s.push_str(",\"resizedPivots\":[");
-        for (i, (name, area)) in wb.resized_pivots.iter().enumerate() {
+        for (i, (name, edit)) in wb.resized_pivots.iter().enumerate() {
             if i > 0 {
                 s.push(',');
             }
             s.push('[');
             json_string(name, &mut s);
-            s.push_str(&format!(",{},{},{},{},{}]", area.sheet, area.r1, area.c1, area.r2, area.c2));
+            let area = edit.area;
+            s.push_str(&format!(",{},{},{},{},{},{}]", area.sheet, area.r1, area.c1, area.r2, area.c2, edit.method.map_or(-1, |m| m as i32)));
         }
         s.push(']');
         s.push_str(",\"gridFilters\":[");
@@ -581,18 +582,30 @@ pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
 pub unsafe extern "C" fn wb_resize_pivot(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
     new_r2: u32, new_c2: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    let Some((name, results)) = input(ptr, len).split_once('\n') else {
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), None)
+}
+
+/// Change the aggregation and update the cached report of a native two-axis pivot.
+/// # Safety
+/// The buffer contains UTF-8 in name-newline-results order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_aggregate(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, method: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), Some(method))
+}
+
+fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>) -> i32 {
+    let Some((name, results)) = input.split_once('\n') else {
         return count_or_error(Err("Invalid pivot results.".into()));
     };
-    let old = area(sheet, row, col, old_r2, old_c2);
-    let new = area(sheet, row, col, new_r2, new_c2);
     count_or_error(ORIGINAL.with(|original| {
         let original = original.borrow();
         let original = original.as_ref().ok_or("This workbook has no saved native pivot.")?;
         WB.with(|w| {
             let mut wb = w.borrow_mut();
             sync_now(&mut wb);
-            ods::resize_pivot(original, &mut wb, name, old, new, results)
+            ods::update_pivot(original, &mut wb, name, old, new, results, method)
         })
     }))
 }
