@@ -630,6 +630,20 @@ pub unsafe extern "C" fn wb_chart_title(sheet: u32, ptr: *const u8, len: usize) 
     }))
 }
 
+/// Change a local chart between bar and line presentation.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_kind(sheet: u32, kind: u32, ptr: *const u8, len: usize) -> i32 {
+    let path = input(ptr, len);
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let original = original.as_ref().ok_or("This sheet has no embedded chart.")?;
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_kind(original, &mut wb.borrow_mut(), sheet, path, kind))
+    }))
+}
+
 /// Raw numeric value and source style for screen formatting, alongside the normal display text.
 #[no_mangle]
 pub extern "C" fn wb_screen(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {

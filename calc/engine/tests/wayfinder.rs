@@ -1621,3 +1621,26 @@ fn iterative_cycles_follow_computed_addresses_with_fixed_inputs() {
     close(&wb,"A1",19.0);
     close(&ods::load(&ods::save(&wb)).unwrap().wb,"A1",19.0);
 }
+
+#[test]
+fn changing_a_chart_type_preserves_the_title_and_data_and_can_be_undone() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address,value) in [("A1","Month"),("B1","Amount"),("A2","Jan"),("B2","9")] {
+        set(&mut wb,address,value);
+    }
+    let original = ods::Original { package: ods::save_chart(&wb,0).unwrap(), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    let bar = ods::read_chart(&original,&wb,"Chart1").unwrap();
+    ods::set_chart_title(&original,&mut wb,0,"Chart1","Monthly amounts").unwrap();
+    ods::set_chart_kind(&original,&mut wb,0,"Chart1",1).unwrap();
+    let line = String::from_utf8(ods::read_chart(&original,&wb,"Chart1").unwrap()).unwrap();
+    assert_eq!(line.matches(r#"chart:class="chart:line""#).count(),2);
+    assert!(line.contains("Monthly amounts") && line.contains("Analysis.B2:.B2"));
+    wb.undo().unwrap();
+    let restored = String::from_utf8(ods::read_chart(&original,&wb,"Chart1").unwrap()).unwrap();
+    assert_eq!(restored.matches(r#"chart:class="chart:bar""#).count(),2);
+    assert!(restored.contains("Monthly amounts"));
+    wb.undo().unwrap();
+    assert_eq!(ods::read_chart(&original,&wb,"Chart1").unwrap(),bar);
+}

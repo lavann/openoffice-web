@@ -406,7 +406,7 @@ enum Step {
     Filter { sheet: u16, before: Option<GridFilter> },
     Validation(Vec<(u64, Option<Rc<str>>)>),
     Comment { key: u64, before: Option<String> },
-    ChartTitle { part: String, before: Option<String> },
+    Chart { part: String, before: Option<ChartChanges> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
@@ -445,6 +445,18 @@ pub struct IterationSettings {
 
 type MatrixResults = FxMap<u64, Result<Vec<Vec<Value>>, u16>>;
 
+#[derive(Clone, Copy)]
+pub(crate) enum ChartKind {
+    Bar,
+    Line,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct ChartChanges {
+    pub title: Option<String>,
+    pub kind: Option<ChartKind>,
+}
+
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
     pub formulas: Vec<FCell>,
@@ -470,7 +482,7 @@ pub struct Workbook {
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
-    pub(crate) chart_titles: FxMap<String, String>,
+    pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
@@ -529,7 +541,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
-            chart_titles: FxMap::default(),
+            chart_changes: FxMap::default(),
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
@@ -1176,8 +1188,19 @@ impl Workbook {
     }
 
     pub(crate) fn set_chart_title(&mut self, part: String, title: &str) {
-        let before = self.chart_titles.insert(part.clone(), title.to_owned());
-        self.undo.push(Step::ChartTitle { part, before });
+        self.edit_chart(part, |change| change.title = Some(title.to_owned()));
+    }
+
+    pub(crate) fn set_chart_kind(&mut self, part: String, kind: ChartKind) {
+        self.edit_chart(part, |change| change.kind = Some(kind));
+    }
+
+    fn edit_chart(&mut self, part: String, edit: impl FnOnce(&mut ChartChanges)) {
+        let before = self.chart_changes.get(&part).cloned();
+        let mut change = before.clone().unwrap_or_default();
+        edit(&mut change);
+        self.chart_changes.insert(part.clone(), change);
+        self.undo.push(Step::Chart { part, before });
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
             self.undo.remove(0);
@@ -1396,12 +1419,12 @@ impl Workbook {
                 };
                 (Step::Width { key, before: previous }, 0)
             }
-            Step::ChartTitle { part, before } => {
+            Step::Chart { part, before } => {
                 let previous = match before {
-                    Some(title) => self.chart_titles.insert(part.clone(), title),
-                    None => self.chart_titles.remove(&part),
+                    Some(change) => self.chart_changes.insert(part.clone(), change),
+                    None => self.chart_changes.remove(&part),
                 };
-                (Step::ChartTitle { part, before: previous }, 0)
+                (Step::Chart { part, before: previous }, 0)
             }
             Step::Comment { key, before } => {
                 let previous = match before {

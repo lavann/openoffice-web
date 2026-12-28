@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, FCell, FilterCriteria, GridFilter, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, FCell, FilterCriteria, GridFilter, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -3169,8 +3169,8 @@ pub fn read_chart(original: &Original, wb: &Workbook, object: &str) -> Result<Ve
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
     let package = zip::Zip::open(&original.package)?;
     let data = package.read(&part, 16 << 20)?.ok_or("Embedded chart not found.")?;
-    match wb.chart_titles.get(&part) {
-        Some(title) => Ok(rewrite_chart_title(&data, title)?.into_bytes()),
+    match wb.chart_changes.get(&part) {
+        Some(change) => apply_chart_changes(data, change),
         None => Ok(data),
     }
 }
@@ -3185,6 +3185,80 @@ pub fn set_chart_title(original: &Original, wb: &mut Workbook, sheet: u16, objec
     rewrite_chart_title(&existing, title)?;
     wb.set_chart_title(part, title);
     Ok(0)
+}
+
+pub fn set_chart_kind(original: &Original, wb: &mut Workbook, sheet: u16, object: &str, kind: u32) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    let kind = match kind {
+        0 => ChartKind::Bar,
+        1 => ChartKind::Line,
+        _ => return Err("Choose a bar or line chart.".into()),
+    };
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_kind(&existing, kind)?;
+    wb.set_chart_kind(part, kind);
+    Ok(0)
+}
+
+fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges) -> Result<Vec<u8>, String> {
+    if let Some(kind) = change.kind {
+        data = rewrite_chart_kind(&data, kind)?.into_bytes();
+    }
+    if let Some(title) = &change.title {
+        data = rewrite_chart_title(&data, title)?.into_bytes();
+    }
+    Ok(data)
+}
+
+fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut kind = None;
+    let mut copied = 0;
+    let replacement = match target {
+        ChartKind::Bar => "chart:bar",
+        ChartKind::Line => "chart:line",
+    };
+    let mut series = 0;
+    loop {
+        let start = reader.pos();
+        match reader.next()? {
+            Some(Ev::Start { name: "chart:chart", attrs, empty: false }) if kind.is_none() => {
+                kind = match xml::attr(attrs, "chart:class") {
+                    Some(value) if matches!(&*value, "chart:bar" | "chart:line") => Some(value),
+                    _ => return Err("Choose an existing bar or line chart.".into()),
+                };
+                output.push_str(&xml[copied..start]);
+                start_tag("chart:chart", attrs, &|key| key == "chart:class", &mut output);
+                attr("chart:class", replacement, &mut output);
+                output.push('>');
+                copied = reader.pos();
+            }
+            Some(Ev::Start { name: "chart:series", attrs, empty }) if kind.is_some() => {
+                let series_kind = xml::attr(attrs, "chart:class");
+                if series_kind.as_deref().is_some_and(|series| Some(series) != kind.as_deref()) {
+                    return Err("A chart with mixed series types needs a separate layout edit.".into());
+                }
+                series += 1;
+                output.push_str(&xml[copied..start]);
+                start_tag("chart:series", attrs, &|key| key == "chart:class", &mut output);
+                attr("chart:class", replacement, &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Some(Ev::End { name: "chart:chart" }) if kind.is_some() => break,
+            Some(_) => {}
+            None => return Err("Incomplete embedded chart.".into()),
+        }
+    }
+    if series == 0 {
+        return Err("This chart has no series.".into());
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
 }
 
 fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
@@ -3263,10 +3337,10 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
         let data = match name {
             "content.xml" => patched.take().unwrap_or_default(),
             // Embedded charts keep the addresses of their data in their own content.
-            _ if name.ends_with("/content.xml") && (moved || wb.chart_titles.contains_key(name)) => {
+            _ if name.ends_with("/content.xml") && (moved || wb.chart_changes.contains_key(name)) => {
                 let data = pkg.read(name, MAX_XML)?.unwrap_or_default();
-                let data = if let Some(title) = wb.chart_titles.get(name) {
-                    rewrite_chart_title(&data, title)?.into_bytes()
+                let data = if let Some(change) = wb.chart_changes.get(name) {
+                    apply_chart_changes(data, change)?
                 } else {
                     data
                 };

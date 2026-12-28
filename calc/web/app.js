@@ -1396,7 +1396,9 @@
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
     const status = $('chartStatus'), objects = display.sheets[sheet].objects;
     const chartSheet = sheet;
-    const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText'), applyTitle = $('applyChartTitle');
+    const editTools = $('chartEditTools');
+    const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText');
+    const kindTools = $('chartKindTools'), kindInput = $('chartKind');
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
@@ -1404,7 +1406,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      titleTools.hidden = true;
+      editTools.hidden = true;
       titleInput.value = '';
       status.textContent = 'Reading data\u2026';
       try {
@@ -1419,8 +1421,12 @@
         })));
         if (current !== request) return;
         $('chartTitle').textContent = chart.title || object.name || 'Chart data';
-        titleTools.hidden = !chart.titleEditable || info.sheets[chartSheet].protected;
+        const protectedSheet = info.sheets[chartSheet].protected;
+        titleTools.hidden = !chart.titleEditable || protectedSheet;
+        kindTools.hidden = !chart.kindEditable || protectedSheet;
+        editTools.hidden = titleTools.hidden && kindTools.hidden;
         titleInput.value = chart.title;
+        kindInput.value = chart.kind === 'line' ? '1' : '0';
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
         const min = Math.min(0, ...values), max = Math.max(0, ...values);
         const x = value => Math.round((value - min) * 480 / (max - min || 1));
@@ -1509,21 +1515,25 @@
         if (current === request) status.textContent = error.message;
       }
     };
-    $('chartTitleForm').onsubmit = async event => {
+    $('chartEditForm').onsubmit = async event => {
       event.preventDefault();
-      if (titleTools.hidden || applyTitle.disabled) return;
+      const button = event.submitter;
+      const kind = button?.value === 'kind';
+      if (!button || (kind ? kindTools.hidden : titleTools.hidden) || button.disabled) return;
       const current = request;
       const object = objects[Number(choice.value)];
-      applyTitle.disabled = true;
-      const data = decodeURIComponent(object.path) + '\n' + titleInput.value;
+      const path = decodeURIComponent(object.path);
+      button.disabled = true;
       try {
-        const result = await run('Updated chart title', () => send('wb_chart_title', enc.encode(data), chartSheet));
+        const result = kind
+          ? await run('Updated chart type', () => send('wb_chart_kind', enc.encode(path), chartSheet, Number(kindInput.value)))
+          : await run('Updated chart title', () => send('wb_chart_title', enc.encode(path + '\n' + titleInput.value), chartSheet));
         if (dialog.open && current === request) {
           if (result < 0) status.textContent = msg.textContent;
           else await choice.onchange();
         }
       } finally {
-        applyTitle.disabled = false;
+        button.disabled = false;
       }
     };
     dialog.onclose = () => { request++; bars.replaceChildren(); };

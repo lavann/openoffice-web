@@ -261,8 +261,9 @@ What it does:
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
-  sheet-linked chart and use **Apply title** to add, edit or clear its literal title.
-  The edit is undoable and saves into the original chart object.
+  sheet-linked chart and use **Apply title** to add, edit or clear its literal
+  title, or **Apply type** to switch between bar and line presentation. These edits
+  are undoable and save into the original chart object.
 - Spreadsheet functions, cross-sheet references, named ranges and error values.
 - Recalculates only what depends on an edit. Circular references return `Err:522` by
   default. With imported iteration enabled, loops through direct references or
