@@ -1689,3 +1689,28 @@ fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
     wb.redo().unwrap();
     assert_eq!(show(&wb,"D5"),"6");
 }
+
+#[test]
+fn criteria_use_the_workbooks_pattern_and_whole_cell_settings() {
+    use calc_engine::workbook::CriteriaPattern;
+    let mut wb = Workbook::new();
+    for (address,value) in [
+        ("A1","North"),("A2","northwest"),("A3","Beta north"),("A4","A+B"),("A5","("),
+        ("D1",r#"=COUNTIF(A1:A5;"N.*")"#),
+        ("D2",r#"=COUNTIF(A1:A5;"north")"#),
+        ("D3",r#"=COUNTIF(A1:A5;"(")"#),
+    ] {
+        set(&mut wb,address,value);
+    }
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb,a)),["2","1","1"]);
+    wb.criteria_whole_cell = false;
+    let wb_partial = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb_partial,a)),["3","3","1"]);
+    wb.criteria_pattern = CriteriaPattern::Literal;
+    let wb_literal = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(["D1","D2","D3"].map(|a| show(&wb_literal,a)),["0","3","1"]);
+    wb.criteria_pattern = CriteriaPattern::Wildcard;
+    wb.criteria_whole_cell = true;
+    set(&mut wb,"D4",r#"=COUNTIF(A1:A5;"N*")"#);
+    assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"D4"),"2");
+}

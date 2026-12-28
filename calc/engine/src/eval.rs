@@ -187,6 +187,44 @@ fn round_to(x: f64, digits: f64, mode: u8) -> f64 {
 enum Crit {
     Num(Op, f64),
     Text(Op, String),
+    Pattern(Op, regex::Regex),
+}
+
+fn criterion_pattern(text: &str, mode: crate::workbook::CriteriaPattern, whole_cell: bool) -> Option<regex::Regex> {
+    use crate::workbook::CriteriaPattern;
+    let pattern = match mode {
+        CriteriaPattern::RegularExpression if text.contains(
+            ['.', '^', '$', '+', '*', '?', '(', ')', '[', ']', '{', '}', '|', '\\'],
+        ) => std::borrow::Cow::Borrowed(text),
+        CriteriaPattern::Wildcard if text.contains(['*', '?', '~']) => {
+            let mut pattern = String::new();
+            let mut chars = text.chars().peekable();
+            while let Some(c) = chars.next() {
+                match c {
+                    '*' => pattern.push_str(".*"),
+                    '?' => pattern.push('.'),
+                    '~' if chars.peek().is_some_and(|c| matches!(c, '*' | '?' | '~')) => {
+                        pattern.push_str(&regex::escape(&chars.next().unwrap().to_string()));
+                    }
+                    _ => pattern.push_str(&regex::escape(&c.to_string())),
+                }
+            }
+            std::borrow::Cow::Owned(pattern)
+        }
+        _ => return None,
+    };
+    let delimited;
+    let expression = if whole_cell {
+        delimited = format!(r"\A(?:{pattern})\z");
+        delimited.as_str()
+    } else {
+        pattern.as_ref()
+    };
+    regex::RegexBuilder::new(expression)
+        .case_insensitive(true)
+        .dot_matches_new_line(mode == CriteriaPattern::Wildcard)
+        .size_limit(1 << 20)
+        .build().ok()
 }
 
 fn op_holds(op: Op, o: Ordering) -> bool {
@@ -491,7 +529,17 @@ impl<'a> Ctx<'a> {
                     .unwrap_or((Op::Eq, s));
                 match value::recognise(rest, self.wb.null_date) {
                     Some((n, _)) => Crit::Num(op, n),
-                    None => Crit::Text(op, rest.to_lowercase()),
+                    None => {
+                        let pattern = if matches!(op, Op::Eq | Op::Ne) {
+                            criterion_pattern(rest, self.wb.criteria_pattern, self.wb.criteria_whole_cell)
+                        } else {
+                            None
+                        };
+                        match pattern {
+                            Some(regex) => Crit::Pattern(op, regex),
+                            None => Crit::Text(op, rest.to_lowercase()),
+                        }
+                    }
                 }
             }
         })
@@ -501,8 +549,17 @@ impl<'a> Ctx<'a> {
         match (c, v) {
             (Crit::Num(op, n), Value::Num(x)) => op_holds(*op, cmp_num(*x, *n)),
             (Crit::Num(op, n), Value::Bool(b)) => op_holds(*op, cmp_num(*b as u8 as f64, *n)),
-            (Crit::Text(op, s), Value::Text(t)) => op_holds(*op, t.to_lowercase().as_str().cmp(s.as_str())),
-            (Crit::Num(op, _), _) | (Crit::Text(op, _), _) => *op == Op::Ne && !matches!(v, Value::Err(_)),
+            (Crit::Text(op, s), Value::Text(t)) => {
+                let t = t.to_lowercase();
+                if !self.wb.criteria_whole_cell && !s.is_empty() && matches!(op, Op::Eq | Op::Ne) {
+                    t.contains(s.as_str()) == (*op == Op::Eq)
+                } else {
+                    op_holds(*op, t.as_str().cmp(s.as_str()))
+                }
+            }
+            (Crit::Pattern(op, regex), Value::Text(t)) => regex.is_match(t) == (*op == Op::Eq),
+            (Crit::Num(op, _), _) | (Crit::Text(op, _), _) | (Crit::Pattern(op, _), _) =>
+                *op == Op::Ne && !matches!(v, Value::Err(_)),
         }
     }
 

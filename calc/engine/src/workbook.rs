@@ -446,6 +446,13 @@ pub struct IterationSettings {
 
 type MatrixResults = FxMap<u64, Result<Vec<Vec<Value>>, u16>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CriteriaPattern {
+    Literal,
+    RegularExpression,
+    Wildcard,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum ChartKind {
     Bar,
@@ -475,6 +482,8 @@ pub struct Workbook {
     pub now: f64,
     // Whether = < > on text distinguish upper and lower case (document setting).
     pub case_sensitive: bool,
+    pub criteria_pattern: CriteriaPattern,
+    pub criteria_whole_cell: bool,
     pub rng: std::cell::Cell<u64>,
     // When set, edits are recorded for undo and for saving back into the original file.
     pub tracking: bool,
@@ -538,6 +547,8 @@ impl Workbook {
             dirty: Vec::new(),
             now: 0.0,
             case_sensitive: true,
+            criteria_pattern: CriteriaPattern::RegularExpression,
+            criteria_whole_cell: true,
             rng: std::cell::Cell::new(0x9e37_79b9_7f4a_7c15),
             tracking: false,
             edited: FxMap::default(),

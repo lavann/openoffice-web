@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, FCell, FilterCriteria, GridFilter, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterCriteria, GridFilter, IterationSettings, LineOp, NativeArray, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -314,6 +314,15 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                 }
                 "table:calculation-settings" => {
                     wb.case_sensitive = xml::attr(attrs, "table:case-sensitive").as_deref() != Some("false");
+                    wb.criteria_whole_cell = xml::attr(attrs, "table:search-criteria-must-apply-to-whole-cell")
+                        .as_deref() != Some("false");
+                    wb.criteria_pattern = if xml::attr(attrs, "table:use-wildcards").as_deref() == Some("true") {
+                        CriteriaPattern::Wildcard
+                    } else if xml::attr(attrs, "table:use-regular-expressions").as_deref() == Some("false") {
+                        CriteriaPattern::Literal
+                    } else {
+                        CriteriaPattern::RegularExpression
+                    };
                 }
                 "table:iteration" if sheet.is_none() => {
                     if xml::attr(attrs, "table:status").as_deref() == Some("enable") {
@@ -1109,6 +1118,15 @@ fn content_xml(wb: &Workbook) -> String {
     out.push_str("<office:body><office:spreadsheet><table:calculation-settings");
     if !wb.case_sensitive {
         attr("table:case-sensitive", "false", &mut out);
+    }
+    if !wb.criteria_whole_cell {
+        attr("table:search-criteria-must-apply-to-whole-cell", "false", &mut out);
+    }
+    if wb.criteria_pattern != CriteriaPattern::RegularExpression {
+        attr("table:use-regular-expressions", "false", &mut out);
+        if wb.criteria_pattern == CriteriaPattern::Wildcard {
+            attr("table:use-wildcards", "true", &mut out);
+        }
     }
     out.push_str("><table:null-date");
     let (y, m, d) = value::civil_from_days(wb.null_date);

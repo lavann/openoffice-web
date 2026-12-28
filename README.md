@@ -456,8 +456,10 @@ This check found more defects, all fixed and now tests:
   depend on recalculated formulas and wider native array expressions remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet
   aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks.
-  `SUMIFS`, `COUNTIFS` and `AVERAGEIFS` support literal text and numeric criteria
-  across equally sized ranges. `SUMPRODUCT` accepts range comparisons and
+  `SUMIFS`, `COUNTIFS` and `AVERAGEIFS` evaluate equally sized ranges. Text criteria
+  follow the saved whole-cell and pattern settings. Common regular expressions,
+  wildcards and literal text are supported. Expressions that use look-around or
+  backreferences remain outside the matcher. `SUMPRODUCT` accepts range comparisons and
   arithmetic as operands. `XIRR` and
   `XNPV` handle irregular payment dates using the actual day difference and a
   365-day basis. The original 880 exclusions included volatile
