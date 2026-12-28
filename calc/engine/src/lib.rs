@@ -764,6 +764,21 @@ pub unsafe extern "C" fn wb_chart_title(sheet: u32, ptr: *const u8, len: usize) 
     }))
 }
 
+/// Relink a chart to a local range with one header column per series.
+/// # Safety
+/// The buffer contains the local object path and absolute source address separated by a newline.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_data_range(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let Some((path, range)) = input(ptr, len).split_once('\n') else {
+        return count_or_error(Err("Invalid chart data range.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_data_range(original.as_ref(), &mut wb.borrow_mut(), sheet, path, range))
+    }))
+}
+
 /// Edit the literal category and value titles of a local chart.
 /// # Safety
 /// The input buffer contains the path, category title and value title on separate lines.

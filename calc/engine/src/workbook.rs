@@ -551,6 +551,7 @@ pub(crate) struct ChartChanges {
     pub title: Option<String>,
     pub kind: Option<ChartKind>,
     pub source: Option<Area>,
+    pub data_range: Option<Area>,
     pub axis_titles: Option<[String; 2]>,
 }
 
@@ -1379,6 +1380,16 @@ impl Workbook {
         self.edit_chart(part, |change| change.title = Some(title.to_owned()));
     }
 
+    pub(crate) fn set_chart_data_range(&mut self, part: String, source: Area) {
+        self.edit_chart(part, |change| {
+            if change.source.is_some() {
+                change.source = Some(source);
+            } else {
+                change.data_range = Some(source);
+            }
+        });
+    }
+
     pub(crate) fn set_chart_axis_titles(&mut self, part: String, titles: [&str; 2]) {
         self.edit_chart(part, |change| change.axis_titles = Some(titles.map(str::to_owned)));
     }
@@ -1778,7 +1789,7 @@ impl Workbook {
         }) {
             return Err("This row or column change would split or remove a native array formula.".into());
         }
-        if self.chart_changes.values().filter_map(|change| change.source)
+        if self.chart_changes.values().filter_map(|change| change.source.or(change.data_range))
             .filter(|source| source.sheet == op.sheet).any(|source| {
                 let (first, last) = if op.rows { (source.r1, source.r2) } else { (source.c1, source.c2) };
                 op.index(first).is_none() || !op.span(first, last).is_some_and(|(lo, hi)| lo < hi)
@@ -1888,7 +1899,11 @@ impl Workbook {
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
         self.resized_pivots.values_mut().for_each(|edit| follow(&mut edit.area));
-        self.chart_changes.values_mut().filter_map(|change| change.source.as_mut()).for_each(follow);
+        for chart in self.chart_changes.values_mut() {
+            if let Some(source) = chart.source.as_mut().or(chart.data_range.as_mut()) {
+                follow(source);
+            }
+        }
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
         if let Some(filter) = self.grid_filters.get_mut(&op.sheet) {

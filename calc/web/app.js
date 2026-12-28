@@ -1390,10 +1390,10 @@
     return range && range.split(':').every(ref => /\$[a-z]+\$\d+$/i.test(ref)) ? range : '';
   }
 
-  function absoluteValidityAddress(cells) {
+  function absoluteRangeAddress(cells) {
     const { source, r, c, width, height } = cells;
     if (r < 0 || c < 0 || r + height > MAX_ROW || c + width > MAX_COL) {
-      throw new Error('The allowed cells are outside the sheet.');
+      throw new Error('The range is outside the sheet.');
     }
     return absoluteCellAddress(source, r, c) + ':.$' + colName(c + width - 1) + '$' + (r + height);
   }
@@ -1515,6 +1515,28 @@
     return values;
   }
 
+  function chartRangeText(chart) {
+    try {
+      const category = localRange(chart.categories);
+      if (category.width !== 1 || category.r < 1) return '';
+      const consecutive = chart.series.every(({ label, values }, index) => {
+        if (!label) return false;
+        const heading = localRange(label), data = localRange(values);
+        return heading.source === category.source && data.source === category.source
+          && heading.r === category.r - 1 && data.r === category.r
+          && heading.c === category.c + index + 1 && data.c === heading.c
+          && heading.width === 1 && heading.height === 1 && data.width === 1 && data.height === category.height;
+      });
+      if (!consecutive) return '';
+      const first = colName(category.c) + category.r;
+      const last = colName(category.c + chart.series.length) + (category.r + category.height);
+      const prefix = category.source === sheet ? '' : "'" + info.sheets[category.source].name.replaceAll("'", "''") + "'.";
+      return prefix + first + ':' + last;
+    } catch {
+      return '';
+    }
+  }
+
   function chartObjects(index) {
     const authored = info.insertedCharts.filter(([target]) => target === index).map(([, path, title]) => ({
       path, name: title || 'Chart ' + path.slice('HartChart'.length),
@@ -1553,6 +1575,7 @@
     const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText');
     const kindTools = $('chartKindTools'), kindInput = $('chartKind');
     const axesTools = $('chartAxesTools'), categoryTitle = $('chartCategoryTitle'), valueTitle = $('chartValueTitle');
+    const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
@@ -1579,7 +1602,9 @@
         titleTools.hidden = !chart.titleEditable || protectedSheet;
         kindTools.hidden = !chart.kindEditable || protectedSheet;
         axesTools.hidden = !chart.axesEditable || protectedSheet;
-        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden;
+        dataTools.hidden = !chart.kindEditable || !chart.categories || protectedSheet;
+        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && dataTools.hidden;
+        dataInput.value = chartRangeText(chart);
         titleInput.value = chart.title;
         [categoryTitle.value, valueTitle.value] = chart.axisTitles;
         kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
@@ -1712,7 +1737,7 @@
     $('chartEditForm').onsubmit = async event => {
       event.preventDefault();
       const button = event.submitter;
-      const tool = { kind: kindTools, title: titleTools, axes: axesTools }[button?.value];
+      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools }[button?.value];
       if (!tool || tool.hidden || button.disabled) return;
       const current = request;
       const object = objects[Number(choice.value)];
@@ -1725,6 +1750,9 @@
         } else if (button.value === 'axes') {
           const bytes = enc.encode([path, categoryTitle.value, valueTitle.value].join('\n'));
           result = await run('Updated chart axis titles', () => send('wb_chart_axes', bytes, chartSheet));
+        } else if (button.value === 'data') {
+          const range = absoluteRangeAddress(localRange(dataInput.value.trim()));
+          result = await run('Updated chart data range', () => send('wb_chart_data_range', enc.encode(path + '\n' + range), chartSheet));
         } else {
           result = await run('Updated chart title', () => send('wb_chart_title', enc.encode(path + '\n' + titleInput.value), chartSheet));
         }
@@ -1732,6 +1760,8 @@
           if (result < 0) status.textContent = msg.textContent;
           else await choice.onchange();
         }
+      } catch (error) {
+        if (dialog.open && current === request) status.textContent = error.message;
       } finally {
         button.disabled = false;
       }
@@ -1810,7 +1840,7 @@
       : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
     const liveList = validityRange(current);
-    listRange.value = liveList ? absoluteValidityAddress(liveList) : listAddress;
+    listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
     min.value = limits?.[1] || '';
     max.value = length?.[1] || limits?.[2] || '';
     firstDate.value = dates?.first.iso || '';
@@ -1848,7 +1878,7 @@
         rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
       } else if (type.value === 'range') {
         try {
-          const address = absoluteValidityAddress(localRange(listRange.value.trim()));
+          const address = absoluteRangeAddress(localRange(listRange.value.trim()));
           rule = 'cell-content-is-in-list([' + address + '])';
         } catch (error) {
           status.textContent = error.message;

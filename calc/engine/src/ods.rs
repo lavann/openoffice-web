@@ -3411,6 +3411,15 @@ fn chart_part(path: &str) -> Option<String> {
     Some(format!("{path}/content.xml"))
 }
 
+fn chart_after_line_changes(wb: &Workbook, data: Vec<u8>) -> Vec<u8> {
+    if wb.structure_changed() {
+        if let Ok(Cow::Owned(text)) = std::str::from_utf8(&data).map(|xml| rewrite_addresses(xml, wb, true)) {
+            return text.into_bytes();
+        }
+    }
+    data
+}
+
 pub fn read_chart<'a>(original: impl Into<Option<&'a Original>>, wb: &Workbook, object: &str) -> Result<Vec<u8>, String> {
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
     if let Some(change) = wb.chart_changes.get(&part) {
@@ -3421,8 +3430,9 @@ pub fn read_chart<'a>(original: impl Into<Option<&'a Original>>, wb: &Workbook, 
     let original = original.into().ok_or("Embedded chart not found.")?;
     let package = zip::Zip::open(&original.package)?;
     let data = package.read(&part, 16 << 20)?.ok_or("Embedded chart not found.")?;
+    let data = chart_after_line_changes(wb, data);
     match wb.chart_changes.get(&part) {
-        Some(change) => apply_chart_changes(data, change),
+        Some(change) => apply_chart_changes(data, change, wb),
         None => Ok(data),
     }
 }
@@ -3469,6 +3479,29 @@ pub fn set_chart_title<'a>(original: impl Into<Option<&'a Original>>, wb: &mut W
     Ok(0)
 }
 
+pub(crate) fn set_chart_data_range(
+    original: Option<&Original>, wb: &mut Workbook, sheet: u16, object: &str, range: &str,
+) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    let (first, last) = formula::parse_odf_address(range, &|name| wb.sheet_index(name))
+        .ok_or("Choose a data range in this workbook.")?;
+    if first.sheet < 0 || (last.sheet >= 0 && first.sheet != last.sheet) {
+        return Err("Choose a data range in this workbook.".into());
+    }
+    let source = wb.area(&first, &last, sheet).ok_or("Choose a data range in this workbook.")?;
+    if source.r2 <= source.r1 || source.c2 <= source.c1 {
+        return Err("Select headings, categories and at least one series of values.".into());
+    }
+    if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
+        return Err("Select up to 500 categories and 24 series.".into());
+    }
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_data(&existing, wb, source)?;
+    wb.set_chart_data_range(part, source);
+    Ok(0)
+}
+
 pub(crate) fn set_chart_axis_titles(
     original: Option<&Original>, wb: &mut Workbook, sheet: u16, object: &str, titles: [&str; 2],
 ) -> Result<usize, String> {
@@ -3491,7 +3524,7 @@ pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Wo
     Ok(0)
 }
 
-fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges) -> Result<Vec<u8>, String> {
+fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges, wb: &Workbook) -> Result<Vec<u8>, String> {
     if let Some(kind) = change.kind {
         data = rewrite_chart_kind(&data, kind)?.into_bytes();
     }
@@ -3501,7 +3534,132 @@ fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges) -> Result<Vec<u
     if let Some(titles) = &change.axis_titles {
         data = rewrite_chart_axes(&data, [&titles[0], &titles[1]])?.into_bytes();
     }
+    if let Some(source) = change.data_range {
+        data = rewrite_chart_data(&data, wb, source)?.into_bytes();
+    }
     Ok(data)
+}
+
+fn rewrite_chart_data(bytes: &[u8], wb: &Workbook, source: Area) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut copied = 0;
+    let mut columns = source.c1 + 1..=source.c2;
+    let mut categories = false;
+    let mut plot = false;
+    loop {
+        let from = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "chart:chart", attrs, .. } => {
+                let class = xml::attr(attrs, "chart:class");
+                if !matches!(class.as_deref(), Some("chart:bar" | "chart:line")) {
+                    return Err("Choose a sheet-linked column, bar or line chart.".into());
+                }
+            }
+            Ev::Start { name: "chart:plot-area", attrs, empty } => {
+                if plot {
+                    return Err("The chart uses more than one plot area.".into());
+                }
+                plot = true;
+                output.push_str(&xml[copied..from]);
+                start_tag("chart:plot-area", attrs,
+                    &|key| matches!(key, "table:cell-range-address" | "chart:data-source-has-labels"), &mut output);
+                attr("table:cell-range-address", &chart_address(wb, source, false), &mut output);
+                attr("chart:data-source-has-labels", "both", &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Ev::Start { name: "chart:categories", attrs, empty } => {
+                if categories || xml::attr(attrs, "table:cell-range-address").is_none() {
+                    return Err("The chart needs one sheet-linked category range.".into());
+                }
+                categories = true;
+                let category_range = Area { r1: source.r1 + 1, c2: source.c1, ..source };
+                output.push_str(&xml[copied..from]);
+                start_tag("chart:categories", attrs, &|key| key == "table:cell-range-address", &mut output);
+                attr("table:cell-range-address", &chart_address(wb, category_range, false), &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Ev::Start { name: "chart:series", attrs, empty } => {
+                let column = columns.next().ok_or("Select one data column for each existing series.")?;
+                let class = xml::attr(attrs, "chart:class");
+                if !matches!(class.as_deref(), None | Some("chart:bar" | "chart:line"))
+                    || xml::attr(attrs, "chart:values-cell-range-address").is_none()
+                {
+                    return Err("The chart contains an unsupported series.".into());
+                }
+                let label = Area { c1: column, c2: column, r2: source.r1, ..source };
+                let values = Area { c1: column, c2: column, r1: source.r1 + 1, ..source };
+                output.push_str(&xml[copied..from]);
+                start_tag("chart:series", attrs,
+                    &|key| matches!(key, "chart:label-cell-address" | "chart:values-cell-range-address"), &mut output);
+                attr("chart:label-cell-address", &chart_address(wb, label, true), &mut output);
+                attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = reader.pos();
+            }
+            Ev::Start { name: "chart:domain", .. } => return Err("The chart uses separate series domains.".into()),
+            Ev::Start { name: "table:table", empty, .. } => {
+                // Discard the embedded cache so the chart uses its new worksheet cells.
+                if !empty { reader.skip()?; }
+                output.push_str(&xml[copied..from]);
+                copied = reader.pos();
+            }
+            _ => {}
+        }
+    }
+    if columns.next().is_some() {
+        return Err("Select one data column for each existing series.".into());
+    }
+    if !plot || !categories {
+        return Err("The chart needs one sheet-linked plot and category range.".into());
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
+fn local_chart_part_from_href(href: &str) -> Option<String> {
+    let mut bytes = href.bytes();
+    let mut decoded = Vec::with_capacity(href.len());
+    while let Some(byte) = bytes.next() {
+        let byte = if byte == b'%' {
+            let high = (bytes.next()? as char).to_digit(16)?;
+            let low = (bytes.next()? as char).to_digit(16)?;
+            (16 * high + low) as u8
+        } else {
+            byte
+        };
+        decoded.push(byte);
+    }
+    chart_part(std::str::from_utf8(&decoded).ok()?)
+}
+
+fn update_chart_notifications(xml: String, wb: &Workbook) -> Result<String, String> {
+    if !wb.chart_changes.values().any(|change| change.data_range.is_some()) {
+        return Ok(xml);
+    }
+    let mut reader = Reader::new(&xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut copied = 0;
+    loop {
+        let from = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        if let Ev::Start { name: "draw:object", attrs, empty } = event {
+            let Some(source) = xml::attr(attrs, "xlink:href").and_then(|href| local_chart_part_from_href(&href))
+                .and_then(|path| wb.chart_changes.get(&path)?.data_range) else { continue };
+            output.push_str(&xml[copied..from]);
+            start_tag("draw:object", attrs, &|key| key == "draw:notify-on-update-of-ranges", &mut output);
+            attr("draw:notify-on-update-of-ranges", &chart_address(wb, source, false), &mut output);
+            output.push_str(if empty { "/>" } else { ">" });
+            copied = reader.pos();
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
 }
 
 fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String> {
@@ -3916,7 +4074,8 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_row_layout(content, styles, wb)?;
     let content = apply_pivot_targets(content, wb)?;
     let charts = inserted_charts(wb);
-    let content = apply_chart_frames(apply_filter_definitions(content, wb)?, &charts)?;
+    let content = update_chart_notifications(apply_filter_definitions(content, wb)?, wb)?;
+    let content = apply_chart_frames(content, &charts)?;
     let mut patched = Some(content.into_bytes());
     if !charts.is_empty() && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
         return Err("The workbook has no manifest for new embedded charts.".into());
@@ -3933,17 +4092,9 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
             }
             // Embedded charts keep the addresses of their data in their own content.
             _ if name.ends_with("/content.xml") && (moved || wb.chart_changes.contains_key(name)) => {
-                let data = pkg.read(name, MAX_XML)?.unwrap_or_default();
-                let data = if let Some(change) = wb.chart_changes.get(name) {
-                    apply_chart_changes(data, change)?
-                } else {
-                    data
-                };
-                if moved {
-                    match std::str::from_utf8(&data).map(|text| rewrite_addresses(text, wb, true)) {
-                        Ok(Cow::Owned(text)) => text.into_bytes(),
-                        _ => data,
-                    }
+                let data = chart_after_line_changes(wb, pkg.read(name, MAX_XML)?.unwrap_or_default());
+                if let Some(change) = wb.chart_changes.get(name) {
+                    apply_chart_changes(data, change, wb)?
                 } else {
                     data
                 }
