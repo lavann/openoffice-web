@@ -2188,3 +2188,60 @@ fn grouped_subtotal_labels_follow_openoffice_defaults() {
         assert_eq!(wb.input_text(0, 7, 1), format!("=SUBTOTAL({function};$B$2:$B$7)"));
     }
 }
+
+#[test]
+fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
+    use calc_engine::workbook::LineOp;
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "Group"), ("B1", "Revenue"), ("C1", "Orders"),
+        ("A2", "East"), ("B2", "9"), ("C2", "1"),
+        ("A3", "West"), ("B3", "12"), ("C3", "1"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    let content = |file: &[u8]| {
+        let pkg = zip::Zip::open(file).unwrap();
+        String::from_utf8(pkg.read("content.xml", 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    let range = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 2 };
+    let source = content(&ods::save(&wb)).replace("</office:spreadsheet>", concat!(
+        r#"<table:database-ranges><table:database-range table:name="SalesData" table:target-range-address="Sheet1.A1:Sheet1.C3" table:display-filter-buttons="true">"#,
+        r#"<table:sort table:bind-styles-to-content="true"/></table:database-range></table:database-ranges></office:spreadsheet>"#));
+    let original = ods::Original {
+        package: zip::write(&[
+            ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet", true),
+            ("content.xml", source.as_bytes(), false),
+        ]),
+        sheets: 1,
+    };
+    let mut named = ods::load(&original.package).unwrap().wb;
+    named.insert_group_subtotals(range, 0, &[(1, 9), (2, 2)], false, true).unwrap();
+    let grouped = content(&ods::save_patched(&mut named, &original).unwrap());
+    assert_eq!(grouped.matches("<table:database-range ").count(), 1);
+    assert!(grouped.contains("table:name=\"SalesData\""));
+    assert!(grouped.contains("table:target-range-address=\"$'Sheet1'.$A$1:.$C$6\""));
+    assert!(grouped.contains("<table:sort table:bind-styles-to-content=\"true\"/>"));
+    assert!(grouped.contains("<table:sort-groups table:order=\"descending\"/>"));
+    assert!(grouped.contains("table:case-sensitive=\"true\""));
+    assert!(grouped.contains("table:field-number=\"1\" table:function=\"sum\""));
+    assert!(grouped.contains("table:field-number=\"2\" table:function=\"countnums\""));
+
+    named.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
+    let shifted = content(&ods::save_patched(&mut named, &original).unwrap());
+    assert_eq!(shifted.matches("<table:database-range ").count(), 1);
+    assert!(shifted.contains("table:target-range-address=\"$'Sheet1'.$A$1:.$D$6\""));
+    assert!(shifted.contains("table:field-number=\"2\" table:function=\"sum\""));
+    named.undo().unwrap();
+    named.undo().unwrap();
+    let restored = content(&ods::save_patched(&mut named, &original).unwrap());
+    assert!(!restored.contains("<table:subtotal-rules"));
+    named.redo().unwrap();
+    let redone = content(&ods::save_patched(&mut named, &original).unwrap());
+    assert!(redone.contains("table:field-number=\"1\" table:function=\"sum\""));
+
+    wb.insert_group_subtotals(range, 0, &[(1, 9)], true, false).unwrap();
+    let fresh = content(&ods::save(&wb));
+    assert!(fresh.contains("table:name=\"HartOffice_Subtotals_1\""));
+    assert!(fresh.contains("<table:subtotal-rules"));
+}

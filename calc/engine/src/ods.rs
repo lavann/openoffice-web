@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -891,6 +891,15 @@ fn parse_filter_group(xml: &str, area: Area) -> Result<Option<(Vec<FilterClause>
     Ok(Some((clauses, join)))
 }
 
+fn database_area(attrs: &str, wb: &Workbook) -> Option<Area> {
+    let address = xml::attr(attrs, "table:target-range-address")?;
+    let (start, end) = formula::parse_odf_address(&address, &|name| wb.sheet_index(name))?;
+    if start.sheet < 0 || (end.sheet >= 0 && end.sheet != start.sheet) {
+        return None;
+    }
+    wb.area(&start, &end, start.sheet as u16)
+}
+
 fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
     let Some(start) = xml.find("<table:database-ranges") else { return Ok(()) };
     let mut reader = Reader::new(&xml[start..]);
@@ -919,13 +928,8 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     Some(name) => Some(ImportedFilter::Named(name.clone())),
                     None => Some(ImportedFilter::Anonymous(index)),
                 };
-                let Some(address) = xml::attr(attrs, "table:target-range-address") else { continue };
-                let Some((start_ref, end_ref)) = formula::parse_odf_address(&address, &|name| wb.sheet_index(name)) else { continue };
-                if start_ref.sheet < 0 || (end_ref.sheet >= 0 && end_ref.sheet != start_ref.sheet) {
-                    continue;
-                }
-                let sheet = start_ref.sheet as u16;
-                let Some(area) = wb.area(&start_ref, &end_ref, sheet) else { continue };
+                let Some(area) = database_area(attrs, wb) else { continue };
+                let sheet = area.sheet;
                 if area.r1 == area.r2 || wb.grid_filters.contains_key(&sheet) {
                     continue;
                 }
@@ -1009,7 +1013,7 @@ fn filter_condition_xml(criteria: &FilterCriteria) -> String {
     output
 }
 
-fn replace_database_filter(body: &str, filter: &str, out: &mut String) -> Result<(), String> {
+fn replace_database_child(body: &str, child: &str, replacement: &str, out: &mut String) -> Result<bool, String> {
     let mut reader = Reader::new(body);
     loop {
         let start = reader.pos();
@@ -1018,16 +1022,16 @@ fn replace_database_filter(body: &str, filter: &str, out: &mut String) -> Result
             if !empty {
                 reader.skip()?;
             }
-            if name == "table:filter" {
+            if name == child {
                 out.push_str(&body[..start]);
-                out.push_str(filter);
+                out.push_str(replacement);
                 out.push_str(&body[reader.pos()..]);
-                return Ok(());
+                return Ok(true);
             }
         }
     }
     out.push_str(body);
-    Ok(())
+    Ok(false)
 }
 
 fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, String> {
@@ -1098,7 +1102,7 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
                                 if !empty {
                                     let inner = element_body(header, body, end, false);
                                     retained.push_str(&header[copied..body]);
-                                    replace_database_filter(inner, filter, &mut retained)?;
+                                    replace_database_child(inner, "table:filter", filter, &mut retained)?;
                                     retained.push_str(&header[body + inner.len()..end]);
                                     copied = end;
                                 }
@@ -1125,6 +1129,121 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
         let at = xml.find("<table:data-pilot-tables").or_else(|| xml.rfind("</office:spreadsheet>"))
             .ok_or("Spreadsheet body missing")?;
         xml.insert_str(at, &format!("<table:database-ranges>{entries}</table:database-ranges>"));
+    }
+    Ok(xml)
+}
+
+fn subtotal_rules_xml(settings: &SubtotalSettings) -> String {
+    let mut output = String::from("<table:subtotal-rules table:bind-styles-to-content=\"false\"");
+    if settings.case_sensitive {
+        attr("table:case-sensitive", "true", &mut output);
+    }
+    output.push_str("><table:sort-groups");
+    if !settings.ascending {
+        attr("table:order", "descending", &mut output);
+    }
+    output.push_str("/><table:subtotal-rule");
+    let first = settings.result_area.c1;
+    attr("table:group-by-field-number", &(settings.group - first).to_string(), &mut output);
+    output.push('>');
+    let functions = ["average", "countnums", "count", "max", "min", "product", "stdev", "stdevp", "sum", "var", "varp"];
+    for &(column, code) in &settings.columns {
+        output.push_str("<table:subtotal-field");
+        attr("table:field-number", &(column - first).to_string(), &mut output);
+        attr("table:function", functions[code as usize - 1], &mut output);
+        output.push_str("/>");
+    }
+    output.push_str("</table:subtotal-rule></table:subtotal-rules>");
+    output
+}
+
+fn write_subtotal_range(out: &mut String, wb: &Workbook, settings: &SubtotalSettings,
+    attrs: &str, inner: &str, name: Option<&str>,
+) -> Result<(), String> {
+    start_tag("table:database-range", attrs, &|key| key == "table:target-range-address", out);
+    if let Some(name) = name {
+        attr("table:name", name, out);
+    }
+    let area = settings.result_area;
+    let mut target = String::new();
+    address(wb, &area, &mut target);
+    attr("table:target-range-address", &target, out);
+    out.push('>');
+    let rules = subtotal_rules_xml(settings);
+    if !replace_database_child(inner, "table:subtotal-rules", &rules, out)? {
+        out.push_str(&rules);
+    }
+    out.push_str("</table:database-range>");
+    Ok(())
+}
+
+fn apply_subtotal_settings(mut xml: String, wb: &Workbook) -> Result<String, String> {
+    if wb.subtotal_settings.is_empty() {
+        return Ok(xml);
+    }
+    let mut used = vec![false; wb.subtotal_settings.len()];
+    let mut entries = String::new();
+    let mut saved_section = None;
+    if let Some(start) = xml.find("<table:database-ranges") {
+        let body = &xml[start..];
+        let mut reader = Reader::new(body);
+        let Some(Ev::Start { attrs, empty, .. }) = reader.next()? else {
+            return Err("Invalid database ranges".into());
+        };
+        start_tag("table:database-ranges", attrs, &|_| false, &mut entries);
+        entries.push('>');
+        let mut copied = reader.pos();
+        if !empty {
+            loop {
+                let next = reader.pos();
+                match reader.next()?.ok_or("Unterminated database ranges")? {
+                    Ev::Start { name: "table:database-range", attrs, empty } => {
+                        let inner = reader.pos();
+                        if !empty { reader.skip()?; }
+                        if let Some(area) = database_area(attrs, wb) {
+                            if let Some(index) = wb.subtotal_settings.iter().enumerate().position(|(index, settings)| {
+                                !used[index] && settings.database_area == area
+                            }) {
+                                entries.push_str(&body[copied..next]);
+                                let end = reader.pos();
+                                write_subtotal_range(&mut entries, wb, &wb.subtotal_settings[index], attrs,
+                                    element_body(body, inner, end, empty), None)?;
+                                used[index] = true;
+                                copied = end;
+                            }
+                        }
+                    }
+                    Ev::End { name: "table:database-ranges" } => {
+                        entries.push_str(&body[copied..next]);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        saved_section = Some(start..start + reader.pos());
+    } else {
+        entries.push_str("<table:database-ranges>");
+    }
+    let mut next_name = 1;
+    for (settings, found) in wb.subtotal_settings.iter().zip(used) {
+        if found { continue; }
+        let name = loop {
+            let name = format!("HartOffice_Subtotals_{next_name}");
+            next_name += 1;
+            if !wb.database_range_names.iter().any(|used| used.eq_ignore_ascii_case(&name)) {
+                break name;
+            }
+        };
+        write_subtotal_range(&mut entries, wb, settings, "", "", Some(&name))?;
+    }
+    entries.push_str("</table:database-ranges>");
+    if let Some(section) = saved_section {
+        xml.replace_range(section, &entries);
+    } else {
+        let at = xml.find("<table:data-pilot-tables").or_else(|| xml.rfind("</office:spreadsheet>"))
+            .ok_or("Spreadsheet body missing")?;
+        xml.insert_str(at, &entries);
     }
     Ok(xml)
 }
@@ -1772,6 +1891,7 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
     let content = apply_row_layout(content, "", wb).expect("generated ODS XML");
     let content = apply_filter_definitions(content, wb).expect("generated ODS XML");
+    let content = apply_subtotal_settings(content, wb).expect("generated ODS XML");
     let charts = inserted_charts(wb);
     let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
     package_with_charts(&content, &charts)
@@ -4231,7 +4351,9 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_row_layout(content, styles, wb)?;
     let content = apply_pivot_targets(content, wb)?;
     let charts = inserted_charts(wb);
-    let content = update_chart_notifications(apply_filter_definitions(content, wb)?, wb)?;
+    let content = apply_filter_definitions(content, wb)?;
+    let content = apply_subtotal_settings(content, wb)?;
+    let content = update_chart_notifications(content, wb)?;
     let content = apply_chart_frames(content, &charts)?;
     let mut patched = Some(content.into_bytes());
     if !charts.is_empty() && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
