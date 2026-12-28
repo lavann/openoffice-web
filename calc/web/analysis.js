@@ -2,7 +2,7 @@
 
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 
-function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed) {
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
   const matchCase = $('filterMatchCase');
@@ -15,6 +15,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
   const exportChart = $('exportChart');
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
+  const copyControls = $('filterCopyOutput'), copySheet = $('filterCopySheet'), copyCell = $('filterCopyCell');
+  const copyButton = $('copyFilterResults');
+  copyControls.hidden = !copyFilter;
+  if (copyFilter) {
+    copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
+    const current = copyFilter.sheets.find(({ index }) => index === copyFilter.source);
+    copySheet.value = String(current?.index ?? copyFilter.sheets[0].index);
+    copyCell.value = '';
+  }
   applyPivot.hidden = !preset?.writePivot;
   function pivotAxisSwap() {
     if (!preset?.writePivot || conditions.length > 1 || query.value || Number(value.value) !== preset.indices[2]) return undefined;
@@ -126,7 +135,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
-    filterButton.disabled = applyPivot.disabled = true;
+    filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
     if (!matchesRow) {
       status.textContent = conditions.length > 1 ? 'Choose a column and value for each condition.'
         : 'Choose a column and enter a number.';
@@ -172,6 +181,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     currentMask = mask.join('');
     filterButton.disabled = !applyFilter || !currentMask;
+    copyButton.disabled = !copyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
     if (columns.length > 1024 || groups.size * columns.length > 5000000) {
@@ -217,6 +227,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       caseSensitive: textFilter(comparison.value) && matchCase.checked,
     }));
     await applyFilter({ mask, clauses, join: join.value });
+  };
+  copyButton.onclick = async () => {
+    if (!copyFilter || copyButton.disabled || copyControls.inert) return;
+    const run = generation;
+    copyControls.inert = true;
+    try {
+      await copyFilter.copy(Number(copySheet.value), copyCell.value.trim(), currentMask);
+      if (run === generation && dialog.open) dialog.close();
+    } catch (error) {
+      if (run === generation && dialog.open) status.textContent = error.message;
+    } finally {
+      copyControls.inert = false;
+    }
   };
   applyPivot.onclick = async () => {
     if (applyPivot.disabled) return;
