@@ -24,7 +24,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Today | F::Date, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
-        Expr::Func(F::Mirr, _) => Fmt::Percent,
+        Expr::Func(F::Irr | F::Mirr, _) => Fmt::Percent,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
             (Fmt::General, f) | (f, Fmt::General) => f,
@@ -1147,6 +1147,53 @@ impl<'a> Ctx<'a> {
             DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet | DStDev | DStDevP | DVar | DVarP => self.database(f, a),
             Pv | Fv | Pmt | Nper => self.annuity(f, a),
             Ipmt | Ppmt => self.loan_components(f, a),
+            Irr => {
+                argc(a, 1, 2)?;
+                self.range(&a[0])?;
+                let flows = self.nums(&a[..1])?;
+                if !flows.iter().any(|&n| n < 0.0) || !flows.iter().any(|&n| n > 0.0) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let scale = flows.iter().fold(0.0f64, |m, n| m.max(n.abs()));
+                // Solve in log(1 + rate) so Newton steps stay above -100%.
+                let guess = self.opt_num(a, 1, 0.1)?;
+                if guess <= -1.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let mut point = guess.ln_1p();
+                for _ in 0..100 {
+                    let (mut sum, mut gradient, mut absolute_sum) = (0.0, 0.0, 0.0);
+                    // Factor out the largest exponential to avoid overflowing
+                    // when the candidate rate is very close to -100%.
+                    let offset = if point < 0.0 {
+                        flows.iter().rposition(|&amount| amount != 0.0).unwrap() as f64
+                    } else {
+                        flows.iter().position(|&amount| amount != 0.0).unwrap() as f64
+                    };
+                    for (index, &amount) in flows.iter().enumerate() {
+                        if amount == 0.0 {
+                            continue;
+                        }
+                        let period = index as f64;
+                        let term = amount / scale * ((offset - period) * point).exp();
+                        absolute_sum += term.abs();
+                        sum += term;
+                        gradient += (offset - period) * term;
+                    }
+                    if sum.abs() <= absolute_sum * 1e-12 {
+                        return num(point.exp_m1());
+                    }
+                    if gradient == 0.0 || !gradient.is_finite() {
+                        break;
+                    }
+                    let next = point - (sum / gradient).clamp(-1.0, 1.0);
+                    if !next.is_finite() {
+                        break;
+                    }
+                    point = next;
+                }
+                Err(err::ILLEGAL_FP)
+            }
             Mirr => {
                 argc(a, 3, 3)?;
                 let flows = self.nums(&a[..1])?;

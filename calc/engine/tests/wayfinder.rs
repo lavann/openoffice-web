@@ -1190,3 +1190,19 @@ fn matrix_arithmetic_broadcasts_scalars_and_combines_equal_shapes() {
     assert_eq!(show(&wb, "A2"), "23");
     assert_eq!(show(&wb, "A3"), "24");
 }
+
+#[test]
+fn irr_handles_positive_and_negative_rates_and_displays_percent() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "B1", "-100");
+    set(&mut wb, "B2", "0");
+    set(&mut wb, "B3", "121");
+    set(&mut wb, "C1", "-100");
+    set(&mut wb, "C2", "81");
+    set(&mut wb, "A1", "=IRR(B1:B3)");
+    set(&mut wb, "A2", "=IRR(C1:C2;-0.1)");
+    set(&mut wb, "A3", "=IRR({-100;0;121})");
+    assert_eq!(show(&wb, "A3"), "Err:504");
+    assert_eq!(show(&wb, "A1"), "10.00%");
+    assert_eq!(show(&wb, "A2"), "-19.00%");
+}
