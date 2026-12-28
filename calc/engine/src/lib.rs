@@ -370,6 +370,16 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{},{},{},{}]", edit.sheet, edit.start, edit.end, edit.hidden));
         }
         s.push(']');
+        s.push_str(",\"resizedPivots\":[");
+        for (i, (name, area)) in wb.resized_pivots.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push('[');
+            json_string(name, &mut s);
+            s.push_str(&format!(",{},{},{},{},{}]", area.sheet, area.r1, area.c1, area.r2, area.c2));
+        }
+        s.push(']');
         s.push_str(",\"gridFilters\":[");
         for (i, (sheet, filter)) in wb.grid_filters.iter().enumerate() {
             if i > 0 {
@@ -514,6 +524,29 @@ pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.set_input_in_range_list(sheet as u16, row, col, text, area(source, r1, c1, r2, c2), allow_empty != 0)
+    }))
+}
+
+/// Resize and refresh an existing native pivot from tab-separated typed results.
+/// # Safety
+/// The input buffer must contain len readable UTF-8 bytes in name-newline-results order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_resize_pivot(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let Some((name, results)) = input(ptr, len).split_once('\n') else {
+        return count_or_error(Err("Invalid pivot results.".into()));
+    };
+    let old = area(sheet, row, col, old_r2, old_c2);
+    let new = area(sheet, row, col, new_r2, new_c2);
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let original = original.as_ref().ok_or("This workbook has no saved native pivot.")?;
+        WB.with(|w| {
+            let mut wb = w.borrow_mut();
+            sync_now(&mut wb);
+            ods::resize_pivot(original, &mut wb, name, old, new, results)
+        })
     }))
 }
 

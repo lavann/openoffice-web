@@ -255,9 +255,9 @@ What it does:
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.
   On reopening a supported two-axis pivot, choose **Refresh pivot** to read its
-  current source values. **Update pivot in this workbook** updates values and
-  labels when the report keeps the same number of rows and columns. A report
-  that needs a different-sized area can be exported as a new pivot.
+  current source values. **Update pivot in this workbook** updates its values and
+  labels and resizes the report when the new output area is clear. The edit saves
+  with the native pivot and can be undone in one step.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a

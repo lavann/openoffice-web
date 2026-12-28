@@ -3307,6 +3307,105 @@ fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
     Ok(result)
 }
 
+pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
+    data: &str,
+) -> Result<usize, String> {
+    let package = zip::Zip::open(&original.package)?;
+    let content = package.read("content.xml", MAX_XML)?.ok_or("The original workbook has no sheet content.")?;
+    let xml = std::str::from_utf8(&content).map_err(|_| "The original content is not valid UTF-8.")?;
+    let start = xml.find("<table:data-pilot-tables").ok_or("The workbook has no native pivot tables.")?;
+    let mut reader = Reader::new(&xml[start..]);
+    let mut source_area = None;
+    let mut current = None;
+    let resolve = |raw: &str, collapse: bool| {
+        let moved = map_address(raw, wb, wb.line_ops(), collapse);
+        let (begin, end) = formula::parse_odf_address(moved.as_deref().unwrap_or(raw), &|s| wb.sheet_index(s))?;
+        if begin.sheet < 0 || (end.sheet >= 0 && end.sheet != begin.sheet) {
+            return None;
+        }
+        wb.area(&begin, &end, begin.sheet as u16)
+    };
+    let footprint = Area { r2: old.r2.max(new.r2), c2: old.c2.max(new.c2), ..old };
+    while let Some(event) = reader.next()? {
+        match event {
+            Ev::Start { name: "table:data-pilot-table", attrs, empty } => {
+                let body = reader.pos();
+                if !empty {
+                    reader.skip()?;
+                }
+                let table_name = xml::attr(attrs, "table:name").ok_or("A native pivot is missing its name.")?;
+                let target = wb.resized_pivots.get(table_name.as_ref()).copied().or_else(||
+                    xml::attr(attrs, "table:target-range-address").and_then(|raw| resolve(&raw, true)))
+                    .ok_or("A native pivot has an unreadable output range.")?;
+                if table_name == name {
+                    if current.replace(target).is_some() {
+                        return Err("More than one pivot has this name.".into());
+                    }
+                    let contents = element_body(&xml[start..], body, reader.pos(), empty);
+                    let mut children = Reader::new(contents);
+                    while let Some(child) = children.next()? {
+                        if let Ev::Start { name: "table:source-cell-range", attrs, .. } = child {
+                            source_area = xml::attr(attrs, "table:cell-range-address")
+                                .and_then(|raw| resolve(&raw, false));
+                            break;
+                        }
+                    }
+                } else if areas_overlap(target, footprint) {
+                    return Err("The resized report would overlap another pivot.".into());
+                }
+            }
+            Ev::End { name: "table:data-pilot-tables" } => break,
+            _ => {}
+        }
+    }
+    if current != Some(old) {
+        return Err("The saved pivot area no longer matches this report.".into());
+    }
+    let source = source_area.ok_or("The native pivot has an unreadable source range.")?;
+    if areas_overlap(source, footprint) {
+        return Err("The resized report would overlap its source range.".into());
+    }
+    wb.resize_pivot(name, old, new, data)
+}
+
+fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
+    if wb.resized_pivots.is_empty() {
+        return Ok(xml);
+    }
+    let start = xml.find("<table:data-pilot-tables").ok_or("The saved pivot definitions are missing.")?;
+    let mut reader = Reader::new(&xml[start..]);
+    let mut copied = start;
+    let mut output = String::with_capacity(xml.len());
+    output.push_str(&xml[..start]);
+    while let Some(event) = {
+        let at = start + reader.pos();
+        reader.next()?.map(|item| (at, item))
+    } {
+        match event {
+            (at, Ev::Start { name: "table:data-pilot-table", attrs, empty }) => {
+                if let Some(name) = xml::attr(attrs, "table:name") {
+                    if let Some(area) = wb.resized_pivots.get(name.as_ref()) {
+                        output.push_str(&xml[copied..at]);
+                        start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address", &mut output);
+                        let mut target = String::new();
+                        address(wb, area, &mut target);
+                        attr("table:target-range-address", &target, &mut output);
+                        output.push_str(if empty { "/>" } else { ">" });
+                        copied = start + reader.pos();
+                    }
+                }
+                if !empty {
+                    reader.skip()?;
+                }
+            }
+            (_, Ev::End { name: "table:data-pilot-tables" }) => break,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
 // Saves into a copy of the original package, patching cells and authored document changes.
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
     let moved = wb.structure_changed();
@@ -3330,6 +3429,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
     let content = apply_widths(content, wb)?;
     let content = apply_row_layout(content, styles, wb)?;
+    let content = apply_pivot_targets(content, wb)?;
     let mut patched = Some(apply_filter_definitions(content, wb)?.into_bytes());
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();

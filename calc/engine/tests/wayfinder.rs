@@ -1644,3 +1644,48 @@ fn changing_a_chart_type_preserves_the_title_and_data_and_can_be_undone() {
     wb.undo().unwrap();
     assert_eq!(ods::read_chart(&original,&wb,"Chart1").unwrap(),bar);
 }
+
+#[test]
+fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
+    use calc_engine::workbook::Area;
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    let input = wb.add_sheet("Source").unwrap();
+    for (address,value) in [
+        ("A1","Region"),("B1","Q1"),("C1","Q2"),("A2","North"),("B2","15"),("C2","12"),
+        ("A3","South"),("B3","7"),("C3","6"),
+    ] {
+        set(&mut wb,address,value);
+    }
+    for (r,row) in [["Region","Quarter","Revenue"],["North","Q1","15"],["West","Q3","6"]].iter().enumerate() {
+        for (c,value) in row.iter().enumerate() {
+            wb.set_input(input,r as u32,c as u32,value).unwrap();
+        }
+    }
+    let original = ods::Original { package: ods::save_pivot(&wb,0).unwrap(), sheets: 2 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    let previous = Area {sheet:0,r1:0,c1:0,r2:2,c2:2};
+    let expanded = Area {r2:4,c2:3,..previous};
+    let values = [
+        "tSum - Revenue\ttQuarter\t\t", "tRegion\ttQ1\ttQ2\ttQ3", "tNorth\tn15\tn12\t",
+        "tSouth\tn7\t\t", "tWest\t\t\tn6",
+    ].join("\n");
+    set(&mut wb,"D5","Keep");
+    assert!(ods::resize_pivot(&original,&mut wb,"AnalysisPivot",previous,expanded,&values).is_err());
+    assert_eq!(show(&wb,"A1"),"Region");
+    assert_eq!(show(&wb,"D5"),"Keep");
+    set(&mut wb,"D5","");
+    ods::resize_pivot(&original,&mut wb,"AnalysisPivot",previous,expanded,&values).unwrap();
+    assert_eq!(show(&wb,"D5"),"6");
+    let saved = ods::save_patched(&mut wb,&original).unwrap();
+    let xml = zip::Zip::open(&saved).unwrap().read("content.xml",100000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("$'Analysis'.$A$1:.$D$5"));
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A1"),"Region");
+    assert_eq!(show(&wb,"D5"),"");
+    let restored = ods::save_patched(&mut wb,&original).unwrap();
+    let xml = zip::Zip::open(&restored).unwrap().read("content.xml",100000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("Analysis.A1:.C3"));
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"D5"),"6");
+}

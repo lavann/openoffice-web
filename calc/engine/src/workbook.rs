@@ -407,11 +407,12 @@ enum Step {
     Validation(Vec<(u64, Option<Rc<str>>)>),
     Comment { key: u64, before: Option<String> },
     Chart { part: String, before: Option<ChartChanges> },
+    Pivot { name: String, before: Option<Area>, cells: Vec<Change> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, Area> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -483,6 +484,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
+    pub(crate) resized_pivots: FxMap<String, Area>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
@@ -542,6 +544,7 @@ impl Workbook {
             style_from: FxMap::default(),
             comments: FxMap::default(),
             chart_changes: FxMap::default(),
+            resized_pivots: FxMap::default(),
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
@@ -1094,6 +1097,13 @@ impl Workbook {
     }
 
     fn finish_cells(&mut self, array_before: Option<Vec<NativeArray>>) -> usize {
+        self.finish_changes(|changes| match array_before {
+            Some(before) => Step::ArrayCells { changes, before },
+            None => Step::Cells(changes),
+        })
+    }
+
+    fn finish_changes(&mut self, step: impl FnOnce(Vec<Change>) -> Step) -> usize {
         let n = self.recalc();
         if self.current.len() > MAX_UNDO_CELLS {
             self.current.clear();
@@ -1101,16 +1111,54 @@ impl Workbook {
             self.redo.clear();
         } else if !self.current.is_empty() {
             let changes = std::mem::take(&mut self.current);
-            self.undo.push(match array_before {
-                Some(before) => Step::ArrayCells { changes, before },
-                None => Step::Cells(changes),
-            });
+            self.undo.push(step(changes));
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
             }
         }
         n
+    }
+
+    pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str) -> Result<usize, String> {
+        if (old.sheet, old.r1, old.c1) != (new.sheet, new.r1, new.c1) {
+            return Err("Refresh the pivot at its current anchor cell.".into());
+        }
+        self.check_editable(new.sheet, new.r2, new.c2)?;
+        let report = Area { r2: old.r2.max(new.r2), c2: old.c2.max(new.c2), ..old };
+        self.check_array_edit(report)?;
+        let sheet = &self.sheets[report.sheet as usize];
+        let end = (report.c2 + 1).min(sheet.cols.len() as u32);
+        for column in report.c1..end {
+            let (rows, _) = sheet.cols[column as usize].slice(report.r1, report.r2);
+            if rows.iter().any(|&row| !old.contains(row, column)) {
+                return Err("The resized pivot would overwrite cells outside the existing report.".into());
+            }
+        }
+        let rows: Vec<Vec<&str>> = data.split('\n').map(|line| line.split('\t').collect()).collect();
+        if rows.len() != (new.r2 - new.r1 + 1) as usize || rows.iter().any(|row| {
+            row.len() != (new.c2 - new.c1 + 1) as usize || row.iter().any(|field| {
+                !field.is_empty() && !field.starts_with('t')
+                    && !field.strip_prefix('n').is_some_and(|n| n.parse::<f64>().is_ok_and(f64::is_finite))
+            })
+        }) {
+            return Err("The pivot results do not match the new report dimensions.".into());
+        }
+        for r in report.r1..=report.r2 {
+            for c in report.c1..=report.c2 {
+                let field = rows.get((r - report.r1) as usize).and_then(|row| row.get((c - report.c1) as usize))
+                    .copied().unwrap_or("");
+                if let Some(text) = field.strip_prefix('t') {
+                    self.set_deferred(report.sheet, r, c, &format!("'{text}"))?;
+                } else if let Some(number) = field.strip_prefix('n') {
+                    self.set_deferred(report.sheet, r, c, number)?;
+                } else if self.cell(report.sheet, r, c).is_some() {
+                    self.set_deferred(report.sheet, r, c, "")?;
+                }
+            }
+        }
+        let before = self.resized_pivots.insert(name.to_owned(), new);
+        Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
     }
 
     fn snapshot(&self, sheet: u16, row: u32, col: u32) -> Snap {
@@ -1433,13 +1481,22 @@ impl Workbook {
                 };
                 (Step::Comment { key, before: previous }, 0)
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights } => {
+            Step::Pivot { name, before, cells } => {
+                let previous = match before {
+                    Some(area) => self.resized_pivots.insert(name.clone(), area),
+                    None => self.resized_pivots.remove(&name),
+                };
+                let inverse = self.apply(cells);
+                (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
+            }
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
                 let current_visibility = self.row_visibility.clone();
                 let current_filters = self.grid_filters.clone();
                 let current_heights = self.heights.clone();
+                let current_pivots = self.resized_pivots.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1452,12 +1509,13 @@ impl Workbook {
                 self.row_visibility = visibility;
                 self.grid_filters = filters;
                 self.heights = heights;
+                self.resized_pivots = pivots;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots }, self.recalc_moved())
             }
         }
     }
@@ -1549,10 +1607,11 @@ impl Workbook {
         let visibility = self.row_visibility.clone();
         let filters = self.grid_filters.clone();
         let heights = self.heights.clone();
+        let pivots = self.resized_pivots.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1636,6 +1695,7 @@ impl Workbook {
         self.native_arrays.iter_mut().for_each(|array| follow(&mut array.area));
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
+        self.resized_pivots.values_mut().for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
         if let Some(filter) = self.grid_filters.get_mut(&op.sheet) {

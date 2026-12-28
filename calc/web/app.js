@@ -1270,7 +1270,7 @@
     }, preset && {
       indices, method: preset.method, name: preset.name,
       writePivot: preset.outputRange ? (headers, rows, current) =>
-        refreshPivotValues(preset.outputRange, headers, rows, () => current() && version === documentVersion) : null,
+        refreshPivotValues(preset, headers, rows, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, field, query }) => {
       if (version !== documentVersion) return;
       const column = field < 0 ? -1 : range.c1 + field;
@@ -1334,17 +1334,40 @@
     }
   }
 
-  async function refreshPivotValues(target, headers, rows, current) {
-    const { source, r, c, height, width } = target;
-    const extra = height - rows.length - 1;
-    const changed = 'The pivot headings or groups have changed. Use Save pivot with filtered source to write the new layout.';
-    if (width !== headers.length || extra < 0 || extra > 1) throw new Error(changed);
-    const header = r + extra, labels = new Map();
-    await screenCells(source, header, c, 1, width, labels);
-    if (labels.get(header * MAX_COL + c)?.text !== headers[0]) throw new Error(changed);
+  function pivotSortColumns(headers, compare) {
+    return headers.slice(1).map((label, index) => ({ label, index: index + 1 }))
+      .sort((a, b) => compare(a.label, b.label));
+  }
+
+  async function refreshPivotValues(preset, headers, rows, current) {
+    const { source, r, c, height, width } = preset.outputRange;
+    const labels = new Map();
+    await screenCells(source, r, c, Math.min(2, height), width, labels);
+    const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
+    const header = [r, r + 1].find(row => row < r + height && cell(row, c) === headers[0]);
+    if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
+    if (!current()) return;
+    const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
+    const sortedColumns = pivotSortColumns(headers, sortLabels.compare);
+    if (width !== headers.length || (r + height - header - 1) !== rows.length) {
+      const measure = header > r ? cell(r, c) : preset.method + ' - ' + preset.fields[2];
+      const axis = header > r ? cell(r, c + 1) : preset.fields[1];
+      const text = value => value ? 't' + value : '';
+      const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
+      const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
+      const dataRows = orderedRows.map(values => [text(values[0]),
+        ...sortedColumns.map(item => values[item.index] === '' ? '' : 'n' + values[item.index])]);
+      const newBottom = r + dataRows.length + 1;
+      const newRight = c + headers.length - 1;
+      const data = preset.name + '\n' + [caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
+      const result = await run('Resized pivot', () => send('wb_resize_pivot', enc.encode(data),
+        source, r, c, r + height - 1, c + width - 1, newBottom, newRight));
+      if (result < 0) throw new Error(msg.textContent);
+      return;
+    }
     const columns = new Map(headers.slice(1).map((label, i) => [label, i + 1]));
-    const order = Array.from({ length: width - 1 }, (_, i) =>
-      columns.get(labels.get(header * MAX_COL + c + i + 1)?.text ?? ''));
+    const order = Array.from({ length: width - 1 }, (_, i) => columns.get(cell(header, c + i + 1)));
     const groups = new Map(rows.map(row => [row[0], row]));
     const previous = [];
     for (let first = header + 1; first < r + height; first += 256) {
@@ -1363,16 +1386,11 @@
     if (sameColumns && sameRows) {
       output = previous.map(label => order.map(index => groups.get(label)[index]).join('\t'));
     } else {
-      // Labels can change without expanding the pivot's saved footprint.
-      const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-      const cols = headers.slice(1).map((label, index) => ({ label, index: index + 1 }))
-        .sort((a, b) => sortLabels.compare(a.label, b.label));
-      const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
       const text = label => "'" + label;
       firstRow = header;
       firstColumn = c;
-      output = [[text(headers[0]), ...cols.map(col => text(col.label))].join('\t'),
-        ...orderedRows.map(values => [text(values[0]), ...cols.map(col => values[col.index])].join('\t'))];
+      output = [[text(headers[0]), ...sortedColumns.map(item => text(item.label))].join('\t'),
+        ...orderedRows.map(values => [text(values[0]), ...sortedColumns.map(item => values[item.index])].join('\t'))];
     }
     const updated = await run('Updated pivot values', () => send('wb_paste',
       enc.encode(output.join('\n')), source, firstRow, firstColumn));
@@ -1751,7 +1769,11 @@
       const pivot = display.pivots[Number($('pivots').value)];
       const { source, r, c, height, width } = currentLocalRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
-      let outputRange = pivot.target && currentLocalRange(pivot.target);
+      const edited = info.resizedPivots?.find(([name]) => name === pivot.name);
+      let outputRange = pivot.target && (edited ? {
+        source: edited[1], r: edited[2], c: edited[3],
+        height: edited[4] - edited[2] + 1, width: edited[5] - edited[3] + 1,
+      } : currentLocalRange(pivot.target));
       if (outputRange && (info.sheets[outputRange.source].protected ||
         (source === outputRange.source && r < outputRange.r + outputRange.height && outputRange.r < r + height
           && c < outputRange.c + outputRange.width && outputRange.c < c + width))) {

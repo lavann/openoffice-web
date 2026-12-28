@@ -33,7 +33,7 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   filter criteria and resulting row visibility persist as a native ODS database filter
   and can be reopened and cleared. Advanced imported filters and automatic refresh
   after edits remain open. Supported two-axis pivots update values and labels in place
-  within the saved dimensions. Resizing the same pivot remains open. Column,
+  and resize when the additional report cells are clear. Column,
   bar and line charts export as native ODS objects. Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Absolute-range Stop lists
   can be opened or created in the browser and use live worksheet values. Literal
