@@ -30,6 +30,7 @@
   <button id="charts" type="button" hidden>Charts</button>
   <button id="clearGridFilter" type="button" hidden>Clear grid filter</button>
   <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
+  <button id="subtotals" type="button" title="Insert live subtotals in the selected table">Subtotals</button>
   <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
   <span class="gap"></span>
   <button id="insRow" type="button" title="Insert as many rows as are selected, above the selection">+ Row</button>
@@ -181,6 +182,17 @@
     <button value="cancel">Cancel</button>
     <button value="remove">Remove</button>
     <button value="save">Apply</button>
+  </form>
+</dialog>
+<dialog id="subtotalDialog" aria-labelledby="subtotalTitle">
+  <form method="dialog">
+    <strong id="subtotalTitle">Insert subtotals</strong>
+    <div><label>Group by <select id="subtotalGroup"></select></label>
+      <label>Order <select id="subtotalDirection"><option value="1">Ascending</option><option value="0">Descending</option></select></label></div>
+    <label><input type="checkbox" id="subtotalCase"> Case sensitive</label>
+    <fieldset><legend>Calculate for each column</legend><div id="subtotalFields"></div></fieldset>
+    <p id="subtotalStatus" aria-live="polite"></p>
+    <div><button value="cancel">Cancel</button> <button id="applySubtotals" value="insert">Insert subtotal rows</button></div>
   </form>
 </dialog>
 <dialog id="analysis" aria-labelledby="analysisTitle">

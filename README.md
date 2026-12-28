@@ -239,6 +239,10 @@ What it does:
   paste moves cells across sheets and updates references to the moved block. Fill down and right (Ctrl+D, Ctrl+R).
 - Sort by one or two columns, each in either direction. Choose whether to retain a heading row and match case. Insert and delete rows and columns; formulas
   everywhere are updated. Formats travel with copied, moved and sorted cells.
+- Select a table including its headings and choose **Subtotals**. Pick a group
+  column and a calculation for each value column. Calc sorts the selected data
+  and inserts live group and grand-total formulas. Undo removes all those rows
+  and restores the original order in one step.
 - Saving after rows or columns have moved keeps the file's formatting, and the charts, print
   ranges and named ranges in it follow the cells.
 - Drag column boundaries to resize. Use **Row height** to set the selected row in pixels.

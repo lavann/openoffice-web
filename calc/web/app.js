@@ -1130,7 +1130,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     if (e.key === 'F9' && !e.altKey && ctrl === e.shiftKey) {
       e.preventDefault();
@@ -1214,7 +1214,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     const cached = copyCache;
@@ -1244,7 +1244,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -1954,6 +1954,78 @@
         Number(first.value), Number($('firstDirection').value), Number(second.value),
         Number($('secondDirection').value), Number($('matchCase').checked)));
       scroller.focus();
+    };
+    dialog.showModal();
+  });
+
+  $('subtotals').addEventListener('click', async () => {
+    await finishEdit();
+    const range = box(), source = sheet, version = documentVersion;
+    if (range.r1 === range.r2 && range.c1 === range.c2) {
+      const { text } = await call('wb_region', source, range.r1, range.c1);
+      [range.r1, range.c1, range.r2, range.c2] = text.split('\t').map(Number);
+    }
+    if (version !== documentVersion || sheet !== source) return;
+    range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
+    range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
+    if (range.r2 <= range.r1 || range.c2 <= range.c1) {
+      say('Select a table with headings and at least two columns.', true);
+      return;
+    }
+    const cells = new Map(), dialog = $('subtotalDialog'), group = $('subtotalGroup');
+    const status = $('subtotalStatus'), fields = $('subtotalFields'), apply = $('applySubtotals');
+    await screenCells(source, range.r1, range.c1, 1, range.c2 - range.c1 + 1, cells);
+    if (version !== documentVersion || sheet !== source) return;
+    const functions = ['None', 'Average', 'Count numbers', 'Count filled cells', 'Max', 'Min',
+      'Product', 'Sample standard deviation', 'Population standard deviation', 'Sum',
+      'Sample variance', 'Population variance'];
+    group.replaceChildren();
+    fields.replaceChildren();
+    status.textContent = '';
+    $('subtotalDirection').value = '1';
+    $('subtotalCase').checked = false;
+    const selectors = [];
+    for (let col = range.c1; col <= range.c2; col++) {
+      const heading = cells.get(range.r1 * MAX_COL + col)?.text;
+      const title = colName(col) + (heading ? ' · ' + heading : '');
+      group.append(new Option(title, String(col)));
+      const label = document.createElement('label'), select = document.createElement('select');
+      select.append(...functions.map((name, index) => new Option(name, String(index))));
+      label.append(title, ' ', select);
+      fields.append(label);
+      selectors.push({ col, label, select });
+    }
+    group.value = String(clamp(sel.c, range.c1, range.c2));
+    group.onchange = () => {
+      for (const { col, label, select } of selectors) {
+        select.disabled = col === Number(group.value);
+        label.hidden = select.disabled;
+      }
+    };
+    group.onchange();
+    dialog.querySelector('form').onsubmit = async event => {
+      if (event.submitter !== apply) return;
+      event.preventDefault();
+      if (version !== documentVersion || source !== sheet || apply.disabled) return;
+      const columns = selectors.filter(({ select }) => !select.disabled && select.value !== '0')
+        .map(({ col, select }) => `${col}\t${select.value}`);
+      if (!columns.length) {
+        status.textContent = 'Choose at least one column to subtotal.';
+        return;
+      }
+      apply.disabled = true;
+      try {
+        const result = await run('Inserted subtotals', () => send('wb_group_subtotals', enc.encode(columns.join('\n')),
+          source, range.r1, range.c1, range.r2, range.c2, Number(group.value),
+          Number($('subtotalDirection').value), Number($('subtotalCase').checked)));
+        if (result < 0) status.textContent = msg.textContent;
+        else {
+          dialog.close();
+          scroller.focus();
+        }
+      } finally {
+        apply.disabled = false;
+      }
     };
     dialog.showModal();
   });
