@@ -250,8 +250,10 @@ What it does:
   **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The ODS keeps
   the criterion and row visibility as a native database filter. Choose **Analyse**
   within the filtered range to see the saved criterion, or **Clear grid filter** to
-  remove it. Applying a filter to a new range restores the rows hidden by the previous
-  filter. With a single cell selected elsewhere, Calc uses the surrounding block.
+  remove it. Supported single-condition filters in named and unnamed ranges can
+  be edited. Clearing a named filter keeps its database range. Filtering a new
+  range restores the rows hidden by the previous filter. With a single cell
+  selected elsewhere, Calc uses the surrounding block.
   **Save pivot with filtered source**
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.

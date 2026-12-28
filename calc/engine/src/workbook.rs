@@ -363,6 +363,12 @@ pub struct FilterCriteria {
     pub(crate) case_sensitive: bool,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum ImportedFilter {
+    Named(String),
+    Anonymous(usize),
+}
+
 #[derive(Clone)]
 pub struct GridFilter {
     pub start: u32,
@@ -370,6 +376,9 @@ pub struct GridFilter {
     pub active: bool,
     pub criteria: Option<FilterCriteria>,
     pub original_rows: Option<(u32, u32)>,
+    pub(crate) imported: Option<ImportedFilter>,
+    pub(crate) detached: Option<ImportedFilter>,
+    pub(crate) modified: bool,
 }
 
 impl GridFilter {
@@ -380,11 +389,13 @@ impl GridFilter {
     }
 
     fn clear(&mut self) {
+        self.modified = true;
         self.active = false;
         self.matches.fill(true);
     }
 
     fn edit_lines(&mut self, op: LineOp) {
+        self.modified = true;
         if op.rows {
             self.original_rows = self.original_rows.and_then(|(start, end)| op.span(start, end - 1))
                 .map(|(start, end)| (start, end + 1));
@@ -1487,7 +1498,7 @@ impl Workbook {
     }
 
     pub fn set_grid_filter(&mut self, sheet: u16, start: u32, matches: Vec<bool>) -> Result<usize, String> {
-        self.change_grid_filter(sheet, start, matches, None)
+        self.change_grid_filter(sheet, start, matches, None, None)
     }
 
     pub fn set_grid_filter_criteria(
@@ -1510,8 +1521,16 @@ impl Workbook {
         {
             return Err("Invalid filter criteria.".into());
         }
-        let name = self.grid_filters.get(&sheet).and_then(|filter| filter.criteria.as_ref())
-            .map(|saved| saved.name.clone()).unwrap_or_else(|| {
+        let current = self.grid_filters.get(&sheet);
+        let same_range = current.is_some_and(|filter| {
+            filter.start == start && filter.matches.len() == matches.len()
+                && filter.criteria.as_ref().is_some_and(|rule| {
+                    rule.first_col == first_col && rule.last_col == last_col
+                })
+        });
+        let imported = current.filter(|_| same_range).and_then(|filter| filter.imported.clone());
+        let name = current.filter(|filter| filter.imported.is_none() || same_range)
+            .and_then(|filter| filter.criteria.as_ref()).map(|rule| rule.name.clone()).unwrap_or_else(|| {
                 let stem = format!("HartOffice_Filter_{}", sheet as u32 + 1);
                 let mut name = stem.clone();
                 let mut suffix = 2;
@@ -1522,11 +1541,12 @@ impl Workbook {
                 name
             });
         let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into(), operator, case_sensitive };
-        self.change_grid_filter(sheet, start, matches, Some(criteria))
+        self.change_grid_filter(sheet, start, matches, Some(criteria), imported)
     }
 
     fn change_grid_filter(
         &mut self, sheet: u16, start: u32, matches: Vec<bool>, criteria: Option<FilterCriteria>,
+        imported: Option<ImportedFilter>,
     ) -> Result<usize, String> {
         self.check_editable(sheet, start, 0)?;
         if matches.len() > (MAX_ROW - start) as usize {
@@ -1538,8 +1558,18 @@ impl Workbook {
             filter.clear();
             before
         } else {
-            let original_rows = self.grid_filters.get(&sheet).and_then(|filter| filter.original_rows);
-            self.grid_filters.insert(sheet, GridFilter { start, matches, active: true, criteria, original_rows })
+            let current = self.grid_filters.get(&sheet);
+            let original_rows = current.and_then(|filter| filter.original_rows);
+            let detached = current.and_then(|filter| {
+                if filter.imported.is_some() && filter.imported != imported {
+                    filter.imported.clone()
+                } else {
+                    filter.detached.clone()
+                }
+            });
+            self.grid_filters.insert(sheet, GridFilter {
+                start, matches, active: true, criteria, original_rows, imported, detached, modified: true,
+            })
         };
         self.undo.push(Step::Filter { sheet, before });
         self.redo.clear();

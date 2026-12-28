@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterCriteria, FilterOperator, GridFilter, IterationSettings, LineOp, NativeArray, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterCriteria, FilterOperator, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -825,18 +825,28 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
     if matches!(reader.next()?, Some(Ev::Start { empty: true, .. })) {
         return Ok(());
     }
+    let mut range_count = 0;
     while let Some(event) = reader.next()? {
         match event {
             Ev::Start { name: "table:database-range", attrs, empty } => {
+                let index = range_count;
+                range_count += 1;
                 let body = reader.pos();
                 if !empty {
                     reader.skip()?;
                 }
-                let Some(name) = xml::attr(attrs, "table:name").map(Cow::into_owned) else { continue };
-                wb.database_range_names.push(name.clone());
-                if empty || !name.starts_with(FILTER_NAME_PREFIX) {
+                let name = xml::attr(attrs, "table:name").filter(|name| !name.is_empty()).map(Cow::into_owned);
+                if let Some(name) = &name {
+                    wb.database_range_names.push(name.clone());
+                }
+                if empty || xml::attr(attrs, "table:contains-header").as_deref() == Some("false") {
                     continue;
                 }
+                let imported = match name.as_ref() {
+                    Some(name) if name.starts_with(FILTER_NAME_PREFIX) => None,
+                    Some(name) => Some(ImportedFilter::Named(name.clone())),
+                    None => Some(ImportedFilter::Anonymous(index)),
+                };
                 let Some(address) = xml::attr(attrs, "table:target-range-address") else { continue };
                 let Some((start_ref, end_ref)) = formula::parse_odf_address(&address, &|name| wb.sheet_index(name)) else { continue };
                 if start_ref.sheet < 0 || (end_ref.sheet >= 0 && end_ref.sheet != start_ref.sheet) {
@@ -852,6 +862,15 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     (None, None, None, Vec::new(), false, true);
                 while let Some(child) = filter.next()? {
                     match child {
+                        Ev::Start { name: "table:filter", attrs, .. } => {
+                            if xml::attr(attrs, "table:target-range-address").is_some()
+                                || xml::attr(attrs, "table:condition-source-range-address").is_some()
+                                || xml::attr(attrs, "table:display-duplicates").as_deref() == Some("false")
+                            {
+                                supported = false;
+                                break;
+                            }
+                        }
                         Ev::Start { name: "table:filter-or", .. } => disjunction = true,
                         Ev::Start { name: "table:filter-and", .. } => { supported = false; break; }
                         Ev::Start { name: "table:filter-condition", attrs, .. } => {
@@ -905,8 +924,10 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     start: area.r1 + 1, matches, active: true,
                     original_rows: Some((area.r1 + 1, area.r2 + 1)),
                     criteria: Some(FilterCriteria {
-                        name, first_col: area.c1, last_col: area.c2, field, query: query.unwrap(), operator, case_sensitive: sensitive.unwrap_or(false),
+                        name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, field,
+                        query: query.unwrap(), operator, case_sensitive: sensitive.unwrap_or(false),
                     }),
+                    imported, detached: None, modified: false,
                 });
             }
             Ev::End { name: "table:database-ranges" } => break,
@@ -916,48 +937,90 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
     Ok(())
 }
 
+fn filter_condition_xml(criteria: &FilterCriteria) -> String {
+    let mut output = String::from("<table:filter>");
+    let first = criteria.field.unwrap_or(criteria.first_col);
+    let last = criteria.field.unwrap_or(criteria.last_col);
+    if first < last {
+        output.push_str("<table:filter-or>");
+    }
+    let operator = criteria.operator;
+    let operand = if operator == FilterOperator::Contains { filter_pattern(&criteria.query) } else { criteria.query.clone() };
+    for col in first..=last {
+        output.push_str("<table:filter-condition");
+        attr("table:field-number", &(col - criteria.first_col).to_string(), &mut output);
+        attr("table:data-type", if operator.numeric() { "number" } else { "text" }, &mut output);
+        if !operator.numeric() {
+            attr("table:case-sensitive", if criteria.case_sensitive { "true" } else { "false" }, &mut output);
+        }
+        attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, &mut output);
+        attr("table:value", &operand, &mut output);
+        output.push_str("/>");
+    }
+    if first < last {
+        output.push_str("</table:filter-or>");
+    }
+    output.push_str("</table:filter>");
+    output
+}
+
+fn replace_database_filter(body: &str, filter: &str, out: &mut String) -> Result<(), String> {
+    let mut reader = Reader::new(body);
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        if let Ev::Start { name, empty, .. } = event {
+            if !empty {
+                reader.skip()?;
+            }
+            if name == "table:filter" {
+                out.push_str(&body[..start]);
+                out.push_str(filter);
+                out.push_str(&body[reader.pos()..]);
+                return Ok(());
+            }
+        }
+    }
+    out.push_str(body);
+    Ok(())
+}
+
 fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, String> {
-    let mut filters: Vec<_> = wb.grid_filters.iter().filter_map(|(&sheet, filter)| {
-        filter.criteria.as_ref().map(|criteria| (sheet, filter, criteria))
-    }).collect();
+    let mut filters: Vec<_> = wb.grid_filters.iter().filter(|(_, filter)| filter.modified).collect();
     if filters.is_empty() {
         return Ok(xml);
     }
-    filters.sort_unstable_by_key(|(sheet, _, _)| *sheet);
+    filters.sort_unstable_by_key(|(sheet, _)| **sheet);
+    let mut managed = Vec::new();
+    let mut imported = Vec::new();
     let mut entries = String::new();
-    for &(sheet, filter, criteria) in &filters {
-        if !filter.active || filter.start == 0 || criteria.query.is_empty() || filter.matches.is_empty() {
+    for (&sheet, filter) in filters {
+        if let Some(detached) = &filter.detached {
+            imported.push((detached.clone(), String::new()));
+        }
+        let Some(criteria) = &filter.criteria else { continue };
+        let include = filter.active && filter.start != 0 && !criteria.query.is_empty() && !filter.matches.is_empty();
+        if let Some(original) = &filter.imported {
+            imported.push((original.clone(), if include { filter_condition_xml(criteria) } else { String::new() }));
+            continue;
+        }
+        managed.push(criteria.name.as_str());
+        if !include {
             continue;
         }
         let header = filter.start - 1;
         let last = header + filter.matches.len() as u32;
         let mut target = String::new();
-        address(wb, &Area {sheet, r1:header, r2:header, c1:criteria.first_col, c2:criteria.first_col}, &mut target);
+        address(wb, &Area { sheet, r1: header, r2: header, c1: criteria.first_col, c2: criteria.first_col }, &mut target);
         target.push(':');
-        address(wb, &Area {sheet, r1:last, r2:last, c1:criteria.last_col, c2:criteria.last_col}, &mut target);
+        address(wb, &Area { sheet, r1: last, r2: last, c1: criteria.last_col, c2: criteria.last_col }, &mut target);
         entries.push_str("<table:database-range");
         attr("table:name", &criteria.name, &mut entries);
         attr("table:target-range-address", &target, &mut entries);
         attr("table:display-filter-buttons", "true", &mut entries);
-        entries.push_str("><table:filter>");
-        let first = criteria.field.unwrap_or(criteria.first_col);
-        let last = criteria.field.unwrap_or(criteria.last_col);
-        if first < last { entries.push_str("<table:filter-or>"); }
-        let operator = criteria.operator;
-        let operand = if operator == FilterOperator::Contains { filter_pattern(&criteria.query) } else { criteria.query.clone() };
-        for col in first..=last {
-            entries.push_str("<table:filter-condition");
-            attr("table:field-number", &(col - criteria.first_col).to_string(), &mut entries);
-            attr("table:data-type", if operator.numeric() { "number" } else { "text" }, &mut entries);
-            if !operator.numeric() {
-                attr("table:case-sensitive", if criteria.case_sensitive { "true" } else { "false" }, &mut entries);
-            }
-            attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, &mut entries);
-            attr("table:value", &operand, &mut entries);
-            entries.push_str("/>");
-        }
-        if first < last { entries.push_str("</table:filter-or>"); }
-        entries.push_str("</table:filter></table:database-range>");
+        entries.push('>');
+        entries.push_str(&filter_condition_xml(criteria));
+        entries.push_str("</table:database-range>");
     }
     if let Some(start) = xml.find("<table:database-ranges") {
         let header = &xml[start..];
@@ -969,17 +1032,34 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
         let mut retained = String::new();
         if !empty {
             let mut copied = body;
+            let mut index = 0;
             loop {
                 let next = reader.pos();
                 match reader.next()?.ok_or("Unterminated database ranges")? {
                     Ev::Start { name: "table:database-range", attrs, empty } => {
+                        let body = reader.pos();
                         if !empty { reader.skip()?; }
-                        if let Some(name) = xml::attr(attrs, "table:name") {
-                            if filters.iter().any(|(_, _, criteria)| criteria.name == name) {
-                                retained.push_str(&header[copied..next]);
-                                copied = reader.pos();
+                        let end = reader.pos();
+                        let name = xml::attr(attrs, "table:name").filter(|name| !name.is_empty());
+                        if name.as_deref().is_some_and(|name| managed.contains(&name)) {
+                            retained.push_str(&header[copied..next]);
+                            copied = end;
+                        } else {
+                            let origin = match name {
+                                Some(name) => ImportedFilter::Named(name.into_owned()),
+                                None => ImportedFilter::Anonymous(index),
+                            };
+                            if let Some((_, filter)) = imported.iter().find(|(saved, _)| *saved == origin) {
+                                if !empty {
+                                    let inner = element_body(header, body, end, false);
+                                    retained.push_str(&header[copied..body]);
+                                    replace_database_filter(inner, filter, &mut retained)?;
+                                    retained.push_str(&header[body + inner.len()..end]);
+                                    copied = end;
+                                }
                             }
                         }
+                        index += 1;
                     }
                     Ev::End { name: "table:database-ranges" } => {
                         retained.push_str(&header[copied..next]);
@@ -995,7 +1075,7 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
         replacement.push_str(&retained);
         replacement.push_str(&entries);
         replacement.push_str("</table:database-ranges>");
-        xml.replace_range(start..start+reader.pos(), &replacement);
+        xml.replace_range(start..start + reader.pos(), &replacement);
     } else if !entries.is_empty() {
         let at = xml.find("<table:data-pilot-tables").or_else(|| xml.rfind("</office:spreadsheet>"))
             .ok_or("Spreadsheet body missing")?;
