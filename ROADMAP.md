@@ -27,7 +27,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   saving (their references could not be updated). Stage 4 removes most of these.
 - Sorting by more than one column, sort options, and filtering. Stage 6 for filtering.
 - The previous comparison excluded 880 formulas, including volatile values and dependants. Stage 4 is in progress.
-- About 192 MB of memory per 100,000 demo lines. Stage 5.
+- The worker ran the 300,000-order and full-height demo in a Node harness. The
+  browser's responsiveness and large-file style parsing still need checking. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.

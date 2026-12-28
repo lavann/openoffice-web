@@ -56,7 +56,7 @@ function openAnalysis(headings, readRows, $) {
     previous.disabled = next.disabled = download.disabled = true;
     const groups = new Map(), rows = [];
     let scanned = 0, matched = 0;
-    for (const row of readRows()) {
+    for await (const row of readRows()) {
       if (++scanned % 4096 === 0) {
         status.textContent = 'Reading ' + scanned.toLocaleString() + ' rows…';
         await new Promise(requestAnimationFrame);

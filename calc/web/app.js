@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const scroller = $('scroller'), spacer = $('spacer'), canvas = $('grid'), ctx = canvas.getContext('2d');
   const editor = $('editor'), fbar = $('formula'), nameBox = $('name'), msg = $('msg'), agg = $('agg'), tabs = $('tabs');
-  const enc = new TextEncoder(), dec = new TextDecoder();
+  const enc = new TextEncoder();
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const int = n => Number(n).toLocaleString('en-GB');
   const ms = t => (t < 10 ? t.toFixed(1) : Math.round(t).toLocaleString('en-GB')) + ' ms';
@@ -16,27 +16,36 @@
     msg.classList.toggle('error', !!isError);
   }
 
-  let wasm;
+  let engine;
   try {
     const binary = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
-    wasm = (await WebAssembly.instantiate(binary, {})).instance.exports;
+    engine = await connectEngine(binary, say);
   } catch (e) {
     say('This browser could not start the WebAssembly engine: ' + e.message, true);
     return;
   }
-
-  const outBytes = () => new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len());
-  const outText = () => dec.decode(outBytes());
-  function withBytes(bytes, fn) {
-    const p = wasm.calc_alloc(bytes.length);
-    new Uint8Array(wasm.memory.buffer, p, bytes.length).set(bytes);
-    try { return fn(p, bytes.length); } finally { wasm.calc_free(p, bytes.length); }
+  const call = async (name, ...args) => engine({ name, args });
+  const send = async (name, input, ...args) => engine({ name, args, input });
+  let activeRequest = 0, drawRequest = 0, refreshRequest = 0, documentVersion = 0;
+  let copyCache = null, inputReady = false, editRequest = 0;
+  async function replaceDocument(operation) {
+    const version = ++documentVersion;
+    document.body.inert = true;
+    try {
+      await operation(version);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      if (documentVersion === version) {
+        document.body.inert = false;
+        scroller.focus();
+      }
+    }
   }
-  const withText = (text, fn) => withBytes(enc.encode(text), fn);
-  function clock() {
-    const d = new Date();
-    wasm.wb_now(d.getTime() - d.getTimezoneOffset() * 60000);
+  function reportError(error) {
+    say(error.message || String(error), true);
   }
+  window.addEventListener('unhandledrejection', e => reportError(e.reason));
 
   let sheet = 0, top = 0, left = 0, info = null, fileName = 'Untitled.ods', fileHandle = null;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
@@ -159,9 +168,13 @@
     return Math.max(1, n);
   };
 
-  function refresh() {
-    wasm.wb_info();
-    info = JSON.parse(outText());
+  async function refresh() {
+    const request = ++refreshRequest;
+    activeRequest++;
+    copyCache = null;
+    const response = await call('wb_info');
+    if (request !== refreshRequest) return;
+    info = JSON.parse(response.text);
     if (sheet >= info.sheets.length) sheet = 0;
     updateDisplay();
     tabs.replaceChildren();
@@ -177,7 +190,7 @@
     add.type = 'button';
     add.textContent = '+';
     add.title = 'Add a sheet';
-    add.addEventListener('click', () => { finishEdit(); const i = wasm.wb_add_sheet(); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
+    add.addEventListener('click', async () => { finishEdit(); const { result: i } = await call('wb_add_sheet'); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
     tabs.append(add);
     $('undo').disabled = !info.undo;
     $('redo').disabled = !info.redo;
@@ -223,13 +236,14 @@
   }
 
   function requestDraw() {
+    drawRequest++;
     if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); }
   }
 
-  function screenCells(sheet, row, col, rows, cols, result) {
+  async function screenCells(sheet, row, col, rows, cols, result) {
     if (rows <= 0 || cols <= 0) return;
-    wasm.wb_screen(sheet, row, col, rows, cols);
-    for (const line of outText().split('\n')) {
+    const response = await call('wb_screen', sheet, row, col, rows, cols);
+    for (const line of response.text.split('\n')) {
       if (!line) continue;
       const [r, c, kind, raw, origin, text] = line.split('\t');
       result.set(+r * MAX_COL + +c, { kind, raw, origin, text });
@@ -291,7 +305,8 @@
     ctx.restore();
   }
 
-  function draw() {
+  async function draw() {
+    const request = drawRequest;
     drawQueued = false;
     const dpr = window.devicePixelRatio || 1, w = scroller.clientWidth, h = scroller.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -316,12 +331,21 @@
     const selection = box();
     const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
+    const cells = new Map(), windows = [];
+    for (const rr of rows) for (const cc of cols) {
+      windows.push(screenCells(sheet, rr.begin, cc.begin, rr.end - rr.begin, cc.end - cc.begin, cells));
+      for (const m of merges) {
+        if (m.r >= rr.end || m.c >= cc.end || m.re + m.down - 1 <= rr.begin || m.ce + m.across - 1 <= cc.begin) continue;
+        if (m.r < rr.begin || m.c < cc.begin) {
+          const r = Math.min(rr.begin, m.re - 1), c = Math.min(cc.begin, m.ce - 1);
+          windows.push(screenCells(sheet, r, c, Math.min(rr.end, m.re) - r, Math.min(cc.end, m.ce) - c, cells));
+        }
+      }
+    }
+    await Promise.all(windows);
+    if (request !== drawRequest) return;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
-    const cells = new Map();
-    for (const rr of rows) for (const cc of cols) {
-      screenCells(sheet, rr.begin, cc.begin, rr.end - rr.begin, cc.end - cc.begin, cells);
-    }
     for (const rr of rows) for (const cc of cols) {
       if (rr.limit <= rr.edge || cc.limit <= cc.edge) continue;
       ctx.save();
@@ -343,9 +367,6 @@
           if (merge) {
             if (painted.has(key)) continue;
             painted.add(key);
-            const visibleAnchor = rows.some(run => run.begin <= anchorRow && anchorRow < run.end)
-              && cols.some(run => run.begin <= anchorCol && anchorCol < run.end);
-            if (!visibleAnchor && !cells.has(key)) screenCells(sheet, anchorRow, anchorCol, 1, 1, cells);
           }
           const cell = cells.get(key);
           const shaded = ranged && selection.r1 < endRow && selection.r2 >= anchorRow
@@ -425,16 +446,29 @@
     const r1 = Math.min(sel.r, sel.r2), r2 = Math.max(sel.r, sel.r2), c1 = Math.min(sel.c, sel.c2), c2 = Math.max(sel.c, sel.c2);
     const single = r1 === r2 && c1 === c2;
     nameBox.value = single ? colName(c1) + (r1 + 1) : `${colName(c1)}${r1 + 1}:${colName(c2)}${r2 + 1}`;
+    const request = ++activeRequest;
+    copyCache = null;
     if (!editing) {
-      wasm.wb_input(sheet, sel.r, sel.c);
-      fbar.value = outText();
+      inputReady = false;
+      fbar.value = '';
+      call('wb_input', sheet, sel.r, sel.c).then(({ text }) => {
+        if (request === activeRequest && !editing) {
+          fbar.value = text;
+          inputReady = true;
+        }
+      });
     }
     if (single) {
       agg.textContent = info ? `${int(info.cells)} cells · ${int(info.formulas)} formulas` : '';
     } else {
-      wasm.wb_stat(sheet, r1, c1, r2, c2);
-      const [sum, count] = outText().split('\t');
-      agg.textContent = `Sum ${sum} · ${int(count)} numbers`;
+      call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
+        if (request !== activeRequest) return;
+        const [sum, count] = text.split('\t');
+        agg.textContent = `Sum ${sum} · ${int(count)} numbers`;
+      });
+    }
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
+      prepareCopy().then(data => { if (request === activeRequest) copyCache = data; });
     }
   }
 
@@ -466,11 +500,26 @@
 
   function startEdit(text, inBar) {
     if (editing) return;
-    wasm.wb_input(sheet, sel.r, sel.c);
-    editInitial = outText();
+    const request = ++editRequest;
+    editInitial = inputReady ? fbar.value : null;
+    if (editInitial === null && text === null) {
+      // F2 or a double-click may arrive before the selection's value.
+      call('wb_input', sheet, sel.r, sel.c).then(({ text: original }) => {
+        if (!editing || request !== editRequest) return;
+        editInitial = original;
+        if (fbar.value === '' && (inBar || editor.value === '')) {
+          fbar.value = original;
+          if (!inBar) {
+            editor.value = original;
+            editor.setSelectionRange(original.length, original.length);
+            placeEditor();
+          }
+        }
+      });
+    }
     editing = true;
     editCell = { r: sel.r, c: sel.c };
-    const value = text === null ? editInitial : text;
+    const value = text ?? editInitial ?? '';
     fbar.value = value;
     if (!inBar) {
       editor.value = value;
@@ -494,13 +543,12 @@
     if (!editing) return;
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
-    if (text !== editInitial) {
-      clock();
+    if (text !== editInitial && !(editInitial === null && text === '')) {
       const t0 = performance.now();
-      const n = withText(text, (p, l) => wasm.wb_set(sheet, r, c, p, l));
-      const took = performance.now() - t0;
-      if (n < 0) say(outText(), true);
-      else say(n ? `Recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(took)}.` : 'Ready.');
+      send('wb_set', enc.encode(text), sheet, r, c).then(({ result, text: error }) => {
+        if (result < 0) say(error, true);
+        else say(result ? `Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.` : 'Ready.');
+      });
     }
     endEdit();
     refresh();
@@ -586,58 +634,52 @@
   });
 
   function clearSelection() {
-    clock();
-    const t0 = performance.now();
-    const n = wasm.wb_clear(sheet, sel.r, sel.c, sel.r2, sel.c2);
-    if (n < 0) say(outText(), true);
-    else say(n ? `Recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.` : 'Ready.');
-    refresh();
+    run('Cleared', () => call('wb_clear', sheet, sel.r, sel.c, sel.r2, sel.c2));
   }
 
-  function step(redo) {
+  async function step(redo) {
     finishEdit();
-    clock();
-    const t0 = performance.now();
-    const n = redo ? wasm.wb_redo() : wasm.wb_undo();
-    if (n < 0) say(redo ? 'Nothing to redo.' : 'Nothing to undo.');
-    else say(`${redo ? 'Redone' : 'Undone'}; recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.`);
-    refresh();
+    const { result } = await call(redo ? 'wb_redo' : 'wb_undo');
+    if (result < 0) say(redo ? 'Nothing to redo.' : 'Nothing to undo.');
+    else say(`${redo ? 'Redone' : 'Undone'}; recalculated ${int(result)} formulas.`);
+    await refresh();
   }
 
-  // Runs an engine operation and reports how many formulas it recalculated, or why it refused.
-  function run(verb, op) {
+  async function run(verb, op) {
     finishEdit();
-    clock();
     const t0 = performance.now();
-    const n = op();
-    if (n < 0) say(outText(), true);
-    else say(`${verb}; recalculated ${int(n)} formula${n === 1 ? '' : 's'} in ${ms(performance.now() - t0)}.`);
-    refresh();
-    return n;
+    const { result, text } = await op();
+    if (result < 0) say(text, true);
+    else say(`${verb}; recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.`);
+    await refresh();
+    return result;
   }
   const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });
 
   function fill(right) {
     const b = box();
-    run(right ? 'Filled right' : 'Filled down', () => wasm.wb_fill(sheet, b.r1, b.c1, b.r2, b.c2, right ? 1 : 0));
+    run(right ? 'Filled right' : 'Filled down', () => call('wb_fill', sheet, b.r1, b.c1, b.r2, b.c2, right ? 1 : 0));
   }
 
-  function sort(ascending) {
+  async function sort(ascending) {
+    finishEdit();
+    const targetSheet = sheet, key = sel.c;
     let b = box();
     if (b.r1 === b.r2 && b.c1 === b.c2) {
       // One cell: sort the block of data around it, leaving a heading row in place.
-      wasm.wb_region(sheet, b.r1, b.c1);
-      const [r1, c1, r2, c2, header] = outText().split('\t').map(Number);
+      const { text } = await call('wb_region', sheet, b.r1, b.c1);
+      if (sheet !== targetSheet || sel.c !== key) return;
+      const [r1, c1, r2, c2, header] = text.split('\t').map(Number);
       b = { r1: r1 + header, c1, r2, c2 };
     }
     if (b.r1 >= b.r2) { say('Nothing to sort: select the rows to sort, or a cell inside a block of data.'); return; }
     run(`Sorted rows ${int(b.r1 + 1)} to ${int(Math.min(b.r2, info.sheets[sheet].rows - 1) + 1)} by column ${colName(sel.c)}`,
-      () => wasm.wb_sort(sheet, b.r1, b.c1, b.r2, b.c2, sel.c, ascending ? 1 : 0));
+      () => call('wb_sort', sheet, b.r1, b.c1, b.r2, b.c2, sel.c, ascending ? 1 : 0));
   }
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if ($('analysis').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -667,13 +709,15 @@
     else if (!ctrl && !e.altKey && e.key.length === 1) { e.preventDefault(); startEdit(e.key, false); }
   });
 
-  function formattedCopy(source, range) {
+  async function formattedCopy(source, range) {
     if (!display) return source;
+    const request = activeRequest;
     const lines = source.split('\n');
     for (let r = range.r1; r <= range.r2; r += 128) {
       const count = Math.min(128, range.r2 - r + 1);
       const cells = new Map();
-      screenCells(sheet, r, range.c1, count, range.c2 - range.c1 + 1, cells);
+      await screenCells(sheet, r, range.c1, count, range.c2 - range.c1 + 1, cells);
+      if (request !== activeRequest) return source;
       for (let row = r; row < r + count; row++) {
         const fields = lines[row - range.r1].split('\t');
         for (let col = range.c1; col <= range.c2; col++) {
@@ -692,23 +736,41 @@
 
   // Copying remembers where the cells came from, so that pasting inside this workbook
   // brings formulas with adjusted references. Other programs get the displayed text.
-  function copyOut(e, cut) {
-    if ($('analysis').open || editing || document.activeElement === fbar) return;
-    const b = box();
-    wasm.wb_copy(sheet, b.r1, b.c1, b.r2, b.c2);
-    const engineText = outText();
-    const used = info.sheets[sheet];
+  async function prepareCopy() {
+    const request = activeRequest;
+    const b = box(), source = sheet, used = info.sheets[source];
     const range = { ...b, r2: Math.min(b.r2, Math.max(used.rows - 1, b.r1)),
       c2: Math.min(b.c2, Math.max(used.cols - 1, b.c1)) };
-    const text = formattedCopy(engineText, range);
-    clip = { sheet, ...range, text, engineText, cut };
-    e.clipboardData.setData('text/plain', text);
+    const { text: engineText } = await call('wb_copy', source, b.r1, b.c1, b.r2, b.c2);
+    if (request !== activeRequest) return null;
+    const text = await formattedCopy(engineText, range);
+    return { sheet: source, ...range, text, engineText };
+  }
+
+  async function copyOut(e, cut) {
+    if ($('analysis').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
+    const request = activeRequest;
+    if (copyCache) {
+      e.clipboardData.setData('text/plain', copyCache.text);
+    } else {
+      const data = await prepareCopy();
+      if (request !== activeRequest) return;
+      copyCache = data;
+      try {
+        await navigator.clipboard.writeText(data.text);
+      } catch {
+        say('Selection ready. Press Copy or Cut again to put it on the clipboard.');
+        return;
+      }
+    }
+    if (request !== activeRequest || !copyCache) return;
+    clip = { ...copyCache, cut };
     say(cut ? 'Cut: the cells move when you paste.' : 'Copied.');
   }
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
-  document.addEventListener('paste', e => {
+  document.addEventListener('paste', async e => {
     if ($('analysis').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
@@ -716,18 +778,20 @@
     const b = box();
     if (clip && clip.text === text) {
       // Still the cells we copied, and unchanged since? Then paste the cells themselves.
-      wasm.wb_copy(clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
-      if (outText() === clip.engineText && (!clip.cut || clip.sheet === sheet)) {
+      const source = clip, request = activeRequest;
+      const current = await call('wb_copy', clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
+      if (request !== activeRequest || source !== clip) return;
+      if (current.text === clip.engineText && (!clip.cut || clip.sheet === sheet)) {
         const from = clip;
         if (from.cut) clip = null;
-        run(from.cut ? 'Moved' : 'Pasted', () => wasm.wb_copy_cells(from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
+        run(from.cut ? 'Moved' : 'Pasted', () => call('wb_copy_cells', from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2, from.cut ? 1 : 0));
         return;
       }
     }
-    run('Pasted', () => withText(text, (p, l) => wasm.wb_paste(sheet, b.r1, b.c1, p, l)));
+    run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
   });
 
-  function reset(name) {
+  async function reset(name) {
     fileName = name;
     fileHandle = null;
     clip = null;
@@ -736,30 +800,36 @@
     sheet = 0;
     top = left = 0;
     sel = { r: 0, c: 0, r2: 0, c2: 0 };
-    refresh();
+    await refresh();
     scroller.focus();
   }
 
-  async function openFile(file) {
+  function openFile(file) {
     finishEdit();
+    return replaceDocument(version => loadFile(file, version));
+  }
+
+  async function loadFile(file, version) {
     say(`Opening ${file.name}…`);
     const data = new Uint8Array(await file.arrayBuffer());
-    clock();
+    if (version !== documentVersion) return;
     const t0 = performance.now();
-    const ok = withBytes(data, (p, l) => wasm.wb_load(p, l));
+    const { result: ok, text: error } = await send('wb_load', data);
+    if (version !== documentVersion) return;
     const took = performance.now() - t0;
     if (!ok) {
-      say(`Could not open ${file.name}. ${outText()} The workbook on screen is unchanged.`, true);
+      say(`Could not open ${file.name}. ${error} The workbook on screen is unchanged.`, true);
       return;
     }
-    const stream = part => wasm.wb_display_xml(part) ? outText() : '';
+    const streams = await Promise.all([0, 1, 2].map(part => call('wb_display_xml', part)));
+    if (version !== documentVersion) return;
     display = null;
     try {
-      display = CalcDisplay.load(stream(0), stream(1), stream(2));
+      display = CalcDisplay.load(...streams.map(stream => stream.text));
     } catch (error) {
       console.warn('Could not read spreadsheet display styles', error);
     }
-    reset(file.name.replace(/\.ots$/i, '.ods'));
+    await reset(file.name.replace(/\.ots$/i, '.ods'));
     const check = info.load || {};
     let note = '';
     if (check.compared) {
@@ -773,11 +843,13 @@
 
   async function save() {
     finishEdit();
-    if (!wasm.wb_save()) {
-      say('Not saved: ' + outText(), true);
+    const version = documentVersion;
+    const { result, text, bytes: data } = await call('wb_save');
+    if (version !== documentVersion) return;
+    if (!result) {
+      say('Not saved: ' + text, true);
       return;
     }
-    const data = outBytes().slice();
     const kept = info.fromFile ? ' The formatting and other content of the file you opened were kept.' : '';
     try {
       if (window.showSaveFilePicker) {
@@ -807,12 +879,12 @@
 
   // Analyse the selected rectangle or the contiguous table around the active cell.
   // Read in batches to avoid allocating a second workbook for a large selection.
-  function analyse() {
+  async function analyse() {
     finishEdit();
     const range = box();
     if (range.r1 === range.r2 && range.c1 === range.c2) {
-      wasm.wb_region(sheet, range.r1, range.c1);
-      [range.r1, range.c1, range.r2, range.c2] = outText().split('\t').map(Number);
+      const { text } = await call('wb_region', sheet, range.r1, range.c1);
+      [range.r1, range.c1, range.r2, range.c2] = text.split('\t').map(Number);
     }
     range.r2 = Math.min(range.r2, info.sheets[sheet].rows - 1);
     range.c2 = Math.min(range.c2, info.sheets[sheet].cols - 1);
@@ -821,16 +893,16 @@
       return;
     }
     const header = new Map();
-    screenCells(sheet, range.r1, range.c1, 1, range.c2 - range.c1 + 1, header);
+    await screenCells(sheet, range.r1, range.c1, 1, range.c2 - range.c1 + 1, header);
     const headings = [];
     for (let col = range.c1; col <= range.c2; col++) {
       headings.push(header.get(range.r1 * MAX_COL + col)?.text || colName(col));
     }
-    const readRows = function* () {
+    const readRows = async function* () {
       for (let first = range.r1 + 1; first <= range.r2; first += 256) {
         const batch = new Map();
         const size = Math.min(256, range.r2 - first + 1);
-        screenCells(sheet, first, range.c1, size, headings.length, batch);
+        await screenCells(sheet, first, range.c1, size, headings.length, batch);
         for (let r = first; r < first + size; r++) {
           yield headings.map((_, index) => {
             const col = range.c1 + index;
@@ -846,7 +918,7 @@
   }
 
   $('analyse').addEventListener('click', analyse);
-  $('new').addEventListener('click', () => { cancelEdit(); wasm.wb_new(); display = null; reset('Untitled.ods'); say('New workbook.'); });
+  $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
   $('save').addEventListener('click', save);
@@ -860,7 +932,7 @@
       const b = box(), at = rows ? b.r1 : b.c1, n = (rows ? b.r2 - b.r1 : b.c2 - b.c1) + 1;
       const what = `${int(n)} ${rows ? 'row' : 'column'}${n === 1 ? '' : 's'}`;
       if (n > 10000) { say(`That is ${what}. Select fewer; nothing was changed.`, true); return; }
-      run(`${insert ? 'Inserted' : 'Deleted'} ${what}`, () => wasm.wb_lines(sheet, rows, at, n, insert));
+      run(`${insert ? 'Inserted' : 'Deleted'} ${what}`, () => call('wb_lines', sheet, rows, at, n, insert));
       scroller.focus();
     });
   }
@@ -868,15 +940,15 @@
     cancelEdit();
     const rows = +$('demoRows').value;
     say('Building…');
-    setTimeout(() => {
-      clock();
+    replaceDocument(async version => {
       const t0 = performance.now();
-      const formulas = wasm.wb_demo(rows);
+      const { result: formulas } = await call('wb_demo', rows);
+      if (version !== documentVersion) return;
       const took = performance.now() - t0;
       display = null;
-      reset('Orders demo.ods');
+      await reset('Orders demo.ods');
       say(`Built ${int(rows)} orders with ${int(formulas)} formulas in ${ms(took)}. Change a quantity in column B: every running total below it recalculates.`);
-    }, 20);
+    });
   });
 
   window.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragover'); });
@@ -889,8 +961,7 @@
   });
   new ResizeObserver(() => { if (info) layout(); }).observe(scroller);
 
-  clock();
-  refresh();
+  await refresh();
   scroller.focus();
   say('Ready. Type in a cell, open an .ods file, or build the demo sheet.');
 })();

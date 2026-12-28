@@ -230,6 +230,9 @@ What it does:
 - Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a
   running sum, protected sheets refuse edits.
 - A demo button builds up to 300,000 order lines with dependent formulas.
+- A dedicated worker runs the embedded WebAssembly engine. Its code comes from the
+  same HTML file. If a worker cannot start, the engine runs on the page. XML style
+  parsing, drawing and interaction remain on the page.
 
 Measured on this desktop (WebAssembly engine; Edge and Node 24):
 

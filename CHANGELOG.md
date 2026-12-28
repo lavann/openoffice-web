@@ -243,3 +243,8 @@ Tests: 22. Page size: 852 KB.
   rendering.
 - Analyse filters a table, groups values, draws magnitude bars and exports CSV.
   This temporary view uses the first row as headings.
+- Moved the engine to a dedicated worker with a local fallback. A Node worker harness
+  ran the bundled application with 300,000 orders and then a full-height sheet
+  (1,048,575 orders and a heading). Edits recalculated 300,007 formulas in 290 ms and
+  1,048,582 formulas in 1.95 s. Main-thread timer events continued during both builds
+  and edits. Browser frame timing remains unmeasured.

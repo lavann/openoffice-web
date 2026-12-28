@@ -1,0 +1,86 @@
+'use strict';
+
+// The same command handler runs in a dedicated worker and in environments without workers.
+async function createEngine(binary) {
+  const wasm = (await WebAssembly.instantiate(binary, {})).instance.exports;
+  const decoder = new TextDecoder();
+  const bytes = () => new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len());
+  const text = () => decoder.decode(bytes());
+  return function execute({ name, args, input }) {
+    const d = new Date();
+    wasm.wb_now(d.getTime() - d.getTimezoneOffset() * 60000);
+    let result;
+    if (input) {
+      const ptr = wasm.calc_alloc(input.byteLength);
+      try {
+        new Uint8Array(wasm.memory.buffer, ptr, input.byteLength).set(input);
+        result = wasm[name](...args, ptr, input.byteLength);
+      } finally {
+        wasm.calc_free(ptr, input.byteLength);
+      }
+    } else {
+      result = wasm[name](...args);
+    }
+    if (name === 'wb_save' && result) return { result, bytes: bytes().slice() };
+    if (name === 'wb_display_xml' && !result) return { result, text: '' };
+    const output = ['wb_info', 'wb_input', 'wb_region', 'wb_screen', 'wb_stat', 'wb_copy', 'wb_display_xml'];
+    const failed = result < 0 || (!result && (name === 'wb_load' || name === 'wb_save'));
+    return { result, text: failed || output.includes(name) ? text() : '' };
+  };
+}
+
+function serveEngine() {
+  let ready;
+  self.onmessage = async ({ data }) => {
+    const { id, binary, command } = data;
+    try {
+      if (binary) ready = createEngine(binary);
+      const execute = await ready;
+      const reply = command ? execute(command) : {};
+      self.postMessage({ id, reply }, reply.bytes ? [reply.bytes.buffer] : []);
+    } catch (error) {
+      self.postMessage({ id, error: error.message });
+    }
+  };
+}
+
+async function connectEngine(binary, report) {
+  if (typeof Worker === 'undefined') return createEngine(binary);
+  const source = createEngine.toString() + '\n(' + serveEngine.toString() + ')();';
+  const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+  let worker;
+  try {
+    worker = new Worker(url);
+    let next = 0;
+    const requests = new Map();
+    let failed = false;
+    const invoke = message => new Promise((resolve, reject) => {
+      if (failed) return reject(new Error('The calculation worker stopped.'));
+      const id = ++next;
+      requests.set(id, { resolve, reject });
+      worker.postMessage({ id, ...message });
+    });
+    worker.onmessage = ({ data }) => {
+      const request = requests.get(data.id);
+      if (!request) return;
+      requests.delete(data.id);
+      if (data.error) request.reject(new Error(data.error));
+      else request.resolve(data.reply);
+    };
+    worker.onerror = event => {
+      failed = true;
+      const error = new Error(event.message || 'The calculation worker stopped.');
+      for (const request of requests.values()) request.reject(error);
+      requests.clear();
+      if (next > 1) report(error.message, true);
+    };
+    await invoke({ binary });
+    return command => invoke({ command });
+  } catch (error) {
+    worker?.terminate();
+    console.warn('Using the local calculation engine', error);
+    return createEngine(binary);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
