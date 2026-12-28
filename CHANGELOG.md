@@ -287,3 +287,27 @@ Tests: 22. Page size: 852 KB.
 - The last worker run built 300,000 orders in 3.27 seconds and a sheet with 1,048,575
   orders in 19.36 seconds. The measured recalculations took 310 ms and 2.30 seconds.
   These timings include different workloads and are specific to the local Node run.
+
+
+### Roadmap continuation, 12:08 UTC session
+
+- Added database variance and standard-deviation functions, IRR and MIRR, and loan
+  interest and principal components. The saved IRR and MIRR examples match OpenOffice's
+  percentage display. Loan component results match numerically.
+- Added composable transposition, multiplication, inverse and determinant, plus
+  matrix-aware lookup, dimensions and arithmetic. Ctrl+Shift+Enter can fill a blank
+  block with up to 256 live INDEX formulas as one undoable edit.
+- Added address navigation, imported and adjustable row heights, Hide and Show rows,
+  and worksheet filtering from Analyse. The filter recalculates subtotals and saves
+  the resulting row visibility. The criterion stays in the active session.
+- Added text-length, date-range and time-range validation. OpenOffice recognised
+  the saved Stop constraints and the test values.
+- Added native column, horizontal bar and line chart export and a live line preview.
+  OpenOffice identified the three chart types and read the expected series values.
+- The largest Apache fixture sends 23.2 MB of worksheet layout XML to the browser
+  thread instead of 85.2 MB. The worker strips cell text and values from this layout
+  payload and still supplies calculated cell values to the grid.
+- The continuation harness opened and drew the 593,605-cell Apache workbook in
+  8.9 seconds while a timer on the harness main thread fired 147 times. That test
+  includes JavaScript XML work on the main thread. It measures neither browser
+  frame timing nor responsiveness during native browser layout.

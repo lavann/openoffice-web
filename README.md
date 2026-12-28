@@ -68,7 +68,7 @@ We then gave those two documents to an AI agent with three rules:
 ## The result on 28 December 2026
 
 [Download the current Calc HTML file](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
-and open it locally. The application is one self-contained file of about 1.1 MB.
+and open it locally. The application is one self-contained file of about 1.3 MB.
 
 | Check | Observed result |
 | --- | --- |
@@ -242,21 +242,24 @@ What it does:
   everywhere are updated. Formats travel with copied, moved and sorted cells.
 - Saving after rows or columns have moved keeps the file's formatting, and the charts, print
   ranges and named ranges in it follow the cells.
-- Drag column boundaries to resize. Width changes can be undone and are saved in ODS.
+- Drag column boundaries to resize. Use **Row height** to set the selected row in pixels.
+  Both changes can be undone and are saved in ODS.
 - Select a table including its headings and choose **Analyse**. Filter by text, group by a
-  column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot. With a single
+  column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot.
+  **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The saved file keeps the
+  resulting row visibility. Clear a current filter in the toolbar, or use Show rows after reopening. With a single
   cell selected, Calc uses the surrounding block. **Save pivot with filtered source**
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.
   On reopening a supported two-axis pivot, choose **Refresh pivot** to read its current
   source values, adjust the fields and export a new report.
-  **Save chart as ODS** writes the grouped results and a native column chart whose
+  **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews current data as bars, up to 500 points per series and 24 series. It reads
   local objects only. The chart's own layout is kept on save.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
-- To place live matrix results in a blank block, type a TRANSPOSE or MMULT formula
+- To place live matrix results in a blank block, type a TRANSPOSE, MMULT or MINVERSE formula
   and press **Ctrl+Shift+Enter**. Each result cell stores an INDEX formula. The block
   can be undone in one step, and the formulas keep recalculating after ODS reopen.
   The fill supports matrices of up to 256 cells.
@@ -266,7 +269,7 @@ What it does:
   running sum, protected sheets refuse edits.
 - Use **Comment** to read, add, edit or remove cell notes. Edits are undoable and saved
   with the workbook. Editing a note replaces it with plain text.
-- Use **Validation** to create whole-number, decimal or list rules for a selection. The
+- Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
   editor checks common literal Stop rules on direct entry and plain-text paste. Formula
   results, internal formula copies and complex criteria still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
