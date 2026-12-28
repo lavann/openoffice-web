@@ -37,7 +37,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   after edits remain open. Supported two-axis pivots update values and labels in place
   and resize when the additional report cells are clear. Column,
   bar and line charts export as native ODS objects. Whole-number and decimal Stop
-  rules match OpenOffice's direct formula entry behavior. Absolute-range Stop lists
+  rules match OpenOffice's direct formula entry behavior. Imported numeric Warning
+  and Information alerts offer a choice before committing an invalid direct edit.
+  Absolute-range Stop lists
   can be opened or created in the browser and use live worksheet values. Literal
   chart titles and column, horizontal bar or line presentation can be edited in place.
   Editing pivot layouts, chart axes and series, formula criteria and checking

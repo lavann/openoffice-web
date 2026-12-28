@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Ij6ukpYIqRLead1qnsRPU60Ew2QE8P8eMz0fO0W20K0=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-irFe03RKJUDcUWSy4m5iJTVhzc4uPMGH37nxCqawpjM=' 'wasm-unsafe-eval'; style-src 'sha256-NjdTjeKV1z5plNbESHeqmpUirOMxsL388TnAaVv7fPc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -223,6 +223,14 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <div><button value="cancel" formnovalidate>Cancel</button>
       <button value="remove" formnovalidate>Remove</button>
       <button value="apply">Apply</button></div>
+  </form>
+</dialog>
+<dialog id="validationAdvice" aria-labelledby="validationAdviceTitle" aria-describedby="validationAdviceMessage">
+  <form method="dialog">
+    <strong id="validationAdviceTitle"></strong>
+    <p id="validationAdviceMessage"></p>
+    <div><button id="validationAccept" value="accept">Yes</button>
+      <button id="validationReject" value="reject">No</button></div>
   </form>
 </dialog>
 <dialog id="commentDialog" aria-labelledby="commentTitle">
@@ -603,13 +611,17 @@ const CalcDisplay = (() => {
       const error = elements(definition).find(node => is(node, 'table', 'error-message'));
       const rule = attr(definition, 'table', 'condition').replace(/^\w+:/, '');
       const message = all(error, 'text', 'p').map(p => p.textContent).join(' ');
+      const mode = error && attr(error, 'table', 'display') !== 'false'
+        ? attr(error, 'table', 'message-type') || 'stop' : '';
       const list = /^cell-content-is-in-list\((.*)\)$/.exec(rule);
       const entries = list && Array.from(list[1].matchAll(/"((?:[^"]|"")*)"/g), match => match[1].replaceAll('""', '"'));
       validations.set(attr(definition, 'table', 'name'), {
         rule, message, entries,
         allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
-        stop: !!error && attr(error, 'table', 'display') !== 'false'
-          && (attr(error, 'table', 'message-type') || 'stop') === 'stop',
+        stop: mode === 'stop',
+        advice: /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)
+          && (mode === 'warning' || mode === 'information') ? mode : '',
+        title: error && attr(error, 'table', 'title'),
       });
     }
     const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
@@ -1508,14 +1520,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       b.type = 'button';
       b.textContent = s.name + (s.protected ? ' (protected)' : '');
       if (i === sheet) b.className = 'active';
-      b.addEventListener('click', () => { finishEdit(); sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; refresh(); });
+      b.addEventListener('click', async () => { await finishEdit(); sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; refresh(); });
       tabs.append(b);
     });
     const add = document.createElement('button');
     add.type = 'button';
     add.textContent = '+';
     add.title = 'Add a sheet';
-    add.addEventListener('click', async () => { finishEdit(); const { result: i } = await call('wb_add_sheet'); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
+    add.addEventListener('click', async () => { await finishEdit(); const { result: i } = await call('wb_add_sheet'); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
     tabs.append(add);
     const pivotMenu = $('pivots');
     const selectedPivot = pivotMenu.value;
@@ -1676,9 +1688,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return first && last ? { first, last, invert: !!match[1] } : null;
   }
 
-  // Apply the Stop rule at entry, before the spreadsheet interprets the input.
+  // Check the input before the spreadsheet interprets it.
   function validationError(rule, input, directEntry = false) {
-    if (!rule?.stop || (!input && rule.allowEmpty)) return '';
+    if (!(rule?.stop || (directEntry && rule?.advice)) || (!input && rule.allowEmpty)) return '';
     const error = rule.message || 'Value must satisfy ' + rule.rule;
     if (input.startsWith('=')) {
       const requiresNumber = /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule);
@@ -1970,7 +1982,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   // The name box also accepts A1-style addresses for navigation and selection.
-  nameBox.addEventListener('keydown', event => {
+  nameBox.addEventListener('keydown', async event => {
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
@@ -1986,7 +1998,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const c = parseColumn(match[1]), r = Number(match[2]) - 1;
       const c2 = parseColumn(match[3] || match[1]), r2 = Number(match[4] || match[2]) - 1;
       if (c < MAX_COL && c2 < MAX_COL && r < MAX_ROW && r2 < MAX_ROW) {
-        finishEdit();
+        await finishEdit();
         const anchor = mergeAt(r, c);
         sel = { r: anchor?.r ?? r, c: anchor?.c ?? c, r2: match[3] ? r2 : anchor?.r ?? r, c2: match[3] ? c2 : anchor?.c ?? c };
         ensureVisible(sel.r, sel.c);
@@ -2054,19 +2066,47 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     requestDraw();
   }
 
-  // Commits the text being edited; reports refusals instead of pretending the edit happened.
+  let validationDecision = null;
+  function askValidation(validation, message) {
+    const dialog = $('validationAdvice');
+    const warning = validation.advice === 'warning';
+    $('validationAdviceTitle').textContent = validation.title || (warning ? 'Validation warning' : 'Validation information');
+    $('validationAdviceMessage').textContent = message;
+    dialog.returnValue = 'reject';
+    return new Promise(resolve => {
+      dialog.onclose = () => resolve(dialog.returnValue === 'accept');
+      dialog.showModal();
+      $(warning ? 'validationReject' : 'validationAccept').focus();
+    });
+  }
+
+  // Commits the editor after resolving any validation alert.
   function finishEdit(move) {
+    if (validationDecision) return validationDecision;
     if (!editing) return;
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
-    if (text !== editInitial && !(editInitial === null && text === '')) {
-      const validation = cellDetails(r, c).validation;
-      const error = validationError(validation, text, true);
-      if (error) {
-        say(error, true);
-        endEdit();
-        return;
-      }
+    const changed = text !== editInitial && !(editInitial === null && text === '');
+    const validation = changed ? cellDetails(r, c).validation : null;
+    const error = changed ? validationError(validation, text, true) : '';
+    if (error && validation.advice) {
+      validationDecision = askValidation(validation, error).then(accepted => {
+        validationDecision = null;
+        if (accepted) applyEdit(text, r, c, move, validation, true);
+        else endEdit();
+      });
+      return validationDecision;
+    }
+    if (error) {
+      say(error, true);
+      endEdit();
+      return;
+    }
+    applyEdit(text, r, c, move, validation, changed);
+  }
+
+  function applyEdit(text, r, c, move, validation, changed) {
+    if (changed) {
       const t0 = performance.now();
       const source = validityRange(validation);
       const bytes = enc.encode(text);
@@ -2131,7 +2171,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   scroller.addEventListener('mousedown', e => {
     const at = cellAt(e);
     if (!at || e.button !== 0) return;
-    finishEdit();
+    if (finishEdit()) {
+      e.preventDefault();
+      return;
+    }
     if (at.edge >= 0) { resizing = { c: at.edge, x: at.x, w: W(at.edge) }; e.preventDefault(); return; }
     if (at.colHead && at.rowHead) sel = { r: 0, c: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1 };
     else if (at.colHead) sel = { r: 0, c: at.c, r2: MAX_ROW - 1, c2: at.c };
@@ -2177,7 +2220,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   async function step(redo) {
-    finishEdit();
+    await finishEdit();
     const { result } = await call(redo ? 'wb_redo' : 'wb_undo');
     if (result < 0) say(redo ? 'Nothing to redo.' : 'Nothing to undo.');
     else say(`${redo ? 'Redone' : 'Undone'}; recalculated ${int(result)} formulas.`);
@@ -2185,7 +2228,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   async function run(verb, op) {
-    finishEdit();
+    await finishEdit();
     const t0 = performance.now();
     const { result, text } = await op();
     if (result < 0) say(text, true);
@@ -2201,7 +2244,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   async function sort(ascending) {
-    finishEdit();
+    await finishEdit();
     const targetSheet = sheet, key = sel.c;
     let b = box();
     if (b.r1 === b.r2 && b.c1 === b.c2) {
@@ -2218,7 +2261,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -2287,7 +2330,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     if (copyCache) {
@@ -2310,7 +2353,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -2354,8 +2397,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     scroller.focus();
   }
 
-  function openFile(file) {
-    finishEdit();
+  async function openFile(file) {
+    await finishEdit();
     return replaceDocument(version => loadFile(file, version));
   }
 
@@ -2394,7 +2437,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   async function save() {
-    finishEdit();
+    await finishEdit();
     const version = documentVersion;
     const { result, text, bytes: data } = await call('wb_save');
     if (version !== documentVersion) return;
@@ -2432,7 +2475,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   // Analyse the selected rectangle or the contiguous table around the active cell.
   // Read in batches to avoid allocating a second workbook for a large selection.
   async function analyse(preset = null) {
-    finishEdit();
+    await finishEdit();
     const version = documentVersion;
     const source = preset?.sourceSheet ?? sheet;
     const range = preset?.range || box();
@@ -2639,8 +2682,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return values;
   }
 
-  $('charts').addEventListener('click', () => {
-    finishEdit();
+  $('charts').addEventListener('click', async () => {
+    await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
     const status = $('chartStatus'), objects = display.sheets[sheet].objects;
     const chartSheet = sheet;
@@ -2805,7 +2848,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   });
 
   $('sortOptions').addEventListener('click', async () => {
-    finishEdit();
+    await finishEdit();
     const range = box(), target = sheet, version = documentVersion;
     const dialog = $('sortDialog'), first = $('firstKey'), second = $('secondKey');
     let heading = 0;
@@ -2849,8 +2892,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     dialog.showModal();
   });
 
-  $('validation').addEventListener('click', () => {
-    finishEdit();
+  $('validation').addEventListener('click', async () => {
+    await finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
     const listRange = $('validationRange');
@@ -2956,8 +2999,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     dialog.showModal();
   });
 
-  $('resizeRow').addEventListener('click', () => {
-    finishEdit();
+  $('resizeRow').addEventListener('click', async () => {
+    await finishEdit();
     const dialog = $('resizeRowDialog'), field = $('rowHeightPixels');
     const row = sel.r, target = sheet, version = documentVersion;
     $('resizeRowTitle').textContent = 'Height of row ' + (row + 1);
@@ -2985,8 +3028,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     });
   }
 
-  $('comment').addEventListener('click', () => {
-    finishEdit();
+  $('comment').addEventListener('click', async () => {
+    await finishEdit();
     const dialog = $('commentDialog'), field = $('commentText');
     const { r, c } = sel;
     const targetSheet = sheet, version = documentVersion;
