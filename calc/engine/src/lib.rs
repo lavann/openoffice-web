@@ -370,6 +370,18 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{},{},{},{}]", edit.sheet, edit.start, edit.end, edit.hidden));
         }
         s.push(']');
+        s.push_str(",\"gridFilters\":[");
+        for (i, (sheet, filter)) in wb.grid_filters.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{sheet},{},\"", filter.start));
+            for matches in &filter.matches {
+                s.push(if *matches { '1' } else { '0' });
+            }
+            s.push_str("\"]");
+        }
+        s.push(']');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -411,6 +423,19 @@ pub unsafe extern "C" fn wb_validation(
 #[no_mangle]
 pub extern "C" fn wb_show_rows(sheet: u32, start: u32, end: u32, hidden: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().set_row_visibility(sheet as u16, start, end, hidden != 0)))
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes, each one ASCII 0 or 1.
+#[no_mangle]
+pub unsafe extern "C" fn wb_grid_filter(sheet: u32, row: u32, ptr: *const u8, len: usize) -> i32 {
+    let data = input(ptr, len);
+    count_or_error(WB.with(|w| {
+        if data.len() != len || !data.bytes().all(|b| b == b'0' || b == b'1') {
+            return Err("Invalid row filter data.".into());
+        }
+        w.borrow_mut().set_grid_filter(sheet as u16, row, data.bytes().map(|b| b == b'1').collect())
+    }))
 }
 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.

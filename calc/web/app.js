@@ -112,7 +112,8 @@
     updateWidths();
     const rowOps = ops.filter(op => op[1]);
     const visibility = (info.rowVisibility || []).filter(edit => edit[0] === sheet);
-    const signature = JSON.stringify([rowOps, visibility]);
+    const filter = info.gridFilters?.find(entry => entry[0] === sheet);
+    const signature = JSON.stringify([rowOps, visibility, filter]);
     if (rowMetricsDisplay === display && rowMetricsSheet === sheet && rowMetricsOps === signature) return;
     rowMetricsDisplay = display;
     rowMetricsSheet = sheet;
@@ -124,11 +125,21 @@
       if (insert) boundaries.push(at + count);
     }
     boundaries.push(...visibility.flatMap(edit => [edit[1], edit[2]]));
+    if (filter) {
+      const [, start, matches] = filter;
+      boundaries.push(start, start + matches.length);
+      for (let index = 1; index < matches.length; index++) {
+        if (matches[index] !== matches[index - 1]) boundaries.push(start + index);
+      }
+    }
     boundaries = [...new Set([0, ...boundaries])].filter(row => row < MAX_ROW).sort((a, b) => a - b);
     let offset = 0;
     rowMetrics = boundaries.map((row, i) => {
       const override = visibility.findLast(edit => edit[1] <= row && row < edit[2]);
-      const height = override?.[3] ? 0 : display?.rowHeightAt(sheet, originalIndex(row, true), !!override) ?? ROW_H;
+      const original = originalIndex(row, true);
+      const matches = filter ? filter[2][row - filter[1]] : undefined;
+      const reveal = override?.[3] === false || (matches === '1' && display?.rowIsFiltered(sheet, original));
+      const height = matches === '0' || override?.[3] ? 0 : display?.rowHeightAt(sheet, original, reveal) ?? ROW_H;
       const segment = { row, height, offset };
       offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
       return segment;
@@ -274,6 +285,7 @@
     display?.pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
     pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
+    $('clearGridFilter').hidden = !info.gridFilters?.some(([index]) => index === sheet);
     $('refreshPivot').hidden = !display?.pivots.length;
     $('charts').hidden = !display?.sheets[sheet]?.objects.length;
     $('undo').disabled = !info.undo;
@@ -1127,7 +1139,10 @@
       link.download = method === 'chart' ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    }, preset && { indices, method: preset.method, name: preset.name });
+    }, preset && { indices, method: preset.method, name: preset.name }, preset ? null : async mask => {
+      if (version !== documentVersion) return;
+      await run('Applied grid filter', () => send('wb_grid_filter', enc.encode(mask), source, range.r1 + 1));
+    });
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values
@@ -1368,6 +1383,8 @@
     field.focus();
   });
 
+  $('clearGridFilter').addEventListener('click', () =>
+    run('Cleared grid filter', () => send('wb_grid_filter', enc.encode(''), sheet, 0)));
   $('analyse').addEventListener('click', () => analyse());
   $('refreshPivot').addEventListener('click', async () => {
     try {

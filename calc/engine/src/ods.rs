@@ -1044,7 +1044,7 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
 }
 
 fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
-    if wb.row_visibility.is_empty() {
+    if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() {
         return Ok(xml);
     }
     let mut reader = Reader::new(&xml);
@@ -1053,6 +1053,7 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
     let mut sheets = 0u16;
     let mut row = 0u32;
     let mut edits = Vec::new();
+    let mut filter = None;
     loop {
         let start = reader.pos();
         let Some(event) = reader.next()? else { break };
@@ -1061,10 +1062,11 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
                 edits = if empty { Vec::new() } else {
                     wb.row_visibility.iter().filter(|edit| edit.sheet == sheets).collect()
                 };
+                filter = if empty { None } else { wb.grid_filters.get(&sheets) };
                 sheets += 1;
                 row = 0;
             }
-            Ev::End { name: "table:table" } => edits.clear(),
+            Ev::End { name: "table:table" } => { edits.clear(); filter = None; }
             Ev::Start { name: "table:table-row", attrs, empty } => {
                 let count = xml::attr(attrs, "table:number-rows-repeated")
                     .and_then(|n| n.parse().ok()).unwrap_or(1u32).max(1);
@@ -1073,10 +1075,22 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
                 if !empty {
                     reader.skip()?;
                 }
-                if edits.iter().any(|edit| edit.start < end && row < edit.end) {
+                let overlaps_filter = filter.is_some_and(|active| active.start < end
+                    && row < active.start + active.matches.len() as u32);
+                if overlaps_filter || edits.iter().any(|edit| edit.start < end && row < edit.end) {
                     let mut cuts = vec![row, end];
                     for edit in &edits {
                         cuts.extend([edit.start, edit.end].into_iter().filter(|at| row < *at && *at < end));
+                    }
+                    if let Some(active) = filter.filter(|_| overlaps_filter) {
+                        let from = row.max(active.start);
+                        let to = end.min(active.start + active.matches.len() as u32);
+                        cuts.extend([from, to]);
+                        for at in from + 1..to {
+                            if active.at(at) != active.at(at - 1) {
+                                cuts.push(at);
+                            }
+                        }
                     }
                     cuts.sort_unstable();
                     cuts.dedup();
@@ -1085,11 +1099,16 @@ fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
                     output.push_str(&xml[copied..start]);
                     for range in cuts.windows(2) {
                         let hidden = wb.override_row_hidden(sheets - 1, range[0]);
-                        let visibility = match hidden {
+                        let manual = match hidden {
                             None => old.as_deref(),
                             Some(true) if old.as_deref() == Some("filter") => Some("filter"),
                             Some(true) => Some("collapse"),
                             Some(false) => None,
+                        };
+                        let visibility = match filter.and_then(|active| active.at(range[0])) {
+                            Some(false) => Some("filter"),
+                            Some(true) if manual == Some("filter") => None,
+                            _ => manual,
                         };
                         start_tag("table:table-row", attrs, &|key| {
                             matches!(key, "table:number-rows-repeated" | "table:visibility")

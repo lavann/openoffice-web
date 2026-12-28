@@ -112,7 +112,7 @@ const CalcDisplay = (() => {
           const rowStyle = attr(child, 'table', 'style-name');
           const visibility = attr(child, 'table', 'visibility');
           const hidden = visibility === 'filter' || visibility === 'collapse';
-          if (rowStyle || hidden) rowStyles.push({ start: rowIndex, end, style: rowStyle, hidden });
+          if (rowStyle || hidden) rowStyles.push({ start: rowIndex, end, style: rowStyle, hidden, filtered: visibility === "filter" });
           const cellStyle = attr(child, 'table', 'default-cell-style-name');
           const cells = [];
           let c = 0;
@@ -264,6 +264,9 @@ const CalcDisplay = (() => {
         const cellStyle = run && runAt(run.cells, col)?.style;
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
         return resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
+      },
+      rowIsFiltered(sheet, row) {
+        return !!runAt(sheetList[sheet]?.rowStyles || [], row)?.filtered;
       },
       rowHeightAt(sheet, row, showHidden = false) {
         const run = runAt(sheetList[sheet]?.rowStyles || [], row);

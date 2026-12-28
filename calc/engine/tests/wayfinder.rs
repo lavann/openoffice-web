@@ -1095,3 +1095,18 @@ fn row_visibility_undo_and_ods_roundtrip_preserve_calculation() {
     let reopened = ods::load(&saved).unwrap().wb;
     assert_eq!(show(&reopened, "B2"), "6");
 }
+
+#[test]
+fn grid_filter_recalculates_subtotals_and_roundtrips_filtered_rows() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "2");
+    set(&mut wb, "A2", "7");
+    set(&mut wb, "B1", "=SUBTOTAL(9;A1:A2)");
+    wb.set_grid_filter(0, 0, vec![true, false]).unwrap();
+    assert_eq!(show(&wb, "B1"), "2");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "B1"), "9");
+    wb.redo().unwrap();
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&reopened, "B1"), "2");
+}

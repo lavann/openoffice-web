@@ -303,16 +303,30 @@ pub struct RowVisibility {
     pub hidden: bool,
 }
 
+#[derive(Clone)]
+pub struct GridFilter {
+    pub start: u32,
+    pub matches: Vec<bool>,
+}
+
+impl GridFilter {
+    pub fn at(&self, row: u32) -> Option<bool> {
+        let index = row.checked_sub(self.start)? as usize;
+        self.matches.get(index).copied()
+    }
+}
+
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
     Visibility(Vec<RowVisibility>),
+    Filter { sheet: u16, before: Option<GridFilter> },
     Validation(Vec<(u64, Option<Rc<str>>)>),
     Comment { key: u64, before: Option<String> },
     Width { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -364,6 +378,7 @@ pub struct Workbook {
     pub comments: FxMap<u64, String>,
     pub widths: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
+    pub grid_filters: FxMap<u16, GridFilter>,
     pub validations: FxMap<u64, Rc<str>>,
     current: Vec<Change>,
     undo: Vec<Step>,
@@ -417,6 +432,7 @@ impl Workbook {
             comments: FxMap::default(),
             widths: FxMap::default(),
             row_visibility: Vec::new(),
+            grid_filters: FxMap::default(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
@@ -982,6 +998,24 @@ impl Workbook {
         Ok(self.recalc_subtotals())
     }
 
+    pub fn set_grid_filter(&mut self, sheet: u16, start: u32, matches: Vec<bool>) -> Result<usize, String> {
+        self.check_editable(sheet, start, 0)?;
+        if matches.len() > (MAX_ROW - start) as usize {
+            return Err("The filter extends beyond the sheet.".into());
+        }
+        let before = if matches.is_empty() {
+            self.grid_filters.remove(&sheet)
+        } else {
+            self.grid_filters.insert(sheet, GridFilter { start, matches })
+        };
+        self.undo.push(Step::Filter { sheet, before });
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(self.recalc_subtotals())
+    }
+
     pub(crate) fn override_row_hidden(&self, sheet: u16, row: u32) -> Option<bool> {
         self.row_visibility.iter().rev().find(|edit| edit.sheet == sheet && edit.start <= row && row < edit.end)
             .map(|edit| edit.hidden)
@@ -1041,6 +1075,13 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
             }
+            Step::Filter { sheet, before } => {
+                let previous = match before {
+                    Some(filter) => self.grid_filters.insert(sheet, filter),
+                    None => self.grid_filters.remove(&sheet),
+                };
+                (Step::Filter { sheet, before: previous }, self.recalc_subtotals())
+            }
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
@@ -1068,11 +1109,12 @@ impl Workbook {
                 };
                 (Step::Comment { key, before: previous }, 0)
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
                 let current_visibility = self.row_visibility.clone();
+                let current_filters = self.grid_filters.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1083,12 +1125,13 @@ impl Workbook {
                 self.widths = widths;
                 self.validations = validations;
                 self.row_visibility = visibility;
+                self.grid_filters = filters;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters }, self.recalc_moved())
             }
         }
     }
@@ -1099,6 +1142,9 @@ impl Workbook {
     }
 
     pub(crate) fn filtered_row(&self, sheet: u16, mut row: u32) -> bool {
+        if let Some(matches) = self.grid_filters.get(&sheet).and_then(|filter| filter.at(row)) {
+            return !matches;
+        }
         if self.override_row_hidden(sheet, row) == Some(false) {
             return false;
         }
@@ -1161,10 +1207,11 @@ impl Workbook {
         let widths = self.widths.clone();
         let validations = self.validations.clone();
         let visibility = self.row_visibility.clone();
+        let filters = self.grid_filters.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1249,6 +1296,19 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
+        if op.rows {
+            if let Some(filter) = self.grid_filters.remove(&op.sheet) {
+                if let Some((start, last)) = op.span(filter.start, filter.start + filter.matches.len() as u32 - 1) {
+                    let mut matches = vec![true; (last - start + 1) as usize];
+                    for (i, visible) in filter.matches.into_iter().enumerate() {
+                        if let Some(row) = op.index(filter.start + i as u32).filter(|r| *r >= start && *r <= last) {
+                            matches[(row - start) as usize] = visible;
+                        }
+                    }
+                    self.grid_filters.insert(op.sheet, GridFilter { start, matches });
+                }
+            }
+        }
         if op.rows {
             self.row_visibility.retain_mut(|edit| {
                 if edit.sheet != op.sheet {

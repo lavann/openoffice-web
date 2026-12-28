@@ -1,6 +1,6 @@
 'use strict';
 
-function openAnalysis(headings, readRows, $, saveOds, preset) {
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), query = $('filterText'), group = $('groupColumn');
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
@@ -8,6 +8,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
   const pivot = $('pivotColumn');
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
   const exportChart = $('exportChart');
+  const filterButton = $('applyGridFilter');
+  filterButton.hidden = !applyFilter;
+  let currentMask = '';
   const size = 100;
   let page = 0, generation = 0, output = [], headers = [], largest = 0;
   let numericValues = new Map();
@@ -69,7 +72,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
-    const groups = new Map(), rows = [], categories = new Set();
+    filterButton.disabled = true;
+    const groups = new Map(), rows = [], categories = new Set(), mask = [];
     let scanned = 0, matched = 0;
     const numbers = new Map();
     for await (const row of readRows()) {
@@ -78,8 +82,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
         await new Promise(requestAnimationFrame);
         if (run !== generation) return;
       }
-      if (needle && !row.some((cell, index) => (filterIndex < 0 || index === filterIndex)
-        && cell.text.toLowerCase().includes(needle))) continue;
+      const matches = !needle || row.some((cell, index) => (filterIndex < 0 || index === filterIndex)
+        && cell.text.toLowerCase().includes(needle));
+      if (applyFilter) mask.push(matches ? '1' : '0');
+      if (!matches) continue;
       matched++;
       if (!grouped) {
         row.forEach((cell, index) => {
@@ -104,6 +110,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
         stats.max = Math.max(stats.max, amount);
       }
     }
+    currentMask = mask.join('');
+    filterButton.disabled = !applyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
     if (columns.length > 1024 || groups.size * columns.length > 5000000) {
@@ -140,6 +148,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset) {
     render();
   }
 
+  filterButton.onclick = async () => {
+    if (!applyFilter || filterButton.disabled) return;
+    const mask = currentMask;
+    dialog.close();
+    await applyFilter(mask);
+  };
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
   for (const select of [filter, group, pivot, value, operation]) select.onchange = update;
