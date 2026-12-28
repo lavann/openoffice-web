@@ -457,9 +457,10 @@ This check found more defects, all fixed and now tests:
   covered those properties on a styled workbook, including panes after scrolling.
   Existing numeric conditional styles follow live cell results when the rule uses
   a literal threshold or a reference to a local cell. Mixed references can use a
-  different threshold for each styled row or column. Exact default row
-  sizing and wider custom number-format coverage remain
-  open. The separate batch property check samples the first 60 rows and 26 columns
+  different threshold for each styled row or column. Default cell boundaries and
+  saved row heights were verified against OpenOffice at 100% zoom on Ubuntu.
+  Wider custom number-format coverage remains open. The separate batch property
+  check samples the first 60 rows and 26 columns
   of each sheet.
 - Saving after structural edits requires readable formula references. When a formula
   could not be parsed, undo those structural edits before saving.

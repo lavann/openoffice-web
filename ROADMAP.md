@@ -27,8 +27,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
-  relative references were checked before and after an edit and in the saved file. The grid uses installed fonts and saved row heights where available. Exact default
-  row sizing and wider custom number-format coverage remain open. Stage 3.
+  relative references were checked before and after an edit and in the saved file.
+  Default rows and columns follow the OpenOffice dimensions measured at 100% zoom
+  on Ubuntu. The grid uses installed fonts and saved dimensions where available.
+  Wider custom number-format coverage remains open. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
 - Analyse filters the grid and groups tables, including two-axis summaries. Its text
@@ -87,8 +89,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   1,050 to 475–481 bytes per cell. This includes workbook opening and rendering.
   The XML parser still runs synchronously, taking 109 ms on the sampled file.
   A later build repeated these checks on the same VM. It opened the styled workbook
-  in 2.46 s with a 100 ms maximum frame interval, built 300,000 rows in 3.09 s and
-  reached row 1,048,576 in 18.80 s. The full-height edit took 2.35 s with a 17 ms
+  in 2.53 s with a 100 ms maximum frame interval, built 300,000 rows in 3.32 s and
+  reached row 1,048,576 in 19.17 s. The full-height edit took 2.36 s with a 17 ms
   maximum frame interval. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
