@@ -92,6 +92,7 @@ funcs! {
     Xirr => "XIRR", Xnpv => "XNPV",
     SumIfs => "SUMIFS", CountIfs => "COUNTIFS", AverageIfs => "AVERAGEIFS",
     WeekNum => "WEEKNUM",
+    EDate => "EDATE", EoMonth => "EOMONTH",
 }
 
 thread_local! {
@@ -102,6 +103,8 @@ pub fn func_by_name(upper: &str) -> Option<F> {
     match upper {
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR" => Some(F::Xirr),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXNPV" => Some(F::Xnpv),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEDATE" => Some(F::EDate),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEOMONTH" => Some(F::EoMonth),
         _ => BY_NAME.with(|m| m.borrow().get(upper).copied()),
     }
 }

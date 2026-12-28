@@ -1761,3 +1761,21 @@ fn chart_orientation_updates_the_plot_style_without_changing_series() {
     wb.undo().unwrap();
     assert_eq!(ods::read_chart(&original,&wb,"Chart1").unwrap(),initial);
 }
+
+#[test]
+fn month_offsets_clip_dates_and_keep_calendar_month_ends() {
+    let mut wb = Workbook::new();
+    for (a, formula, display) in [
+        ("A1", "=EDATE(DATE(2024;1;31);1)", "45351"),
+        ("A2", r#"=EDATE("2024-02-29";-12)"#, "44985"),
+        ("A3", "=EOMONTH(DATE(2023;12;15);1)", "45322"),
+        ("A4", "=EDATE(DATE(2023;12;15);-1.9)", "45245"),
+        ("A5", "=EOMONTH(DATE(2024;1;31)+0.75;0.9)", "45322"),
+        ("A6", "=EDATE(DATE(2023;12;15))", "Err:504"),
+    ] {
+        set(&mut wb,a,formula);
+        assert_eq!(show(&wb,a),display);
+    }
+    let book = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&book,"A3"),"45322");
+}

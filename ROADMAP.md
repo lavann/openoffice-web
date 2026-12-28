@@ -48,7 +48,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   formula on save. `FREQUENCY` follows OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
   settings. Irregular cash flows support `XIRR` and `XNPV`. The legacy OpenOffice
-  `WEEKNUM` calculation and its ODS compatibility name are supported. Imported
+  `WEEKNUM` calculation and its ODS compatibility name are supported, alongside
+  month offsets with `EDATE` and `EOMONTH`. Imported
   iteration settings run circular formulas through direct references and computed
   addresses with fixed inputs. Wider matrix expression coverage and cycles with
   formula-derived address selectors remain open. Stage 4.

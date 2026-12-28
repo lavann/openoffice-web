@@ -2251,6 +2251,24 @@ impl<'a> Ctx<'a> {
                 argc(a, 0, 0)?;
                 num(self.wb.now)
             }
+            EDate | EoMonth => {
+                if a.len() != 2 {
+                    return Err(err::ILLEGAL_PARAMETER);
+                }
+                let start = self.num(&a[0])?.trunc();
+                let offset = self.num(&a[1])?.trunc() as i64;
+                let (year, month, day) = value::serial_to_ymd(start, self.wb.null_date)
+                    .ok_or(err::ILLEGAL_ARGUMENT)?;
+                let absolute_month = (year * 12 + month - 1).checked_add(offset).ok_or(err::ILLEGAL_ARGUMENT)?;
+                let year = absolute_month.div_euclid(12);
+                let month = absolute_month.rem_euclid(12) + 1;
+                if !(1..=9999).contains(&year) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                let last = value::days_in_month(year, month);
+                let day = if f == EoMonth { last } else { day.min(last) };
+                num((value::days_from_civil(year, month, day) - self.wb.null_date) as f64)
+            }
             Weekday | WeekNum => {
                 argc(a, if f == WeekNum { 2 } else { 1 }, 2)?;
                 let serial = self.num(&a[0])?;
