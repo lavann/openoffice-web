@@ -1444,27 +1444,30 @@
         kindTools.hidden = !chart.kindEditable || protectedSheet;
         editTools.hidden = titleTools.hidden && kindTools.hidden;
         titleInput.value = chart.title;
-        kindInput.value = chart.kind === 'line' ? '1' : '0';
+        kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
         const min = Math.min(0, ...values), max = Math.max(0, ...values);
         const x = value => Math.round((value - min) * 480 / (max - min || 1));
         const count = Math.max(...series.map(s => s.values.length));
-        if (chart.kind === 'line' && values.length) {
+        const columns = chart.kind === 'column';
+        if ((columns || chart.kind === 'line') && values.length) {
           const canvas = document.createElement('canvas');
           canvas.className = 'line-chart';
           canvas.setAttribute('role', 'img');
-          canvas.setAttribute('aria-label', chart.title || object.name || 'Line chart');
+          canvas.setAttribute('aria-label', chart.title || object.name || (columns ? 'Column chart' : 'Line chart'));
           canvas.width = 640;
           canvas.height = 260;
           const context = canvas.getContext('2d');
-          const minY = Math.min(...values), maxY = Math.max(...values);
+          const minY = columns ? min : Math.min(...values), maxY = columns ? max : Math.max(...values);
           const y = n => 236 - (n - minY) * 212 / (maxY - minY || 1);
           const pointX = i => 40 + i * 580 / Math.max(1, count - 1);
           context.strokeStyle = '#aab4c2';
           context.beginPath();
           context.moveTo(40, 20);
+          const axis = columns ? y(0) : 236;
           context.lineTo(40, 236);
-          context.lineTo(620, 236);
+          context.moveTo(40, axis);
+          context.lineTo(620, axis);
           context.stroke();
           const legend = document.createElement('p');
           legend.textContent = series.map(item => item.label).join(' \u00b7 ');
@@ -1483,7 +1486,19 @@
           }
           bars.append(data);
           series.forEach(({ values }, index) => {
-            context.strokeStyle = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
+            const colour = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
+            if (columns) {
+              const slot = 580 / count, width = slot * 0.78 / series.length;
+              context.fillStyle = colour;
+              values.forEach((point, i) => {
+                if (!point?.raw) return;
+                const position = y(Number(point.raw));
+                const x = 40 + slot * (i + 0.11) + index * width;
+                context.fillRect(x, Math.min(axis, position), Math.max(1, width - 1), Math.abs(axis - position));
+              });
+              return;
+            }
+            context.strokeStyle = colour;
             context.lineWidth = 2;
             context.beginPath();
             let connected = false;
@@ -1499,7 +1514,7 @@
             });
             context.stroke();
           });
-          status.textContent = 'Line preview of the first 500 points per series, up to 24 series.';
+          status.textContent = (columns ? 'Column' : 'Line') + ' preview of the first 500 points per series, up to 24 series.';
           return;
         }
         for (let i = 0; i < count; i++) {

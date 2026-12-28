@@ -3208,9 +3208,10 @@ pub fn set_chart_title(original: &Original, wb: &mut Workbook, sheet: u16, objec
 pub fn set_chart_kind(original: &Original, wb: &mut Workbook, sheet: u16, object: &str, kind: u32) -> Result<usize, String> {
     wb.check_editable(sheet, 0, 0)?;
     let kind = match kind {
-        0 => ChartKind::Bar,
+        0 => ChartKind::Column,
         1 => ChartKind::Line,
-        _ => return Err("Choose a bar or line chart.".into()),
+        2 => ChartKind::HorizontalBar,
+        _ => return Err("Choose a column, bar or line chart.".into()),
     };
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
     let existing = read_chart(original, wb, object)?;
@@ -3237,7 +3238,7 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
     let mut kind = None;
     let mut copied = 0;
     let replacement = match target {
-        ChartKind::Bar => "chart:bar",
+        ChartKind::Column | ChartKind::HorizontalBar => "chart:bar",
         ChartKind::Line => "chart:line",
     };
     let mut series = 0;
@@ -3276,7 +3277,103 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
         return Err("This chart has no series.".into());
     }
     output.push_str(&xml[copied..]);
+    rewrite_chart_orientation(output, matches!(target, ChartKind::HorizontalBar))
+}
+
+fn chart_orientation_style(xml: &str, previous: &str, name: &str, horizontal: bool) -> Result<String, String> {
+    let mut source = Reader::new(xml);
+    let mut attributes = "";
+    let mut body = "";
+    while let Some(event) = source.next()? {
+        if let Ev::Start { name: "style:style", attrs, empty } = event {
+            let matching = xml::attr(attrs, "style:name").as_deref() == Some(previous);
+            let from = source.pos();
+            if !empty {
+                source.skip()?;
+            }
+            if matching {
+                attributes = attrs;
+                body = element_body(xml, from, source.pos(), empty);
+                break;
+            }
+        }
+    }
+    let mut output = String::new();
+    start_tag("style:style", attributes, &|key| matches!(key, "style:name" | "style:display-name"), &mut output);
+    attr("style:name", name, &mut output);
+    if attributes.is_empty() {
+        attr("style:family", "chart", &mut output);
+        if !previous.is_empty() {
+            attr("style:parent-style-name", previous, &mut output);
+        }
+    }
+    output.push('>');
+    let mut properties = Reader::new(body);
+    let vertical = if horizontal { "true" } else { "false" };
+    let mut copied = 0;
+    loop {
+        let from = properties.pos();
+        match properties.next()? {
+            Some(Ev::Start { name: "style:chart-properties", attrs, empty }) => {
+                output.push_str(&body[..from]);
+                start_tag("style:chart-properties", attrs, &|key| key == "chart:vertical", &mut output);
+                attr("chart:vertical", vertical, &mut output);
+                output.push_str(if empty { "/>" } else { ">" });
+                copied = properties.pos();
+                break;
+            }
+            Some(_) => {}
+            None => {
+                output.push_str("<style:chart-properties");
+                attr("chart:vertical", vertical, &mut output);
+                output.push_str("/>");
+                break;
+            }
+        }
+    }
+    output.push_str(&body[copied..]);
+    output.push_str("</style:style>");
     Ok(output)
+}
+
+fn rewrite_chart_orientation(mut xml: String, horizontal: bool) -> Result<String, String> {
+    let mut reader = Reader::new(&xml);
+    let mut name = String::from("HartOfficePlotOrientation");
+    while xml.contains(&name) {
+        name.push('_');
+    }
+    loop {
+        let start = reader.pos();
+        match reader.next()?.ok_or("The chart has no plot area.")? {
+            Ev::Start { name: "chart:plot-area", attrs, empty } => {
+                let previous = xml::attr(attrs, "chart:style-name").unwrap_or_default();
+                let style = chart_orientation_style(&xml, &previous, &name, horizontal)?;
+                let mut plot = String::new();
+                start_tag("chart:plot-area", attrs, &|key| key == "chart:style-name", &mut plot);
+                attr("chart:style-name", &name, &mut plot);
+                plot.push_str(if empty { "/>" } else { ">" });
+                let end = reader.pos();
+                xml.replace_range(start..end, &plot);
+                if let Some(at) = xml.find("</office:automatic-styles>") {
+                    xml.insert_str(at, &style);
+                } else {
+                    let wrapped = format!("<office:automatic-styles>{style}</office:automatic-styles>");
+                    if let Some(at) = xml.find("<office:automatic-styles") {
+                        let mut empty = Reader::new(&xml[at..]);
+                        if !matches!(empty.next()?, Some(Ev::Start { empty: true, .. })) {
+                            return Err("The chart's automatic styles are incomplete.".into());
+                        }
+                        xml.replace_range(at..at + empty.pos(), &wrapped);
+                    } else {
+                        let at = xml.find("<office:body").ok_or("The embedded chart has no document body.")?;
+                        xml.insert_str(at, &wrapped);
+                    }
+                }
+                return Ok(xml);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {

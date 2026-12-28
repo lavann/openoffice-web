@@ -262,7 +262,7 @@ What it does:
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
-  title, or **Apply type** to switch between bar and line presentation. These edits
+  title, or **Apply type** to choose columns, horizontal bars or lines. These edits
   are undoable and save into the original chart object.
 - Spreadsheet functions, cross-sheet references, named ranges and error values.
 - Recalculates only what depends on an edit. Circular references return `Err:522` by

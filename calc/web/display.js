@@ -592,7 +592,8 @@ const CalcDisplay = (() => {
   }
 
   function readChart(text) {
-    const chart = all(xml(text), 'chart', 'chart')[0];
+    const doc = xml(text);
+    const chart = all(doc, 'chart', 'chart')[0];
     if (!chart) return null;
     const categories = all(chart, 'chart', 'categories')[0];
     const title = elements(chart).find(node => is(node, 'chart', 'title'));
@@ -600,6 +601,11 @@ const CalcDisplay = (() => {
       space.replaceWith(' '.repeat(integer(attr(space, 'text', 'c'), 1, 1, 255)));
     }
     const chartClass = attr(chart, 'chart', 'class');
+    const plot = all(chart, 'chart', 'plot-area')[0];
+    const plotStyle = plot && attr(plot, 'chart', 'style-name');
+    const style = plotStyle && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === plotStyle);
+    const properties = elements(style).find(item => is(item, 'style', 'chart-properties'));
+    const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
     const series = seriesNodes.map(node => ({
       values: attr(node, 'chart', 'values-cell-range-address'),
@@ -608,7 +614,7 @@ const CalcDisplay = (() => {
     return {
       title: title?.textContent || '',
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
-      kind: chartClass.split(':').at(-1),
+      kind: columns ? 'column' : chartClass.split(':').at(-1),
       kindEditable: ['chart:bar', 'chart:line'].includes(chartClass)
         && seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass),
       categories: categories ? attr(categories, 'table', 'cell-range-address') : '',

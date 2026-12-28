@@ -1736,3 +1736,28 @@ fn weeknum_matches_openoffice_modes_at_the_year_boundary() {
     assert_eq!(show(&saved,"A3"),"53");
     assert_eq!(show(&saved,"A5"),"1");
 }
+
+#[test]
+fn chart_orientation_updates_the_plot_style_without_changing_series() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    for (address,value) in [("A1","Month"),("B1","Amount"),("A2","Jan"),("B2","9")] {
+        set(&mut wb,address,value);
+    }
+    let original = ods::Original { package: ods::save_chart(&wb,0).unwrap(), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    let initial = ods::read_chart(&original,&wb,"Chart1").unwrap();
+    let text = |wb: &Workbook| String::from_utf8(ods::read_chart(&original,wb,"Chart1").unwrap()).unwrap();
+    ods::set_chart_kind(&original,&mut wb,0,"Chart1",2).unwrap();
+    let horizontal = text(&wb);
+    let plot = horizontal.split_once("<chart:plot-area").unwrap().1.split_once('>').unwrap().0;
+    assert!(plot.contains(r#"chart:style-name="HartOfficePlotOrientation""#), "{plot}");
+    assert!(horizontal.contains(r#"chart:vertical="true""#));
+    assert!(horizontal.contains("Analysis.B2:.B2"));
+    ods::set_chart_kind(&original,&mut wb,0,"Chart1",0).unwrap();
+    assert!(!text(&wb).contains(r#"chart:vertical="true""#));
+    wb.undo().unwrap();
+    assert_eq!(text(&wb),horizontal);
+    wb.undo().unwrap();
+    assert_eq!(ods::read_chart(&original,&wb,"Chart1").unwrap(),initial);
+}

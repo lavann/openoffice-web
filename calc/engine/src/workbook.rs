@@ -455,8 +455,9 @@ pub enum CriteriaPattern {
 
 #[derive(Clone, Copy)]
 pub(crate) enum ChartKind {
-    Bar,
+    Column,
     Line,
+    HorizontalBar,
 }
 
 #[derive(Clone, Default)]
