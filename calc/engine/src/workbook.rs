@@ -295,15 +295,24 @@ impl LineOp {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct RowVisibility {
+    pub sheet: u16,
+    pub start: u32,
+    pub end: u32,
+    pub hidden: bool,
+}
+
 // One undoable step.
 enum Step {
     Cells(Vec<Change>),
+    Visibility(Vec<RowVisibility>),
     Validation(Vec<(u64, Option<Rc<str>>)>),
     Comment { key: u64, before: Option<String> },
     Width { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<str>>, visibility: Vec<RowVisibility> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -354,6 +363,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
     pub widths: FxMap<(u16, u32), u32>,
+    pub row_visibility: Vec<RowVisibility>,
     pub validations: FxMap<u64, Rc<str>>,
     current: Vec<Change>,
     undo: Vec<Step>,
@@ -406,6 +416,7 @@ impl Workbook {
             style_from: FxMap::default(),
             comments: FxMap::default(),
             widths: FxMap::default(),
+            row_visibility: Vec::new(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
@@ -953,6 +964,29 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn set_row_visibility(&mut self, sheet: u16, start: u32, end: u32, hidden: bool) -> Result<usize, String> {
+        self.check_editable(sheet, start, 0)?;
+        let used = self.sheets[sheet as usize].extent().0;
+        let end = end.min(used);
+        if end <= start {
+            return Err("Select rows within the used area.".into());
+        }
+        let before = self.row_visibility.clone();
+        self.row_visibility.retain(|edit| edit.sheet != sheet || edit.start < start || edit.end > end);
+        self.row_visibility.push(RowVisibility { sheet, start, end, hidden });
+        self.undo.push(Step::Visibility(before));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        Ok(self.recalc_subtotals())
+    }
+
+    pub(crate) fn override_row_hidden(&self, sheet: u16, row: u32) -> Option<bool> {
+        self.row_visibility.iter().rev().find(|edit| edit.sheet == sheet && edit.start <= row && row < edit.end)
+            .map(|edit| edit.hidden)
+    }
+
     pub fn resize_column(&mut self, sheet: u16, col: u32, pixels: u32) -> Result<usize, String> {
         self.check_editable(sheet, 0, col)?;
         if !(1..=8192).contains(&pixels) {
@@ -1007,6 +1041,10 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::Cells(inverse), self.recalc())
             }
+            Step::Visibility(before) => {
+                let previous = std::mem::replace(&mut self.row_visibility, before);
+                (Step::Visibility(previous), self.recalc_subtotals())
+            }
             Step::Validation(mut changes) => {
                 for (key, value) in &mut changes {
                     *value = match value.take() {
@@ -1030,10 +1068,11 @@ impl Workbook {
                 };
                 (Step::Comment { key, before: previous }, 0)
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
+                let current_visibility = self.row_visibility.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1043,12 +1082,13 @@ impl Workbook {
                 self.comments = comments;
                 self.widths = widths;
                 self.validations = validations;
+                self.row_visibility = visibility;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility }, self.recalc_moved())
             }
         }
     }
@@ -1059,6 +1099,9 @@ impl Workbook {
     }
 
     pub(crate) fn filtered_row(&self, sheet: u16, mut row: u32) -> bool {
+        if self.override_row_hidden(sheet, row) == Some(false) {
+            return false;
+        }
         let intervals = &self.sheets[sheet as usize].hidden;
         if intervals.is_empty() {
             return false;
@@ -1117,10 +1160,11 @@ impl Workbook {
         let comments = self.comments.clone();
         let widths = self.widths.clone();
         let validations = self.validations.clone();
+        let visibility = self.row_visibility.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
-            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations });
+            self.undo.push(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -1205,6 +1249,20 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         // The record of edited cells is kept by position, so it moves as well.
         self.edited = self.edited.keys().filter_map(|k| op.key(*k)).map(|k| (k, ())).collect();
+        if op.rows {
+            self.row_visibility.retain_mut(|edit| {
+                if edit.sheet != op.sheet {
+                    return true;
+                }
+                if let Some((start, last)) = op.span(edit.start, edit.end - 1) {
+                    edit.start = start;
+                    edit.end = last + 1;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
         if !op.rows {
             self.widths = std::mem::take(&mut self.widths).into_iter().filter_map(|((sheet, col), width)| {
                 let moved = if sheet == op.sheet { op.index(col)? } else { col };
@@ -1695,6 +1753,22 @@ impl Workbook {
             Expr::Func(_, args) | Expr::Unknown(_, args) => args.iter().any(|a| self.has_undefined_name(a)),
             _ => false,
         }
+    }
+
+    fn recalc_subtotals(&mut self) -> usize {
+        for (i, fc) in self.formulas.iter_mut().enumerate() {
+            if !fc.live || fc.state != CLEAN {
+                continue;
+            }
+            let mut subtotal = false;
+            fc.expr.walk(&mut |expr| subtotal |= matches!(expr, Expr::Func(formula::F::Subtotal, _)));
+            if subtotal {
+                fc.state = DIRTY;
+                self.dirty.push(i as u32);
+                self.pending.push((fc.sheet, fc.row, fc.col));
+            }
+        }
+        self.recalc()
     }
 
     pub fn recalc_all(&mut self) -> usize {

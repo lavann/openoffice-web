@@ -111,7 +111,8 @@
     }).filter(Boolean);
     updateWidths();
     const rowOps = ops.filter(op => op[1]);
-    const signature = JSON.stringify(rowOps);
+    const visibility = (info.rowVisibility || []).filter(edit => edit[0] === sheet);
+    const signature = JSON.stringify([rowOps, visibility]);
     if (rowMetricsDisplay === display && rowMetricsSheet === sheet && rowMetricsOps === signature) return;
     rowMetricsDisplay = display;
     rowMetricsSheet = sheet;
@@ -122,10 +123,12 @@
       boundaries.push(at);
       if (insert) boundaries.push(at + count);
     }
+    boundaries.push(...visibility.flatMap(edit => [edit[1], edit[2]]));
     boundaries = [...new Set([0, ...boundaries])].filter(row => row < MAX_ROW).sort((a, b) => a - b);
     let offset = 0;
     rowMetrics = boundaries.map((row, i) => {
-      const height = display?.rowHeightAt(sheet, originalIndex(row, true)) ?? ROW_H;
+      const override = visibility.findLast(edit => edit[1] <= row && row < edit[2]);
+      const height = override?.[3] ? 0 : display?.rowHeightAt(sheet, originalIndex(row, true), !!override) ?? ROW_H;
       const segment = { row, height, offset };
       offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
       return segment;
@@ -1331,6 +1334,18 @@
     };
     dialog.showModal();
   });
+
+  for (const [button, hidden] of [['hideRows', true], ['showRows', false]]) {
+    $(button).addEventListener('click', async () => {
+      const { r1, r2 } = box();
+      const result = await run(hidden ? 'Hid rows' : 'Showed rows',
+        () => call('wb_show_rows', sheet, r1, r2 + 1, Number(hidden)));
+      if (hidden && result >= 0) {
+        select(nextVisibleRow(sel.r, 1), sel.c, false, true);
+      }
+      scroller.focus();
+    });
+  }
 
   $('comment').addEventListener('click', () => {
     finishEdit();

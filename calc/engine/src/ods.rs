@@ -1043,8 +1043,80 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
     Ok(output)
 }
 
+fn apply_row_visibility(xml: String, wb: &Workbook) -> Result<String, String> {
+    if wb.row_visibility.is_empty() {
+        return Ok(xml);
+    }
+    let mut reader = Reader::new(&xml);
+    let mut output = String::new();
+    let mut copied = 0;
+    let mut sheets = 0u16;
+    let mut row = 0u32;
+    let mut edits = Vec::new();
+    loop {
+        let start = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", empty, .. } => {
+                edits = if empty { Vec::new() } else {
+                    wb.row_visibility.iter().filter(|edit| edit.sheet == sheets).collect()
+                };
+                sheets += 1;
+                row = 0;
+            }
+            Ev::End { name: "table:table" } => edits.clear(),
+            Ev::Start { name: "table:table-row", attrs, empty } => {
+                let count = xml::attr(attrs, "table:number-rows-repeated")
+                    .and_then(|n| n.parse().ok()).unwrap_or(1u32).max(1);
+                let end = row.saturating_add(count);
+                let body = reader.pos();
+                if !empty {
+                    reader.skip()?;
+                }
+                if edits.iter().any(|edit| edit.start < end && row < edit.end) {
+                    let mut cuts = vec![row, end];
+                    for edit in &edits {
+                        cuts.extend([edit.start, edit.end].into_iter().filter(|at| row < *at && *at < end));
+                    }
+                    cuts.sort_unstable();
+                    cuts.dedup();
+                    let old = xml::attr(attrs, "table:visibility");
+                    let inner = element_body(&xml, body, reader.pos(), empty);
+                    output.push_str(&xml[copied..start]);
+                    for range in cuts.windows(2) {
+                        let hidden = wb.override_row_hidden(sheets - 1, range[0]);
+                        let visibility = match hidden {
+                            None => old.as_deref(),
+                            Some(true) if old.as_deref() == Some("filter") => Some("filter"),
+                            Some(true) => Some("collapse"),
+                            Some(false) => None,
+                        };
+                        start_tag("table:table-row", attrs, &|key| {
+                            matches!(key, "table:number-rows-repeated" | "table:visibility")
+                        }, &mut output);
+                        repeat_attr("table:number-rows-repeated", range[1] - range[0], &mut output);
+                        if let Some(value) = visibility {
+                            attr("table:visibility", value, &mut output);
+                        }
+                        output.push('>');
+                        output.push_str(inner);
+                        output.push_str("</table:table-row>");
+                    }
+                    copied = reader.pos();
+                }
+                row = end;
+            }
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
 pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
+    let content = apply_row_visibility(content, wb).expect("generated ODS XML");
     package_content(&content)
 }
 
@@ -2603,7 +2675,8 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
-    let mut patched = Some(apply_widths(content, wb)?.into_bytes());
+    let content = apply_widths(content, wb)?;
+    let mut patched = Some(apply_row_visibility(content, wb)?.into_bytes());
 
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {

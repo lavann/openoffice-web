@@ -1076,3 +1076,22 @@ fn matrix_arguments_work_with_match_dimensions_and_aggregates() {
     assert_eq!(show(&wb, "A3"), "2");
     assert_eq!(show(&wb, "A4"), "10");
 }
+
+#[test]
+fn row_visibility_undo_and_ods_roundtrip_preserve_calculation() {
+    let xml = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row>
+       <table:table-row table:visibility="filter"><table:table-cell office:value-type="float" office:value="2"/></table:table-row>"#);
+    let bytes = package(&xml);
+    let mut wb = ods::load(&bytes).unwrap().wb;
+    set(&mut wb, "B1", "=SUBTOTAL(9;A1:A2)");
+    set(&mut wb, "B2", "=B1*2");
+    assert_eq!(show(&wb, "B2"), "2");
+    wb.set_row_visibility(0, 1, 2, false).unwrap();
+    assert_eq!(show(&wb, "B2"), "6");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "B2"), "2");
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &ods::Original { package: bytes, sheets: 1 }).unwrap();
+    let reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "B2"), "6");
+}

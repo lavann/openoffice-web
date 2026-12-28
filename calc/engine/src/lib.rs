@@ -362,6 +362,14 @@ pub extern "C" fn wb_info() {
             json_string(condition, &mut s);
         }
         s.push('}');
+        s.push_str(",\"rowVisibility\":[");
+        for (i, edit) in wb.row_visibility.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("[{},{},{},{}]", edit.sheet, edit.start, edit.end, edit.hidden));
+        }
+        s.push(']');
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -398,6 +406,11 @@ pub unsafe extern "C" fn wb_validation(
 ) -> i32 {
     let condition = input(ptr, len);
     count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_show_rows(sheet: u32, start: u32, end: u32, hidden: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().set_row_visibility(sheet as u16, start, end, hidden != 0)))
 }
 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.

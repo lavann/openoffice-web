@@ -265,9 +265,9 @@ const CalcDisplay = (() => {
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
         return resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
       },
-      rowHeightAt(sheet, row) {
+      rowHeightAt(sheet, row, showHidden = false) {
         const run = runAt(sheetList[sheet]?.rowStyles || [], row);
-        return run?.hidden ? 0 : resolve('table-row', run?.style || '').height;
+        return run?.hidden && !showHidden ? 0 : resolve('table-row', run?.style || '').height;
       },
       widthAt(sheet, col) {
         const sh = sheetList[sheet];
