@@ -567,12 +567,12 @@
       });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells Â· ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells Ã‚Â· ${int(info.formulas)} formulas` : '';
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
         const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} Â· ${int(count)} numbers`;
+        agg.textContent = `Sum ${sum} Ã‚Â· ${int(count)} numbers`;
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
@@ -938,7 +938,7 @@
   }
 
   async function loadFile(file, version) {
-    say(`Opening ${file.name}â€¦`);
+    say(`Opening ${file.name}Ã¢â‚¬Â¦`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
@@ -1107,7 +1107,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      status.textContent = 'Reading dataâ€¦';
+      status.textContent = 'Reading dataÃ¢â‚¬Â¦';
       try {
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
@@ -1184,7 +1184,7 @@
     second.append(new Option('None', String(MAX_COL)));
     for (let col = range.c1; col <= range.c2; col++) {
       const cell = cells.get(range.r1 * MAX_COL + col);
-      const label = colName(col) + (cell?.text ? ' Â· ' + cell.text : '');
+      const label = colName(col) + (cell?.text ? ' Ã‚Â· ' + cell.text : '');
       first.append(new Option(label, String(col)));
       second.append(new Option(label, String(col)));
     }
@@ -1213,15 +1213,18 @@
     const current = cellDetails(sel.r, sel.c).validation;
     const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
     $('validationTitle').textContent = 'Validation for ' + nameBox.value;
-    type.value = current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
+    const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
+    type.value = length ? 'length' : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
     min.value = limits?.[1] || '';
-    max.value = limits?.[2] || '';
+    max.value = length?.[1] || limits?.[2] || '';
     status.textContent = '';
     type.onchange = () => {
       $('validationBounds').hidden = type.value === 'list';
       $('validationListLabel').hidden = type.value !== 'list';
-      min.disabled = max.disabled = type.value === 'list';
+      $('validationMinLabel').hidden = type.value === 'length';
+      max.disabled = type.value === 'list';
+      min.disabled = max.disabled || type.value === 'length';
     };
     type.onchange();
     dialog.returnValue = 'cancel';
@@ -1236,6 +1239,14 @@
           return;
         }
         rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
+      } else if (type.value === 'length') {
+        const upper = Number(max.value);
+        if (max.value === '' || !Number.isSafeInteger(upper) || upper < 0 || upper > 65535) {
+          status.textContent = 'Enter a maximum length from 0 to 65,535.';
+          event.preventDefault();
+          return;
+        }
+        rule = 'cell-content-text-length()<=' + upper;
       } else {
         const low = Number(min.value), high = Number(max.value);
         if (min.value === '' || max.value === '' || !Number.isFinite(low) || !Number.isFinite(high) || low > high
@@ -1310,7 +1321,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('Buildingâ€¦');
+    say('BuildingÃ¢â‚¬Â¦');
     replaceDocument(async version => {
       const t0 = performance.now();
       const { result: formulas } = await call('wb_demo', rows);
