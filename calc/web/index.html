@@ -130,8 +130,9 @@
       <option value="time">Time range</option>
     </select></label>
     <div id="validationBounds">
-      <label id="validationMinLabel">Minimum <input type="number" step="any" id="validationMin"></label>
-      <label>Maximum <input type="number" step="any" id="validationMax"></label>
+      <label id="validationMinLabel">Minimum <input id="validationMin" type="text" maxlength="512" autocomplete="off"></label>
+      <label>Maximum <input id="validationMax" type="text" maxlength="512" autocomplete="off"></label>
+      <p id="validationBoundsHint" hidden>Use a number or a cell address for either limit.</p>
     </div>
     <div id="validationDates" hidden>
       <label>First date <input type="date" id="validationFirstDate"></label>

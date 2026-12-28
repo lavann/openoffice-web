@@ -1248,14 +1248,14 @@ impl Workbook {
         self.set_input(sheet, row, col, text)
     }
 
-    pub(crate) fn set_input_in_numeric_bounds(
-        &mut self, sheet: u16, row: u32, col: u32, text: &str, lower: &str, upper: &str,
+    pub(crate) fn check_input_in_numeric_bounds(
+        &self, sheet: u16, row: u32, col: u32, text: &str, lower: &str, upper: &str,
         whole: bool, allow_empty: bool,
-    ) -> Result<usize, String> {
+    ) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
         let input = self.classify(sheet, text);
         if matches!(input, Input::Empty) && allow_empty {
-            return self.set_input(sheet, row, col, text);
+            return Ok(());
         }
         let bound = |raw: &str| -> Option<f64> {
             if let Ok(value) = raw.parse::<f64>() {
@@ -1274,7 +1274,7 @@ impl Workbook {
         };
         if let (Input::Num(value, _), Some(min), Some(max)) = (input, bound(lower), bound(upper)) {
             if (!whole || value.fract() == 0.0) && min <= value && value <= max {
-                return self.set_input(sheet, row, col, text);
+                return Ok(());
             }
         }
         Err("Enter a number within the allowed bounds.".into())

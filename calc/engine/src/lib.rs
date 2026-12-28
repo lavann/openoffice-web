@@ -642,15 +642,33 @@ pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
 pub unsafe extern "C" fn wb_set_in_numeric_bounds(
     sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    let data = input(ptr, len);
+    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), true)
+}
+
+/// Tests a proposed numeric edit for an advisory validation alert, without storing it.
+/// # Safety
+/// The buffer contains lower-bound-newline-upper-bound-newline-input in UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_numeric_bounds(
+    sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), false)
+}
+
+fn check_numeric_edit(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, data: &str, apply: bool) -> i32 {
     count_or_error(WB.with(|w| {
         let mut fields = data.splitn(3, '\n');
         let lower = fields.next().ok_or("The lower bound is missing.")?;
         let upper = fields.next().ok_or("The upper bound is missing.")?;
         let text = fields.next().ok_or("The edited value is missing.")?;
         let mut wb = w.borrow_mut();
-        sync_now(&mut wb);
-        wb.set_input_in_numeric_bounds(sheet as u16, row, col, text, lower, upper, whole != 0, allow_empty != 0)
+        wb.check_input_in_numeric_bounds(sheet as u16, row, col, text, lower, upper, whole != 0, allow_empty != 0)?;
+        if apply {
+            sync_now(&mut wb);
+            wb.set_input(sheet as u16, row, col, text)
+        } else {
+            Ok(0)
+        }
     }))
 }
 
