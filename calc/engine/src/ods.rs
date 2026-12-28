@@ -940,6 +940,14 @@ fn database_area(attrs: &str, wb: &Workbook) -> Option<Area> {
     wb.area(&start, &end, start.sheet as u16)
 }
 
+fn is_plain_database_range(attrs: &str, inner: &str) -> bool {
+    inner.trim().is_empty() && xml::attrs(attrs).all(|(key, _)| key == "table:target-range-address" || key.starts_with("xmlns"))
+}
+
+fn fits_filter_output(area: Area, source: Area) -> bool {
+    area.c2 - area.c1 == source.c2 - source.c1 && area.r2 - area.r1 <= source.r2 - source.r1
+}
+
 fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
     let Some(start) = xml.find("<table:database-ranges") else { return Ok(()) };
     let mut reader = Reader::new(&xml[start..]);
@@ -947,6 +955,7 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
         return Ok(());
     }
     let mut range_count = 0;
+    let mut plain_ranges = Vec::new();
     while let Some(event) = reader.next()? {
         match event {
             Ev::Start { name: "table:database-range", attrs, empty } => {
@@ -960,6 +969,11 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                 if let Some(name) = &name {
                     wb.database_range_names.push(name.clone());
                 }
+                let Some(area) = database_area(attrs, wb) else { continue };
+                let content = element_body(&xml[start..], body, reader.pos(), empty);
+                if is_plain_database_range(attrs, content) {
+                    plain_ranges.push(area);
+                }
                 if empty || xml::attr(attrs, "table:contains-header").as_deref() == Some("false") {
                     continue;
                 }
@@ -968,12 +982,10 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     Some(name) => Some(ImportedFilter::Named(name.clone())),
                     None => Some(ImportedFilter::Anonymous(index)),
                 };
-                let Some(area) = database_area(attrs, wb) else { continue };
                 let sheet = area.sheet;
                 if area.r1 == area.r2 {
                     continue;
                 }
-                let content = element_body(&xml[start..], body, reader.pos(), empty);
                 let mut children = Reader::new(content);
                 let mut parsed = None;
                 let mut destination = None;
@@ -995,8 +1007,9 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                             let Some((first, last)) = formula::parse_odf_address(&target, &|name| wb.sheet_index(name)) else { break };
                             let Some(home) = wb.resolve(&first, sheet) else { break };
                             if wb.resolve(&last, home) != Some(home) { break; }
-                            let Some(cell) = wb.area(&first, &last, sheet).filter(Area::is_cell) else { break };
-                            destination = Some(cell);
+                            let Some(output) = wb.area(&first, &last, sheet) else { break };
+                            destination = Some(if fits_filter_output(output, area) { output }
+                                else { Area { r2: output.r1, c2: output.c1, ..output } });
                         }
                         if destination.is_none() && wb.grid_filters.contains_key(&sheet) { break; }
                         parsed = parse_filter_group(element_body(content, inner, children.pos(), empty), area)?;
@@ -1006,7 +1019,7 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                 let Some((clauses, join)) = parsed else { continue };
                 let criteria = FilterCriteria { name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, clauses, join };
                 if let Some(destination) = destination {
-                    wb.filter_outputs.push(FilterOutput { source: area, destination, criteria, modified: false });
+                    wb.filter_outputs.push(FilterOutput { source: area, destination, original_destination: None, criteria, modified: false });
                     continue;
                 }
                 let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
@@ -1019,6 +1032,18 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
             }
             Ev::End { name: "table:database-ranges" } => break,
             _ => {}
+        }
+    }
+    // A native copy-out filter stores its starting cell in the filter, then
+    // records the exact size of the copied table as an anonymous database range.
+    let starts: Vec<_> = wb.filter_outputs.iter().map(|filter| filter.destination).collect();
+    for output in &mut wb.filter_outputs {
+        if starts.iter().filter(|area| area.same_start(output.destination)).count() != 1 { continue; }
+        let mut candidates = plain_ranges.iter().copied().filter(|area| area.same_start(output.destination)
+            && fits_filter_output(*area, output.source));
+        if let (Some(saved), None) = (candidates.next(), candidates.next()) {
+            output.destination = saved;
+            output.original_destination = Some(saved);
         }
     }
     Ok(())
@@ -1345,12 +1370,68 @@ fn apply_subtotal_settings(xml: String, wb: &Workbook) -> Result<String, String>
 fn apply_filter_output_settings(xml: String, wb: &Workbook) -> Result<String, String> {
     let updates: Vec<_> = wb.filter_outputs.iter().filter(|output| output.modified).map(|output| {
         let mut destination = String::new();
-        address(wb, &output.destination, &mut destination);
+        let area = output.destination;
+        address(wb, &Area { r2: area.r1, c2: area.c1, ..area }, &mut destination);
         DatabaseRangeUpdate { source: output.source, range: output.source,
             body: filter_condition_xml(&output.criteria, Some(&destination)),
             original_name: (!output.criteria.name.is_empty()).then(|| output.criteria.name.clone()) }
     }).collect();
-    apply_database_range_updates(xml, wb, &updates, "HartOffice_FilterOutput_", "table:filter", &["table:sort", "table:subtotal-rules"])
+    let xml = apply_database_range_updates(xml, wb, &updates, "HartOffice_FilterOutput_", "table:filter", &["table:sort", "table:subtotal-rules"])?;
+    write_filter_output_ranges(xml, wb)
+}
+
+fn write_filter_output_ranges(mut xml: String, wb: &Workbook) -> Result<String, String> {
+    let mut reports: Vec<_> = wb.filter_outputs.iter().enumerate().filter_map(|(index, output)| {
+        (output.modified && !wb.filter_outputs[index + 1..].iter().any(|later| later.destination.same_start(output.destination)))
+            .then_some(output)
+    }).collect();
+    if reports.is_empty() { return Ok(xml); }
+    let start = xml.find("<table:database-ranges").ok_or("Saved database ranges are missing.")?;
+    let content = &xml[start..];
+    let mut reader = Reader::new(content);
+    reader.next()?;
+    let mut copied = 0;
+    let mut replacement = String::new();
+    loop {
+        let next = reader.pos();
+        match reader.next()?.ok_or("Unterminated database ranges")? {
+            Ev::Start { name: "table:database-range", attrs, empty } => {
+                let begin = reader.pos();
+                if !empty { reader.skip()?; }
+                let end = reader.pos();
+                let inner = element_body(content, begin, end, empty);
+                if !is_plain_database_range(attrs, inner) { continue; }
+                let Some(area) = database_area(attrs, wb) else { continue };
+                if let Some(index) = reports.iter().position(|output| output.original_destination == Some(area)
+                    || (output.original_destination.is_none() && output.destination == area))
+                {
+                    let filter = reports.remove(index);
+                    replacement.push_str(&content[copied..next]);
+                    write_plain_database_range(wb, filter.destination, attrs, &mut replacement);
+                    copied = end;
+                }
+            }
+            Ev::End { name: "table:database-ranges" } => {
+                replacement.push_str(&content[copied..next]);
+                for output in reports {
+                    write_plain_database_range(wb, output.destination, "", &mut replacement);
+                }
+                replacement.push_str(&content[next..reader.pos()]);
+                break;
+            }
+            _ => {}
+        }
+    }
+    xml.replace_range(start..start + reader.pos(), &replacement);
+    Ok(xml)
+}
+
+fn write_plain_database_range(wb: &Workbook, area: Area, attrs: &str, out: &mut String) {
+    start_tag("table:database-range", attrs, &|key| key == "table:target-range-address", out);
+    let mut range = String::new();
+    address(wb, &area, &mut range);
+    attr("table:target-range-address", &range, out);
+    out.push_str("/>");
 }
 
 fn write_comment(text: &str, out: &mut String) {

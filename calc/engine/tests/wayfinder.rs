@@ -2192,7 +2192,7 @@ fn filter_copy_and_native_destination_undo_together() {
     copy();
     let saved = save();
     let xml = content(&saved);
-    assert_eq!(xml.matches("<table:database-range ").count(), 1);
+    assert_eq!(xml.matches("<table:database-range ").count(), 2);
     assert!(xml.contains("table:name=\"SalesData\""));
     assert!(xml.contains("<table:filter table:target-range-address=\"$'Review'.$B$2\">"));
     assert!(xml.contains("</table:filter><table:sort table:bind-styles-to-content=\"true\"/>"));
@@ -2211,7 +2211,7 @@ fn filter_copy_and_native_destination_undo_together() {
     load(&package(&in_place));
     copy();
     let saved = content(&save());
-    assert_eq!(saved.matches("<table:database-range ").count(), 2);
+    assert_eq!(saved.matches("<table:database-range ").count(), 3);
     assert!(saved.contains("table:name=\"HartOffice_FilterOutput_1\""));
     assert!(saved.contains("table:value=\"4\""));
 
@@ -2227,6 +2227,46 @@ fn filter_copy_and_native_destination_undo_together() {
     let unchanged = content(&save());
     assert_eq!(unchanged.matches("<table:filter ").count(), 1);
     assert!(unchanged.contains("<table:filter table:target-range-address=\"Review.B2\">"));
+}
+
+#[test]
+fn remembered_filter_refresh_clears_only_the_previous_output_bounds() {
+    let mut wb = Workbook::new();
+    let review = wb.add_sheet("Review").unwrap();
+    wb.set_input(review, 5, 1, "Keep below").unwrap();
+    for (cell, value) in [("A1", "Region"), ("B1", "Revenue"), ("A2", "West"), ("B2", "10"),
+        ("A3", "East"), ("B3", "15"), ("A4", "South"), ("B4", "20")]
+    {
+        set(&mut wb, cell, value);
+    }
+    let load = |file: &[u8]| assert_eq!(unsafe { calc_engine::wb_load(file.as_ptr(), file.len()) }, 1);
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let copy = |request: &[u8]| assert!(unsafe {
+        calc_engine::wb_copy_saved_filter(0, 0, 0, 3, 1, 1, 1, 1, 0, request.as_ptr(), request.len())
+    } >= 0);
+    load(&ods::save(&wb));
+    copy(b"1\t>=\tfalse\t10\n\n1111");
+    let first = save();
+    load(&first);
+    copy(b"1\t>=\tfalse\t20\n\n1001");
+    let smaller = save();
+    let content = String::from_utf8(zip::Zip::open(&smaller).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    assert!(content.contains("<table:database-range table:target-range-address=\"$'Review'.$B$2:.$C$3\"/>"));
+    assert!(!content.contains("<table:database-range table:target-range-address=\"$'Review'.$B$2:.$C$5\"/>"));
+    let read = ods::load(&smaller).unwrap().wb;
+    assert_eq!(read.input_text(review, 2, 1), "South");
+    assert_eq!(read.input_text(review, 3, 1), "");
+    assert_eq!(read.input_text(review, 4, 2), "");
+    assert_eq!(read.input_text(review, 5, 1), "Keep below");
+    assert!(calc_engine::wb_undo() >= 0);
+    let restored = ods::load(&save()).unwrap().wb;
+    assert_eq!(restored.input_text(review, 3, 1), "East");
+    assert_eq!(restored.input_text(review, 4, 1), "South");
+    assert!(calc_engine::wb_redo() >= 0);
+    assert_eq!(ods::load(&save()).unwrap().wb.input_text(review, 4, 1), "");
 }
 
 #[test]

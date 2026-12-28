@@ -44,6 +44,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   workbook while leaving the source rows visible. Relative formulas follow the copy.
   **Remember destination on save** writes the filter settings for OpenOffice to refresh.
   Analyse restores the saved conditions and destination when reopening the source range.
+  A remembered copy updates the saved output range and uses its recorded bounds
+  to clear stale cells when fewer rows match.
   Subtotals can sort a table by one field, insert live group and grand-total
   formulas for several columns, and undo the whole worksheet operation at once.
   The ODS saves the grouping, calculations, sort direction and case setting in
@@ -51,7 +53,7 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Open a workbook with outlines and use **Row outlines** to expand or collapse
   a group. The new state saves back to ODS. Controls for unsaved outlines,
   adding outlines over existing row groups and grouping by multiple fields remain open.
-  Nested criteria and clearing stale copied rows after a smaller result remain open. Supported
+  Nested criteria and automatic refresh of filter outputs remain open. Supported
   two-axis pivots update values, labels and
   aggregation in place, can exchange row and column fields, and resize when the
   additional report cells are clear. Column, horizontal bar and
