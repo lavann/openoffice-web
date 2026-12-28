@@ -316,13 +316,14 @@ pub struct RowVisibility {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterOperator {
-    Contains, Equal, NotEqual, Less, AtMost, Greater, AtLeast,
+    Contains, TextEquals, Equal, NotEqual, Less, AtMost, Greater, AtLeast,
 }
 
 impl FilterOperator {
     pub(crate) fn parse(operator: &str) -> Option<Self> {
         Some(match operator {
             "match" => Self::Contains,
+            "text-equal" => Self::TextEquals,
             "=" => Self::Equal,
             "!=" => Self::NotEqual,
             "<" => Self::Less,
@@ -336,6 +337,7 @@ impl FilterOperator {
     pub(crate) fn symbol(self) -> &'static str {
         match self {
             Self::Contains => "match",
+            Self::TextEquals => "text-equal",
             Self::Equal => "=",
             Self::NotEqual => "!=",
             Self::Less => "<",
@@ -346,7 +348,7 @@ impl FilterOperator {
     }
 
     pub(crate) fn numeric(self) -> bool {
-        self != Self::Contains
+        !matches!(self, Self::Contains | Self::TextEquals)
     }
 }
 
@@ -358,6 +360,7 @@ pub struct FilterCriteria {
     pub field: Option<u32>,
     pub query: String,
     pub(crate) operator: FilterOperator,
+    pub(crate) case_sensitive: bool,
 }
 
 #[derive(Clone)]
@@ -1491,12 +1494,12 @@ impl Workbook {
         &mut self, sheet: u16, start: u32, matches: Vec<bool>,
         columns: (u32, u32), field: Option<u32>, query: &str,
     ) -> Result<usize, String> {
-        self.set_grid_filter_rule(sheet, start, matches, columns, field, FilterOperator::Contains, query)
+        self.set_grid_filter_rule(sheet, start, matches, columns, field, FilterOperator::Contains, query, false)
     }
 
     pub(crate) fn set_grid_filter_rule(
         &mut self, sheet: u16, start: u32, matches: Vec<bool>,
-        columns: (u32, u32), field: Option<u32>, operator: FilterOperator, query: &str,
+        columns: (u32, u32), field: Option<u32>, operator: FilterOperator, query: &str, case_sensitive: bool,
     ) -> Result<usize, String> {
         let (first_col, last_col) = columns;
         if operator.numeric() && (field.is_none() || !query.parse::<f64>().is_ok_and(f64::is_finite)) {
@@ -1518,7 +1521,7 @@ impl Workbook {
                 }
                 name
             });
-        let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into(), operator };
+        let criteria = FilterCriteria { name, first_col, last_col, field, query: query.into(), operator, case_sensitive };
         self.change_grid_filter(sheet, start, matches, Some(criteria))
     }
 

@@ -848,34 +848,41 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     continue;
                 }
                 let mut filter = Reader::new(element_body(&xml[start..], body, reader.pos(), empty));
-                let (mut query, mut operation, mut fields, mut disjunction, mut supported) =
-                    (None, None, Vec::new(), false, true);
+                let (mut query, mut operation, mut sensitive, mut fields, mut disjunction, mut supported) =
+                    (None, None, None, Vec::new(), false, true);
                 while let Some(child) = filter.next()? {
                     match child {
                         Ev::Start { name: "table:filter-or", .. } => disjunction = true,
                         Ev::Start { name: "table:filter-and", .. } => { supported = false; break; }
                         Ev::Start { name: "table:filter-condition", attrs, .. } => {
-                            let operator = xml::attr(attrs, "table:operator").and_then(|op| FilterOperator::parse(&op));
+                            let datatype = xml::attr(attrs, "table:data-type");
+                            let operator = xml::attr(attrs, "table:operator").and_then(|op| {
+                                if op == "=" && datatype.as_deref().unwrap_or("text") == "text" {
+                                    Some(FilterOperator::TextEquals)
+                                } else {
+                                    FilterOperator::parse(&op)
+                                }
+                            });
                             let Some(operator) = operator else { supported = false; break };
                             let field = xml::attr(attrs, "table:field-number").and_then(|s| s.parse::<u32>().ok());
-                            let numeric = operator.numeric();
-                            let term = xml::attr(attrs, "table:value").and_then(|s| {
-                                if numeric && xml::attr(attrs, "table:data-type").as_deref() == Some("number") {
-                                    s.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string())
-                                } else if !numeric && xml::attr(attrs, "table:case-sensitive").as_deref() != Some("true") {
-                                    literal_substring(&s)
-                                } else {
-                                    None
-                                }
+                            let case_sensitive = !operator.numeric() && xml::attr(attrs, "table:case-sensitive").as_deref() == Some("true");
+                            let term = xml::attr(attrs, "table:value").and_then(|s| match operator {
+                                FilterOperator::Contains => literal_substring(&s),
+                                FilterOperator::TextEquals => Some(s.into_owned()),
+                                _ if datatype.as_deref() == Some("number") =>
+                                    s.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n.to_string()),
+                                _ => None,
                             });
                             match (field, term) {
                                 (Some(field), Some(term)) if field <= area.c2 - area.c1
                                     && operation.is_none_or(|old| old == operator)
+                                    && sensitive.is_none_or(|old| old == case_sensitive)
                                     && query.as_ref().is_none_or(|old| *old == term) =>
                                 {
                                     fields.push(area.c1 + field);
                                     query = Some(term);
                                     operation = Some(operator);
+                                    sensitive = Some(case_sensitive);
                                 }
                                 _ => { supported = false; break; }
                             }
@@ -898,7 +905,7 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     start: area.r1 + 1, matches, active: true,
                     original_rows: Some((area.r1 + 1, area.r2 + 1)),
                     criteria: Some(FilterCriteria {
-                        name, first_col: area.c1, last_col: area.c2, field, query: query.unwrap(), operator,
+                        name, first_col: area.c1, last_col: area.c2, field, query: query.unwrap(), operator, case_sensitive: sensitive.unwrap_or(false),
                     }),
                 });
             }
@@ -937,15 +944,15 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
         let last = criteria.field.unwrap_or(criteria.last_col);
         if first < last { entries.push_str("<table:filter-or>"); }
         let operator = criteria.operator;
-        let operand = if operator.numeric() { criteria.query.clone() } else { filter_pattern(&criteria.query) };
+        let operand = if operator == FilterOperator::Contains { filter_pattern(&criteria.query) } else { criteria.query.clone() };
         for col in first..=last {
             entries.push_str("<table:filter-condition");
             attr("table:field-number", &(col - criteria.first_col).to_string(), &mut entries);
             attr("table:data-type", if operator.numeric() { "number" } else { "text" }, &mut entries);
             if !operator.numeric() {
-                attr("table:case-sensitive", "false", &mut entries);
+                attr("table:case-sensitive", if criteria.case_sensitive { "true" } else { "false" }, &mut entries);
             }
-            attr("table:operator", operator.symbol(), &mut entries);
+            attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, &mut entries);
             attr("table:value", &operand, &mut entries);
             entries.push_str("/>");
         }

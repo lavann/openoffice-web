@@ -175,14 +175,13 @@ It does not show a finished product:
 
 ## Try it
 
-1. [Download the roadmap build](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
+1. [Download the standalone build](https://raw.githubusercontent.com/lavann/openoffice-web/main/calc/dist/calc.html)
    or open [the bundled file](calc/dist/calc.html) from this checkout.
 2. Open the saved HTML file in a browser. Build the demo or open an ODS file.
 3. Select the order data and choose **Analyse**. Group by Band, choose Line total
    as the value and select Sum. Add another field under Pivot columns or export a chart.
 
-The [GitHub Pages demo](https://lavann.github.io/openoffice-web/calc/dist/calc.html) is the
-earlier published version. The download above follows the roadmap branch.
+The [GitHub Pages demo](https://lavann.github.io/openoffice-web/calc/dist/calc.html) serves the bundle from main.
 
 ## Licence
 
@@ -246,7 +245,8 @@ What it does:
   Both changes can be undone and are saved in ODS.
 - Select a table including its headings and choose **Analyse**. Filter by text, group by a
   column, pivot on a second field, compare totals in the bar view or save a static ODS or CSV snapshot.
-  To filter by number, choose one column and a comparison such as **At least**.
+  Text filters support **Contains text**, **Equals text** and **Match case**. To
+  filter by number, choose one column and a comparison such as **At least**.
   **Apply filter to sheet** hides nonmatching rows and updates SUBTOTAL. The ODS keeps
   the criterion and row visibility as a native database filter. Choose **Analyse**
   within the filtered range to see the saved criterion, or **Clear grid filter** to
