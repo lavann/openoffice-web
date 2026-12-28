@@ -1473,7 +1473,7 @@
     }, filterSeed, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
-      copy: async (target, address, mask) => {
+      copy: async (target, address, mask, clauses, join) => {
         if (version !== documentVersion) return;
         if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
           throw new Error('Enter a starting cell such as A1.');
@@ -1492,8 +1492,15 @@
         if (target === source && r <= range.r2 && range.r1 <= lastRow && c <= range.c2 && range.c1 <= lastCol) {
           throw new Error('Choose a destination outside the original table.');
         }
-        const result = await run('Copied matching rows', () => send('wb_copy_masked_cells', enc.encode('1' + mask),
-          source, range.r1, range.c1, range.r2, range.c2, target, r, c, lastRow, lastCol));
+        const area = [source, range.r1, range.c1, range.r2, range.c2];
+        const result = await run('Copied matching rows', () => {
+          if (clauses) {
+            const rules = clauses.map(({ field, operator, caseSensitive, query }) =>
+              [field < 0 ? -1 : range.c1 + field, operator, caseSensitive, query].join('\t')).join('\n');
+            return send('wb_copy_saved_filter', enc.encode(rules + '\n\n1' + mask), ...area, target, r, c, Number(join === 'or'));
+          }
+          return send('wb_copy_masked_cells', enc.encode('1' + mask), ...area, target, r, c, lastRow, lastCol);
+        });
         if (result < 0) throw new Error(msg.textContent);
       },
     } : null);

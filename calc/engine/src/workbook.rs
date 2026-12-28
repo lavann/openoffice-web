@@ -399,6 +399,60 @@ impl FilterCriteria {
     pub fn query(&self) -> &str {
         &self.clauses[0].query
     }
+
+    fn validate(first_col: u32, last_col: u32, clauses: &[FilterClause]) -> Result<(), String> {
+        if first_col > last_col || last_col >= MAX_COL || clauses.is_empty() {
+            return Err("Invalid filter criteria.".into());
+        }
+        for clause in clauses {
+            if clause.operator.numeric() && (clause.field.is_none() || !clause.query.parse::<f64>().is_ok_and(f64::is_finite)) {
+                return Err("Choose a column and enter a number for this filter.".into());
+            }
+            if clause.field.is_some_and(|col| col < first_col || col > last_col) || clause.query.len() > 4096
+                || (clauses.len() > 1 && (clause.field.is_none() || clause.query.is_empty()))
+            {
+                return Err("Choose a column and value for every filter condition.".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct FilterOutput {
+    pub source: Area,
+    pub destination: Area,
+    pub criteria: FilterCriteria,
+}
+
+impl FilterOutput {
+    fn follow_lines(&mut self, op: LineOp) -> Option<()> {
+        if self.source.sheet == op.sheet {
+            if op.rows {
+                let header = op.index(self.source.r1)?;
+                let (_, last) = op.span(self.source.r1, self.source.r2)?;
+                if header >= last { return None; }
+                (self.source.r1, self.source.r2) = (header, last);
+            } else {
+                (self.source.c1, self.source.c2) = op.span(self.source.c1, self.source.c2)?;
+                self.criteria.first_col = self.source.c1;
+                self.criteria.last_col = self.source.c2;
+                for clause in &mut self.criteria.clauses {
+                    if let Some(column) = clause.field { clause.field = Some(op.index(column)?); }
+                }
+            }
+        }
+        if self.destination.sheet == op.sheet {
+            if op.rows {
+                let row = op.index(self.destination.r1)?;
+                (self.destination.r1, self.destination.r2) = (row, row);
+            } else {
+                let col = op.index(self.destination.c1)?;
+                (self.destination.c1, self.destination.c2) = (col, col);
+            }
+        }
+        Some(())
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -593,6 +647,7 @@ enum Step {
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
+    FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<String> },
     Chart { part: String, before: Option<ChartChanges> },
@@ -601,7 +656,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -694,6 +749,7 @@ pub struct Workbook {
     pub(crate) row_outlines: Vec<RowOutline>,
     pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
+    pub(crate) filter_outputs: Vec<FilterOutput>,
     pub(crate) database_range_names: Vec<String>,
     pub(crate) subtotal_settings: Vec<SubtotalSettings>,
     pub validations: FxMap<u64, Rc<ValidationRule>>,
@@ -777,6 +833,7 @@ impl Workbook {
             row_outlines: Vec::new(),
             native_arrays: Vec::new(),
             grid_filters: FxMap::default(),
+            filter_outputs: Vec::new(),
             database_range_names: Vec::new(),
             subtotal_settings: Vec::new(),
             validations: FxMap::default(),
@@ -1631,19 +1688,10 @@ impl Workbook {
         columns: (u32, u32), clauses: Vec<FilterClause>, join: FilterJoin,
     ) -> Result<usize, String> {
         let (first_col, last_col) = columns;
-        if start == 0 || first_col > last_col || last_col >= MAX_COL || clauses.is_empty() {
+        if start == 0 {
             return Err("Invalid filter criteria.".into());
         }
-        for clause in &clauses {
-            if clause.operator.numeric() && (clause.field.is_none() || !clause.query.parse::<f64>().is_ok_and(f64::is_finite)) {
-                return Err("Choose a column and enter a number for this filter.".into());
-            }
-            if clause.field.is_some_and(|col| col < first_col || col > last_col) || clause.query.len() > 4096
-                || (clauses.len() > 1 && (clause.field.is_none() || clause.query.is_empty()))
-            {
-                return Err("Choose a column and value for every filter condition.".into());
-            }
-        }
+        FilterCriteria::validate(first_col, last_col, &clauses)?;
         let current = self.grid_filters.get(&sheet);
         let same_range = current.is_some_and(|filter| {
             filter.start == start && filter.matches.len() == matches.len()
@@ -1827,6 +1875,11 @@ impl Workbook {
                 };
                 (Step::Filter { sheet, before: previous }, self.recalc_subtotals())
             }
+            Step::FilterOutput { changes, before } => {
+                let previous = std::mem::replace(&mut self.filter_outputs, before);
+                let inverse = self.apply(changes);
+                (Step::FilterOutput { changes: inverse, before: previous }, self.recalc())
+            }
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
@@ -1876,7 +1929,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
@@ -1887,6 +1940,7 @@ impl Workbook {
                 let current_charts = self.chart_changes.clone();
                 let current_subtotals = self.subtotal_settings.clone();
                 let current_outlines = self.row_outlines.clone();
+                let current_outputs = self.filter_outputs.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
                 let again = self.do_lines(back);
@@ -1903,12 +1957,13 @@ impl Workbook {
                 self.chart_changes = charts;
                 self.subtotal_settings = subtotals;
                 self.row_outlines = outlines;
+                self.filter_outputs = outputs;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs }, self.recalc_moved())
             }
         }
     }
@@ -2024,11 +2079,12 @@ impl Workbook {
         let charts = self.chart_changes.clone();
         let subtotals = self.subtotal_settings.clone();
         let outlines = self.row_outlines.clone();
+        let outputs = self.filter_outputs.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
         }
-        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines })
+        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs })
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -2108,6 +2164,7 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         self.resized_pivots.values_mut().for_each(|edit| follow(&mut edit.area));
         self.subtotal_settings.retain_mut(|settings| settings.follow_lines(op).is_some());
+        self.filter_outputs.retain_mut(|output| output.follow_lines(op).is_some());
         for chart in self.chart_changes.values_mut() {
             if let Some(source) = chart.source.as_mut().or(chart.data_range.as_mut()) {
                 follow(source);
@@ -2279,21 +2336,58 @@ impl Workbook {
     // Copies cells; relative references move with them. A destination that is a whole
     // multiple of the source is filled by repeating it.
     pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
-        self.copy_range_rows(src, dst, None)
+        self.copy_range_rows(src, dst, None)?;
+        Ok(self.finish_edit())
     }
 
-    pub(crate) fn copy_masked_range(&mut self, src: Area, dst: Area, mask: &str) -> Result<usize, String> {
+    fn selected_copy_rows(src: Area, mask: &str) -> Result<Vec<u32>, String> {
         if mask.len() != (src.r2 - src.r1 + 1) as usize || !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
             return Err("The copied row selection is invalid.".into());
         }
-        let rows: Vec<_> = mask.bytes().enumerate().filter_map(|(index, byte)| (byte == b'1').then_some(index as u32)).collect();
+        Ok(mask.bytes().enumerate().filter_map(|(index, byte)| (byte == b'1').then_some(index as u32)).collect())
+    }
+
+    pub(crate) fn copy_masked_range(&mut self, src: Area, dst: Area, mask: &str) -> Result<usize, String> {
+        let rows = Self::selected_copy_rows(src, mask)?;
         if rows.is_empty() {
             return Ok(0);
         }
-        self.copy_range_rows(src, dst, Some(&rows))
+        self.copy_range_rows(src, dst, Some(&rows))?;
+        Ok(self.finish_edit())
     }
 
-    fn copy_range_rows(&mut self, src: Area, dst: Area, rows: Option<&[u32]>) -> Result<usize, String> {
+    pub(crate) fn copy_saved_filter_output(&mut self, source: Area, destination: Area, mask: &str,
+        clauses: Vec<FilterClause>, join: FilterJoin,
+    ) -> Result<usize, String> {
+        if source.sheet as usize >= self.sheets.len() {
+            return Err("The source sheet does not exist.".into());
+        }
+        FilterCriteria::validate(source.c1, source.c2, &clauses)?;
+        if source.r1 == source.r2 || clauses.iter().any(|clause| clause.query.is_empty()) {
+            return Err("Add a filter condition before remembering a destination.".into());
+        }
+        let rows = Self::selected_copy_rows(source, mask)?;
+        if rows.first() != Some(&0) {
+            return Err("A saved filter output must include the table headings.".into());
+        }
+        let output = Area { r2: destination.r1 + rows.len() as u32 - 1,
+            c2: destination.c1 + source.c2 - source.c1, ..destination };
+        if output.r2 >= MAX_ROW || output.c2 >= MAX_COL {
+            return Err("The copied results would extend past the destination sheet.".into());
+        }
+        if areas_overlap(source, output) {
+            return Err("Choose a destination outside the original table.".into());
+        }
+        self.copy_range_rows(source, output, Some(&rows))?;
+        let before = self.filter_outputs.clone();
+        self.filter_outputs.retain(|saved| saved.source != source);
+        self.filter_outputs.push(FilterOutput { source, destination, criteria: FilterCriteria {
+            name: String::new(), first_col: source.c1, last_col: source.c2, clauses, join,
+        } });
+        Ok(self.finish_changes(|changes| Step::FilterOutput { changes, before }))
+    }
+
+    fn copy_range_rows(&mut self, src: Area, dst: Area, rows: Option<&[u32]>) -> Result<(), String> {
         self.check_editable(dst.sheet, dst.r1, dst.c1)?;
         let source_height = src.r2 - src.r1 + 1;
         let (h, w) = (rows.map_or(source_height, |rows| rows.len() as u32), src.c2 - src.c1 + 1);
@@ -2342,7 +2436,7 @@ impl Workbook {
                 self.restyle_block(dst.sheet, r, c, w, &origins);
             }
         }
-        Ok(self.finish_edit())
+        Ok(())
     }
 
     // Format origins of every cell of an area, row by row; empty when nothing is tracked.
