@@ -352,6 +352,7 @@ const CalcDisplay = (() => {
           factor: Number(attr(part, 'number', 'display-factor') || '1'),
           exponent: field('min-exponent-digits', 1, 1, 10),
           exponentSign: attr(part, 'number', 'forced-exponent-sign') !== 'false',
+          fractionWhole: attr(part, 'number', 'min-integer-digits') !== '',
           denominator: field('denominator-value', undefined, 1, 100000),
           denominatorDigits: field('min-denominator-digits', 1, 1, 5),
           numeratorDigits: field('min-numerator-digits', 1, 1, 5),
@@ -463,7 +464,8 @@ const CalcDisplay = (() => {
   }
 
   function fraction(value, term, locale) {
-    const whole = term.integers ? Math.floor(value) : 0;
+    const mixed = term.fractionWhole;
+    const whole = mixed ? Math.floor(value) : 0;
     const remainder = value - whole;
     let d = term.denominator || 1, n = Math.round(remainder * d);
     // Choose the nearest representable rational with the available number of digits.
@@ -487,11 +489,19 @@ const CalcDisplay = (() => {
         x = 1 / (x - a);
       }
     }
-    const w = whole + (term.integers ? Math.floor(n / d) : 0);
-    const rest = term.integers ? n % d : n;
-    const digits = (v, minimumIntegerDigits) => number(v, locale, { minimumIntegerDigits, useGrouping: false });
-    return (w || (term.integers && !rest) ? digits(w, Math.max(1, term.integers)) + (rest ? ' ' : '') : '')
-      + (rest ? digits(rest, term.numeratorDigits) + '/' + digits(d, term.denominatorDigits) : '');
+    const padding = (digits, size) => digits.padStart(size, ' ');
+    const digits = (v, minimumIntegerDigits = 1) => number(v, locale, { minimumIntegerDigits, useGrouping: false });
+    const denominator = padding(digits(d), term.denominatorDigits);
+    if (!mixed) {
+      return ' '.repeat(term.numeratorDigits) + digits(n) + '/' + denominator;
+    }
+    const integer = whole + Math.floor(n / d), numerator = n % d;
+    const base = digits(integer, Math.max(1, term.integers));
+    if (!numerator) {
+      return base + ' '.repeat(2 + term.numeratorDigits + term.denominatorDigits);
+    }
+    return (integer || term.integers ? base : '') + ' '
+      + padding(digits(numerator), term.numeratorDigits) + '/' + denominator;
   }
 
   function formatValue(formats, name, raw, kind, fallback, nullDate) {

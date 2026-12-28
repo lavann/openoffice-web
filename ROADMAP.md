@@ -25,7 +25,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   styled ODS, before and after scrolling. The check covered saved widths, colours,
   the title's font and merge, selected number formats, and pinned rows and columns.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
-  English quarter formats were checked against OpenOffice's saved styles.
+  English quarter formats were checked against OpenOffice's saved styles. Mixed
+  and improper fractions preserve the saved digit widths and alignment spaces.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
   relative references were checked before and after an edit and in the saved file.
   Default rows and columns follow the OpenOffice dimensions measured at 100% zoom
