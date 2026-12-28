@@ -905,7 +905,7 @@ impl<'a> Ctx<'a> {
         // Scalar aggregates consume each sheet of a 3D range and every entry of
         // a constant array. Other functions retain their own argument semantics.
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
-            && a.iter().any(|e| matches!(e, Expr::Array(_))
+            && a.iter().any(|e| matches!(unwrapped(e), Expr::Array(_) | Expr::Func(Transpose | MMult, _))
                 || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
                 || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
         {
@@ -928,8 +928,8 @@ impl<'a> Ctx<'a> {
                             expanded.push(Expr::Range(CRef { sheet, ..*x }, CRef { sheet, ..*y }));
                         }
                     }
-                    Expr::Array(raw) => {
-                        let rows = crate::formula::constant_array(raw).ok_or(err::ILLEGAL_ARGUMENT)?;
+                    expression if matches!(unwrapped(expression), Expr::Array(_) | Expr::Func(Transpose | MMult, _)) => {
+                        let rows = self.matrix(expression)?.ok_or(err::ILLEGAL_ARGUMENT)?;
                         for value in rows.into_iter().flatten() {
                             match value {
                                 Value::Num(n) => expanded.push(Expr::Num(n)),
@@ -1623,7 +1623,14 @@ impl<'a> Ctx<'a> {
                 if let Value::Err(e) = key {
                     return Err(e);
                 }
-                let items = self.vector(&self.range(&a[1])?)?;
+                let items = if let Some(matrix) = self.matrix(&a[1])? {
+                    if matrix.len() > 1 && matrix[0].len() > 1 {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    matrix.into_iter().flatten().enumerate().map(|(i, value)| (i as u32 + 1, value)).collect()
+                } else {
+                    self.vector(&self.range(&a[1])?)?
+                };
                 let mode = self.opt_num(a, 2, 1.0)?;
                 let mode = if mode > 0.0 {
                     1
@@ -1694,6 +1701,9 @@ impl<'a> Ctx<'a> {
             }
             Rows | Columns => {
                 argc(a, 1, 1)?;
+                if let Some(matrix) = self.matrix(&a[0])? {
+                    return num(if f == Rows { matrix.len() } else { matrix[0].len() } as f64);
+                }
                 let t = self.range(&a[0])?;
                 num(if f == Rows { t.r2 - t.r1 } else { t.c2 - t.c1 } as f64 + 1.0)
             }

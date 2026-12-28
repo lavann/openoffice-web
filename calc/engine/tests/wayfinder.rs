@@ -1063,3 +1063,16 @@ fn display_metadata_compacts_plain_cells_and_preserves_notes_and_styles() {
     assert!(compact.contains("<text:p>note</text:p>"));
     assert!(!compact.contains("discard"));
 }
+
+#[test]
+fn matrix_arguments_work_with_match_dimensions_and_aggregates() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=MATCH(20;TRANSPOSE({10;20;30});0)");
+    set(&mut wb, "A2", "=ROWS(TRANSPOSE({1;2;3|4;5;6}))");
+    set(&mut wb, "A3", "=COLUMNS(TRANSPOSE({1;2;3|4;5;6}))");
+    set(&mut wb, "A4", "=SUM(TRANSPOSE({1;2|3;4}))");
+    assert_eq!(show(&wb, "A1"), "2");
+    assert_eq!(show(&wb, "A2"), "3");
+    assert_eq!(show(&wb, "A3"), "2");
+    assert_eq!(show(&wb, "A4"), "10");
+}
