@@ -74,6 +74,111 @@ fn linest_unavailable() -> Value {
     Value::Text("#N/A".into())
 }
 
+// Solve the triangular factor stored in the first rows of the predictor columns.
+fn solve_upper(columns: &[Vec<f64>], mut right: Vec<f64>) -> Result<Vec<f64>, u16> {
+    for row in (0..columns.len()).rev() {
+        let known: f64 = (row + 1..columns.len()).map(|col| columns[col][row] * right[col]).sum();
+        right[row] = finite((right[row] - known) / columns[row][row])?;
+    }
+    Ok(right)
+}
+
+fn linest_multiple(
+    mut columns: Vec<Vec<f64>>, mut ys: Vec<f64>, fit_intercept: bool, verbose: bool,
+) -> Result<Vec<Vec<Value>>, u16> {
+    let predictors = columns.len();
+    let count = ys.len();
+    let parameters = predictors + usize::from(fit_intercept);
+    if count < parameters {
+        return Err(err::ILLEGAL_PARAMETER);
+    }
+    let mean = |values: &[f64]| if fit_intercept {
+        values.iter().sum::<f64>() / count as f64
+    } else {
+        0.0
+    };
+    let y_mean = mean(&ys);
+    ys.iter_mut().for_each(|y| *y -= y_mean);
+    let means: Vec<f64> = columns.iter_mut().map(|column| {
+        let x_mean = mean(column);
+        column.iter_mut().for_each(|x| *x -= x_mean);
+        x_mean
+    }).collect();
+    let norm = |values: &[f64]| values.iter().fold(0.0_f64, |n, value| n.hypot(*value));
+    let norms: Vec<_> = columns.iter().map(|column| norm(column)).collect();
+    let total: f64 = ys.iter().map(|y| y * y).sum();
+
+    // Householder QR fits the model without forming the less stable normal equations.
+    for (i, initial_norm) in norms.into_iter().enumerate() {
+        let (column, remaining) = columns[i..].split_first_mut().unwrap();
+        let reflector = &mut column[i..];
+        let length = finite(norm(reflector))?;
+        if length <= initial_norm * f64::EPSILON * count as f64 {
+            return Err(err::NO_VALUE);
+        }
+        let sign = if reflector[0] < 0.0 { -1.0 } else { 1.0 };
+        reflector.iter_mut().for_each(|value| *value /= length);
+        reflector[0] += sign;
+        let denominator: f64 = reflector.iter().map(|value| value * value).sum();
+        let reflect = |target: &mut [f64]| {
+            let product: f64 = reflector.iter().zip(target.iter()).map(|(a, b)| a * b).sum();
+            let factor = 2.0 * product / denominator;
+            for (value, component) in target.iter_mut().zip(reflector.iter()) {
+                *value -= factor * component;
+            }
+        };
+        for target in remaining {
+            reflect(&mut target[i..]);
+        }
+        reflect(&mut ys[i..]);
+        column[i] = -sign * length;
+    }
+
+    let coefficients = solve_upper(&columns, ys[..predictors].to_vec())?;
+    let intercept = finite(y_mean - coefficients.iter().zip(&means).map(|(b, x)| b * x).sum::<f64>())?;
+    let mut first: Vec<Value> = coefficients.into_iter().rev().map(Value::Num).collect();
+    first.push(Value::Num(intercept));
+    let mut result = vec![first];
+    if !verbose {
+        return Ok(result);
+    }
+
+    let residual = finite(ys[predictors..].iter().map(|y| y * y).sum())?;
+    let residual = if approx_eq(total - residual, total) { 0.0 } else { residual };
+    let fitted = finite(total - residual)?.max(0.0);
+    let degrees = count - parameters;
+    let variance = if degrees == 0 { 0.0 } else { residual / degrees as f64 };
+    let standard_error = variance.sqrt();
+    let (mut intercept_variance, mut diagonal) = (1.0 / count as f64, vec![0.0; predictors]);
+    for col in 0..predictors {
+        let mut unit = vec![0.0; predictors];
+        unit[col] = 1.0;
+        let inverse_column = solve_upper(&columns, unit)?;
+        for (item, coefficient) in diagonal.iter_mut().zip(&inverse_column) {
+            *item += coefficient * coefficient;
+        }
+        let projection: f64 = means.iter().zip(inverse_column).map(|(mean, value)| mean * value).sum();
+        intercept_variance += projection * projection;
+    }
+    let mut errors: Vec<Value> = diagonal.into_iter().rev()
+        .map(|value| Value::Num(standard_error * value.sqrt())).collect();
+    errors.push(if fit_intercept { Value::Num(standard_error * intercept_variance.sqrt()) } else { linest_unavailable() });
+    result.push(errors);
+
+    let r_squared = if residual == 0.0 { 1.0 } else { fitted / total };
+    let f_value = if variance == 0.0 { linest_unavailable() } else { Value::Num((fitted / predictors as f64) / variance) };
+    for values in [
+        [Value::Num(r_squared), Value::Num(standard_error)],
+        [f_value, Value::Num(degrees as f64)],
+        [Value::Num(fitted), Value::Num(residual)],
+    ] {
+        let mut row = values.to_vec();
+        row.resize(predictors + 1, linest_unavailable());
+        result.push(row);
+    }
+    Ok(result)
+}
+
 fn days_360(start: (i64, i64, i64), end: (i64, i64, i64), european: bool) -> i64 {
     let (first_year, first_month, first_day) = start;
     let (last_year, last_month, last_day) = end;
@@ -864,13 +969,7 @@ impl<'a> Ctx<'a> {
         }
         let xm = match args.get(1) {
             None | Some(Expr::Missing) => None,
-            Some(expr) => {
-                let matrix = self.statistic_values(expr)?;
-                if (matrix.len(), matrix.first().map_or(0, Vec::len)) != shape {
-                    return Err(err::ILLEGAL_ARGUMENT);
-                }
-                Some(matrix)
-            }
+            Some(expr) => Some(self.statistic_values(expr)?),
         };
 
         let number = |value| match value {
@@ -881,7 +980,28 @@ impl<'a> Ctx<'a> {
         };
         let ys: Vec<f64> = ys.into_iter().flatten().map(number).collect::<Result<_, _>>()?;
         let xs: Vec<f64> = match xm {
-            Some(matrix) => matrix.into_iter().flatten().map(number).collect::<Result<_, _>>()?,
+            Some(matrix) => {
+                let column_response = shape.1 == 1;
+                let width = matrix.first().map_or(0, Vec::len);
+                let (observations, predictors) = if column_response { (matrix.len(), width) } else { (width, matrix.len()) };
+                if observations != ys.len() || predictors == 0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                if predictors > 1 {
+                    if predictors > 256 || observations as u64 * (predictors as u64).pow(2) > 10_000_000 {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    let mut columns: Vec<Vec<f64>> = (0..predictors).map(|_| Vec::with_capacity(observations)).collect();
+                    for (row, values) in matrix.into_iter().enumerate() {
+                        for (column, item) in values.into_iter().enumerate() {
+                            let index = if column_response { column } else { row };
+                            columns[index].push(number(item)?);
+                        }
+                    }
+                    return linest_multiple(columns, ys, fit_intercept, verbose);
+                }
+                matrix.into_iter().flatten().map(number).collect::<Result<_, _>>()?
+            }
             None => (1..=ys.len()).map(|i| i as f64).collect(),
         };
         let parameters = if fit_intercept { 2 } else { 1 };

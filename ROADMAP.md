@@ -65,8 +65,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   supports the U.S. and European month-end conventions. `YEARFRAC` supports all
   five OpenOffice day-count bases, including actual/actual leap-year boundaries.
   Paired statistical functions cover slope, intercept, prediction, covariance,
-  correlation, R-squared and the standard error of the estimate. Single-predictor
-  `LINEST` writes coefficients and regression statistics as a native ODS array. Imported
+  correlation, R-squared and the standard error of the estimate. `LINEST` writes
+  single- and multiple-predictor coefficients and statistics as native ODS arrays.
+  Collinear predictors return `#VALUE!`. OpenOffice 4.1.17 returned unstable
+  coefficients for the collinear test fixture. Imported
   iteration settings run circular formulas through direct references and computed
   addresses with fixed inputs. Wider matrix expression coverage and cycles with
   formula-derived address selectors remain open. Stage 4.

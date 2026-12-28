@@ -2004,3 +2004,35 @@ fn linest_records_native_two_column_statistics() {
     set(&mut wb, "I1", "=ISTEXT(G4)");
     assert_eq!(show(&wb, "I1"), "TRUE");
 }
+
+
+#[test]
+fn linest_fits_multiple_predictors_in_both_orientations() {
+    let mut wb = Workbook::new();
+    for (row, x1, x2, y) in [
+        (1, 1, 2, "-3"), (2, 2, 2, "-1"), (3, 4, 0, "9"),
+        (4, 5, 1, "8.5"), (5, 7, 3, "6"), (6, 9, 4, "7"),
+    ] {
+        set(&mut wb, &format!("A{row}"), &x1.to_string());
+        set(&mut wb, &format!("B{row}"), &x2.to_string());
+        set(&mut wb, &format!("C{row}"), y);
+        set(&mut wb, &format!("D{row}"), &x1.to_string());
+        set(&mut wb, &format!("E{row}"), &(2 * x1).to_string());
+    }
+
+    wb.fill_matrix(0, 0, 6, "=LINEST(C1:C6;A1:B6;1;1)").unwrap();
+    for (address, expected) in [
+        ("G1", -3.0797413793), ("H1", 2.0247844828), ("I1", 1.1271551724),
+        ("G2", 0.0895974754), ("H2", 0.0420810866), ("I2", 0.2003460455),
+        ("G4", 1196.1524590164),
+    ] {
+        let actual = show(&wb, address).parse::<f64>().unwrap();
+        assert!((actual - expected).abs() < 1e-8, "{address}: {actual}");
+    }
+    assert_eq!(show(&wb, "I3"), "#N/A");
+
+    set(&mut wb, "K1", "=LINEST(TRANSPOSE(C1:C6);TRANSPOSE(A1:B6))");
+    assert_eq!(show(&wb, "K1"), show(&wb, "G1"));
+    set(&mut wb, "K2", "=LINEST(C1:C6;D1:E6)");
+    assert_eq!(show(&wb, "K2"), "#VALUE!");
+}
