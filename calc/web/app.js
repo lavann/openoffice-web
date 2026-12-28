@@ -197,6 +197,7 @@
     add.title = 'Add a sheet';
     add.addEventListener('click', async () => { finishEdit(); const { result: i } = await call('wb_add_sheet'); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
     tabs.append(add);
+    $('charts').hidden = !display?.sheets[sheet]?.objects.length;
     $('undo').disabled = !info.undo;
     $('redo').disabled = !info.redo;
     layout();
@@ -735,7 +736,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
@@ -804,7 +805,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     if (copyCache) {
@@ -827,7 +828,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || editing || document.activeElement === fbar) return;
+    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -982,6 +983,96 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     });
   }
+
+  // Embedded chart addresses are local sheet ranges. Read their current values
+  // from the worker, so edits show up even when a chart has a stale cached table.
+  async function chartVector(address) {
+    if (!address) return [];
+    const ref = /^(?:(?:\$?'((?:[^']|'')*)'|\$?([^.:]+))?\.)?\$?([A-Za-z]+)\$?(\d+)$/;
+    const [first, last = first] = address.split(':');
+    const start = ref.exec(first), end = ref.exec(last);
+    if (!start || !end) throw new Error('This chart uses an unsupported range.');
+    const name = m => m[1]?.replaceAll("''", "'") || m[2];
+    const source = name(start) ? info.sheets.findIndex(sh => sh.name === name(start)) : sheet;
+    if (source < 0 || (name(end) && name(end) !== info.sheets[source].name)) {
+      throw new Error('This chart refers to a sheet outside the current workbook.');
+    }
+    const col = m => Array.from(m[3].toUpperCase()).reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+    const r = Number(start[4]) - 1, c = col(start);
+    const height = Number(end[4]) - r, width = col(end) - c + 1;
+    if (height < 1 || width < 1 || Math.min(height, width) > 1 || r < 0 || c < 0
+      || r + height > MAX_ROW || c + width > MAX_COL) throw new Error('This chart needs a single row or column of data.');
+    const cells = new Map();
+    const limit = 500;
+    await screenCells(source, r, c, Math.min(height, limit), Math.min(width, limit), cells);
+    const values = Array.from({ length: Math.min(height * width, limit) }, (_, i) =>
+      cells.get((r + (height > 1 ? i : 0)) * MAX_COL + c + (width > 1 ? i : 0)));
+    return values;
+  }
+
+  $('charts').addEventListener('click', () => {
+    finishEdit();
+    const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
+    const status = $('chartStatus'), objects = display.sheets[sheet].objects;
+    choice.replaceChildren();
+    objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
+    choice.value = '0';
+    let request = 0;
+    choice.onchange = async () => {
+      const current = ++request;
+      bars.replaceChildren();
+      status.textContent = 'Reading data…';
+      try {
+        const object = objects[Number(choice.value)];
+        const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
+        const chart = CalcDisplay.readChart(text);
+        if (!chart?.series.length) throw new Error('This object has no readable sheet-linked chart series.');
+        const categories = await chartVector(chart.categories);
+        const series = await Promise.all(chart.series.slice(0, 24).map(async (item, i) => ({
+          label: (await chartVector(item.label))[0]?.text || 'Series ' + (i + 1),
+          values: await chartVector(item.values),
+        })));
+        if (current !== request) return;
+        $('chartTitle').textContent = chart.title || object.name || 'Chart data';
+        const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
+        const min = Math.min(0, ...values), max = Math.max(0, ...values);
+        const x = value => Math.round((value - min) * 480 / (max - min || 1));
+        const count = Math.max(...series.map(s => s.values.length));
+        for (let i = 0; i < count; i++) {
+          const section = document.createElement('section');
+          const title = document.createElement('strong');
+          title.textContent = categories[i]?.text || String(i + 1);
+          section.append(title);
+          series.forEach(({ label, values }, j) => {
+            const line = document.createElement('div');
+            const heading = document.createElement('span'), amount = document.createElement('span');
+            const canvas = document.createElement('canvas');
+            canvas.width = 480;
+            canvas.height = 22;
+            const ctx = canvas.getContext('2d');
+            heading.textContent = label;
+            amount.textContent = values[i]?.text || '';
+            if (values[i]?.raw) {
+              const end = x(Number(values[i].raw));
+              ctx.fillStyle = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][j % 4];
+              ctx.fillRect(Math.min(x(0), end), 4, Math.abs(end - x(0)), 14);
+            }
+            ctx.fillStyle = '#666';
+            ctx.fillRect(x(0), 0, 1, 22);
+            line.append(heading, canvas, amount);
+            section.append(line);
+          });
+          bars.append(section);
+        }
+        status.textContent = 'Bar preview of the first 500 points per series, up to 24 series.';
+      } catch (error) {
+        if (current === request) status.textContent = error.message;
+      }
+    };
+    dialog.onclose = () => { request++; bars.replaceChildren(); };
+    dialog.showModal();
+    return choice.onchange();
+  });
 
   $('sortOptions').addEventListener('click', async () => {
     finishEdit();

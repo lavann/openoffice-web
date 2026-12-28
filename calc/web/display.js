@@ -3,6 +3,9 @@
 // Presentation metadata from the ODS package. The engine remains the source of live cell values.
 const CalcDisplay = (() => {
   const ns = {
+    chart: 'urn:oasis:names:tc:opendocument:xmlns:chart:1.0',
+    draw: 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0',
+    xlink: 'http://www.w3.org/1999/xlink',
     office: 'urn:oasis:names:tc:opendocument:xmlns:office:1.0',
     style: 'urn:oasis:names:tc:opendocument:xmlns:style:1.0',
     text: 'urn:oasis:names:tc:opendocument:xmlns:text:1.0',
@@ -143,7 +146,11 @@ const CalcDisplay = (() => {
       }
     }
     readEntries(table);
-    return { name: attr(table, 'table', 'name'), rows, columns, merges };
+    const objects = all(table, 'draw', 'object').map(node => ({
+      name: attr(node.parentNode, 'draw', 'name'),
+      path: attr(node, 'xlink', 'href'),
+    })).filter(item => /^(?:\.\/)?[^:/\\]+$/.test(item.path));
+    return { name: attr(table, 'table', 'name'), rows, columns, merges, objects };
   }
 
   function readFreeze(settings) {
@@ -446,5 +453,21 @@ const CalcDisplay = (() => {
     return { text: sign + parts.join(''), foreground: fmt.ink };
   }
 
-  return { load };
+  function readChart(text) {
+    const chart = all(xml(text), 'chart', 'chart')[0];
+    if (!chart) return null;
+    const categories = all(chart, 'chart', 'categories')[0];
+    const title = all(chart, 'chart', 'title')[0];
+    const series = all(chart, 'chart', 'series').map(node => ({
+      values: attr(node, 'chart', 'values-cell-range-address'),
+      label: attr(node, 'chart', 'label-cell-address'),
+    })).filter(item => item.values);
+    return {
+      title: title?.textContent || '',
+      categories: categories ? attr(categories, 'table', 'cell-range-address') : '',
+      series,
+    };
+  }
+
+  return { load, readChart };
 })();

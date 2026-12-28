@@ -456,6 +456,29 @@ pub extern "C" fn wb_display_xml(part: u32) -> i32 {
     }
 }
 
+/// Read only local chart XML from an embedded object in the original archive.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_xml(ptr: *const u8, len: usize) -> i32 {
+    let path = input(ptr, len).trim_start_matches("./");
+    if path.is_empty() || path.contains([':', '/', '\\']) || path == ".." {
+        return 0;
+    }
+    let part = format!("{path}/content.xml");
+    let data = ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let package = zip::Zip::open(&original.as_ref()?.package).ok()?;
+        package.read(&part, 16 << 20).ok()?
+    });
+    if let Some(bytes) = data {
+        out(bytes);
+        1
+    } else {
+        0
+    }
+}
+
 /// Raw numeric value and source style for screen formatting, alongside the normal display text.
 #[no_mangle]
 pub extern "C" fn wb_screen(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {

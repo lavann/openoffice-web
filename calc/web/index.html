@@ -21,6 +21,7 @@
   <button id="sortDesc" type="button" title="Sort the selected rows by the active cell's column, largest first">Sort Z&rarr;A</button>
   <button id="sortOptions" type="button">Sort options</button>
   <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
+  <button id="charts" type="button" hidden>Charts</button>
   <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
   <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
   <span class="gap"></span>
@@ -48,6 +49,12 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="chartDialog" aria-labelledby="chartTitle">
+  <form method="dialog"><strong id="chartTitle">Chart data</strong><button>Close</button></form>
+  <label>Embedded object <select id="chartChoice"></select></label>
+  <p id="chartStatus" aria-live="polite"></p>
+  <div id="chartBars"></div>
+</dialog>
 <dialog id="sortDialog" aria-labelledby="sortTitle">
   <form method="dialog">
     <strong id="sortTitle">Sort rows</strong>

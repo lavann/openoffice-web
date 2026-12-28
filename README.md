@@ -226,7 +226,9 @@ What it does:
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.
   **Save chart as ODS** writes the grouped results and a native column chart whose
-  series refer to the result cells.
+  series refer to the result cells. For sheets containing linked charts, **Charts**
+  previews current data as bars, up to 500 points per series and 24 series. It reads
+  local objects only. The chart's own layout is kept on save.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit; circular references end in `Err:522`, never a hang.
 - On open it recalculates every formula and tells you how many results agree with the values

@@ -266,3 +266,6 @@ Tests: 22. Page size: 852 KB.
 - Exported a grouped result with a native column chart. OpenOffice 4.1.17 identified
   one chart with Q1 and Q2 as series and North and South as categories, referencing
   A1:C3. Its data matched all four exported numeric values.
+- Linked-chart preview follows data edits. The bundled worker opened the exported
+  chart, changed North/Q1 from 15 to 105 and saved. OpenOffice read the chart back
+  with 105, 12, 7 and 6, the same series and categories and the original range.

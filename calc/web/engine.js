@@ -22,8 +22,8 @@ async function createEngine(binary) {
       result = wasm[name](...args);
     }
     if ((name === 'wb_save' || name === 'wb_export_table' || name === 'wb_export_pivot' || name === 'wb_export_chart') && result) return { result, bytes: bytes().slice() };
-    if (name === 'wb_display_xml' && !result) return { result, text: '' };
-    const output = ['wb_info', 'wb_input', 'wb_region', 'wb_screen', 'wb_stat', 'wb_copy', 'wb_display_xml'];
+    if ((name === 'wb_display_xml' || name === 'wb_chart_xml') && !result) return { result, text: '' };
+    const output = ['wb_info', 'wb_input', 'wb_region', 'wb_screen', 'wb_stat', 'wb_copy', 'wb_display_xml', 'wb_chart_xml'];
     const failed = result < 0 || (!result && (name === 'wb_load' || name === 'wb_save' || name === 'wb_export_table' || name === 'wb_export_pivot' || name === 'wb_export_chart'));
     return { result, text: failed || output.includes(name) ? text() : '' };
   };
