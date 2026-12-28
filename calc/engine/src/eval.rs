@@ -342,31 +342,27 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    fn arithmetic(&self, op: Op, x: f64, y: f64) -> Result<f64, u16> {
+        let result = match op {
+            Op::Add => x + y,
+            Op::Sub if approx_eq(x, y) => 0.0,
+            Op::Sub => x - y,
+            Op::Mul => x * y,
+            Op::Div if y == 0.0 => return Err(err::DIV_ZERO),
+            Op::Div => x / y,
+            Op::Pow if x == 0.0 && y < 0.0 => return Err(err::DIV_ZERO),
+            Op::Pow => x.powf(y),
+            _ => return Err(err::ILLEGAL_ARGUMENT),
+        };
+        finite(result)
+    }
+
     fn binary(&self, op: Op, a: &Expr, b: &Expr) -> Result<Value, u16> {
         match op {
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => {
                 let x = self.num(a);
                 let y = self.num(b);
-                let (x, y) = (x?, y?);
-                let r = match op {
-                    Op::Add => x + y,
-                    Op::Sub if approx_eq(x, y) => 0.0,
-                    Op::Sub => x - y,
-                    Op::Mul => x * y,
-                    Op::Div => {
-                        if y == 0.0 {
-                            return Err(err::DIV_ZERO);
-                        }
-                        x / y
-                    }
-                    _ => {
-                        if x == 0.0 && y < 0.0 {
-                            return Err(err::DIV_ZERO);
-                        }
-                        x.powf(y)
-                    }
-                };
-                finite(r).map(Value::Num)
+                self.arithmetic(op, x?, y?).map(Value::Num)
             }
             Op::Concat => {
                 let mut s = self.text(a)?.to_string();
@@ -540,12 +536,47 @@ impl<'a> Ctx<'a> {
         found.ok_or(err::NA)
     }
 
+    fn is_matrix_expression(expr: &Expr) -> bool {
+        match expr {
+            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse, _) => true,
+            Expr::Paren(inner) => Self::is_matrix_expression(inner),
+            Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow, a, b) =>
+                Self::is_matrix_expression(a) || Self::is_matrix_expression(b),
+            _ => false,
+        }
+    }
+
     // Evaluate matrix expressions used as arguments without changing scalar or
     // reference behaviour for callers that work directly with a sheet range.
     pub(crate) fn matrix(&self, expr: &Expr) -> Result<Option<Vec<Vec<Value>>>, u16> {
         match expr {
             Expr::Paren(inner) => self.matrix(inner),
             Expr::Array(raw) => crate::formula::constant_array(raw).map(Some).ok_or(err::ILLEGAL_ARGUMENT),
+            Expr::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow), a, b)
+                if Self::is_matrix_expression(expr) =>
+            {
+                let left = self.matrix(a)?;
+                let right = self.matrix(b)?;
+                let shape = |m: &[Vec<Value>]| (m.len(), m[0].len());
+                let (rows, cols) = shape(left.as_deref().or(right.as_deref()).ok_or(err::NO_VALUE)?);
+                if left.as_deref().is_some_and(|m| shape(m) != (rows, cols))
+                    || right.as_deref().is_some_and(|m| shape(m) != (rows, cols))
+                {
+                    return Err(err::NO_VALUE);
+                }
+                let left_scalar = left.is_none().then(|| self.val(a));
+                let right_scalar = right.is_none().then(|| self.val(b));
+                let result = (0..rows).map(|r| (0..cols).map(|c| {
+                    let x = left.as_ref().map_or_else(|| left_scalar.as_ref().unwrap(), |m| &m[r][c]);
+                    let y = right.as_ref().map_or_else(|| right_scalar.as_ref().unwrap(), |m| &m[r][c]);
+                    let value = self.to_num(x).and_then(|x| self.to_num(y).and_then(|y| self.arithmetic(*op, x, y)));
+                    match value {
+                        Ok(value) => Value::Num(value),
+                        Err(code) => Value::Err(code),
+                    }
+                }).collect()).collect();
+                Ok(Some(result))
+            }
             Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
             Expr::Func(F::MInverse, args) => {
                 let (_, inverse) = self.square_matrix(args, true)?;
@@ -993,7 +1024,7 @@ impl<'a> Ctx<'a> {
         // Scalar aggregates consume each sheet of a 3D range and every entry of
         // a constant array. Other functions retain their own argument semantics.
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
-            && a.iter().any(|e| matches!(unwrapped(e), Expr::Array(_) | Expr::Func(Transpose | MMult | MInverse, _))
+            && a.iter().any(|e| Self::is_matrix_expression(e)
                 || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
                 || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
         {
@@ -1016,7 +1047,7 @@ impl<'a> Ctx<'a> {
                             expanded.push(Expr::Range(CRef { sheet, ..*x }, CRef { sheet, ..*y }));
                         }
                     }
-                    expression if matches!(unwrapped(expression), Expr::Array(_) | Expr::Func(Transpose | MMult | MInverse, _)) => {
+                    expression if Self::is_matrix_expression(expression) => {
                         let rows = self.matrix(expression)?.ok_or(err::ILLEGAL_ARGUMENT)?;
                         for value in rows.into_iter().flatten() {
                             match value {

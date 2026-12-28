@@ -1179,3 +1179,14 @@ fn changed_row_height_preserves_a_row_style_property() {
     assert!(result.contains("0.750000in"));
     assert_eq!(show(&ods::load(&saved).unwrap().wb, "A1"), "2");
 }
+
+#[test]
+fn matrix_arithmetic_broadcasts_scalars_and_combines_equal_shapes() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=SUM({1;2|3;4}*2)");
+    set(&mut wb, "A2", "=INDEX(TRANSPOSE({1;2|3;4})+{10;20|30;40};1;2)");
+    set(&mut wb, "A3", "=SUMPRODUCT(({1;2;3}+{3;2;1});{1;2;3})");
+    assert_eq!(show(&wb, "A1"), "20");
+    assert_eq!(show(&wb, "A2"), "23");
+    assert_eq!(show(&wb, "A3"), "24");
+}
