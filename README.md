@@ -253,8 +253,10 @@ What it does:
   **Save pivot with filtered source**
   writes a refreshable OpenOffice pivot to a new file with an Analysis sheet and a
   Source sheet. The latter contains the three selected fields for matching rows.
-  On reopening a supported two-axis pivot, choose **Refresh pivot** to read its current
-  source values, adjust the fields and export a new report.
+  On reopening a supported two-axis pivot, choose **Refresh pivot** to read its
+  current source values. **Update pivot in this workbook** updates the existing
+  result cells when the groups and headings still fit the saved pivot. A changed
+  layout can be exported as a new report.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
   series refer to the result cells. For sheets containing linked charts, **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a

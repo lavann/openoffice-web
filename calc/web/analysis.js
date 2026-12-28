@@ -8,7 +8,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const pivot = $('pivotColumn');
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
   const exportChart = $('exportChart');
-  const filterButton = $('applyGridFilter');
+  const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
+  applyPivot.hidden = !preset?.writePivot;
+  function originalPivotFields() {
+    return !!preset?.writePivot && !query.value && preset.method === operation.value
+      && [group, pivot, value].every((control, i) => Number(control.value) === preset.indices[i]);
+  }
   filterButton.hidden = !applyFilter;
   let currentMask = '';
   const size = 100;
@@ -62,6 +67,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1';
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
     exportChart.disabled = exportPivot.disabled = false;
+    applyPivot.disabled = !output.length || !originalPivotFields();
     table.parentElement.scrollTop = 0;
   }
 
@@ -73,7 +79,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
-    filterButton.disabled = true;
+    filterButton.disabled = applyPivot.disabled = true;
     const groups = new Map(), rows = [], categories = new Set(), mask = [];
     let scanned = 0, matched = 0;
     const numbers = new Map();
@@ -154,6 +160,20 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const mask = currentMask;
     dialog.close();
     await applyFilter({ mask, field: Number(filter.value), query: query.value });
+  };
+  applyPivot.onclick = async () => {
+    if (applyPivot.disabled) return;
+    applyPivot.disabled = true;
+    const run = generation;
+    try {
+      await preset.writePivot(headers, output, () => generation === run);
+      if (generation === run) dialog.close();
+    } catch (error) {
+      if (generation === run) {
+        status.textContent = error.message;
+        applyPivot.disabled = false;
+      }
+    }
   };
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };

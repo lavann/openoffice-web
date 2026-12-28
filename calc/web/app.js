@@ -72,8 +72,8 @@
     return index;
   }
 
-  function mapSpan(start, end, rows) {
-    for (const [, axis, at, count, insert] of ops) {
+  function mapSpan(start, end, rows, changes = ops) {
+    for (const [, axis, at, count, insert] of changes) {
       if (axis !== rows) continue;
       if (insert) {
         if (start >= at) start += count;
@@ -1222,7 +1222,11 @@
       link.download = method?.chart !== undefined ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    }, preset && { indices, method: preset.method, name: preset.name }, preset ? null : async ({ mask, field, query }) => {
+    }, preset && {
+      indices, method: preset.method, name: preset.name,
+      writePivot: preset.outputRange ? (headers, rows, current) =>
+        refreshPivotValues(preset.outputRange, headers, rows, () => current() && version === documentVersion) : null,
+    }, preset ? null : async ({ mask, field, query }) => {
       if (version !== documentVersion) return;
       const column = field < 0 ? -1 : range.c1 + field;
       await run('Applied grid filter', () => send('wb_grid_filter_criteria',
@@ -1249,6 +1253,46 @@
       throw new Error('The source range falls outside the sheet.');
     }
     return { source, r, c, height, width };
+  }
+
+  function currentPivotRange(address) {
+    const { source, r, c, height, width } = localRange(address);
+    const changes = info.lineOps.filter(([sheetIndex]) => sheetIndex === source);
+    const rows = mapSpan(r, r + height, true, changes), cols = mapSpan(c, c + width, false, changes);
+    if (!rows || !cols) throw new Error('The pivot range no longer exists.');
+    return { source, r: rows[0], c: cols[0], height: rows[1] - rows[0], width: cols[1] - cols[0] };
+  }
+
+  async function refreshPivotValues(target, headers, rows, current) {
+    const { source, r, c, height, width } = target;
+    const extra = height - rows.length - 1;
+    const changed = 'The pivot headings or groups have changed. Use Save pivot with filtered source to write the new layout.';
+    if (width !== headers.length || extra < 0 || extra > 1) throw new Error(changed);
+    const header = r + extra, labels = new Map();
+    await screenCells(source, header, c, 1, width, labels);
+    if (labels.get(header * MAX_COL + c)?.text !== headers[0]) throw new Error(changed);
+    const columns = new Map(headers.slice(1).map((label, i) => [label, i + 1]));
+    const order = Array.from({ length: width - 1 }, (_, i) =>
+      columns.get(labels.get(header * MAX_COL + c + i + 1)?.text ?? ''));
+    if (order.some(index => index === undefined) || new Set(order).size !== order.length) throw new Error(changed);
+    const groups = new Map(rows.map(row => [row[0], row]));
+    const output = [];
+    for (let first = header + 1; first < r + height; first += 256) {
+      const names = new Map(), size = Math.min(256, r + height - first);
+      await screenCells(source, first, c, size, 1, names);
+      if (!current()) return;
+      for (let row = first; row < first + size; row++) {
+        const label = names.get(row * MAX_COL + c)?.text ?? '';
+        const values = groups.get(label);
+        if (!values) throw new Error(changed);
+        groups.delete(label);
+        output.push(order.map(index => values[index]).join('\t'));
+      }
+    }
+    if (!current()) return;
+    const updated = await run('Updated pivot values', () => send('wb_paste',
+      enc.encode(output.join('\n')), source, header + 1, c + 1));
+    if (updated < 0) throw new Error(msg.textContent);
   }
 
   async function chartVector(address) {
@@ -1595,9 +1639,15 @@
   $('refreshPivot').addEventListener('click', async () => {
     try {
       const pivot = display.pivots[Number($('pivots').value)];
-      const { source, r, c, height, width } = localRange(pivot.source);
+      const { source, r, c, height, width } = currentPivotRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
-      await analyse({ ...pivot, sourceSheet: source, range });
+      let outputRange = pivot.target && currentPivotRange(pivot.target);
+      if (outputRange && (info.sheets[outputRange.source].protected ||
+        (source === outputRange.source && r < outputRange.r + outputRange.height && outputRange.r < r + height
+          && c < outputRange.c + outputRange.width && outputRange.c < c + width))) {
+        outputRange = null;
+      }
+      await analyse({ ...pivot, sourceSheet: source, range, outputRange });
     } catch (error) {
       reportError(error);
     }

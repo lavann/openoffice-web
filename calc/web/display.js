@@ -243,6 +243,9 @@ const CalcDisplay = (() => {
       return [{
         name: attr(table, 'table', 'name'),
         source: attr(source, 'table', 'cell-range-address'),
+        target: attr(table, 'table', 'grand-total') === 'none'
+          && attr(table, 'table', 'show-filter-button') === 'false'
+          ? attr(table, 'table', 'target-range-address') : '',
         fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
         method,
       }];

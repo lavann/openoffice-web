@@ -31,11 +31,12 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
 - Analyse filters the grid and groups tables, including two-axis summaries. Its text
   filter criteria and resulting row visibility persist as a native ODS database filter
   and can be reopened and cleared. Advanced imported filters and automatic refresh
-  after edits remain open. Supported pivots refresh and export. Column, bar and line
-  charts export as native ODS objects. Whole-number and decimal Stop rules match
-  OpenOffice's direct formula entry behavior. Literal chart titles can be edited in
-  place. Editing pivot layouts, chart axes and series, dynamic rules and checking
-  recalculated values remain open. Stage 6.
+  after edits remain open. Supported two-axis pivots can update result cells in place
+  when headings and groups are unchanged, and export a new layout otherwise. Column,
+  bar and line charts export as native ODS objects. Whole-number and decimal Stop
+  rules match OpenOffice's direct formula entry behavior. Literal chart titles can
+  be edited in place. Editing pivot layouts, chart axes and series, dynamic rules
+  and checking recalculated values remain open. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Ctrl+Shift+Enter writes a native ODS
   array block. Supported native arrays reopen with live results and retain their anchor
@@ -48,7 +49,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   fell from 1,600 ms to 317 ms. The 300,000-order demo built in 3.09 s and an edit
   recalculated in 0.40 s. The browser harness exercised a full-height demo
   through row 1,048,576 in 20.95 s, with a 2.44 s edit and a 17 ms maximum edit
-  frame interval. Peak memory per cell and large-file rendering pauses remain open. Stage 5.
+  frame interval. In two runs per build on the same styled workbook, the browser's
+  sampled proportional memory increase divided by populated cells fell from about
+  1,050 to 475–481 bytes per cell. This includes workbook opening and rendering.
+  Large-file rendering pauses remain open. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.
