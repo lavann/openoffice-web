@@ -46,6 +46,21 @@ fn num(v: f64) -> Result<Arg, u16> {
     finite(v).map(|v| Arg::V(Value::Num(v)))
 }
 
+fn days_360(start: (i64, i64, i64), end: (i64, i64, i64), european: bool) -> i64 {
+    let (first_year, first_month, first_day) = start;
+    let (last_year, last_month, last_day) = end;
+    // The US convention also starts a last-of-February interval on day 30.
+    let first_day = if first_day == 31
+        || (!european && first_month == 2 && first_day == value::days_in_month(first_year, first_month))
+    {
+        30
+    } else {
+        first_day
+    };
+    let last_day = if last_day == 31 && (european || first_day == 30) { 30 } else { last_day };
+    (last_year - first_year) * 360 + (last_month - first_month) * 30 + last_day - first_day
+}
+
 fn is_weekday(day: i64) -> bool {
     (day + 3).rem_euclid(7) < 5
 }
@@ -2390,6 +2405,13 @@ impl<'a> Ctx<'a> {
             Days => {
                 argc(a, 2, 2)?;
                 num(self.num(&a[0])? - self.num(&a[1])?)
+            }
+            Days360 => {
+                argc(a, 2, 3)?;
+                let start = self.serial_parts(&a[0])?;
+                let end = self.serial_parts(&a[1])?;
+                let european = truthy(self.opt_num(a, 2, 0.0)?);
+                num(days_360(start, end, european) as f64)
             }
             Rank => {
                 argc(a, 2, 3)?;

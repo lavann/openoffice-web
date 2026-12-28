@@ -1847,3 +1847,21 @@ fn inserted_charts_survive_save_and_follow_structural_edits() {
     let manifest = pkg.read("META-INF/manifest.xml", 100_000).unwrap().unwrap();
     assert!(std::str::from_utf8(&manifest).unwrap().contains("HartChart2/content.xml"));
 }
+
+#[test]
+fn days360_distinguishes_us_and_european_month_end_conventions() {
+    let mut wb = Workbook::new();
+    for (cell, formula, expected) in [
+        ("A1", "=DAYS360(DATE(2024;1;1);DATE(2024;1;31))", "30"),
+        ("A2", "=DAYS360(DATE(2024;1;1);DATE(2024;1;31);1)", "29"),
+        ("A3", "=DAYS360(DATE(2024;2;29);DATE(2024;3;31);0)", "30"),
+        ("A4", "=DAYS360(DATE(2024;2;29);DATE(2024;3;31);1)", "31"),
+        ("A5", "=DAYS360(DATE(2024;3;31);DATE(2024;2;29);0)", "-31"),
+        ("A6", "=DAYS360(DATE(2024;2;29);DATE(2025;2;28);0)", "358"),
+        ("A7", "=DAYS360(DATE(2024;1;31)+0.75;DATE(2024;1;31)+0.25)", "0"),
+        ("A8", "=DAYS360(DATE(2024;1;31))", "Err:511"),
+    ] {
+        set(&mut wb, cell, formula);
+        assert_eq!(show(&wb, cell), expected, "{formula}");
+    }
+}

@@ -86,7 +86,7 @@ funcs! {
     Choose => "CHOOSE", Row => "ROW", Column => "COLUMN", Rows => "ROWS", Columns => "COLUMNS",
     Date => "DATE", Year => "YEAR", Month => "MONTH", Day => "DAY", Today => "TODAY",
     Now => "NOW", Weekday => "WEEKDAY", Hour => "HOUR", Minute => "MINUTE", Second => "SECOND",
-    Time => "TIME", Days => "DAYS",
+    Time => "TIME", Days => "DAYS", Days360 => "DAYS360",
     Rank => "RANK", Address => "ADDRESS", FormulaFn => "FORMULA", Hyperlink => "HYPERLINK",
     Unichar => "UNICHAR", Unicode => "UNICODE", Rand => "RAND",
     Xirr => "XIRR", Xnpv => "XNPV",
