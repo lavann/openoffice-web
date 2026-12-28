@@ -1143,3 +1143,16 @@ fn loan_payment_splits_into_interest_and_principal() {
     set(&mut wb, "A4", "=ROUND(IPMT(0.1;2;2;100)+PPMT(0.1;2;2;100)-PMT(0.1;2;100);8)");
     assert_eq!(show(&wb, "A4"), "0");
 }
+
+#[test]
+fn matrix_inverse_and_determinant_handle_pivots_and_singular_matrices() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=MDETERM({0;2|1;3})");
+    assert_eq!(show(&wb, "A1"), "-2");
+    set(&mut wb, "A2", "=INDEX(MINVERSE({0;2|1;3});2;1)");
+    assert_eq!(show(&wb, "A2"), "0.5");
+    set(&mut wb, "A3", "=INDEX(MMULT({0;2|1;3};MINVERSE({0;2|1;3}));2;2)");
+    assert_eq!(show(&wb, "A3"), "1");
+    set(&mut wb, "A4", "=MDETERM({1;2|2;4})");
+    assert_eq!(show(&wb, "A4"), "0");
+}

@@ -846,7 +846,7 @@ impl Workbook {
         let expr = self.compile(source, false).map_err(|e| value::err_string(e))?;
         let ctx = Ctx { wb: self, sheet, row, col };
         let matrix = ctx.matrix(&expr).map_err(value::err_string)?
-            .ok_or("Enter an array constant, TRANSPOSE or MMULT formula.")?;
+            .ok_or("Enter an array constant, TRANSPOSE, MMULT or MINVERSE formula.")?;
         let height = matrix.len() as u32;
         let width = matrix[0].len() as u32;
         // Each output is a live formula. Bound the repeated matrix evaluation.

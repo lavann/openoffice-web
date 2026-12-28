@@ -547,6 +547,10 @@ impl<'a> Ctx<'a> {
             Expr::Paren(inner) => self.matrix(inner),
             Expr::Array(raw) => crate::formula::constant_array(raw).map(Some).ok_or(err::ILLEGAL_ARGUMENT),
             Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
+            Expr::Func(F::MInverse, args) => {
+                let (_, inverse) = self.square_matrix(args, true)?;
+                inverse.map(Some).ok_or(err::ILLEGAL_ARGUMENT)
+            }
             Expr::Func(F::Transpose, args) => {
                 argc(args, 1, 1)?;
                 let rows = self.matrix_argument(&args[0])?;
@@ -575,20 +579,79 @@ impl<'a> Ctx<'a> {
             .map(|c| self.wb.value_at(area.sheet, r, c)).collect()).collect())
     }
 
+    fn numeric_matrix(&self, expr: &Expr) -> Result<Vec<Vec<f64>>, u16> {
+        self.matrix_argument(expr)?.into_iter().map(|row| row.into_iter().map(|value| {
+            match value {
+                Value::Num(n) => Ok(n),
+                Value::Bool(b) => Ok(b as u8 as f64),
+                Value::Err(e) => Err(e),
+                _ => Err(err::NO_VALUE),
+            }
+        }).collect()).collect()
+    }
+
+    // Eliminate with partial pivoting and, when requested, apply the same row
+    // operations to an identity matrix to obtain the inverse.
+    fn square_matrix(&self, args: &[Expr], invert: bool) -> Result<(f64, Option<Vec<Vec<Value>>>), u16> {
+        argc(args, 1, 1)?;
+        let mut left = self.numeric_matrix(&args[0])?;
+        let size = left.len();
+        if left[0].len() != size || size > 256 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let mut right = invert.then(|| (0..size).map(|r|
+            (0..size).map(|c| if r == c { 1.0 } else { 0.0 }).collect::<Vec<_>>()
+        ).collect::<Vec<_>>());
+        let mut determinant = 1.0;
+        for col in 0..size {
+            let pivot = (col..size).max_by(|&r, &s| left[r][col].abs().total_cmp(&left[s][col].abs())).unwrap();
+            let divisor = left[pivot][col];
+            if divisor == 0.0 {
+                return Ok((0.0, None));
+            }
+            if pivot != col {
+                left.swap(col, pivot);
+                if let Some(ref mut rhs) = right {
+                    rhs.swap(col, pivot);
+                }
+                determinant = -determinant;
+            }
+            determinant *= divisor;
+            for c in col..size {
+                left[col][c] /= divisor;
+            }
+            if let Some(ref mut rhs) = right {
+                for value in &mut rhs[col] {
+                    *value /= divisor;
+                }
+            }
+            for r in if invert { 0 } else { col + 1 }..size {
+                if r == col {
+                    continue;
+                }
+                let multiplier = left[r][col];
+                if multiplier == 0.0 {
+                    continue;
+                }
+                for c in col..size {
+                    left[r][c] -= multiplier * left[col][c];
+                }
+                if let Some(ref mut rhs) = right {
+                    for c in 0..size {
+                        rhs[r][c] -= multiplier * rhs[col][c];
+                    }
+                }
+            }
+        }
+        let inverse = right.map(|rows| rows.into_iter().map(|row| row.into_iter()
+            .map(|n| finite(n).map(Value::Num)).collect()).collect::<Result<Vec<_>, _>>()).transpose()?;
+        Ok((determinant, inverse))
+    }
+
     fn multiply_matrices(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
         argc(args, 2, 2)?;
-        let numeric_matrix = |expr: &Expr| -> Result<Vec<Vec<f64>>, u16> {
-            self.matrix_argument(expr)?.into_iter().map(|row| row.into_iter().map(|value| {
-                match value {
-                    Value::Num(n) => Ok(n),
-                    Value::Bool(b) => Ok(b as u8 as f64),
-                    Value::Err(e) => Err(e),
-                    _ => Err(err::NO_VALUE),
-                }
-            }).collect()).collect()
-        };
-        let left = numeric_matrix(&args[0])?;
-        let right = numeric_matrix(&args[1])?;
+        let left = self.numeric_matrix(&args[0])?;
+        let right = self.numeric_matrix(&args[1])?;
         let width = right[0].len();
         if left[0].len() != right.len()
             || left.len() as u64 * width as u64 * right.len() as u64 > 10_000_000
@@ -930,7 +993,7 @@ impl<'a> Ctx<'a> {
         // Scalar aggregates consume each sheet of a 3D range and every entry of
         // a constant array. Other functions retain their own argument semantics.
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
-            && a.iter().any(|e| matches!(unwrapped(e), Expr::Array(_) | Expr::Func(Transpose | MMult, _))
+            && a.iter().any(|e| matches!(unwrapped(e), Expr::Array(_) | Expr::Func(Transpose | MMult | MInverse, _))
                 || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
                 || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
         {
@@ -953,7 +1016,7 @@ impl<'a> Ctx<'a> {
                             expanded.push(Expr::Range(CRef { sheet, ..*x }, CRef { sheet, ..*y }));
                         }
                     }
-                    expression if matches!(unwrapped(expression), Expr::Array(_) | Expr::Func(Transpose | MMult, _)) => {
+                    expression if matches!(unwrapped(expression), Expr::Array(_) | Expr::Func(Transpose | MMult | MInverse, _)) => {
                         let rows = self.matrix(expression)?.ok_or(err::ILLEGAL_ARGUMENT)?;
                         for value in rows.into_iter().flatten() {
                             match value {
@@ -1668,6 +1731,11 @@ impl<'a> Ctx<'a> {
                 num(self.lookup(&key, &items, mode)? as f64)
             }
             MMult => Ok(Arg::V(self.multiply_matrices(a)?[0][0].clone())),
+            MInverse => {
+                let (_, inverse) = self.square_matrix(a, true)?;
+                Ok(Arg::V(inverse.ok_or(err::ILLEGAL_ARGUMENT)?[0][0].clone()))
+            }
+            MDeterm => num(self.square_matrix(a, false)?.0),
             Transpose => {
                 let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
                 Ok(Arg::V(matrix.into_iter().next().unwrap().into_iter().next().unwrap()))

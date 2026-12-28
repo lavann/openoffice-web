@@ -82,7 +82,7 @@ funcs! {
     Lower => "LOWER", Proper => "PROPER", Trim => "TRIM", Concatenate => "CONCATENATE",
     Find => "FIND", Search => "SEARCH", Substitute => "SUBSTITUTE", Replace => "REPLACE",
     Rept => "REPT", Exact => "EXACT", ValueFn => "VALUE", Char => "CHAR", Code => "CODE",
-    VLookup => "VLOOKUP", HLookup => "HLOOKUP", Index => "INDEX", Transpose => "TRANSPOSE", MMult => "MMULT", Match => "MATCH",
+    VLookup => "VLOOKUP", HLookup => "HLOOKUP", Index => "INDEX", Transpose => "TRANSPOSE", MMult => "MMULT", MInverse => "MINVERSE", MDeterm => "MDETERM", Match => "MATCH",
     Choose => "CHOOSE", Row => "ROW", Column => "COLUMN", Rows => "ROWS", Columns => "COLUMNS",
     Date => "DATE", Year => "YEAR", Month => "MONTH", Day => "DAY", Today => "TODAY",
     Now => "NOW", Weekday => "WEEKDAY", Hour => "HOUR", Minute => "MINUTE", Second => "SECOND",
