@@ -163,12 +163,10 @@ pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
     match ods::load(bytes) {
         Ok(mut loaded) => {
             sync_now(&mut loaded.wb);
-            if loaded.wb.live_formulas().any(|f| f.expr.is_volatile()) {
-                // Refreshing today's date is not an edit, so it is not tracked.
-                loaded.wb.tracking = false;
-                loaded.wb.recalc_all();
-                loaded.wb.tracking = true;
-            }
+            // Refresh the clock-sensitive formulas and their dependants after loading.
+            loaded.wb.tracking = false;
+            loaded.wb.recalc();
+            loaded.wb.tracking = true;
             ORIGINAL.with(|o| {
                 *o.borrow_mut() = Some(ods::Original { package: bytes.to_vec(), sheets: loaded.wb.sheets.len() })
             });
@@ -498,7 +496,11 @@ pub unsafe extern "C" fn wb_numeric_validation(
 
 #[no_mangle]
 pub extern "C" fn wb_show_rows(sheet: u32, start: u32, end: u32, hidden: u32) -> i32 {
-    count_or_error(WB.with(|w| w.borrow_mut().set_row_visibility(sheet as u16, start, end, hidden != 0)))
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_row_visibility(sheet as u16, start, end, hidden != 0)
+    }))
 }
 
 /// # Safety
@@ -510,7 +512,9 @@ pub unsafe extern "C" fn wb_grid_filter(sheet: u32, row: u32, ptr: *const u8, le
         if data.len() != len || !data.bytes().all(|b| b == b'0' || b == b'1') {
             return Err("Invalid row filter data.".into());
         }
-        w.borrow_mut().set_grid_filter(sheet as u16, row, data.bytes().map(|b| b == b'1').collect())
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_grid_filter(sheet as u16, row, data.bytes().map(|b| b == b'1').collect())
     }))
 }
 
@@ -518,7 +522,11 @@ pub unsafe extern "C" fn wb_grid_filter(sheet: u32, row: u32, ptr: *const u8, le
 /// The input buffer must contain len readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_fill_matrix(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
-    count_or_error(WB.with(|w| w.borrow_mut().fill_matrix(sheet as u16, row, col, input(ptr, len))))
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.fill_matrix(sheet as u16, row, col, input(ptr, len))
+    }))
 }
 
 #[no_mangle]
@@ -540,7 +548,9 @@ pub unsafe extern "C" fn wb_grid_filter_criteria(
         if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
             return Err("Invalid row filter data.".into());
         }
-        w.borrow_mut().set_grid_filter_rule(
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_grid_filter_rule(
             sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
             (first, last), u32::try_from(field).ok(), operator, query,
         )

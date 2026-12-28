@@ -272,7 +272,8 @@ What it does:
   cells in the saved ODS. OpenOffice reopened inserted charts in new and existing
   workbooks, including a chart whose source moved after a row insertion.
 - Spreadsheet functions, cross-sheet references, named ranges and error values.
-- Recalculates only what depends on an edit. Circular references return `Err:522` by
+- Recalculates formulas that depend on an edit, plus `RAND`, `NOW`, `TODAY` and
+  their dependants. Circular references return `Err:522` by
   default. With imported iteration enabled, loops through direct references or
   computed addresses with fixed inputs converge within the saved tolerance or
   return `Err:523`.

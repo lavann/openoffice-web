@@ -522,9 +522,13 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
 // Formulas whose result cannot fairly be compared with the stored one: they use, or
 // depend on, a feature this build lacks or a value that changes on every calculation.
 pub fn not_comparable(wb: &mut Workbook) -> Vec<bool> {
+    result_exclusions(wb, true)
+}
+
+fn result_exclusions(wb: &mut Workbook, include_volatile: bool) -> Vec<bool> {
     let names = wb.unsupported_names.clone();
     wb.closure_of(&|f| {
-        let mut lacking = f.expr.has_unsupported() || f.expr.is_volatile();
+        let mut lacking = f.expr.has_unsupported() || (include_volatile && f.expr.is_volatile());
         if !names.is_empty() {
             f.expr.walk(&mut |e| {
                 if let Expr::Name(n) = e {
@@ -3776,7 +3780,8 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
     let styles = pkg.read("styles.xml", MAX_XML)?.unwrap_or_default();
     let styles = std::str::from_utf8(&styles).unwrap_or("");
-    let excluded = not_comparable(wb);
+    // Supported volatile formulas may differ from the input cache. Save the current results.
+    let excluded = result_exclusions(wb, false);
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;

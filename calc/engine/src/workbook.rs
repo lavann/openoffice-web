@@ -1,7 +1,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, Moved, MAX_COL, MAX_ROW, SAME_SHEET};
 use crate::value::{self, err, Fmt, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
@@ -567,6 +567,7 @@ pub struct Workbook {
     cell_deps: FxMap<u64, Dependents>,
     pending: Vec<(u16, u32, u32)>,
     dirty: Vec<u32>,
+    volatile: BTreeSet<u32>,
     pub now: f64,
     // Whether = < > on text distinguish upper and lower case (document setting).
     pub case_sensitive: bool,
@@ -633,6 +634,7 @@ impl Workbook {
             cell_deps: FxMap::default(),
             pending: Vec::new(),
             dirty: Vec::new(),
+            volatile: BTreeSet::new(),
             now: 0.0,
             case_sensitive: true,
             criteria_pattern: CriteriaPattern::RegularExpression,
@@ -970,6 +972,7 @@ impl Workbook {
     }
 
     fn drop_formula(&mut self, f: u32) {
+        self.volatile.remove(&f);
         self.unregister(f);
         let fc = &mut self.formulas[f as usize];
         fc.live = false;
@@ -1016,6 +1019,7 @@ impl Workbook {
         let mut refs = Vec::new();
         self.collect_refs(&expr, sheet, &mut refs);
         let fixed_error = if self.has_undefined_name(&expr) { err::NO_NAME } else { 0 };
+        let volatile = expr.is_volatile();
         let fc = FCell {
             expr,
             value: Value::Empty,
@@ -1043,6 +1047,9 @@ impl Workbook {
             }
         };
         self.store(sheet, row, col, Some(Cell::Formula(f)));
+        if volatile {
+            self.volatile.insert(f);
+        }
         self.register(f);
         self.dirty.push(f);
     }
@@ -2375,6 +2382,14 @@ impl Workbook {
     // Interprets every dirty formula after the formulas it depends on.
     // Formulas on a reference cycle end with the circular-reference error.
     pub fn recalc(&mut self) -> usize {
+        for &id in &self.volatile {
+            let formula = &mut self.formulas[id as usize];
+            if formula.state == CLEAN {
+                formula.state = DIRTY;
+                self.dirty.push(id);
+                self.pending.push((formula.sheet, formula.row, formula.col));
+            }
+        }
         self.propagate();
         let list = std::mem::take(&mut self.dirty);
         if let Some(settings) = self.iteration {

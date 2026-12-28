@@ -1889,3 +1889,29 @@ fn yearfrac_keeps_annual_basis_and_leap_anniversary_rules() {
     let saved = ods::save(&wb);
     assert_eq!(show(&ods::load(&saved).unwrap().wb, "A7"), show(&wb, "A7"));
 }
+
+#[test]
+fn volatile_cells_and_dependants_recalculate_after_an_unrelated_edit() {
+    let mut wb = Workbook::new();
+    wb.now = 45_290.25;
+    set(&mut wb, "A1", "=RAND()");
+    set(&mut wb, "B1", "=A1*2");
+    set(&mut wb, "A2", "=NOW()");
+    set(&mut wb, "B2", "=TODAY()");
+    let random = wb.value_at(0, 0, 0);
+    wb.now = 45_291.75;
+
+    assert_eq!(set(&mut wb, "D1", "9"), 4);
+    let current = wb.value_at(0, 0, 0);
+    assert_ne!(current, random);
+    let Value::Num(n) = current else { panic!("RAND did not return a number") };
+    assert!((0.0..1.0).contains(&n));
+    assert_eq!(wb.value_at(0, 0, 1), Value::Num(2.0 * n));
+    assert_eq!(wb.value_at(0, 1, 0), Value::Num(45_291.75));
+    assert_eq!(wb.value_at(0, 1, 1), Value::Num(45_291.0));
+
+    set(&mut wb, "A1", "17");
+    set(&mut wb, "A3", "=7");
+    assert_eq!(set(&mut wb, "D1", "10"), 2);
+    assert_eq!(wb.value_at(0, 0, 1), Value::Num(34.0));
+}

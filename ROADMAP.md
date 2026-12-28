@@ -49,7 +49,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Editing pivot layouts, chart axes and series, formula criteria and checking
   recalculated values remain open. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
-  140 are volatile and 138 depend on exclusions. Ctrl+Shift+Enter writes a native ODS
+  140 are volatile and 138 depend on exclusions. Live edits refresh `RAND`, `NOW`
+  and `TODAY` and their dependants, and the current results are cached on save.
+  Ctrl+Shift+Enter writes a native ODS
   array block. Supported native arrays reopen with live results and retain their anchor
   formula on save. `FREQUENCY` follows OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
