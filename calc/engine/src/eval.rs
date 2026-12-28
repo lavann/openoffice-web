@@ -46,6 +46,18 @@ fn num(v: f64) -> Result<Arg, u16> {
     finite(v).map(|v| Arg::V(Value::Num(v)))
 }
 
+fn is_weekday(day: i64) -> bool {
+    (day + 3).rem_euclid(7) < 5
+}
+
+fn working_days_between(first: i64, last: i64, holidays: &[i64]) -> i64 {
+    let days = last - first + 1;
+    let weekday_count = days / 7 * 5 + (0..days % 7).filter(|&offset| is_weekday(first + offset)).count() as i64;
+    let low = holidays.partition_point(|&day| day < first);
+    let high = holidays.partition_point(|&day| day <= last);
+    weekday_count - (high - low) as i64
+}
+
 fn matrix_item(values: &[Vec<Value>], row: usize, col: usize) -> Value {
     let row = if values.len() == 1 { 0 } else { row };
     let col = if values[0].len() == 1 { 0 } else { col };
@@ -843,6 +855,62 @@ impl<'a> Ctx<'a> {
                 }
             }).collect()
         }).collect())
+    }
+
+    fn workday_date(&self, serial: f64) -> Result<i64, u16> {
+        let (year, month, day) = value::serial_to_ymd(serial.trunc(), self.wb.null_date)
+            .ok_or(err::ILLEGAL_ARGUMENT)?;
+        Ok(value::days_from_civil(year, month, day))
+    }
+
+    fn business_days(&self, method: F, args: &[Expr]) -> Result<Arg, u16> {
+        if !(2..=3).contains(&args.len()) {
+            return Err(err::ILLEGAL_PARAMETER);
+        }
+        let start = self.workday_date(self.num(&args[0])?)?;
+        let mut holidays = Vec::new();
+        if let Some(arg) = args.get(2) {
+            for serial in self.nums(std::slice::from_ref(arg))? {
+                let day = self.workday_date(serial)?;
+                if is_weekday(day) {
+                    holidays.push(day);
+                }
+            }
+            holidays.sort_unstable();
+            holidays.dedup();
+        }
+        let other = self.num(&args[1])?;
+        if method == F::NetworkDays {
+            let end = self.workday_date(other)?;
+            let days = if start <= end { working_days_between(start, end, &holidays) }
+                else { -working_days_between(end, start, &holidays) };
+            return num(days as f64);
+        }
+        let offset = other.trunc();
+        if offset.abs() > 4.0e6 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        if offset == 0.0 {
+            return num((start - self.wb.null_date) as f64);
+        }
+        let days = offset.abs() as i64;
+        let direction = if offset < 0.0 { -1 } else { 1 };
+        // Whole weeks skip weekends. Including every holiday in the upper bound
+        // gives the search room even when several holidays are consecutive.
+        let (mut low, mut high) = (1, ((days + holidays.len() as i64) / 5 + 1) * 7);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let count = if direction > 0 { working_days_between(start + 1, start + mid, &holidays) }
+                else { working_days_between(start - mid, start - 1, &holidays) };
+            if count >= days {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        let result = (start + direction * low - self.wb.null_date) as f64;
+        self.workday_date(result)?;
+        num(result)
     }
 
     fn dated_flows(&self, values: &Expr, dates: &Expr) -> Result<(Vec<f64>, Vec<f64>), u16> {
@@ -2251,6 +2319,7 @@ impl<'a> Ctx<'a> {
                 argc(a, 0, 0)?;
                 num(self.wb.now)
             }
+            Workday | NetworkDays => self.business_days(f, a),
             EDate | EoMonth => {
                 if a.len() != 2 {
                     return Err(err::ILLEGAL_PARAMETER);

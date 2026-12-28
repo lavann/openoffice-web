@@ -1779,3 +1779,20 @@ fn month_offsets_clip_dates_and_keep_calendar_month_ends() {
     let book = ods::load(&ods::save(&wb)).unwrap().wb;
     assert_eq!(show(&book,"A3"),"45322");
 }
+
+#[test]
+fn business_days_count_weekdays_and_unique_holidays_in_both_directions() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1","=DATE(2024;1;6)"),("A2","=DATE(2024;1;1)"),("A3","=DATE(2024;1;12)"),
+        ("B1","=DATE(2024;1;8)"),("B2","=DATE(2024;1;8)"),("B3","=DATE(2024;1;7)"),("B4","=DATE(2024;1;3)"),
+        ("D1","=WORKDAY(A1;0;B1:B4)"),("D2","=WORKDAY(A1;1;B1:B4)"),("D3","=WORKDAY(A1;-1;B1:B4)"),
+        ("D4","=NETWORKDAYS(A2;A3;B1:B4)"),("D5","=NETWORKDAYS(A3;A2;B1:B4)"),
+    ] {
+        set(&mut wb,address,value);
+    }
+    assert_eq!(["D1","D2","D3","D4","D5"].map(|a| show(&wb,a)),["45297","45300","45296","8","-8"]);
+    set(&mut wb,"B2","=DATE(2024;1;9)");
+    assert_eq!(show(&wb,"D2"),"45301");
+    assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"D4"),"7");
+}

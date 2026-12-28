@@ -49,7 +49,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
   settings. Irregular cash flows support `XIRR` and `XNPV`. The legacy OpenOffice
   `WEEKNUM` calculation and its ODS compatibility name are supported, alongside
-  month offsets with `EDATE` and `EOMONTH`. Imported
+  month offsets with `EDATE` and `EOMONTH`, and working-day calculations with
+  `WORKDAY` and `NETWORKDAYS`, including holiday ranges and weekends. Imported
   iteration settings run circular formulas through direct references and computed
   addresses with fixed inputs. Wider matrix expression coverage and cycles with
   formula-derived address selectors remain open. Stage 4.

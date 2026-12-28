@@ -462,7 +462,9 @@ This check found more defects, all fixed and now tests:
   backreferences remain outside the matcher. `SUMPRODUCT` accepts range comparisons and
   arithmetic as operands. `XIRR` and
   `XNPV` handle irregular payment dates using the actual day difference and a
-  365-day basis. The original 880 exclusions included volatile
+  365-day basis. `EDATE` and `EOMONTH` handle month boundaries, and `WORKDAY`
+  and `NETWORKDAYS` count Monday to Friday using optional holiday ranges.
+  The original 880 exclusions included volatile
   values and dependent formulas.
 - Offline Chromium tests exercised the ODS file input, editing, download and reopen.
   OpenOffice 4.1.17 recalculated the exported workbooks. The operating system's file

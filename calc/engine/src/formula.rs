@@ -93,6 +93,7 @@ funcs! {
     SumIfs => "SUMIFS", CountIfs => "COUNTIFS", AverageIfs => "AVERAGEIFS",
     WeekNum => "WEEKNUM",
     EDate => "EDATE", EoMonth => "EOMONTH",
+    Workday => "WORKDAY", NetworkDays => "NETWORKDAYS",
 }
 
 thread_local! {
@@ -105,6 +106,8 @@ pub fn func_by_name(upper: &str) -> Option<F> {
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXNPV" => Some(F::Xnpv),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEDATE" => Some(F::EDate),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEOMONTH" => Some(F::EoMonth),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETWORKDAY" => Some(F::Workday),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETNETWORKDAYS" => Some(F::NetworkDays),
         _ => BY_NAME.with(|m| m.borrow().get(upper).copied()),
     }
 }
