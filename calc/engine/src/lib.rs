@@ -583,15 +583,10 @@ pub extern "C" fn wb_display_xml(part: u32) -> i32 {
 /// The input buffer must contain len readable bytes of UTF-8.
 #[no_mangle]
 pub unsafe extern "C" fn wb_chart_xml(ptr: *const u8, len: usize) -> i32 {
-    let path = input(ptr, len).trim_start_matches("./");
-    if path.is_empty() || path.contains([':', '/', '\\']) || path == ".." {
-        return 0;
-    }
-    let part = format!("{path}/content.xml");
+    let path = input(ptr, len);
     let data = ORIGINAL.with(|original| {
         let original = original.borrow();
-        let package = zip::Zip::open(&original.as_ref()?.package).ok()?;
-        package.read(&part, 16 << 20).ok()?
+        WB.with(|wb| ods::read_chart(original.as_ref()?, &wb.borrow(), path).ok())
     });
     if let Some(bytes) = data {
         out(bytes);
@@ -599,6 +594,22 @@ pub unsafe extern "C" fn wb_chart_xml(ptr: *const u8, len: usize) -> i32 {
     } else {
         0
     }
+}
+
+/// Set or remove the literal title of a local chart.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_title(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let Some((path, title)) = input(ptr, len).split_once('\n') else {
+        return count_or_error(Err("Invalid chart title.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let original = original.as_ref().ok_or("This sheet has no embedded chart.")?;
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_title(original, &mut wb.borrow_mut(), sheet, path, title))
+    }))
 }
 
 /// Raw numeric value and source style for screen formatting, alongside the normal display text.

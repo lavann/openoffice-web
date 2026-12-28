@@ -938,6 +938,37 @@ fn chart_export_embeds_a_local_series_with_live_cell_addresses() {
 }
 
 #[test]
+fn chart_title_edit_is_undoable_and_preserves_linked_series() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    set(&mut wb, "A1", "Category");
+    set(&mut wb, "B1", "Value");
+    set(&mut wb, "A2", "North");
+    set(&mut wb, "B2", "12");
+    let package = ods::save_chart(&wb, 0).unwrap();
+    let mut wb = ods::load(&package).unwrap().wb;
+    let original = ods::Original { package, sheets: 1 };
+    let before = ods::read_chart(&original, &wb, "Chart1").unwrap();
+    assert!(ods::set_chart_title(&original, &mut wb, 0, "../Chart1", "Refused").is_err());
+    wb.sheets[0].protected = true;
+    assert!(ods::set_chart_title(&original, &mut wb, 0, "Chart1", "Refused").is_err());
+    wb.sheets[0].protected = false;
+    ods::set_chart_title(&original, &mut wb, 0, "./Chart1", "Revenue & supply").unwrap();
+    wb.undo().unwrap();
+    assert_eq!(ods::read_chart(&original, &wb, "Chart1").unwrap(), before);
+    wb.redo().unwrap();
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let chart = zip::Zip::open(&saved).unwrap().read("Chart1/content.xml", 100000).unwrap().unwrap();
+    let chart = std::str::from_utf8(&chart).unwrap();
+    assert!(chart.contains("Revenue &amp; supply</text:p></chart:title>"));
+    assert!(chart.contains("Analysis.B2:.B2"));
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "B2"), "12");
+    ods::set_chart_title(&original, &mut wb, 0, "Chart1", "").unwrap();
+    let cleared = ods::read_chart(&original, &wb, "Chart1").unwrap();
+    assert!(!std::str::from_utf8(&cleared).unwrap().contains("<chart:title"));
+}
+
+#[test]
 fn validation_on_empty_cells_roundtrips_and_can_be_removed() {
     use calc_engine::workbook::Area;
     let mut wb = Workbook::new();

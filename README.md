@@ -257,8 +257,9 @@ What it does:
   source values, adjust the fields and export a new report.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
   series refer to the result cells. For sheets containing linked charts, **Charts**
-  previews current data as bars, up to 500 points per series and 24 series. It reads
-  local objects only. The chart's own layout is kept on save.
+  previews the current data, up to 500 points per series and 24 series. Select a
+  sheet-linked chart and use **Apply title** to add, edit or clear its literal title.
+  The edit is undoable and saves into the original chart object.
 - Formulas with 115 functions, cross-sheet references, named ranges, error values.
 - Recalculates only what depends on an edit. Circular references return `Err:522` by
   default. With imported iteration enabled, static loops converge within the saved
@@ -434,9 +435,9 @@ This check found more defects, all fixed and now tests:
   could not be parsed, undo those structural edits before saving.
 - After rows or columns move, conditional-format and validation conditions that mention cells
   are not updated, and a chart or image anchored to the page stays where it was.
-- Advanced pivot layouts and native chart layout editing remain open. Simple two-axis
-  pivots can be refreshed and re-exported. The chart preview uses current data and a
-  common bar layout.
+- Simple two-axis pivots can be refreshed and re-exported. Embedded chart previews use
+  current data, and literal chart titles can be edited in place. Advanced pivot layouts
+  and editing chart series, axes and layout remain open.
 - Imported ODS iteration settings run static circular formulas within the saved convergence tolerance.
   Cycles involving computed addresses and general spilling arrays remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
   criteria, common financial and complex functions, constant arrays, multi-sheet aggregates, unions, intersections, `SUBTOTAL` and common `TEXT` masks. The original 880 exclusions included volatile

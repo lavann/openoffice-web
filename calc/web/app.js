@@ -1267,6 +1267,8 @@
     finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
     const status = $('chartStatus'), objects = display.sheets[sheet].objects;
+    const chartSheet = sheet;
+    const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText'), applyTitle = $('applyChartTitle');
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
@@ -1274,6 +1276,8 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
+      titleTools.hidden = true;
+      titleInput.value = '';
       status.textContent = 'Reading data\u2026';
       try {
         const object = objects[Number(choice.value)];
@@ -1287,6 +1291,8 @@
         })));
         if (current !== request) return;
         $('chartTitle').textContent = chart.title || object.name || 'Chart data';
+        titleTools.hidden = !chart.titleEditable || info.sheets[chartSheet].protected;
+        titleInput.value = chart.title;
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
         const min = Math.min(0, ...values), max = Math.max(0, ...values);
         const x = value => Math.round((value - min) * 480 / (max - min || 1));
@@ -1309,7 +1315,7 @@
           context.lineTo(620, 236);
           context.stroke();
           const legend = document.createElement('p');
-          legend.textContent = series.map(item => item.label).join(' Â· ');
+          legend.textContent = series.map(item => item.label).join(' \u00b7 ');
           bars.append(canvas, legend);
           const data = document.createElement('table');
           const header = data.insertRow();
@@ -1373,6 +1379,23 @@
         status.textContent = 'Bar preview of the first 500 points per series, up to 24 series.';
       } catch (error) {
         if (current === request) status.textContent = error.message;
+      }
+    };
+    $('chartTitleForm').onsubmit = async event => {
+      event.preventDefault();
+      if (titleTools.hidden || applyTitle.disabled) return;
+      const current = request;
+      const object = objects[Number(choice.value)];
+      applyTitle.disabled = true;
+      const data = decodeURIComponent(object.path) + '\n' + titleInput.value;
+      try {
+        const result = await run('Updated chart title', () => send('wb_chart_title', enc.encode(data), chartSheet));
+        if (dialog.open && current === request) {
+          if (result < 0) status.textContent = msg.textContent;
+          else await choice.onchange();
+        }
+      } finally {
+        applyTitle.disabled = false;
       }
     };
     dialog.onclose = () => { request++; bars.replaceChildren(); };

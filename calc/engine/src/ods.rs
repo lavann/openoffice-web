@@ -3125,8 +3125,83 @@ fn patch_content(
     Ok(out)
 }
 
-// Saves into a copy of the original package: every part other than the edited cells,
-// including styles, column widths, charts and images, is carried over unchanged.
+fn chart_part(path: &str) -> Option<String> {
+    let path = path.trim_start_matches("./");
+    if path.is_empty() || path.contains([':', '/', '\\', '\n', '\r', '\0']) || path == ".." || path == "." {
+        return None;
+    }
+    Some(format!("{path}/content.xml"))
+}
+
+pub fn read_chart(original: &Original, wb: &Workbook, object: &str) -> Result<Vec<u8>, String> {
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let package = zip::Zip::open(&original.package)?;
+    let data = package.read(&part, 16 << 20)?.ok_or("Embedded chart not found.")?;
+    match wb.chart_titles.get(&part) {
+        Some(title) => Ok(rewrite_chart_title(&data, title)?.into_bytes()),
+        None => Ok(data),
+    }
+}
+
+pub fn set_chart_title(original: &Original, wb: &mut Workbook, sheet: u16, object: &str, title: &str) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    if title.chars().count() > 255 || title.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}')) {
+        return Err("Use a chart title of up to 255 printable characters.".into());
+    }
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = read_chart(original, wb, object)?;
+    rewrite_chart_title(&existing, title)?;
+    wb.set_chart_title(part, title);
+    Ok(0)
+}
+
+fn rewrite_chart_title(bytes: &[u8], title: &str) -> Result<String, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut reader = Reader::new(xml);
+    loop {
+        match reader.next()? {
+            Some(Ev::Start { name: "chart:chart", empty: false, .. }) => break,
+            Some(_) => {}
+            None => return Err("This object is not a readable local chart.".into()),
+        }
+    }
+    let insert = reader.pos();
+    let mut range = insert..insert;
+    let mut old_attrs = "";
+    loop {
+        let start = reader.pos();
+        match reader.next()?.ok_or("Incomplete embedded chart.")? {
+            Ev::Start { name: "chart:title", attrs, empty } => {
+                if xml::attr(attrs, "table:cell-range").is_some() {
+                    return Err("This chart title is linked to cells.".into());
+                }
+                if !empty {
+                    reader.skip()?;
+                }
+                old_attrs = attrs;
+                range = start..reader.pos();
+                break;
+            }
+            Ev::Start { empty: false, .. } => reader.skip()?,
+            Ev::End { name: "chart:chart" } => break,
+            _ => {}
+        }
+    }
+    let mut result = String::with_capacity(xml.len() + title.len());
+    result.push_str(&xml[..range.start]);
+    if !title.is_empty() {
+        start_tag("chart:title", old_attrs, &|key| key == "xmlns:text", &mut result);
+        attr("xmlns:text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0", &mut result);
+        result.push('>');
+        write_text(title, &mut result);
+        result.push_str("</chart:title>");
+    }
+    result.push_str(&xml[range.end..]);
+    Ok(result)
+}
+
+// Saves into a copy of the original package, patching cells and authored document changes.
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
     let moved = wb.structure_changed();
     if moved && wb.unreadable_formulas() > 0 {
@@ -3156,11 +3231,20 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
         let data = match name {
             "content.xml" => patched.take().unwrap_or_default(),
             // Embedded charts keep the addresses of their data in their own content.
-            _ if moved && name.ends_with("/content.xml") => {
+            _ if name.ends_with("/content.xml") && (moved || wb.chart_titles.contains_key(name)) => {
                 let data = pkg.read(name, MAX_XML)?.unwrap_or_default();
-                match std::str::from_utf8(&data).map(|text| rewrite_addresses(text, wb, true)) {
-                    Ok(Cow::Owned(text)) => text.into_bytes(),
-                    _ => data,
+                let data = if let Some(title) = wb.chart_titles.get(name) {
+                    rewrite_chart_title(&data, title)?.into_bytes()
+                } else {
+                    data
+                };
+                if moved {
+                    match std::str::from_utf8(&data).map(|text| rewrite_addresses(text, wb, true)) {
+                        Ok(Cow::Owned(text)) => text.into_bytes(),
+                        _ => data,
+                    }
+                } else {
+                    data
                 }
             }
             _ => pkg.read(name, MAX_XML)?.unwrap_or_default(),

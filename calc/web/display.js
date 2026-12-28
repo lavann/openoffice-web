@@ -489,13 +489,17 @@ const CalcDisplay = (() => {
     const chart = all(xml(text), 'chart', 'chart')[0];
     if (!chart) return null;
     const categories = all(chart, 'chart', 'categories')[0];
-    const title = all(chart, 'chart', 'title')[0];
+    const title = elements(chart).find(node => is(node, 'chart', 'title'));
+    for (const space of all(title, 'text', 's')) {
+      space.replaceWith(' '.repeat(integer(attr(space, 'text', 'c'), 1, 1, 255)));
+    }
     const series = all(chart, 'chart', 'series').map(node => ({
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
     })).filter(item => item.values);
     return {
       title: title?.textContent || '',
+      titleEditable: !title || !attr(title, 'table', 'cell-range'),
       kind: attr(chart, 'chart', 'class').split(':').at(-1),
       categories: categories ? attr(categories, 'table', 'cell-range-address') : '',
       series,

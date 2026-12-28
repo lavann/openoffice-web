@@ -400,6 +400,7 @@ enum Step {
     Filter { sheet: u16, before: Option<GridFilter> },
     Validation(Vec<(u64, Option<Rc<str>>)>),
     Comment { key: u64, before: Option<String> },
+    ChartTitle { part: String, before: Option<String> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
@@ -463,6 +464,7 @@ pub struct Workbook {
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, String>,
+    pub(crate) chart_titles: FxMap<String, String>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
@@ -521,6 +523,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
+            chart_titles: FxMap::default(),
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
@@ -946,7 +949,7 @@ impl Workbook {
         }
     }
 
-    fn check_editable(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
+    pub(crate) fn check_editable(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
         let sh = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
         if row >= MAX_ROW || col >= MAX_COL {
             return Err("That cell is outside the sheet.".to_string());
@@ -1141,6 +1144,15 @@ impl Workbook {
             self.pending.push((sheet, row, col));
         }
         inverse
+    }
+
+    pub(crate) fn set_chart_title(&mut self, part: String, title: &str) {
+        let before = self.chart_titles.insert(part.clone(), title.to_owned());
+        self.undo.push(Step::ChartTitle { part, before });
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS {
+            self.undo.remove(0);
+        }
     }
 
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
@@ -1353,6 +1365,13 @@ impl Workbook {
                     None => self.widths.remove(&key),
                 };
                 (Step::Width { key, before: previous }, 0)
+            }
+            Step::ChartTitle { part, before } => {
+                let previous = match before {
+                    Some(title) => self.chart_titles.insert(part.clone(), title),
+                    None => self.chart_titles.remove(&part),
+                };
+                (Step::ChartTitle { part, before: previous }, 0)
             }
             Step::Comment { key, before } => {
                 let previous = match before {

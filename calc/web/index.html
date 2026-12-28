@@ -59,6 +59,12 @@
 <dialog id="chartDialog" aria-labelledby="chartTitle">
   <form method="dialog"><strong id="chartTitle">Chart data</strong><button>Close</button></form>
   <label>Embedded object <select id="chartChoice"></select></label>
+  <div id="chartTitleTools" hidden>
+    <form id="chartTitleForm">
+      <label>Chart title <input id="chartTitleText" maxlength="255" autocomplete="off"></label>
+      <button id="applyChartTitle" type="submit">Apply title</button>
+    </form>
+  </div>
   <p id="chartStatus" aria-live="polite"></p>
   <div id="chartBars"></div>
 </dialog>
