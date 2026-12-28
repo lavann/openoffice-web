@@ -567,12 +567,12 @@
       });
     }
     if (single) {
-      agg.textContent = info ? `${int(info.cells)} cells Ã‚Â· ${int(info.formulas)} formulas` : '';
+      agg.textContent = info ? `${int(info.cells)} cells Ãƒâ€šÃ‚Â· ${int(info.formulas)} formulas` : '';
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
         const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} Ã‚Â· ${int(count)} numbers`;
+        agg.textContent = `Sum ${sum} Ãƒâ€šÃ‚Â· ${int(count)} numbers`;
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {
@@ -590,6 +590,36 @@
     showActive();
     requestDraw();
   }
+
+  // The name box also accepts A1-style addresses for navigation and selection.
+  nameBox.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      showActive();
+      scroller.focus();
+      return;
+    }
+    const address = nameBox.value.trim().toUpperCase();
+    const match = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/.exec(address);
+    const parseColumn = value => Array.from(value).reduce((column, letter) => column * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+    if (match) {
+      const c = parseColumn(match[1]), r = Number(match[2]) - 1;
+      const c2 = parseColumn(match[3] || match[1]), r2 = Number(match[4] || match[2]) - 1;
+      if (c < MAX_COL && c2 < MAX_COL && r < MAX_ROW && r2 < MAX_ROW) {
+        finishEdit();
+        const anchor = mergeAt(r, c);
+        sel = { r: anchor?.r ?? r, c: anchor?.c ?? c, r2: match[3] ? r2 : anchor?.r ?? r, c2: match[3] ? c2 : anchor?.c ?? c };
+        ensureVisible(sel.r, sel.c);
+        showActive();
+        scroller.focus();
+        return;
+      }
+    }
+    say('Enter a cell or range address within this sheet.', true);
+    nameBox.select();
+  });
 
   function placeEditor() {
     if (!editing || editor.hidden) return;
@@ -938,7 +968,7 @@
   }
 
   async function loadFile(file, version) {
-    say(`Opening ${file.name}Ã¢â‚¬Â¦`);
+    say(`Opening ${file.name}ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
@@ -1107,7 +1137,7 @@
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
-      status.textContent = 'Reading dataÃ¢â‚¬Â¦';
+      status.textContent = 'Reading dataÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦';
       try {
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
@@ -1184,7 +1214,7 @@
     second.append(new Option('None', String(MAX_COL)));
     for (let col = range.c1; col <= range.c2; col++) {
       const cell = cells.get(range.r1 * MAX_COL + col);
-      const label = colName(col) + (cell?.text ? ' Ã‚Â· ' + cell.text : '');
+      const label = colName(col) + (cell?.text ? ' Ãƒâ€šÃ‚Â· ' + cell.text : '');
       first.append(new Option(label, String(col)));
       second.append(new Option(label, String(col)));
     }
@@ -1321,7 +1351,7 @@
   $('demo').addEventListener('click', () => {
     cancelEdit();
     const rows = +$('demoRows').value;
-    say('BuildingÃ¢â‚¬Â¦');
+    say('BuildingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦');
     replaceDocument(async version => {
       const t0 = performance.now();
       const { result: formulas } = await call('wb_demo', rows);
