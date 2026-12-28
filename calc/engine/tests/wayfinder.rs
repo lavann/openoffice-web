@@ -1714,3 +1714,25 @@ fn criteria_use_the_workbooks_pattern_and_whole_cell_settings() {
     set(&mut wb,"D4",r#"=COUNTIF(A1:A5;"N*")"#);
     assert_eq!(show(&ods::load(&ods::save(&wb)).unwrap().wb,"D4"),"2");
 }
+
+#[test]
+fn weeknum_matches_openoffice_modes_at_the_year_boundary() {
+    let mut wb = Workbook::new();
+    for (address,formula,result) in [
+        ("A1","=WEEKNUM(DATE(2021;1;3))","Err:511"),
+        ("A2","=WEEKNUM(DATE(2021;1;3);1)","1"),
+        ("A3","=WEEKNUM(DATE(2021;1;3);2)","53"),
+        ("A4","=WEEKNUM(DATE(2021;1;3);21)","53"),
+        ("A5","=WEEKNUM(DATE(2021;1;4);2)","1"),
+        ("A6","=WEEKNUM(DATE(2023;1;1);2)","52"),
+    ] {
+        set(&mut wb,address,formula);
+        assert_eq!(show(&wb,address),result);
+    }
+    let package = ods::save(&wb);
+    let xml = zip::Zip::open(&package).unwrap().read("content.xml", 100000).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("of:=ISOWEEKNUM("));
+    let saved = ods::load(&package).unwrap().wb;
+    assert_eq!(show(&saved,"A3"),"53");
+    assert_eq!(show(&saved,"A5"),"1");
+}

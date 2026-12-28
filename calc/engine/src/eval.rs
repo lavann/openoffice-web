@@ -2251,15 +2251,30 @@ impl<'a> Ctx<'a> {
                 argc(a, 0, 0)?;
                 num(self.wb.now)
             }
-            Weekday => {
-                argc(a, 1, 2)?;
+            Weekday | WeekNum => {
+                argc(a, if f == WeekNum { 2 } else { 1 }, 2)?;
                 let serial = self.num(&a[0])?;
                 let kind = self.opt_num(a, 1, 1.0)?.floor();
                 if !serial.is_finite() || serial.abs() > 4.0e6 {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
+                let date = serial.floor() as i64 + self.wb.null_date;
+                if f == WeekNum {
+                    // OpenOffice's WEEKNUM uses four days for the opening week.
+                    let first_day = i64::from(kind != 1.0);
+                    let (year, _, _) = value::civil_from_days(date);
+                    let week_start = |year| {
+                        let january = value::days_from_civil(year, 1, 1);
+                        let preceding = (january + 4 - first_day).rem_euclid(7);
+                        january - preceding + if preceding > 3 { 7 } else { 0 }
+                    };
+                    let start = week_start(year);
+                    let next = week_start(year + 1);
+                    let base = if date < start { week_start(year - 1) } else if date >= next { next } else { start };
+                    return num((1 + (date - base) / 7) as f64);
+                }
                 // 1970-01-01 was a Thursday; 0 = Monday here.
-                let monday0 = (serial.floor() as i64 + self.wb.null_date + 3).rem_euclid(7);
+                let monday0 = (date + 3).rem_euclid(7);
                 num(match kind as i64 {
                     1 => (monday0 + 1) % 7 + 1,
                     2 => monday0 + 1,

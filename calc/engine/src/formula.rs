@@ -91,6 +91,7 @@ funcs! {
     Unichar => "UNICHAR", Unicode => "UNICODE", Rand => "RAND",
     Xirr => "XIRR", Xnpv => "XNPV",
     SumIfs => "SUMIFS", CountIfs => "COUNTIFS", AverageIfs => "AVERAGEIFS",
+    WeekNum => "WEEKNUM",
 }
 
 thread_local! {
@@ -847,7 +848,12 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             let args = self.args()?;
             let upper = word.to_ascii_uppercase();
-            return Ok(match func_by_name(&upper) {
+            let function = if self.odf && upper == "ISOWEEKNUM" {
+                Some(F::WeekNum)
+            } else {
+                func_by_name(&upper)
+            };
+            return Ok(match function {
                 Some(f) => Expr::Func(f, args),
                 None => Expr::Unknown(upper.into(), args),
             });
@@ -1084,6 +1090,7 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
             out.push(':');
             print(b, odf, names, out);
         }
+        Expr::Func(F::WeekNum, args) if odf => print_call("ISOWEEKNUM", args, odf, names, out),
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
         Expr::Unknown(n, args) => print_call(n, args, odf, names, out),
         Expr::Unsupported(raw) | Expr::Array(raw) => out.push_str(raw),
