@@ -85,6 +85,8 @@ const CalcDisplay = (() => {
         }
         const wrap = attr(part, 'fo', 'wrap-option');
         if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';
+        const shrink = attr(part, 'style', 'shrink-to-fit');
+        if (shrink) props.shrinkToFit = shrink === 'true' || shrink === '1';
         const vertical = attr(part, 'style', 'vertical-align');
         if (['top', 'middle', 'bottom'].includes(vertical)) props.vertical = vertical;
         const angle = attr(part, 'style', 'rotation-angle');
@@ -394,10 +396,11 @@ const CalcDisplay = (() => {
       definition => definition.props.conditions?.some(rule => rule.text));
     const hasFormulaConditions = [...definitions.values()].some(
       definition => definition.props.conditions?.some(rule => rule.formula));
-    const hasWrappedCells = !!defaults.get('table-cell')?.wrap ||
-      [...definitions.values()].some(definition => definition.props.wrap);
+    const needsFullText = style => style?.wrap || style?.shrinkToFit;
+    const hasFittedCells = !!needsFullText(defaults.get('table-cell')) ||
+      [...definitions.values()].some(definition => needsFullText(definition.props));
     return {
-      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions, hasFormulaConditions, hasWrappedCells,
+      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions, hasFormulaConditions, hasFittedCells,
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
