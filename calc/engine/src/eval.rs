@@ -25,7 +25,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
         Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal, _) => Fmt::Percent,
-        Expr::Func(F::CumIpmt | F::CumPrinc, _) => Fmt::Currency,
+        Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
             (Fmt::General, f) | (f, Fmt::General) => f,
@@ -2581,6 +2581,46 @@ impl<'a> Ctx<'a> {
                     total += cash * discount;
                 })?;
                 num(total)
+            }
+            Db | Ddb => {
+                argc(a, 4, 5)?;
+                if a.iter().any(|arg| matches!(arg, Expr::Missing)) {
+                    return Err(err::PARAMETER_EXPECTED);
+                }
+                let cost = self.num(&a[0])?;
+                let salvage = self.num(&a[1])?;
+                let life = self.num(&a[2])?;
+                let period = self.num(&a[3])?;
+                if salvage < 0.0 || cost < salvage || life <= 0.0 || period < 1.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+
+                if f == Db {
+                    let months = self.opt_num(a, 4, 12.0)?.floor();
+                    let period = period.floor();
+                    if !(1.0..=12.0).contains(&months) || period > life + 1.0 {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    if cost == 0.0 {
+                        return num(0.0);
+                    }
+                    let rate = round_to(1.0 - (salvage / cost).powf(1.0 / life), 3.0, 0);
+                    let first = cost * rate * (months / 12.0);
+                    if period == 1.0 {
+                        return num(first);
+                    }
+                    let prior_balance = (cost - first) * (1.0 - rate).powf(period - 2.0);
+                    let fraction = if period > life { (12.0 - months) / 12.0 } else { 1.0 };
+                    num(prior_balance * rate * fraction)
+                } else {
+                    let factor = self.opt_num(a, 4, 2.0)?;
+                    if factor <= 0.0 || period > life {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    let rate = (factor / life).min(1.0);
+                    let prior_balance = cost * (1.0 - rate).powf(period - 1.0);
+                    num((prior_balance * rate).min((prior_balance - salvage).max(0.0)))
+                }
             }
             Sln | Syd => {
                 let size = if f == Sln { 3 } else { 4 };
