@@ -562,9 +562,9 @@ const CalcDisplay = (() => {
     return cache.get(key);
   }
   const number = (value, locale, options) => intl(numberCache, Intl.NumberFormat, locale, options).format(value);
-  const date = (value, locale, options) => intl(dateCache, Intl.DateTimeFormat, locale, {
-    timeZone: 'UTC', calendar: 'gregory', ...options,
-  }).format(value);
+  const dateField = (value, locale, field, width) => intl(dateCache, Intl.DateTimeFormat, locale, {
+    timeZone: 'UTC', calendar: 'gregory', [field]: width,
+  }).formatToParts(value).find(part => part.type === field)?.value || '';
 
   const weekRules = new Map();
   const calendarLocale = new Intl.DateTimeFormat().resolvedOptions().locale;
@@ -706,8 +706,9 @@ const CalcDisplay = (() => {
     for (const term of fmt.terms) {
       const { locale } = fmt;
       const long = term.long ? '2-digit' : 'numeric';
-      const field = (name, width) => date(timestamp, locale, { [name]: width });
+      const field = (name, width) => dateField(timestamp, locale, name, width);
       const thaiBuddhist = term.calendar === 'buddhist' && /^th(?:-|$)/i.test(locale);
+      const japanese = term.calendar === 'gengou' && /^ja(?:-|$)/i.test(locale);
       const digits = (v, size) => number(v, locale, { minimumIntegerDigits: size, useGrouping: false });
       const time = (regular, total) => digits(fmt.elapsed ? total : regular, term.long ? 2 : 1);
       const multiplier = Number.isFinite(term.factor) ? term.factor : 1;
@@ -739,6 +740,10 @@ const CalcDisplay = (() => {
           if (thaiBuddhist) {
             const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar: 'buddhist', year: 'numeric' });
             parts.push(format.formatToParts(timestamp).find(part => part.type === 'year')?.value || '');
+          } else if (japanese) {
+            const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar: 'japanese', year: 'numeric' });
+            const year = format.formatToParts(timestamp).find(part => part.type === 'year')?.value;
+            parts.push(year ? digits(year === '元' ? 1 : Number(year), term.long ? 2 : 1) : '');
           } else parts.push(field('year', term.long ? 'numeric' : '2-digit'));
           break;
         }
@@ -756,8 +761,9 @@ const CalcDisplay = (() => {
           break;
         }
         case 'era': {
-          const calendar = thaiBuddhist ? 'buddhist' : 'gregory';
-          const era = term.long && locale.toLowerCase() !== 'en-us' ? 'long' : 'short';
+          const calendar = japanese ? 'japanese' : thaiBuddhist ? 'buddhist' : 'gregory';
+          const era = japanese ? (term.long ? 'long' : 'narrow')
+            : (term.long && locale.toLowerCase() !== 'en-us' ? 'long' : 'short');
           const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar, era, year: 'numeric' });
           parts.push(format.formatToParts(timestamp).find(part => part.type === 'era')?.value || '');
           break;

@@ -59,6 +59,10 @@ encrypted files remain open.
   grouping when it reopened its own saved copy of the tested grouped mask.
   Thai Buddhist formats display the saved calendar year and era, including when
   a single format combines Buddhist and Gregorian fields.
+  Japanese era formats use the saved era and year widths, including the first
+  year after a change of era. The browser uses the current Reiwa name and
+  abbreviation. Apache OpenOffice 4.1.17 displayed a different character or
+  a question mark for Reiwa in the test file.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
   relative references were checked before and after an edit and in the saved file.
   Quoted text conditions compare case-insensitively in both native calculation
