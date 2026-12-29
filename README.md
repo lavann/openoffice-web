@@ -277,8 +277,8 @@ What it does:
   report and its native definition in one undo step. **Refresh pivot** updates
   the report from its source before and after the file is saved.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
-  series refer to the result cells. Linked column and line charts appear at their
-  saved worksheet positions and reflect edits to their source cells. **Charts**
+  series refer to the result cells. Linked column, horizontal bar and line charts
+  appear at their saved worksheet positions and reflect edits to their source cells. **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
   title, **Apply axis titles** to change its category and value labels, or
