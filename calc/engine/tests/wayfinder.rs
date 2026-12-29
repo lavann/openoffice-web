@@ -1915,6 +1915,31 @@ fn circular_indirect_selector_reports_native_error_and_recovers() {
 }
 
 #[test]
+fn iterative_inline_indirect_changes_the_selected_cell() {
+    use calc_engine::workbook::IterationSettings;
+    for expression in [r#"=(INDIRECT(IF(A1>5;"H1";"B1"))+D1)/2"#,
+        r#"=(INDIRECT(IF(A1>5;"H";"B")&ROW())+D1)/2"#]
+    {
+        let mut workbook = Workbook::new();
+        workbook.iteration = Some(IterationSettings { steps: 200, tolerance: 1e-9 });
+        for (cell, value) in [("A1", expression), ("B1", "=A1/2"), ("C1", "=A1+B1"), ("D1", "10"), ("H1", "4")] {
+            let (row, col) = at(cell);
+            workbook.set_deferred(0, row, col, value).unwrap();
+        }
+        workbook.finish_edit();
+        for (input, expected) in [("10", 7.0), ("1", 2.0 / 3.0), ("10", 7.0)] {
+            set(&mut workbook, "D1", input);
+            workbook = ods::load(&ods::save(&workbook)).unwrap().wb;
+            for (col, reference) in [expected, expected / 2.0, 1.5 * expected].into_iter().enumerate() {
+                let result = workbook.value_at(0, 0, col as u32);
+                assert!(matches!(result, Value::Num(number) if (number - reference).abs() < 1e-7),
+                    "{expression}, D1={input}, column={col}: {result:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn iterative_offset_cycles_update_the_graph_when_the_selector_changes() {
     use calc_engine::workbook::IterationSettings;
     let mut workbook = Workbook::new();

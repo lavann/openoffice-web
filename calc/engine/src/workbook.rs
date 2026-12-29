@@ -3526,7 +3526,7 @@ impl Workbook {
             match self.prepare_iteration_references(&list, settings) {
                 Ok(prepared) => return prepared + self.recalc_iterative_static(&list, settings).0,
                 Err(prepared) => {
-                    if let Some(calculated) = self.recalc_iterative_offsets(&list, settings) {
+                    if let Some(calculated) = self.recalc_iterative_changing_addresses(&list, settings) {
                         return prepared + calculated;
                     }
                     prepared
@@ -3607,24 +3607,34 @@ impl Workbook {
         Ok(count)
     }
 
-    fn recalc_iterative_offsets(&mut self, dirty: &[u32], settings: IterationSettings) -> Option<usize> {
-        let mut offsets = Vec::new();
+    fn recalc_iterative_changing_addresses(&mut self, dirty: &[u32], settings: IterationSettings) -> Option<usize> {
+        let mut computed = Vec::new();
         for &id in dirty {
             let formula = &self.formulas[id as usize];
             if !formula.live { continue; }
             if formula.src.is_some() || formula.expr.has_unsupported() || formula.expr.is_volatile() {
                 return None;
             }
-            let (mut offset, mut indirect) = (false, false);
-            formula.expr.walk(&mut |part| {
-                offset |= matches!(part, Expr::Func(formula::F::Offset, _));
-                indirect |= matches!(part, Expr::Func(formula::F::Indirect, _));
+            let origin = Area { sheet: formula.sheet, r1: formula.row, c1: formula.col, r2: formula.row, c2: formula.col };
+            let mut has_address = false;
+            let mut indirect_inputs = Vec::new();
+            formula.expr.walk(&mut |part| match part {
+                Expr::Func(formula::F::Offset, _) => has_address = true,
+                Expr::Func(formula::F::Indirect, args) => {
+                    has_address = true;
+                    for arg in args {
+                        self.collect_refs(arg, formula.sheet, &mut indirect_inputs);
+                    }
+                }
+                _ => {}
             });
-            if indirect { return None; }
-            if offset { offsets.push(id); }
+            // The iterative walk can re-evaluate an inline selector after its own
+            // cell changes. A separately stored selector takes the ordered fallback.
+            if indirect_inputs.iter().any(|input| *input != origin) { return None; }
+            if has_address { computed.push(id); }
         }
-        if offsets.is_empty() { return None; }
-        for &id in &offsets { self.update_dynamic_refs(id); }
+        if computed.is_empty() { return None; }
+        for &id in &computed { self.update_dynamic_refs(id); }
 
         let mut pending = dirty.to_vec();
         let mut steps = settings.steps;
@@ -3635,7 +3645,7 @@ impl Workbook {
             if steps == 0 { break; }
             steps = steps.saturating_sub(used.max(1));
             // A newly selected cell may join or leave a cycle. Rebuild only the affected dependencies.
-            for &id in &offsets {
+            for &id in &computed {
                 if self.update_dynamic_refs(id) {
                     let cell = &mut self.formulas[id as usize];
                     cell.state = DIRTY;
