@@ -757,6 +757,7 @@ pub(crate) struct ChartScale {
     pub minimum: Option<f64>,
     pub maximum: Option<f64>,
     pub interval: Option<f64>,
+    pub reversed: Option<bool>,
 }
 
 #[derive(Clone, Default)]
@@ -1636,8 +1637,13 @@ impl Workbook {
         self.edit_chart(part, |change| change.axis_titles = Some(titles.map(str::to_owned)));
     }
 
-    pub(crate) fn set_chart_value_scale(&mut self, part: String, scale: ChartScale) {
-        self.edit_chart(part, |change| change.value_scale = Some(scale));
+    pub(crate) fn set_chart_value_scale(&mut self, part: String, mut scale: ChartScale) {
+        self.edit_chart(part, |change| {
+            if scale.reversed.is_none() {
+                scale.reversed = change.value_scale.and_then(|previous| previous.reversed);
+            }
+            change.value_scale = Some(scale);
+        });
     }
 
     pub(crate) fn set_chart_kind(&mut self, part: String, kind: ChartKind) {

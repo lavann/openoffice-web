@@ -1731,10 +1731,15 @@ fn chart_value_axis_scale_roundtrips_and_can_return_to_automatic() {
     assert!(!read_chart().contains("chart:maximum"));
     assert!(calc_engine::wb_redo() >= 0);
     assert!(read_chart().contains("chart:maximum=\"24\""));
-    assert_eq!(set_scale(b"Chart1\n\n\n"), 0);
+    assert_eq!(set_scale(b"Chart1\n2\n24\n5\ntrue"), 0);
+    assert_eq!(set_scale(b"Chart1\n2\n30\n5"), 0);
+    let reversed = read_chart();
+    assert!(reversed.contains("chart:reverse-direction=\"true\"") && reversed.contains("chart:maximum=\"30\""));
+    assert_eq!(set_scale(b"Chart1\n\n\n\nfalse"), 0);
     let automatic = read_chart();
     assert!(!automatic.contains("chart:minimum") && !automatic.contains("chart:maximum")
         && !automatic.contains("chart:interval-major"));
+    assert!(!automatic.contains("chart:reverse-direction=\"true\""));
     assert!(automatic.contains("<text:p>Revenue</text:p>"));
 }
 
