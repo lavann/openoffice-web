@@ -231,6 +231,8 @@ encrypted files remain open.
   general-format array. TIME preserves fractional components, wraps
   nonnegative totals at midnight and rejects negative totals.
   Saved clock values keep fractional seconds.
+  In an explicit INDEX array, a zero row or column selector returns the
+  requested whole column, row or rectangle from worksheet ranges or matrices.
   Decimal `TEXT` masks round ties away from zero, as OpenOffice does.
   Trigonometry, logarithms, exponentials, sign, integer rounding and truncation
   follow the same matrix rules, with native domain errors and signed zero display.
