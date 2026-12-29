@@ -138,6 +138,8 @@ encrypted files remain open.
   measure result. When there are several measures, each axis uses its saved
   measure and calculation. Changes to the source values can reorder either
   axis, and tied labels remain in name order.
+  Single-measure reports keep a saved manual sequence for row and column
+  labels. New labels appear after the saved labels, in name order.
   Saved single-axis pivots with one row or column field and one value field
   also refresh and grow in place.
   Change the value field while retaining the saved row and column fields.

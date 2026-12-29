@@ -3,6 +3,11 @@
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 const comparePivotLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
+function comparePivotMemberOrder(left, right, order) {
+  if (!order) return 0;
+  return (order.get(left) ?? order.size) - (order.get(right) ?? order.size);
+}
+
 function comparePivotParts(left, right, directions = []) {
   for (let index = 0; index < left.length; index++) {
     const a = left[index], b = right[index];
@@ -455,6 +460,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     } else if (preset) {
       const rowDirection = pivotValueDirection(preset, headings[groupIndex], headings[valueIndex]);
       const columnDirection = pivotValueDirection(preset, headings[pivotIndex], headings[valueIndex]);
+      const rowManual = preset.fieldManualSort?.get(headings[groupIndex]);
+      const columnManual = preset.fieldManualSort?.get(headings[pivotIndex]);
       const rowAmounts = new Map(), columnStats = new Map();
       if (rowDirection || columnDirection) {
         for (const [key, members] of groups) {
@@ -470,9 +477,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
       }
       const columnAmounts = new Map([...columnStats].map(([key, stats]) => [key, Number(pivotResult(stats, method, true)) || 0]));
-      columns.sort((left, right) => (columnDirection ? columnDirection * (columnAmounts.get(left) - columnAmounts.get(right)) : 0)
+      columns.sort((left, right) => comparePivotMemberOrder(left, right, columnManual)
+        || (columnDirection ? columnDirection * (columnAmounts.get(left) - columnAmounts.get(right)) : 0)
         || direction(pivotIndex) * comparePivotLabels(left, right));
-      orderedGroups = [...groups].sort(([left], [right]) => (rowDirection ? rowDirection * (rowAmounts.get(left) - rowAmounts.get(right)) : 0)
+      orderedGroups = [...groups].sort(([left], [right]) => comparePivotMemberOrder(left, right, rowManual)
+        || (rowDirection ? rowDirection * (rowAmounts.get(left) - rowAmounts.get(right)) : 0)
         || direction(groupIndex) * comparePivotLabels(left, right));
     }
     const measure = headings[valueIndex];
