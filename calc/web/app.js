@@ -1526,6 +1526,7 @@
     const el = document.activeElement;
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key.toLowerCase() === 'p') { e.preventDefault(); openPrint(); return; }
     if (ctrl && ['f', 'h'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       openSearch(e.key.toLowerCase() === 'h');
@@ -3129,6 +3130,128 @@
       $('applyRules').disabled = false;
     }
   };
+
+  // Each print preview is a fresh, read-only snapshot of the selected sheets.
+  const printDialog = $('sheetPrint'), printContent = $('printContent');
+  let printRequest = 0;
+  function savedPrintArea(index) {
+    const current = info.sheets[index];
+    if ('printArea' in current) {
+      if (!current.printArea) return null;
+      const [r1,c1,r2,c2] = current.printArea;
+      return { r1,c1,r2,c2 };
+    }
+    const saved = display?.sheets[index]?.printArea;
+    if (!saved) return null;
+    if (saved.split(':').length > 2) throw new Error('This sheet has several print ranges. Select a rectangle to preview instead.');
+    const { source, r, c, height, width } = currentLocalRange(saved);
+    if (source !== index) throw new Error('The saved print area references a different sheet.');
+    return { r1:r, c1:c, r2:r+height-1, c2:c+width-1 };
+  }
+
+  async function renderPrint() {
+    const request = ++printRequest;
+    const selectOnly = $('printScope').value === 'selection';
+    $('printSheets').hidden = selectOnly;
+    $('printNow').disabled = true;
+    $('printIssue').textContent = '';
+    printContent.replaceChildren();
+    const sheets = selectOnly ? [sheet] : Array.from($('printSheets').querySelectorAll('input:checked'), el => Number(el.value));
+    const pages = document.createDocumentFragment();
+    try {
+      if (!sheets.length) throw new Error('Select a sheet to preview.');
+      let count = 0;
+      for (const index of sheets) {
+        const current = info.sheets[index], changes = info.lineOps.filter(op => op[0] === index);
+        const a = selectOnly ? box() : savedPrintArea(index) ||
+          { r1:0, c1:0, r2:Math.max(0,current.rows-1), c2:Math.max(0,current.cols-1) };
+        const height = a.r2-a.r1+1, width = a.c2-a.c1+1;
+        count += height * width;
+        if (count > 25000 || width > 48) throw new Error('Choose a smaller range. Preview supports up to 25,000 cells and 48 columns.');
+        const cells = new Map();
+        await screenCells(index,a.r1,a.c1,height,width,cells,true);
+        if (request !== printRequest) return;
+        const rr = [{ begin:a.r1, end:a.r2+1, visible:[[a.r1,a.r2+1]] }];
+        const cc = [{ begin:a.c1, end:a.c2+1 }];
+        const thresholds = index === sheet && display?.hasReferencedConditions ? await readConditionalThresholds(cells) : null;
+        const matching = index === sheet && display?.hasFormulaConditions ? await readConditionalFormulas(cells,rr,cc) : null;
+        if (request !== printRequest) return;
+        const page = document.createElement('section'), table = document.createElement('table');
+        const heading = document.createElement('h3');
+        heading.textContent = current.name + ' · ' + colName(a.c1) + (a.r1+1) + ':' + colName(a.c2) + (a.r2+1);
+        page.append(heading, table);
+        const columns = [];
+        for (let c=a.c1; c<=a.c2; c++) {
+          const hidden = index === sheet ? !W(c) : display?.columnHidden(index, originalIndex(c, false, true, changes));
+          if (!hidden) columns.push(c);
+        }
+        for (let r=a.r1; r<=a.r2; r++) {
+          if (index === sheet && !rowHeight(r)) continue;
+          const row = table.insertRow();
+          for (const c of columns) {
+            const key = r*MAX_COL+c, cell = cells.get(key);
+            const td = row.insertCell();
+            const appearance = styleAt(r,c,cell,thresholds?.get(key),matching?.get(key),index,changes);
+            const formatted = cell && display?.formatted(appearance,cell.raw,cell.kind,cell.text,info.nullDate);
+            td.textContent = formatted?.text ?? cell?.text ?? '';
+            td.style.textAlign = appearance.align || (cell?.kind === 'n' ? 'right' : 'left');
+            if (appearance.background) td.style.backgroundColor = appearance.background;
+            if (appearance.foreground || formatted?.foreground) td.style.color = formatted?.foreground || appearance.foreground;
+            if (appearance.weight) td.style.fontWeight = appearance.weight;
+            if (appearance.slant) td.style.fontStyle = appearance.slant;
+            if (appearance.family) td.style.fontFamily = appearance.family;
+          }
+        }
+        pages.append(page);
+      }
+      printContent.append(pages);
+      $('printNow').disabled = false;
+    } catch (error) {
+      if (request === printRequest) $('printIssue').textContent = error.message;
+    }
+  }
+
+  async function openPrint() {
+    await finishEdit();
+    const area = box();
+    const multi = area.r1 !== area.r2 || area.c1 !== area.c2;
+    $('printScope').value = multi ? 'selection' : 'sheets';
+    const list = $('printSheets');
+    list.replaceChildren();
+    info.sheets.forEach((current,i) => {
+      const label = document.createElement('label'), input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = i;
+      input.checked = i === sheet;
+      label.append(input, document.createTextNode(current.name));
+      list.append(label);
+    });
+    $('printSet').disabled = info.sheets[sheet].protected;
+    $('printClear').disabled = info.sheets[sheet].protected;
+    printDialog.showModal();
+    await renderPrint();
+  }
+  $('printCells').onclick = openPrint;
+  $('printScope').onchange = $('printSheets').onchange = renderPrint;
+  $('printCancel').onclick = () => printDialog.close();
+  $('printNow').onclick = () => window.print();
+  printDialog.onclose = () => {
+    printRequest++;
+    printContent.replaceChildren();
+    if (document.activeElement !== nameBox) scroller.focus();
+  };
+  async function changePrintArea(set) {
+    const { r1,c1,r2,c2 } = box();
+    const result = await call('wb_print_area', sheet,r1,c1,r2,c2,Number(set));
+    if (result.result < 0) { $('printIssue').textContent = result.text; return; }
+    await refresh();
+    $('printScope').value = 'sheets';
+    for (const input of $('printSheets').querySelectorAll('input')) input.checked = Number(input.value) === sheet;
+    say(set ? 'Print area set.' : 'Print area cleared.');
+    await renderPrint();
+  }
+  $('printSet').onclick = () => changePrintArea(true);
+  $('printClear').onclick = () => changePrintArea(false);
 
   const findDialog = $('findDialog'), queryText = $('findText');
   let findRequest = 0, matches = null, matchIndex = -1, searchBox;

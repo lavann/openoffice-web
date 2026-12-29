@@ -267,8 +267,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #removeRules { margin-right: auto; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
-#editRules { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#editRules:hover { text-decoration: underline; }
+#printCells, #editRules { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#printCells:hover, #editRules:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
@@ -355,3 +355,28 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #textPreview td, #textPreview th { border: 1px solid #d6e0d9; padding: 7px; text-align: left; max-width: 280px; overflow-wrap: anywhere; white-space: pre-wrap; }
 #textPreview th { background: #eaf2ed; }
 #textPreview th select { width: 100%; min-width: 84px; }
+
+#sheetPrint { width: min(900px, 96vw); }
+#printSheets { margin-top: 10px; }
+#printSheets[hidden] { display: none; }
+#printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
+#printContent:empty { display: none; }
+#printContent section { background: white; padding: 20px; min-width: 100%; width: max-content; }
+#printContent section + section { margin-top: 12px; }
+#printContent h3 { margin: 0 0 12px; }
+#printContent table { border-collapse: collapse; width: 100%; }
+#printContent td { padding: 4px 6px; min-width: 62px; max-width: 340px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #c2cfc8; height: 21px; }
+@media print {
+  html:has(#sheetPrint[open]), body:has(#sheetPrint[open]) { display: block; height: auto; overflow: visible; }
+  body:has(#sheetPrint[open]) > :not(#sheetPrint), #sheetPrint > :not(#printContent) { display: none !important; }
+  #sheetPrint[open], #printContent, #printContent section {
+    position: static; display: block; max-height: none; height: auto; overflow: visible;
+    margin: 0; padding: 0; width: 100%; max-width: 100%; border: 0; box-shadow: none; background: white;
+    print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  #sheetPrint::backdrop { background: transparent; }
+  #printContent section + section { break-before: page; margin-top: 0; }
+  #printContent table { table-layout: fixed; font-size: 10pt; }
+  #printContent tr { break-inside: avoid; }
+  #printContent td { min-width: 0; padding: 2px; }
+}

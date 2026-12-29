@@ -1588,10 +1588,20 @@ fn update_comment(inner: &str, edit: &crate::workbook::CommentEdit, annotation: 
 // Writes one sheet from the model alone (no formatting beyond this writer's own styles).
 type SheetCell<'a> = (u32, u32, Option<&'a Cell>);
 
+fn print_range_attr(wb: &Workbook, sheet: usize, out: &mut String) {
+    if let Some(Some(range)) = wb.print_areas.get(&(sheet as u16)) {
+        let mut target = String::new();
+        address(wb, range, &mut target);
+        attr("table:print-ranges", &target, out);
+        attr("table:print", "true", out);
+    }
+}
+
 fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     let sh = &wb.sheets[sheet];
     out.push_str("<table:table");
     attr("table:name", &sh.name, out);
+    print_range_attr(wb,sheet,out);
     if sh.protected {
         attr("table:protected", "true", out);
         if let Some(key) = &sh.protection_key {
@@ -4731,13 +4741,23 @@ fn patch_content(
                         }
                     }
                 }
+                let print_edit = wb.print_areas.contains_key(&(idx as u16));
+                if print_edit {
+                    out.push_str(&xml[copied..at]);
+                    start_tag("table:table",attrs,&|k| matches!(k,"table:print" | "table:print-ranges"),&mut out);
+                    print_range_attr(wb,idx,&mut out);
+                    out.push('>');
+                    copied = rd.pos();
+                }
                 if !empty {
                     sheet = Some(idx);
                 } else {
-                    if p.has_rows_from(idx, 0) {
-                        out.push_str(&xml[copied..at]);
-                        start_tag("table:table", attrs, &|_| false, &mut out);
-                        out.push('>');
+                    if p.has_rows_from(idx, 0) || print_edit {
+                        if !print_edit {
+                            out.push_str(&xml[copied..at]);
+                            start_tag("table:table", attrs, &|_| false, &mut out);
+                            out.push('>');
+                        }
                         p.new_rows(idx, 0, &mut out)?;
                         out.push_str("</table:table>");
                         copied = rd.pos();

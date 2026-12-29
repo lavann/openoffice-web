@@ -871,12 +871,13 @@ enum Step {
     Comment { key: u64, before: Option<CommentEdit> },
     Chart { part: String, before: Option<ChartChanges> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
+    PrintArea { sheet: u16, before: Option<Option<Area>> },
     Panes { sheet: u16, before: Option<(u32, u32)> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, print_areas: BTreeMap<u16, Option<Area>> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -1024,6 +1025,7 @@ pub struct Workbook {
     pub(crate) imported_cell_styles: FxMap<u64, usize>,
     pub(crate) imported_hidden_columns: FxMap<(u16, u32), ()>,
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
+    pub print_areas: BTreeMap<u16, Option<Area>>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
@@ -1117,6 +1119,7 @@ impl Workbook {
             imported_cell_styles: FxMap::default(),
             imported_hidden_columns: FxMap::default(),
             imported_notes: FxMap::default(),
+            print_areas: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
             widths: FxMap::default(),
             heights: FxMap::default(),
@@ -2698,6 +2701,21 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn set_print_area(&mut self, sheet: u16, area: Option<Area>) -> Result<usize, String> {
+        self.check_editable(sheet, 0, 0)?;
+        if let Some(a) = area {
+            if a.sheet != sheet || a.r1 > a.r2 || a.c1 > a.c2 { return Err("Choose a local print area.".into()); }
+            self.check_editable(sheet, a.r2, a.c2)?;
+        }
+        let before = self.print_areas.insert(sheet, area);
+        if before != Some(area) {
+            self.undo.push(Step::PrintArea {sheet,before});
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        }
+        Ok(0)
+    }
+
     // A pane change is a view setting. Undoing the first edit restores the
     // document's original settings, including ordinary non-frozen splits.
     pub fn freeze_panes(&mut self, sheet: u16, rows: u32, columns: u32) -> Result<usize, String> {
@@ -2839,6 +2857,13 @@ impl Workbook {
                 };
                 (Step::Height { key, before: previous }, 0)
             }
+            Step::PrintArea { sheet, before } => {
+                let previous = match before {
+                    Some(range) => self.print_areas.insert(sheet, range),
+                    None => self.print_areas.remove(&sheet),
+                };
+                (Step::PrintArea { sheet, before: previous }, 0)
+            }
             Step::Panes { sheet, before } => {
                 let previous = match before {
                     Some(panes) => self.pane_edits.insert(sheet, panes),
@@ -2875,7 +2900,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, print_areas } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
@@ -2886,6 +2911,7 @@ impl Workbook {
                 let current_charts = self.chart_changes.clone();
                 let current_subtotals = self.subtotal_settings.clone();
                 let current_outlines = self.row_outlines.clone();
+                let current_print_areas = self.print_areas.clone();
                 let current_outputs = self.filter_outputs.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
@@ -2903,13 +2929,14 @@ impl Workbook {
                 self.chart_changes = charts;
                 self.subtotal_settings = subtotals;
                 self.row_outlines = outlines;
+                self.print_areas = print_areas;
                 self.filter_outputs = outputs;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, print_areas: current_print_areas }, self.recalc_moved())
             }
         }
     }
@@ -3042,11 +3069,12 @@ impl Workbook {
         let subtotals = self.subtotal_settings.clone();
         let outlines = self.row_outlines.clone();
         let outputs = self.filter_outputs.clone();
+        let print_areas = self.print_areas.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
         }
-        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs })
+        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, print_areas })
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -3121,6 +3149,13 @@ impl Workbook {
                 (a.c1, a.c2) = (lo, hi);
             }
         };
+        if let Some(range) = self.print_areas.get_mut(&op.sheet) {
+            *range = range.and_then(|mut a| {
+                if op.rows { op.span(a.r1, a.r2)?; } else { op.span(a.c1, a.c2)?; }
+                follow(&mut a);
+                Some(a)
+            });
+        }
         self.native_arrays.iter_mut().for_each(|array| follow(&mut array.area));
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
