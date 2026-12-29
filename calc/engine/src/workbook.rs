@@ -1451,6 +1451,7 @@ impl Workbook {
             area: Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 },
             evaluated: true,
         });
+        let format = Ctx::native_matrix_format(&expr);
         for r in 0..height {
             for c in 0..width {
                 let cell_row = row + r;
@@ -1459,7 +1460,7 @@ impl Workbook {
                     expr.clone(), Expr::Num((r + 1) as f64), Expr::Num((c + 1) as f64),
                 ]);
                 self.record(sheet, cell_row, cell_col);
-                self.put_formula(sheet, cell_row, cell_col, formula, None, Fmt::General, None);
+                self.put_formula(sheet, cell_row, cell_col, formula, None, format, None);
                 self.pending.push((sheet, cell_row, cell_col));
             }
         }

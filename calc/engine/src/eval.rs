@@ -1088,9 +1088,23 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    fn array_information_predicate(function: F) -> bool {
+        matches!(function, F::IsNumber | F::IsText | F::IsNonText | F::IsBlank
+            | F::IsError | F::IsErr | F::IsNa)
+    }
+
+    pub(crate) fn native_matrix_format(expr: &Expr) -> Fmt {
+        match expr {
+            Expr::Func(function, _) if Self::array_information_predicate(*function) => Fmt::Bool,
+            Expr::Paren(inner) => Self::native_matrix_format(inner),
+            _ => Fmt::General,
+        }
+    }
+
     fn array_cell_arity(function: F) -> Option<(usize, usize)> {
         match function {
-            F::Abs | F::Sqrt | F::Cos | F::Len | F::IsNumber | F::Upper | F::Lower | F::Proper | F::Trim
+            function if Self::array_information_predicate(function) => Some((1, 1)),
+            F::Abs | F::Sqrt | F::Cos | F::Len | F::Upper | F::Lower | F::Proper | F::Trim
             | F::Year | F::Month | F::Day | F::Hour | F::Minute | F::Second | F::Sin | F::Tan | F::Asin
             | F::Acos | F::Atan | F::Exp | F::Ln | F::Log10 | F::Degrees | F::Radians | F::Sign | F::Int
             | F::Even | F::Odd => Some((1, 1)),

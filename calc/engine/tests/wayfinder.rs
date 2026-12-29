@@ -1481,6 +1481,34 @@ fn native_matrix_functions_evaluate_corresponding_argument_cells() {
 }
 
 #[test]
+fn native_information_arrays_distinguish_blank_text_and_error_values() {
+    let mut workbook = Workbook::new();
+    for (cell, value) in [("A2", "=\"\""), ("A3", "=NA()"), ("A4", "=1/0"), ("A5", "0")] {
+        set(&mut workbook, cell, value);
+    }
+    for (offset, formula) in ["=ISBLANK(A1:A5)", "=ISTEXT(A1:A5)", "=ISNONTEXT(A1:A5)",
+        "=ISERROR(A1:A5)", "=ISERR(A1:A5)", "=ISNA(A1:A5)", "=ISBLANK(A1:A5+0)"]
+        .into_iter().enumerate()
+    {
+        workbook.fill_matrix(0, 0, offset as u32 + 1, formula).unwrap();
+    }
+    let report = ods::load(&ods::save(&workbook)).unwrap();
+    assert_eq!(report.differing, 0);
+    let mut reopened = report.wb;
+    for cell in ["B1", "C2", "D1", "E3", "E4", "F4", "G3"] {
+        assert_eq!(show(&reopened, cell), "TRUE", "{cell}");
+    }
+    for cell in ["B2", "B5", "C3", "D2", "E2", "F3", "G4", "H1", "H4"] {
+        assert_eq!(show(&reopened, cell), "FALSE", "{cell}");
+    }
+    set(&mut reopened, "A1", "0");
+    set(&mut reopened, "A3", "=1/0");
+    assert_eq!(show(&reopened, "B1"), "FALSE");
+    assert_eq!(show(&reopened, "G3"), "FALSE");
+    assert_eq!(show(&reopened, "F3"), "TRUE");
+}
+
+#[test]
 fn native_math_arrays_roundtrip_domain_errors_and_negative_zero() {
     let mut workbook = Workbook::new();
     for (cell, value) in [("A1", "-0.05"), ("A2", "0.5"), ("C1", "2"), ("C2", "1"),
