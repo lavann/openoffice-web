@@ -235,12 +235,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     rowFieldCount = multiAxis?.rows.length ?? 1;
     axisIndices = new Set(multiAxis ? [...rows, ...columns] : []);
     const allowSecondFields = canEditPivotFields && !pageName;
-    group.disabled = useAxisLayout && !allowSecondFields;
+    group.disabled = !!preset?.fixedLayout || useAxisLayout && !allowSecondFields;
     $('pivotSecondRowLabel').hidden = $('pivotSecondColumnLabel').hidden = !allowSecondFields;
     secondRow.disabled = secondColumn.disabled = !allowSecondFields || !rows.length || !columns.length;
     const changedAxisFields = useAxisLayout && (Number(group.value) !== preset.indices[0]
       || Number(pivot.value) !== preset.indices[1] || second.some((index, axis) => index !== savedSecond[axis]));
-    $('pivotPageColumnLabel').hidden = !preset?.writePivot || changedAxisFields;
+    $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!preset.fixedLayout || changedAxisFields;
     $('pivotPageLabel').hidden = !pageName;
     $('pivotPageField').textContent = pageName;
     const axes = [group, pivot, value];
@@ -359,8 +359,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupIndex = Number(group.value), valueIndex = Number(value.value);
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
-    pivot.disabled = !grouped || (!!multiAxis && (!canEditPivotFields || !!pageName));
-    value.disabled = !grouped || (!!multiAxis && (!preset?.writePivot || !!preset.page || !!pageName));
+    pivot.disabled = !grouped || !!preset?.fixedLayout || (!!multiAxis && (!canEditPivotFields || !!pageName));
+    value.disabled = !grouped || !!preset?.fixedLayout || (!!multiAxis && (!preset?.writePivot || !!preset.page || !!pageName));
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     const totals = pivotIndex >= 0 ? preset?.grandTotals : null;

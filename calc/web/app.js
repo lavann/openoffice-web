@@ -303,15 +303,16 @@
     tabs.append(add);
     const pivotMenu = $('pivots');
     const selectedPivot = pivotMenu.value;
+    const pivots = workbookPivots();
     pivotMenu.replaceChildren();
-    display?.pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
-    pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
-    pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
+    pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
+    pivotMenu.hidden = pivots.length < 2;
+    pivotMenu.value = String(Number(selectedPivot) < pivots.length ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
     if (info.autoFilterBlocked) say('Automatic filter refresh kept the previous output. Check the saved destination.', true);
     $('rowOutlines').disabled = info.sheets[sheet].protected;
-    $('refreshPivot').hidden = !display?.pivots.length;
+    $('refreshPivot').hidden = !pivots.length;
     $('insertChart').disabled = info.sheets[sheet].protected;
     $('charts').hidden = !chartObjects(sheet).length;
     $('undo').disabled = !info.undo;
@@ -1481,6 +1482,7 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
+      fixedLayout: !!preset.createdSource,
       defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
@@ -3040,13 +3042,30 @@
     run('Cleared grid filter', () => send('wb_grid_filter', enc.encode(''), sheet, 0)));
   $('refreshFilterOutput').addEventListener('click', () => analyse(null, true));
   $('analyse').addEventListener('click', () => analyse());
+  function workbookPivots() {
+    const edited = new Map(info.resizedPivots.map(edit => [edit[0], edit]));
+    const authored = (info.createdPivots || []).flatMap(([name, source, r, c, lastRow, lastColumn]) => {
+      const edit = edited.get(name);
+      const fields = edit?.[7];
+      if (!fields || fields.some(field => !field)) return [];
+      return [{
+        name, target: true, fields, method: pivotMethods[edit[6]], availableFields: fields,
+        createdSource: { source, r, c, height: lastRow - r + 1, width: lastColumn - c + 1 },
+        grandTotals: { bottom: false, right: false }, fieldSubtotals: new Map(), defaultAxisLayout: false,
+      }];
+    });
+    authored.sort((left, right) => comparePivotLabels(left.name, right.name));
+    return [...(display?.pivots || []), ...authored];
+  }
+
   $('refreshPivot').addEventListener('click', async () => {
     try {
       await finishEdit();
       const version = documentVersion;
       const request = refreshRequest;
-      const pivot = display.pivots[Number($('pivots').value)];
-      const { source, r, c, height, width } = currentLocalRange(pivot.source);
+      const pivot = workbookPivots()[Number($('pivots').value)];
+      if (!pivot) return;
+      const { source, r, c, height, width } = pivot.createdSource || currentLocalRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
       const edited = info.resizedPivots?.find(([name]) => name === pivot.name);
       let outputRange = pivot.target && (edited ? {
