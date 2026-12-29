@@ -327,7 +327,9 @@ const CalcDisplay = (() => {
       const select = axis => fields.filter(node => attr(node, 'table', 'orientation') === axis);
       const rows = select('row'), columns = select('column'), values = select('data');
       const pages = select('page');
-      if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || !values.length || pages.length > 1) return [];
+      const rowOnly = rows.length === 1 && !columns.length && values.length === 1 && !pages.length;
+      if (!rows.length || rows.length > 2 || (!columns.length && !rowOnly)
+        || columns.length > 2 || !values.length || pages.length > 1) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
@@ -371,7 +373,8 @@ const CalcDisplay = (() => {
         source: attr(source, 'table', 'cell-range-address'),
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
-        fields: [rows[0], columns[0], values[0]].map(name),
+        fields: [name(rows[0]), columns.length ? name(columns[0]) : '', name(values[0])],
+        rowOnly,
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
         fieldSubtotals, fieldSort,
