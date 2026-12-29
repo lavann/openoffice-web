@@ -24,6 +24,9 @@ impl Hasher for Fx {
 
 pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
+// Keys below this mark are original cells. Authored styles share the existing
+// origin path so that copy, move, sort and structural undo carry them too.
+const STYLE_KEY: u64 = 1 << 48;
 pub const MAX_SHEETS: usize = 256;
 pub(crate) const MAX_NATIVE_ARRAY_CELLS: usize = 4096;
 const CLEAN: u8 = 0;
@@ -860,6 +863,7 @@ enum Step {
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
+    Formats(Vec<(u64, Option<Option<u64>>)>),
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<CommentEdit> },
     Chart { part: String, before: Option<ChartChanges> },
@@ -1014,6 +1018,7 @@ pub struct Workbook {
     pub(crate) pending_filter_outputs: Vec<FilterOutput>,
     pub(crate) database_range_names: Vec<String>,
     pub(crate) subtotal_settings: Vec<SubtotalSettings>,
+    cell_formats: Vec<(String, String)>,
     pub validations: FxMap<u64, Rc<ValidationRule>>,
     current: Vec<Change>,
     undo: Vec<Step>,
@@ -1105,6 +1110,7 @@ impl Workbook {
             pending_filter_outputs: Vec::new(),
             database_range_names: Vec::new(),
             subtotal_settings: Vec::new(),
+            cell_formats: Vec::new(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
             current: Vec::new(),
@@ -2024,7 +2030,7 @@ impl Workbook {
     }
 
     pub fn style_origins(&self) -> impl Iterator<Item = u64> + '_ {
-        self.style_from.values().filter_map(|v| *v)
+        self.style_from.values().filter_map(|v| *v).filter(|k| *k < STYLE_KEY)
     }
 
     // Puts back what each cell held, returning the changes that would reverse this.
@@ -2142,6 +2148,54 @@ impl Workbook {
         if self.undo.len() > MAX_UNDO_STEPS {
             self.undo.remove(0);
         }
+    }
+
+    pub(crate) fn format_at(&self, key: u64) -> Option<&(String, String)> {
+        let origin = self.style_from.get(&key).copied().flatten()?;
+        self.cell_formats.get(origin.checked_sub(STYLE_KEY)? as usize)
+    }
+
+    pub(crate) fn formatted_cells(&self) -> impl Iterator<Item = (u64, &(String, String))> + '_ {
+        self.style_from.keys().filter_map(|&k| Some((k, self.format_at(k)?)))
+    }
+
+    // One transaction per selection. The client supplies deduplicated, namespace-
+    // complete automatic styles and row-major indices, never replacement cell data.
+    pub fn format_cells(&mut self, area: Area, input: &str) -> Result<usize, String> {
+        self.check_editable(area.sheet, area.r1, area.c1)?;
+        self.check_editable(area.sheet, area.r2, area.c2)?;
+        if area.r1 > area.r2 || area.c1 > area.c2 { return Err("Invalid format range.".into()); }
+        let width = area.c2 - area.c1 + 1;
+        let count = u64::from(width) * u64::from(area.r2 - area.r1 + 1);
+        if count > 100_000 || input.len() > 8_388_608 {
+            return Err("Format up to 100,000 cells and 8 MiB of styles at a time.".into());
+        }
+        let mut parts = input.split('\0');
+        let indices = parts.next().unwrap_or_default();
+        let mut defs = Vec::new();
+        let mut names = std::collections::HashSet::new();
+        for part in parts {
+            let (name, xml) = part.split_once('\n').ok_or("Incomplete cell format.")?;
+            if !name.starts_with("hf_") || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || !names.insert(name) || xml.is_empty() || !xml.contains("<style:style")
+                || xml.contains("<!") || xml.contains("<office:") || xml.contains("</office:") {
+                return Err("Invalid automatic cell style.".into());
+            }
+            defs.push((name.to_owned(), xml.to_owned()));
+        }
+        let ids = indices.split(',').map(|s| s.parse::<usize>().ok().filter(|&i| i < defs.len())
+            .ok_or("Missing format for a cell.")).collect::<Result<Vec<_>, _>>()?;
+        if ids.len() != count as usize { return Err("Incomplete format selection.".into()); }
+        let start = STYLE_KEY + self.cell_formats.len() as u64;
+        self.cell_formats.extend(defs);
+        let changes = ids.into_iter().enumerate().map(|(n, i)| {
+            let key = cell_key(area.sheet, area.r1 + n as u32 / width, area.c1 + n as u32 % width);
+            (key, self.style_from.insert(key, Some(start + i as u64)))
+        }).collect();
+        self.undo.push(Step::Formats(changes));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        Ok(count as usize)
     }
 
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
@@ -2499,6 +2553,15 @@ impl Workbook {
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::Formats(mut changes) => {
+                for (key, old) in &mut changes {
+                    *old = match old.take() {
+                        Some(style) => self.style_from.insert(*key, style),
+                        None => self.style_from.remove(key),
+                    };
+                }
+                (Step::Formats(changes), 0)
             }
             Step::Validation(mut changes) => {
                 for (key, value) in &mut changes {

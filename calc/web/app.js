@@ -427,6 +427,8 @@
   }
 
   function styleAt(r, c, cell, thresholds, matchingFormulas, source = sheet, changes = ops) {
+    const authored = info?.cellFormats?.[source * 2 ** 32 + c * MAX_ROW + r];
+    if (display && authored) return display.styleAt(source, r, c, cell, thresholds, matchingFormulas, authored);
     if (!display || cell?.origin === '-') return {};
     if (cell?.origin) {
       const key = Number(cell.origin);
@@ -1020,6 +1022,7 @@
   }
 
   function showActive() {
+    syncFormat();
     const selection = box();
     const { r1, c1, r2, c2 } = selection;
     const single = r1 === r2 && c1 === c2;
@@ -1416,8 +1419,12 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && !e.shiftKey && !e.altKey) {
+      const command = ({ '1': 'formatCells', b: 'quickBold', i: 'quickItalic', u: 'quickUnderline' })[e.key.toLowerCase()];
+      if (command) { e.preventDefault(); $(command).click(); return; }
+    }
     if (e.key === 'F9' && !e.altKey && ctrl === e.shiftKey) {
       e.preventDefault();
       recalculate(ctrl);
@@ -1500,7 +1507,7 @@
   }
 
   async function copyOut(e, cut) {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
+    if (document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
     const cached = copyCache;
@@ -1530,7 +1537,7 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
-    if ($('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
+    if (document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
@@ -2639,6 +2646,162 @@
     });
     return [...(display?.sheets[index]?.objects || []), ...authored];
   }
+
+  // A format edit affects only the selected cells, independently of their input.
+  const formatForm = $('formatForm'), formatDialog = $('formatDialog');
+  const faces = ['Arial', 'Calibri', 'Cambria', 'Courier New', 'Georgia', 'Liberation Sans', 'Liberation Serif', 'Segoe UI', 'Times New Roman', 'Verdana'];
+  for (const list of [$('quickFont'), formatForm.elements.font]) {
+    for (const font of faces) list.add(new Option(font));
+  }
+  for (const pt of [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72]) $('quickSize').add(new Option(String(pt)));
+
+  function cellStyleName(r, c, origin) {
+    const name = info.cellFormats?.[sheet * 2 ** 32 + c * MAX_ROW + r];
+    if (name || !display || origin === '-') return name || '';
+    if (origin) {
+      const key = Number(origin);
+      return display.styleName(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096);
+    }
+    return display.styleName(sheet, originalIndex(r, true, true), originalIndex(c, false, true));
+  }
+
+  function currentFormat() {
+    const p = display?.catalog.resolve(cellStyleName(sel.r, sel.c)) || {};
+    return {
+      font: p.family?.split(',')[0].replaceAll('"', '') || 'Arial',
+      size: Math.max(5, Math.round((p.size || 13.333) * 1.5) / 2),
+      bold: p.weight === 'bold' || Number(p.weight) >= 600, italic: !!p.slant && p.slant !== 'normal',
+      underline: !!p.underline, strike: !!p.strike, wrap: !!p.wrap, fit: !!p.shrinkToFit,
+      ink: p.foreground || '#1f1f1f', fill: p.background && p.background !== 'transparent' ? p.background : '#ffffff',
+      align: p.align || 'auto', vertical: p.vertical || 'bottom', rotation: p.rotation || 0,
+    };
+  }
+  function chooseField(el, value) {
+    if (el.type === 'checkbox') { el.checked = value; return; }
+    if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(value))) el.add(new Option(String(value)));
+    el.value = value;
+  }
+  function syncFormat() {
+    const f = currentFormat();
+    for (const key of ['Font', 'Size', 'Ink', 'Fill']) chooseField($('quick' + key), f[key.toLowerCase()]);
+    for (const key of ['Bold', 'Italic', 'Underline']) $('quick' + key).setAttribute('aria-pressed', f[key.toLowerCase()]);
+    for (const el of $('formatCard').querySelectorAll('input, button, select')) el.disabled = info.sheets[sheet].protected;
+  }
+  async function applyFormat(patch, area = box()) {
+    const { r1, c1, r2, c2 } = area, target = sheet, version = documentVersion;
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > 100000) {
+      say('Select up to 100,000 cells to format.', true);
+      return false;
+    }
+    await finishEdit();
+    const source = display || await CalcDisplay.load('', '', '');
+    if (version !== documentVersion || target !== sheet) return false;
+    display = source;
+    const cells = new Map(), indices = [], defs = [], seen = new Map();
+    // Recover the original formatting of moved cells too.
+    await screenCells(target, r1, c1, r2 - r1 + 1, c2 - c1 + 1, cells);
+    if (version !== documentVersion || target !== sheet) return false;
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+      const base = cellStyleName(r, c, cells.get(r * MAX_COL + c)?.origin);
+      if (!seen.has(base)) {
+        const next = source.catalog.derive(base, patch);
+        seen.set(base, defs.length);
+        defs.push(source.catalog.register(next));
+      }
+      indices.push(seen.get(base));
+    }
+    const payload = enc.encode([indices.join(','), ...defs].join('\0'));
+    const { result, text } = await send('wb_format', payload, target, r1, c1, r2, c2);
+    if (result < 0) { say(text, true); return false; }
+    await refresh();
+    say('Formatted ' + int(result) + (result === 1 ? ' cell.' : ' cells.'));
+    if ($('formatCard').contains(document.activeElement)) scroller.focus();
+    return true;
+  }
+
+  for (const key of ['Font', 'Size', 'Ink', 'Fill']) {
+    $('quick' + key).onchange = e => applyFormat({ [key.toLowerCase()]: e.target.value });
+  }
+  for (const key of ['Bold', 'Italic', 'Underline']) {
+    const field = key.toLowerCase();
+    $('quick' + key).onclick = () => applyFormat({ [field]: !currentFormat()[field] });
+  }
+  $('quickBorder').onclick = () => applyFormat({ border: 'all', edge: '#415f56' });
+  $('quickPercent').onclick = () => applyFormat({ number: 'percent', digits: 2 });
+  $('quickCurrency').onclick = () => applyFormat({ number: 'currency', currency: '£', digits: 2 });
+
+  async function openFormats() {
+    await finishEdit();
+    if (info.sheets[sheet].protected) return say('This sheet is protected.', true);
+    const fields = formatForm.elements, changed = new Set(), area = box();
+    formatForm.reset();
+    for (const [key, value] of Object.entries(currentFormat())) chooseField(fields[key], value);
+    $('formatRange').textContent = nameBox.value;
+    const sample = $('formatSample');
+    const preview = () => {
+      const category = fields.number.value;
+      fields.currency.disabled = category !== 'currency';
+      fields.digits.disabled = !['number', 'grouped', 'percent', 'currency'].includes(category);
+      const value = 1234.56;
+      sample.textContent = category === 'date' ? '2026-01-15' : category === 'time' ? '14:30:00'
+        : (category === 'currency' ? fields.currency.value : '') +
+          (category === 'percent' ? 0.125 : value).toLocaleString('en-GB', {
+            style: category === 'percent' ? 'percent' : 'decimal',
+            minimumFractionDigits: clamp(Math.round(Number(fields.digits.value)), 0, 12),
+            useGrouping: ['currency', 'grouped'].includes(category),
+          });
+      Object.assign(sample.style, {
+        fontFamily: fields.font.value, fontSize: fields.size.value + 'pt', fontWeight: fields.bold.checked ? 'bold' : 'normal',
+        fontStyle: fields.italic.checked ? 'italic' : 'normal', color: fields.ink.value, backgroundColor: fields.fill.value,
+        textDecoration: [fields.underline.checked ? 'underline' : '', fields.strike.checked ? 'line-through' : ''].join(' ').trim() || 'none',
+        transform: 'rotate(' + (-fields.rotation.value) + 'deg)',
+        border: fields.border.value === 'all' ? '1px solid ' + fields.edge.value : 'none',
+      });
+      if (fields.border.value === 'bottom') sample.style.borderBottom = '1px solid ' + fields.edge.value;
+    };
+    formatForm.oninput = e => {
+      const key = e.target.name;
+      changed.add(key);
+      if ((key === 'wrap' || key === 'fit') && e.target.checked) {
+        const other = key === 'wrap' ? 'fit' : 'wrap';
+        fields[other].checked = false;
+        changed.add(other);
+      }
+      preview();
+    };
+    formatForm.onsubmit = async e => {
+      e.preventDefault();
+      const patch = {};
+      for (const key of changed) {
+        const el = fields[key];
+        patch[key] = el.type === 'checkbox' ? el.checked : el.value;
+      }
+      if (patch.number) Object.assign(patch, { digits: fields.digits.value, currency: fields.currency.value });
+      if (patch.border) patch.edge = fields.edge.value;
+      if (!changed.size || await applyFormat(patch, area)) formatDialog.close();
+    };
+    $('clearFormat').onclick = async () => { if (await applyFormat({ clear: true }, area)) formatDialog.close(); };
+    preview();
+    formatDialog.showModal();
+  }
+  $('cancelFormat').onclick = () => formatDialog.close();
+  $('formatCells').onclick = openFormats;
+  formatDialog.onclose = () => scroller.focus();
+  scroller.addEventListener('contextmenu', e => {
+    if (editing) return;
+    const at = cellAt(e);
+    if (!at || at.rowHead || at.colHead) return;
+    e.preventDefault();
+    const a = box();
+    if (at.r < a.r1 || at.r > a.r2 || at.c < a.c1 || at.c > a.c2) select(at.r, at.c, false, false);
+    openFormats();
+  });
+
+  for (const [id, step] of [['decLess', -1], ['decMore', 1]]) $(id).onclick = () => {
+    const patch = display?.precision(cellStyleName(sel.r, sel.c)) || { number: 'number', digits: 0 };
+    patch.digits = clamp(patch.digits + step, 0, 12);
+    applyFormat(patch);
+  };
 
   $('insertChart').addEventListener('click', async () => {
     await finishEdit();

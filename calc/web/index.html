@@ -25,6 +25,26 @@
         <button id="recalculate" type="button" title="Recalculate every formula (Ctrl+Shift+F9)">Recalculate all</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="formatTools" id="formatCard">
+      <span class="tool-label" id="formatTools">Format</span>
+      <div class="tool-row">
+        <select id="quickFont" aria-label="Font family"></select>
+        <select id="quickSize" aria-label="Font size"></select>
+        <button id="quickBold" type="button" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
+        <button id="quickItalic" type="button" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
+        <button id="quickUnderline" type="button" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
+      </div>
+      <div class="tool-row">
+        <label class="swatch" title="Text colour">A<input type="color" id="quickInk" aria-label="Text colour"></label>
+        <label class="swatch" title="Cell background">Fill<input type="color" id="quickFill" aria-label="Cell background"></label>
+        <button id="quickBorder" type="button" title="All borders" aria-label="All borders">⊞</button>
+        <button id="quickCurrency" type="button" title="Currency" aria-label="Currency">£</button>
+        <button id="quickPercent" type="button" title="Percentage" aria-label="Percentage">%</button>
+        <button id="decLess" type="button" title="Fewer decimal places" aria-label="Fewer decimal places">.0−</button>
+        <button id="decMore" type="button" title="More decimal places" aria-label="More decimal places">.0+</button>
+        <button id="formatCells" type="button" title="Format cells (Ctrl+1)">Cells…</button>
+      </div>
+    </div>
     <div class="tool-card two-up" role="group" aria-labelledby="cellsTools">
       <span class="tool-label" id="cellsTools">Cells</span>
       <div class="tool-row">
@@ -123,6 +143,45 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="formatDialog" class="author" aria-labelledby="formatTitle">
+  <form id="formatForm">
+    <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
+    <div class="format-sample"><span id="formatSample"></span></div>
+    <div class="format-grid">
+      <fieldset><legend>Numbers</legend>
+        <label>Category<select name="number">
+          <option value="">Keep current</option><option value="general">General</option>
+          <option value="number">Number</option><option value="grouped">Thousands</option>
+          <option value="currency">Currency</option><option value="percent">Percentage</option>
+          <option value="date">Date</option><option value="time">Time</option>
+        </select></label>
+        <label>Decimal places<input name="digits" type="number" min="0" max="12" value="2" required></label>
+        <label>Currency<select name="currency"><option>£</option><option>$</option><option>€</option><option>¥</option></select></label>
+      </fieldset>
+      <fieldset><legend>Font &amp; effects</legend>
+        <label>Family<select name="font"></select></label>
+        <label>Size (pt)<input name="size" type="number" min="5" max="180" step="0.5" required></label>
+        <div class="checks">
+          <label><input type="checkbox" name="bold">Bold</label><label><input type="checkbox" name="italic">Italic</label>
+          <label><input type="checkbox" name="underline">Underline</label><label><input type="checkbox" name="strike">Strike</label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Alignment</legend>
+        <label>Horizontal<select name="align"><option value="auto">Automatic</option><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></label>
+        <label>Vertical<select name="vertical"><option value="bottom">Bottom</option><option value="middle">Middle</option><option value="top">Top</option></select></label>
+        <label>Rotation (°)<input name="rotation" type="number" min="-90" max="359" required></label>
+        <div class="checks"><label><input type="checkbox" name="wrap">Wrap text</label><label><input type="checkbox" name="fit">Shrink to fit</label></div>
+      </fieldset>
+      <fieldset><legend>Colours &amp; borders</legend>
+        <label>Text<input name="ink" type="color"></label>
+        <label>Background<input name="fill" type="color"></label>
+        <label>Borders<select name="border"><option value="">Keep current</option><option value="none">None</option><option value="all">All</option><option value="bottom">Bottom</option></select></label>
+        <label>Line colour<input name="edge" type="color" value="#415f56"></label>
+      </fieldset>
+    </div>
+    <footer><button id="clearFormat" type="button">Clear formatting</button><button type="button" id="cancelFormat">Cancel</button><button class="primary" id="applyFormat">Apply</button></footer>
+  </form>
+</dialog>
 <dialog id="insertChartDialog" aria-labelledby="insertChartTitle">
   <form method="dialog">
     <strong id="insertChartTitle">Insert chart</strong>

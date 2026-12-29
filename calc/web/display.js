@@ -280,6 +280,7 @@ const CalcDisplay = (() => {
           const name = attr(node, 'style', 'name');
           if (is(node, 'style', 'default-style')) defaults.set(family, styleProperties(node, fonts));
           else if (is(node, 'style', 'style')) definitions.set(family + ':' + name, {
+            node, automatic: is(container, 'office', 'automatic-styles'),
             props: styleProperties(node, fonts), parent: attr(node, 'style', 'parent-style-name'),
           });
           else if (node.namespaceURI === ns.number && name) formats.set(name, readFormat(node));
@@ -301,6 +302,7 @@ const CalcDisplay = (() => {
       computed.set(key, style);
       return style;
     }
+    const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts });
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
       if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
@@ -425,21 +427,32 @@ const CalcDisplay = (() => {
     const hasFittedCells = !!needsFullText(defaults.get('table-cell')) ||
       [...definitions.values()].some(definition => needsFullText(definition.props));
     return {
-      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions, hasFormulaConditions, hasFittedCells,
+      sheets: sheetList, pivots, catalog, hasReferencedConditions, hasTextConditions, hasFormulaConditions,
+      get hasFittedCells() { return hasFittedCells || catalog.fitted; },
+      precision(name) {
+        const fmt = formats.get(catalog.resolve(name).format);
+        const part = fmt?.terms.find(t => t.type === 'number');
+        return { digits: part?.decimals ?? 0, currency: fmt?.terms.find(t => t.type === 'currency-symbol')?.text || '£',
+          number: ({ 'currency-style': 'currency', 'percentage-style': 'percent' })[fmt?.type] || (part?.group ? 'grouped' : 'number') };
+      },
+      styleName(sheet, row, col) {
+        const sh = sheetList[sheet], run = runAt(sh?.rows || [], row);
+        const stored = run && runAt(run.cells, col);
+        const column = run && col < run.limit && runAt(sh.columns, col);
+        return stored?.style || run?.cellStyle || column?.cellStyle || '';
+      },
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
         const cell = record && runAt(record.cells, col);
         return { comment: cell?.comment || '', attribution: cell?.attribution || '', validation: validations.get(cell?.validation) };
       },
-      styleAt(sheet, row, col, cell, thresholds, matchingFormulas) {
+      styleAt(sheet, row, col, cell, thresholds, matchingFormulas, override) {
         const sh = sheetList[sheet];
-        if (!sh) return emptyStyle;
-        const run = runAt(sh.rows, row);
-        const column = runAt(sh.columns, col);
+        if (!sh && !override) return emptyStyle;
+        const run = sh && runAt(sh.rows, row);
         const stored = run && runAt(run.cells, col);
-        const columnStyle = run && col < run.limit ? column?.cellStyle : '';
-        const resolved = resolve('table-cell', stored?.style || run?.cellStyle || columnStyle || '');
+        const resolved = catalog.resolve(override || this.styleName(sheet, row, col));
         const style = stored?.currency ? { ...resolved, currency: stored.currency } : resolved;
         if (!style.conditions) return style;
         const text = cell?.kind === 't';

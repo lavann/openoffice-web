@@ -476,6 +476,14 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{sheet},{col},{width}]"));
         }
         s.push(']');
+        s.push_str(",\"cellFormats\":{");
+        for (i, (key, (name, _))) in wb.formatted_cells().enumerate() {
+            if i > 0 { s.push(','); }
+            json_string(&key.to_string(), &mut s);
+            s.push(':');
+            json_string(name, &mut s);
+        }
+        s.push('}');
         s.push_str(",\"validations\":{");
         for (i, (key, rule)) in wb.validations.iter().enumerate() {
             if i > 0 {
@@ -687,6 +695,16 @@ pub unsafe extern "C" fn wb_validation(
 ) -> i32 {
     let condition = input(ptr, len);
     count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
+}
+
+/// Apply cell formats without changing values or recalculating formulas.
+/// # Safety
+/// The input must point to len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_format(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().format_cells(area(sheet, r1, c1, r2, c2), input(ptr, len))))
 }
 
 /// Converts a validation operand between the worksheet editor and OpenFormula.
