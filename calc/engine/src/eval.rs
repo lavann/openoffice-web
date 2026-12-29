@@ -70,6 +70,30 @@ impl PairedStats {
     }
 }
 
+fn statistic_number(value: Value) -> Result<f64, u16> {
+    match value {
+        Value::Num(number) => Ok(number),
+        Value::Bool(flag) => Ok(flag as u8 as f64),
+        Value::Err(code) => Err(code),
+        _ => Err(err::ILLEGAL_ARGUMENT),
+    }
+}
+
+fn fit_paired_line(stats: &PairedStats, fit_intercept: bool) -> Result<(f64, f64, f64, f64), u16> {
+    let count = stats.count as f64;
+    let (xx, xy) = if fit_intercept {
+        (stats.xx, stats.xy)
+    } else {
+        (stats.xx + count * stats.mean_x.powi(2), stats.xy + count * stats.mean_x * stats.mean_y)
+    };
+    if xx == 0.0 {
+        return Err(err::NO_VALUE);
+    }
+    let slope = finite(xy / xx)?;
+    let intercept = if fit_intercept { finite(stats.mean_y - slope * stats.mean_x)? } else { 0.0 };
+    Ok((xx, xy, slope, intercept))
+}
+
 fn linest_unavailable() -> Value {
     Value::Text("#N/A".into())
 }
@@ -867,7 +891,8 @@ impl<'a> Ctx<'a> {
 
     pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
         match expr {
-            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency | F::Linest, _) => true,
+            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency |
+                F::Linest | F::Trend | F::Growth, _) => true,
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow, a, b) =>
@@ -927,6 +952,8 @@ impl<'a> Ctx<'a> {
             Expr::Func(F::Frequency, args) => Ok(Some(self.frequency(args)?.into_iter()
                 .map(|count| vec![Value::Num(count as f64)]).collect())),
             Expr::Func(F::Linest, args) => self.linest(args).map(Some),
+            Expr::Func(function @ (F::Trend | F::Growth), args) =>
+                self.regression_predictions(args, *function == F::Growth).map(Some),
             Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
             Expr::Func(F::MInverse, args) => {
                 let (_, inverse) = self.square_matrix(args, true)?;
@@ -1029,13 +1056,7 @@ impl<'a> Ctx<'a> {
             Some(expr) => Some(self.statistic_values(expr)?),
         };
 
-        let number = |value| match value {
-            Value::Num(number) => Ok(number),
-            Value::Bool(flag) => Ok(flag as u8 as f64),
-            Value::Err(code) => Err(code),
-            _ => Err(err::ILLEGAL_ARGUMENT),
-        };
-        let ys: Vec<f64> = ys.into_iter().flatten().map(number).collect::<Result<_, _>>()?;
+        let ys: Vec<f64> = ys.into_iter().flatten().map(statistic_number).collect::<Result<_, _>>()?;
         let xs: Vec<f64> = match xm {
             Some(matrix) => {
                 let column_response = shape.1 == 1;
@@ -1052,12 +1073,12 @@ impl<'a> Ctx<'a> {
                     for (row, values) in matrix.into_iter().enumerate() {
                         for (column, item) in values.into_iter().enumerate() {
                             let index = if column_response { column } else { row };
-                            columns[index].push(number(item)?);
+                            columns[index].push(statistic_number(item)?);
                         }
                     }
                     return linest_multiple(columns, ys, fit_intercept, verbose);
                 }
-                matrix.into_iter().flatten().map(number).collect::<Result<_, _>>()?
+                matrix.into_iter().flatten().map(statistic_number).collect::<Result<_, _>>()?
             }
             None => (1..=ys.len()).map(|i| i as f64).collect(),
         };
@@ -1071,16 +1092,7 @@ impl<'a> Ctx<'a> {
             stats.push(x, y);
         }
         let count = stats.count as f64;
-        let (xx, xy) = if fit_intercept {
-            (stats.xx, stats.xy)
-        } else {
-            (stats.xx + count * stats.mean_x.powi(2), stats.xy + count * stats.mean_x * stats.mean_y)
-        };
-        if xx == 0.0 {
-            return Err(err::NO_VALUE);
-        }
-        let slope = finite(xy / xx)?;
-        let intercept = if fit_intercept { finite(stats.mean_y - slope * stats.mean_x)? } else { 0.0 };
+        let (xx, xy, slope, intercept) = fit_paired_line(&stats, fit_intercept)?;
         let mut result = vec![vec![Value::Num(slope), Value::Num(intercept)]];
         if !verbose {
             return Ok(result);
@@ -1111,6 +1123,90 @@ impl<'a> Ctx<'a> {
         result.push(vec![f_value, Value::Num(df as f64)]);
         result.push(vec![Value::Num(fitted_sum), Value::Num(residual)]);
         Ok(result)
+    }
+
+    fn regression_predictions(&self, args: &[Expr], exponential: bool) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 1, 4)?;
+        let fit_intercept = truthy(self.opt_num(args, 3, 1.0)?);
+        let read_grid = |expr: &Expr| -> Result<Vec<Vec<f64>>, u16> {
+            self.statistic_values(expr)?.into_iter()
+                .map(|row| row.into_iter().map(statistic_number).collect())
+                .collect()
+        };
+        let response = read_grid(&args[0])?;
+        let shape = (response.len(), response[0].len());
+        let known = match args.get(1) {
+            Some(expr) if !matches!(expr, Expr::Missing) => read_grid(expr)?,
+            _ => (0..shape.0).map(|row| {
+                (0..shape.1).map(|column| (row * shape.1 + column + 1) as f64).collect()
+            }).collect(),
+        };
+        let observations = shape.0 * shape.1;
+        let mut response: Vec<_> = response.into_iter().flatten().collect();
+        if exponential {
+            for value in &mut response {
+                if *value <= 0.0 { return Err(err::ILLEGAL_ARGUMENT); }
+                *value = value.ln();
+            }
+        }
+        let new_points = match args.get(2) {
+            Some(expr) if !matches!(expr, Expr::Missing) => Some(read_grid(expr)?),
+            _ => None,
+        };
+        let predict = |y: f64| finite(if exponential { y.exp() } else { y }).map(Value::Num);
+        let known_shape = (known.len(), known[0].len());
+        if known_shape == shape {
+            let parameters = 1 + usize::from(fit_intercept);
+            if observations < parameters {
+                return Err(err::ILLEGAL_PARAMETER);
+            }
+            let mut stats = PairedStats::default();
+            for (&x, y) in known.iter().flatten().zip(response) {
+                stats.push(x, y);
+            }
+            let (_, _, slope, intercept) = fit_paired_line(&stats, fit_intercept)?;
+            return new_points.unwrap_or(known).into_iter()
+                .map(|row| row.into_iter().map(|x| predict(intercept + slope * x)).collect())
+                .collect();
+        }
+
+        // A column of responses takes a design matrix with one predictor per column.
+        // For a row of responses the observations and their predictors are transposed.
+        let by_column = shape.1 == 1 && known_shape.0 == observations;
+        let predictors = if by_column {
+            known_shape.1
+        } else if shape.0 == 1 && known_shape.1 == observations {
+            known_shape.0
+        } else {
+            return Err(err::ILLEGAL_ARGUMENT);
+        };
+        if predictors > 256 || observations as u64 * (predictors as u64).pow(2) > 10_000_000 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let columns = if by_column {
+            (0..predictors).map(|column| known.iter().map(|row| row[column]).collect()).collect()
+        } else {
+            known.clone()
+        };
+        let mut coefficients = linest_multiple(columns, response, fit_intercept, false)?
+            .remove(0).into_iter().map(statistic_number).collect::<Result<Vec<_>, _>>()?;
+        let intercept = coefficients.pop().ok_or(err::NO_VALUE)?;
+        coefficients.reverse();
+        let points = new_points.unwrap_or(known);
+        if by_column {
+            if points[0].len() != predictors { return Err(err::ILLEGAL_ARGUMENT); }
+            points.iter().map(|row| {
+                let value = coefficients.iter().zip(row).map(|(coef, x)| coef * x).sum::<f64>();
+                Ok(vec![predict(intercept + value)?])
+            }).collect()
+        } else {
+            if points.len() != predictors { return Err(err::ILLEGAL_ARGUMENT); }
+            let row = (0..points[0].len()).map(|column| {
+                let value = coefficients.iter().zip(&points).map(|(coef, row)| coef * row[column]).sum::<f64>();
+                predict(intercept + value)
+            }).collect::<Result<Vec<_>, _>>()?;
+            Ok(vec![row])
+        }
     }
 
     fn matrix_range(&self, area: Area) -> Result<Vec<Vec<Value>>, u16> {
@@ -2753,6 +2849,7 @@ impl<'a> Ctx<'a> {
             MDeterm => num(self.square_matrix(a, false)?.0),
             Frequency => num(self.frequency(a)?[0] as f64),
             Linest => Ok(Arg::V(self.linest(a)?[0][0].clone())),
+            Trend | Growth => Ok(Arg::V(self.regression_predictions(a, f == Growth)?[0][0].clone())),
             Transpose => {
                 let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
                 Ok(Arg::V(matrix.into_iter().next().unwrap().into_iter().next().unwrap()))

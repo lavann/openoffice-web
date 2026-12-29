@@ -74,6 +74,7 @@ funcs! {
     Fact => "FACT", Degrees => "DEGREES", Radians => "RADIANS",
     Median => "MEDIAN", StDev => "STDEV", StDevP => "STDEVP", Var => "VAR", VarP => "VARP",
     Slope => "SLOPE", Intercept => "INTERCEPT", Forecast => "FORECAST", Steyx => "STEYX", Linest => "LINEST",
+    Trend => "TREND", Growth => "GROWTH",
     Correl => "CORREL", Pearson => "PEARSON", Rsq => "RSQ", Covar => "COVAR",
     Large => "LARGE", Small => "SMALL",
     If => "IF", And => "AND", Or => "OR", Not => "NOT", True => "TRUE", False => "FALSE",

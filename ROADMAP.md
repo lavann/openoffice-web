@@ -186,6 +186,11 @@ encrypted files remain open.
   Paired statistical functions cover slope, intercept, prediction, covariance,
   correlation, R-squared and the standard error of the estimate. `LINEST` writes
   single- and multiple-predictor coefficients and statistics as native ODS arrays.
+  `TREND` and `GROWTH` predict new values in live, saved arrays. They use
+  linear and exponential fits respectively, with optional predictors and an
+  optional fixed intercept or factor. [TREND guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_TREND_function), [GROWTH guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_GROWTH_function).
+  All 55 numerical results and errors in the comparison agreed within tolerance.
+  One two-predictor result displayed as `31104` here and `31103.9999999999` in OpenOffice.
   Collinear predictors return `#VALUE!`. OpenOffice 4.1.17 returned unstable
   coefficients for the collinear test fixture. Imported
   iteration settings run circular formulas through direct references and computed
