@@ -3488,6 +3488,23 @@ impl Workbook {
             .filter(|&id| self.formulas[id as usize].state != CLEAN).collect()
     }
 
+    fn indirect_uses_circular_selector(&self, id: u32, contains: impl Fn(u32) -> bool) -> bool {
+        let formula = &self.formulas[id as usize];
+        let mut circular_selector = false;
+        formula.expr.walk(&mut |part| {
+            if circular_selector { return; }
+            if let Expr::Func(formula::F::Indirect, args) = part {
+                if let Some(selector) = args.first() {
+                    let mut references = Vec::new();
+                    self.collect_refs(selector, formula.sheet, &mut references);
+                    circular_selector = self.formula_precedents(&references)
+                        .any(|precedent| precedent != id && contains(precedent));
+                }
+            }
+        });
+        circular_selector
+    }
+
     // Interprets every dirty formula after the formulas it depends on.
     // Formulas on a reference cycle end with the circular-reference error.
     pub fn recalc(&mut self) -> usize {
@@ -3546,11 +3563,21 @@ impl Workbook {
                                 }
                                 return Err(count);
                             }
-                            for frame in stack.iter().rev() {
-                                self.formulas[frame.0 as usize].circular = true;
-                                if frame.0 == g {
-                                    break;
+                            let start = stack.iter().rposition(|frame| frame.0 == g)
+                                .expect("an on-stack formula belongs to the current dependency walk");
+                            let cycle = &stack[start..];
+                            // Iterative Calc reports an invalid argument when INDIRECT gets
+                            // its address from another formula in the same unresolved cycle.
+                            let error = if self.iteration.is_some() && cycle.iter().any(|frame| {
+                                self.indirect_uses_circular_selector(frame.0,
+                                    |precedent| cycle.iter().any(|member| member.0 == precedent))
+                            }) { err::ILLEGAL_ARGUMENT } else { err::CIRCULAR };
+                            for (id, _, _) in cycle {
+                                let cell = &mut self.formulas[*id as usize];
+                                if !cell.circular || error == err::ILLEGAL_ARGUMENT {
+                                    cell.value = Value::Err(error);
                                 }
+                                cell.circular = true;
                             }
                         }
                         _ => {}
@@ -3564,7 +3591,7 @@ impl Workbook {
                     }
                     stack.pop();
                     let v = if self.formulas[f as usize].circular {
-                        Value::Err(err::CIRCULAR)
+                        self.formulas[f as usize].value.clone()
                     } else {
                         self.interpret(f, &mut matrix_results)
                     };
