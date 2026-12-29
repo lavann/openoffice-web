@@ -51,7 +51,12 @@ function addPivotObservation(stats, cell) {
   stats.max = Math.max(stats.max, amount);
 }
 
-function pivotResult(stats, aggregation) {
+function pivotValueDirection(preset, field, measure) {
+  const sort = preset?.fieldValueSort?.get(field);
+  return sort && sort.measure === measure ? sort.direction : 0;
+}
+
+function pivotResult(stats, aggregation, raw = false) {
   let result = stats.total;
   if (aggregation === 'Count') result = stats.count;
   if (aggregation === 'Count values') result = stats.countValues || NaN;
@@ -66,7 +71,8 @@ function pivotResult(stats, aggregation) {
     const variance = stats.squaredDeviations / divisor;
     result = aggregation.startsWith('StDev') ? Math.sqrt(variance) : variance;
   }
-  return Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
+  if (!Number.isFinite(result)) return '';
+  return raw ? result : String(Number(result.toPrecision(15)));
 }
 
 function pivotAxisEntries(keys, labels, subtotals, measure) {
@@ -447,8 +453,27 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right), columnDirections));
       orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right), rowDirections));
     } else if (preset) {
-      columns.sort((left, right) => direction(pivotIndex) * comparePivotLabels(left, right));
-      orderedGroups = [...groups].sort(([left], [right]) => direction(groupIndex) * comparePivotLabels(left, right));
+      const rowDirection = pivotValueDirection(preset, headings[groupIndex], headings[valueIndex]);
+      const columnDirection = pivotValueDirection(preset, headings[pivotIndex], headings[valueIndex]);
+      const rowAmounts = new Map(), columnStats = new Map();
+      if (rowDirection || columnDirection) {
+        for (const [key, members] of groups) {
+          const rowStats = emptyPivotStats();
+          for (const [category, stats] of members) {
+            if (rowDirection) combinePivotStats(rowStats, stats);
+            if (columnDirection) {
+              if (!columnStats.has(category)) columnStats.set(category, emptyPivotStats());
+              combinePivotStats(columnStats.get(category), stats);
+            }
+          }
+          if (rowDirection) rowAmounts.set(key, Number(pivotResult(rowStats, method, true)) || 0);
+        }
+      }
+      const columnAmounts = new Map([...columnStats].map(([key, stats]) => [key, Number(pivotResult(stats, method, true)) || 0]));
+      columns.sort((left, right) => (columnDirection ? columnDirection * (columnAmounts.get(left) - columnAmounts.get(right)) : 0)
+        || direction(pivotIndex) * comparePivotLabels(left, right));
+      orderedGroups = [...groups].sort(([left], [right]) => (rowDirection ? rowDirection * (rowAmounts.get(left) - rowAmounts.get(right)) : 0)
+        || direction(groupIndex) * comparePivotLabels(left, right));
     }
     const measure = headings[valueIndex];
     axisColumns = multiAxis ? pivotAxisEntries(columns, categoryParts, multiAxis.columnSubtotals, measure) : null;
