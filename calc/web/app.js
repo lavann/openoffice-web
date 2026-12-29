@@ -458,9 +458,15 @@
       if (!raw) continue;
       const bounds = validityNumericBounds(rule, true);
       if (bounds) {
-        pending.push(Promise.all(bounds.values.map(readBound)).then(([first, last]) => {
-          if (!numericComparisonAccepts(bounds.comparison, Number(raw), first, last)) invalid.add(key);
-        }));
+        if (bounds.values.some(limit => /^of(?:-original)?:/.test(limit))) {
+          pending.push(send('wb_check_numeric_comparison', enc.encode([...bounds.values, raw].join('\n')),
+            sheet, row, column, Number(rule.rule.includes('cell-content-is-whole-number()')), Number(rule.allowEmpty),
+            numericComparisons.indexOf(bounds.comparison)).then(({ result }) => { if (result < 0) invalid.add(key); }));
+        } else {
+          pending.push(Promise.all(bounds.values.map(readBound)).then(([first, last]) => {
+            if (!numericComparisonAccepts(bounds.comparison, Number(raw), first, last)) invalid.add(key);
+          }));
+        }
       }
     }
     await Promise.all(pending);
@@ -561,7 +567,7 @@
     if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
     if (rule.rule.includes('cell-content-is-decimal-number()') && !Number.isFinite(value)) return error;
     const criteria = numericValidationCriteria(rule.rule);
-    if (criteria && !criteria.values.some(bound => bound.startsWith('['))) {
+    if (criteria && criteria.values.every(bound => !bound || numericLiteral.test(bound))) {
       const [first, last] = criteria.values.map(bound => bound === '' ? NaN : Number(bound));
       if (!numericComparisonAccepts(criteria.comparison, value, first, last)) return error;
     }
@@ -1574,20 +1580,41 @@
   }
 
   const numericValidationNumber = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?`;
-  const numericValidationBound = String.raw`(\[[^\[\]]+\]|${numericValidationNumber})`;
-  const numericValidationBetween = new RegExp(
-    String.raw`cell-content-is-(not-)?between\(\s*${numericValidationBound}\s*[,;]\s*${numericValidationBound}\s*\)\s*$`, 'i',
-  );
-  const numericValidationComparison = new RegExp(
-    String.raw`cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*${numericValidationBound}\s*$`, 'i',
-  );
+  const absoluteValidationCell = String.raw`(?:(?:\$?'(?:[^']|'')*'|\$?[^.:[\]]+)?\.)?\$[a-z]+\$\d+`;
+  const absoluteValidationReference = new RegExp(String.raw`^\[${absoluteValidationCell}\]$`, 'i');
+  const absoluteValidationRange = new RegExp(String.raw`^\[${absoluteValidationCell}(?::${absoluteValidationCell})?\]$`, 'i');
   const numericComparisons = ['between', 'outside', '=', '!=', '<', '<=', '>', '>='];
   const numericLiteral = new RegExp('^' + numericValidationNumber + '$', 'i');
 
+  function splitValidationBounds(expression) {
+    let quote = '', depth = 0, separator = -1;
+    for (let i = 0; i < expression.length; i++) {
+      const char = expression[i];
+      if (quote) {
+        if (char === quote) quote = '';
+      } else if (char === '"' || char === "'") {
+        quote = char;
+      } else if ('([{'.includes(char)) {
+        depth++;
+      } else if (')]}'.includes(char)) {
+        if (--depth < 0) return null;
+      } else if (depth === 0 && (char === ',' || char === ';')) {
+        if (separator >= 0) return null;
+        separator = i;
+      }
+    }
+    if (depth || quote || separator < 0) return null;
+    const first = expression.slice(0, separator).trim(), last = expression.slice(separator + 1).trim();
+    return first && last ? [first, last] : null;
+  }
+
   function numericValidationCriteria(condition) {
-    const range = numericValidationBetween.exec(condition);
-    if (range) return { comparison: range[1] ? 'outside' : 'between', values: range.slice(2) };
-    const comparison = numericValidationComparison.exec(condition);
+    const range = /cell-content-is-(not-)?between\(([\s\S]*)\)\s*$/i.exec(condition);
+    if (range) {
+      const values = splitValidationBounds(range[2]);
+      return values && { comparison: range[1] ? 'outside' : 'between', values };
+    }
+    const comparison = /cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(\S[\s\S]*?)\s*$/i.exec(condition);
     if (!comparison) return null;
     return { comparison: comparison[1] === '<>' ? '!=' : comparison[1], values: [comparison[2], ''] };
   }
@@ -1611,25 +1638,33 @@
     if (!validation || (!diagnose && !validation.stop && !validation.advice)
       || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
     const criteria = numericValidationCriteria(validation.rule);
-    const references = criteria?.values.filter(limit => limit.startsWith('['));
-    if (!references?.length || references.some(reference => !/^\[(?:(?:\$?'(?:[^']|'')*'|\$?[^.:[\]]+)?\.)?\$[a-z]+\$\d+\]$/i.test(reference))) {
-      return null;
-    }
-    const values = criteria.values.map(limit => {
-      if (!limit.startsWith('[')) return limit;
+    if (!criteria || criteria.values.every(limit => !limit || numericLiteral.test(limit))) return null;
+    const values = [];
+    for (const limit of criteria.values) {
+      if (!limit || numericLiteral.test(limit)) {
+        values.push(limit);
+        continue;
+      }
+      if (!absoluteValidationReference.test(limit)) {
+        const references = limit.replace(/"(?:[^"]|"")*"/g, '').match(/\[[^\[\]]*\]/g) || [];
+        if (references.some(reference => !absoluteValidationRange.test(reference))) return null;
+        values.push((validation.authored ? 'of:' : 'of-original:') + limit.replace(/[\r\n]+/g, ' '));
+        continue;
+      }
       const address = limit.slice(1, -1);
       try {
         const { source, r, c, width, height } = validation.authored ? localRange(address) : currentLocalRange(address);
-        return width === 1 && height === 1 ? absoluteCellAddress(source, r, c) : '';
+        values.push(width === 1 && height === 1 ? absoluteCellAddress(source, r, c) : '');
       } catch {
-        return '';
+        values.push('');
       }
-    });
+    }
     return { comparison: criteria.comparison, values };
   }
 
   function validationBoundLabel(limit, validation) {
-    if (!limit?.startsWith('[')) return limit || '';
+    if (!limit || numericLiteral.test(limit)) return limit || '';
+    if (!absoluteValidationReference.test(limit)) return '=' + limit;
     const address = limit.slice(1, -1);
     try {
       const ref = validation.authored ? localRange(address) : currentLocalRange(address);

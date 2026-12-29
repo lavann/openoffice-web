@@ -3126,8 +3126,9 @@ pub(crate) fn map_validation_references(
     if let Some(list) = map_validation_list(condition, wb, moves) {
         return Some(list);
     }
-    if !condition.contains("cell-content-is-between(")
-        || !(condition.contains("cell-content-is-whole-number()") || condition.contains("cell-content-is-decimal-number()"))
+    if !(condition.contains("cell-content-is-whole-number()") || condition.contains("cell-content-is-decimal-number()"))
+        || !(condition.contains("cell-content()") || condition.contains("cell-content-is-between(")
+            || condition.contains("cell-content-is-not-between("))
     {
         return None;
     }
@@ -3138,10 +3139,12 @@ pub(crate) fn map_validation_references(
     let mut rewritten = String::new();
     let mut remaining = condition;
     let mut changed = false;
+    let mut quoted = false;
     while let Some((prefix, after_open)) = remaining.split_once('[') {
         let Some((reference, tail)) = after_open.split_once(']') else { break };
+        quoted ^= prefix.bytes().filter(|&byte| byte == b'"').count() % 2 != 0;
         let expanded = home.filter(|_| reference.starts_with('.')).map(|name| format!("{name}{reference}"));
-        let mapped = map_address(expanded.as_deref().unwrap_or(reference), wb, moves, false);
+        let mapped = if quoted { None } else { map_address(expanded.as_deref().unwrap_or(reference), wb, moves, false) };
         rewritten.push_str(prefix);
         rewritten.push('[');
         if let Some(mapped) = mapped {
@@ -3152,6 +3155,7 @@ pub(crate) fn map_validation_references(
             rewritten.push_str(reference);
         }
         rewritten.push(']');
+        quoted ^= reference.bytes().filter(|&byte| byte == b'"').count() % 2 != 0;
         remaining = tail;
     }
     if changed {

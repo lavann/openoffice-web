@@ -1511,6 +1511,28 @@ impl Workbook {
             if let Ok(value) = raw.parse::<f64>() {
                 return value.is_finite().then_some(value);
             }
+            let original = raw.strip_prefix("of-original:");
+            if let Some(operand) = original.or_else(|| raw.strip_prefix("of:")) {
+                let mut expression = self.compile(operand, true).ok()?;
+                if original.is_some() {
+                    for op in &self.line_ops {
+                        if let Some(moved) = formula::rewrite(&expression, &mut |a, b| op.moved(sheet, a, b)) {
+                            expression = moved;
+                        }
+                    }
+                }
+                let context = Ctx { wb: self, sheet, row, col };
+                let value = match context.eval(&expression) {
+                    crate::eval::Arg::V(value) => value,
+                    crate::eval::Arg::R(area) if area.is_cell() => self.value_at(area.sheet, area.r1, area.c1),
+                    _ => return None,
+                };
+                return match value {
+                    Value::Num(value) => value.is_finite().then_some(value),
+                    Value::Bool(value) => Some(value as u8 as f64),
+                    _ => None,
+                };
+            }
             let (first, last) = formula::parse_odf_address(raw, &|name| self.sheet_index(name))?;
             let source = self.area(&first, &last, sheet)?;
             if !source.is_cell() {

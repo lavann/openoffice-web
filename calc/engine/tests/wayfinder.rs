@@ -1784,6 +1784,31 @@ fn iterative_selectors_follow_fixed_indirect_and_offset_inputs() {
 }
 
 #[test]
+fn formula_validation_bounds_recalculate_and_follow_moved_references() {
+    let mut wb = Workbook::new();
+    for (address, value) in [("A1", "15"), ("A2", "17"), ("F1", "10"), ("G1", "2"), ("H1", "4")] {
+        set(&mut wb, address, value);
+    }
+    let file = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(file.as_ptr(), file.len()) }, 1);
+    let compare = |row, whole, operator, lower: &str, upper: &str, value: &str| {
+        let input = format!("{lower}\n{upper}\n{value}");
+        unsafe { calc_engine::wb_set_in_numeric_comparison(0, row, 0, whole, 0, operator, input.as_ptr(), input.len()) }
+    };
+    let limit = "of-original:SUM([.$F$1];[.$G$1])";
+    let upper = "of-original:[.$F$1]+2*[.$H$1]";
+    assert_eq!(compare(0, 1, 6, limit, "", "12"), -1);
+    assert!(compare(0, 1, 6, limit, "", "13") >= 0);
+    assert_eq!(compare(1, 0, 0, limit, upper, "11"), -1);
+    assert!(compare(1, 0, 0, limit, upper, "18") >= 0);
+    assert!(calc_engine::wb_lines(0, 1, 0, 1, 1) >= 0);
+    let new_source = b"5";
+    assert!(unsafe { calc_engine::wb_set(0, 1, 6, new_source.as_ptr(), new_source.len()) } >= 0);
+    assert_eq!(compare(1, 1, 6, limit, "", "14"), -1);
+    assert!(compare(1, 1, 6, limit, "", "16") >= 0);
+}
+
+#[test]
 fn numeric_validity_comparisons_follow_live_cells_and_interval_edges() {
     let mut wb = Workbook::new();
     set(&mut wb, "A1", "12");
