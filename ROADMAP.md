@@ -227,6 +227,10 @@ encrypted files remain open.
   elementwise arguments. Case conversion, trimming, repetition, comparison,
   search, replacement and `TEXT` formatting can apply to each cell. Date and time
   parts and `WEEKDAY` can likewise be evaluated element by element.
+  DATE and TIME also accept elementwise arguments and return serials in a
+  general-format array. TIME preserves fractional components, wraps
+  nonnegative totals at midnight and rejects negative totals.
+  Saved clock values keep fractional seconds.
   Decimal `TEXT` masks round ties away from zero, as OpenOffice does.
   Trigonometry, logarithms, exponentials, sign, integer rounding and truncation
   follow the same matrix rules, with native domain errors and signed zero display.

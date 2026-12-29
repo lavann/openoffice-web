@@ -645,8 +645,11 @@ fn attr(name: &str, value: &str, out: &mut String) {
 }
 
 fn duration(serial: f64) -> String {
-    let total = (serial.abs() * 86400.0).round() as i64;
-    format!("PT{:02}H{:02}M{:02}S", total / 3600, (total / 60) % 60, total % 60)
+    let total = serial.abs() * 86400.0;
+    let whole = total.floor() as i64;
+    let fraction = if total.is_finite() { total.fract() } else { 0.0 };
+    let seconds = (whole % 60) as f64 + fraction;
+    format!("PT{:02}H{:02}M{seconds:02}S", whole / 3600, (whole / 60) % 60)
 }
 
 fn style_attr(wanted: bool, name: &str, out: &mut String) {
