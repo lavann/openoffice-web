@@ -1350,6 +1350,18 @@ pub extern "C" fn wb_display_xml(part: u32) -> i32 {
     }
 }
 
+/// Return the exact chart document that Finish would insert, without mutating the book.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_preview(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, kind: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|wb| {
+        let xml = ods::preview_chart(&wb.borrow(), area(sheet, r1, c1, r2, c2), kind, input(ptr, len))?;
+        out(xml.into_bytes());
+        Ok(1)
+    }))
+}
+
 /// Insert a column, horizontal bar or line chart over a local cell range.
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.

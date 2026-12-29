@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, ChartScale, ChartSeries, ChartSeriesLayout, ChartSeriesRange, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, PivotPageEdit, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, ChartOptions, ChartScale, ChartSeries, ChartSeriesLayout, ChartSeriesRange, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, PivotPageEdit, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -2942,7 +2942,9 @@ fn radar_series_styles(count: usize) -> String {
     xml
 }
 
-fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes: Option<&[String; 2]>, scale: Option<ChartScale>) -> String {
+fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes: Option<&[String; 2]>, scale: Option<ChartScale>,
+    wizard: Option<(&ChartOptions, &ChartSeriesLayout)>) -> String {
+    let options = wizard.map(|(options, _)| options);
     let (class, vertical) = match kind {
         ChartKind::Column => ("bar", false),
         ChartKind::HorizontalBar => ("bar", true),
@@ -2968,7 +2970,7 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
           <style:graphic-properties draw:stroke="none" draw:fill="solid" draw:fill-color="#185abc"/>
         </style:style>"##)
     } else if radar {
-        Cow::Owned(radar_series_styles((source.c2 - source.c1) as usize))
+        Cow::Owned(radar_series_styles(wizard.map_or((source.c2 - source.c1) as usize, |(_, layout)| layout.series.len())))
     } else if candlestick {
         Cow::Borrowed(r##"<style:style style:name="gain" style:family="chart">
           <style:graphic-properties draw:fill="solid" draw:fill-color="#ffffff"/>
@@ -2982,54 +2984,101 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
     } else {
         Cow::Borrowed("")
     };
+    let orientation = if options.is_some_and(|o| o.rows) { "rows" } else { "columns" };
+    let mut extras = String::new();
+    if let Some(o) = options {
+        // OpenOffice reads the statistical settings from the series style.
+        // Child elements carry the separate line appearance.
+        if o.labels || o.trend || o.error > 0.0 {
+            extras.push_str(r#"<style:style style:name="series" style:family="chart"><style:chart-properties"#);
+            if o.labels { attr("chart:data-label-number", "value", &mut extras); }
+            if o.trend { attr("chart:regression-type", "linear", &mut extras); }
+            if o.error > 0.0 {
+                attr("chart:error-category", "constant", &mut extras);
+                for side in ["upper", "lower"] {
+                    attr(&format!("chart:error-{side}-indicator"), "true", &mut extras);
+                    attr(&format!("chart:error-{side}-limit"), &o.error.to_string(), &mut extras);
+                }
+            }
+            extras.push_str("/></style:style>");
+        }
+        if o.trend {
+            extras.push_str(r##"<style:style style:name="trend" style:family="chart"><style:chart-properties chart:regression-type="linear"/><style:graphic-properties draw:stroke="solid" svg:stroke-color="#526575"/></style:style>"##);
+        }
+        if o.error > 0.0 {
+            extras.push_str(&format!(r#"<style:style style:name="errors" style:family="chart"><style:chart-properties chart:error-category="constant" chart:error-upper-indicator="true" chart:error-lower-indicator="true" chart:error-upper-limit="{0}" chart:error-lower-limit="{0}"/></style:style>"#, o.error));
+        }
+    }
     let mut chart = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
       <office:document-content{NAMESPACES} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
         xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
         xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
         <office:automatic-styles>
           <style:style style:name="plot" style:family="chart">
-            <style:chart-properties chart:series-source="columns" chart:vertical="{vertical}"{plot_properties}/>
+            <style:chart-properties chart:series-source="{orientation}" chart:vertical="{vertical}"{plot_properties}/>
           </style:style>
-          {series_style}
+          {series_style}{extras}
         </office:automatic-styles>
         <office:body><office:chart>
           <chart:chart chart:class="chart:{class}" svg:width="16cm" svg:height="9cm">
     "#);
     write_chart_title(title, &mut chart);
-    chart.push_str(r#"<chart:legend chart:legend-position="end"/>
-        <chart:plot-area chart:style-name="plot""#);
-    attr("chart:data-source-has-labels", if scatter { "row" } else { "both" }, &mut chart);
+    if options.is_none_or(|o| o.legend) { chart.push_str(r#"<chart:legend chart:legend-position="end"/>"#); }
+    chart.push_str(r#"<chart:plot-area chart:style-name="plot""#);
+    let labels = if let Some(o) = options {
+        match (o.headings, o.categories) {
+            (true, true) => "both", (false, false) => "none",
+            (headings, _) => if headings == o.rows { "column" } else { "row" },
+        }
+    } else if scatter { "row" } else { "both" };
+    attr("chart:data-source-has-labels", labels, &mut chart);
     attr("table:cell-range-address", &chart_address(wb, source, false), &mut chart);
     chart.push_str(r#"><chart:axis chart:dimension="x" chart:name="primary-x">"#);
     if let Some(titles) = axes { write_chart_title(&titles[0], &mut chart); }
-    let categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
-    if !scatter {
+    let categories = wizard.map_or(Area { r1: source.r1 + 1, c2: source.c1, ..source }, |(_, layout)| layout.categories);
+    if !scatter && options.is_none_or(|o| o.categories) {
         chart.push_str("<chart:categories");
         attr("table:cell-range-address", &chart_address(wb, categories, false), &mut chart);
         chart.push_str("/>");
     }
     chart.push_str(r#"</chart:axis><chart:axis chart:dimension="y" chart:name="primary-y">"#);
     if let Some(titles) = axes { write_chart_title(&titles[1], &mut chart); }
+    if options.is_some_and(|o| o.grid) { chart.push_str(r#"<chart:grid chart:class="major"/>"#); }
     chart.push_str("</chart:axis>");
     // Scatter and pie use their final column for values when columns are inserted between inputs.
     let first_series = if scatter || matches!(kind, ChartKind::Pie) { source.c2 } else { source.c1 + 1 };
-    for col in first_series..=source.c2 {
-        let label = Area { c1: col, c2: col, r2: source.r1, ..source };
-        let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
+    let defaults;
+    let series = if let Some((_, layout)) = wizard { &layout.series } else {
+        defaults = (first_series..=source.c2).map(|col| ChartSeries {
+            original: None, label: Some(Area { c1: col, c2: col, r2: source.r1, ..source }),
+            values: Area { c1: col, c2: col, r1: source.r1 + 1, ..source },
+        }).collect::<Vec<_>>();
+        &defaults
+    };
+    for (index, item) in series.iter().enumerate() {
         chart.push_str("<chart:series");
         if candlestick {
             attr("chart:attached-axis", "primary-y", &mut chart);
         } else {
             attr("chart:class", &format!("chart:{class}"), &mut chart);
         }
-        attr("chart:label-cell-address", &chart_address(wb, label, true), &mut chart);
-        attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut chart);
+        if let Some(label) = item.label {
+            attr("chart:label-cell-address", &chart_address(wb, label, true), &mut chart);
+        }
+        attr("chart:values-cell-range-address", &chart_address(wb, item.values, false), &mut chart);
         if scatter {
             attr("chart:style-name", "points", &mut chart);
         } else if radar {
-            attr("chart:style-name", &format!("points-{}", col - first_series), &mut chart);
+            attr("chart:style-name", &format!("points-{index}"), &mut chart);
+        } else if options.is_some_and(|o| o.labels || o.trend || o.error > 0.0) {
+            attr("chart:style-name", "series", &mut chart);
         }
-        if scatter {
+        if let Some(o) = options.filter(|o| o.trend || o.error > 0.0) {
+            chart.push('>');
+            if o.trend { chart.push_str(r#"<chart:regression-curve chart:style-name="trend"/>"#); }
+            if o.error > 0.0 { chart.push_str(r#"<chart:error-indicator chart:style-name="errors"/>"#); }
+            chart.push_str("</chart:series>");
+        } else if scatter {
             chart.push_str("><chart:domain");
             attr("table:cell-range-address", &chart_address(wb, categories, false), &mut chart);
             chart.push_str("/></chart:series>");
@@ -3073,7 +3122,12 @@ fn chart_part_document(path: &str, source: Area, content: String, name: &str, or
 }
 
 fn authored_chart(wb: &Workbook, change: &ChartChanges, source: Area, kind: ChartKind) -> Result<(String, String), String> {
-    let xml = chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref(), change.value_scale);
+    let wizard = change.options.as_ref().zip(change.series_layout.as_ref());
+    let xml = chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref(), change.value_scale, wizard);
+    if let Some((_, layout)) = wizard {
+        let ranges = layout.ranges().map(|area| chart_address(wb, area, area.is_cell())).collect::<Vec<_>>().join(" ");
+        return Ok((xml, ranges));
+    }
     if let Some(layout) = &change.series_layout {
         read_linked_chart(xml.as_bytes())?.rewrite(wb, layout)
     } else if !change.series_ranges.is_empty() {
@@ -3194,7 +3248,7 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
         return Err("Use Insert chart to create a candlestick chart from its five source columns.".into());
     }
     let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
-    let content = chart_content(wb, source, kind, "", None, None);
+    let content = chart_content(wb, source, kind, "", None, None, None);
     let charts = [chart_part_document("Chart1/content.xml", source, content, "Analysis chart", 0, &chart_address(wb, source, false))];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
     Ok(package_with_charts(&content, &charts, None, ""))
@@ -4806,24 +4860,112 @@ fn check_chart_title(title: &str) -> Result<(), String> {
     Ok(())
 }
 
+// Wayfinder documentation pp. 157–158. Preview and Finish compile the same
+// linked ranges. Only Finish allocates an object and enters the undo stack.
+fn wizard_definition(wb: &Workbook, source: Area, kind: ChartKind, input: &str) -> Result<ChartChanges, String> {
+    wb.check_editable(source.sheet, source.r1, source.c1)?;
+    wb.check_editable(source.sheet, source.r2, source.c2)?;
+    if source.r2 < source.r1 || source.c2 < source.c1 {
+        return Err("Choose a rectangular range.".into());
+    }
+    let fields: Vec<_> = input.split('\0').collect();
+    let [title, x, y, flags, order, error, links @ ..] = fields.as_slice() else { return Err("Incomplete chart settings.".into()); };
+    for field in [title, x, y] { check_chart_title(field)?; }
+    let rows = flags.contains('r');
+    let first_row = flags.contains('t');
+    let first_column = flags.contains('l');
+    let headings = if rows { first_column } else { first_row };
+    let categories = if rows { first_row } else { first_column };
+    let scatter = matches!(kind, ChartKind::Scatter);
+    let available = if rows { source.r2 - source.r1 } else { source.c2 - source.c1 } + 1;
+    let length = if rows { source.c2 - source.c1 } else { source.r2 - source.r1 } + 1;
+    let skip = u32::from(categories || scatter);
+    let points = length - u32::from(headings);
+    if !(1..=500).contains(&points) || available <= skip || available - skip > 24 {
+        return Err("Choose 1–500 points and 1–24 data series after labels.".into());
+    }
+    let indices = order.split(',').map(|n| n.parse::<u32>().ok()
+        .filter(|i| *i >= skip && *i < available).ok_or("Select at least one value series.")).collect::<Result<Vec<_>, _>>()?;
+    if indices.iter().collect::<std::collections::BTreeSet<_>>().len() != indices.len() {
+        return Err("Each series can be selected once.".into());
+    }
+    if (matches!(kind, ChartKind::Pie) || scatter) && indices.len() != 1 {
+        return Err("Choose one value series for pie or XY scatter.".into());
+    }
+    if matches!(kind, ChartKind::Candlestick) && (indices.len() != 4 || !categories) {
+        return Err("Choose a category axis and four series in open, low, high, close order.".into());
+    }
+    let error = error.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)
+        .ok_or("Choose a non-negative error amount.")?;
+    if !matches!(kind, ChartKind::Line | ChartKind::Column) && (error > 0.0 || flags.contains('d') || flags.contains('f')) {
+        return Err("Choose a line or column chart for labels, trendlines and error bars.".into());
+    }
+    let options = ChartOptions { rows, categories: categories && !scatter, headings, error,
+        legend: flags.contains('v'), grid: flags.contains('g'), labels: flags.contains('d'), trend: flags.contains('f') };
+    let range = |index, label| {
+        let (start, end) = if label { (0, 0) } else { (u32::from(headings), length - 1) };
+        if rows {
+            Area { sheet: source.sheet, r1: source.r1 + index, r2: source.r1 + index,
+                c1: source.c1 + start, c2: source.c1 + end }
+        } else {
+            Area { sheet: source.sheet, r1: source.r1 + start, r2: source.r1 + end,
+                c1: source.c1 + index, c2: source.c1 + index }
+        }
+    };
+    let mut series: Vec<_> = indices.into_iter().enumerate().map(|(i, index)| ChartSeries {
+        original: Some(i as u32), values: range(index, false), label: headings.then(|| range(index, true)),
+    }).collect();
+    let mut categories = range(0, false);
+    if !links.is_empty() {
+        if links.len() != 1 + series.len() * 2 { return Err("Incomplete chart series.".into()); }
+        let vector = |address: &str| chart_local_area(wb, address)
+            .filter(|a| a.sheet == source.sheet && (a.r1 == a.r2 || a.c1 == a.c2)
+                && a.r2 - a.r1 + a.c2 - a.c1 + 1 == points)
+            .ok_or("Each linked series needs one cell per point on this sheet.");
+        if options.categories || scatter { categories = vector(links[0])?; }
+        for (item, pair) in series.iter_mut().zip(links[1..].chunks_exact(2)) {
+            item.label = if pair[0].is_empty() { None } else {
+                Some(chart_local_area(wb, pair[0]).filter(|a| a.sheet == source.sheet && a.is_cell())
+                    .ok_or("Choose a single cell for the series label.")?)
+            };
+            item.values = vector(pair[1])?;
+        }
+    }
+    let layout = ChartSeriesLayout { categories, series };
+    Ok(ChartChanges { source: Some(source), kind: Some(kind), title: Some(title.to_string()),
+        axis_titles: Some([x.to_string(), y.to_string()]), options: Some(options),
+        series_layout: Some(layout), ..Default::default() })
+}
+
+pub fn preview_chart(wb: &Workbook, source: Area, kind: u32, input: &str) -> Result<String, String> {
+    let kind = chart_kind(kind)?;
+    let change = wizard_definition(wb, source, kind, input)?;
+    Ok(authored_chart(wb, &change, source, kind)?.0)
+}
+
 pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area, kind: u32, title: &str) -> Result<usize, String> {
     wb.check_editable(source.sheet, source.r1, source.c1)?;
     wb.check_editable(source.sheet, source.r2, source.c2)?;
     let kind = chart_kind(kind)?;
-    check_chart_title(title)?;
-    if source.r2 <= source.r1 || source.c2 <= source.c1 {
+    let wizard = if title.contains('\0') {
+        Some(wizard_definition(wb, source, kind, title)?)
+    } else {
+        check_chart_title(title)?;
+        None
+    };
+    if wizard.is_none() && (source.r2 <= source.r1 || source.c2 <= source.c1) {
         return Err("Select headings, categories and at least one series of values.".into());
     }
-    if matches!(kind, ChartKind::Pie) && source.c2 - source.c1 != 1 {
+    if wizard.is_none() && matches!(kind, ChartKind::Pie) && source.c2 - source.c1 != 1 {
         return Err("A pie chart needs one category column and one value column.".into());
     }
-    if matches!(kind, ChartKind::Scatter) && source.c2 - source.c1 != 1 {
+    if wizard.is_none() && matches!(kind, ChartKind::Scatter) && source.c2 - source.c1 != 1 {
         return Err("Select one X column and one Y column for an XY scatter chart.".into());
     }
-    if matches!(kind, ChartKind::Candlestick) && source.c2 - source.c1 != 4 {
+    if wizard.is_none() && matches!(kind, ChartKind::Candlestick) && source.c2 - source.c1 != 4 {
         return Err("Select the category, open, low, high and close columns for a candlestick chart.".into());
     }
-    if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
+    if wizard.is_none() && (source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24) {
         return Err("Select up to 500 categories and 24 series.".into());
     }
     let package = original.map(|file| zip::Zip::open(&file.package)).transpose()?;
@@ -4833,7 +4975,8 @@ pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area
         if !wb.chart_changes.contains_key(&part)
             && !package.as_ref().is_some_and(|zip| zip.names().any(|name| name.starts_with(&object)))
         {
-            wb.insert_chart(part, source, kind, title);
+            if let Some(chart) = wizard { wb.insert_wizard_chart(part, chart); }
+            else { wb.insert_chart(part, source, kind, title); }
             return Ok(0);
         }
     }

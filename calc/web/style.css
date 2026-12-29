@@ -269,3 +269,50 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 #editRules { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
 #editRules:hover { text-decoration: underline; }
+
+#insertChartDialog { width: min(920px, 96vw); }
+#wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
+#wizardSteps button { color: #3e6254; background: #f2f6f4; border-color: transparent; }
+#wizardSteps button[aria-current] { background: #196247; color: #fff; }
+#wizardSteps button:hover { border-color: #196247; }
+.wizard-body { display: grid; grid-template-columns: minmax(240px, 32%) 1fr; gap: 20px; }
+#wizardPanels { min-width: 0; }
+#wizardPanels label { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+#wizardPanels label:has([type=checkbox]) { flex-direction: row; align-items: center; }
+#wizardPanels p, #wizardSource { color: #536a60; line-height: 1.5; }
+#pickChartRange { margin-bottom: 16px; }
+#wizardSeries { display: grid; gap: 5px; max-height: 300px; overflow: auto; }
+#wizardSeries > div { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; background: #f2f6f4; border-radius: 6px; }
+#wizardSeries > div > label { flex: 1; min-width: 0; margin: 0; }
+#wizardSeries span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#wizardView { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 325px; border: 1px solid #d9e4de; border-radius: 10px; padding: 14px; }
+#wizardTitle { font-size: 16px; max-width: 100%; overflow-wrap: anywhere; }
+#wizardGraphic { width: 100%; }
+#wizardGraphic canvas { display: block; width: 100%; height: auto; }
+#wizardLegendPreview { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; max-width: 100%; }
+#wizardLegendPreview span { overflow-wrap: anywhere; }
+#wizardLegendPreview span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; background: var(--ink); }
+#wizardSource { margin: 12px 0 0; font-size: 12px; }
+#wizardCancel { margin-right: auto; }
+#chartPicker { background: #196247; color: white; text-align: center; padding: 6px 12px; }
+#chartPicker button { margin-left: 6px; color: #18503e; }
+@media (max-width: 660px) {
+  .wizard-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  #wizardView { min-height: 130px; }
+  #wizardSteps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+#wizardSeries details { flex-basis: 100%; }
+#wizardSeries summary { cursor: pointer; color: #226245; font-size: 12px; }
+#wizardSeries details label { margin: 5px; }
+#categoryField[hidden] { display: none; }
+
+@media (max-width: 370px) {
+  #formatCard .tool-row { gap: 2px; }
+  #formatCard :is(button, select) { padding-inline: 3px; }
+  #formatCard .swatch { min-width: 24px; padding-inline: 3px; }
+  #quickFont { width: 92px; }
+  .author { padding: 12px; }
+  .author footer { flex-wrap: wrap; gap: 4px; }
+  .author footer button { padding-inline: 8px; }
+}

@@ -237,7 +237,7 @@ In this repository:
 - [CHANGELOG.md](CHANGELOG.md) - what was built in each section and how long each took.
 - [ROADMAP.md](ROADMAP.md) - the stages to full Calc.
 
-## Calc as of 28 December 2026
+## Calc as of 29 December 2026
 
 The [offline bundle](calc/dist/calc.html) contains the Rust engine compiled to WebAssembly,
 a local calculation worker, the canvas grid and the analysis tools. Its content security
@@ -248,6 +248,13 @@ What it does:
 - Opens `.ods` files, including ones saved by OpenOffice; edits cells; saves `.ods`.
 - Saving a file that was opened keeps everything that was not edited: fonts, colours, column
   widths, number formats, charts, drawings, comments. Checked by opening the result in OpenOffice.
+- Select cells and use **Format** for common changes. Press Ctrl+1 or right-click
+  to preview number formats, fonts, alignment, colours and borders. Apply changes
+  to up to 100,000 cells at once. **Clear formatting** keeps cell contents.
+- **Conditional formatting** reads the top-left cell's rules. Set the range,
+  choose a comparison or formula and a named style, then order the rules.
+  For example, apply `=A2>B2` to A2:A20 to compare each row with its neighbour.
+  The first matching rule supplies the style. The editor creates up to three rules.
 - Undo and redo (Ctrl+Z, Ctrl+Y), 200 steps.
 - Copy and paste inside the workbook carries formulas and adjusts their references; cut and
   paste moves cells across sheets and updates references to the moved block. Fill down and right (Ctrl+D, Ctrl+R).
@@ -292,11 +299,15 @@ What it does:
   line, area, stacked area or single-series pie chart whose series refer to the result cells. Linked charts
   appear at their saved worksheet positions and reflect edits to their source cells.
   These chart types also render the data stored in their own ODS chart objects.
-  Single-series pie, radar and XY scatter charts can also be inserted directly.
-  Radar uses categories and one values column. XY scatter takes a numeric X
-  column and a Y column.
-  **Insert chart** also creates candlesticks from a category column and open,
-  low, high and close columns. Linked candlesticks render in the worksheet.
+  Under **Analysis**, choose **Insert chart**. Select a chart type, pick a range
+  and choose rows or columns. The first row and first column can supply labels.
+  In **Series**, include or reorder the series and expand a range to change its
+  label or values. **Elements** previews the title, legend and available axis
+  options. Column and line charts also support data labels, linear trendlines
+  and symmetric fixed error bars. Finish adds one undoable chart.
+  Pie takes one value series. XY scatter takes a numeric X vector and one Y
+  series. Radar accepts multiple series. Candlesticks need categories and four
+  series in open, low, high and close order.
   **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
@@ -304,9 +315,7 @@ What it does:
   **Apply type** to choose columns, horizontal bars, lines, area or stacked area. **Apply range** links
   the chart to a rectangle with the same number of series, taking the labels from
   its first row and the categories from its first column. These edits
-  are undoable and save into the original chart object. To add a chart to the
-  current workbook, select a range with series headings across the first row
-  and category labels down the first column, then choose **Insert chart**. The
+  are undoable and save into the original chart object. The
   chart is available under **Charts**, can be undone, and stays linked to its
   cells in the saved ODS. OpenOffice reopened inserted charts in new and existing
   workbooks, including a chart whose source moved after a row insertion.

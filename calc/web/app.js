@@ -2935,31 +2935,266 @@
     }
   };
 
-  $('insertChart').addEventListener('click', async () => {
-    await finishEdit();
-    const area = box(), target = sheet, version = documentVersion;
-    if (area.c1 === area.c2 || area.r1 === area.r2) {
-      say('Select a range with column headings, categories and at least one series of values.', true);
-      return;
-    }
-    const dialog = $('insertChartDialog');
-    const name = $('insertChartName'), kind = $('insertChartKind');
-    $('insertChartRange').textContent = colName(area.c1) + (area.r1 + 1) + ':' + colName(area.c2) + (area.r2 + 1);
-    name.value = '';
-    const oneSeries = area.c2 - area.c1 === 1;
-    kind.querySelector('option[value="5"]').disabled = !oneSeries;
-    kind.querySelector('option[value="6"]').disabled = !oneSeries;
-    kind.querySelector('option[value="8"]').disabled = area.c2 - area.c1 !== 4;
-    kind.value = '0';
-    dialog.returnValue = 'cancel';
-    dialog.onclose = () => {
-      if (dialog.returnValue === 'insert' && version === documentVersion) {
-        run('Inserted chart', () => send('wb_insert_chart', enc.encode(name.value), target,
-          area.r1, area.c1, area.r2, area.c2, Number(kind.value)));
+  function chartImage(chart, object, series, plot, categories) {
+    if (chart.pie) return pieChartGraphic(chart, object, series[0], categories);
+    if (chart.scatter) return scatterChartGraphic(chart, object, series[0]);
+    if (chart.radar) return radarChartGraphic(chart, object, series, plot, categories);
+    if (chart.stock) return stockChartGraphic(chart, object, series, plot, categories);
+    if (chart.kind === 'bar') return horizontalChartGraphic(chart, object, series, plot, categories);
+    return chartGraphic(chart, object, series, plot, categories);
+  }
+
+  const wizard = $('chartWizard'), chartDialog = $('insertChartDialog');
+  const steps = Array.from($('wizardSteps').children), panels = Array.from($('wizardPanels').children);
+  const typeHints = [
+    'Compare amounts across categories. Choose the data range and series in the next steps.',
+    'Follow changes over time. Use the first labels for dates or periods.',
+    'Compare amounts with long category names.',
+    'Show how the size of each series changes across categories.',
+    'Compare the total and the contribution of each series over time.',
+    'Show parts of a whole. Choose a single value series.',
+    'Compare paired numeric values. The first vector supplies X and one series supplies Y.',
+    'Compare profiles across a shared set of categories.',
+    'Select four series in open, low, high and close order, plus categories.',
+  ];
+  let stage, wizardOwner, wizardVersion, vectorKey, vectors, previewId = 0, readyChart;
+  // A bad rectangle can be repaired on Data range. A series error can be
+  // repaired on Series. Neither should travel into a stale preview.
+  function updateWizardSteps() {
+    steps[2].disabled = !vectorKey;
+    steps[3].disabled = !readyChart;
+    $('wizardNext').disabled = stage === 1 ? !vectorKey : stage === 2 && !readyChart;
+  }
+  function goToStage(index) {
+    if ((index === 2 && !vectorKey) || (index === 3 && !readyChart)) return;
+    stage = clamp(index, 0, 3);
+    steps.forEach((button, i) => {
+      if (i === stage) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+      panels[i].hidden = i !== stage;
+    });
+    $('chartStep').textContent = 'Step ' + (stage + 1) + ' of 4';
+    updateWizardSteps();
+    $('wizardBack').hidden = stage === 0;
+    $('wizardNext').hidden = stage === 3;
+    $('wizardFinish').hidden = stage !== 3;
+  }
+
+  function listVectors() {
+    $('wizardSeries').replaceChildren();
+    vectors.forEach((vector, index) => {
+      const row = document.createElement('div'), label = document.createElement('label');
+      const text = document.createElement('span'), checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = vector.included;
+      checkbox.oninput = () => { vector.included = checkbox.checked; };
+      text.textContent = vector.name;
+      text.title = vector.cells;
+      label.append(checkbox, text);
+      row.append(label);
+      for (const delta of [-1, 1]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = delta < 0 ? '↑' : '↓';
+        button.setAttribute('aria-label', 'Move ' + vector.name + (delta < 0 ? ' up' : ' down'));
+        button.disabled = !vectors[index + delta];
+        button.onclick = () => {
+          vectors.splice(index, 1);
+          vectors.splice(index + delta, 0, vector);
+          listVectors();
+          previewChart();
+        };
+        row.append(button);
       }
-    };
-    dialog.showModal();
+      const links = document.createElement('details'), summary = document.createElement('summary');
+      summary.textContent = vector.cells || 'Choose values';
+      links.append(summary);
+      for (const [key, title] of [['label', 'Label cell'], ['cells', 'Values']]) {
+        const field = document.createElement('label'), input = document.createElement('input');
+        field.textContent = title;
+        input.value = vector[key];
+        input.autocomplete = 'off';
+        input.oninput = () => {
+          vector[key] = input.value.trim();
+          if (key === 'cells') summary.textContent = vector.cells || 'Choose values';
+        };
+        field.append(input);
+        links.append(field);
+      }
+      row.append(links);
+      $('wizardSeries').append(row);
+    });
+  }
+
+  async function previewChart() {
+    const request = ++previewId;
+    readyChart = null;
+    $('wizardFinish').disabled = true;
+    updateWizardSteps();
+    const error = $('wizardError');
+    error.textContent = '';
+    const kind = Number($('insertChartKind').value), rows = $('chartDirection').value === 'rows';
+    const one = kind === 5 || kind === 6;
+    const firstRow = $('chartFirstRow'), firstColumn = $('chartFirstColumn');
+    firstRow.disabled = rows && kind === 6;
+    firstColumn.disabled = !rows && kind === 6;
+    $('chartXYNote').hidden = kind !== 6;
+    $('chartAxisFields').hidden = kind > 4;
+    $('chartStatistics').hidden = kind > 1;
+    $('wizardErrors').disabled = kind > 1;
+    $('chartTypeHint').textContent = typeHints[kind];
+    const view = $('wizardGraphic'), legend = $('wizardLegendPreview'), sourceLabel = $('wizardSource');
+    try {
+      const address = $('insertChartRange').value.trim().toUpperCase();
+      if (!/^\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?$/.test(address)) {
+        vectorKey = null;
+        throw new Error('Enter a local range such as A1:C12.');
+      }
+      let range;
+      try { range = localRange(address); }
+      catch (problem) { vectorKey = null; throw problem; }
+      const { r, c, height, width } = range;
+      if (sheet !== wizardOwner || documentVersion !== wizardVersion) throw new Error('Return to the original sheet to insert the chart.');
+      const headings = (rows ? firstColumn : firstRow).checked;
+      const skip = Number((rows ? firstRow : firstColumn).checked || kind === 6);
+      const count = (rows ? height : width) - skip, points = (rows ? width : height) - Number(headings);
+      if (count < 1 || count > 24 || points < 1 || points > 500) {
+        vectorKey = null;
+        $('wizardSeries').replaceChildren();
+        throw new Error('Choose a range with 1–24 series and 1–500 points after labels.');
+      }
+      const key = [address, rows, headings, skip, one].join('/');
+      if (key !== vectorKey) {
+        const cells = new Map();
+        if (headings) await screenCells(sheet, r, c, rows ? height : 1, rows ? 1 : width, cells, true);
+        if (request !== previewId) return;
+        vectorKey = key;
+        const first = colName(c + Number(rows && headings)) + (r + 1 + Number(!rows && headings));
+        const last = colName(rows ? c + width - 1 : c) + (rows ? r + 1 : r + height);
+        $('wizardCategories').value = first + ':' + last;
+        $('categoryField').hidden = !skip;
+        vectors = Array.from({ length: count }, (_, i) => {
+          const offset = skip + i, row = r + (rows ? offset : 0), col = c + (rows ? 0 : offset);
+          const name = cells.get(row * MAX_COL + col)?.text || (rows ? 'Row ' + (row + 1) : 'Column ' + colName(col));
+          const start = colName(col + Number(rows && headings)) + (row + 1 + Number(!rows && headings));
+          const end = colName(rows ? c + width - 1 : col) + (rows ? row + 1 : r + height);
+          return { name, label: headings ? colName(col) + (row + 1) : '', cells: start + ':' + end, offset, included: !one || i === 0 };
+        });
+        listVectors();
+      }
+      $('categoryField').querySelector('span').textContent = kind === 6 ? 'X values' : 'Categories';
+      const addressOf = (input, label) => {
+        if (!input && label) return '';
+        if (!input || input.split(':').length > 2) throw new Error('Choose a value range for each series.');
+        const range = localRange(input);
+        if (range.source !== sheet) throw new Error('Use cells on the current sheet.');
+        if (label && (range.height !== 1 || range.width !== 1)) throw new Error('Choose one cell for the label.');
+        return label ? absoluteCellAddress(sheet, range.r, range.c) : absoluteRangeAddress(range);
+      };
+      const links = [skip ? addressOf($('wizardCategories').value.trim(), false) : ''];
+      for (const vector of vectors.filter(v => v.included)) {
+        links.push(addressOf(vector.label, true), addressOf(vector.cells, false));
+      }
+      const order = vectors.filter(v => v.included).map(v => v.offset);
+      const axes = kind <= 4, stats = kind <= 1;
+      const flags = (rows ? 'r' : '') + (firstRow.checked ? 't' : '') + (firstColumn.checked ? 'l' : '')
+        + ($('wizardLegend').checked ? 'v' : '') + (axes && $('wizardGrid').checked ? 'g' : '')
+        + (stats && $('wizardLabels').checked ? 'd' : '') + (stats && $('wizardTrend').checked ? 'f' : '');
+      const title = $('insertChartName').value.trim();
+      const data = enc.encode([title, axes ? $('wizardX').value.trim() : '', axes ? $('wizardY').value.trim() : '',
+        flags, order.join(','), stats ? $('wizardErrors').value || '0' : '0', ...links].join('\0'));
+      const args = [wizardOwner, r, c, r + height - 1, c + width - 1, kind];
+      const response = await send('wb_chart_preview', data, ...args);
+      if (request !== previewId) return;
+      if (response.result < 0) throw new Error(response.text);
+      const chart = CalcDisplay.readChart(response.text);
+      const { categories, series } = await chartVectors(chart, sheet);
+      if (request !== previewId) return;
+      const plot = chartPlotState(chart, series);
+      if (!plot.values.length || series.some(s => !s.values.some(v => v?.kind === 'n' && v.raw !== ''))) {
+        throw new Error('Each included series needs numeric data. Check labels, range and series.');
+      }
+      const picture = chartImage(chart, { name: 'Preview' }, series, plot, categories);
+      if (!picture) throw new Error('Check the selected values for this chart type.');
+      view.replaceChildren(picture);
+      $('wizardTitle').textContent = title;
+      legend.replaceChildren();
+      if (chart.legend) series.forEach((item, i) => {
+        const label = document.createElement('span');
+        label.style.setProperty('--ink', chartSeriesColours[i % chartSeriesColours.length]);
+        label.textContent = item.label;
+        legend.append(label);
+      });
+      sourceLabel.textContent = address + ' · ' + series.length + ' series · ' + points + ' points';
+      readyChart = { data, args };
+      $('wizardFinish').disabled = false;
+    } catch (problem) {
+      if (request !== previewId) return;
+      view.replaceChildren();
+      legend.replaceChildren();
+      $('wizardTitle').textContent = sourceLabel.textContent = '';
+      error.textContent = problem.message;
+    } finally {
+      if (request === previewId) updateWizardSteps();
+    }
+  }
+
+  $('insertChart').onclick = async () => {
+    await finishEdit();
+    wizard.reset();
+    readyChart = null;
+    wizardOwner = sheet;
+    wizardVersion = documentVersion;
+    vectorKey = null;
+    $('insertChartRange').value = nameBox.value;
+    goToStage(0);
+    chartDialog.showModal();
+    previewChart();
+  };
+  $('pickChartRange').onclick = () => {
+    chartDialog.close();
+    $('chartPicker').hidden = false;
+    $('bar').inert = tabs.inert = true;
+    scroller.focus();
+  };
+  function resumeChart(useSelection) {
+    if (useSelection) $('insertChartRange').value = nameBox.value;
+    $('chartPicker').hidden = true;
+    $('bar').inert = tabs.inert = false;
+    chartDialog.showModal();
+    previewChart();
+  }
+  $('takeChartRange').onclick = () => resumeChart(true);
+  $('keepChartRange').onclick = () => resumeChart(false);
+  steps.forEach((step, i) => step.onclick = () => goToStage(i));
+  $('wizardNext').onclick = () => goToStage(stage + 1);
+  $('wizardBack').onclick = () => goToStage(stage - 1);
+  $('wizardCancel').onclick = () => chartDialog.close();
+  chartDialog.onclose = () => {
+    // A delayed close event must not steal focus from the range picker.
+    if (!chartDialog.open) {
+      previewId++;
+      if ($('chartPicker').hidden && document.activeElement !== nameBox) scroller.focus();
+    }
+  };
+  wizard.oninput = previewChart;
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !$('chartPicker').hidden) {
+      event.preventDefault();
+      resumeChart(false);
+    }
   });
+  wizard.onsubmit = async e => {
+    e.preventDefault();
+    if (stage < 3) { goToStage(stage + 1); return; }
+    if (!readyChart || wizardVersion !== documentVersion || wizardOwner !== sheet) return;
+    const { data, args } = readyChart;
+    readyChart = null;
+    $('wizardFinish').disabled = true;
+    const result = await run('Inserted chart', () => send('wb_insert_chart', data, ...args));
+    if (result >= 0) chartDialog.close();
+    else $('wizardError').textContent = msg.textContent;
+  };
 
   function chartValueDomain(values, chart) {
     const scale = chart.valueScale;
@@ -3062,14 +3297,9 @@
       if (sheetChartImages.get(object.path) !== current) return;
       const plot = chartPlotState(chart, series);
       if (!plot.values.length) return;
-      if (chart.pie) current.image = pieChartGraphic(chart, object, series[0], categories);
-      else if (chart.scatter) current.image = scatterChartGraphic(chart, object, series[0]);
-      else if (chart.radar) current.image = radarChartGraphic(chart, object, series, plot, categories);
-      else if (chart.stock) current.image = stockChartGraphic(chart, object, series, plot, categories);
-      else if (chart.kind === 'bar') current.image = horizontalChartGraphic(chart, object, series, plot, categories);
-      else current.image = chartGraphic(chart, object, series, plot, categories);
+      current.image = chartImage(chart, object, series, plot, categories);
       current.title = chart.title || object.name || 'Chart';
-      current.legend = series.map(item => item.label).join(' · ');
+      current.legend = chart.legend ? series.map(item => item.label).join(' · ') : '';
       requestDraw();
     } catch {
       // Non-chart objects and unsupported charts are still kept in the ODS.
@@ -3103,7 +3333,8 @@
     const values = areaLayers
       ? areaLayers.flatMap(layer => layer.flatMap(point => point ? [point.top, point.base] : []))
       : series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
-    const { min, max } = chartValueDomain(values, chart);
+    const limits = chart.error ? values.flatMap(value => [value - chart.error, value + chart.error]) : values;
+    const { min, max } = chartValueDomain(limits, chart);
     const position = logarithmic ? Math.log10 : value => value;
     const first = position(min), span = position(max) - first || 1;
     const unit = value => {
@@ -3113,6 +3344,14 @@
     const zero = logarithmic ? min : clamp(0, min, max);
     const x = value => Math.round(clamp(unit(value), 0, 1) * 480);
     const ticks = chartScaleTicks(min, max, scale?.interval, logarithmic);
+    if (!ticks.length && !logarithmic && min < max) {
+      const raw = (max - min) / 5, magnitude = 10 ** Math.floor(Math.log10(raw));
+      const step = [1, 2, 2.5, 5, 10].map(n => n * magnitude).find(n => n >= raw);
+      if (step > 0 && Number.isFinite(step)) {
+        const start = Math.ceil(min / step);
+        for (let i = 0; i < 10 && (start + i) * step <= max; i++) ticks.push((start + i) * step);
+      }
+    }
     const tickText = value => value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
     const columns = chart.kind === 'column';
     return { values, unit, pointValue, zero, x, ticks, tickText, count, columns, areaLayers };
@@ -3154,7 +3393,8 @@
     const left = ticks.length ? 76 : 40, right = 620;
     const width = right - left;
     const y = value => 236 - (areaLayers ? clamp(unit(value === 0 ? zero : value), 0, 1) : unit(value)) * 212;
-    const pointX = i => left + i * width / Math.max(1, count - 1);
+    const padding = chart.labels || chart.error ? 12 : 0;
+    const pointX = i => count === 1 ? left + width / 2 : left + padding + i * (width - 2 * padding) / (count - 1);
     context.font = '11px system-ui';
     context.textAlign = 'right';
     context.textBaseline = 'middle';
@@ -3163,7 +3403,7 @@
       context.beginPath();
       context.moveTo(left, y(tick));
       context.lineTo(right, y(tick));
-      context.stroke();
+      if (chart.grid) context.stroke();
       context.fillStyle = '#44536a';
       context.fillText(tickText(tick), left - 5, y(tick), left - 24);
     }
@@ -3216,6 +3456,50 @@
       context.stroke();
     });
     context.restore();
+    // Series decorations follow the same point coordinates in the preview,
+    // the sheet and the reopened object. Missing values do not enter the fit.
+    if (chart.labels || chart.trend || chart.error) series.forEach(({ values }, index) => {
+      const slot = width / count, barWidth = slot * 0.78 / series.length;
+      const px = i => columns ? left + slot * (i + 0.11) + (index + 0.5) * barWidth : pointX(i);
+      const points = values.map((v, i) => ({ i, value: pointValue(v) })).filter(p => p.value !== null);
+      const colour = chartSeriesColours[index % chartSeriesColours.length];
+      context.save();
+      context.font = '10px system-ui';
+      context.textAlign = 'center';
+      context.fillStyle = '#253943';
+      context.strokeStyle = '#334752';
+      context.lineWidth = 1;
+      for (const { i, value } of points) {
+        const x = px(i);
+        if (y(value) < 23 || y(value) > 237) continue;
+        if (chart.error) {
+          const top = y(value + chart.error), bottom = y(value - chart.error);
+          context.beginPath();
+          context.moveTo(x, top); context.lineTo(x, bottom);
+          context.moveTo(x - 3, top); context.lineTo(x + 3, top);
+          context.moveTo(x - 3, bottom); context.lineTo(x + 3, bottom);
+          context.stroke();
+        }
+        if (chart.labels) context.fillText(tickText(value), x, y(value + chart.error) - 7, Math.max(12, slot - 2));
+      }
+      if (chart.trend && points.length > 1) {
+        const mx = points.reduce((sum, p) => sum + p.i, 0) / points.length;
+        const my = points.reduce((sum, p) => sum + p.value, 0) / points.length;
+        const slope = points.reduce((s, p) => s + (p.i - mx) * (p.value - my), 0) /
+          points.reduce((s, p) => s + (p.i - mx) ** 2, 0);
+        context.beginPath();
+        context.rect(left, 23, width, 214);
+        context.clip();
+        context.setLineDash([5, 3]);
+        context.strokeStyle = colour;
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(px(0), y(my - slope * mx));
+        context.lineTo(px(count - 1), y(my + slope * (count - 1 - mx)));
+        context.stroke();
+      }
+      context.restore();
+    });
     context.fillStyle = '#263140';
     context.font = '13px system-ui';
     context.textAlign = 'center';
@@ -3261,7 +3545,7 @@
     context.textAlign = 'center';
     for (const tick of ticks) {
       context.fillStyle = '#e1e7ed';
-      context.fillRect(x(tick), top, 1, bottom - top);
+      if (chart.grid) context.fillRect(x(tick), top, 1, bottom - top);
       context.fillStyle = '#44536a';
       context.fillText(tickText(tick), x(tick), 243, 62);
     }

@@ -980,8 +980,24 @@ const CalcDisplay = (() => {
       && ['true', '1'].includes(attr(properties, 'chart', 'japanese-candle-stick')) ? {
         gain: markerStyle('stock-gain-marker'), loss: markerStyle('stock-loss-marker'), range: markerStyle('stock-range-line'),
       } : null;
+    const propertiesFor = element => {
+      const name = attr(element, 'chart', 'style-name');
+      const style = name && all(doc, 'style', 'style').find(n => attr(n, 'style', 'name') === name);
+      return elements(style).find(n => is(n, 'style', 'chart-properties'));
+    };
+    const seriesStyle = propertiesFor(dataSeries[0]);
+    const errorStyle = attr(seriesStyle, 'chart', 'error-category') ? seriesStyle
+      : propertiesFor(all(dataSeries[0], 'chart', 'error-indicator')[0]);
+    const errorAmount = Number(attr(errorStyle, 'chart', 'error-upper-limit'));
+    const trendStyle = attr(seriesStyle, 'chart', 'regression-type') ? seriesStyle
+      : propertiesFor(all(dataSeries[0], 'chart', 'regression-curve')[0]);
     const categoryChart = chartClass === 'chart:bar' || chartClass === 'chart:line' || !!area;
     return {
+      legend: !!all(chart, 'chart', 'legend').length,
+      grid: !!all(axes[1], 'chart', 'grid').length,
+      labels: attr(propertiesFor(dataSeries[0]), 'chart', 'data-label-number') === 'value',
+      trend: attr(trendStyle, 'chart', 'regression-type') === 'linear',
+      error: attr(errorStyle, 'chart', 'error-category') === 'constant' && Number.isFinite(errorAmount) ? errorAmount : 0,
       title: odfText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
       axisTitles: axisTitles.map(odfText),

@@ -960,6 +960,18 @@ impl ChartSeriesLayout {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct ChartOptions {
+    pub rows: bool,
+    pub categories: bool,
+    pub headings: bool,
+    pub legend: bool,
+    pub grid: bool,
+    pub labels: bool,
+    pub trend: bool,
+    pub error: f64,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct ChartChanges {
     pub title: Option<String>,
@@ -967,6 +979,7 @@ pub(crate) struct ChartChanges {
     pub source: Option<Area>,
     pub data_range: Option<Area>,
     pub series_ranges: BTreeMap<u32, ChartSeriesRange>,
+    pub options: Option<ChartOptions>,
     pub series_layout: Option<ChartSeriesLayout>,
     pub axis_titles: Option<[String; 2]>,
     pub value_scale: Option<ChartScale>,
@@ -2063,6 +2076,12 @@ impl Workbook {
     pub(crate) fn set_chart_data_range(&mut self, part: String, source: Area) {
         self.edit_chart(part, |change| {
             if let Some(layout) = &mut change.series_layout {
+                if let Some(options) = &mut change.options {
+                    options.rows = false;
+                    options.categories = true;
+                    options.headings = true;
+                    change.source = Some(source);
+                }
                 layout.categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
                 for (i, series) in layout.series.iter_mut().enumerate() {
                     let column = source.c1 + i as u32 + 1;
@@ -2117,6 +2136,10 @@ impl Workbook {
 
     pub(crate) fn set_chart_kind(&mut self, part: String, kind: ChartKind) {
         self.edit_chart(part, |change| change.kind = Some(kind));
+    }
+
+    pub(crate) fn insert_wizard_chart(&mut self, part: String, chart: ChartChanges) {
+        self.edit_chart(part, |change| *change = chart);
     }
 
     pub(crate) fn insert_chart(&mut self, part: String, source: Area, kind: ChartKind, title: &str) {
@@ -2882,6 +2905,9 @@ impl Workbook {
         self.filter_outputs.retain_mut(|output| output.follow_lines(op).is_some());
         for chart in self.chart_changes.values_mut() {
             if let Some(layout) = &mut chart.series_layout {
+                if chart.options.is_some() {
+                    if let Some(source) = &mut chart.source { follow(source); }
+                }
                 follow(&mut layout.categories);
                 for series in &mut layout.series {
                     if let Some(label) = &mut series.label { follow(label); }

@@ -187,6 +187,18 @@ encrypted files remain open.
   of a supported saved layout.
   Subtotal and grand averages use the source counts,
   and numeric axis labels stay numeric.
+  The four-step Insert chart wizard follows Wayfinder documentation
+  pp. 157–158 and the specification's chart and selection rules on pp. 12–13.
+  Preview uses the same ODS definition as insertion and does not add an object.
+  Pick a local range, set row or column orientation and label switches, change
+  linked ranges and order, then choose titles and other chart elements.
+  Apache OpenOffice recognised all nine choices. For a row-based line chart
+  it read the reordered source ranges, label cells, titles, legend, grid,
+  value labels, linear regressions and fixed error amounts. It also read a
+  later source edit and a chart without headers, legend or grid.
+  The wizard accepts up to 24 series with 500 points each on one sheet.
+  Trendlines and fixed error bars are creation options for line and column
+  charts. More regression types and arbitrary per-point changes remain open.
   Column, horizontal bar and line charts can be inserted into the current workbook
   or exported as native ODS objects. Linked charts of these three kinds also
   render at their saved worksheet positions, including cell and page anchors.

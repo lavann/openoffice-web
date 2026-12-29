@@ -218,20 +218,73 @@
     <footer><button id="clearFormat" type="button">Clear formatting</button><button type="button" id="cancelFormat">Cancel</button><button class="primary" id="applyFormat">Apply</button></footer>
   </form>
 </dialog>
-<dialog id="insertChartDialog" aria-labelledby="insertChartTitle">
-  <form method="dialog">
-    <strong id="insertChartTitle">Insert chart</strong>
-    <p id="insertChartRange"></p>
-    <label>Title <input id="insertChartName" maxlength="255" autocomplete="off"></label>
-    <label>Type <select id="insertChartKind">
-      <option value="0">Column</option><option value="2">Horizontal bar</option><option value="1">Line</option>
-      <option value="3">Area</option><option value="4">Stacked area</option>
-      <option value="5">Pie (one series)</option>
-      <option value="6">XY scatter (X and Y columns)</option>
-      <option value="7">Radar (one series)</option>
-      <option value="8">Candlestick (open, low, high, close)</option>
-    </select></label>
-    <div><button value="cancel">Cancel</button><button value="insert">Insert</button></div>
+<div id="chartPicker" hidden>
+  Select a range on this sheet, then return to the chart.
+  <button type="button" id="takeChartRange">Use selection</button>
+  <button type="button" id="keepChartRange">Back</button>
+</div>
+<dialog id="insertChartDialog" class="author" aria-labelledby="insertChartTitle">
+  <form id="chartWizard">
+    <h2 id="insertChartTitle">Insert chart <small id="chartStep"></small></h2>
+    <nav id="wizardSteps" aria-label="Chart steps">
+      <button type="button">1 · Type</button>
+      <button type="button">2 · Data range</button>
+      <button type="button">3 · Series</button>
+      <button type="button">4 · Elements</button>
+    </nav>
+    <div class="wizard-body">
+      <div id="wizardPanels">
+        <section>
+          <label>Chart type<select id="insertChartKind">
+            <option value="0">Column</option><option value="2">Horizontal bar</option><option value="1">Line</option>
+            <option value="3">Area</option><option value="4">Stacked area</option>
+            <option value="5">Pie</option><option value="6">XY scatter</option>
+            <option value="7">Radar</option><option value="8">Candlestick</option>
+          </select></label>
+          <p id="chartTypeHint"></p>
+        </section>
+        <section hidden>
+          <label>Cell range<input id="insertChartRange" placeholder="A1:D10" autocomplete="off" spellcheck="false"></label>
+          <button type="button" id="pickChartRange">Select on sheet…</button>
+          <label>Data series in<select id="chartDirection"><option value="columns">Columns</option><option value="rows">Rows</option></select></label>
+          <label><input type="checkbox" id="chartFirstRow" checked>First row as labels</label>
+          <label><input type="checkbox" id="chartFirstColumn" checked>First column as labels</label>
+          <p id="chartXYNote" hidden>The first vector supplies X values.</p>
+        </section>
+        <section hidden>
+          <strong>Included series</strong>
+          <p>Choose the series and their plotting order. Expand a range to edit its links.</p>
+          <label id="categoryField"><span>Categories</span><input id="wizardCategories" autocomplete="off"></label>
+          <div id="wizardSeries"></div>
+        </section>
+        <section hidden>
+          <label>Chart title<input id="insertChartName" maxlength="255" placeholder="Optional" autocomplete="off"></label>
+          <div id="chartAxisFields">
+            <label>Category axis<input id="wizardX" maxlength="255" autocomplete="off"></label>
+            <label>Value axis<input id="wizardY" maxlength="255" autocomplete="off"></label>
+            <label><input id="wizardGrid" type="checkbox" checked>Major gridlines</label>
+          </div>
+          <label><input id="wizardLegend" type="checkbox" checked>Show legend</label>
+          <div id="chartStatistics">
+            <label><input id="wizardLabels" type="checkbox">Show values</label>
+            <label><input id="wizardTrend" type="checkbox">Linear trendlines</label>
+            <label>Fixed error bars (±)<input id="wizardErrors" type="number" min="0" value="0" step="any"></label>
+          </div>
+        </section>
+      </div>
+      <div id="wizardView">
+        <strong id="wizardTitle"></strong>
+        <div id="wizardGraphic"></div>
+        <div id="wizardLegendPreview"></div>
+        <p id="wizardSource"></p>
+      </div>
+    </div>
+    <p class="form-error" id="wizardError" role="alert"></p>
+    <footer><button type="button" id="wizardCancel" value="cancel">Cancel</button>
+      <button type="button" id="wizardBack">Back</button>
+      <button type="button" id="wizardNext" class="primary">Next</button>
+      <button type="submit" id="wizardFinish" value="insert" class="primary">Insert chart</button>
+    </footer>
   </form>
 </dialog>
 <dialog id="chartDialog" aria-labelledby="chartTitle">
