@@ -163,8 +163,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   An `INDIRECT` address from a separate formula in the same unresolved iteration
   cycle returns `Err:502`, as OpenOffice does. With iteration off it returns
   `Err:522`. Replacing the selector with a fixed address restores calculation.
-  Wider matrix coverage and changing inline circular `INDIRECT` selectors remain open.
-  Stage 4.
+  Inline address selectors that depend on their own result can change the
+  selected cell during iteration. Wider matrix and computed address cases remain
+  open. Stage 4.
 - Chromium on a two-vCPU Ubuntu VM opened the formatting-heavy OpenOffice
   fixture `complex_19s.ods` in 2.54 s, down from 3.83 s after reducing display XML
   from 23.2 million to 4.4 million characters. The longest measured frame interval
