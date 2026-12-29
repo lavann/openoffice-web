@@ -23,10 +23,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
-  const pageField = preset?.page, pageSelect = $('pivotPageValue');
-  let selectedPage = pageField?.selected ?? null;
-  $('pivotPageLabel').hidden = !pageField;
-  $('pivotPageField').textContent = pageField?.name || '';
+  const pageColumn = $('pivotPageColumn'), pageSelect = $('pivotPageValue');
+  let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
+  $('pivotPageColumnLabel').hidden = !preset?.writePivot;
   pageSelect.replaceChildren(new Option('All items', ''));
   if (selectedPage !== null) pageSelect.add(new Option(selectedPage, selectedPage, false, true));
   pageSelect.onchange = () => { selectedPage = pageSelect.value || null; update(); };
@@ -49,7 +48,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   function pivotLayout() {
     if (!preset?.writePivot || conditions.length > 1 || query.value) return null;
     const fields = [group, pivot, value].map(select => headings[Number(select.value)]);
-    return new Set(fields).size === 3 && fields.every(field => field && preset.availableFields.includes(field))
+    return new Set(fields).size === 3 && fields.every(field => field && field !== pageName && preset.availableFields.includes(field))
       ? fields : null;
   }
   filterButton.hidden = !applyFilter;
@@ -91,6 +90,26 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     [group.value, pivot.value, value.value] = preset.indices.map(String);
     operation.value = preset.method;
   }
+  function showPageFields() {
+    $('pivotPageLabel').hidden = !pageName;
+    $('pivotPageField').textContent = pageName;
+    const axes = [group, pivot, value];
+    const chosen = axes.map(select => headings[Number(select.value)]);
+    const available = preset?.availableFields.filter(field => !chosen.includes(field)) || [];
+    pageColumn.replaceChildren(new Option('None', ''), ...available.map(field => new Option(field, field)));
+    pageColumn.value = pageName;
+    for (const axis of axes) {
+      for (const option of axis.options) option.disabled = !!pageName && headings[Number(option.value)] === pageName;
+    }
+  }
+  showPageFields();
+  pageColumn.onchange = () => {
+    pageName = pageColumn.value;
+    selectedPage = null;
+    pageSelect.replaceChildren(new Option('All items', ''));
+    showPageFields();
+    update();
+  };
 
   function render() {
     table.replaceChildren();
@@ -179,6 +198,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     const totals = pivotIndex >= 0 ? preset?.grandTotals : null;
+    const pageIndex = pageName ? headings.indexOf(pageName) : -1;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
     if (!matchesRow) {
@@ -197,8 +217,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         await new Promise(requestAnimationFrame);
         if (run !== generation) return;
       }
-      const member = pageField && row[pageField.index];
-      const textMember = member && member.number === null && member.text;
+      const member = row[pageIndex];
+      const textMember = member?.kind === 't' && member.text;
       if (textMember) pageItems.add(textMember);
       const matches = matchesRow(row) && (selectedPage === null || textMember === selectedPage);
       if (applyFilter) mask.push(matches ? '1' : '0');
@@ -228,7 +248,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       }
     }
     if (run !== generation) return;
-    if (pageField) {
+    if (pageIndex >= 0) {
       if (selectedPage !== null) pageItems.add(selectedPage);
       pageSelect.replaceChildren(new Option('All items', ''), ...[...pageItems].sort().map(item => new Option(item, item)));
       pageSelect.value = selectedPage ?? '';
@@ -339,7 +359,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot(headers, output, operation.value, pivotLayout(), selectedPage, () => generation === run);
+      await preset.writePivot(headers, output, operation.value, pivotLayout(), pageName, selectedPage, () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
       if (generation === run) {
@@ -350,7 +370,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   };
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
-  for (const select of [filter, group, pivot, value, operation]) select.onchange = update;
+  for (const select of [filter, operation]) select.onchange = update;
+  for (const select of [group, pivot, value]) select.onchange = () => { showPageFields(); update(); };
   function setFilterInput({ comparison, query, matchCase }) {
     const text = textFilter(comparison.value);
     query.type = text ? 'search' : 'number';

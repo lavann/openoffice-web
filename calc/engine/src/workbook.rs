@@ -656,7 +656,7 @@ impl ValidationRule {
 
 #[derive(Clone)]
 pub(crate) struct PivotPageEdit {
-    pub field: u64,
+    pub field: Option<u64>,
     pub selected: Option<Rc<str>>,
 }
 
@@ -2279,7 +2279,7 @@ impl Workbook {
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
-            .chain(pivot.page.as_ref().map(|page| page.field))).any(|key| op.key(key).is_none()) {
+            .chain(pivot.page.as_ref().and_then(|page| page.field))).any(|key| op.key(key).is_none()) {
             return Err("This change would remove a selected field of a pivot.".into());
         }
         if self.native_arrays.iter().any(|array| {
@@ -2422,7 +2422,9 @@ impl Workbook {
                 }
             }
             if let Some(page) = &mut edit.page {
-                page.field = op.key(page.field).expect("pivot header removal was checked");
+                if let Some(key) = &mut page.field {
+                    *key = op.key(*key).expect("pivot header removal was checked");
+                }
             }
         }
         self.subtotal_settings.retain_mut(|settings| settings.follow_lines(op).is_some());

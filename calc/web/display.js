@@ -278,8 +278,9 @@ const CalcDisplay = (() => {
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
-        availableFields: fields.filter(field => field !== pages[0]).map(field => attr(field, 'table', 'source-field-name')).filter(Boolean),
+        availableFields: fields.map(field => attr(field, 'table', 'source-field-name')).filter(Boolean),
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
+        showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method,
       }];
     });

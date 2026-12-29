@@ -443,6 +443,9 @@ pub extern "C" fn wb_info() {
                 s.push_str(",[");
                 if let Some(selected) = &page.selected { json_string(selected, &mut s); }
                 else { s.push_str("null"); }
+                s.push(',');
+                if let Some(field) = page.field.and_then(|key| wb.pivot_field_name(key)) { json_string(&field, &mut s); }
+                else { s.push_str("null"); }
                 s.push(']');
             }
             s.push(']');
@@ -877,10 +880,10 @@ pub unsafe extern "C" fn wb_pivot_layout(sheet: u32, row: u32, col: u32, old_r2:
         report, Some(method), Some(ods::PivotLayout::Assigned([row_field, column_field, value_field])))
 }
 
-/// Select a text item, or all items, in a saved pivot page field and update its report.
+/// Configure a pivot page field and update its report.
 /// # Safety
 /// The UTF-8 buffer contains NUL-terminated row, column, value and page headings and the selected text,
-/// then the pivot name and typed report. An empty selection is All.
+/// then the pivot name and typed report. An empty page heading removes the field. An empty selection is All.
 #[no_mangle]
 pub unsafe extern "C" fn wb_pivot_page(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
     new_r2: u32, new_c2: u32, method: u32, ptr: *const u8, len: usize,
@@ -891,9 +894,10 @@ pub unsafe extern "C" fn wb_pivot_page(sheet: u32, row: u32, col: u32, old_r2: u
         return count_or_error(Err("The pivot page selection is incomplete.".into()));
     };
     let fields = [row_field, column_field, value_field];
+    let name = (!name.is_empty()).then_some(name);
     let selected = (!selected.is_empty()).then_some(selected);
     update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2),
-        report, Some(method), Some(ods::PivotLayout::SelectedPage { fields, name, selected }))
+        report, Some(method), Some(ods::PivotLayout::Page { fields, name, selected }))
 }
 
 fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, layout: Option<ods::PivotLayout<'_>>) -> i32 {
