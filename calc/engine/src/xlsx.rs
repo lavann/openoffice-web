@@ -3,7 +3,7 @@ use crate::eval::result_fmt;
 use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
 use crate::ods::{self, Loaded};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{cell_key, Area, Cell, ImportedAppearance, ImportedFont, Workbook};
+use crate::workbook::{cell_key, Area, Cell, ImportedAppearance, ImportedFont, RowVisibility, Workbook};
 use crate::xml::{self, Ev, Reader};
 use crate::zip::Zip;
 use std::borrow::Cow;
@@ -523,6 +523,15 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             if row < MAX_ROW {
                 if let Some(height) = dimension(attrs, "ht").and_then(|height| layout_pixels(height, PIXELS_PER_POINT)) {
                     wb.heights.insert((sheet, row), height);
+                }
+                if matches!(xml::attr(attrs, "hidden").as_deref(), Some("1" | "true")) {
+                    if let Some(previous) = wb.row_visibility.last_mut()
+                        .filter(|previous| previous.sheet == sheet && previous.end == row && previous.hidden)
+                    {
+                        previous.end += 1;
+                    } else {
+                        wb.row_visibility.push(RowVisibility { sheet, start: row, end: row + 1, hidden: true });
+                    }
                 }
             }
         }

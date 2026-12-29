@@ -1610,8 +1610,11 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     };
     let last_sized_row = wb.heights.keys().filter(|(index, _)| *index as usize == sheet)
         .map(|(_, row)| row + 1).max().unwrap_or(0);
-    if last_sized_row > next_row {
-        write_empty_rows(last_sized_row - next_row, out);
+    let last_hidden_row = wb.row_visibility.iter().filter(|edit| edit.sheet as usize == sheet && edit.hidden)
+        .map(|edit| edit.end).max().unwrap_or(0);
+    let layout_end = last_sized_row.max(last_hidden_row);
+    if layout_end > next_row {
+        write_empty_rows(layout_end - next_row, out);
     } else if next_row == 0 {
         out.push_str("<table:table-row><table:table-cell/></table:table-row>");
     }
