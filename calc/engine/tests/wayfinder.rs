@@ -3187,6 +3187,47 @@ fn lookup_keys_keep_their_array_shape_and_recalculate_per_cell() {
 }
 
 #[test]
+fn array_if_propagates_selected_computed_errors_and_keeps_reference_errors_local() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "10"), ("A2", "20"), ("A3", "30"), ("A4", "40"),
+        ("C1", "1"), ("C2", "1"), ("C3", "1"), ("C4", "1"),
+        ("D1", "10"), ("D2", "32"), ("D3", "20"), ("D4", "40"),
+        ("E1", "1"), ("E2", "=NA()"), ("E3", "3"), ("E4", "4"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    for (anchor, formula) in [
+        ("F1", "=IF(C1:C4=1;MATCH(D1:D4;$A$1:$A$4;0);0)"),
+        ("G1", "=IF(C1:C4=1;1/(D1:D4-32);0)"),
+        ("H1", "=IF(C1:C4=1;+E1:E4;0)"),
+        ("I1", "=IF(C1:C4=1;NA();0)"),
+        ("J1", "=IF(C1:C4=1;ABS(E1:E2);0)"),
+        ("K1", "=IF(TRUE();MATCH(D1:D4;$A$1:$A$4;0);0)"),
+    ] {
+        let (row, col) = at(anchor);
+        wb.fill_matrix(0, row, col, formula).unwrap();
+    }
+    for (address, expected) in [
+        ("F1", "#N/A"), ("F4", "#N/A"), ("G1", "#DIV/0!"), ("G4", "#DIV/0!"),
+        ("H1", "1"), ("H2", "#N/A"), ("H4", "4"), ("I4", "#N/A"),
+        ("J1", "#N/A"), ("K1", "1"), ("K2", "#N/A"), ("K4", "4"),
+    ] {
+        assert_eq!(show(&wb, address), expected, "{address}");
+    }
+    set(&mut wb, "C2", "0");
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    for (address, expected) in [
+        ("F1", "1"), ("F2", "0"), ("F3", "2"), ("F4", "4"), ("G2", "0"),
+        ("H2", "0"), ("I1", "#N/A"), ("I2", "0"),
+        ("J1", "1"), ("J2", "0"), ("J3", "#N/A"), ("J4", "#N/A"),
+    ] {
+        assert_eq!(show(&reopened.wb, address), expected, "{address}");
+    }
+}
+
+#[test]
 fn logest_returns_exponential_coefficients_and_log_scale_statistics() {
     let mut wb = Workbook::new();
     for (row, value) in [6, 11, 24, 51, 95].into_iter().enumerate() {
