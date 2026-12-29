@@ -40,6 +40,8 @@
       <button id="break">Page break</button>
       <button id="header">Header</button>
       <button id="footer">Footer</button>
+      <button id="suggest">Suggest edit</button>
+      <button id="review">Review</button>
       <button id="print">Print</button>
     </div>
   </header>
@@ -58,6 +60,13 @@
       <h2 id="textTitle"></h2>
       <input id="entry" aria-labelledby="textTitle" maxlength="2048">
       <div><button value="cancel">Cancel</button><button class="primary" value="apply">Apply</button></div>
+    </form>
+  </dialog>
+  <dialog id="reviewDialog" aria-labelledby="reviewTitle">
+    <form method="dialog">
+      <h2 id="reviewTitle">Review changes</h2>
+      <section id="changes"></section>
+      <div><button>Done</button></div>
     </form>
   </dialog>
   {{SCRIPT}}
