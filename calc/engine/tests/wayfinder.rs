@@ -3312,6 +3312,45 @@ fn trend_and_growth_predict_live_native_array_results() {
 }
 
 #[test]
+fn declining_balance_depreciation_preserves_native_periods_and_saved_formulas() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "F1", "1000");
+    for (address, formula, expected) in [
+        ("A1", "=DB(F1;100;5;1)", 369.0),
+        ("A2", "=DB(F1;100;5;2.5)", 232.839),
+        ("A3", "=DB(F1;100;5;1;6.7)", 184.5),
+        ("A4", "=DB(F1;100;5;6;6)", 23.85271245878818),
+        ("A5", "=DB(F1;100;5;6)", 0.0),
+        ("A6", "=DB(F1;0;5;2)", 0.0),
+        ("B1", "=DDB(F1;100;5;1)", 400.0),
+        ("B2", "=DDB(F1;100;5;2.5)", 185.90320061795603),
+        ("B3", "=DDB(F1;100;5;4.99)", 30.263723800740934),
+        ("B4", "=DDB(F1;100;5;1;6.7)", 900.0),
+        ("B5", "=DDB(F1;100;5.5;3)", 147.25770097670926),
+        ("B6", "=DDB(F1;100;5;5)", 29.6),
+    ] {
+        set(&mut wb, address, formula);
+        let (row, col) = at(address);
+        let Value::Num(actual) = wb.value_at(0, row, col) else { panic!("{formula}"); };
+        assert!((actual - expected).abs() < 1e-9, "{formula}: {actual} vs {expected}");
+    }
+    for (address, formula, expected) in [
+        ("A8", "=DB(F1;100;5;1;)", "Err:511"),
+        ("A9", "=DB(F1;100;5;1;13)", "Err:502"),
+        ("B8", "=DDB(F1;100;5;1;)", "Err:511"),
+        ("B9", "=DDB(F1;100;5;6)", "Err:502"),
+    ] {
+        set(&mut wb, address, formula);
+        assert_eq!(show(&wb, address), expected);
+    }
+    let mut reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    set(&mut reopened.wb, "F1", "2100");
+    assert_eq!(show(&reopened.wb, "A1"), "957.60");
+    assert_eq!(show(&reopened.wb, "B1"), "840.00");
+}
+
+#[test]
 fn lookup_matches_sorted_vectors_and_native_matrix_orientation() {
     use calc_engine::workbook::CriteriaPattern;
     let mut wb = Workbook::new();
