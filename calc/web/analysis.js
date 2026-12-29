@@ -191,11 +191,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     group.disabled = useAxisLayout && !allowSecondFields;
     $('pivotSecondRowLabel').hidden = $('pivotSecondColumnLabel').hidden = !allowSecondFields;
     secondRow.disabled = secondColumn.disabled = !allowSecondFields || !rows.length || !columns.length;
-    $('pivotPageColumnLabel').hidden = !preset?.writePivot || useAxisLayout;
+    const changedAxisFields = useAxisLayout && (Number(group.value) !== preset.indices[0]
+      || Number(pivot.value) !== preset.indices[1] || second.some((index, axis) => index !== savedSecond[axis]));
+    $('pivotPageColumnLabel').hidden = !preset?.writePivot || changedAxisFields;
     $('pivotPageLabel').hidden = !pageName;
     $('pivotPageField').textContent = pageName;
     const axes = [group, pivot, value];
-    const chosen = axes.map(select => headings[Number(select.value)]);
+    const chosen = [...axes.map(select => headings[Number(select.value)]), ...second.map(index => headings[index])];
     const available = preset?.availableFields.filter(field => !chosen.includes(field)) || [];
     pageColumn.replaceChildren(new Option('None', ''), ...available.map(field => new Option(field, field)));
     pageColumn.value = pageName;
@@ -308,8 +310,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupIndex = Number(group.value), valueIndex = Number(value.value);
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
-    pivot.disabled = !grouped || (!!multiAxis && !canEditPivotFields);
-    value.disabled = !grouped || (!!multiAxis && (!preset?.writePivot || !!preset.page));
+    pivot.disabled = !grouped || (!!multiAxis && (!canEditPivotFields || !!pageName));
+    value.disabled = !grouped || (!!multiAxis && (!preset?.writePivot || !!preset.page || !!pageName));
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     const totals = pivotIndex >= 0 ? preset?.grandTotals : null;

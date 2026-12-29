@@ -5224,15 +5224,19 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                         let has_page = current_edit.and_then(|edit| edit.page.as_ref()).map_or(!pages.is_empty(),
                             |page| page.field.is_some());
                         let changes_secondary = matches!(layout, PivotLayout::Secondary { .. });
-                        let changes_existing_page = matches!(layout, PivotLayout::Page { fields, name: Some(name), .. }
-                            if pages.len() == 1 && pages[0].as_deref() == Some(*name)
-                                && *fields == [row.as_ref(), column.as_ref(), value.as_ref()]);
-                        if (multi || changes_secondary) && !changes_existing_page && (!matches!(layout,
-                            PivotLayout::OriginalAxes { swapped: false, value: Some(_) } | PivotLayout::Secondary { .. })
-                            || axes[0].len() > 2 || axes[1].len() > 2 || has_page)
+                        let active_fields = current_fields.as_ref().map(|fields| fields.each_ref().map(Option::as_deref))
+                            .unwrap_or([Some(row.as_ref()), Some(column.as_ref()), Some(value.as_ref())]);
+                        let changes_only_page = matches!(layout, PivotLayout::Page { fields, .. } if fields.map(Some) == active_fields);
+                        let supported_layout = changes_only_page || (!has_page && matches!(layout,
+                            PivotLayout::OriginalAxes { swapped: false, value: Some(_) } | PivotLayout::Secondary { .. }));
+                        if (multi || changes_secondary) && (!supported_layout || axes[0].len() > 2 || axes[1].len() > 2)
                         {
-                            return Err("This layout supports changing the value field with up to two fields on each axis.".into());
+                            return Err("This layout supports up to two fields per axis and a separate page field.".into());
                         }
+                        let is_secondary = |candidate: &str| saved_secondary.map_or_else(
+                            || axes[..2].iter().flat_map(|fields| fields.iter().skip(1)).flatten().any(|name| name.as_ref() == candidate),
+                            |fields| fields.into_iter().flatten().filter_map(|key| wb.pivot_field_name(key))
+                                .any(|name| name.as_ref() == candidate));
                         if !has_page {
                             choices.extend(pages.iter().flatten().cloned());
                         }
@@ -5257,7 +5261,8 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                             PivotLayout::Page { fields, name, selected } => {
                                 if pages.len() > 1 { return Err("This pivot uses several page fields.".into()); }
                                 page = Some(if let Some(name) = name {
-                                    if fields.contains(name) || !choices.iter().chain(pages.iter().flatten()).any(|field| field.as_ref() == *name) {
+                                    if fields.contains(name) || is_secondary(name)
+                                        || !choices.iter().chain(pages.iter().flatten()).any(|field| field.as_ref() == *name) {
                                         return Err("Choose a separate source field for the pivot page.".into());
                                     }
                                     pivot_page_selection(wb, source, name, *selected)?
@@ -5283,11 +5288,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                                 choices.retain(|field| field.as_ref() != active.as_ref());
                             }
                         }
-                        let axis_value_conflict = saved_secondary.map_or_else(
-                            || axes[..2].iter().flatten().flatten().any(|name| name.as_ref() == requested[2]),
-                            |fields| fields.into_iter().flatten().filter_map(|key| wb.pivot_field_name(key))
-                                .any(|name| name.as_ref() == requested[2]));
-                        if multi && !changes_secondary && axis_value_conflict {
+                        if multi && !changes_secondary && is_secondary(requested[2]) {
                             return Err("Choose a value field that is not already on a pivot axis.".into());
                         }
                         fields = Some(pivot_source_fields(wb, source, requested, &choices)?);
