@@ -16,7 +16,19 @@ OpenOffice source and a running copy of OpenOffice check the implementation.
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Verified on representative files | |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | Recheck the 880 previously excluded formulas in OpenOffice's test files | Corpus rechecked, with exclusions | |
 | 5 Scale | Reduce memory per cell and keep the interface responsive during calculation | Measured on the 300,000-line demo and a full-size sheet | Verified on target workloads | |
-| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | In progress | |
+| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | Verified for the listed workflows | |
+## Calc milestone verification
+
+The Calc milestone covers stages 0 through 6. The 29 December 2026 acceptance
+run used offline Chromium and Apache OpenOffice 4.1.17 on the Sweden Central VM.
+On the [PR #150 bundle](https://github.com/lavann/openoffice-web/pull/150),
+it checked copied filters and unique output, nested subtotals, inserted charts,
+comment metadata, Excel validation and pivot refresh. It also repeated the
+full-height responsiveness check. The published engine passed 157 locked Rust tests
+and compared 199,079 results across 44 sample workbooks.
+
+The compatibility gaps below carry forward into the
+[roadmap to Apache OpenOffice parity](OPENOFFICE-PARITY-ROADMAP.md).
 
 Basic `.xlsx` import opens typed worksheets and supported formulas, then saves
 an independent ODS working copy. It carries over explicitly saved column widths

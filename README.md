@@ -554,7 +554,10 @@ This check found more defects, all fixed and now tests:
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Verified on representative files |
 | 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Corpus rechecked, with exclusions |
 | 5 Scale | Less memory per cell; calculation off the main thread | Verified on target workloads |
-| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | In progress |
+| 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Verified for the listed workflows |
+
+See the [Calc roadmap](ROADMAP.md#calc-milestone-verification) for the acceptance
+run and the [OpenOffice parity roadmap](OPENOFFICE-PARITY-ROADMAP.md) for later work.
 
 Open an `.xlsx` file to import its worksheets, typed cell values, supported formulas and
 workbook-level range names. Save it as a separate ODS file. The roadmap lists the saved
