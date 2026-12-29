@@ -3,6 +3,20 @@
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 const comparePivotLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
+function comparePivotParts(left, right) {
+  for (let index = 0; index < left.length; index++) {
+    const a = left[index], b = right[index];
+    let order;
+    if (Number.isFinite(a.number) && Number.isFinite(b.number)) order = a.number - b.number;
+    else if (Number.isFinite(a.number) !== Number.isFinite(b.number)) order = Number.isFinite(a.number) ? -1 : 1;
+    else order = comparePivotLabels(a.text, b.text);
+    if (order) return order;
+  }
+  return 0;
+}
+
+const pivotPartsKey = parts => JSON.stringify(parts.map(({ text, number }) => [text, number]));
+
 const emptyPivotStats = () => ({ count: 0, total: 0, min: Infinity, max: -Infinity });
 
 function combinePivotStats(target, source) {
@@ -23,9 +37,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
+  const multiAxis = preset?.multiAxis;
+  const rowFieldCount = multiAxis?.rows.length ?? 1;
   const pageColumn = $('pivotPageColumn'), pageSelect = $('pivotPageValue');
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
-  $('pivotPageColumnLabel').hidden = !preset?.writePivot;
+  $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
   pageSelect.replaceChildren(new Option('All items', ''));
   if (selectedPage !== null) pageSelect.add(new Option(selectedPage, selectedPage, false, true));
   pageSelect.onchange = () => { selectedPage = pageSelect.value || null; update(); };
@@ -54,7 +70,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   filterButton.hidden = !applyFilter;
   let currentMask = '';
   const size = 100;
-  let page = 0, generation = 0, output = [], headers = [], largest = 0;
+  let page = 0, generation = 0, output = [], headers = [], largest = 0, axisColumns = null, axisRows = null;
   let numericValues = new Map();
   function columns(select, extra) {
     select.replaceChildren();
@@ -89,6 +105,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   if (preset) {
     [group.value, pivot.value, value.value] = preset.indices.map(String);
     operation.value = preset.method;
+  }
+  if (multiAxis) {
+    group.selectedOptions[0].textContent = multiAxis.rows.map(index => headings[index]).join(' / ');
+    pivot.selectedOptions[0].textContent = multiAxis.columns.map(index => headings[index]).join(' / ');
+    group.disabled = true;
   }
   function showPageFields() {
     $('pivotPageLabel').hidden = !pageName;
@@ -136,8 +157,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     previous.disabled = page === 0;
     next.disabled = (page + 1) * size >= output.length;
     exportOds.disabled = download.disabled = !output.length;
-    exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1';
-    exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
+    exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1' || rowFieldCount > 1;
+    exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1' || !!multiAxis;
     exportChart.disabled = exportPivot.disabled = false;
     applyPivot.disabled = !output.length || !pivotLayout();
     table.parentElement.scrollTop = 0;
@@ -195,7 +216,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupIndex = Number(group.value), valueIndex = Number(value.value);
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
-    pivot.disabled = value.disabled = operation.disabled = !grouped;
+    pivot.disabled = value.disabled = !grouped || !!multiAxis;
+    operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     const totals = pivotIndex >= 0 ? preset?.grandTotals : null;
     const pageIndex = pageName ? headings.indexOf(pageName) : -1;
@@ -209,6 +231,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       return;
     }
     const groups = new Map(), rows = [], categories = new Set(), pageItems = new Set(), mask = [];
+    const groupParts = multiAxis && new Map(), categoryParts = multiAxis && new Map();
     let scanned = 0, matched = 0;
     const numbers = new Map();
     for await (const row of readRows()) {
@@ -231,8 +254,16 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         rows.push(row.map(cell => cell.text));
         continue;
       }
-      const key = row[groupIndex].text;
-      const category = pivotIndex < 0 ? '' : row[pivotIndex].text;
+      let key = row[groupIndex].text;
+      let category = pivotIndex < 0 ? '' : row[pivotIndex].text;
+      if (multiAxis) {
+        const groupLabels = multiAxis.rows.map(index => row[index]);
+        const columnLabels = multiAxis.columns.map(index => row[index]);
+        key = pivotPartsKey(groupLabels);
+        category = pivotPartsKey(columnLabels);
+        if (!groupParts.has(key)) groupParts.set(key, groupLabels);
+        if (!categoryParts.has(category)) categoryParts.set(category, columnLabels);
+      }
       categories.add(category);
       if (!groups.has(key)) groups.set(key, new Map());
       const groupStats = groups.get(key);
@@ -258,8 +289,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     copyButton.disabled = !copyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
-    if (preset) columns.sort(comparePivotLabels);
-    const width = columns.length + 1 + Number(!!totals?.right);
+    if (multiAxis) columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right)));
+    else if (preset) columns.sort(comparePivotLabels);
+    const width = columns.length + rowFieldCount + Number(!!totals?.right);
     if (width > 1024 || (groups.size + Number(!!totals?.bottom)) * width > 5000000) {
       status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
       table.replaceChildren();
@@ -276,9 +308,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;
     };
-    const orderedGroups = preset ? [...groups].sort(([left], [right]) => comparePivotLabels(left, right)) : groups;
+    let orderedGroups = groups;
+    if (multiAxis) orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right)));
+    else if (preset) orderedGroups = [...groups].sort(([left], [right]) => comparePivotLabels(left, right));
     for (const [key, values] of orderedGroups) {
-      const fields = [key];
+      const fields = multiAxis ? groupParts.get(key).map(part => part.text) : [key];
       const rowTotal = totals?.right ? emptyPivotStats() : null;
       for (const [index, column] of columns.entries()) {
         const stats = values.get(column);
@@ -294,12 +328,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       rows.push(fields);
     }
     if (columnTotals && groups.size) {
-      const row = [totals.bottomLabel || 'Total Result', ...columnTotals.map(showAggregate)];
+      const row = [totals.bottomLabel || 'Total Result', ...Array(rowFieldCount - 1).fill(''), ...columnTotals.map(showAggregate)];
       if (totals.right) row.push(showAggregate(columnTotals.reduce(combinePivotStats, emptyPivotStats())));
       rows.push(row);
     }
     headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
       ? [method + ' of ' + headings[valueIndex]] : columns)] : headings;
+    axisColumns = multiAxis ? columns.map(key => categoryParts.get(key)) : null;
+    axisRows = multiAxis ? orderedGroups.map(([key]) => groupParts.get(key)) : null;
+    if (multiAxis) headers = [...multiAxis.rows.map(index => headings[index]), ...axisColumns.map(parts => parts.map(part => part.text).join(' / '))];
     if (totals?.right) headers.push(totals.rightLabel || 'Total Result');
     output = rows;
     numericValues = numbers;
@@ -359,7 +396,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot(headers, output, operation.value, pivotLayout(), pageName, selectedPage, () => generation === run);
+      await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage, axisColumns, axisRows },
+        () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
       if (generation === run) {
@@ -432,8 +470,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         if (row >= 0 && !grouped && numericValues.has(row * headings.length + i)) {
           return 'n' + numericValues.get(row * headings.length + i);
         }
+        const axisNumber = axisRows?.[row]?.[i]?.number;
+        if (Number.isFinite(axisNumber)) return 'n' + axisNumber;
         if (field === '') return '';
-        const type = grouped && row >= 0 && i > 0 ? 'n' : 't';
+        const type = grouped && row >= 0 && i >= rowFieldCount ? 'n' : 't';
         return type + field.replace(/[\r\n\t\f]/g, ' ');
       }).join('\t');
       // New pivot exports use the existing layout without grand totals.

@@ -1429,7 +1429,11 @@
     if (version !== documentVersion) return;
     const indices = preset?.fields.map(name => headings.indexOf(name));
     const page = preset?.page && { ...preset.page, index: headings.indexOf(preset.page.name) };
-    if (indices?.includes(-1) || page?.index === -1) {
+    const multiAxis = preset?.multiAxis && {
+      rows: preset.multiAxis.rows.map(name => headings.indexOf(name)),
+      columns: preset.multiAxis.columns.map(name => headings.indexOf(name)),
+    };
+    if (indices?.includes(-1) || page?.index === -1 || multiAxis?.rows.includes(-1) || multiAxis?.columns.includes(-1)) {
       say('The pivot fields no longer match the source headings.', true);
       return;
     }
@@ -1462,9 +1466,13 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
-      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page,
-      writePivot: preset.outputRange ? (headers, rows, method, fields, pageName, selectedPage, current) =>
-        refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, () => current() && version === documentVersion) : null,
+      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
+      writePivot: preset.outputRange ? (result, current) => {
+        const isCurrent = () => current() && version === documentVersion;
+        const { headers, rows, method, fields, pageName, selectedPage, axisColumns, axisRows } = result;
+        return multiAxis ? refreshMultiAxisPivot(preset, headers, rows, method, axisColumns, axisRows, isCurrent)
+          : refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, isCurrent);
+      } : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
       if (version !== documentVersion) return;
       const area = [source, range.r1 + 1, range.c1, range.c2];
@@ -1667,6 +1675,49 @@
     const header = Array.from({ length: headerRows }, (_, index) => r + index)
       .find(row => cell(row, c) === rowField && (width === 1 || cell(row, c + 1)));
     return { header, cell };
+  }
+
+  async function refreshMultiAxisPivot(preset, headers, rows, method, axisColumns, axisRows, current) {
+    const { source, r, c, height, width } = preset.outputRange;
+    const rowFields = preset.multiAxis.rows, columnFields = preset.multiAxis.columns;
+    const { header, cell } = await readPivotHead(preset.outputRange, rowFields[0]);
+    const captionRow = header - columnFields.length;
+    if (header === undefined || captionRow < r) throw new Error('The saved pivot headings could not be matched.');
+    if (!current()) return;
+    const rowFieldsCount = rowFields.length;
+    const reportWidth = Math.max(headers.length, rowFieldsCount + columnFields.length);
+    const text = value => value ? 't' + value : '';
+    const member = part => Number.isFinite(part.number) ? 'n' + part.number : text(part.text);
+    const blankRow = () => Array(reportWidth).fill('');
+    const prefix = Array.from({ length: captionRow - r }, (_, row) => blankRow().map((_, col) => text(cell(r + row, c + col))));
+    const caption = blankRow();
+    caption[0] = text(method === preset.method ? cell(captionRow, c) : method + ' - ' + preset.fields[2]);
+    columnFields.forEach((field, column) => { caption[rowFieldsCount + column] = text(field); });
+    const repeated = (labels, previous, level) => previous && labels.slice(0, level + 1)
+      .every((value, i) => value.text === previous[i].text && value.number === previous[i].number);
+    const top = columnFields.map((_, level) => {
+      const row = blankRow(), last = level === columnFields.length - 1;
+      if (last) rowFields.forEach((field, column) => { row[column] = text(field); });
+      for (const [index, parts] of axisColumns.entries()) {
+        if (last || !repeated(parts, axisColumns[index - 1], level)) row[rowFieldsCount + index] = member(parts[level]);
+      }
+      if (level === 0 && preset.grandTotals.right) row[rowFieldsCount + axisColumns.length] = text(preset.grandTotals.rightLabel || 'Total Result');
+      return row;
+    });
+    const body = rows.map((parts, index) => blankRow().map((_, column) => {
+      const value = parts[column] || '';
+      if (column >= rowFieldsCount) return value ? 'n' + value : '';
+      const labels = axisRows[index];
+      if (!labels) return text(value);
+      return column === rowFieldsCount - 1 || !repeated(labels, axisRows[index - 1], column) ? member(labels[column]) : '';
+    }));
+    const report = [...prefix, caption, ...top, ...body];
+    const bytes = enc.encode(preset.name + '\n' + report.map(row => row.join('\t')).join('\n'));
+    const coordinates = [source, r, c, r + height - 1, c + width - 1, r + report.length - 1, c + reportWidth - 1];
+    const result = method === preset.method
+      ? await run('Updated pivot values', () => send('wb_resize_pivot', bytes, ...coordinates))
+      : await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, pivotMethods.indexOf(method)));
+    if (result < 0) throw new Error(msg.textContent);
   }
 
   async function refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, current) {
@@ -2623,7 +2674,10 @@
       const grandTotals = { ...pivot.grandTotals };
       if (outputRange && grandTotals.right) {
         const { header, cell } = await readPivotHead(outputRange, fields[0]);
-        if (header !== undefined) grandTotals.rightLabel = cell(header, outputRange.c + outputRange.width - 1);
+        if (header !== undefined) {
+          const firstHeading = header - (pivot.multiAxis?.columns.length ?? 1) + 1;
+          grandTotals.rightLabel = cell(firstHeading, outputRange.c + outputRange.width - 1);
+        }
       }
       if (outputRange && grandTotals.bottom) {
         const labels = new Map(), bottom = outputRange.r + outputRange.height - 1;
