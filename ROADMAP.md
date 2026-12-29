@@ -91,7 +91,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   array block. Supported native arrays reopen with live results and retain their anchor
   formula on save. The concatenation operator can join text element by element
   in a matrix formula or within a `SUMPRODUCT` condition. Explicit matrices can
-  apply `ABS`, `SQRT`, `COS`, `LEN` and `ISNUMBER` to each cell.
+  apply `ABS`, `SQRT`, `COS`, `LEN` and `ISNUMBER` to each cell. Rounding,
+  `MOD`, `POWER`, `LEFT`, `RIGHT` and `MID` also accept worksheet ranges as
+  elementwise arguments. `UPPER` works across the input array.
   `FREQUENCY` follows
   OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
