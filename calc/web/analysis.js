@@ -18,9 +18,15 @@ function comparePivotParts(left, right) {
 const pivotPartsKey = parts => JSON.stringify(parts.map(({ text, number }) => [text, number]));
 const samePivotPart = (left, right) => left.text === right.text && left.number === right.number;
 
-const emptyPivotStats = () => ({ count: 0, countValues: 0, total: 0, product: 1, min: Infinity, max: -Infinity });
+const emptyPivotStats = () => ({ count: 0, countValues: 0, total: 0, product: 1, min: Infinity, max: -Infinity, squaredDeviations: 0 });
+const subtotalLabels = { 'Count values': 'Count', StDevP: 'StDev', VarP: 'Var' };
 
 function combinePivotStats(target, source) {
+  if (target.count && source.count) {
+    const difference = target.total / target.count - source.total / source.count;
+    target.squaredDeviations += difference ** 2 * target.count * source.count / (target.count + source.count);
+  }
+  target.squaredDeviations += source.squaredDeviations;
   target.count += source.count;
   target.countValues += source.countValues;
   target.total += source.total;
@@ -42,7 +48,7 @@ function pivotAxisEntries(keys, labels, subtotals, measure) {
     const members = keys.slice(start, index + 1);
     for (const subtotal of subtotals) {
       const method = subtotal === 'Auto' ? null : subtotal;
-      const label = method === 'Count values' ? 'Count' : method;
+      const label = subtotalLabels[method] || method;
       const caption = label ? `${label} - ${measure}` : 'Result';
       const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' ' + caption : '', number: null }));
       expanded.push({ parts, keys: members, method, functionCount: subtotals.length });
@@ -317,6 +323,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const stats = groupStats.get(category), cell = row[valueIndex], amount = cell.number;
       if (cell.kind) stats.countValues++;
       if (amount !== null) {
+        if (stats.count) {
+          const difference = amount - stats.total / stats.count;
+          stats.squaredDeviations += difference ** 2 * stats.count / (stats.count + 1);
+        }
         stats.count++;
         stats.total += amount;
         stats.product *= amount;
@@ -360,6 +370,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (aggregation === 'Average') result = stats.total / stats.count;
       if (aggregation === 'Min') result = stats.min;
       if (aggregation === 'Max') result = stats.max;
+      if (aggregation === 'StDev' || aggregation === 'StDevP' || aggregation === 'Var' || aggregation === 'VarP') {
+        if (!stats.count) return '';
+        const divisor = stats.count - Number(aggregation === 'StDev' || aggregation === 'Var');
+        if (!divisor) return '#VALUE!';
+        const variance = stats.squaredDeviations / divisor;
+        result = aggregation.startsWith('StDev') ? Math.sqrt(variance) : variance;
+      }
       const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
       largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;

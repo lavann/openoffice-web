@@ -173,6 +173,10 @@ fn build(a: &CellAttrs, text: String, null_date: i64) -> Result<Option<Data>, St
         let f = xml::unescape(raw);
         let (body, odf) = if let Some(b) = f.strip_prefix("of:=").or_else(|| f.strip_prefix("oooc:=")) {
             (b, true)
+        } else if let Some(b) = f.strip_prefix("of:").or_else(|| f.strip_prefix("oooc:"))
+            .filter(|body| value::err_from_string(body).is_some())
+        {
+            (b, true)
         } else if let Some(b) = f.strip_prefix('=') {
             (b, true)
         } else if let Some(i) = f.find(":=") {
@@ -1609,7 +1613,14 @@ fn write_formula_attributes(wb: &Workbook, fc: &FCell, prefix: &str, out: &mut S
         attr("table:number-matrix-rows-spanned", &(area.r2 - area.r1 + 1).to_string(), out);
         attr("table:number-matrix-columns-spanned", &(area.c2 - area.c1 + 1).to_string(), out);
     }
-    attr("table:formula", &format!("{}{}", prefix, wb.formula_text(fc, true)), out);
+    let body = wb.formula_text(fc, true);
+    // Native pivot error cells have a formula namespace and a literal error, without '='.
+    let prefix = if body == "#VALUE!" && matches!(prefix, "of:=" | "oooc:=") {
+        prefix.trim_end_matches('=')
+    } else {
+        prefix
+    };
+    attr("table:formula", &format!("{prefix}{body}"), out);
 }
 
 fn write_cell(wb: &Workbook, cell: &Cell, prefix: &str, style: bool, with_result: bool, out: &mut String) {

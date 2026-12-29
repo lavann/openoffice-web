@@ -272,7 +272,8 @@ const CalcDisplay = (() => {
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
-      const subtotalMethods = { ...methods, auto: 'Auto', count: 'Count values', product: 'Product' };
+      const subtotalMethods = { ...methods, auto: 'Auto', count: 'Count values', product: 'Product',
+        stdev: 'StDev', stdevp: 'StDevP', var: 'Var', varp: 'VarP' };
       function axis(fields) {
         let outerSubtotals = [];
         for (const [index, field] of fields.entries()) {

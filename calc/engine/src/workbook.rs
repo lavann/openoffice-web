@@ -1632,7 +1632,7 @@ impl Workbook {
         let rows: Vec<Vec<&str>> = data.split('\n').map(|line| line.split('\t').collect()).collect();
         if rows.len() != (new.r2 - new.r1 + 1) as usize || rows.iter().any(|row| {
             row.len() != (new.c2 - new.c1 + 1) as usize || row.iter().any(|field| {
-                !field.is_empty() && !field.starts_with('t')
+                !field.is_empty() && *field != "e#VALUE!" && !field.starts_with('t')
                     && !field.strip_prefix('n').is_some_and(|n| n.parse::<f64>().is_ok_and(f64::is_finite))
             })
         }) {
@@ -1646,6 +1646,8 @@ impl Workbook {
                     self.set_deferred(report.sheet, r, c, &format!("'{text}"))?;
                 } else if let Some(number) = field.strip_prefix('n') {
                     self.set_deferred(report.sheet, r, c, number)?;
+                } else if field == "e#VALUE!" {
+                    self.set_deferred(report.sheet, r, c, "=#VALUE!")?;
                 } else if self.cell(report.sheet, r, c).is_some() {
                     self.set_deferred(report.sheet, r, c, "")?;
                 }
