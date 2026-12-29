@@ -36,6 +36,39 @@ function combinePivotStats(target, source) {
   return target;
 }
 
+function addPivotObservation(stats, cell) {
+  const amount = cell.number;
+  if (cell.kind) stats.countValues++;
+  if (amount === null) return;
+  if (stats.count) {
+    const difference = amount - stats.total / stats.count;
+    stats.squaredDeviations += difference ** 2 * stats.count / (stats.count + 1);
+  }
+  stats.count++;
+  stats.total += amount;
+  stats.product *= amount;
+  stats.min = Math.min(stats.min, amount);
+  stats.max = Math.max(stats.max, amount);
+}
+
+function pivotResult(stats, aggregation) {
+  let result = stats.total;
+  if (aggregation === 'Count') result = stats.count;
+  if (aggregation === 'Count values') result = stats.countValues || NaN;
+  if (aggregation === 'Product') result = stats.count ? stats.product : NaN;
+  if (aggregation === 'Average') result = stats.total / stats.count;
+  if (aggregation === 'Min') result = stats.min;
+  if (aggregation === 'Max') result = stats.max;
+  if (aggregation === 'StDev' || aggregation === 'StDevP' || aggregation === 'Var' || aggregation === 'VarP') {
+    if (!stats.count) return '';
+    const divisor = stats.count - Number(aggregation === 'StDev' || aggregation === 'Var');
+    if (!divisor) return '#VALUE!';
+    const variance = stats.squaredDeviations / divisor;
+    result = aggregation.startsWith('StDev') ? Math.sqrt(variance) : variance;
+  }
+  return Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
+}
+
 function pivotAxisEntries(keys, labels, subtotals, measure) {
   const entries = keys.map(key => ({ key, parts: labels.get(key) }));
   if (!subtotals.length) return entries;
@@ -365,19 +398,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (!groupStats.has(category)) {
         groupStats.set(category, emptyPivotStats());
       }
-      const stats = groupStats.get(category), cell = row[valueIndex], amount = cell.number;
-      if (cell.kind) stats.countValues++;
-      if (amount !== null) {
-        if (stats.count) {
-          const difference = amount - stats.total / stats.count;
-          stats.squaredDeviations += difference ** 2 * stats.count / (stats.count + 1);
-        }
-        stats.count++;
-        stats.total += amount;
-        stats.product *= amount;
-        stats.min = Math.min(stats.min, amount);
-        stats.max = Math.max(stats.max, amount);
-      }
+      addPivotObservation(groupStats.get(category), row[valueIndex]);
     }
     if (run !== generation) return;
     if (pageIndex >= 0) {
@@ -408,22 +429,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     const columnTotals = totals?.bottom ? shownColumns.map(emptyPivotStats) : null;
     const showAggregate = (stats, aggregation = method) => {
-      let result = stats.total;
-      if (aggregation === 'Count') result = stats.count;
-      if (aggregation === 'Count values') result = stats.countValues || NaN;
-      if (aggregation === 'Product') result = stats.count ? stats.product : NaN;
-      if (aggregation === 'Average') result = stats.total / stats.count;
-      if (aggregation === 'Min') result = stats.min;
-      if (aggregation === 'Max') result = stats.max;
-      if (aggregation === 'StDev' || aggregation === 'StDevP' || aggregation === 'Var' || aggregation === 'VarP') {
-        if (!stats.count) return '';
-        const divisor = stats.count - Number(aggregation === 'StDev' || aggregation === 'Var');
-        if (!divisor) return '#VALUE!';
-        const variance = stats.squaredDeviations / divisor;
-        result = aggregation.startsWith('StDev') ? Math.sqrt(variance) : variance;
-      }
-      const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
-      largest = Math.max(largest, Math.abs(Number(shown)));
+      const shown = pivotResult(stats, aggregation);
+      if (shown !== '#VALUE!') largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;
     };
     for (const row of axisRows || orderedGroups) {

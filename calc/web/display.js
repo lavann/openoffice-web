@@ -263,12 +263,12 @@ const CalcDisplay = (() => {
     const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
       const source = elements(table).find(node => is(node, 'table', 'source-cell-range'));
       if (!source) return [];
-      const fields = elements(table).filter(node => is(node, 'table', 'data-pilot-field')
-        && attr(node, 'table', 'is-data-layout-field') !== 'true');
+      const savedFields = elements(table).filter(node => is(node, 'table', 'data-pilot-field'));
+      const fields = savedFields.filter(node => attr(node, 'table', 'is-data-layout-field') !== 'true');
       const select = axis => fields.filter(node => attr(node, 'table', 'orientation') === axis);
       const rows = select('row'), columns = select('column'), values = select('data');
       const pages = select('page');
-      if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || values.length !== 1 || pages.length > 1) return [];
+      if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || !values.length || pages.length > 1) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
@@ -294,8 +294,11 @@ const CalcDisplay = (() => {
       }
       const rowAxis = axis(rows), columnAxis = axis(columns);
       if (multipleFields && (!rowAxis || !columnAxis)) return [];
-      const method = methods[attr(values[0], 'table', 'function')];
-      if (!method || all(source, 'table', 'filter').length) return [];
+      const measures = values.map(field => ({ name: name(field), method: methods[attr(field, 'table', 'function')] }));
+      const dataLayout = savedFields.find(field => attr(field, 'table', 'is-data-layout-field') === 'true');
+      if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
+      if (measures.length > 1 && (multipleFields || pages.length || !rowAxis || !columnAxis
+        || (dataLayout && attr(dataLayout, 'table', 'orientation') !== 'row'))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
@@ -309,7 +312,8 @@ const CalcDisplay = (() => {
         multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
-        method,
+        method: measures[0].method,
+        measures: measures.length > 1 ? measures : null,
       }];
     });
     const freeze = readFreeze(xml(settingsText));

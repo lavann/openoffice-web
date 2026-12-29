@@ -1759,6 +1759,101 @@
     return { header, cell };
   }
 
+  async function refreshNativePivotMeasures(pivot, input, output, current) {
+    if (!output) throw new Error('The saved pivot needs an editable output range.');
+    const measures = pivot.measures;
+    const emptyMeasures = () => measures.map(emptyPivotStats);
+    const text = value => value ? 't' + value : '';
+    const member = cell => Number.isFinite(cell.number) ? 'n' + cell.number : text(cell.text);
+    const result = (stats, index) => {
+      const value = stats ? pivotResult(stats, measures[index].method) : '';
+      return !value ? '' : (value === '#VALUE!' ? 'e' : 'n') + value;
+    };
+    const { header, cell } = await readPivotHead(output, pivot.fields[0]);
+    if (header === undefined || header <= output.r || output.height < measures.length) {
+      throw new Error('The saved pivot headings could not be matched.');
+    }
+    const captions = new Map(), totalCaptions = new Map(), fieldCells = new Map();
+    await Promise.all([
+      screenCells(output.source, header + 1, output.c + 1, measures.length, 1, captions),
+      pivot.grandTotals.bottom && screenCells(output.source, output.r + output.height - measures.length,
+        output.c, measures.length, 1, totalCaptions),
+      screenCells(input.source, input.r, input.c, 1, input.width, fieldCells),
+    ]);
+    const headings = Array.from({ length: input.width }, (_, index) => fieldCells.get(input.r * MAX_COL + input.c + index)?.text);
+    const indexes = [pivot.fields[0], pivot.fields[1], ...measures.map(measure => measure.name)].map(name => headings.indexOf(name));
+    if (indexes.includes(-1)) throw new Error('The pivot fields no longer match the source headings.');
+
+    const rowGroups = new Map(), columnLabels = new Map();
+    for (let row = input.r + 1; row < input.r + input.height; row += 256) {
+      const batch = new Map(), count = Math.min(256, input.r + input.height - row);
+      await screenCells(input.source, row, input.c, count, input.width, batch);
+      if (!current()) return;
+      for (let at = row; at < row + count; at++) {
+        const [rowLabel, columnLabel, ...values] = indexes.map(index => {
+          const item = batch.get(at * MAX_COL + input.c + index);
+          return item ? { text: item.text, number: item.raw === '' ? null : Number(item.raw), kind: item.kind }
+            : { text: '', number: null };
+        });
+        const rowKey = pivotPartsKey([rowLabel]), columnKey = pivotPartsKey([columnLabel]);
+        if (!rowGroups.has(rowKey)) rowGroups.set(rowKey, { label: rowLabel, columns: new Map() });
+        if (!columnLabels.has(columnKey)) columnLabels.set(columnKey, columnLabel);
+        const columns = rowGroups.get(rowKey).columns;
+        if (!columns.has(columnKey)) columns.set(columnKey, emptyMeasures());
+        values.forEach((value, index) => addPivotObservation(columns.get(columnKey)[index], value));
+      }
+    }
+    const rows = [...rowGroups.values()].sort((left, right) => comparePivotParts([left.label], [right.label]));
+    const columns = [...columnLabels].sort(([, left], [, right]) => comparePivotParts([left], [right]));
+    const { right, bottom } = pivot.grandTotals;
+    const width = 2 + columns.length + Number(right);
+    const height = header - output.r + 1 + measures.length * (rows.length + Number(bottom));
+    if (output.c + width > MAX_COL || output.r + height > MAX_ROW || width * height > 5000000) {
+      throw new Error('The refreshed pivot would exceed the worksheet limits.');
+    }
+
+    const oldCell = (row, col) => text(cell(row, output.c + col));
+    const report = Array.from({ length: header - output.r - 1 }, (_, row) =>
+      Array.from({ length: width }, (_, col) => oldCell(output.r + row, col)));
+    report.push(Array.from({ length: width }, (_, col) => col === 2 ? text(pivot.fields[1]) : ''));
+    const headingsRow = [text(pivot.fields[0]), oldCell(header, 1), ...columns.map(([, label]) => member(label))];
+    if (right) headingsRow.push(oldCell(header, output.width - 1) || text('Total Result'));
+    report.push(headingsRow);
+    const columnTotals = columns.map(emptyMeasures);
+    const grandTotals = emptyMeasures();
+    const measureNames = measures.map((measure, index) => captions.get((header + 1 + index) * MAX_COL + output.c + 1)?.text
+      || `${measure.method} - ${measure.name}`);
+    for (const row of rows) {
+      measures.forEach((_, index) => {
+        const rowTotal = emptyPivotStats();
+        const entries = [index === 0 ? member(row.label) : '', text(measureNames[index])];
+        columns.forEach(([key], column) => {
+          const stats = row.columns.get(key)?.[index];
+          entries.push(result(stats, index));
+          if (stats) {
+            combinePivotStats(rowTotal, stats);
+            combinePivotStats(columnTotals[column][index], stats);
+          }
+        });
+        if (right) entries.push(result(rowTotal, index));
+        combinePivotStats(grandTotals[index], rowTotal);
+        report.push(entries);
+      });
+    }
+    if (bottom) {
+      measures.forEach((_, index) => {
+        const oldLabel = totalCaptions.get((output.r + output.height - measures.length + index) * MAX_COL + output.c)?.text;
+        const entries = [text(oldLabel || 'Total ' + measureNames[index]), '', ...columnTotals.map(stats => result(stats[index], index))];
+        if (right) entries.push(result(grandTotals[index], index));
+        report.push(entries);
+      });
+    }
+    if (!current()) return;
+    const bytes = enc.encode(pivot.name + '\n' + report.map(row => row.join('\t')).join('\n'));
+    await run('Refreshed pivot measures', () => send('wb_resize_pivot', bytes, output.source, output.r, output.c,
+      output.r + output.height - 1, output.c + output.width - 1, output.r + report.length - 1, output.c + width - 1));
+  }
+
   function updatePivotPagePrefix(prefix, width, preset, pageName, selectedPage) {
     const text = value => value ? 't' + value : '';
     const pageRow = () => Array.from({ length: width }, (_, index) => index === 0 ? text(pageName)
@@ -2799,7 +2894,9 @@
   $('analyse').addEventListener('click', () => analyse());
   $('refreshPivot').addEventListener('click', async () => {
     try {
+      await finishEdit();
       const version = documentVersion;
+      const request = refreshRequest;
       const pivot = display.pivots[Number($('pivots').value)];
       const { source, r, c, height, width } = currentLocalRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
@@ -2812,6 +2909,11 @@
         (source === outputRange.source && r < outputRange.r + outputRange.height && outputRange.r < r + height
           && c < outputRange.c + outputRange.width && outputRange.c < c + width))) {
         outputRange = null;
+      }
+      if (pivot.measures) {
+        await refreshNativePivotMeasures(pivot, { source, r, c, height, width }, outputRange,
+          () => version === documentVersion && request === refreshRequest);
+        return;
       }
       const method = pivotMethods[edited?.[6]] || pivot.method;
       const fields = edited?.[7] || pivot.fields;
