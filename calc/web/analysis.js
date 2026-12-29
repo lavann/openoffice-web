@@ -28,19 +28,22 @@ function combinePivotStats(target, source) {
   return target;
 }
 
-function pivotAxisEntries(keys, labels, subtotal, measure) {
+function pivotAxisEntries(keys, labels, subtotals, measure) {
   const entries = keys.map(key => ({ key, parts: labels.get(key) }));
-  if (!subtotal) return entries;
-  const method = subtotal === 'Auto' ? null : subtotal;
-  const caption = method ? `${method} - ${measure}` : 'Result';
+  if (!subtotals.length) return entries;
   const expanded = [];
   let start = 0;
   for (const [index, entry] of entries.entries()) {
     expanded.push(entry);
     const next = entries[index + 1];
     if (next && samePivotPart(entry.parts[0], next.parts[0])) continue;
-    const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' ' + caption : '', number: null }));
-    expanded.push({ parts, keys: keys.slice(start, index + 1), method });
+    const members = keys.slice(start, index + 1);
+    for (const subtotal of subtotals) {
+      const method = subtotal === 'Auto' ? null : subtotal;
+      const caption = method ? `${method} - ${measure}` : 'Result';
+      const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' ' + caption : '', number: null }));
+      expanded.push({ parts, keys: members, method, functionCount: subtotals.length });
+    }
     start = index + 1;
   }
   return expanded;
@@ -363,7 +366,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       for (const [index, column] of shownColumns.entries()) {
         const subtotalColumn = multiAxis && column.keys;
         const columnMethod = subtotalColumn && column.method;
-        if (rowMethod && columnMethod && rowMethod !== columnMethod) {
+        // Several column functions leave explicit subtotal crossings empty.
+        if (rowMethod && columnMethod && (rowMethod !== columnMethod || column.functionCount > 1)) {
           fields.push('');
           continue;
         }

@@ -272,7 +272,7 @@ const CalcDisplay = (() => {
       const multipleFields = rows.length > 1 || columns.length > 1;
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
       function axis(fields) {
-        let outerSubtotal = null;
+        let outerSubtotals = [];
         for (const [index, field] of fields.entries()) {
           const levels = all(field, 'table', 'data-pilot-level');
           if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
@@ -280,13 +280,16 @@ const CalcDisplay = (() => {
           if (!children.length) continue;
           const [container] = children;
           const entries = elements(container);
-          const code = attr(entries[0], 'table', 'function');
-          const subtotal = code === 'auto' ? 'Auto' : methods[code];
-          if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals') || entries.length !== 1
-            || !is(entries[0], 'table', 'data-pilot-subtotal') || !subtotal) return null;
-          if (index === 0 && fields.length > 1) outerSubtotal = subtotal;
+          if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals')
+            || entries.some(entry => !is(entry, 'table', 'data-pilot-subtotal'))) return null;
+          const subtotals = entries.map(entry => {
+            const code = attr(entry, 'table', 'function');
+            return code === 'auto' ? 'Auto' : methods[code];
+          });
+          if (subtotals.some(method => typeof method !== 'string')) return null;
+          if (index === 0 && fields.length > 1) outerSubtotals = subtotals;
         }
-        return { fields: fields.map(name), outerSubtotal };
+        return { fields: fields.map(name), outerSubtotals };
       }
       const rowAxis = multipleFields && axis(rows), columnAxis = multipleFields && axis(columns);
       if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
@@ -301,7 +304,7 @@ const CalcDisplay = (() => {
         fields: [rows[0], columns[0], values[0]].map(name),
         availableFields: fields.map(name).filter(Boolean),
         multiAxis: multipleFields ? { rows: rowAxis.fields, columns: columnAxis.fields,
-          rowSubtotals: rowAxis.outerSubtotal, columnSubtotals: columnAxis.outerSubtotal } : null,
+          rowSubtotals: rowAxis.outerSubtotals, columnSubtotals: columnAxis.outerSubtotals } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method,
