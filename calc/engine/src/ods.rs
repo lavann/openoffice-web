@@ -434,7 +434,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                         wb.row_outlines.push(RowOutline {
                             sheet: sheet.unwrap_or_default(), index: outline_index,
                             start: row.min(MAX_ROW), end: row.min(MAX_ROW), level,
-                            saved_collapsed: collapsed, collapsed,
+                            saved_collapsed: collapsed, collapsed, authored: false,
                         });
                     }
                     outline_index += 1;
@@ -1982,9 +1982,35 @@ fn resized_row_style(name: &str, pixels: u32, template: Option<(&str, &str)>, ou
     Ok(())
 }
 
-fn subtotal_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<(u32, bool)>>, String> {
+#[derive(Clone, Copy)]
+struct RowOutlineEdge {
+    row: u32,
+    open: bool,
+    span: u32,
+    collapsed: bool,
+}
+
+fn add_outline_edges(edges: &mut Vec<RowOutlineEdge>, start: u32, end: u32, collapsed: bool) {
+    edges.extend([
+        RowOutlineEdge { row: start, open: true, span: end - start, collapsed },
+        RowOutlineEdge { row: end, open: false, span: end - start, collapsed },
+    ]);
+}
+
+fn write_outline_edge(edge: RowOutlineEdge, output: &mut String) {
+    if edge.open {
+        output.push_str("<table:table-row-group");
+        if edge.collapsed { attr("table:display", "false", output); }
+        output.push('>');
+    } else {
+        output.push_str("</table:table-row-group>");
+    }
+}
+
+fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>>, String> {
     let mut edges = vec![Vec::new(); wb.sheets.len()];
-    if wb.subtotal_settings.is_empty() {
+    let authored = || wb.row_outlines.iter().filter(|group| group.authored);
+    if wb.subtotal_settings.is_empty() && authored().next().is_none() {
         return Ok(edges);
     }
     // An authored row group must fit between existing row containers. An
@@ -2027,27 +2053,51 @@ fn subtotal_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<(u32, bool
             continue;
         }
         occupied[sheet].push((start, end));
-        edges[sheet].extend([(start, true), (end, false)]);
+        add_outline_edges(&mut edges[sheet], start, end, false);
         for &(first, last) in &subtotal.detail_groups {
             if start <= first && first < last && last <= end {
-                edges[sheet].extend([(first, true), (last, false)]);
+                add_outline_edges(&mut edges[sheet], first, last, false);
             }
         }
     }
+    for group in authored() {
+        let sheet = group.sheet as usize;
+        if occupied[sheet].iter().any(|&(start, end)| {
+            start < group.end && group.start < end
+                && !(start <= group.start && group.end <= end)
+                && !(group.start < start && end < group.end)
+        }) {
+            return Err("The selected outline crosses a saved row container.".into());
+        }
+        add_outline_edges(&mut edges[sheet], group.start, group.end, group.collapsed);
+    }
     for positions in &mut edges {
-        positions.sort_unstable();
+        positions.sort_unstable_by_key(|edge| (edge.row, edge.open, std::cmp::Reverse(edge.span)));
+        let mut ends = Vec::new();
+        for edge in positions {
+            if edge.open {
+                let end = edge.row + edge.span;
+                if ends.last().is_some_and(|&parent| end > parent) {
+                    return Err("The selected outline crosses a subtotal group.".into());
+                }
+                ends.push(end);
+            } else {
+                ends.pop();
+            }
+        }
     }
     Ok(edges)
 }
 
 fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<String, String> {
     let outline_changes = wb.row_outlines.iter().any(|group| group.collapsed != group.saved_collapsed);
+    let authored_outlines = wb.row_outlines.iter().any(|group| group.authored);
     if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() && wb.heights.is_empty()
-        && wb.subtotal_settings.is_empty() && !outline_changes
+        && wb.subtotal_settings.is_empty() && !outline_changes && !authored_outlines
     {
         return Ok(xml);
     }
-    let outlines = subtotal_outline_edges(&xml, wb)?;
+    let outlines = row_outline_edges(&xml, wb)?;
     let templates = if wb.heights.is_empty() { HashMap::new() } else {
         let before_body = xml.find("<office:body").unwrap_or(xml.len());
         row_style_templates(&[style_xml, &xml[..before_body]])?
@@ -2065,7 +2115,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
     let mut row = 0u32;
     let mut edits = Vec::new();
     let mut filter = None;
-    let mut outline: &[(u32, bool)] = &[];
+    let mut outline: &[RowOutlineEdge] = &[];
     let mut row_groups: Vec<&RowOutline> = Vec::new();
     let mut group_index = 0u32;
     loop {
@@ -2092,9 +2142,30 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                 sheets += 1;
                 row = 0;
             }
-            Ev::End { name: "table:table" } => { edits.clear(); filter = None; outline = &[]; row_groups.clear(); }
+            Ev::End { name: "table:table" } => {
+                if !outline.is_empty() {
+                    output.push_str(&xml[copied..start]);
+                    for &edge in outline {
+                        if edge.row > row {
+                            output.push_str("<table:table-row");
+                            repeat_attr("table:number-rows-repeated", edge.row - row, &mut output);
+                            if row_groups.iter().any(|group| group.collapsed && group.start <= row && row < group.end) {
+                                attr("table:visibility", "collapse", &mut output);
+                            }
+                            output.push_str("><table:table-cell/></table:table-row>");
+                            row = edge.row;
+                        }
+                        write_outline_edge(edge, &mut output);
+                    }
+                    copied = start;
+                }
+                edits.clear();
+                filter = None;
+                outline = &[];
+                row_groups.clear();
+            }
             Ev::Start { name: "table:table-row-group", attrs, empty } => {
-                if let Some(group) = row_groups.iter().find(|group| group.index == group_index && group.start == row
+                if let Some(group) = row_groups.iter().find(|group| !group.authored && group.index == group_index && group.start == row
                     && group.collapsed != group.saved_collapsed)
                 {
                     output.push_str(&xml[copied..start]);
@@ -2121,8 +2192,8 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                 let new_heights = &heights[first_height..heights.partition_point(|&item| item < end)];
                 // Close an outline before leaving this row's container. Open a
                 // new one only once its first row is inside the next container.
-                let (events, remaining_outline) = outline.split_at(outline.partition_point(|&(at, opening)| {
-                    at < end || (at == end && !opening)
+                let (events, remaining_outline) = outline.split_at(outline.partition_point(|edge| {
+                    edge.row < end || (edge.row == end && !edge.open)
                 }));
                 outline = remaining_outline;
                 let overlaps_outline_change = row_groups.iter().any(|group| {
@@ -2149,7 +2220,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                         }
                     }
                     for &r in new_heights { cuts.extend([r, r + 1]); }
-                    cuts.extend(events.iter().map(|&(at, _)| at).filter(|&at| row < at && at < end));
+                    cuts.extend(events.iter().map(|edge| edge.row).filter(|&at| row < at && at < end));
                     if overlaps_outline_change {
                         cuts.extend(row_groups.iter().flat_map(|group| [group.start, group.end]).filter(|at| row < *at && *at < end));
                     }
@@ -2160,9 +2231,9 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                     output.push_str(&xml[copied..start]);
                     let mut pending = events.iter().peekable();
                     for range in cuts.windows(2) {
-                        while let Some(&&(at, opening)) = pending.peek() {
-                            if at > range[0] { break; }
-                            output.push_str(if opening { "<table:table-row-group>" } else { "</table:table-row-group>" });
+                        while let Some(&&edge) = pending.peek() {
+                            if edge.row > range[0] { break; }
+                            write_outline_edge(edge, &mut output);
                             pending.next();
                         }
                         let hidden = wb.override_row_hidden(sheets - 1, range[0]);
@@ -2204,9 +2275,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                         output.push_str(inner);
                         output.push_str("</table:table-row>");
                     }
-                    for &(_, opening) in pending {
-                        output.push_str(if opening { "<table:table-row-group>" } else { "</table:table-row-group>" });
-                    }
+                    for &edge in pending { write_outline_edge(edge, &mut output); }
                     copied = reader.pos();
                 }
                 row = end;

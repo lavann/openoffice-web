@@ -37,7 +37,7 @@
   <button id="resizeRow" type="button">Row height</button>
   <button id="hideRows" type="button" title="Hide selected rows">Hide rows</button>
   <button id="showRows" type="button" title="Show selected rows. Use the address box to select hidden rows.">Show rows</button>
-  <button id="rowOutlines" type="button" hidden>Row outlines</button>
+  <button id="rowOutlines" type="button">Row outlines</button>
   <button id="delRow" type="button" title="Delete the selected rows">&minus; Row</button>
   <button id="insCol" type="button" title="Insert as many columns as are selected, before the selection">+ Column</button>
   <button id="delCol" type="button" title="Delete the selected columns">&minus; Column</button>
@@ -207,6 +207,7 @@
 </dialog>
 <dialog id="rowOutlineDialog" aria-labelledby="rowOutlineTitle">
   <form method="dialog"><strong id="rowOutlineTitle">Row outlines</strong><button>Close</button></form>
+  <button id="groupRows" type="button">Group selected rows</button>
   <ul id="rowOutlineList"></ul>
   <p id="rowOutlineStatus" aria-live="polite"></p>
 </dialog>

@@ -327,6 +327,7 @@ pub(crate) struct RowOutline {
     pub level: usize,
     pub saved_collapsed: bool,
     pub collapsed: bool,
+    pub authored: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -705,6 +706,7 @@ enum Step {
     Group(Vec<Step>),
     SubtotalSettings(Vec<SubtotalSettings>),
     Outline { sheet: u16, index: u32, collapsed: bool },
+    OutlineGroups(Vec<RowOutline>),
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
@@ -1858,6 +1860,41 @@ impl Workbook {
             .map(|edit| edit.hidden)
     }
 
+    pub(crate) fn group_rows(&mut self, sheet: u16, start: u32, end: u32) -> Result<usize, String> {
+        self.check_editable(sheet, start, 0)?;
+        if start >= end || end > MAX_ROW {
+            return Err("Select rows within the sheet to group.".into());
+        }
+        let groups = || self.row_outlines.iter().filter(|group| group.sheet == sheet);
+        let mut level = 1;
+        for group in groups().filter(|group| group.start < end && start < group.end) {
+            if (start, end) == (group.start, group.end) {
+                return Err("The selected rows already form a group.".into());
+            }
+            if group.start <= start && end <= group.end {
+                level += 1;
+            } else {
+                let contains_group = start <= group.start && group.end <= end;
+                let can_wrap = group.authored || (start < group.start && group.end < end);
+                if !contains_group || !can_wrap {
+                    return Err("Group rows inside an existing outline, or select rows on both sides of it.".into());
+                }
+            }
+        }
+        let index = groups().map(|group| group.index).max().map_or(0, |index| index + 1);
+        let before = self.row_outlines.clone();
+        for group in &mut self.row_outlines {
+            if group.sheet == sheet && start <= group.start && group.end <= end {
+                group.level += 1;
+            }
+        }
+        self.row_outlines.push(RowOutline { sheet, index, start, end, level, saved_collapsed: false, collapsed: false, authored: true });
+        self.undo.push(Step::OutlineGroups(before));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        Ok(0)
+    }
+
     pub(crate) fn set_row_outline(&mut self, sheet: u16, index: u32, collapsed: bool) -> Result<usize, String> {
         self.check_editable(sheet, 0, 0)?;
         let group = self.row_outlines.iter_mut().find(|group| group.sheet == sheet && group.index == index)
@@ -1970,6 +2007,10 @@ impl Workbook {
                 let before = self.row_outlines.iter_mut().find(|group| group.sheet == sheet && group.index == index)
                     .map_or(collapsed, |group| std::mem::replace(&mut group.collapsed, collapsed));
                 (Step::Outline { sheet, index, collapsed: before }, 0)
+            }
+            Step::OutlineGroups(groups) => {
+                let before = std::mem::replace(&mut self.row_outlines, groups);
+                (Step::OutlineGroups(before), 0)
             }
             Step::Filter { sheet, before } => {
                 let previous = match before {

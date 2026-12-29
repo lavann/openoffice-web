@@ -2644,6 +2644,32 @@ fn grouped_subtotal_labels_follow_openoffice_defaults() {
 }
 
 #[test]
+fn new_row_groups_roundtrip_with_nested_and_empty_rows() {
+    calc_engine::wb_new();
+    let heading = b"Items";
+    assert!(unsafe { calc_engine::wb_set(0, 0, 0, heading.as_ptr(), heading.len()) } >= 0);
+    assert_eq!(calc_engine::wb_group_rows(0, 2, 4), 0);
+    assert_eq!(calc_engine::wb_group_rows(0, 2, 7), 0);
+    assert_eq!(calc_engine::wb_group_rows(0, 5, 8), -1);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 0, 1), 0);
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(calc_engine::wb_redo() >= 0);
+    assert!(calc_engine::wb_redo() >= 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() };
+    let file = zip::Zip::open(&saved).unwrap();
+    let xml = file.read("content.xml", 1 << 20).unwrap().unwrap();
+    let xml = std::str::from_utf8(&xml).unwrap();
+    assert!(xml.contains("<table:table-row-group><table:table-row-group table:display=\"false\">"));
+    assert!(xml.contains("table:number-rows-repeated=\"2\" table:visibility=\"collapse\""));
+    assert_eq!(unsafe { calc_engine::wb_load(saved.as_ptr(), saved.len()) }, 1);
+    calc_engine::wb_info();
+    let info = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    assert!(std::str::from_utf8(info).unwrap().contains("\"rowOutlines\":[[0,0,2,7,1,false,false],[0,1,2,4,2,true,true]]"));
+}
+
+#[test]
 fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
     use calc_engine::workbook::LineOp;
     let mut wb = Workbook::new();
