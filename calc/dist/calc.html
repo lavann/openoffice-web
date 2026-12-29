@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-HJQVo0UPPuWUKG6LTaq3qXevJgX9oocWT8Ll79UJvF0=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-5xMxp5E69MsaqZpEQe8vz7YTGc40qhgfRi4wOqf0y2k=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -801,7 +801,7 @@ const CalcDisplay = (() => {
         return names;
       }
       const rowAxis = axis(rows), columnAxis = axis(columns);
-      if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
+      if (multipleFields && (!rowAxis || !columnAxis)) return [];
       const method = methods[attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
@@ -1334,6 +1334,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
   $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
   pageSelect.replaceChildren(new Option('All items', ''));
+  pageSelect.disabled = !!savedAxes;
   if (selectedPage !== null) pageSelect.add(new Option(selectedPage, selectedPage, false, true));
   pageSelect.onchange = () => { selectedPage = pageSelect.value || null; update(); };
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
@@ -1546,7 +1547,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
     pivot.disabled = !grouped || (!!multiAxis && !canEditPivotFields);
-    value.disabled = !grouped || (!!multiAxis && !preset?.writePivot);
+    value.disabled = !grouped || (!!multiAxis && (!preset?.writePivot || !!preset.page));
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     const totals = pivotIndex >= 0 ? preset?.grandTotals : null;
