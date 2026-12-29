@@ -100,7 +100,7 @@
     const next = info.lineOps.filter(op => op[0] === sheet);
     if (widthSheet === sheet && JSON.stringify(next) === JSON.stringify(ops)) return;
     ops = next;
-    const frozen = display?.frozen(sheet);
+    const frozen = display?.frozen(sheet) ?? info.sheets[sheet]?.frozen;
     freezeRows = frozen?.rows || 0;
     freezeCols = frozen?.cols || 0;
     merges = (display?.sheets[sheet]?.merges || []).map(merge => {

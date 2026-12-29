@@ -351,7 +351,11 @@ pub extern "C" fn wb_info() {
             let (rows, cols) = sh.extent();
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
-            s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}}}", rows, cols, sh.protected));
+            s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if sh.frozen_rows != 0 || sh.frozen_columns != 0 {
+                s.push_str(&format!(",\"frozen\":{{\"rows\":{},\"cols\":{}}}", sh.frozen_rows, sh.frozen_columns));
+            }
+            s.push('}');
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
         s.push_str(&format!(",\"nullDate\":{},\"lineOps\":[", wb.null_date));

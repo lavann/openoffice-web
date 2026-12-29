@@ -2566,7 +2566,8 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_created_pivots(content, wb).expect("generated ODS pivot definitions");
     let charts = inserted_charts(wb).expect("validated chart ranges in generated charts");
     let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
-    package_with_charts(&content, &charts)
+    let settings = frozen_view_settings(wb);
+    package_with_charts(&content, &charts, settings.as_deref())
 }
 
 const PIVOT_METHODS: [&str; 5] = ["sum", "countnums", "average", "min", "max"];
@@ -2601,7 +2602,7 @@ pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
 }
 
 fn package_content(content: &str) -> Vec<u8> {
-    package_with_charts(content, &[])
+    package_with_charts(content, &[], None)
 }
 
 struct ChartPart {
@@ -2913,10 +2914,50 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     let content = chart_content(wb, source, kind, "", None, None);
     let charts = [chart_part_document("Chart1/content.xml", source, content, "Analysis chart", 0, &chart_address(wb, source, false))];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
-    Ok(package_with_charts(&content, &charts))
+    Ok(package_with_charts(&content, &charts, None))
 }
 
-fn package_with_charts(content: &str, charts: &[ChartPart]) -> Vec<u8> {
+fn frozen_view_settings(wb: &Workbook) -> Option<String> {
+    let mut tables = String::new();
+    for sheet in wb.sheets.iter().filter(|sheet| sheet.frozen_columns != 0 || sheet.frozen_rows != 0) {
+        let columns = sheet.frozen_columns;
+        let rows = sheet.frozen_rows;
+        tables.push_str("<config:config-item-map-entry");
+        attr("config:name", &sheet.name, &mut tables);
+        tables.push('>');
+        for (name, kind, value) in [
+            ("HorizontalSplitMode", "short", if columns > 0 { 2 } else { 0 }),
+            ("VerticalSplitMode", "short", if rows > 0 { 2 } else { 0 }),
+            ("HorizontalSplitPosition", "int", columns),
+            ("VerticalSplitPosition", "int", rows),
+            ("ActiveSplitRange", "short", u32::from(columns > 0) + 2 * u32::from(rows > 0)),
+            ("PositionLeft", "int", 0),
+            ("PositionRight", "int", columns),
+            ("PositionTop", "int", 0),
+            ("PositionBottom", "int", rows),
+        ] {
+            tables.push_str(&format!("<config:config-item config:name=\"{name}\" config:type=\"{kind}\">{value}</config:config-item>"));
+        }
+        tables.push_str("</config:config-item-map-entry>");
+    }
+    if tables.is_empty() {
+        return None;
+    }
+    let mut settings = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+      <office:document-settings{NAMESPACES} xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"
+        xmlns:ooo="http://openoffice.org/2004/office">
+      <office:settings><config:config-item-set config:name="ooo:view-settings">
+        <config:config-item-map-indexed config:name="Views"><config:config-item-map-entry>
+        <config:config-item config:name="ActiveTable" config:type="string">"#);
+    xml::escape(&wb.sheets[0].name, &mut settings);
+    settings.push_str(r#"</config:config-item><config:config-item-map-named config:name="Tables">"#);
+    settings.push_str(&tables);
+    settings.push_str("</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed>\
+        </config:config-item-set></office:settings></office:document-settings>");
+    Some(settings)
+}
+
+fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>) -> Vec<u8> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>",
@@ -2927,6 +2968,11 @@ fn package_with_charts(content: &str, charts: &[ChartPart]) -> Vec<u8> {
          <meta:generator>openoffice-web calc slice/0.1</meta:generator></office:meta></office:document-meta>",
         NAMESPACES
     );
+    let settings_entry = if settings.is_some() {
+        r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#
+    } else {
+        ""
+    };
     let manifest = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">\
@@ -2934,6 +2980,7 @@ fn package_with_charts(content: &str, charts: &[ChartPart]) -> Vec<u8> {
          <manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>\
          <manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>\
          <manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/>\
+         {settings_entry}\
          </manifest:manifest>",
         MIME
     );
@@ -2946,6 +2993,9 @@ fn package_with_charts(content: &str, charts: &[ChartPart]) -> Vec<u8> {
         ("META-INF/manifest.xml", manifest.as_bytes(), false),
     ];
     entries.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
+    if let Some(settings) = settings {
+        entries.push(("settings.xml", settings.as_bytes(), false));
+    }
     zip::write(&entries)
 }
 
