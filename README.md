@@ -634,10 +634,10 @@ Run in order inside WSL (`01` as root, the rest as user `aoo`); logs are in `/ho
 
 ## Inputs
 
-- Wayfinder documentation, publication `code-evidence-v3`, application `openoffice` (94-page PDF):
+- Wayfinder documentation, publication `code-evidence-v3`, application `openoffice` (1,093-page PDF with a linked appendix of 256 detailed analyses):
   [wayfinder/harten-documentation-92a64fb4f39849a4838b45d5a722b19c.pdf](wayfinder/harten-documentation-92a64fb4f39849a4838b45d5a722b19c.pdf).
 - Wayfinder specification, publication `v9-atelier-specification-manifest/v2`, application
-  `openoffice` (1,566-page PDF: 94 pages of specification, then the evidence index and diagrams):
+  `openoffice` (104-page PDF with the architecture section and without the evidence index):
   [wayfinder/harten-specification-92a64fb4f39849a4838b45d5a722b19c.pdf](wayfinder/harten-specification-92a64fb4f39849a4838b45d5a722b19c.pdf).
 - Source: <https://github.com/apache/openoffice>, branch `trunk`, read through the GitHub API on
   23 December 2026; shallow clone at `19f6143912e9a1abfb022a8a274c3440ff0d3c68` used for validation.
