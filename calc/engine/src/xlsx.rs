@@ -10,6 +10,50 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 const MAX_CELLS: usize = 5_000_000;
+const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
+const PIXELS_PER_HUNDREDTH_MM: f64 = 96.0 / 2540.0;
+
+struct SheetStyles {
+    cell_formats: Vec<Fmt>,
+    digit_width: f64,
+}
+
+fn normal_digit_width(name: &str, point_size: f64) -> f64 {
+    // SpreadsheetML expresses a column's width in the Normal font's maximum digit widths.
+    // These physical widths match the common default fonts on the OpenOffice reference platform.
+    let base = if name.eq_ignore_ascii_case("Arial") || name.eq_ignore_ascii_case("Liberation Sans") {
+        216.0
+    } else {
+        197.0
+    };
+    base * (point_size / 11.0) * PIXELS_PER_HUNDREDTH_MM
+}
+
+fn font_properties(reader: &mut Reader<'_>, empty: bool) -> Result<(String, f64), String> {
+    let mut name = String::new();
+    let mut point_size = 11.0;
+    if !empty {
+        loop {
+            match reader.next()? {
+                Some(Ev::Start { name: element, attrs, empty }) => {
+                    match tag(element) {
+                        "name" => name = xml::attr(attrs, "val").unwrap_or_default().into_owned(),
+                        "sz" => {
+                            point_size = dimension(attrs, "val").filter(|size| (1.0..=409.0).contains(size))
+                                .unwrap_or(point_size);
+                        }
+                        _ => {}
+                    }
+                    if !empty { reader.skip()?; }
+                }
+                Some(Ev::End { name }) if tag(name) == "font" => break,
+                None => return Err("An Excel font is incomplete.".into()),
+                _ => {}
+            }
+        }
+    }
+    Ok((name, point_size))
+}
 
 struct Part {
     kind: String,
@@ -147,14 +191,19 @@ fn basic_format(code: &str) -> Fmt {
     }
 }
 
-fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Vec<Fmt>, String> {
+fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyles, String> {
     let Some(part) = parts.values().find(|part| part.kind == "styles") else {
-        return Ok(Vec::new());
+        return Ok(SheetStyles { cell_formats: Vec::new(), digit_width: normal_digit_width("", 11.0) });
     };
     let text = part_text(package, &part.path)?;
     let mut reader = Reader::new(&text);
     let mut custom = HashMap::new();
-    let mut styles = Vec::new();
+    let mut cell_formats = Vec::new();
+    let mut fonts = Vec::new();
+    let mut base_fonts = Vec::new();
+    let mut normal_style = 0;
+    let mut inside_fonts = false;
+    let mut base_styles = false;
     let mut cell_styles = false;
     while let Some(event) = reader.next()? {
         match event {
@@ -164,10 +213,19 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Vec<Fmt>, 
                         custom.insert(id, basic_format(&code));
                     }
                 }
+                "fonts" => inside_fonts = !empty,
+                "font" if inside_fonts => fonts.push(font_properties(&mut reader, empty)?),
+                "cellStyleXfs" => base_styles = !empty,
+                "xf" if base_styles => base_fonts.push(integer(attrs, "fontId").unwrap_or(0)),
+                "cellStyle" if integer(attrs, "builtinId") == Some(0)
+                    || xml::attr(attrs, "name").is_some_and(|name| name.eq_ignore_ascii_case("Normal")) =>
+                {
+                    normal_style = integer(attrs, "xfId").unwrap_or(0);
+                }
                 "cellXfs" => cell_styles = !empty,
                 "xf" if cell_styles => {
                     let id = integer(attrs, "numFmtId").unwrap_or(0);
-                    styles.push(custom.get(&id).copied().unwrap_or(match id {
+                    cell_formats.push(custom.get(&id).copied().unwrap_or(match id {
                         5..=8 => Fmt::Currency,
                         9..=10 => Fmt::Percent,
                         14..=17 => Fmt::Date,
@@ -179,14 +237,28 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Vec<Fmt>, 
                 _ => {}
             },
             Ev::End { name } if tag(name) == "cellXfs" => cell_styles = false,
+            Ev::End { name } if tag(name) == "cellStyleXfs" => base_styles = false,
+            Ev::End { name } if tag(name) == "fonts" => inside_fonts = false,
             _ => {}
         }
     }
-    Ok(styles)
+    let font = base_fonts.get(normal_style as usize).copied().unwrap_or(0);
+    let digit_width = fonts.get(font as usize).map_or_else(|| normal_digit_width("", 11.0),
+        |(name, point_size)| normal_digit_width(name, *point_size));
+    Ok(SheetStyles { cell_formats, digit_width })
 }
 
 fn integer(attrs: &str, name: &str) -> Option<u32> {
     xml::attr(attrs, name)?.parse().ok()
+}
+
+fn dimension(attrs: &str, name: &str) -> Option<f64> {
+    xml::attr(attrs, name)?.parse().ok()
+}
+
+fn layout_pixels(value: f64, pixels_per_unit: f64) -> Option<u32> {
+    let pixels = value * pixels_per_unit;
+    (pixels > 0.0 && pixels <= 8192.0).then(|| pixels.round().max(1.0) as u32)
 }
 
 fn convert_formula(source: &str) -> String {
@@ -305,20 +377,43 @@ fn compile_formula(wb: &Workbook, source: &str) -> Option<Expr> {
     (!unknown_name).then_some(expression)
 }
 
-fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], styles: &[Fmt],
+fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], styles: &SheetStyles,
     total_cells: &mut usize,
 ) -> Result<usize, String> {
     let mut reader = Reader::new(text);
     let mut pending = Vec::new();
     let (mut row, mut column) = (0u32, 0u32);
     let mut saw_row = false;
+    let mut inside_columns = false;
     while let Some(event) = reader.next()? {
-        let Ev::Start { name, attrs, empty } = event else { continue };
+        let Ev::Start { name, attrs, empty } = event else {
+            if matches!(event, Ev::End { name } if tag(name) == "cols") {
+                inside_columns = false;
+            }
+            continue;
+        };
+        if tag(name) == "cols" {
+            inside_columns = !empty;
+        } else if tag(name) == "col" && inside_columns {
+            let first = integer(attrs, "min").and_then(|index| index.checked_sub(1));
+            let last = integer(attrs, "max").and_then(|index| index.checked_sub(1));
+            let width = dimension(attrs, "width").and_then(|width| layout_pixels(width, styles.digit_width));
+            if let (Some(first), Some(last), Some(width)) = (first, last, width) {
+                for column in first..=last.min(MAX_COL - 1) {
+                    wb.widths.insert((sheet, column), width);
+                }
+            }
+        }
         if tag(name) == "row" {
             row = integer(attrs, "r").and_then(|index| index.checked_sub(1))
                 .unwrap_or_else(|| row.saturating_add(u32::from(saw_row)));
             saw_row = true;
             column = 0;
+            if row < MAX_ROW {
+                if let Some(height) = dimension(attrs, "ht").and_then(|height| layout_pixels(height, PIXELS_PER_POINT)) {
+                    wb.heights.insert((sheet, row), height);
+                }
+            }
         }
         if tag(name) != "c" {
             continue;
@@ -334,7 +429,8 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             return Err("This Excel workbook exceeds Calc's cell limit.".into());
         }
         let kind = xml::attr(attrs, "t").unwrap_or(Cow::Borrowed("n"));
-        let style = styles.get(integer(attrs, "s").unwrap_or(0) as usize).copied().unwrap_or(Fmt::General);
+        let style = styles.cell_formats.get(integer(attrs, "s").unwrap_or(0) as usize)
+            .copied().unwrap_or(Fmt::General);
         let (mut raw, mut inline) = (String::new(), String::new());
         let mut formula = None;
         if !empty {

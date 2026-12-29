@@ -1620,7 +1620,14 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
         out.push_str("</table:table-row>");
         next_row = r + 1;
     }
-    if cells.is_empty() {
+    let last_sized_row = wb.heights.keys().filter(|(index, _)| *index as usize == sheet)
+        .map(|(_, row)| row + 1).max().unwrap_or(0);
+    if last_sized_row > next_row {
+        out.push_str(&format!(
+            "<table:table-row table:number-rows-repeated=\"{}\"><table:table-cell/></table:table-row>",
+            last_sized_row - next_row
+        ));
+    } else if cells.is_empty() {
         out.push_str("<table:table-row><table:table-cell/></table:table-row>");
     }
     out.push_str("</table:table>");

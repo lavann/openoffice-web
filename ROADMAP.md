@@ -18,7 +18,10 @@ running copy of OpenOffice are used only to check the result.
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | In progress | |
 
 Basic `.xlsx` import opens typed worksheets and supported formulas, then saves
-an independent ODS working copy. Wider Excel import coverage and opening
+an independent ODS working copy. It carries over explicitly saved column widths
+and row heights, including sized empty rows. Column widths use the Normal font
+and browser-pixel rounding, verified for Calibri and Arial fixtures. Unspecified
+dimensions use the Calc grid defaults. Wider Excel import coverage and opening
 encrypted files remain open.
 
 ## Known gaps today
