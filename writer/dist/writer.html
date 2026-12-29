@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; script-src 'wasm-unsafe-eval' 'sha256-SZpTbRjpYZXJo3k2vuZDEgyxl8xYg3QlRjxrIbmd/Ho='">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; script-src 'wasm-unsafe-eval' 'sha256-xZYAebtkzPglat8HMiZ2j56XRWUwQCb/qdp78wM0T2I='">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Writer · Hart Office</title>
   <style>:root { font: 15px/1.45 system-ui, sans-serif; color: #182d42; background: #e9edf2; }
@@ -85,6 +85,22 @@ dialog form > div { justify-content: flex-end; }
 .revision button { margin-right: .5rem; }
 #changes { width: min(30rem, 72vw); max-height: 55vh; overflow: auto; }
 #review { color: #284c83; }
+
+#insertOptions { position: fixed; padding: 5px; margin: 0; width: 12rem; border: 1px solid #d2dae3; border-radius: 10px; box-shadow: 0 8px 26px #16284220; }
+#insertOptions:popover-open { display: grid; }
+#insertOptions button { text-align: left; }
+#size { width: 7.5rem; }
+.page { cursor: text; }
+.para { scroll-margin-top: 8rem; scroll-margin-bottom: 3rem; }
+.para[aria-readonly=true] { cursor: default; }
+.page:only-child > .para:first-child:nth-last-child(2):empty::before { opacity: .85; }
+@media screen and (max-width: 38rem) {
+  #filename { order: 5; flex-basis: 100%; padding: 4px; }
+  .brand { margin-right: auto; }
+  .filebar button { padding: 6px; }
+  .tools { font-size: 13px; }
+  .tools button { padding: 6px; }
+}
 </style>
 </head>
 <body>
@@ -93,8 +109,10 @@ dialog form > div { justify-content: flex-end; }
       <div class="brand"><span aria-hidden="true">Aa</span>Writer</div>
       <input id="filename" aria-label="Document name" value="Untitled.odt" maxlength="140">
       <button id="new">New</button>
+      <button id="example">Example</button>
       <button id="open">Open</button>
       <input type="file" id="file" accept=".odt,application/vnd.oasis.opendocument.text" hidden>
+      <button id="print">Print</button>
       <button id="save" class="primary">Save ODT</button>
     </div>
     <div class="tools" role="group" aria-label="Document tools">
@@ -112,6 +130,10 @@ dialog form > div { justify-content: flex-end; }
       <span class="divider"></span>
       <button id="bullet">• Bullets</button>
       <button id="number">1. Numbering</button>
+      <button id="paragraph">Paragraph…</button>
+      <span class="divider"></span>
+      <button id="insertMenu" popovertarget="insertOptions">Insert ▾</button>
+      <div popover id="insertOptions">
       <button id="table">Table</button>
       <button id="addImage">Image</button>
       <input type="file" id="image" accept="image/png,image/jpeg" hidden>
@@ -120,13 +142,30 @@ dialog form > div { justify-content: flex-end; }
       <button id="break">Page break</button>
       <button id="header">Header</button>
       <button id="footer">Footer</button>
+      </div>
       <button id="suggest">Suggest edit</button>
       <button id="review">Review</button>
-      <button id="print">Print</button>
     </div>
   </header>
   <main aria-label="Document" id="document"></main>
   <footer><span id="status" role="status">Starting Writer…</span><span id="count"></span></footer>
+  <dialog id="paragraphDialog">
+    <form method="dialog">
+      <h2>Paragraph formatting</h2>
+      <label>Font <select id="font">
+        <option value="">Use existing font</option>
+        <option>Liberation Serif</option><option>Liberation Sans</option>
+        <option>Liberation Mono</option><option>Arial</option><option>Georgia</option>
+      </select></label>
+      <label>Size (pt) <input id="size" type="number" min="6" max="96" step="0.5" placeholder="Default"></label>
+      <label>Alignment <select id="align">
+        <option value="">Use existing alignment</option><option value="start">Left</option>
+        <option value="center">Centre</option><option value="end">Right</option>
+        <option value="justify">Justify</option>
+      </select></label>
+      <div><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="apply">Apply</button></div>
+    </form>
+  </dialog>
   <dialog id="tableDialog">
     <form method="dialog">
       <h2>Insert table</h2>
@@ -403,6 +442,9 @@ function textFragment(doc, value) {
   function renderInline(node, parent) {
     if (node.nodeType === Node.TEXT_NODE) {
       parent.append(node.data);
+    } else if (is(node, 'text', 'soft-page-break')) {
+      // Layout hints are recomputed by Writer after a paragraph edit.
+      return;
     } else if (is(node, 'text', 's')) {
       parent.append(' '.repeat(Math.min(65536, Math.max(1, Number(attr(node, 'text', 'c')) || 1))));
     } else if (is(node, 'text', 'tab')) {
@@ -461,7 +503,7 @@ function textFragment(doc, value) {
         td.colSpan = Number(attr(cell, 'table', 'number-columns-spanned')) || 1;
         td.rowSpan = Number(attr(cell, 'table', 'number-rows-spanned')) || 1;
         applyStyle(td, properties(cell, 'table-cell'));
-        const readOnly = locked || attr(cell, 'table', 'protected') === 'true'
+        const readOnly = locked || ['true', '1'].includes(attr(cell, 'table', 'protected'))
           || !!attr(cell, 'table', 'formula') || !!attr(cell, 'office', 'value');
         renderBlocks(cell, td, readOnly);
       }
@@ -990,8 +1032,9 @@ function textFragment(doc, value) {
 
   function sync(p) {
     const node = source.get(p);
-    node.replaceChildren();
-    writeInline(p, node);
+    const updated = node.ownerDocument.createDocumentFragment();
+    writeInline(p, updated);
+    node.replaceChildren(updated);
     dirty = true;
     status('Unsaved changes');
     update();
@@ -1225,13 +1268,137 @@ function textFragment(doc, value) {
     if ($('tableDialog').returnValue === 'insert') insertTable(Number($('rows').value), Number($('cols').value));
   };
 
+  function formatParagraph(node, family, size, alignment) {
+    const doc = node.ownerDocument;
+    const current = attr(node, 'text', 'style-name') || 'Standard';
+    const styles = automaticStyles(doc);
+    // Automatic styles can only inherit named styles. Copy current direct properties first.
+    const existing = Array.from(styles.children).find(style =>
+      attr(style, 'style', 'family') === 'paragraph' && attr(style, 'style', 'name') === current);
+    const style = existing ? existing.cloneNode(true)
+      : make(doc, 'style:style', {'style:family':'paragraph', 'style:parent-style-name':current});
+    const name = 'HartP' + crypto.randomUUID().replaceAll('-', '');
+    style.setAttributeNS(ns.style, 'style:name', name);
+    function group(type) {
+      const match = first(style, 'style', type);
+      if (match) return match;
+      const block = make(doc, 'style:' + type);
+      if (type === 'paragraph-properties') style.prepend(block);
+      else style.append(block);
+      return block;
+    }
+    if (alignment) group('paragraph-properties').setAttributeNS(ns.fo, 'fo:text-align', alignment);
+    if (size) group('text-properties').setAttributeNS(ns.fo, 'fo:font-size', size + 'pt');
+    if (family) {
+      let fonts = first(doc, 'office', 'font-face-decls');
+      if (!fonts) {
+        fonts = make(doc, 'office:font-face-decls');
+        styles.before(fonts);
+      }
+      if (!all(fonts, 'style', 'font-face').some(font => attr(font, 'style', 'name') === family)) {
+        fonts.append(make(doc, 'style:font-face', {'style:name':family, 'svg:font-family':family}));
+      }
+      group('text-properties').setAttributeNS(ns.style, 'style:font-name', family);
+    }
+    styles.append(style);
+    node.setAttributeNS(ns.text, 'text:style-name', name);
+    return node;
+  }
+
+  $('paragraph').onclick = () => {
+    const dialog = $('paragraphDialog');
+    dialog.querySelector('form').reset();
+    dialog.returnValue = '';
+    dialog.showModal();
+  };
+  $('paragraphDialog').onclose = () => {
+    if ($('paragraphDialog').returnValue !== 'apply') return;
+    const values = [$('font').value, $('size').value, $('align').value];
+    if (values.some(Boolean)) change(node => formatParagraph(node, ...values));
+  };
+  const options = $('insertOptions');
+  options.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open') {
+      const anchor = $('insertMenu').getBoundingClientRect();
+      options.style.top = Math.min(anchor.bottom + 3, Math.max(0, window.innerHeight - 285)) + 'px';
+      options.style.left = Math.max(0, Math.min(anchor.left, window.innerWidth - 198)) + 'px';
+    }
+  });
+  options.addEventListener('click', event => {
+    if (event.target.closest('button')) options.hidePopover();
+  }, true);
+  canvas.addEventListener('click', event => {
+    if (event.target.matches('.page')) {
+      const blocks = event.target.querySelectorAll('.para[contenteditable]');
+      position(blocks[blocks.length - 1], true);
+    }
+  });
+  canvas.addEventListener('keydown', event => {
+    if (event.isComposing || event.shiftKey && event.key !== 'Tab') return;
+    const range = currentRange();
+    if (!range?.collapsed) return;
+    const backwards = event.key === 'ArrowUp' || event.key === 'ArrowLeft';
+    const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+    const table = event.key === 'Tab' && active.closest('table');
+    if (!table && !backwards && !forward) return;
+    if (!table) {
+      const partial = range.cloneRange();
+      if (backwards) partial.setStart(active, 0);
+      else partial.setEnd(active, active.childNodes.length);
+      if (partial.toString()) return;
+    }
+    const blocks = Array.from((table || canvas).querySelectorAll('.para[contenteditable]'));
+    const direction = backwards || (table && event.shiftKey) ? -1 : 1;
+    const next = blocks[blocks.indexOf(active) + direction];
+    if (next) {
+      event.preventDefault();
+      position(next, backwards);
+    }
+  });
+
+  function exampleDocument() {
+    const example = newDocument();
+    const doc = example.body;
+    const root = first(doc, 'office', 'text');
+    const heading = ensureStyle(doc, 'HartExampleTitle', 'paragraph', {
+      paragraph: {'fo:margin-bottom':'0.5cm'},
+      text: {'fo:font-size':'26pt', 'fo:font-weight':'bold', 'fo:color':'#204679'},
+    });
+    const title = make(doc, 'text:h', {'text:outline-level':1, 'text:style-name':heading});
+    title.textContent = 'Field notes from Stockholm';
+    const lead = make(doc, 'text:p');
+    lead.textContent = 'The survey team visited three waterfront sites to check the new walking routes. The harbour path was the busiest before noon.';
+    const data = make(doc, 'table:table', {'table:name':'Visits'});
+    const border = ensureStyle(doc, 'HartCell', 'table-cell', {'table-cell': {'fo:border':'0.5pt solid #8895a5','fo:padding':'0.1cm'}});
+    data.append(make(doc,'table:table-column', {'table:number-columns-repeated':2}));
+    for (const values of [['Site', 'Visitors'], ['Harbour', '54'], ['Old Town', '42'], ['Canal', '36']]) {
+      const row = make(doc, 'table:table-row');
+      for (const value of values) {
+        const cell = make(doc, 'table:table-cell', {'table:style-name':border,'office:value-type':'string'});
+        const p = make(doc, 'text:p');
+        p.textContent = value;
+        cell.append(p);
+        row.append(cell);
+      }
+      data.append(row);
+    }
+    const end = make(doc, 'text:p');
+    end.textContent = 'Next visit: repeat the count in the afternoon and compare the routes.';
+    root.replaceChildren(title, lead, data, end);
+    return example;
+  }
+  $('example').onclick = () => {
+    if (canReplace()) install(exampleDocument(), 'Field notes.odt');
+  };
+
   function install(next, name) {
     model = next;
+    render();
     dirty = false;
     undo.length = redo.length = 0;
     typing = null;
     $('filename').value = name;
-    render();
+    update();
     position(active);
     status('Ready');
   }
@@ -1249,12 +1416,20 @@ function textFragment(doc, value) {
     try {
       if (file.size > 64 * 1024 * 1024) throw new Error('Choose a file smaller than 64 MiB.');
       const next = openDocument(engine, new Uint8Array(await file.arrayBuffer()));
-      install(next, file.name);
+      const previous = model;
+      try {
+        install(next, file.name);
+      } catch (error) {
+        model = previous;
+        render();
+        throw error;
+      }
       status('Opened ' + file.name);
     } catch (error) {
       status(error.message, true);
     } finally {
       document.body.inert = false;
+      if (active) position(active);
     }
   };
   $('save').onclick = () => {

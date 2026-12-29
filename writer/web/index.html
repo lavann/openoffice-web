@@ -13,8 +13,10 @@
       <div class="brand"><span aria-hidden="true">Aa</span>Writer</div>
       <input id="filename" aria-label="Document name" value="Untitled.odt" maxlength="140">
       <button id="new">New</button>
+      <button id="example">Example</button>
       <button id="open">Open</button>
       <input type="file" id="file" accept=".odt,application/vnd.oasis.opendocument.text" hidden>
+      <button id="print">Print</button>
       <button id="save" class="primary">Save ODT</button>
     </div>
     <div class="tools" role="group" aria-label="Document tools">
@@ -32,6 +34,10 @@
       <span class="divider"></span>
       <button id="bullet">• Bullets</button>
       <button id="number">1. Numbering</button>
+      <button id="paragraph">Paragraph…</button>
+      <span class="divider"></span>
+      <button id="insertMenu" popovertarget="insertOptions">Insert ▾</button>
+      <div popover id="insertOptions">
       <button id="table">Table</button>
       <button id="addImage">Image</button>
       <input type="file" id="image" accept="image/png,image/jpeg" hidden>
@@ -40,13 +46,30 @@
       <button id="break">Page break</button>
       <button id="header">Header</button>
       <button id="footer">Footer</button>
+      </div>
       <button id="suggest">Suggest edit</button>
       <button id="review">Review</button>
-      <button id="print">Print</button>
     </div>
   </header>
   <main aria-label="Document" id="document"></main>
   <footer><span id="status" role="status">Starting Writer…</span><span id="count"></span></footer>
+  <dialog id="paragraphDialog">
+    <form method="dialog">
+      <h2>Paragraph formatting</h2>
+      <label>Font <select id="font">
+        <option value="">Use existing font</option>
+        <option>Liberation Serif</option><option>Liberation Sans</option>
+        <option>Liberation Mono</option><option>Arial</option><option>Georgia</option>
+      </select></label>
+      <label>Size (pt) <input id="size" type="number" min="6" max="96" step="0.5" placeholder="Default"></label>
+      <label>Alignment <select id="align">
+        <option value="">Use existing alignment</option><option value="start">Left</option>
+        <option value="center">Centre</option><option value="end">Right</option>
+        <option value="justify">Justify</option>
+      </select></label>
+      <div><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="apply">Apply</button></div>
+    </form>
+  </dialog>
   <dialog id="tableDialog">
     <form method="dialog">
       <h2>Insert table</h2>
