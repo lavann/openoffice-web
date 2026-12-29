@@ -919,22 +919,17 @@ impl<'a> Parser<'a> {
 
     // Body of an ODF bracket reference: `.A1`, `.A1:.B2`, `$Sheet1.A1`, `'My sheet'.A1:.B2`.
     fn odf_address(&self, inner: &str) -> Expr {
-        if inner.contains('#') {
-            return if inner.contains("#REF!") {
-                Expr::Err(err::NO_REF)
-            } else {
-                Expr::Unsupported(format!("[{}]", inner).into())
-            };
-        }
         let mut quoted = false;
         let mut split = None;
         for (i, c) in inner.bytes().enumerate() {
             match c {
                 b'\'' => quoted = !quoted,
-                b':' if !quoted => {
-                    split = Some(i);
-                    break;
-                }
+                b'#' if !quoted => return if inner[i..].starts_with("#REF!") {
+                    Expr::Err(err::NO_REF)
+                } else {
+                    Expr::Unsupported(format!("[{}]", inner).into())
+                },
+                b':' if !quoted && split.is_none() => split = Some(i),
                 _ => {}
             }
         }
