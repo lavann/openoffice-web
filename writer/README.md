@@ -1,9 +1,40 @@
 # Hart Office Writer
 
-Writer edits OpenDocument Text files locally in the browser. The first workflow
-opens, edits and saves paragraphs, headings, lists and tables. The editor keeps
-the package and patches edited content, so unrelated styles and media survive
-a round trip. Password-protected and signed input is refused.
+[Open Writer](https://office.harten.io/apps/writer/) · [Hart Office](../README.md) · [Build](#build) · [Reference checks](#reference-checks)
+
+Writer opens, edits and saves OpenDocument Text files locally in the browser.
+It patches the edited content in the original package, preserving unrelated
+styles and media. Password-protected and signed documents are refused.
+
+## Try the example
+
+1. Choose **Example** to open *Field notes from Stockholm*.
+2. Edit a visitor count in the table. Use Tab or Shift+Tab to move between cells.
+3. Select a paragraph and choose **Paragraph** to change the font, size or alignment.
+4. Choose **Save ODT** and reopen the downloaded file.
+
+![Writer with the Field notes from Stockholm document, its heading and four-row table](../docs/screenshots/writer.png)
+
+Use **Insert** for tables, images, page breaks and notes. At the start of an
+editable paragraph, Backspace joins it to the preceding editable paragraph.
+
+## Page layout and objects
+
+Writer displays saved page dimensions and margins, explicit page breaks,
+running headers and footers, protected sections, footnotes and embedded images.
+From the toolbar, insert a section around a paragraph, add a footnote, insert
+a PNG or JPEG, edit simple running text, or print. Paragraphs containing
+unsupported objects or embedded fields are read-only to protect their structure.
+The first master page supplies the running text. Long automatically flowing
+pages, advanced page styles and floating frames can differ from the native layout.
+
+## Review
+
+Use **Suggest edit** to propose a replacement for the current paragraph.
+Writer records the deletion and insertion separately under the author name
+Hart Office. **Review** lets you accept or reject supported single-paragraph
+changes. Unsupported ranges stay in the package. Edits outside this action
+are direct edits.
 
 ## Build
 
@@ -17,7 +48,7 @@ cp writer/engine/target/wasm32-unknown-unknown/release/writer_package.wasm write
 node writer/build.mjs
 ```
 
-Open `writer/dist/writer.html` directly from disk. The package engine shares
+Open [the standalone Writer HTML](dist/writer.html) from disk. The package engine shares
 Calc's Rust ZIP reader and writer. The browser uses a namespace-aware XML model,
 a separate editable view and a download for each save.
 
@@ -34,15 +65,9 @@ bold run, heading style and table values. The browser also created a separate
 ODT with a heading, significant spaces, numbered list and 2×2 table. OpenOffice
 read them back. A failed open kept the current document in the editor.
 
-## Page layout and objects
+OpenOffice also verified the example edit and a bold, centred 18-point paragraph using Liberation Sans.
 
-Writer displays saved page dimensions and margins, explicit page breaks,
-running headers and footers, protected sections, footnotes and embedded images.
-From the toolbar, insert a section around a paragraph, add a footnote, insert
-a PNG or JPEG, edit simple running text, or print. Paragraphs containing
-unsupported objects or embedded fields are read-only to protect their structure.
-The first master page supplies the running text. Long automatically flowing
-pages, advanced page styles and floating frames can differ from the native layout.
+### Layout comparison
 
 Two A4 fixtures produced the same page count, page boundaries and text per
 page in Chromium and OpenOffice. The raster comparison showed differences
@@ -50,25 +75,10 @@ in line spacing, image position and the footnote separator. OpenOffice
 confirmed the protected section survived another section's edit, and read
 the new image, header, footer and footnote from the browser-created file.
 
-## Review
-
-Use **Suggest edit** to propose a replacement for the current paragraph.
-Writer records the deletion and insertion separately under the author name
-Hart Office. **Review** lets you accept or reject supported single-paragraph
-changes. Unsupported ranges stay in the package. Edits outside this action
-are direct edits.
+### Reviewing changes
 
 Writer accepted and rejected an OpenOffice-created pair of changes, then
 OpenOffice reopened both results and found the expected text and zero pending
 changes. For the reverse test, OpenOffice identified both revisions, displayed
 the final text with changes hidden, and exported that text to PDF. The headless
 bulk acceptance command left both changes pending, so that operation is unverified.
-
-## Paragraph editing
-
-Choose **Example** to try a document with a heading and editable table. Use
-**Paragraph** for font, point size and alignment, and **Insert** for tables,
-images, page breaks and notes. In a table, Tab and Shift+Tab move between
-editable cells. Backspace joins adjacent editable paragraphs at the start of
-a paragraph. OpenOffice verified the example edit and a bold, centred
-18-point paragraph using Liberation Sans.

@@ -1,11 +1,15 @@
 # Hart Office demo
 
-The landing page lists the Hart Office apps and launches Writer and Calc.
+[Open office.harten.io](https://office.harten.io/) · [Calc](https://office.harten.io/apps/calc/) · [Writer](https://office.harten.io/apps/writer/) · [Repository guide](../README.md)
+
+The public demo serves the app launcher and both editors from a static image.
+Build the image on the workstation, push it to Azure Container Registry (ACR)
+and deploy the verified digest to Azure Container Apps.
 The container serves static files on port 8080 and responds to GET /healthz.
 
 ## Build locally
 
-From the repository root with PowerShell, Node.js, and Docker:
+Run these commands from the repository root with PowerShell, Node.js and Docker.
 
 ```powershell
 ./demo/build-image.ps1 -Image hart-office-demo:local
@@ -19,6 +23,7 @@ supports downloading a pinned HTTPS artifact with `-WasmUrl` and `-WasmSha256`.
 
 The hosted apps load separate, content-addressed Wasm files. Each bootstrap
 blocks further network requests before the editor starts handling files.
+The [Calc guide](../calc/README.md#build) covers rebuilding the spreadsheet engine.
 The local image build uses `writer/web/package.wasm` for Writer. The
 [Writer build instructions](../writer/README.md) cover rebuilding it and
 generating the standalone `writer/dist/writer.html` file.
