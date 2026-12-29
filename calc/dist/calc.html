@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-10KirR5fbGY7oZGW8Tu6sRilwfuWoLBNrFB6gQdgnwQ=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-PqlAUZf3QI3OHyvZDv2iVK3qpek6RfEJ7zwk3Z65F+U=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -596,7 +596,7 @@ const CalcDisplay = (() => {
         const align = attr(part, 'fo', 'text-align');
         if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
       } else if (is(part, 'style', 'map')) {
-        const condition = numericCellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
+        const condition = cellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
         const name = attr(part, 'style', 'apply-style-name');
         if (condition && name) (props.conditions ||= []).push({ ...condition, name });
       }
@@ -859,8 +859,10 @@ const CalcDisplay = (() => {
     const freeze = readFreeze(xml(settingsText));
     const hasReferencedConditions = [...definitions.values()].some(
       definition => definition.props.conditions?.some(rule => rule.address));
+    const hasTextConditions = [...definitions.values()].some(
+      definition => definition.props.conditions?.some(rule => rule.text));
     return {
-      sheets: sheetList, pivots, hasReferencedConditions,
+      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions,
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
@@ -875,10 +877,11 @@ const CalcDisplay = (() => {
         const cellStyle = run && runAt(run.cells, col)?.style;
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
         const style = resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
-        if (!style.conditions || cell?.kind !== 'n' || cell.raw === '') return style;
-        const value = Number(cell.raw);
-        if (!Number.isFinite(value)) return style;
-        const selected = style.conditions.find(rule => definitions.has('table-cell:' + rule.name)
+        if (!style.conditions) return style;
+        const text = cell?.kind === 't';
+        const value = text ? cell.text.toLowerCase() : cell?.kind === 'n' && cell.raw !== '' ? Number(cell.raw) : NaN;
+        if (!text && !Number.isFinite(value)) return style;
+        const selected = style.conditions.find(rule => !!rule.text === text && definitions.has('table-cell:' + rule.name)
           && rule.test(value, thresholds?.get(rule.address)));
         return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
       },
@@ -952,10 +955,16 @@ const CalcDisplay = (() => {
   const cellComparison = new RegExp('^cell-content\\(\\)\\s*(<=|>=|!=|<>|=|<|>)\\s*' + cellLiteral + '\\s*$', 'i');
   const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
   const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+)\]\s*$/i;
+  const cellTextComparison = /^cell-content\(\)\s*(!=|<>|=)\s*"((?:[^"]|"")*)"\s*$/i;
   const referenceAxes = /(?:^|\.)(\$?)[a-z]+(\$?)\d+$/i;
 
-  function numericCellCondition(condition, base) {
+  function cellCondition(condition, base) {
     const expression = condition.replace(/^(?:of|oooc):/, '');
+    const text = cellTextComparison.exec(expression);
+    if (text) {
+      const literal = text[2].replaceAll('""', '"').toLowerCase();
+      return { text: true, test: value => compare[text[1]](value, literal) };
+    }
     const relation = cellComparison.exec(expression);
     if (relation && Number.isFinite(+relation[2])) {
       return { test: value => compare[relation[1]](value, +relation[2]) };
@@ -2761,15 +2770,16 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
+    const fullText = !!display?.hasTextConditions;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
-        windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells));
+        windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells, fullText));
       }
       for (const m of merges) {
         if (m.r >= rr.end || m.c >= cc.end || m.re + m.down - 1 <= rr.begin || m.ce + m.across - 1 <= cc.begin) continue;
         if (m.r < rr.begin || m.c < cc.begin) {
           const r = Math.min(rr.begin, m.re - 1), c = Math.min(cc.begin, m.ce - 1);
-          windows.push(screenCells(sheet, r, c, Math.min(rr.end, m.re) - r, Math.min(cc.end, m.ce) - c, cells));
+          windows.push(screenCells(sheet, r, c, Math.min(rr.end, m.re) - r, Math.min(cc.end, m.ce) - c, cells, fullText));
         }
       }
     }
@@ -2811,7 +2821,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key));
           const x = xAt(anchorCol), y = yAt(anchorRow);
           const width = xAt(endCol) - x, height = yAt(endRow) - y;
-          paintCell(x, y, width, height, appearance, cell, shaded, active);
+          const paintedCell = fullText && cell?.kind === 't'
+            ? { ...cell, text: cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
+          paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;
             ctx.strokeStyle = '#d93025';

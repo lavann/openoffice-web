@@ -81,7 +81,7 @@ const CalcDisplay = (() => {
         const align = attr(part, 'fo', 'text-align');
         if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
       } else if (is(part, 'style', 'map')) {
-        const condition = numericCellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
+        const condition = cellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
         const name = attr(part, 'style', 'apply-style-name');
         if (condition && name) (props.conditions ||= []).push({ ...condition, name });
       }
@@ -344,8 +344,10 @@ const CalcDisplay = (() => {
     const freeze = readFreeze(xml(settingsText));
     const hasReferencedConditions = [...definitions.values()].some(
       definition => definition.props.conditions?.some(rule => rule.address));
+    const hasTextConditions = [...definitions.values()].some(
+      definition => definition.props.conditions?.some(rule => rule.text));
     return {
-      sheets: sheetList, pivots, hasReferencedConditions,
+      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions,
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
@@ -360,10 +362,11 @@ const CalcDisplay = (() => {
         const cellStyle = run && runAt(run.cells, col)?.style;
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
         const style = resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
-        if (!style.conditions || cell?.kind !== 'n' || cell.raw === '') return style;
-        const value = Number(cell.raw);
-        if (!Number.isFinite(value)) return style;
-        const selected = style.conditions.find(rule => definitions.has('table-cell:' + rule.name)
+        if (!style.conditions) return style;
+        const text = cell?.kind === 't';
+        const value = text ? cell.text.toLowerCase() : cell?.kind === 'n' && cell.raw !== '' ? Number(cell.raw) : NaN;
+        if (!text && !Number.isFinite(value)) return style;
+        const selected = style.conditions.find(rule => !!rule.text === text && definitions.has('table-cell:' + rule.name)
           && rule.test(value, thresholds?.get(rule.address)));
         return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
       },
@@ -437,10 +440,16 @@ const CalcDisplay = (() => {
   const cellComparison = new RegExp('^cell-content\\(\\)\\s*(<=|>=|!=|<>|=|<|>)\\s*' + cellLiteral + '\\s*$', 'i');
   const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
   const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+)\]\s*$/i;
+  const cellTextComparison = /^cell-content\(\)\s*(!=|<>|=)\s*"((?:[^"]|"")*)"\s*$/i;
   const referenceAxes = /(?:^|\.)(\$?)[a-z]+(\$?)\d+$/i;
 
-  function numericCellCondition(condition, base) {
+  function cellCondition(condition, base) {
     const expression = condition.replace(/^(?:of|oooc):/, '');
+    const text = cellTextComparison.exec(expression);
+    if (text) {
+      const literal = text[2].replaceAll('""', '"').toLowerCase();
+      return { text: true, test: value => compare[text[1]](value, literal) };
+    }
     const relation = cellComparison.exec(expression);
     if (relation && Number.isFinite(+relation[2])) {
       return { test: value => compare[relation[1]](value, +relation[2]) };

@@ -486,6 +486,7 @@ This check found more defects, all fixed and now tests:
   whose current values fail supported numeric rules, including calculated values.
   The marks refresh when values or their limits change.
   Conditional style thresholds keep their saved addresses through row insertion.
+  Quoted text conditions match without regard to case, as in OpenOffice.
   General formula-based validation criteria remain open. For a whole-number or decimal rule,
   use numbers, cell addresses or supported formulas with absolute or sheet-local relative
   references for its bounds. **Validation** can
