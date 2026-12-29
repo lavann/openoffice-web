@@ -2233,6 +2233,32 @@ fn chart_value_axis_scale_roundtrips_and_can_return_to_automatic() {
 }
 
 #[test]
+fn xlsx_import_keeps_shared_formulas_and_saves_an_independent_ods() {
+    let input = zip::write(&[
+        ("_rels/.rels", br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#, false),
+        ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#, false),
+        ("xl/workbook.xml", br#"<workbook><sheets><sheet name="Source Data" sheetId="1" r:id="rId1"/><sheet name="Report" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="Prices">'Source Data'!$A$2:$A$3</definedName></definedNames></workbook>"#, false),
+        ("xl/sharedStrings.xml", br#"<sst><si><r><t>North</t></r><r><t> coast</t></r></si></sst>"#, false),
+        ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2"><v>2</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>"#, false),
+        ("xl/worksheets/sheet2.xml", br#"<worksheet><sheetData><row r="1"><c r="A1"><f t="shared" si="0" ref="A1:A2">'Source Data'!A2*2</f><v>4</v></c><c r="B1"><f>SUM(Prices)</f><v>5</v></c></row><row r="2"><c r="A2"><f t="shared" si="0"/><v>6</v></c><c r="B2"><f>_xlfn.UNKNOWN(A1)</f><v>17</v></c></row></sheetData></worksheet>"#, false),
+    ]);
+    assert_eq!(unsafe { calc_engine::wb_load_xlsx(input.as_ptr(), input.len()) }, 1);
+    let invalid = b"bad copy";
+    assert_eq!(unsafe { calc_engine::wb_load_xlsx(invalid.as_ptr(), invalid.len()) }, 0);
+    let replacement = b"5";
+    assert!(unsafe { calc_engine::wb_set(0, 2, 0, replacement.as_ptr(), replacement.len()) } >= 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let bytes = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    let saved = ods::load(bytes).unwrap().wb;
+    assert!(matches!(saved.value_at(0, 0, 0), Value::Text(text) if text.as_ref() == "North coast"));
+    assert!(matches!(saved.value_at(1, 0, 0), Value::Num(4.0)));
+    assert!(matches!(saved.value_at(1, 1, 0), Value::Num(10.0)));
+    assert!(matches!(saved.value_at(1, 0, 1), Value::Num(7.0)));
+    assert!(matches!(saved.value_at(1, 1, 1), Value::Num(17.0)));
+    assert_eq!(saved.formula_count(), 3);
+}
+
+#[test]
 fn native_pivot_insertion_is_atomic_and_saves_its_source_and_result() {
     let mut workbook = Workbook::new();
     let report = workbook.add_sheet("Report").unwrap();

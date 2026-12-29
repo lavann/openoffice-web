@@ -1,0 +1,472 @@
+// SpreadsheetML import. Build the local workbook model and save it as ODS.
+use crate::eval::result_fmt;
+use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
+use crate::ods::{self, Loaded};
+use crate::value::{self, Fmt, Value};
+use crate::workbook::{Cell, Workbook};
+use crate::xml::{self, Ev, Reader};
+use crate::zip::Zip;
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+const MAX_CELLS: usize = 5_000_000;
+
+struct Part {
+    kind: String,
+    path: String,
+}
+
+fn tag(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+fn part_text(package: &Zip<'_>, path: &str) -> Result<String, String> {
+    let bytes = package.read(path, ods::MAX_XML)?
+        .ok_or_else(|| format!("The Excel package is missing {}.", path))?;
+    String::from_utf8(bytes).map_err(|_| format!("Invalid XML text in {}.", path))
+}
+
+fn internal_path(folder: &str, target: &str) -> Option<String> {
+    if target.contains([':', '\\', '\0', '#', '?']) {
+        return None;
+    }
+    let mut components: Vec<_> = if target.starts_with('/') || folder.is_empty() {
+        Vec::new()
+    } else {
+        folder.split('/').collect()
+    };
+    for component in target.trim_start_matches('/').split('/') {
+        match component {
+            "" => return None,
+            "." => {}
+            ".." => { components.pop()?; }
+            value => components.push(value),
+        }
+    }
+    (!components.is_empty()).then(|| components.join("/"))
+}
+
+fn relationships(package: &Zip<'_>, path: &str, folder: &str) -> Result<HashMap<String, Part>, String> {
+    let text = part_text(package, path)?;
+    let mut reader = Reader::new(&text);
+    let mut parts = HashMap::new();
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name, attrs, .. } = event else { continue };
+        if tag(name) != "Relationship" || xml::attr(attrs, "TargetMode").as_deref() == Some("External") {
+            continue;
+        }
+        let (Some(id), Some(kind), Some(target)) = (
+            xml::attr(attrs, "Id"), xml::attr(attrs, "Type"), xml::attr(attrs, "Target"),
+        ) else { continue };
+        let path = internal_path(folder, &target).ok_or("An Excel package relationship leaves the workbook.")?;
+        let kind = kind.rsplit('/').next().unwrap_or(&kind).to_owned();
+        if parts.insert(id.into_owned(), Part { kind, path }).is_some() {
+            return Err("An Excel package relationship is duplicated.".into());
+        }
+    }
+    Ok(parts)
+}
+
+fn read_text(reader: &mut Reader<'_>, empty: bool) -> Result<String, String> {
+    let mut text = String::new();
+    if empty {
+        return Ok(text);
+    }
+    loop {
+        match reader.next()? {
+            Some(Ev::Text(value)) => text.push_str(&xml::unescape(value)),
+            Some(Ev::CData(value)) => text.push_str(value),
+            Some(Ev::End { .. }) => break,
+            Some(Ev::Start { empty: false, .. }) => reader.skip()?,
+            Some(Ev::Start { .. }) => {}
+            None => return Err("Excel text has an incomplete element.".into()),
+        }
+    }
+    Ok(text)
+}
+
+fn string_runs(reader: &mut Reader<'_>, empty: bool) -> Result<String, String> {
+    let mut text = String::new();
+    let mut depth = usize::from(!empty);
+    while depth != 0 {
+        match reader.next()? {
+            Some(Ev::Start { name, empty, .. }) if tag(name) == "t" => text.push_str(&read_text(reader, empty)?),
+            Some(Ev::Start { name, empty: false, .. }) if tag(name) == "rPh" => reader.skip()?,
+            Some(Ev::Start { empty: false, .. }) => depth += 1,
+            Some(Ev::End { .. }) => depth -= 1,
+            None => return Err("An Excel string has an incomplete element.".into()),
+            _ => {}
+        }
+    }
+    Ok(text)
+}
+
+fn shared_strings(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Vec<String>, String> {
+    let Some(part) = parts.values().find(|part| part.kind == "sharedStrings") else {
+        return Ok(Vec::new());
+    };
+    let text = part_text(package, &part.path)?;
+    let mut reader = Reader::new(&text);
+    let mut strings = Vec::new();
+    while let Some(event) = reader.next()? {
+        if let Ev::Start { name, empty, .. } = event {
+            if tag(name) == "si" {
+                strings.push(string_runs(&mut reader, empty)?);
+            }
+        }
+    }
+    Ok(strings)
+}
+
+fn basic_format(code: &str) -> Fmt {
+    let mut plain = String::new();
+    let mut quoted = false;
+    let mut chars = code.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => quoted = !quoted,
+            '\\' | '_' | '*' if !quoted => { chars.next(); }
+            '[' if !quoted => {
+                let part: String = chars.by_ref().take_while(|&c| c != ']').collect();
+                if matches!(part.to_ascii_lowercase().as_str(), "h" | "hh" | "m" | "mm" | "s" | "ss") {
+                    plain.push('h');
+                }
+            }
+            ch if !quoted => plain.push(ch.to_ascii_lowercase()),
+            _ => {}
+        }
+    }
+    let date = plain.contains(['y', 'd']);
+    let time = plain.contains(['h', 's']);
+    match (date, time) {
+        (true, true) => Fmt::DateTime,
+        (true, false) => Fmt::Date,
+        (false, true) => Fmt::Time,
+        (false, false) if plain.contains('%') => Fmt::Percent,
+        _ => Fmt::General,
+    }
+}
+
+fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Vec<Fmt>, String> {
+    let Some(part) = parts.values().find(|part| part.kind == "styles") else {
+        return Ok(Vec::new());
+    };
+    let text = part_text(package, &part.path)?;
+    let mut reader = Reader::new(&text);
+    let mut custom = HashMap::new();
+    let mut styles = Vec::new();
+    let mut cell_styles = false;
+    while let Some(event) = reader.next()? {
+        match event {
+            Ev::Start { name, attrs, empty } => match tag(name) {
+                "numFmt" => {
+                    if let (Some(id), Some(code)) = (integer(attrs, "numFmtId"), xml::attr(attrs, "formatCode")) {
+                        custom.insert(id, basic_format(&code));
+                    }
+                }
+                "cellXfs" => cell_styles = !empty,
+                "xf" if cell_styles => {
+                    let id = integer(attrs, "numFmtId").unwrap_or(0);
+                    styles.push(custom.get(&id).copied().unwrap_or(match id {
+                        5..=8 => Fmt::Currency,
+                        9..=10 => Fmt::Percent,
+                        14..=17 => Fmt::Date,
+                        18..=21 | 45..=47 => Fmt::Time,
+                        22 => Fmt::DateTime,
+                        _ => Fmt::General,
+                    }));
+                }
+                _ => {}
+            },
+            Ev::End { name } if tag(name) == "cellXfs" => cell_styles = false,
+            _ => {}
+        }
+    }
+    Ok(styles)
+}
+
+fn integer(attrs: &str, name: &str) -> Option<u32> {
+    xml::attr(attrs, name)?.parse().ok()
+}
+
+fn convert_formula(source: &str) -> String {
+    let mut output = String::with_capacity(source.len());
+    let mut quote = None;
+    let mut array = false;
+    let mut chars = source.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if let Some(delimiter) = quote {
+            output.push(ch);
+            if ch == delimiter {
+                if chars.peek() == Some(&delimiter) {
+                    output.push(chars.next().unwrap());
+                } else {
+                    quote = None;
+                }
+            }
+            continue;
+        }
+        output.push(match ch {
+            '"' | '\'' => { quote = Some(ch); ch }
+            '{' => { array = true; ch }
+            '}' => { array = false; ch }
+            '!' => '.',
+            ',' => ';',
+            ';' if array => '|',
+            _ => ch,
+        });
+    }
+    output
+}
+
+enum ExcelFormula {
+    Expression(String),
+    Shared(u32, String),
+    Unsupported,
+}
+
+struct Pending {
+    row: u32,
+    column: u32,
+    style: Fmt,
+    formula: ExcelFormula,
+    cached: Option<Value>,
+}
+
+fn position(reference: &str) -> Option<(u32, u32)> {
+    let split = reference.find(|ch: char| ch.is_ascii_digit())?;
+    let column = reference[..split].bytes().try_fold(0u32, |number, byte| {
+        let byte = byte.to_ascii_uppercase();
+        if !byte.is_ascii_uppercase() { return None; }
+        number.checked_mul(26)?.checked_add((byte - b'A' + 1) as u32)
+    })?.checked_sub(1)?;
+    let row = reference[split..].parse::<u32>().ok()?.checked_sub(1)?;
+    Some((row, column))
+}
+
+fn cached_cell(kind: &str, raw: &str, inline: String, strings: &[String], style: Fmt, null_date: i64)
+    -> Result<(Option<Value>, Fmt), String>
+{
+    if raw.is_empty() && kind != "inlineStr" {
+        return Ok((None, style));
+    }
+    let (value, style) = match kind {
+        "s" => {
+            let index = raw.trim().parse::<usize>().map_err(|_| "An Excel shared string index is invalid.")?;
+            let value = strings.get(index).ok_or("An Excel shared string is missing.")?;
+            (Value::Text(value.as_str().into()), Fmt::General)
+        }
+        "inlineStr" => (Value::Text(inline.into()), Fmt::General),
+        "str" => (Value::Text(raw.into()), Fmt::General),
+        "b" => {
+            let value = match raw.trim() {
+                "1" | "true" => true,
+                "0" | "false" => false,
+                _ => return Err("An Excel Boolean is invalid.".into()),
+            };
+            (Value::Bool(value), Fmt::Bool)
+        }
+        "e" => (Value::Err(value::err_from_string(raw).unwrap_or(value::err::NO_VALUE)), Fmt::General),
+        "d" => value::parse_iso_date(raw, null_date).map(|(number, fmt)| (Value::Num(number), fmt))
+            .ok_or("An Excel date is invalid.")?,
+        _ => {
+            let value = raw.trim().parse::<f64>().ok().filter(|n| n.is_finite()).ok_or("An Excel number is invalid.")?;
+            (Value::Num(value), style)
+        }
+    };
+    Ok((Some(value), style))
+}
+
+fn store_cached(wb: &mut Workbook, sheet: u16, row: u32, column: u32, value: Option<Value>, style: Fmt) {
+    let cell = match value {
+        Some(Value::Num(value)) => Cell::Num(value, style),
+        Some(Value::Bool(value)) => Cell::Num(if value { 1.0 } else { 0.0 }, Fmt::Bool),
+        Some(Value::Text(value)) => Cell::Text(value),
+        Some(Value::Err(error)) => {
+            wb.put_formula(sheet, row, column, Expr::Err(error), None, style, None);
+            return;
+        }
+        _ => return,
+    };
+    wb.put_value(sheet, row, column, cell);
+}
+
+fn compile_formula(wb: &Workbook, source: &str) -> Option<Expr> {
+    let expression = wb.compile(&convert_formula(source), false).ok()?;
+    if expression.has_unsupported() {
+        return None;
+    }
+    let mut unknown_name = false;
+    expression.walk(&mut |term| {
+        if let Expr::Name(name) = term {
+            unknown_name |= wb.named(name).is_none();
+        }
+    });
+    (!unknown_name).then_some(expression)
+}
+
+fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], styles: &[Fmt],
+    total_cells: &mut usize,
+) -> Result<usize, String> {
+    let mut reader = Reader::new(text);
+    let mut pending = Vec::new();
+    let (mut row, mut column) = (0u32, 0u32);
+    let mut saw_row = false;
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name, attrs, empty } = event else { continue };
+        if tag(name) == "row" {
+            row = integer(attrs, "r").and_then(|index| index.checked_sub(1))
+                .unwrap_or_else(|| row.saturating_add(u32::from(saw_row)));
+            saw_row = true;
+            column = 0;
+        }
+        if tag(name) != "c" {
+            continue;
+        }
+        if let Some(reference) = xml::attr(attrs, "r") {
+            (row, column) = position(&reference).ok_or("An Excel cell address is invalid.")?;
+        }
+        if row >= MAX_ROW || column >= MAX_COL {
+            return Err("This Excel worksheet exceeds Calc's supported row or column limit.".into());
+        }
+        *total_cells += 1;
+        if *total_cells > MAX_CELLS {
+            return Err("This Excel workbook exceeds Calc's cell limit.".into());
+        }
+        let kind = xml::attr(attrs, "t").unwrap_or(Cow::Borrowed("n"));
+        let style = styles.get(integer(attrs, "s").unwrap_or(0) as usize).copied().unwrap_or(Fmt::General);
+        let (mut raw, mut inline) = (String::new(), String::new());
+        let mut formula = None;
+        if !empty {
+            loop {
+                match reader.next()? {
+                    Some(Ev::Start { name, attrs, empty }) => match tag(name) {
+                        "v" => raw = read_text(&mut reader, empty)?,
+                        "is" => inline = string_runs(&mut reader, empty)?,
+                        "f" => {
+                            let body = read_text(&mut reader, empty)?;
+                            formula = Some(match xml::attr(attrs, "t").as_deref() {
+                                Some("shared") => integer(attrs, "si").map_or(ExcelFormula::Unsupported,
+                                    |id| ExcelFormula::Shared(id, body)),
+                                Some("array" | "dataTable") => ExcelFormula::Unsupported,
+                                _ => ExcelFormula::Expression(body),
+                            });
+                        }
+                        _ if !empty => reader.skip()?,
+                        _ => {}
+                    },
+                    Some(Ev::End { name }) if tag(name) == "c" => break,
+                    None => return Err("An Excel cell is incomplete.".into()),
+                    _ => {}
+                }
+            }
+        }
+        let (cached, style) = cached_cell(&kind, &raw, inline, strings, style, wb.null_date)?;
+        if let Some(formula) = formula {
+            pending.push(Pending { row, column, style, formula, cached });
+        } else {
+            store_cached(wb, sheet, row, column, cached, style);
+        }
+        column += 1;
+    }
+    let shared: HashMap<_, _> = pending.iter().filter_map(|cell| {
+        let ExcelFormula::Shared(id, body) = &cell.formula else { return None; };
+        if body.is_empty() { None } else { Some((*id, (cell.row, cell.column, compile_formula(wb, body)?))) }
+    }).collect();
+    let mut unsupported = 0;
+    for cell in pending {
+        let expr = match &cell.formula {
+            ExcelFormula::Expression(body) => compile_formula(wb, body),
+            ExcelFormula::Shared(id, _) => shared.get(id).map(|(r, c, expression)| {
+                formula::shifted(expression, i64::from(cell.row) - i64::from(*r), i64::from(cell.column) - i64::from(*c))
+            }),
+            ExcelFormula::Unsupported => None,
+        };
+        if let Some(expr) = expr {
+            let style = if cell.style == Fmt::General { result_fmt(&expr) } else { cell.style };
+            wb.put_formula(sheet, cell.row, cell.column, expr, None, style, cell.cached);
+        } else {
+            unsupported += 1;
+            store_cached(wb, sheet, cell.row, cell.column, cell.cached, cell.style);
+        }
+    }
+    Ok(unsupported)
+}
+
+pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
+    let package = Zip::open(bytes)?;
+    let root = relationships(&package, "_rels/.rels", "")?;
+    let mut documents = root.values().filter(|part| part.kind == "officeDocument");
+    let book = &documents.next().ok_or("This package has no Excel workbook.")?.path;
+    if documents.next().is_some() {
+        return Err("This Excel package has more than one main document.".into());
+    }
+    let (folder, name) = book.rsplit_once('/').unwrap_or(("", book));
+    let folder_prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    let parts = relationships(&package, &format!("{folder_prefix}_rels/{name}.rels"), folder)?;
+    let text = part_text(&package, book)?;
+    let mut reader = Reader::new(&text);
+    let mut wb = Workbook::empty();
+    let mut sheets = Vec::new();
+    let mut names = Vec::new();
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name, attrs, empty } = event else { continue };
+        match tag(name) {
+            "workbookPr" if matches!(xml::attr(attrs, "date1904").as_deref(), Some("true" | "1")) => {
+                wb.null_date = value::days_from_civil(1904, 1, 1);
+            }
+            "sheet" => {
+                let name = xml::attr(attrs, "name").ok_or("An Excel sheet has no name.")?;
+                let id = xml::attrs(attrs).find(|(name, _)| tag(name) == "id")
+                    .map(|(_, value)| xml::unescape(value)).ok_or("An Excel sheet has no package relationship.")?;
+                let part = parts.get(id.as_ref()).ok_or("An Excel sheet part is missing.")?;
+                if part.kind == "worksheet" {
+                    sheets.push((wb.add_sheet(&name)?, part));
+                }
+            }
+            "definedName" => {
+                let name = xml::attr(attrs, "name");
+                let expression = read_text(&mut reader, empty)?;
+                if let Some(name) = name.filter(|name| !name.starts_with("_xlnm.")) {
+                    if xml::attr(attrs, "localSheetId").is_none() { names.push((name.into_owned(), expression)); }
+                }
+            }
+            _ => {}
+        }
+    }
+    if sheets.is_empty() { return Err("The Excel workbook contains no worksheets.".into()); }
+    for (name, expression) in names {
+        let (first, last) = match wb.compile(&convert_formula(&expression), false) {
+            Ok(Expr::Ref(cell)) => (cell, cell),
+            Ok(Expr::Range(first, last)) => (first, last),
+            _ => continue,
+        };
+        if let Ok(sheet) = u16::try_from(first.sheet) {
+            if let Some(area) = wb.area(&first, &last, sheet) {
+                wb.define_name(&name, area);
+            }
+        }
+    }
+    let strings = shared_strings(&package, &parts)?;
+    let styles = styles(&package, &parts)?;
+    let mut cells = 0;
+    let mut unsupported = 0;
+    for (sheet, part) in sheets {
+        let sheet_text = part_text(&package, &part.path)?;
+        unsupported += read_sheet(&sheet_text, &mut wb, sheet, &strings, &styles, &mut cells)?;
+    }
+    let replaced_formulas = unsupported;
+    wb.recalc_all();
+    let excluded = ods::not_comparable(&mut wb);
+    let mut compared = 0;
+    let mut differing = 0;
+    for (index, formula) in wb.formulas.iter().enumerate() {
+        if excluded[index] {
+            unsupported += 1;
+        } else if let Some(cached) = &formula.cached {
+            compared += 1;
+            differing += usize::from(!ods::same_result(cached, &formula.value));
+        }
+    }
+    Ok((Loaded { wb, compared, differing, unsupported }, replaced_formulas))
+}
