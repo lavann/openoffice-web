@@ -3,7 +3,7 @@ use crate::eval::result_fmt;
 use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
 use crate::ods::{self, Loaded};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{Area, Cell, Workbook};
+use crate::workbook::{cell_key, Area, Cell, ImportedAppearance, ImportedFont, Workbook};
 use crate::xml::{self, Ev, Reader};
 use crate::zip::Zip;
 use std::borrow::Cow;
@@ -15,6 +15,7 @@ const PIXELS_PER_HUNDREDTH_MM: f64 = 96.0 / 2540.0;
 
 struct SheetStyles {
     cell_formats: Vec<Fmt>,
+    appearances: Vec<Option<ImportedAppearance>>,
     digit_width: f64,
 }
 
@@ -29,19 +30,35 @@ fn normal_digit_width(name: &str, point_size: f64) -> f64 {
     base * (point_size / 11.0) * PIXELS_PER_HUNDREDTH_MM
 }
 
-fn font_properties(reader: &mut Reader<'_>, empty: bool) -> Result<(String, f64), String> {
-    let mut name = String::new();
-    let mut point_size = 11.0;
+fn rgb_colour(attrs: &str) -> Option<String> {
+    let value = xml::attr(attrs, "rgb")?;
+    let rgb = match value.len() {
+        6 => value.as_ref(),
+        8 if value.get(..2).is_some_and(|alpha| alpha.eq_ignore_ascii_case("ff")) => value.get(2..)?,
+        _ => return None,
+    };
+    rgb.bytes().all(|byte| byte.is_ascii_hexdigit()).then(|| format!("#{}", rgb.to_ascii_lowercase()))
+}
+
+fn enabled(attrs: &str, name: &str) -> bool {
+    !matches!(xml::attr(attrs, name).as_deref(), Some("0" | "false"))
+}
+
+fn font_properties(reader: &mut Reader<'_>, empty: bool) -> Result<ImportedFont, String> {
+    let mut font = ImportedFont { name: String::new(), points: 11.0, bold: false, italic: false, foreground: None };
     if !empty {
         loop {
             match reader.next()? {
                 Some(Ev::Start { name: element, attrs, empty }) => {
                     match tag(element) {
-                        "name" => name = xml::attr(attrs, "val").unwrap_or_default().into_owned(),
+                        "name" => font.name = xml::attr(attrs, "val").unwrap_or_default().into_owned(),
                         "sz" => {
-                            point_size = dimension(attrs, "val").filter(|size| (1.0..=409.0).contains(size))
-                                .unwrap_or(point_size);
+                            font.points = dimension(attrs, "val").filter(|size| (1.0..=409.0).contains(size))
+                                .unwrap_or(font.points);
                         }
+                        "b" => font.bold = enabled(attrs, "val"),
+                        "i" => font.italic = enabled(attrs, "val"),
+                        "color" => font.foreground = rgb_colour(attrs),
                         _ => {}
                     }
                     if !empty { reader.skip()?; }
@@ -52,7 +69,27 @@ fn font_properties(reader: &mut Reader<'_>, empty: bool) -> Result<(String, f64)
             }
         }
     }
-    Ok((name, point_size))
+    Ok(font)
+}
+
+fn fill_colour(reader: &mut Reader<'_>, empty: bool) -> Result<Option<String>, String> {
+    let mut solid = false;
+    let mut colour = None;
+    if !empty {
+        loop {
+            match reader.next()? {
+                Some(Ev::Start { name, attrs, .. }) if tag(name) == "patternFill" =>
+                    solid = xml::attr(attrs, "patternType").as_deref() == Some("solid"),
+                Some(Ev::Start { name, attrs, .. }) if tag(name) == "fgColor" && solid =>
+                    colour = rgb_colour(attrs),
+                Some(Ev::End { name }) if tag(name) == "patternFill" => solid = false,
+                Some(Ev::End { name }) if tag(name) == "fill" => break,
+                None => return Err("An Excel fill is incomplete.".into()),
+                _ => {}
+            }
+        }
+    }
+    Ok(colour)
 }
 
 struct Part {
@@ -193,16 +230,20 @@ fn basic_format(code: &str) -> Fmt {
 
 fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyles, String> {
     let Some(part) = parts.values().find(|part| part.kind == "styles") else {
-        return Ok(SheetStyles { cell_formats: Vec::new(), digit_width: normal_digit_width("", 11.0) });
+        return Ok(SheetStyles { cell_formats: Vec::new(), appearances: Vec::new(),
+            digit_width: normal_digit_width("", 11.0) });
     };
     let text = part_text(package, &part.path)?;
     let mut reader = Reader::new(&text);
     let mut custom = HashMap::new();
     let mut cell_formats = Vec::new();
+    let mut style_ids = Vec::new();
     let mut fonts = Vec::new();
+    let mut fills = Vec::new();
     let mut base_fonts = Vec::new();
     let mut normal_style = 0;
     let mut inside_fonts = false;
+    let mut inside_fills = false;
     let mut base_styles = false;
     let mut cell_styles = false;
     while let Some(event) = reader.next()? {
@@ -215,8 +256,11 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                 }
                 "fonts" => inside_fonts = !empty,
                 "font" if inside_fonts => fonts.push(font_properties(&mut reader, empty)?),
+                "fills" => inside_fills = !empty,
+                "fill" if inside_fills => fills.push(fill_colour(&mut reader, empty)?),
                 "cellStyleXfs" => base_styles = !empty,
-                "xf" if base_styles => base_fonts.push(integer(attrs, "fontId").unwrap_or(0)),
+                "xf" if base_styles => base_fonts.push((integer(attrs, "fontId").unwrap_or(0),
+                    integer(attrs, "fillId").unwrap_or(0))),
                 "cellStyle" if integer(attrs, "builtinId") == Some(0)
                     || xml::attr(attrs, "name").is_some_and(|name| name.eq_ignore_ascii_case("Normal")) =>
                 {
@@ -225,6 +269,10 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                 "cellXfs" => cell_styles = !empty,
                 "xf" if cell_styles => {
                     let id = integer(attrs, "numFmtId").unwrap_or(0);
+                    style_ids.push((
+                        integer(attrs, "fontId").filter(|_| enabled(attrs, "applyFont")),
+                        integer(attrs, "fillId").filter(|_| enabled(attrs, "applyFill")),
+                    ));
                     cell_formats.push(custom.get(&id).copied().unwrap_or(match id {
                         5..=8 => Fmt::Currency,
                         9..=10 => Fmt::Percent,
@@ -239,13 +287,19 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
             Ev::End { name } if tag(name) == "cellXfs" => cell_styles = false,
             Ev::End { name } if tag(name) == "cellStyleXfs" => base_styles = false,
             Ev::End { name } if tag(name) == "fonts" => inside_fonts = false,
+            Ev::End { name } if tag(name) == "fills" => inside_fills = false,
             _ => {}
         }
     }
-    let font = base_fonts.get(normal_style as usize).copied().unwrap_or(0);
-    let digit_width = fonts.get(font as usize).map_or_else(|| normal_digit_width("", 11.0),
-        |(name, point_size)| normal_digit_width(name, *point_size));
-    Ok(SheetStyles { cell_formats, digit_width })
+    let (normal_font, normal_fill) = base_fonts.get(normal_style as usize).copied().unwrap_or_default();
+    let digit_width = fonts.get(normal_font as usize).map_or_else(|| normal_digit_width("", 11.0),
+        |font| normal_digit_width(&font.name, font.points));
+    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((font, fill), &format)| {
+        let font = font.filter(|&id| id != normal_font).and_then(|id| fonts.get(id as usize)).cloned();
+        let background = fill.filter(|&id| id != normal_fill).and_then(|id| fills.get(id as usize)).cloned().flatten();
+        (font.is_some() || background.is_some()).then_some(ImportedAppearance { font, background, format })
+    }).collect();
+    Ok(SheetStyles { cell_formats, appearances, digit_width })
 }
 
 fn integer(attrs: &str, name: &str) -> Option<u32> {
@@ -486,7 +540,11 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             return Err("This Excel workbook exceeds Calc's cell limit.".into());
         }
         let kind = xml::attr(attrs, "t").unwrap_or(Cow::Borrowed("n"));
-        let style = styles.cell_formats.get(integer(attrs, "s").unwrap_or(0) as usize)
+        let style_index = integer(attrs, "s").unwrap_or(0) as usize;
+        if styles.appearances.get(style_index).is_some_and(Option::is_some) {
+            wb.imported_cell_styles.insert(cell_key(sheet, row, column), style_index);
+        }
+        let style = styles.cell_formats.get(style_index)
             .copied().unwrap_or(Fmt::General);
         let (mut raw, mut inline) = (String::new(), String::new());
         let mut formula = None;
@@ -609,6 +667,7 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
         let sheet_text = part_text(&package, &part.path)?;
         unsupported += read_sheet(&sheet_text, &mut wb, sheet, &strings, &styles, &mut cells)?;
     }
+    wb.imported_appearances = styles.appearances;
     let replaced_formulas = unsupported;
     wb.recalc_all();
     let excluded = ods::not_comparable(&mut wb);

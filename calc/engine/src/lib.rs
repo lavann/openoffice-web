@@ -183,12 +183,15 @@ pub unsafe extern "C" fn wb_load_xlsx(ptr: *const u8, len: usize) -> i32 {
     match xlsx::load(bytes) {
         Ok((mut loaded, replaced)) => {
             // Preserve imported merges through the same ODS edit and display paths as native merges.
-            let original = if loaded.wb.sheets.iter().any(|sheet| !sheet.imported_merges.is_empty()) {
+            let original = if !loaded.wb.imported_cell_styles.is_empty()
+                || loaded.wb.sheets.iter().any(|sheet| !sheet.imported_merges.is_empty()) {
                 let package = ods::save(&loaded.wb);
                 let sheets = loaded.wb.sheets.len();
                 for sheet in &mut loaded.wb.sheets {
                     sheet.imported_merges.clear();
                 }
+                loaded.wb.imported_cell_styles.clear();
+                loaded.wb.imported_appearances.clear();
                 Some(ods::Original { package, sheets })
             } else {
                 None
