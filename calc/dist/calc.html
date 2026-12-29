@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-rIr7aznvHweExmCjj0uz1Jb/enW0g1uG5+ALeBsPs3w=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ky/WaLUGlPnbSvEdHAnFkWzdQD5feyhmmgqy5vwu26I=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -142,6 +142,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <button id="insertChart" type="button">Insert chart</button>
   <button id="charts" type="button" hidden>Charts</button>
   <button id="clearGridFilter" type="button" hidden>Clear grid filter</button>
+  <button id="refreshFilterOutput" type="button" hidden>Refresh filter output</button>
   <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
   <button id="subtotals" type="button" title="Insert live subtotals in the selected table">Subtotals</button>
   <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
@@ -1697,7 +1698,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     dialog.close();
     await applyFilter({ mask, clauses: selectedClauses(), join: join.value, groups: filterGroupSizes() });
   };
-  copyButton.onclick = async () => {
+  async function copyMatchingRows() {
     if (!copyFilter || copyButton.disabled || copyControls.inert) return;
     const run = generation;
     const target = Number(copySheet.value), address = copyCell.value.trim();
@@ -1729,7 +1730,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     } finally {
       copyControls.inert = false;
     }
-  };
+  }
+  copyButton.onclick = copyMatchingRows;
   applyPivot.onclick = async () => {
     if (applyPivot.disabled) return;
     applyPivot.disabled = true;
@@ -1872,7 +1874,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
   dialog.showModal();
-  return update();
+  const calculation = update();
+  if (!copyFilter?.refresh) return calculation;
+  const run = generation;
+  return calculation.then(() => {
+    if (run === generation && dialog.open) return copyMatchingRows();
+  });
 }
 
 'use strict';
@@ -2183,6 +2190,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
+    $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !display?.pivots.length;
     $('insertChart').disabled = info.sheets[sheet].protected;
@@ -3240,12 +3248,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   // Analyse the selected rectangle or the contiguous table around the active cell.
   // Read in batches to avoid allocating a second workbook for a large selection.
-  async function analyse(preset = null) {
+  async function analyse(preset = null, refreshOutput = false) {
     await finishEdit();
     const version = documentVersion;
     const source = preset?.sourceSheet ?? sheet;
     const range = preset?.range || box();
-    const saved = !preset && info.gridFilters?.find(([index, , , active, criteria]) => index === source && active && criteria);
+    const saved = !preset && !refreshOutput && info.gridFilters?.find(([index, , , active, criteria]) => index === source && active && criteria);
     const savedOutputs = preset ? [] : (info.filterOutputs || []).filter(output => output.sheet === source);
     const restore = saved ? {
       r1: saved[1] - 1, r2: saved[1] + saved[2].length - 1, c1: saved[4][0], c2: saved[4][1],
@@ -3271,6 +3279,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         join: saved[4][6], clauses: clausesForRange(saved[4][7]), groups: saved[4][8],
       } : null;
     const savedOutput = gridSeed ? null : savedOutputs.find(output => matchesRange(output.range));
+    if (refreshOutput && !savedOutput) {
+      say('Select a cell in the source range of a saved filter output.', true);
+      return;
+    }
+    if (refreshOutput && info.sheets[savedOutput.target.sheet]?.protected) {
+      say('The saved filter destination sheet is protected.', true);
+      return;
+    }
     const outputClauses = clausesForRange(savedOutput?.clauses);
     const filterSeed = gridSeed || (outputClauses?.length
       ? { ...outputClauses[0], join: savedOutput.join, clauses: outputClauses, groups: savedOutput.groups } : null);
@@ -3357,6 +3373,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }, filterSeed, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
+      refresh: refreshOutput,
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
         cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique } : null,
       copy: async (target, address, mask, clauses, join, groups, unique) => {
@@ -3379,7 +3396,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           throw new Error('Choose a destination outside the original table.');
         }
         const area = [source, range.r1, range.c1, range.r2, range.c2];
-        const result = await run('Copied matching rows', () => {
+        const result = await run(refreshOutput ? 'Refreshed saved filter output' : 'Copied matching rows', () => {
           if (clauses) {
             const rules = filterWire(clauses, groups);
             const options = (groups.length ? 4 : Number(join === 'or')) + (unique ? 2 : 0);
@@ -4602,6 +4619,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   $('clearGridFilter').addEventListener('click', () =>
     run('Cleared grid filter', () => send('wb_grid_filter', enc.encode(''), sheet, 0)));
+  $('refreshFilterOutput').addEventListener('click', () => analyse(null, true));
   $('analyse').addEventListener('click', () => analyse());
   $('refreshPivot').addEventListener('click', async () => {
     try {

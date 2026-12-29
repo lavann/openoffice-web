@@ -479,7 +479,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     dialog.close();
     await applyFilter({ mask, clauses: selectedClauses(), join: join.value, groups: filterGroupSizes() });
   };
-  copyButton.onclick = async () => {
+  async function copyMatchingRows() {
     if (!copyFilter || copyButton.disabled || copyControls.inert) return;
     const run = generation;
     const target = Number(copySheet.value), address = copyCell.value.trim();
@@ -511,7 +511,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     } finally {
       copyControls.inert = false;
     }
-  };
+  }
+  copyButton.onclick = copyMatchingRows;
   applyPivot.onclick = async () => {
     if (applyPivot.disabled) return;
     applyPivot.disabled = true;
@@ -654,5 +655,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
   dialog.showModal();
-  return update();
+  const calculation = update();
+  if (!copyFilter?.refresh) return calculation;
+  const run = generation;
+  return calculation.then(() => {
+    if (run === generation && dialog.open) return copyMatchingRows();
+  });
 }

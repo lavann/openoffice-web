@@ -306,6 +306,7 @@
     pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
+    $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !display?.pivots.length;
     $('insertChart').disabled = info.sheets[sheet].protected;
@@ -1363,12 +1364,12 @@
 
   // Analyse the selected rectangle or the contiguous table around the active cell.
   // Read in batches to avoid allocating a second workbook for a large selection.
-  async function analyse(preset = null) {
+  async function analyse(preset = null, refreshOutput = false) {
     await finishEdit();
     const version = documentVersion;
     const source = preset?.sourceSheet ?? sheet;
     const range = preset?.range || box();
-    const saved = !preset && info.gridFilters?.find(([index, , , active, criteria]) => index === source && active && criteria);
+    const saved = !preset && !refreshOutput && info.gridFilters?.find(([index, , , active, criteria]) => index === source && active && criteria);
     const savedOutputs = preset ? [] : (info.filterOutputs || []).filter(output => output.sheet === source);
     const restore = saved ? {
       r1: saved[1] - 1, r2: saved[1] + saved[2].length - 1, c1: saved[4][0], c2: saved[4][1],
@@ -1394,6 +1395,14 @@
         join: saved[4][6], clauses: clausesForRange(saved[4][7]), groups: saved[4][8],
       } : null;
     const savedOutput = gridSeed ? null : savedOutputs.find(output => matchesRange(output.range));
+    if (refreshOutput && !savedOutput) {
+      say('Select a cell in the source range of a saved filter output.', true);
+      return;
+    }
+    if (refreshOutput && info.sheets[savedOutput.target.sheet]?.protected) {
+      say('The saved filter destination sheet is protected.', true);
+      return;
+    }
     const outputClauses = clausesForRange(savedOutput?.clauses);
     const filterSeed = gridSeed || (outputClauses?.length
       ? { ...outputClauses[0], join: savedOutput.join, clauses: outputClauses, groups: savedOutput.groups } : null);
@@ -1480,6 +1489,7 @@
     }, filterSeed, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
+      refresh: refreshOutput,
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
         cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique } : null,
       copy: async (target, address, mask, clauses, join, groups, unique) => {
@@ -1502,7 +1512,7 @@
           throw new Error('Choose a destination outside the original table.');
         }
         const area = [source, range.r1, range.c1, range.r2, range.c2];
-        const result = await run('Copied matching rows', () => {
+        const result = await run(refreshOutput ? 'Refreshed saved filter output' : 'Copied matching rows', () => {
           if (clauses) {
             const rules = filterWire(clauses, groups);
             const options = (groups.length ? 4 : Number(join === 'or')) + (unique ? 2 : 0);
@@ -2725,6 +2735,7 @@
 
   $('clearGridFilter').addEventListener('click', () =>
     run('Cleared grid filter', () => send('wb_grid_filter', enc.encode(''), sheet, 0)));
+  $('refreshFilterOutput').addEventListener('click', () => analyse(null, true));
   $('analyse').addEventListener('click', () => analyse());
   $('refreshPivot').addEventListener('click', async () => {
     try {

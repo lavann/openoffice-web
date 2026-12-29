@@ -60,7 +60,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Ungrouping keeps the rows' visibility and promotes any nested groups. The
   changes save back to ODS. An outline can cross repeat-title rows while preserving
   their title span. A parent can share its first or last row with a saved child group.
-  Automatic refresh of filter outputs remains open. Supported
+  **Refresh filter output** reapplies remembered criteria from their source range,
+  as OpenOffice does on demand. Automatic refresh after source edits remains open. Supported
   two-axis pivots update values, labels and aggregation in place. One row,
   one column and one value field can be reassigned from the saved source fields.
   The report resizes when the
