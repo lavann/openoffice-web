@@ -149,7 +149,8 @@
     const next = info.lineOps.filter(op => op[0] === sheet);
     if (widthSheet === sheet && JSON.stringify(next) === JSON.stringify(ops)) return;
     ops = next;
-    const frozen = display?.frozen(sheet) ?? info.sheets[sheet]?.frozen;
+    const frozen = info.sheets[sheet]?.paneEdit ?? display?.frozen(sheet) ?? info.sheets[sheet]?.frozen;
+    if (freezeRows !== (frozen?.rows || 0) || freezeCols !== (frozen?.cols || 0)) top = left = 0;
     freezeRows = frozen?.rows || 0;
     freezeCols = frozen?.cols || 0;
     merges = (display?.sheets[sheet]?.merges || []).map(merge => {
@@ -364,6 +365,10 @@
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
     if (info.autoFilterBlocked) say('Automatic filter refresh kept the previous output. Check the saved destination.', true);
+    $('freeze').disabled = info.sheets[sheet].protected;
+    $('unfreeze').disabled = info.sheets[sheet].protected || !(freezeRows || freezeCols);
+    $('unfreeze').title = freezeRows || freezeCols
+      ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !pivots.length;
     $('goalSeek').disabled = info.sheets[sheet].protected;
@@ -5009,6 +5014,21 @@
       reportError(error);
     }
   });
+  $('freeze').onclick = async () => {
+    await finishEdit();
+    const { r, c } = sel;
+    if (r === 0 && c === 0) return say('Select B2 to freeze row 1 and column A, A2 for row 1, or B1 for column A.', true);
+    if (rowOffset(r) + HEAD_H > scroller.clientHeight - 30 || columnEdges[c] + headW > scroller.clientWidth - 40) {
+      return say('Choose a cell nearer the top left so the scrolling area remains visible.', true);
+    }
+    await run('Froze ' + r + ' rows and ' + c + ' columns', () => call('wb_freeze', sheet, r, c));
+    scroller.focus();
+  };
+  $('unfreeze').onclick = async () => {
+    await run('Unfroze panes', () => call('wb_freeze', sheet, 0, 0));
+    scroller.focus();
+  };
+
   $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });

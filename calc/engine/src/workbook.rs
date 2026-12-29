@@ -871,6 +871,7 @@ enum Step {
     Comment { key: u64, before: Option<CommentEdit> },
     Chart { part: String, before: Option<ChartChanges> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
+    Panes { sheet: u16, before: Option<(u32, u32)> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
@@ -1023,6 +1024,7 @@ pub struct Workbook {
     pub(crate) imported_cell_styles: FxMap<u64, usize>,
     pub(crate) imported_hidden_columns: FxMap<(u16, u32), ()>,
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
+    pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
@@ -1115,6 +1117,7 @@ impl Workbook {
             imported_cell_styles: FxMap::default(),
             imported_hidden_columns: FxMap::default(),
             imported_notes: FxMap::default(),
+            pane_edits: BTreeMap::new(),
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
@@ -2695,6 +2698,19 @@ impl Workbook {
         Ok(0)
     }
 
+    // A pane change is a view setting. Undoing the first edit restores the
+    // document's original settings, including ordinary non-frozen splits.
+    pub fn freeze_panes(&mut self, sheet: u16, rows: u32, columns: u32) -> Result<usize, String> {
+        self.check_editable(sheet, rows, columns)?;
+        let before = self.pane_edits.insert(sheet, (rows, columns));
+        if before != Some((rows, columns)) {
+            self.undo.push(Step::Panes { sheet, before });
+            self.redo.clear();
+            if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        }
+        Ok(0)
+    }
+
     pub fn resize_column(&mut self, sheet: u16, col: u32, pixels: u32) -> Result<usize, String> {
         self.check_editable(sheet, 0, col)?;
         if !(1..=8192).contains(&pixels) {
@@ -2822,6 +2838,13 @@ impl Workbook {
                     None => self.heights.remove(&key),
                 };
                 (Step::Height { key, before: previous }, 0)
+            }
+            Step::Panes { sheet, before } => {
+                let previous = match before {
+                    Some(panes) => self.pane_edits.insert(sheet, panes),
+                    None => self.pane_edits.remove(&sheet),
+                };
+                (Step::Panes { sheet, before: previous }, 0)
             }
             Step::Width { key, before } => {
                 let previous = match before {

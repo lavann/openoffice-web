@@ -4809,3 +4809,35 @@ fn malformed_or_oversized_delimited_records_cannot_be_installed() {
     }
     assert!(delimited::import("1,2,3",',',0,"---").is_err());
 }
+
+// Wayfinder pp. 205, 265, 385 and 815. Preserve unrelated view and document properties.
+#[test]
+fn panes_can_be_added_repositioned_undone_and_removed_in_ods() {
+    fn settings(bytes:&[u8]) -> String {
+        let pkg=zip::Zip::open(bytes).unwrap();
+        String::from_utf8(pkg.read("settings.xml",100000).unwrap().unwrap_or_default()).unwrap()
+    }
+    let mut wb = Workbook::new();
+    set(&mut wb,"B2","=5+6");
+    let original = ods::Original {package:ods::save(&wb), sheets:1};
+    wb.freeze_panes(0,1,1).unwrap();
+    let first=ods::save_patched(&mut wb,&original).unwrap();
+    assert!(settings(&first).contains("VerticalSplitPosition\" config:type=\"int\">1<"));
+    let manifest=zip::Zip::open(&first).unwrap().read("META-INF/manifest.xml",100000).unwrap().unwrap();
+    assert!(String::from_utf8(manifest).unwrap().contains("settings.xml"));
+    wb.undo().unwrap();
+    assert!(settings(&ods::save(&wb)).is_empty());
+    wb.redo().unwrap();
+    let mut reopened=ods::load(&first).unwrap().wb;
+    let saved=ods::Original {package:first,sheets:1};
+    reopened.freeze_panes(0,2,0).unwrap();
+    let changed=ods::save_patched(&mut reopened,&saved).unwrap();
+    let xml=settings(&changed);
+    assert_eq!(xml.matches("HorizontalSplitMode").count(),1);
+    assert!(xml.contains("VerticalSplitPosition\" config:type=\"int\">2<"));
+    reopened.freeze_panes(0,0,0).unwrap();
+    let clear=ods::save_patched(&mut reopened,&saved).unwrap();
+    assert!(settings(&clear).contains("VerticalSplitMode\" config:type=\"short\">0<"));
+    assert!(is_formula(&ods::load(&clear).unwrap().wb,"B2"));
+    assert!(wb.freeze_panes(0,1048576,0).is_err());
+}

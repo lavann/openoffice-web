@@ -15,6 +15,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
   measures of spread and shape, standardisation and Fisher transformations.
 - Added 14 real-valued mathematical functions, including reciprocal and
   hyperbolic trigonometry and their inverses, in cells and arrays.
+- **[Freeze panes](calc/README.md#freeze-panes)** keeps rows and columns
+  visible while scrolling and saves the view in ODS.
 - **[Delimited text import](calc/README.md#import-a-csv-or-tsv-file)** previews
   CSV, TSV and TXT before opening a new workbook.
 - **[Find and replace](calc/README.md#find-and-replace)** searches worksheet

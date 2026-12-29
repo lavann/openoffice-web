@@ -3254,15 +3254,8 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     Ok(package_with_charts(&content, &charts, None, ""))
 }
 
-fn frozen_view_settings(wb: &Workbook) -> Option<String> {
-    let mut tables = String::new();
-    for sheet in wb.sheets.iter().filter(|sheet| sheet.frozen_columns != 0 || sheet.frozen_rows != 0) {
-        let columns = sheet.frozen_columns;
-        let rows = sheet.frozen_rows;
-        tables.push_str("<config:config-item-map-entry");
-        attr("config:name", &sheet.name, &mut tables);
-        tables.push('>');
-        for (name, kind, value) in [
+fn pane_properties(rows: u32, columns: u32) -> [(&'static str,&'static str,u32);9] {
+    [
             ("HorizontalSplitMode", "short", if columns > 0 { 2 } else { 0 }),
             ("VerticalSplitMode", "short", if rows > 0 { 2 } else { 0 }),
             ("HorizontalSplitPosition", "int", columns),
@@ -3272,10 +3265,106 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
             ("PositionRight", "int", columns),
             ("PositionTop", "int", 0),
             ("PositionBottom", "int", rows),
-        ] {
-            tables.push_str(&format!("<config:config-item config:name=\"{name}\" config:type=\"{kind}\">{value}</config:config-item>"));
+    ]
+}
+
+fn pane_items(rows:u32, cols:u32) -> String {
+    let mut items = String::new();
+    for (name, kind, value) in pane_properties(rows, cols) {
+        items.push_str(&format!(r#"<config:config-item config:name="{name}" config:type="{kind}">{value}</config:config-item>"#));
+    }
+    items
+}
+
+fn pane_table(name: &str, rows: u32, columns: u32) -> String {
+    let mut entry = String::from("<config:config-item-map-entry");
+    attr("config:name", name, &mut entry);
+    entry.push('>');
+    entry.push_str(&pane_items(rows, columns));
+    entry.push_str("</config:config-item-map-entry>");
+    entry
+}
+
+// Replace only pane and scroll keys inside a sheet's saved view. Keep cursor,
+// zoom, printing, calculation options and the other sheets byte for byte.
+fn patch_pane_settings(xml: &str, wb: &Workbook) -> Result<String,String> {
+    let mut rd = Reader::new(xml);
+    let mut pending: BTreeMap<_,_> = wb.pane_edits.iter()
+        .map(|(&i,&p)| (wb.sheets[i as usize].name.as_str(),p)).collect();
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut tables = false;
+    loop {
+        let at = rd.pos();
+        let Some(ev) = rd.next()? else { break };
+        match ev {
+            Ev::Start { name:"config:config-item-map-named", attrs, empty:false }
+                if xml::attr(attrs,"config:name").as_deref()==Some("Tables") => tables=true,
+            Ev::Start { name:"config:config-item-map-entry", attrs, empty } if tables => {
+                let name = xml::attr(attrs,"config:name").unwrap_or_default();
+                let Some((rows,cols)) = pending.remove(name.as_ref()) else {
+                    if !empty { rd.skip()?; }
+                    continue;
+                };
+                out.push_str(&xml[copied..at]);
+                if empty {
+                    out.push_str(&pane_table(&name,rows,cols));
+                } else {
+                    out.push_str(&xml[at..rd.pos()]);
+                    let mut keep = rd.pos();
+                    loop {
+                        let pos = rd.pos();
+                        match rd.next()? {
+                            Some(Ev::Start {name,attrs,empty}) => {
+                                if !empty { rd.skip()?; }
+                                if name == "config:config-item" && xml::attr(attrs,"config:name")
+                                    .is_some_and(|k| pane_properties(rows,cols).iter().any(|p| p.0 == k.as_ref())) {
+                                    out.push_str(&xml[keep..pos]);
+                                    keep = rd.pos();
+                                }
+                            }
+                            Some(Ev::End { name:"config:config-item-map-entry" }) => {
+                                out.push_str(&xml[keep..pos]);
+                                out.push_str(&pane_items(rows,cols));
+                                out.push_str(&xml[pos..rd.pos()]);
+                                break;
+                            }
+                            None => return Err("The saved sheet view is incomplete.".into()),
+                            _ => {}
+                        }
+                    }
+                }
+                copied = rd.pos();
+            }
+            Ev::End { name:"config:config-item-map-named" } if tables => {
+                out.push_str(&xml[copied..at]);
+                for (name,(rows,cols)) in pending { out.push_str(&pane_table(name,rows,cols)); }
+                out.push_str(&xml[at..]);
+                return Ok(out);
+            }
+            _ => {}
         }
-        tables.push_str("</config:config-item-map-entry>");
+    }
+    if !xml.contains("ooo:view-settings") {
+        if let Some(i) = xml.find("</office:settings>") {
+            if let Some(template) = frozen_view_settings(wb) {
+                let body = template.split_once("<office:settings>").unwrap().1.split_once("</office:settings>").unwrap().0;
+                let mut out = xml.to_string();
+                let body = body.replacen("<config:config-item-set ",r#"<config:config-item-set xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:ooo="http://openoffice.org/2004/office" "#,1);
+                out.insert_str(i,&body);
+                return Ok(out);
+            }
+            return Ok(xml.into());
+        }
+    }
+    Err("Cannot safely change this saved view. Undo the pane change to save.".into())
+}
+
+fn frozen_view_settings(wb: &Workbook) -> Option<String> {
+    let mut tables = String::new();
+    for (index,sheet) in wb.sheets.iter().enumerate() {
+        let (rows,columns) = wb.pane_edits.get(&(index as u16)).copied().unwrap_or((sheet.frozen_rows,sheet.frozen_columns));
+        if rows != 0 || columns != 0 { tables.push_str(&pane_table(&sheet.name,rows,columns)); }
     }
     if tables.is_empty() {
         return None;
@@ -6348,6 +6437,12 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     if !named.is_empty() && !styles.contains("</office:styles>") && !styles.contains("<office:styles/>") {
         return Err("This file lacks a writable named style section for conditional formatting.".into());
     }
+    let new_view = if !wb.pane_edits.is_empty() && !pkg.names().any(|n| n=="settings.xml") {
+        frozen_view_settings(wb)
+    } else { None };
+    if new_view.is_some() && !pkg.names().any(|name| name=="META-INF/manifest.xml") {
+        return Err("No manifest for adding the saved view.".into());
+    }
     let mut patched = Some(content.into_bytes());
     if !charts.is_empty() && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
         return Err("The workbook has no manifest for new embedded charts.".into());
@@ -6356,6 +6451,11 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {
         let data = match name {
+            "settings.xml" if !wb.pane_edits.is_empty() => {
+                let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
+                let xml = std::str::from_utf8(&bytes).map_err(|_| "The saved view is not UTF-8.")?;
+                patch_pane_settings(xml, wb)?.into_bytes()
+            }
             "styles.xml" if !named.is_empty() => {
                 if styles.contains("</office:styles>") {
                     styles.replacen("</office:styles>", &format!("{named}</office:styles>"), 1).into_bytes()
@@ -6364,10 +6464,15 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 }
             }
             "content.xml" => patched.take().unwrap_or_default(),
-            "META-INF/manifest.xml" if !charts.is_empty() => {
+            "META-INF/manifest.xml" if !charts.is_empty() || new_view.is_some() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let manifest = std::str::from_utf8(&bytes).map_err(|_| "The manifest is not valid UTF-8.")?;
-                add_chart_manifest(manifest, &charts)?.into_bytes()
+                let mut xml = add_chart_manifest(manifest, &charts)?;
+                if new_view.is_some() && !xml.contains("settings.xml") {
+                    let end = xml.rfind("</manifest:manifest>").ok_or("The manifest is incomplete.")?;
+                    xml.insert_str(end,r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#);
+                }
+                xml.into_bytes()
             }
             // Embedded charts keep the addresses of their data in their own content.
             _ if name.ends_with("/content.xml") && (moved || wb.chart_changes.contains_key(name)) => {
@@ -6388,6 +6493,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
         }
     }
     let mut refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
+    if let Some(view) = &new_view { refs.push(("settings.xml", view.as_bytes(), false)); }
     refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     Ok(zip::write(&refs))
 }

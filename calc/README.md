@@ -129,6 +129,13 @@ A difference can mean that the file contains an old result. If Calc cannot
 read a formula, it may refuse to save after a structural change. Undo the
 row or column change before saving in that case.
 
+## Freeze panes
+
+Select B2 and choose **Columns & panes → Freeze panes** to keep row 1
+and column A visible as you scroll. A2 freezes just the top row. B1 freezes
+just the first column. Select **Unfreeze** to clear both axes. Pane changes
+belong to the active sheet and support undo, redo and ODS save.
+
 ## Find and replace
 
 Use **Find** or Ctrl+F to search the current sheet, including formula input.
