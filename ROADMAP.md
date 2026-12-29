@@ -131,9 +131,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   coefficients for the collinear test fixture. Imported
   iteration settings run circular formulas through direct references and computed
   addresses whose selectors use fixed references, including literal `INDIRECT`
-  addresses and fixed `OFFSET` displacements within selector formulas. Wider
-  matrix expression coverage and selectors that depend on changing addresses
-  remain open. Stage 4.
+  addresses and fixed `OFFSET` displacements within selector formulas. Acyclic
+  selector formulas can also read from changing `INDIRECT` or `OFFSET` addresses.
+  Wider matrix expression coverage and address selectors involved in the circular
+  calculation itself remain open. Stage 4.
 - Chromium on a two-vCPU Ubuntu VM opened the formatting-heavy OpenOffice
   fixture `complex_19s.ods` in 2.54 s, down from 3.83 s after reducing display XML
   from 23.2 million to 4.4 million characters. The longest measured frame interval

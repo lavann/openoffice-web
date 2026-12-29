@@ -3290,7 +3290,7 @@ impl Workbook {
         stable
     }
 
-    fn prepare_iteration_references(&mut self, dirty: &[u32], settings: IterationSettings) -> Option<usize> {
+    fn prepare_iteration_references(&mut self, dirty: &[u32], settings: IterationSettings) -> Result<usize, usize> {
         let mut computed = Vec::new();
         let mut selector_ranges = Vec::new();
         for &id in dirty {
@@ -3319,7 +3319,7 @@ impl Workbook {
                 }
             });
             if !stable {
-                return None;
+                return Err(0);
             }
             if dynamic {
                 computed.push(id);
@@ -3329,12 +3329,22 @@ impl Workbook {
         let mut unchecked: Vec<_> = self.formula_precedents(&selector_ranges).collect();
         let mut seen = FxMap::default();
         let mut dirty_selectors = Vec::new();
+        let mut changing_selectors = Vec::new();
         let mut fixed_refs = Vec::new();
         while let Some(id) = unchecked.pop() {
             if seen.insert(id, ()).is_some() { continue; }
             let formula = &self.formulas[id as usize];
-            if formula.src.is_some() || !Self::is_static_selector_expression(&formula.expr) {
-                return None;
+            if formula.src.is_some() {
+                return Err(0);
+            }
+            if !Self::is_static_selector_expression(&formula.expr) {
+                if formula.expr.has_unsupported() || formula.expr.is_volatile() {
+                    return Err(0);
+                }
+                if formula.state != CLEAN {
+                    changing_selectors.push(id);
+                }
+                continue;
             }
             if formula.state != CLEAN {
                 dirty_selectors.push(id);
@@ -3351,12 +3361,15 @@ impl Workbook {
         for (id, refs) in fixed_refs {
             self.register_dynamic_refs(id, refs);
         }
+        // Resolve acyclic selectors that read from a computed address using the normal dependency walk.
+        // A selector involved in a cycle needs different reference handling, so retain the ordinary fallback.
+        let changing = self.recalc_ordered(&changing_selectors, true)?;
         let recalculated = if dirty_selectors.is_empty() { 0 }
             else { self.recalc_iterative_static(&dirty_selectors, settings) };
         for id in computed {
             self.update_dynamic_refs(id);
         }
-        Some(recalculated)
+        Ok(changing + recalculated)
     }
 
     fn formula_precedents<'a>(&'a self, ranges: &'a [Area]) -> impl Iterator<Item = u32> + 'a {
@@ -3387,15 +3400,20 @@ impl Workbook {
         }
         self.propagate();
         let list = std::mem::take(&mut self.dirty);
-        if let Some(settings) = self.iteration {
-            if let Some(prepared) = self.prepare_iteration_references(&list, settings) {
-                return prepared + self.recalc_iterative_static(&list, settings);
+        let prepared = if let Some(settings) = self.iteration {
+            match self.prepare_iteration_references(&list, settings) {
+                Ok(prepared) => return prepared + self.recalc_iterative_static(&list, settings),
+                Err(prepared) => prepared,
             }
-        }
+        } else { 0 };
+        prepared + self.recalc_ordered(&list, false).unwrap_or_else(|finished| finished)
+    }
+
+    fn recalc_ordered(&mut self, list: &[u32], stop_at_cycle: bool) -> Result<usize, usize> {
         let mut matrix_results = MatrixResults::default();
         let mut count = 0;
         let mut stack: Vec<(u32, Vec<u32>, usize)> = Vec::new();
-        for &start in &list {
+        for &start in list {
             if self.formulas[start as usize].state != DIRTY || !self.formulas[start as usize].live {
                 continue;
             }
@@ -3412,6 +3430,12 @@ impl Workbook {
                             stack.push((g, pre, 0));
                         }
                         ON_STACK => {
+                            if stop_at_cycle {
+                                for (id, _, _) in stack {
+                                    self.formulas[id as usize].state = DIRTY;
+                                }
+                                return Err(count);
+                            }
                             for frame in stack.iter().rev() {
                                 self.formulas[frame.0 as usize].circular = true;
                                 if frame.0 == g {
@@ -3443,7 +3467,7 @@ impl Workbook {
                 }
             }
         }
-        count
+        Ok(count)
     }
 
     // Tarjan's walk visits dependencies first and evaluates each strongly connected
