@@ -81,6 +81,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   on either outer field. Crossing cells follow the native function rules. Sample
   statistical subtotals persist native `#VALUE!` errors for a single numeric value.
   Multi-field reports can add or remove a page field and change its selected item.
+  Saved reports with one row field, one column field and several value fields in
+  the default row-oriented Data layout can refresh the measures together.
   Change the value field while retaining the saved row and column fields.
   Reassign primary fields and add, remove or replace second fields on either axis
   of a supported saved layout.
