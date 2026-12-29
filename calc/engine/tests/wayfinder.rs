@@ -3023,6 +3023,31 @@ fn row_groups_can_cross_the_end_of_print_title_rows() {
 }
 
 #[test]
+fn a_new_parent_can_share_either_boundary_with_a_saved_row_group() {
+    let mut workbook = Workbook::new();
+    for row in 0..10 { workbook.set_input(0, row, 0, &(row + 1).to_string()).unwrap(); }
+    let source = ods::save(&workbook);
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    assert_eq!(calc_engine::wb_group_rows(0, 2, 5), 0);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 0, 1), 0);
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let child = save();
+    for (start, end) in [(2, 8), (1, 5)] {
+        assert_eq!(unsafe { calc_engine::wb_load(child.as_ptr(), child.len()) }, 1);
+        assert_eq!(calc_engine::wb_group_rows(0, start, end), 0);
+        let file = save();
+        assert_eq!(unsafe { calc_engine::wb_load(file.as_ptr(), file.len()) }, 1);
+        calc_engine::wb_info();
+        let info = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+        let expected = format!("\"rowOutlines\":[[0,0,{start},{end},1,false,false],[0,1,2,5,2,true,true]]");
+        assert!(std::str::from_utf8(info).unwrap().contains(&expected));
+    }
+}
+
+#[test]
 fn nested_subtotals_write_two_native_levels_and_keep_a_live_grand_total() {
     let mut wb = Workbook::new();
     let input = [
