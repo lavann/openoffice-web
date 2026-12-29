@@ -26,7 +26,10 @@ Both `SUM` and OpenOffice’s `SUBTOTAL(9)` include manually hidden rows in the
 tested workbook. Frozen rows and columns remain pinned
 in the browser, and merged ranges retain their span and anchor value. Explicit
 cell font overrides, bold and italic, opaque RGB text colours and solid fills
-carry over with the cell's number format. Excel notes retain text, line breaks
+carry over with the cell's number format. Explicit cell alignment, wrapping,
+Shrink to Fit and ordinary text rotation carry over when alignment is enabled.
+The tested OpenOffice XLSX import applied an explicitly disabled alignment.
+Excel notes retain text, line breaks
 and the available author, including notes on blank cells. OpenOffice confirmed
 both source authors when reopening the ODS copies. The layout, appearance and notes are saved
 in the ODS working copy. Wider Excel import coverage and opening

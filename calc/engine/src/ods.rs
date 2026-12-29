@@ -1734,9 +1734,24 @@ fn write_imported_cell_styles(wb: &Workbook, out: &mut String) {
             attr("style:data-style-name", &format!("owN_{format}"), out);
         }
         out.push('>');
-        if let Some(background) = &appearance.background {
+        let alignment = appearance.alignment.as_ref();
+        if appearance.background.is_some() || alignment.is_some() {
             out.push_str("<style:table-cell-properties");
-            attr("fo:background-color", background, out);
+            if let Some(background) = &appearance.background {
+                attr("fo:background-color", background, out);
+            }
+            if let Some(alignment) = alignment {
+                if alignment.horizontal.is_some() { attr("style:text-align-source", "fix", out); }
+                if let Some(vertical) = alignment.vertical { attr("style:vertical-align", vertical, out); }
+                if let Some(wrap) = alignment.wrap { attr("fo:wrap-option", if wrap { "wrap" } else { "no-wrap" }, out); }
+                if let Some(shrink) = alignment.shrink { attr("style:shrink-to-fit", if shrink { "true" } else { "false" }, out); }
+                if let Some(angle) = alignment.rotation { attr("style:rotation-angle", &angle.to_string(), out); }
+            }
+            out.push_str("/>");
+        }
+        if let Some(horizontal) = alignment.and_then(|style| style.horizontal) {
+            out.push_str("<style:paragraph-properties");
+            attr("fo:text-align", horizontal, out);
             out.push_str("/>");
         }
         if let Some(font) = &appearance.font {

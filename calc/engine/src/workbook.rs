@@ -227,7 +227,17 @@ pub(crate) struct ImportedFont {
 pub(crate) struct ImportedAppearance {
     pub font: Option<ImportedFont>,
     pub background: Option<String>,
+    pub alignment: Option<ImportedAlignment>,
     pub format: Fmt,
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct ImportedAlignment {
+    pub horizontal: Option<&'static str>,
+    pub vertical: Option<&'static str>,
+    pub wrap: Option<bool>,
+    pub shrink: Option<bool>,
+    pub rotation: Option<u16>,
 }
 
 pub(crate) struct ImportedNote {
