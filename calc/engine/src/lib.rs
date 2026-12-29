@@ -1,3 +1,4 @@
+pub mod delimited;
 mod complex;
 pub mod eval;
 pub mod formula;
@@ -224,6 +225,35 @@ fn install_workbook(mut loaded: ods::Loaded, original: Option<ods::Original>, re
     });
     WB.with(|slot| *slot.borrow_mut() = loaded.wb);
     1
+}
+
+/// Preview delimited input without replacing the workbook.
+/// # Safety
+/// The source must contain len readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_text_preview(separator: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error((|| {
+        let sep = char::from_u32(separator).ok_or("Unknown separator.")?;
+        out(delimited::preview(input(ptr,len), sep)?.into_bytes());
+        Ok(1)
+    })())
+}
+
+/// Import only after validating all records. A NUL separates column choices
+/// from the source text. A parsing failure preserves the previous document.
+/// # Safety
+/// The source must contain len readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_text_import(separator: u32, first: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error((|| {
+        let sep = char::from_u32(separator).ok_or("Unknown separator.")?;
+        let (types, text) = input(ptr,len).split_once('\0').ok_or("Missing column types.")?;
+        let book = delimited::import(text, sep, first, types)?;
+        ORIGINAL.with(|o| *o.borrow_mut() = None);
+        NOTE.with(|n| *n.borrow_mut() = None);
+        WB.with(|w| *w.borrow_mut() = book);
+        Ok(1)
+    })())
 }
 
 /// Build a standalone analysis snapshot without touching the open document or its history.

@@ -1693,8 +1693,91 @@
     scroller.focus();
   }
 
+  async function openDelimited(file) {
+    if (file.size > 32 * 1024 * 1024) return say('Choose a delimited file of 32 MiB or less.', true);
+    const dialog = $('textImport'), separator = $('textSeparator'), encoding = $('textEncoding');
+    const first = $('textStart'), preview = $('textPreview'), submit = $('textOpen');
+    const version = documentVersion, bytes = new Uint8Array(await file.arrayBuffer());
+    if (version !== documentVersion) return;
+    const sample = new TextDecoder().decode(bytes.slice(0, 8192)).split(/\r?\n/).slice(0, 6).join('\n');
+    const choices = [',', ';', '\t', '|'];
+    const counts = choices.map(c => sample.replace(/"(?:[^"]|"")*"/g, '').split(c).length - 1);
+    separator.value = String(/\.tsv$/i.test(file.name) ? 9 : choices[counts.indexOf(Math.max(...counts))].charCodeAt(0));
+    encoding.value = 'utf-8';
+    first.value = '1';
+    $('textFile').textContent = file.name;
+    let source, request = 0, modes = [], shape;
+    const show = async () => {
+      const id = ++request;
+      submit.disabled = true;
+      preview.replaceChildren();
+      $('textError').textContent = $('textSize').textContent = '';
+      try {
+        source = new TextDecoder(encoding.value, { fatal: true }).decode(bytes);
+        const reply = await send('wb_text_preview', enc.encode(source), Number(separator.value));
+        if (request !== id || !dialog.open) return;
+        if (reply.result < 0) throw new Error(reply.text);
+        shape = JSON.parse(reply.text);
+        first.max = String(shape.rows);
+        modes = Array(shape.cols).fill('n');
+        const headings = document.createElement('tr');
+        for (let i = 0; i < Math.min(12, shape.cols); i++) {
+          const cell = document.createElement('th'), select = document.createElement('select');
+          select.setAttribute('aria-label', 'Column ' + colName(i));
+          for (const [label, key] of [['Auto', 'n'], ['Text', 't'], ['Skip', '-']]) select.add(new Option(label, key));
+          select.onchange = () => { modes[i] = select.value; };
+          cell.append(select);
+          headings.append(cell);
+        }
+        preview.append(headings);
+        for (const row of shape.sample) {
+          const line = document.createElement('tr');
+          for (const value of row) {
+            const cell = document.createElement('td');
+            cell.textContent = value;
+            line.append(cell);
+          }
+          preview.append(line);
+        }
+        $('textSize').textContent = int(shape.rows) + ' rows · ' + int(shape.cols) + ' columns. Preview shows up to 8 rows and 12 columns.';
+        submit.disabled = false;
+      } catch (error) {
+        $('textError').textContent = error instanceof TypeError ? 'Check the file encoding and try again.' : error.message;
+      }
+    };
+    separator.onchange = encoding.onchange = show;
+    $('textCancel').onclick = () => dialog.close();
+    dialog.onclose = () => {
+      request++;
+      source = null;
+      $('textForm').onsubmit = separator.onchange = encoding.onchange = null;
+      preview.replaceChildren();
+      scroller.focus();
+    };
+    $('textForm').onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled || documentVersion !== version) return;
+      submit.disabled = true;
+      const packet = enc.encode(modes.join('') + '\0' + source);
+      const sep = Number(separator.value), skip = Number(first.value) - 1;
+      const label = file.name.replace(/\.(csv|tsv|txt)$/i, '') + '.ods';
+      dialog.close();
+      await replaceDocument(async current => {
+        const reply = await send('wb_text_import', packet, sep, skip);
+        if (current !== documentVersion) return;
+        if (reply.result < 0) return say(reply.text + ' The open workbook was kept.', true);
+        display = null;
+        await reset(label);
+        say('Imported ' + file.name + ' as ' + label + '. Formula text was kept as text.');
+      });
+    };
+    dialog.showModal();
+    await show();
+  }
+
   async function openFile(file) {
     await finishEdit();
+    if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
     return replaceDocument(version => loadFile(file, version));
   }
 
@@ -4972,5 +5055,5 @@
 
   await refresh();
   scroller.focus();
-  say('Ready. Type in a cell, open an .ods file, or build the demo sheet.');
+  say('Ready. Type in a cell, open a workbook or CSV, or build the demo sheet.');
 })();
