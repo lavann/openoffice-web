@@ -2995,6 +2995,34 @@ fn ungrouping_preserves_visibility_and_promotes_nested_groups() {
 }
 
 #[test]
+fn row_groups_can_cross_the_end_of_print_title_rows() {
+    let xml = sheet_xml(concat!(
+        r#"<table:table-row table:number-rows-repeated="2"><table:table-cell/></table:table-row>"#,
+        r#"<table:table-header-rows><table:table-row table:number-rows-repeated="3"><table:table-cell office:value-type="string"><text:p>Title</text:p></table:table-cell></table:table-row></table:table-header-rows>"#,
+        r#"<table:table-row table:number-rows-repeated="6"><table:table-cell/></table:table-row>"#,
+    ));
+    let source = package(&xml);
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    assert_eq!(calc_engine::wb_group_rows(0, 3, 8), 0);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 0, 1), 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() };
+    let content = zip::Zip::open(&saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    let xml = std::str::from_utf8(&content).unwrap();
+    let segments = xml.match_indices("<table:table-header-rows>").map(|(at, _)| at).collect::<Vec<_>>();
+    let group = xml.find("<table:table-row-group").unwrap();
+    assert_eq!(segments.len(), 2);
+    assert!(segments[0] < group && group < segments[1]);
+    assert!(xml.contains("table:visibility=\"collapse\""));
+    let reopened = ods::load(&saved).unwrap().wb;
+    for cell in ["A3", "A4", "A5"] { assert_eq!(show(&reopened, cell), "Title"); }
+    assert_eq!(unsafe { calc_engine::wb_load(saved.as_ptr(), saved.len()) }, 1);
+    calc_engine::wb_info();
+    let json = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    assert!(std::str::from_utf8(json).unwrap().contains("\"rowOutlines\":[[0,0,3,8,1,true,true]]"));
+}
+
+#[test]
 fn nested_subtotals_write_two_native_levels_and_keep_a_live_grand_total() {
     let mut wb = Workbook::new();
     let input = [

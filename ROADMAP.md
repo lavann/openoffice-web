@@ -58,7 +58,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Use **Row outlines** to group selected rows or expand and collapse a saved or
   newly created group. Subtotal groups are available immediately after insertion.
   Ungrouping keeps the rows' visibility and promotes any nested groups. The
-  changes save back to ODS. Grouping across saved row container boundaries remains open.
+  changes save back to ODS. An outline can cross repeat-title rows while preserving
+  their title span. Creating a parent with a boundary shared by a saved outline remains open.
   Automatic refresh of filter outputs remains open. Supported
   two-axis pivots update values, labels and aggregation in place. One row,
   one column and one value field can be reassigned from the saved source fields.
