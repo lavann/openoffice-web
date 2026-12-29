@@ -3040,6 +3040,41 @@ fn effective_and_nominal_rates_keep_native_periods_and_openformula_names() {
 }
 
 #[test]
+fn explicit_date_and_time_arrays_use_native_serials_and_clock_rollover() {
+    let mut wb = Workbook::new();
+    for (address, entry) in [
+        ("A1", "2024"), ("B1", "2"), ("C1", "29"), ("A2", "2023"), ("B2", "2"), ("C2", "29"),
+        ("D1", "23"), ("E1", "59"), ("F1", "61"), ("D2", "0"), ("E2", "0"), ("F2", "2.75"),
+        ("D3", "-1"), ("E3", "30"), ("F3", "0"),
+    ] {
+        set(&mut wb, address, entry);
+    }
+    wb.fill_matrix(0, 0, 7, "=DATE(A1:A2;B1:B2;C1:C2)").unwrap();
+    wb.fill_matrix(0, 0, 8, "=TIME(D1:D3;E1:E3;F1:F3)").unwrap();
+    assert_eq!(show(&wb, "H1"), "45351");
+    assert_eq!(show(&wb, "H2"), "44986");
+    assert_eq!(show(&wb, "I3"), "Err:502");
+    set(&mut wb, "J1", "=TIME(1.5;2.25;3.75)");
+    set(&mut wb, "J2", "=TIME(1;;3)");
+    set(&mut wb, "J3", "=TIME(;2;3)");
+    assert_eq!(show(&wb, "J3"), "Err:511");
+    for (address, expected) in [("I1", 1.0), ("I2", 2.75), ("J1", 5538.75), ("J2", 3603.0)] {
+        let (row, column) = at(address);
+        let Value::Num(serial) = wb.value_at(0, row, column) else { panic!("{address} is not numeric"); };
+        assert!((serial * 86400.0 - expected).abs() < 1e-9, "{address}: {serial}");
+    }
+    set(&mut wb, "B2", "3");
+    set(&mut wb, "D1", "22");
+    let saved = ods::save(&wb);
+    let xml = zip::Zip::open(&saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("office:time-value=\"PT01H32M18.75S\""));
+    let reopened = ods::load(&saved).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "H2"), "45014");
+    assert_eq!(reopened.wb.value_at(0, 0, 8), Value::Num(82801.0 / 86400.0));
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [

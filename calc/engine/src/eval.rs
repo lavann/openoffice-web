@@ -1281,7 +1281,7 @@ impl<'a> Ctx<'a> {
             F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
             F::Mod | F::Power | F::Rept | F::Exact | F::TextFn | F::Atan2 => Some((2, 2)),
             F::Find | F::Search => Some((2, 3)),
-            F::Mid => Some((3, 3)),
+            F::Mid | F::Date | F::Time => Some((3, 3)),
             F::Substitute => Some((3, 4)),
             F::Replace => Some((4, 4)),
             _ => None,
@@ -3241,8 +3241,15 @@ impl<'a> Ctx<'a> {
             }
             Time => {
                 argc(a, 3, 3)?;
+                if matches!(a[0], Expr::Missing) || matches!(a[2], Expr::Missing) {
+                    return Err(err::PARAMETER_EXPECTED);
+                }
                 let (h, m, s) = (self.num(&a[0])?, self.num(&a[1])?, self.num(&a[2])?);
-                num((h.trunc() * 3600.0 + m.trunc() * 60.0 + s.trunc()) / 86400.0)
+                let seconds = h * 3600.0 + m * 60.0 + s;
+                if seconds < 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                num((seconds % 86400.0) / 86400.0)
             }
             Days => {
                 argc(a, 2, 2)?;
