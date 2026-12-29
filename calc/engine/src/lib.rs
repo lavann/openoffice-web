@@ -491,13 +491,15 @@ pub extern "C" fn wb_info() {
         }
         s.push(']');
         s.push_str(",\"createdPivots\":[");
-        for (index, (name, source)) in wb.resized_pivots.iter().filter_map(|(name, edit)| {
-            Some((name, edit.created.as_ref()?.source))
+        for (index, (name, created)) in wb.resized_pivots.iter().filter_map(|(name, edit)| {
+            Some((name, edit.created.as_ref()?))
         }).enumerate() {
             if index != 0 { s.push(','); }
             s.push('[');
             json_string(name, &mut s);
-            s.push_str(&format!(",{},{},{},{},{}]", source.sheet, source.r1, source.c1, source.r2, source.c2));
+            let source = created.source;
+            s.push_str(&format!(",{},{},{},{},{},{},{}]", source.sheet, source.r1, source.c1, source.r2, source.c2,
+                created.totals.bottom, created.totals.right));
         }
         s.push(']');
         s.push_str(",\"gridFilters\":[");
@@ -944,7 +946,7 @@ fn check_numeric_edit(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u
 /// Inserts a native pivot with typed report data in the open workbook.
 /// # Safety
 /// The UTF-8 buffer holds the title and three field names separated by NUL,
-/// then the rows of the report with their type prefixes.
+/// then optional total settings separated by NUL and the typed report rows.
 #[no_mangle]
 pub unsafe extern "C" fn wb_insert_pivot(
     source_sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
@@ -952,8 +954,16 @@ pub unsafe extern "C" fn wb_insert_pivot(
     method: u32, ptr: *const u8, len: usize,
 ) -> i32 {
     let parts: Vec<_> = input(ptr, len).splitn(5, '\0').collect();
-    let [name, row, column, value, report] = parts.as_slice() else {
+    let [name, row, column, value, tail] = parts.as_slice() else {
         return count_or_error(Err("The new pivot needs three fields and its report.".into()));
+    };
+    let (totals, report) = tail.split_once('\0').unwrap_or(("none", tail));
+    let totals = match totals {
+        "none" | "row" | "column" | "both" => workbook::PivotGrandTotals {
+            bottom: totals == "row" || totals == "both",
+            right: totals == "column" || totals == "both",
+        },
+        _ => return count_or_error(Err("Choose where to show pivot totals.".into())),
     };
     count_or_error(ORIGINAL.with(|original| {
         let original = original.borrow();
@@ -962,7 +972,7 @@ pub unsafe extern "C" fn wb_insert_pivot(
         WB.with(|w| {
             let mut wb = w.borrow_mut();
             sync_now(&mut wb);
-            ods::insert_pivot(original.as_ref(), &mut wb, name, source, destination, [row, column, value], method, report)
+            ods::insert_pivot(original.as_ref(), &mut wb, name, source, destination, [row, column, value], method, totals, report)
         })
     }))
 }

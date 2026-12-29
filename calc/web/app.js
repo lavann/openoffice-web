@@ -1649,7 +1649,7 @@
     } : null, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
-      async write(destination, fields, method, width, height, report) {
+      async write(destination, fields, method, totals, width, height, report) {
         if (version !== documentVersion) return;
         const { name, sheet: target, cell } = destination;
         if (!/^\$?[A-Za-z]+\$?\d+$/.test(cell)) throw new Error('Enter one pivot starting cell, such as A1.');
@@ -1659,7 +1659,8 @@
           throw new Error('The pivot would extend past the destination sheet.');
         }
         const area = [source, range.r1, range.c1, range.r2, range.c2];
-        const payload = enc.encode([name, ...fields, report].join('\0'));
+        const grandTotal = totals.bottom ? (totals.right ? 'both' : 'row') : (totals.right ? 'column' : 'none');
+        const payload = enc.encode([name, ...fields, grandTotal, report].join('\0'));
         const result = await run('Inserted pivot', () => send('wb_insert_pivot', payload,
           ...area, target, r, c, lastRow, lastCol, method));
         if (result < 0) throw new Error(msg.textContent);
@@ -3577,14 +3578,14 @@
   $('analyse').addEventListener('click', () => analyse());
   function workbookPivots() {
     const edited = new Map(info.resizedPivots.map(edit => [edit[0], edit]));
-    const authored = (info.createdPivots || []).flatMap(([name, source, r, c, lastRow, lastColumn]) => {
+    const authored = (info.createdPivots || []).flatMap(([name, source, r, c, lastRow, lastColumn, bottom, right]) => {
       const edit = edited.get(name);
       const fields = edit?.[7];
       if (!fields || fields.some(field => !field)) return [];
       return [{
         name, target: true, fields, method: pivotMethods[edit[6]], availableFields: fields,
         createdSource: { source, r, c, height: lastRow - r + 1, width: lastColumn - c + 1 },
-        grandTotals: { bottom: false, right: false }, fieldSubtotals: new Map(), defaultAxisLayout: false,
+        grandTotals: { bottom: !!bottom, right: !!right }, fieldSubtotals: new Map(), defaultAxisLayout: false,
       }];
     });
     authored.sort((left, right) => comparePivotLabels(left.name, right.name));

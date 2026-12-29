@@ -274,7 +274,8 @@ What it does:
   To create a pivot in this workbook, choose a row field, column field and value
   in an unfiltered **Analyse** selection. Name the pivot and choose a clear
   destination on any editable sheet. **Insert pivot in this workbook** writes the
-  report and its native definition in one undo step. **Refresh pivot** updates
+  report and its native definition in one undo step. Choose **Total row**,
+  **Total column** or both when inserting the report. **Refresh pivot** updates
   the report from its source before and after the file is saved.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar,
   line, area, stacked area or single-series pie chart whose series refer to the result cells. Linked charts

@@ -701,6 +701,13 @@ pub(crate) struct PivotPageEdit {
 pub(crate) struct CreatedPivot {
     pub source: Area,
     pub headings: [Rc<str>; 3],
+    pub totals: PivotGrandTotals,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PivotGrandTotals {
+    pub bottom: bool,
+    pub right: bool,
 }
 
 #[derive(Clone)]

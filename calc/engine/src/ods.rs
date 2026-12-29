@@ -5437,7 +5437,7 @@ fn pivot_source_fields(wb: &Workbook, source: Area, names: [&str; 3], choices: &
 }
 
 pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name: &str,
-    source: Area, target: Area, names: [&str; 3], method: u32, report: &str,
+    source: Area, target: Area, names: [&str; 3], method: u32, totals: crate::workbook::PivotGrandTotals, report: &str,
 ) -> Result<usize, String> {
     if name.trim().is_empty() || name.chars().count() > 255 || name.chars().any(char::is_control) {
         return Err("Enter a pivot name of up to 255 printable characters.".into());
@@ -5454,7 +5454,7 @@ pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name:
         wb.pivot_field_name(key).map(|heading| Cow::Owned(heading.to_string()))
     }).collect();
     let fields = pivot_source_fields(wb, source, names, &choices)?;
-    let created = crate::workbook::CreatedPivot { source, headings: names.map(Into::into) };
+    let created = crate::workbook::CreatedPivot { source, headings: names.map(Into::into), totals };
     wb.insert_pivot(name, target, report, method, fields, created)
 }
 
@@ -5512,7 +5512,14 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
         address(wb, &Area { r1: target.r1 + 1, r2: target.r1 + 1, c2: target.c1, ..target }, &mut buttons);
         buttons.push(' ');
         address(wb, &Area { c1: target.c1 + 1, c2: target.c1 + 1, r2: target.r1, ..target }, &mut buttons);
-        definitions.push_str("<table:data-pilot-table table:grand-total=\"none\" table:show-filter-button=\"false\"");
+        definitions.push_str("<table:data-pilot-table table:show-filter-button=\"false\"");
+        let totals = match (created.totals.bottom, created.totals.right) {
+            (true, true) => "both",
+            (true, false) => "row",
+            (false, true) => "column",
+            (false, false) => "none",
+        };
+        attr("table:grand-total", totals, &mut definitions);
         attr("table:name", name, &mut definitions);
         attr("table:target-range-address", &target_address, &mut definitions);
         attr("table:buttons", &buttons, &mut definitions);
