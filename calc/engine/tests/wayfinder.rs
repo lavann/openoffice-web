@@ -3882,6 +3882,55 @@ fn remembered_filter_refresh_clears_only_the_previous_output_bounds() {
 }
 
 #[test]
+fn browser_filter_masks_share_the_source_edit_undo_step() {
+    let mut workbook = Workbook::new();
+    let target = workbook.add_sheet("Review").unwrap();
+    for (cell, value) in [("A1", "Status"), ("A2", "Open"), ("A3", "Closed")] {
+        set(&mut workbook, cell, value);
+    }
+    let package = ods::save(&workbook);
+    calc_engine::wb_enable_browser_filter_refresh();
+    assert_eq!(unsafe { calc_engine::wb_load(package.as_ptr(), package.len()) }, 1);
+    let request = b"0\ttext-equal\tfalse\tOpen\n\n110";
+    assert!(unsafe {
+        calc_engine::wb_copy_saved_filter(0, 0, 0, 2, 0, 1, 0, 1, 10, request.as_ptr(), request.len())
+    } >= 0);
+
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        let data = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+        ods::load(data).unwrap().wb
+    };
+    let edit = |row, value: &[u8]| assert!(unsafe {
+        calc_engine::wb_set(0, row, 0, value.as_ptr(), value.len())
+    } >= 0);
+    let finish = |mask: &[u8]| assert!(unsafe {
+        calc_engine::wb_finish_filter_refresh(mask.as_ptr(), mask.len())
+    } >= 0);
+    edit(1, b"Closed");
+    assert_eq!(calc_engine::wb_filter_refresh_pending(), 1);
+    finish(b"100");
+    let after = save();
+    assert_eq!(show(&after, "A2"), "Closed");
+    assert_eq!(after.input_text(target, 1, 1), "");
+
+    assert!(calc_engine::wb_undo() >= 0);
+    let undone = save();
+    assert_eq!(show(&undone, "A2"), "Open");
+    assert_eq!(undone.input_text(target, 1, 1), "Open");
+
+    edit(2, b"Open");
+    assert_eq!(calc_engine::wb_filter_refresh_pending(), 1);
+    finish(b"");
+    let rejected = save();
+    assert_eq!(show(&rejected, "A3"), "Open");
+    assert_eq!(rejected.input_text(target, 1, 1), "Open");
+    assert_eq!(rejected.input_text(target, 2, 1), "");
+    assert!(calc_engine::wb_undo() >= 0);
+    assert_eq!(show(&save(), "A3"), "Closed");
+}
+
+#[test]
 fn unique_filter_setting_survives_alongside_the_copied_rows() {
     let mut wb = Workbook::new();
     let review = wb.add_sheet("Review").unwrap();

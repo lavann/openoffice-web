@@ -71,6 +71,7 @@ thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static NOTE: RefCell<Option<LoadNote>> = const { RefCell::new(None) };
     static NOW: RefCell<f64> = const { RefCell::new(0.0) };
+    static BROWSER_FILTER_REFRESH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static ORIGINAL: RefCell<Option<ods::Original>> = const { RefCell::new(None) };
 }
 
@@ -105,6 +106,7 @@ unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a str {
 fn sync_now(wb: &mut Workbook) {
     // Local wall-clock milliseconds since 1970 -> day serial for this workbook's date origin.
     wb.now = NOW.with(|n| *n.borrow()) / 86_400_000.0 - wb.null_date as f64;
+    wb.browser_filter_refresh = BROWSER_FILTER_REFRESH.with(std::cell::Cell::get);
 }
 
 fn count_or_error(r: Result<usize, String>) -> i32 {
@@ -360,6 +362,67 @@ fn json_filter_clauses(clauses: &[FilterClause], out: &mut String) {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_enable_browser_filter_refresh() {
+    BROWSER_FILTER_REFRESH.with(|enabled| enabled.set(true));
+}
+
+#[no_mangle]
+pub extern "C" fn wb_filter_refresh_pending() -> usize {
+    WB.with(|wb| wb.borrow().pending_filter_outputs.len())
+}
+
+#[no_mangle]
+pub extern "C" fn wb_filter_refresh_jobs() {
+    let mut json = String::new();
+    WB.with(|wb| {
+        let wb = wb.borrow();
+        json.push_str(&format!("{{\"nullDate\":{},\"lineOps\":", wb.null_date));
+        json_line_ops(&wb, &mut json);
+        json.push_str(",\"outputs\":[");
+        for (index, rule) in wb.pending_filter_outputs.iter().enumerate() {
+            if index != 0 { json.push(','); }
+            json_filter_output(rule, &mut json);
+        }
+        json.push_str("]}");
+    });
+    out(json.into_bytes());
+}
+
+/// Completes the source edit with header-inclusive masks for the pending outputs.
+/// # Safety
+/// The buffer contains one UTF-8 mask per line. An empty line drops that output.
+#[no_mangle]
+pub unsafe extern "C" fn wb_finish_filter_refresh(ptr: *const u8, len: usize) -> i32 {
+    let masks: Vec<_> = input(ptr, len).split('\n').collect();
+    count_or_error(WB.with(|wb| Ok(wb.borrow_mut().finish_browser_filter_refresh(&masks))))
+}
+
+fn json_filter_output(rule: &workbook::FilterOutput, s: &mut String) {
+    let src = rule.source;
+    let dst = rule.destination;
+    s.push_str(&format!("{{\"sheet\":{},\"range\":{{\"r1\":{},\"c1\":{},\"r2\":{},\"c2\":{}}},\"target\":{{\"sheet\":{},\"row\":{},\"col\":{}}},\"join\":",
+        src.sheet, src.r1, src.c1, src.r2, src.c2, dst.sheet, dst.r1, dst.c1));
+    json_string(rule.criteria.join.symbol(), s);
+    s.push_str(if rule.skip_duplicates { ",\"unique\":true" } else { ",\"unique\":false" });
+    if rule.automatic { s.push_str(",\"automatic\":true"); }
+    s.push_str(",\"clauses\":");
+    json_filter_clauses(&rule.criteria.clauses, s);
+    if let FilterJoin::Groups(sizes) = &rule.criteria.join {
+        s.push_str(&format!(",\"groups\":{sizes:?}"));
+    }
+    s.push('}');
+}
+
+fn json_line_ops(wb: &Workbook, json: &mut String) {
+    json.push('[');
+    for (index, op) in wb.line_ops().iter().enumerate() {
+        if index != 0 { json.push(','); }
+        json.push_str(&format!("[{},{},{},{},{}]", op.sheet, op.rows, op.at, op.n, op.insert));
+    }
+    json.push(']');
+}
+
+#[no_mangle]
 pub extern "C" fn wb_info() {
     let mut s = String::from("{\"sheets\":[");
     WB.with(|w| {
@@ -392,14 +455,8 @@ pub extern "C" fn wb_info() {
             }
             s.push(']');
         }
-        s.push_str(&format!(",\"nullDate\":{},\"lineOps\":[", wb.null_date));
-        for (i, op) in wb.line_ops().iter().enumerate() {
-            if i != 0 {
-                s.push(',');
-            }
-            s.push_str(&format!("[{},{},{},{},{}]", op.sheet, op.rows, op.at, op.n, op.insert));
-        }
-        s.push(']');
+        s.push_str(&format!(",\"nullDate\":{},\"lineOps\":", wb.null_date));
+        json_line_ops(&wb, &mut s);
         s.push_str(",\"comments\":{");
         for (i, (key, comment)) in wb.comments.iter().enumerate() {
             if i > 0 {
@@ -582,19 +639,7 @@ pub extern "C" fn wb_info() {
         s.push_str(",\"filterOutputs\":[");
         for (index, rule) in wb.filter_outputs.iter().enumerate() {
             if index != 0 { s.push(','); }
-            let src = rule.source;
-            let dst = rule.destination;
-            s.push_str(&format!("{{\"sheet\":{},\"range\":{{\"r1\":{},\"c1\":{},\"r2\":{},\"c2\":{}}},\"target\":{{\"sheet\":{},\"row\":{},\"col\":{}}},\"join\":",
-                src.sheet, src.r1, src.c1, src.r2, src.c2, dst.sheet, dst.r1, dst.c1));
-            json_string(rule.criteria.join.symbol(), &mut s);
-            s.push_str(if rule.skip_duplicates { ",\"unique\":true" } else { ",\"unique\":false" });
-            if rule.automatic { s.push_str(",\"automatic\":true"); }
-            s.push_str(",\"clauses\":");
-            json_filter_clauses(&rule.criteria.clauses, &mut s);
-            if let FilterJoin::Groups(sizes) = &rule.criteria.join {
-                s.push_str(&format!(",\"groups\":{sizes:?}"));
-            }
-            s.push('}');
+            json_filter_output(rule, &mut s);
         }
         s.push(']');
         s.push_str(if wb.automatic_filter_blocked { ",\"autoFilterBlocked\":true" } else { ",\"autoFilterBlocked\":false" });

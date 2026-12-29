@@ -1087,7 +1087,6 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     }
                 }
                 let Some((clauses, join)) = parsed else { continue };
-                let automatic = automatic && FilterOutput::supports_automatic(&clauses, skip_duplicates);
                 let criteria = FilterCriteria { name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, clauses, join };
                 if let Some(destination) = destination {
                     wb.filter_outputs.push(FilterOutput { source: area, destination, original_destination: None,

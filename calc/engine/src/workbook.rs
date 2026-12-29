@@ -539,9 +539,9 @@ pub(crate) struct FilterOutput {
 }
 
 impl FilterOutput {
-    pub(crate) fn supports_automatic(clauses: &[FilterClause], skip_duplicates: bool) -> bool {
-        !skip_duplicates && !clauses.is_empty() && clauses.iter().all(|clause|
-            clause.operator.numeric() || !clause.operator.requires_value())
+    fn needs_display_values(&self) -> bool {
+        self.skip_duplicates || self.criteria.clauses.iter().any(|clause|
+            matches!(clause.operator, FilterOperator::Contains | FilterOperator::TextEquals))
     }
 
     fn follow_lines(&mut self, op: LineOp) -> Option<()> {
@@ -1010,6 +1010,8 @@ pub struct Workbook {
     pub grid_filters: FxMap<u16, GridFilter>,
     pub(crate) filter_outputs: Vec<FilterOutput>,
     pub(crate) automatic_filter_blocked: bool,
+    pub(crate) browser_filter_refresh: bool,
+    pub(crate) pending_filter_outputs: Vec<FilterOutput>,
     pub(crate) database_range_names: Vec<String>,
     pub(crate) subtotal_settings: Vec<SubtotalSettings>,
     pub validations: FxMap<u64, Rc<ValidationRule>>,
@@ -1099,6 +1101,8 @@ impl Workbook {
             grid_filters: FxMap::default(),
             filter_outputs: Vec::new(),
             automatic_filter_blocked: false,
+            browser_filter_refresh: false,
+            pending_filter_outputs: Vec::new(),
             database_range_names: Vec::new(),
             subtotal_settings: Vec::new(),
             validations: FxMap::default(),
@@ -1841,9 +1845,15 @@ impl Workbook {
             if !sources.is_empty() {
                 let before = self.filter_outputs.clone();
                 let calculated = self.recalc();
+                if self.browser_filter_refresh && sources.iter().any(FilterOutput::needs_display_values) {
+                    // Keep the source changes in the current undo step while the browser formats
+                    // affected rows. Numeric-only filters can still finish inside the engine.
+                    self.pending_filter_outputs = sources;
+                    return calculated;
+                }
                 let mut refreshed = false;
                 for output in sources {
-                    if self.refresh_automatic_filter(output).is_ok() { refreshed = true; }
+                    if !output.needs_display_values() && self.refresh_automatic_filter(output).is_ok() { refreshed = true; }
                     else { self.automatic_filter_blocked = true; }
                 }
                 if refreshed {
@@ -3039,9 +3049,6 @@ impl Workbook {
             return Err("Add a filter condition before remembering a destination.".into());
         }
         let rows = self.filter_copy_rows(source, mask)?;
-        if automatic && !FilterOutput::supports_automatic(&clauses, skip_duplicates) {
-            return Err("Automatic refresh uses numeric or empty-cell conditions without unique rows.".into());
-        }
         let before = self.filter_outputs.clone();
         self.write_saved_filter_output(source, destination, &rows, clauses, join, skip_duplicates, automatic)?;
         self.automatic_filter_blocked = false;
@@ -3110,7 +3117,37 @@ impl Workbook {
             };
             if keep { rows.push(row - src.r1); }
         }
-        let output = Self::filter_copy_area(src, saved.destination, &rows)?;
+        self.refresh_saved_filter_rows(saved, &rows)
+    }
+
+    pub(crate) fn finish_browser_filter_refresh(&mut self, masks: &[&str]) -> usize {
+        let outputs = std::mem::take(&mut self.pending_filter_outputs);
+        if outputs.is_empty() { return 0; }
+        let before = self.filter_outputs.clone();
+        let mut refreshed = false;
+        for (index, saved) in outputs.into_iter().enumerate() {
+            let rows = masks.get(index).and_then(|mask| self.filter_copy_rows(saved.source, mask).ok());
+            if let Some(rows) = rows {
+                if self.refresh_saved_filter_rows(saved, &rows).is_ok() {
+                    refreshed = true;
+                    continue;
+                }
+            }
+            self.automatic_filter_blocked = true;
+        }
+        if refreshed {
+            let calculated = self.recalculate(false);
+            self.record_cell_changes(|changes| Step::FilterOutput { changes, before });
+            calculated
+        } else {
+            self.record_cell_changes(Step::Cells);
+            0
+        }
+    }
+
+    fn refresh_saved_filter_rows(&mut self, saved: FilterOutput, rows: &[u32]) -> Result<(), String> {
+        let src = saved.source;
+        let output = Self::filter_copy_area(src, saved.destination, rows)?;
         let sheet = &self.sheets[output.sheet as usize];
         let end = (output.c2 + 1).min(sheet.cols.len() as u32);
         let occupied = (output.c1..end).any(|column| sheet.cols[column as usize].slice(output.r1, output.r2).0
@@ -3120,7 +3157,7 @@ impl Workbook {
         if occupied || shared {
             return Err("The refreshed results would overwrite cells outside the saved output.".into());
         }
-        self.write_saved_filter_output(src, saved.destination, &rows, saved.criteria.clauses, saved.criteria.join, false, true)
+        self.write_saved_filter_output(src, saved.destination, rows, saved.criteria.clauses, saved.criteria.join, saved.skip_duplicates, true)
     }
 
     fn copy_range_rows(&mut self, src: Area, dst: Area, rows: Option<&[u32]>) -> Result<(), String> {

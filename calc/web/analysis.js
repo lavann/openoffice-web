@@ -144,6 +144,49 @@ function pivotSubtotalColumn(values, keys) {
   return subtotal;
 }
 
+function analysisFilter(clauses, join, sizes) {
+  const numberMatches = {
+    '=': (value, limit) => value === limit, '!=': (value, limit) => value !== limit,
+    '<': (value, limit) => value < limit, '<=': (value, limit) => value <= limit,
+    '>': (value, limit) => value > limit, '>=': (value, limit) => value >= limit,
+  };
+
+  const predicates = clauses.map(({ field, operator, query, caseSensitive }) => {
+    if (clauses.length > 1 && field < 0) return null;
+    if (operator === 'empty' || operator === '!empty') {
+      if (field < 0) return null;
+      return row => (row[field].kind === undefined) === (operator === 'empty');
+    }
+    if (clauses.length > 1 && !query) return null;
+    if (operator === 'match' || operator === 'text-equal') {
+      const fold = caseSensitive ? value => value : value => value.toLowerCase();
+      const needle = fold(query);
+      return row => !needle || row.some((cell, column) => {
+        if (field >= 0 && column !== field) return false;
+        const text = fold(cell.text);
+        return operator === 'text-equal' ? text === needle : text.includes(needle);
+      });
+    }
+    const number = query === '' ? NaN : Number(query), compare = numberMatches[operator];
+    if (field < 0 || !Number.isFinite(number) || !compare) return null;
+    return row => Number.isFinite(row[field].number) ? compare(row[field].number, number) : operator === '!=';
+  });
+  if (predicates.some(predicate => !predicate)) return null;
+  if (join === 'groups') {
+    let start = 0;
+    const groups = sizes.map(size => {
+      const group = predicates.slice(start, start + size);
+      start += size;
+      return group;
+    });
+    return row => groups.some(group => group.every(predicate => predicate(row)));
+  }
+  return join === 'or' ? row => predicates.some(predicate => predicate(row))
+    : row => predicates.every(predicate => predicate(row));
+}
+
+const filterRowKey = row => JSON.stringify(row.map(cell => cell.text));
+
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
@@ -198,7 +241,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   function showAutomaticRefresh() {
     $('autoFilterCopyLabel').hidden = !copyFilter || !rememberCopy.checked;
-    autoCopy.disabled = !rememberCopy.checked || uniqueCopy.checked || conditions.some(({ comparison }) => textFilter(comparison.value));
+    autoCopy.disabled = !rememberCopy.checked;
   }
   rememberCopy.onchange = uniqueCopy.onchange = showAutomaticRefresh;
   applyPivot.hidden = !preset?.writePivot;
@@ -347,12 +390,6 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     table.parentElement.scrollTop = 0;
   }
 
-  const numberMatches = {
-    '=': (value, limit) => value === limit, '!=': (value, limit) => value !== limit,
-    '<': (value, limit) => value < limit, '<=': (value, limit) => value <= limit,
-    '>': (value, limit) => value > limit, '>=': (value, limit) => value >= limit,
-  };
-
   function filterGroupSizes() {
     if (join.value !== 'groups') return [];
     const sizes = [1];
@@ -364,39 +401,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   function filterRows() {
-    const predicates = conditions.map(({ field, comparison, query, matchCase }) => {
-      const index = Number(field.value), operator = comparison.value;
-      if (blankFilter(operator)) {
-        if (index < 0) return null;
-        const empty = operator === 'empty';
-        return row => (row[index].kind === undefined) === empty;
-      }
-      if (conditions.length > 1 && (index < 0 || !query.value)) return null;
-      if (textFilter(operator)) {
-        const fold = matchCase.checked ? value => value : value => value.toLowerCase();
-        const needle = fold(query.value);
-        return row => !needle || row.some((cell, column) => {
-          if (index >= 0 && column !== index) return false;
-          const text = fold(cell.text);
-          return operator === 'text-equal' ? text === needle : text.includes(needle);
-        });
-      }
-      const number = query.valueAsNumber, compare = numberMatches[operator];
-      if (index < 0 || !Number.isFinite(number)) return null;
-      return row => Number.isFinite(row[index].number) ? compare(row[index].number, number) : operator === '!=';
-    });
-    if (predicates.some(predicate => !predicate)) return null;
-    if (join.value === 'groups') {
-      let start = 0;
-      const groups = filterGroupSizes().map(size => {
-        const group = predicates.slice(start, start + size);
-        start += size;
-        return group;
-      });
-      return row => groups.some(group => group.every(predicate => predicate(row)));
-    }
-    return join.value === 'or' ? row => predicates.some(predicate => predicate(row))
-      : row => predicates.every(predicate => predicate(row));
+    return analysisFilter(selectedClauses(), join.value, filterGroupSizes());
   }
 
   async function update() {
@@ -425,7 +430,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupParts = multiAxis && new Map(), categoryParts = multiAxis && new Map();
     let scanned = 0, matched = 0;
     const numbers = new Map();
-    for await (const row of readRows()) {
+    const fullText = conditions.some(({ comparison, query }) => textFilter(comparison.value) && query.value);
+    for await (const row of readRows(fullText)) {
       if (++scanned % 4096 === 0) {
         status.textContent = 'Reading ' + scanned.toLocaleString() + ' rows…';
         await new Promise(requestAnimationFrame);
@@ -631,7 +637,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
             rows.push('0');
             continue;
           }
-          const key = JSON.stringify(row.map(cell => cell.text));
+          const key = filterRowKey(row);
           rows.push(seen.has(key) ? '0' : '1');
           seen.add(key);
         }

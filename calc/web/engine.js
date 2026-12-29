@@ -3,10 +3,11 @@
 // The same command handler runs in a dedicated worker and in environments without workers.
 async function createEngine(binary) {
   const wasm = (await WebAssembly.instantiate(binary, {})).instance.exports;
+  wasm.wb_enable_browser_filter_refresh();
   const decoder = new TextDecoder();
   const bytes = () => new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len());
   const text = () => decoder.decode(bytes());
-  return function execute({ name, args, input }) {
+  return function execute({ name, args, input, duringFilterRefresh = false }) {
     const d = new Date();
     wasm.wb_now(d.getTime() - d.getTimezoneOffset() * 60000);
     let result;
@@ -25,7 +26,12 @@ async function createEngine(binary) {
     if ((name === 'wb_display_xml' || name === 'wb_chart_xml') && !result) return { result, text: '' };
     const output = ['wb_info', 'wb_input', 'wb_region', 'wb_screen', 'wb_analysis_screen', 'wb_stat', 'wb_copy', 'wb_copy_row_mask', 'wb_display_xml', 'wb_chart_xml', 'wb_validation_formula', 'wb_style_formulas', 'wb_check_range_members', 'wb_check_literal_members', 'wb_range_list_choices'];
     const failed = result < 0 || (!result && (name === 'wb_load' || name === 'wb_load_xlsx' || name === 'wb_save' || name === 'wb_export_table' || name === 'wb_export_pivot' || name === 'wb_export_chart'));
-    return { result, text: failed || output.includes(name) ? text() : '' };
+    const reply = { result, text: failed || output.includes(name) ? text() : '' };
+    if (!duringFilterRefresh && wasm.wb_filter_refresh_pending()) {
+      wasm.wb_filter_refresh_jobs();
+      reply.filterJobs = JSON.parse(text());
+    }
+    return reply;
   };
 }
 
