@@ -181,7 +181,20 @@ pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
 pub unsafe extern "C" fn wb_load_xlsx(ptr: *const u8, len: usize) -> i32 {
     let bytes = if ptr.is_null() { &[][..] } else { std::slice::from_raw_parts(ptr, len) };
     match xlsx::load(bytes) {
-        Ok((loaded, replaced)) => install_workbook(loaded, None, replaced),
+        Ok((mut loaded, replaced)) => {
+            // Preserve imported merges through the same ODS edit and display paths as native merges.
+            let original = if loaded.wb.sheets.iter().any(|sheet| !sheet.imported_merges.is_empty()) {
+                let package = ods::save(&loaded.wb);
+                let sheets = loaded.wb.sheets.len();
+                for sheet in &mut loaded.wb.sheets {
+                    sheet.imported_merges.clear();
+                }
+                Some(ods::Original { package, sheets })
+            } else {
+                None
+            };
+            install_workbook(loaded, original, replaced)
+        }
         Err(error) => {
             out(error.into_bytes());
             0

@@ -1548,6 +1548,8 @@ fn update_comment(inner: &str, edit: &crate::workbook::CommentEdit, annotation: 
 }
 
 // Writes one sheet from the model alone (no formatting beyond this writer's own styles).
+type SheetCell<'a> = (u32, u32, Option<&'a Cell>);
+
 fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     let sh = &wb.sheets[sheet];
     out.push_str("<table:table");
@@ -1562,7 +1564,7 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     let (_, used_cols) = sh.extent();
     out.push_str(&format!("<table:table-column table:number-columns-repeated=\"{}\"/>", used_cols.max(1)));
 
-    let mut cells: Vec<(u32, u32, Option<&Cell>)> = Vec::new();
+    let mut cells: Vec<SheetCell<'_>> = Vec::new();
     for (c, col) in sh.cols.iter().enumerate() {
         cells.extend(col.rows.iter().zip(&col.cells).map(|(r, cell)| (*r, c as u32, Some(cell))));
     }
@@ -1581,56 +1583,155 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     }
     cells.sort_by_key(|x| (x.0, x.1));
 
-    let mut next_row = 0;
-    let mut i = 0;
-    while i < cells.len() {
-        let r = cells[i].0;
-        if r > next_row {
-            out.push_str(&format!(
-                "<table:table-row table:number-rows-repeated=\"{}\"><table:table-cell/></table:table-row>",
-                r - next_row
-            ));
+    let next_row = if sh.imported_merges.is_empty() {
+        let mut next = 0;
+        let mut offset = 0;
+        while offset < cells.len() {
+            let row = cells[offset].0;
+            if row > next {
+                write_empty_rows(row - next, out);
+            }
+            let end = offset + cells[offset..].partition_point(|cell| cell.0 == row);
+            out.push_str("<table:table-row>");
+            write_plain_cells(wb, sheet as u16, &cells[offset..end], prefix, out);
+            out.push_str("</table:table-row>");
+            offset = end;
+            next = row + 1;
         }
-        out.push_str("<table:table-row>");
-        let mut next_col = 0;
-        while i < cells.len() && cells[i].0 == r {
-            let (_, c, cell) = cells[i];
-            if c > next_col {
-                out.push_str(&format!("<table:table-cell table:number-columns-repeated=\"{}\"/>", c - next_col));
-            }
-            out.push_str("<table:table-cell");
-            validation_attr(wb, crate::workbook::cell_key(sheet as u16, r, c), out);
-            let start = out.len();
-            if let Some(cell) = cell {
-                write_cell(wb, cell, prefix, true, true, out);
-            } else {
-                out.push('>');
-            }
-            if let Some(comment) = wb.comments.get(&crate::workbook::cell_key(sheet as u16, r, c)) {
-                let mut annotation = String::new();
-                write_comment(&comment.text, &mut annotation);
-                if let Some(close) = out[start..].find('>') {
-                    out.insert_str(start + close + 1, &annotation);
-                }
-            }
-            out.push_str("</table:table-cell>");
-            next_col = c + 1;
-            i += 1;
-        }
-        out.push_str("</table:table-row>");
-        next_row = r + 1;
-    }
+        next
+    } else {
+        write_merged_rows(wb, sheet as u16, &cells, &sh.imported_merges, prefix, out)
+    };
     let last_sized_row = wb.heights.keys().filter(|(index, _)| *index as usize == sheet)
         .map(|(_, row)| row + 1).max().unwrap_or(0);
     if last_sized_row > next_row {
-        out.push_str(&format!(
-            "<table:table-row table:number-rows-repeated=\"{}\"><table:table-cell/></table:table-row>",
-            last_sized_row - next_row
-        ));
-    } else if cells.is_empty() {
+        write_empty_rows(last_sized_row - next_row, out);
+    } else if next_row == 0 {
         out.push_str("<table:table-row><table:table-cell/></table:table-row>");
     }
     out.push_str("</table:table>");
+}
+
+fn write_empty_rows(count: u32, out: &mut String) {
+    out.push_str(&format!("<table:table-row table:number-rows-repeated=\"{count}\"><table:table-cell/></table:table-row>"));
+}
+
+#[derive(Default)]
+struct CellLayout {
+    repeated: u32,
+    covered: bool,
+    merge: Option<Area>,
+}
+
+fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, layout: CellLayout, out: &mut String) {
+    let tag = if layout.covered { "table:covered-table-cell" } else { "table:table-cell" };
+    out.push('<');
+    out.push_str(tag);
+    repeat_attr("table:number-columns-repeated", layout.repeated, out);
+    if let Some(area) = layout.merge {
+        repeat_attr("table:number-columns-spanned", area.c2 - area.c1 + 1, out);
+        repeat_attr("table:number-rows-spanned", area.r2 - area.r1 + 1, out);
+    }
+    validation_attr(wb, key, out);
+    let start = out.len();
+    if let Some(cell) = cell {
+        write_cell(wb, cell, prefix, true, true, out);
+    } else {
+        out.push('>');
+    }
+    if let Some(comment) = wb.comments.get(&key) {
+        let mut annotation = String::new();
+        write_comment(&comment.text, &mut annotation);
+        if let Some(close) = out[start..].find('>') {
+            out.insert_str(start + close + 1, &annotation);
+        }
+    }
+    out.push_str("</");
+    out.push_str(tag);
+    out.push('>');
+}
+
+fn write_plain_cells(wb: &Workbook, sheet: u16, cells: &[SheetCell<'_>], prefix: &str, out: &mut String) {
+    let mut next_col = 0;
+    for &(row, col, cell) in cells {
+        if col > next_col {
+            out.push_str(&format!("<table:table-cell table:number-columns-repeated=\"{}\"/>", col - next_col));
+        }
+        write_sheet_cell(wb, crate::workbook::cell_key(sheet, row, col), cell, prefix, CellLayout::default(), out);
+        next_col = col + 1;
+    }
+}
+
+fn write_merged_rows(wb: &Workbook, sheet: u16, cells: &[SheetCell<'_>], merges: &[Area], prefix: &str, out: &mut String) -> u32 {
+    let mut edges = vec![0];
+    for &(row, _, _) in cells {
+        if edges.last() != Some(&(row + 1)) {
+            edges.extend([row, row + 1]);
+        }
+    }
+    let mut merges = merges.to_vec();
+    merges.sort_unstable_by_key(|area| (area.r1, area.c1));
+    for area in &merges {
+        edges.extend([area.r1, area.r1 + 1, area.r2 + 1]);
+    }
+    edges.sort_unstable();
+    edges.dedup();
+    let (mut next_cell, mut next_merge) = (0, 0);
+    let mut active = Vec::<Area>::new();
+    for pair in edges.windows(2) {
+        let (row, repeats) = (pair[0], pair[1] - pair[0]);
+        active.retain(|area| area.r2 >= row);
+        let merge_end = next_merge + merges[next_merge..].partition_point(|area| area.r1 <= row);
+        if merge_end != next_merge {
+            active.extend_from_slice(&merges[next_merge..merge_end]);
+            active.sort_unstable_by_key(|area| area.c1);
+            next_merge = merge_end;
+        }
+        let cell_end = next_cell + cells[next_cell..].partition_point(|cell| cell.0 == row);
+        let row_cells = &cells[next_cell..cell_end];
+        next_cell = cell_end;
+        if active.is_empty() && row_cells.is_empty() {
+            write_empty_rows(repeats, out);
+            continue;
+        }
+        out.push_str("<table:table-row");
+        repeat_attr("table:number-rows-repeated", repeats, out);
+        out.push('>');
+        if active.is_empty() {
+            write_plain_cells(wb, sheet, row_cells, prefix, out);
+        } else {
+            write_merged_cells(wb, sheet, row, row_cells, &active, prefix, out);
+        }
+        out.push_str("</table:table-row>");
+    }
+    edges.last().copied().unwrap_or(0)
+}
+
+fn write_merged_cells(wb: &Workbook, sheet: u16, row: u32, cells: &[SheetCell<'_>],
+    merges: &[Area], prefix: &str, out: &mut String,
+) {
+    let mut edges = vec![0];
+    for &(_, col, _) in cells {
+        edges.extend([col, col + 1]);
+    }
+    for area in merges {
+        edges.extend([area.c1, area.c2 + 1]);
+        if row == area.r1 { edges.push(area.c1 + 1); }
+    }
+    edges.sort_unstable();
+    edges.dedup();
+    let mut active = 0;
+    for pair in edges.windows(2) {
+        let col = pair[0];
+        while merges.get(active).is_some_and(|area| area.c2 < col) {
+            active += 1;
+        }
+        let span = merges.get(active).filter(|area| area.c1 <= col);
+        let anchor = span.filter(|area| area.r1 == row && area.c1 == col).copied();
+        let layout = CellLayout { repeated: pair[1] - col, covered: span.is_some() && anchor.is_none(), merge: anchor };
+        let cell = cells.binary_search_by_key(&col, |cell| cell.1).ok().and_then(|index| cells[index].2);
+        write_sheet_cell(wb, crate::workbook::cell_key(sheet, row, col), cell, prefix, layout, out);
+    }
 }
 
 // Attributes, closing '>' and text of a cell; `with_result` is false when the engine's

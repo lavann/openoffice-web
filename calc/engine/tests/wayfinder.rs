@@ -2312,7 +2312,7 @@ fn xlsx_import_keeps_shared_formulas_and_saves_an_independent_ods() {
         ("xl/workbook.xml", br#"<workbook><sheets><sheet name="Source Data" sheetId="1" r:id="rId1"/><sheet name="Report" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="Prices">'Source Data'!$A$2:$A$3</definedName></definedNames></workbook>"#, false),
         ("xl/sharedStrings.xml", br#"<sst><si><r><t>North</t></r><r><t> coast</t></r></si></sst>"#, false),
         ("xl/styles.xml", br#"<styleSheet><fonts><font><name val="Calibri"/><sz val="11"/></font><font><name val="Arial"/><sz val="11"/></font></fonts><cellStyleXfs><xf fontId="0"/><xf fontId="1"/></cellStyleXfs><cellStyles><cellStyle name="Normal" builtinId="0" xfId="1"/></cellStyles></styleSheet>"#, false),
-        ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="12.5" customWidth="1"/></cols><sheetData><row r="1" ht="27"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2"><v>2</v></c></row><row r="3"><c r="A3"><v>3</v></c></row><row r="7" ht="30"/></sheetData></worksheet>"#, false),
+        ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="12.5" customWidth="1"/></cols><sheetData><row r="1" ht="27"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2"><v>2</v></c></row><row r="3"><c r="A3"><v>3</v></c></row><row r="7" ht="30"><c r="A7" t="inlineStr"><is><t>Notes</t></is></c></row></sheetData><mergeCells count="2"><mergeCell ref="C2:D3"/><mergeCell ref="A7:B7"/></mergeCells></worksheet>"#, false),
         ("xl/worksheets/sheet2.xml", br#"<worksheet><sheetData><row r="1"><c r="A1"><f t="shared" si="0" ref="A1:A2">'Source Data'!A2*2</f><v>4</v></c><c r="B1"><f>SUM(Prices)</f><v>5</v></c></row><row r="2"><c r="A2"><f t="shared" si="0"/><v>6</v></c><c r="B2"><f>_xlfn.UNKNOWN(A1)</f><v>17</v></c></row></sheetData></worksheet>"#, false),
     ]);
     assert_eq!(unsafe { calc_engine::wb_load_xlsx(input.as_ptr(), input.len()) }, 1);
@@ -2333,6 +2333,9 @@ fn xlsx_import_keeps_shared_formulas_and_saves_an_independent_ods() {
     assert!(xml.contains("style:column-width=\"1.062500in\""));
     assert!(xml.contains("style:row-height=\"0.375000in\""));
     assert!(xml.contains("style:row-height=\"0.416667in\""));
+    assert!(xml.contains("table:number-columns-spanned=\"2\" table:number-rows-spanned=\"2\""));
+    assert!(xml.contains("table:number-columns-spanned=\"2\" office:value-type=\"string\"><text:p>Notes"));
+    assert!(xml.contains("<table:covered-table-cell"));
     let saved = ods::load(bytes).unwrap().wb;
     assert!(matches!(saved.value_at(0, 0, 0), Value::Text(text) if text.as_ref() == "North coast"));
     assert!(matches!(saved.value_at(1, 0, 0), Value::Num(4.0)));
