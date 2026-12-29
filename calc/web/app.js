@@ -2260,13 +2260,15 @@
   async function loadSheetChart(object, owner, current) {
     try {
       const chart = await linkedChart(object);
-      if (!chart.kindEditable || !['column', 'line'].includes(chart.kind) || !chart.series.length
+      if (!chart.kindEditable || !chart.series.length
         || sheetChartImages.get(object.path) !== current) return;
       const { categories, series } = await chartVectors(chart, owner);
       if (sheetChartImages.get(object.path) !== current) return;
       const plot = chartPlotState(chart, series);
       if (!plot.values.length) return;
-      current.image = chartGraphic(chart, object, series, plot, categories);
+      current.image = chart.kind === 'bar'
+        ? horizontalChartGraphic(chart, object, series, plot, categories)
+        : chartGraphic(chart, object, series, plot, categories);
       current.title = chart.title || object.name || 'Chart';
       current.legend = series.map(item => item.label).join(' · ');
       requestDraw();
@@ -2274,6 +2276,8 @@
       // Non-chart objects and unsupported charts are still kept in the ODS.
     }
   }
+
+  const chartSeriesColours = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'];
 
   function chartPlotState(chart, series) {
     const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
@@ -2338,7 +2342,7 @@
     context.rect(left, 24, width + 1, 213);
     context.clip();
     series.forEach(({ values }, index) => {
-      const colour = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
+      const colour = chartSeriesColours[index % chartSeriesColours.length];
       if (columns) {
         const slot = width / count, barWidth = slot * 0.78 / series.length;
         context.fillStyle = colour;
@@ -2391,6 +2395,61 @@
       context.rotate(-Math.PI / 2);
       context.fillText(chart.axisTitles[1], 0, 0, 212);
       context.restore();
+    }
+    return canvas;
+  }
+
+  function horizontalChartGraphic(chart, object, series, plot, categories) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 278;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', [chart.title || object.name || 'Horizontal bar chart',
+      ...chart.axisTitles].filter(Boolean).join(', '));
+    const context = canvas.getContext('2d');
+    const { unit, pointValue, ticks, tickText, zero, count } = plot;
+    const left = 120, right = 620, top = 18, bottom = 230;
+    const x = number => left + clamp(unit(number), 0, 1) * (right - left);
+    const base = x(zero), slot = (bottom - top) / count;
+    const thickness = slot * 0.76 / series.length;
+    const labelStride = Math.max(1, Math.ceil(count / 12));
+    context.font = '11px system-ui';
+    context.textBaseline = 'middle';
+    context.textAlign = 'center';
+    for (const tick of ticks) {
+      context.fillStyle = '#e1e7ed';
+      context.fillRect(x(tick), top, 1, bottom - top);
+      context.fillStyle = '#44536a';
+      context.fillText(tickText(tick), x(tick), 243, 62);
+    }
+    context.fillStyle = '#aab4c2';
+    context.fillRect(left, bottom, right - left, 1);
+    context.fillRect(base, top, 1, bottom - top);
+    for (let index = 0; index < count; index++) {
+      // OpenOffice places the first category at the bottom of a horizontal chart.
+      const y = bottom - (index + 1) * slot;
+      if (index % labelStride === 0) {
+        context.fillStyle = '#263140';
+        context.textAlign = 'right';
+        context.fillText(categories[index]?.text || String(index + 1), left - 7, y + slot / 2, left - 26);
+      }
+      series.forEach(({ values }, seriesIndex) => {
+        const value = pointValue(values[index]);
+        if (value === null) return;
+        const endpoint = x(value);
+        context.fillStyle = chartSeriesColours[seriesIndex % chartSeriesColours.length];
+        context.fillRect(Math.min(base, endpoint), y + slot * 0.12 + seriesIndex * thickness,
+          Math.abs(endpoint - base), Math.max(0.5, thickness - 1));
+      });
+    }
+    context.fillStyle = '#263140';
+    context.font = '13px system-ui';
+    context.textAlign = 'center';
+    if (chart.axisTitles[1]) context.fillText(chart.axisTitles[1], (left + right) / 2, 263, right - left);
+    if (chart.axisTitles[0]) {
+      context.translate(13, (top + bottom) / 2);
+      context.rotate(-Math.PI / 2);
+      context.fillText(chart.axisTitles[0], 0, 0, bottom - top);
     }
     return canvas;
   }
@@ -2527,7 +2586,7 @@
             const value = pointValue(values[i]);
             if (value !== null) {
               const end = x(value);
-              ctx.fillStyle = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][j % 4];
+              ctx.fillStyle = chartSeriesColours[j % chartSeriesColours.length];
               ctx.fillRect(Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
             }
             ctx.fillStyle = '#666';
