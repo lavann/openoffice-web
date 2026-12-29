@@ -1653,6 +1653,35 @@ fn iterative_references_use_recalculated_formula_selectors() {
 }
 
 #[test]
+fn numeric_validity_comparisons_follow_live_cells_and_interval_edges() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "12");
+    set(&mut wb, "B1", "10");
+    let source = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    let set_comparison = |col, whole, comparison, payload: &[u8]| unsafe {
+        calc_engine::wb_set_in_numeric_comparison(0, 0, col, whole, 1, comparison, payload.as_ptr(), payload.len())
+    };
+    assert_eq!(set_comparison(0, 1, 6, b"$'Sheet1'.$B$1\n\n10"), -1);
+    assert!(set_comparison(0, 1, 6, b"$'Sheet1'.$B$1\n\n11") >= 0);
+    let threshold = b"12";
+    assert!(unsafe { calc_engine::wb_set(0, 0, 1, threshold.as_ptr(), threshold.len()) } >= 0);
+    assert_eq!(set_comparison(0, 1, 6, b"$'Sheet1'.$B$1\n\n11"), -1);
+    assert!(set_comparison(0, 1, 6, b"$'Sheet1'.$B$1\n\n13") >= 0);
+
+    assert_eq!(set_comparison(2, 0, 1, b"1\n10\n1"), -1);
+    assert_eq!(set_comparison(2, 0, 1, b"1\n10\n10"), -1);
+    assert!(set_comparison(2, 0, 1, b"1\n10\n10.5") >= 0);
+    let verdict = b"12\n\n11";
+    assert_eq!(unsafe { calc_engine::wb_check_numeric_comparison(0, 0, 0, 1, 1, 6, verdict.as_ptr(), verdict.len()) }, -1);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() };
+    let wb = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&wb, "A1"), "13");
+    assert_eq!(show(&wb, "C1"), "10.5");
+}
+
+#[test]
 fn changing_a_chart_type_preserves_the_title_and_data_and_can_be_undone() {
     let mut wb = Workbook::new();
     wb.sheets[0].name = "Analysis".into();

@@ -459,8 +459,8 @@
       if (!raw) continue;
       const bounds = validityNumericBounds(rule, true);
       if (bounds) {
-        pending.push(Promise.all(bounds.map(readBound)).then(([lower, upper]) => {
-          if (!(lower <= Number(raw) && Number(raw) <= upper)) invalid.add(key);
+        pending.push(Promise.all(bounds.values.map(readBound)).then(([first, last]) => {
+          if (!numericComparisonAccepts(bounds.comparison, Number(raw), first, last)) invalid.add(key);
         }));
       }
     }
@@ -561,17 +561,10 @@
     const value = Number(input);
     if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
     if (rule.rule.includes('cell-content-is-decimal-number()') && !Number.isFinite(value)) return error;
-    const between = /cell-content-is-(not-)?between\(\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*[,;]\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*\)/.exec(rule.rule);
-    if (between) {
-      const inside = value >= Number(between[2]) && value <= Number(between[3]);
-      if (!Number.isFinite(value) || inside === !!between[1]) return error;
-    }
-    const comparison = /cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(-?[\d.]+)\s*$/.exec(rule.rule);
-    if (comparison) {
-      const limit = Number(comparison[2]);
-      const valid = { '<': value < limit, '<=': value <= limit, '>': value > limit, '>=': value >= limit,
-        '=': value === limit, '!=': value !== limit, '<>': value !== limit };
-      if (!Number.isFinite(value) || !valid[comparison[1]]) return error;
+    const criteria = numericValidationCriteria(rule.rule);
+    if (criteria && !criteria.values.some(bound => bound.startsWith('['))) {
+      const [first, last] = criteria.values.map(bound => bound === '' ? NaN : Number(bound));
+      if (!numericComparisonAccepts(criteria.comparison, value, first, last)) return error;
     }
     return '';
   }
@@ -939,9 +932,10 @@
     if ((error && validation.advice) || adviceBounds) {
       const target = sheet, version = documentVersion;
       const current = () => version === documentVersion && target === sheet;
-      const decision = error ? askValidation(validation, error) : send('wb_check_numeric_bounds',
-        enc.encode([...adviceBounds, text].join('\n')), target, r, c,
+      const decision = error ? askValidation(validation, error) : send('wb_check_numeric_comparison',
+        enc.encode([...adviceBounds.values, text].join('\n')), target, r, c,
         Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty),
+        numericComparisons.indexOf(adviceBounds.comparison),
       ).then(({ result, text: failure }) => {
         if (!current()) return false;
         if (result >= 0) return true;
@@ -976,8 +970,9 @@
         edit = send('wb_set_in_range_list', enc.encode(text), sheet, r, c, source.source,
           source.r, source.c, source.r + source.height - 1, source.c + source.width - 1, Number(validation.allowEmpty));
       } else if (bounds) {
-        edit = send('wb_set_in_numeric_bounds', enc.encode([...bounds, text].join('\n')), sheet, r, c,
-          Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty));
+        edit = send('wb_set_in_numeric_comparison', enc.encode([...bounds.values, text].join('\n')), sheet, r, c,
+          Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty),
+          numericComparisons.indexOf(bounds.comparison));
       } else {
         edit = send('wb_set', enc.encode(text), sheet, r, c);
       }
@@ -1568,19 +1563,46 @@
   const numericValidationNumber = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?`;
   const numericValidationBound = String.raw`(\[[^\[\]]+\]|${numericValidationNumber})`;
   const numericValidationBetween = new RegExp(
-    String.raw`cell-content-is-between\(\s*${numericValidationBound}\s*[,;]\s*${numericValidationBound}\s*\)`, 'i',
+    String.raw`cell-content-is-(not-)?between\(\s*${numericValidationBound}\s*[,;]\s*${numericValidationBound}\s*\)\s*$`, 'i',
   );
+  const numericValidationComparison = new RegExp(
+    String.raw`cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*${numericValidationBound}\s*$`, 'i',
+  );
+  const numericComparisons = ['between', 'outside', '=', '!=', '<', '<=', '>', '>='];
   const numericLiteral = new RegExp('^' + numericValidationNumber + '$', 'i');
+
+  function numericValidationCriteria(condition) {
+    const range = numericValidationBetween.exec(condition);
+    if (range) return { comparison: range[1] ? 'outside' : 'between', values: range.slice(2) };
+    const comparison = numericValidationComparison.exec(condition);
+    if (!comparison) return null;
+    return { comparison: comparison[1] === '<>' ? '!=' : comparison[1], values: [comparison[2], ''] };
+  }
+
+  function numericComparisonAccepts(comparison, value, first, last) {
+    if (!Number.isFinite(value) || !Number.isFinite(first)) return false;
+    switch (comparison) {
+      case 'between': return Number.isFinite(last) && first <= value && value <= last;
+      case 'outside': return Number.isFinite(last) && (value < first || value > last);
+      case '=': return value === first;
+      case '!=': return value !== first;
+      case '<': return value < first;
+      case '<=': return value <= first;
+      case '>': return value > first;
+      case '>=': return value >= first;
+      default: return false;
+    }
+  }
 
   function validityNumericBounds(validation, diagnose = false) {
     if (!validation || (!diagnose && !validation.stop && !validation.advice)
       || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
-    const limits = numericValidationBetween.exec(validation.rule)?.slice(1);
-    const references = limits?.filter(limit => limit.startsWith('['));
+    const criteria = numericValidationCriteria(validation.rule);
+    const references = criteria?.values.filter(limit => limit.startsWith('['));
     if (!references?.length || references.some(reference => !/^\[(?:(?:\$?'(?:[^']|'')*'|\$?[^.:[\]]+)?\.)?\$[a-z]+\$\d+\]$/i.test(reference))) {
       return null;
     }
-    return limits.map(limit => {
+    const values = criteria.values.map(limit => {
       if (!limit.startsWith('[')) return limit;
       const address = limit.slice(1, -1);
       try {
@@ -1590,6 +1612,7 @@
         return '';
       }
     });
+    return { comparison: criteria.comparison, values };
   }
 
   function validationBoundLabel(limit, validation) {
@@ -2097,9 +2120,11 @@
     await finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
+    const comparison = $('validationComparison');
     const listRange = $('validationRange');
     const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
     const numeric = () => type.value === 'decimal' || type.value === 'whole';
+    const interval = () => comparison.value === 'between' || comparison.value === 'outside';
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
     const range = box(), target = sheet, version = documentVersion;
@@ -2118,19 +2143,22 @@
     list.value = current?.entries?.join('\n') || '';
     const liveList = validityRange(current);
     listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
-    const numericLimits = numeric() && numericValidationBetween.exec(current?.rule || '');
-    min.value = numericLimits ? validationBoundLabel(numericLimits[1], current) : limits?.[1] || '';
-    max.value = numericLimits ? validationBoundLabel(numericLimits[2], current) : length?.[1] || limits?.[2] || '';
+    const numericLimits = numeric() && numericValidationCriteria(current?.rule || '');
+    comparison.value = numericLimits?.comparison || 'between';
+    min.value = numericLimits ? validationBoundLabel(numericLimits.values[0], current) : limits?.[1] || '';
+    max.value = numericLimits ? validationBoundLabel(numericLimits.values[1], current) : length?.[1] || limits?.[2] || '';
     firstDate.value = dates?.first.iso || '';
     lastDate.value = dates?.last.iso || '';
     firstTime.value = times?.first.normalized || '';
     lastTime.value = times?.last.normalized || '';
     status.textContent = '';
-    type.onchange = () => {
+    type.onchange = comparison.onchange = () => {
       const otherInput = ['list', 'range', 'date', 'time'].includes(type.value);
       $('validationBounds').hidden = otherInput;
       $('validationAlertOptions').hidden = !numeric();
       $('validationBoundsHint').hidden = !numeric();
+      $('validationComparisonLabel').hidden = !numeric();
+      comparison.disabled = !numeric();
       $('validationRangeLabel').hidden = type.value !== 'range';
       listRange.disabled = type.value !== 'range';
       $('validationTimes').hidden = type.value !== 'time';
@@ -2139,8 +2167,10 @@
       firstDate.disabled = lastDate.disabled = type.value !== 'date';
       $('validationListLabel').hidden = type.value !== 'list';
       $('validationMinLabel').hidden = type.value === 'length';
-      max.disabled = otherInput;
-      min.disabled = max.disabled || type.value === 'length';
+      $('validationMinText').textContent = numeric() && !interval() ? 'Value' : 'Minimum';
+      $('validationMaxLabel').hidden = numeric() && !interval();
+      max.disabled = otherInput || (numeric() && !interval());
+      min.disabled = otherInput || type.value === 'length';
     };
     type.onchange();
     dialog.returnValue = 'cancel';
@@ -2190,13 +2220,20 @@
       } else {
         try {
           const whole = type.value === 'whole';
-          const low = validationBoundInput(min.value, whole), high = validationBoundInput(max.value, whole);
-          if (typeof low === 'number' && typeof high === 'number' && low > high) {
-            throw new Error('The minimum must be at or below the maximum.');
+          const first = validationBoundInput(min.value, whole);
+          let criterion;
+          if (interval()) {
+            const last = validationBoundInput(max.value, whole);
+            if (typeof first === 'number' && typeof last === 'number' && first > last) {
+              throw new Error('The minimum must be at or below the maximum.');
+            }
+            criterion = 'cell-content-is-' + (comparison.value === 'outside' ? 'not-between' : 'between') + '(' + first + ',' + last + ')';
+          } else {
+            criterion = 'cell-content()' + comparison.value + first;
           }
-          rule = 'cell-content-is-' + type.value + '-number() and cell-content-is-between(' + low + ',' + high + ')';
+          rule = 'cell-content-is-' + type.value + '-number() and ' + criterion;
         } catch (error) {
-          status.textContent = 'Enter a number or one cell address for each limit. ' + error.message;
+          status.textContent = error.message;
           event.preventDefault();
         }
       }
