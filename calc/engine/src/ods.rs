@@ -1626,7 +1626,14 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
             cells.push((r, c, None));
         }
     }
+    for (key, _) in wb.formatted_cells() {
+        let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+        if key >> 32 == sheet as u64 && sh.get(r, c).is_none() {
+            cells.push((r, c, None));
+        }
+    }
     cells.sort_by_key(|x| (x.0, x.1));
+    cells.dedup_by_key(|x| (x.0, x.1));
 
     let next_row = if sh.imported_merges.is_empty() {
         let mut next = 0;
@@ -1682,12 +1689,15 @@ fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, 
     }
     validation_attr(wb, key, out);
     let appearance = imported_style_key(wb, key, cell);
-    if let Some((index, format)) = appearance {
+    let direct = wb.format_at(key);
+    if let Some((name, _)) = direct {
+        attr("table:style-name", name, out);
+    } else if let Some((index, format)) = appearance {
         attr("table:style-name", &format!("ow_excel_{index}_{format}"), out);
     }
     let start = out.len();
     if let Some(cell) = cell {
-        write_cell(wb, cell, prefix, appearance.is_none(), true, out);
+        write_cell(wb, cell, prefix, direct.is_none() && appearance.is_none(), direct.and_then(|(_, xml)| authored_number(xml)), out);
     } else {
         out.push('>');
     }
@@ -1883,18 +1893,36 @@ fn write_formula_attributes(wb: &Workbook, fc: &FCell, prefix: &str, out: &mut S
     attr("table:formula", &format!("{prefix}{body}"), out);
 }
 
-fn write_cell(wb: &Workbook, cell: &Cell, prefix: &str, style: bool, with_result: bool, out: &mut String) {
+// Calc uses the ODF value type as well as the number style. Preserve the
+// fractional part of a date serial even when the style shows only the day.
+fn authored_number(xml: &str) -> Option<(Fmt, Option<&'static str>)> {
+    if xml.contains("<number:currency-style") {
+        let iso = if xml.contains(">£<") { "GBP" } else if xml.contains(">€<") { "EUR" }
+            else if xml.contains(">¥<") { "JPY" } else { "USD" };
+        Some((Fmt::Currency, Some(iso)))
+    } else if xml.contains("<number:percentage-style") { Some((Fmt::Percent, None)) }
+    else if xml.contains("<number:date-style") { Some((Fmt::DateTime, None)) }
+    else if xml.contains("<number:time-style") { Some((Fmt::Time, None)) }
+    else if xml.contains("<number:number-style") { Some((Fmt::General, None)) }
+    else { None }
+}
+
+fn write_cell(wb: &Workbook, cell: &Cell, prefix: &str, style: bool,
+    number: Option<(Fmt, Option<&str>)>, out: &mut String) {
+    let write = |v: &Value, mut fmt: Fmt, out: &mut String| {
+        if let (Value::Num(_), Some((kind, currency))) = (v, number) {
+            fmt = kind;
+            if let Some(code) = currency { attr("office:currency", code, out); }
+        }
+        write_value(v, fmt, wb.null_date, style, out);
+    };
     match cell {
-        Cell::Num(n, fmt) => write_value(&Value::Num(*n), *fmt, wb.null_date, style, out),
+        Cell::Num(n, fmt) => write(&Value::Num(*n), *fmt, out),
         Cell::Text(s) => write_value(&Value::Text(s.clone()), Fmt::General, wb.null_date, style, out),
         Cell::Formula(f) => {
             let fc = &wb.formulas[*f as usize];
             write_formula_attributes(wb, fc, prefix, out);
-            if with_result {
-                write_value(&fc.value, fc.fmt, wb.null_date, style, out);
-            } else {
-                out.push('>');
-            }
+            write(&fc.value, fc.fmt, out);
         }
     }
 }
@@ -1965,6 +1993,7 @@ fn content_xml(wb: &Workbook) -> String {
     }
     out.push_str("</office:spreadsheet></office:body></office:document-content>");
     add_validations(&mut out, wb);
+    add_cell_formats(&mut out, wb);
     out
 }
 
@@ -3873,7 +3902,7 @@ impl<'a> Patch<'a> {
                 plan[f.sheet as usize].entry(f.row).or_default().entry(f.col).or_insert(mode);
             }
         }
-        for &key in wb.comments.keys().chain(wb.validations.keys()) {
+        for key in wb.comments.keys().chain(wb.validations.keys()).copied().chain(wb.formatted_cells().map(|(k, _)| k)) {
             let (sheet, r, c) = ((key >> 32) as usize, (key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
             plan[sheet].entry(r).or_default().entry(c).or_insert(Mode::Metadata);
         }
@@ -4213,10 +4242,11 @@ impl<'a> Patch<'a> {
     }
 
     // Writes a value in the given type; `style` adds one of this writer's own cell styles.
-    fn typed(&self, v: &Value, fmt: Fmt, attrs: &str, style: bool, out: &mut String) {
+    fn typed(&self, v: &Value, fmt: Fmt, attrs: &str, style: bool,
+        number: Option<(Fmt, Option<&str>)>, out: &mut String) {
         let mut fmt = fmt;
         if let Value::Num(n) = v {
-            fmt = match fmt {
+            fmt = match number.map_or(fmt, |(f, _)| f) {
                 Fmt::Date | Fmt::DateTime if !style => {
                     if n.fract() == 0.0 {
                         Fmt::Date
@@ -4229,7 +4259,9 @@ impl<'a> Patch<'a> {
                 f => f,
             };
             if fmt == Fmt::Currency {
-                if let Some(code) = xml::attr(attrs, "office:currency") {
+                if let Some((_, Some(code))) = number {
+                    attr("office:currency", code, out);
+                } else if let Some(code) = xml::attr(attrs, "office:currency") {
                     attr("office:currency", &code, out);
                 }
             }
@@ -4348,9 +4380,20 @@ impl<'a> Patch<'a> {
             inner
         };
         let changed_rule = self.wb.validations.contains_key(&key);
+        let direct = self.wb.format_at(key).map(|(name, _)| name.as_str());
+        let number = self.wb.format_at(key).and_then(|(_, xml)| authored_number(xml));
+        let numeric = match self.wb.cell(sheet as u16, r, c) {
+            Some(Cell::Num(_, _)) => true,
+            Some(Cell::Formula(f)) => matches!(self.wb.formulas[*f as usize].value, Value::Num(_))
+                && !self.excluded.get(*f as usize).copied().unwrap_or(true),
+            _ => false,
+        };
+        let mode = if mode == Mode::Metadata && number.is_some() && numeric { Mode::Refresh } else { mode };
         if mode == Mode::Metadata {
             start_tag(name, attrs, &|k| k == "table:number-columns-repeated"
-                || (changed_rule && k == "table:content-validation-name"), out);
+                || (changed_rule && k == "table:content-validation-name")
+                || (direct.is_some() && k == "table:style-name"), out);
+            if let Some(style) = direct { attr("table:style-name", style, out); }
             validation_attr(self.wb, key, out);
             out.push('>');
             out.push_str(&annotation);
@@ -4368,7 +4411,7 @@ impl<'a> Patch<'a> {
         let carried: Option<Option<&str>> = self
             .wb
             .style_origin(sheet as u16, r, c)
-            .map(|origin| origin.and_then(|k| self.origin_styles.get(&k)).map(|s| s.as_str()));
+            .map(|origin| direct.or_else(|| origin.and_then(|k| self.origin_styles.get(&k)).map(|s| s.as_str())));
         start_tag(
             name,
             attrs,
@@ -4398,7 +4441,7 @@ impl<'a> Patch<'a> {
                 // The formula is unchanged, so its result keeps the type the file gave it.
                 let fc = &self.wb.formulas[*f as usize];
                 let fmt = stored_kind(attrs).unwrap_or(if fc.fmt != Fmt::General { fc.fmt } else { styled_as });
-                self.typed(&fc.value, fmt, attrs, false, &mut value);
+                self.typed(&fc.value, fmt, attrs, false, number, &mut value);
             }
             (_, Some(cell)) => {
                 let (v, own) = match cell {
@@ -4417,7 +4460,7 @@ impl<'a> Patch<'a> {
                 // A cell whose style already says date, currency and so on keeps showing that way.
                 let fmt = if styled_as != Fmt::General { styled_as } else { own };
                 let add_style = self.can_style && own_style.is_none() && styled_as == Fmt::General;
-                self.typed(&v, fmt, attrs, add_style, &mut value);
+                self.typed(&v, fmt, attrs, add_style, number, &mut value);
             }
         }
         // `value` is the remaining attributes, the closing '>' and the text paragraphs.
@@ -4434,6 +4477,23 @@ impl<'a> Patch<'a> {
         out.push_str(name);
         out.push('>');
         Ok(())
+    }
+}
+
+fn add_cell_formats(out: &mut String, wb: &Workbook) {
+    let active: BTreeMap<_, _> = wb.formatted_cells().map(|(_, (name, xml))| (name, xml)).collect();
+    if active.is_empty() { return; }
+    let mut defs = String::new();
+    for xml in active.values() { defs.push_str(xml); }
+    if let Some(i) = out.find("</office:automatic-styles>") {
+        out.insert_str(i, &defs);
+    } else {
+        let section = format!("<office:automatic-styles>{defs}</office:automatic-styles>");
+        if let Some(i) = out.find("<office:automatic-styles/>") {
+            out.replace_range(i..i + "<office:automatic-styles/>".len(), &section);
+        } else if let Some(i) = out.find("<office:body") {
+            out.insert_str(i, &section);
+        }
     }
 }
 
@@ -4689,6 +4749,7 @@ fn patch_content(
     }
     out.push_str(&xml[copied..]);
     add_validations(&mut out, wb);
+    add_cell_formats(&mut out, wb);
     if p.styled.get() && p.can_style {
         add_style_defs(&mut out);
     }

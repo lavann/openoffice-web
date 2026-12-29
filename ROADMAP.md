@@ -87,6 +87,11 @@ encrypted files remain open.
   year after a change of era. The browser uses the current Reiwa name and
   abbreviation. Apache OpenOffice 4.1.17 displayed a different character or
   a question mark for Reiwa in the test file.
+  The Format card and Format Cells dialog (Ctrl+1 or right-click) apply font,
+  effects, colours, borders, alignment, rotation, wrapping, shrink-to-fit and
+  number styles to up to 100,000 selected cells. Undo, redo and ODS save keep
+  values and formulas separate from the style. Wayfinder documentation pp. 392,
+  445 and 452 describe the underlying properties and their separate lifetimes.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
   relative references were checked before and after an edit and in the saved file.
   Quoted text conditions compare case-insensitively in both native calculation

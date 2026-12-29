@@ -226,3 +226,30 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #rowHeightPixels { width: 100px; }
 #resizeRowDialog::backdrop { background: rgba(20,33,52,.3); }
 #validationAdviceMessage { white-space: pre-wrap; }
+
+#quickFont { width: 114px; }
+#formatCard button[aria-pressed="true"] { background: #d5eddf; color: #134f3a; border-color: #94c4ad; }
+.swatch { position: relative; display: grid; place-content: center; padding: 0 6px 4px; min-width: 28px; border: 1px solid #dfe6e2; border-radius: 5px; }
+.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 19px 3px 2px; border: none; background: transparent; cursor: pointer; }
+.swatch input::-webkit-color-swatch-wrapper { padding: 0; }
+.swatch input::-webkit-color-swatch { border: 1px solid #0002; }
+.author { padding: 20px; border: 1px solid #c4d4cc; border-radius: 14px; color: #20362c; width: min(610px, 95vw); max-height: 94dvh; box-shadow: 0 12px 50px #122b2130; }
+.author::backdrop { background: #152e274d; }
+.author h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; margin: 0 0 14px; }
+.author small { font-size: 12px; color: #26674d; border-radius: 5px; background: #e8f4ed; padding: 3px 8px; }
+.author :is(input, select, button) { font: inherit; min-width: 0; border: 1px solid #c7d5cf; border-radius: 5px; padding: 6px 8px; accent-color: #196247; }
+.author input[type=color] { padding: 2px; cursor: pointer; }
+.author footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.author footer button { padding: 7px 15px; }
+.author .primary { background: #196247; color: white; border-color: #14523c; }
+.author .primary:hover { background: #124c37; }
+.author .primary:disabled { opacity: .45; }
+.author fieldset { border: 1px solid #d9e3dd; border-radius: 9px; min-width: 0; margin: 0; padding: 10px 12px; }
+.author legend { color: #196247; font-weight: 650; }
+.format-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 12px; }
+.format-grid fieldset > label { display: grid; grid-template-columns: 44% 56%; align-items: center; margin-bottom: 6px; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.checks label { display: flex; align-items: center; gap: 2px; }
+#clearFormat { margin-right: auto; }
+.format-sample { display: grid; place-items: center; height: 64px; overflow: hidden; border: 1px solid #d9e3dd; border-radius: 8px; margin-bottom: 15px; }
+#formatSample { display: block; padding: 6px 12px; }

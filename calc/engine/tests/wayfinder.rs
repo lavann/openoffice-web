@@ -4514,3 +4514,51 @@ fn matrix_functions_apply_scalar_rules_to_each_cell() {
     assert_eq!(show(&reopened.wb, "F2"), "4");
     assert_eq!(show(&reopened.wb, "P6"), "#DIV/0!");
 }
+
+// Wayfinder documentation pp. 392, 445, 452. Style, formula and value have separate lifetimes.
+#[test]
+fn format_cells_is_atomic_and_survives_ods_patch() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=6*7");
+    let area = Area { sheet: 0, r1: 0, r2: 1, c1: 0, c2: 0 };
+    let edit = "0,0\0hf_1\n<style:style style:name=\"hf_1\" style:family=\"table-cell\"/>";
+    assert!(wb.format_cells(area, "0,1").is_err());
+    assert_eq!(wb.format_cells(area, edit).unwrap(), 2);
+    assert!(is_formula(&wb, "A1"));
+    assert_eq!(show(&wb, "A1"), "42");
+    wb.undo().unwrap();
+    assert_eq!(wb.style_origin(0, 0, 0), None);
+    wb.redo().unwrap();
+    let bytes = ods::save(&wb);
+    let xml = String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("table:style-name=\"hf_1\"").count(), 2);
+    let original = ods::Original { package: bytes.clone(), sheets: 1 };
+    let mut book = ods::load(&bytes).unwrap().wb;
+    book.format_cells(area, &edit.replace("hf_1", "hf_2")).unwrap();
+    let patch = ods::save_patched(&mut book, &original).unwrap();
+    let xml = String::from_utf8(zip::Zip::open(&patch).unwrap().read("content.xml", 100000).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("table:style-name=\"hf_2\"").count(), 2);
+    assert!(is_formula(&ods::load(&patch).unwrap().wb, "A1"));
+    book.sheets[0].protected = true;
+    assert!(book.format_cells(area, edit).is_err());
+}
+
+#[test]
+fn percentages_and_money_use_typed_ods_values() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "0.125");
+    set(&mut wb, "B1", "=A1*2");
+    let area = Area { sheet: 0, r1: 0, r2: 0, c1: 0, c2: 1 };
+    let edit = concat!("0,1\0hf_1\n<number:percentage-style style:name=\"p\"/>",
+        "<style:style style:name=\"hf_1\" style:family=\"table-cell\" style:data-style-name=\"p\"/>",
+        "\0hf_2\n<number:currency-style style:name=\"c\"><number:currency-symbol>£</number:currency-symbol></number:currency-style>",
+        "<style:style style:name=\"hf_2\" style:family=\"table-cell\" style:data-style-name=\"c\"/>");
+    let original = ods::Original { package: ods::save(&wb), sheets: 1 };
+    wb.format_cells(area, edit).unwrap();
+    for bytes in [ods::save(&wb), ods::save_patched(&mut wb, &original).unwrap()] {
+        let xml = String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml", 100000).unwrap().unwrap()).unwrap();
+        assert!(xml.contains("office:value-type=\"percentage\" office:value=\"0.125\""));
+        assert!(xml.contains("office:currency=\"GBP\" office:value-type=\"currency\" office:value=\"0.25\""));
+        assert!(is_formula(&ods::load(&bytes).unwrap().wb, "B1"));
+    }
+}

@@ -6,7 +6,7 @@ const read = name => readFileSync(new URL(`./web/${name}`, import.meta.url), 'ut
 export const calcStyle = () => read('style.css');
 
 export function calcScript(bootstrap) {
-  return [bootstrap, ...['engine.js', 'display.js', 'analysis.js', 'app.js'].map(read)].join('\n');
+  return [bootstrap, ...['engine.js', 'format.js', 'display.js', 'analysis.js', 'app.js'].map(read)].join('\n');
 }
 
 export function calcPage(csp, style, script) {
