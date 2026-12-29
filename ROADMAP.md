@@ -96,8 +96,8 @@ encrypted files remain open.
   changes save back to ODS. An outline can cross repeat-title rows while preserving
   their title span. A parent can share its first or last row with a saved child group.
   **Refresh filter output** reapplies remembered criteria from their source range,
-  as OpenOffice does on demand. Numeric copied filters can opt in to refreshing
-  after an edit. The edit and refreshed output share one undo step, and growth
+  as OpenOffice does on demand. Numeric and empty-cell copied filters can opt in
+  to refreshing after an edit. The edit and refreshed output share one undo step, and growth
   stops at occupied cells outside the saved output. Automatic text and unique-row
   filters remain open. Supported
   two-axis pivots update values, labels and aggregation in place. One row,

@@ -530,7 +530,8 @@ pub(crate) struct FilterOutput {
 
 impl FilterOutput {
     pub(crate) fn supports_automatic(clauses: &[FilterClause], skip_duplicates: bool) -> bool {
-        !skip_duplicates && !clauses.is_empty() && clauses.iter().all(|clause| clause.operator.numeric())
+        !skip_duplicates && !clauses.is_empty() && clauses.iter().all(|clause|
+            clause.operator.numeric() || !clause.operator.requires_value())
     }
 
     fn follow_lines(&mut self, op: LineOp) -> Option<()> {
@@ -2982,7 +2983,7 @@ impl Workbook {
         }
         let rows = self.filter_copy_rows(source, mask)?;
         if automatic && !FilterOutput::supports_automatic(&clauses, skip_duplicates) {
-            return Err("Automatic refresh uses numeric conditions without unique rows.".into());
+            return Err("Automatic refresh uses numeric or empty-cell conditions without unique rows.".into());
         }
         let before = self.filter_outputs.clone();
         self.write_saved_filter_output(source, destination, &rows, clauses, join, skip_duplicates, automatic)?;
@@ -3026,12 +3027,16 @@ impl Workbook {
     fn refresh_automatic_filter(&mut self, saved: FilterOutput) -> Result<(), String> {
         let src = saved.source;
         let rules = saved.criteria.clauses.iter().map(|clause| {
-            Some((clause.field?, clause.query.parse::<f64>().ok()?, clause.operator))
-        }).collect::<Option<Vec<_>>>().ok_or("Invalid numeric filter.")?;
+            let limit = if clause.operator.requires_value() { Some(clause.query.parse::<f64>().ok()?) } else { None };
+            Some((clause.field?, limit, clause.operator))
+        }).collect::<Option<Vec<_>>>().ok_or("Invalid automatic filter.")?;
         let mut rows = vec![0];
         for row in src.r1 + 1..=src.r2 {
-            let matches = |&(column, limit, operator): &(u32, f64, FilterOperator)| {
-                operator.matches_number(self.value_at(src.sheet, row, column), limit)
+            let matches = |&(column, limit, operator): &(u32, Option<f64>, FilterOperator)| {
+                match limit {
+                    Some(limit) => operator.matches_number(self.value_at(src.sheet, row, column), limit),
+                    None => self.cell(src.sheet, row, column).is_none() == (operator == FilterOperator::Empty),
+                }
             };
             let keep = match &saved.criteria.join {
                 FilterJoin::All => rules.iter().all(matches),
