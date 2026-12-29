@@ -118,7 +118,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const conditions = [{ field: filter, comparison, query, matchCase }];
   const textFilter = operator => operator === 'match' || operator === 'text-equal';
   const blankFilter = operator => operator === 'empty' || operator === '!empty';
-  const hasFilterValue = ({ comparison, query }) => blankFilter(comparison.value) || query.value !== '';
+  const filterIsConfigured = ({ comparison, query }) => blankFilter(comparison.value) || query.value !== '';
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
@@ -164,13 +164,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   function showAutomaticRefresh() {
     $('autoFilterCopyLabel').hidden = !copyFilter || !rememberCopy.checked;
-    autoCopy.disabled = !rememberCopy.checked || uniqueCopy.checked || conditions.some(({ comparison }) =>
-      textFilter(comparison.value) || blankFilter(comparison.value));
+    autoCopy.disabled = !rememberCopy.checked || uniqueCopy.checked || conditions.some(({ comparison }) => textFilter(comparison.value));
   }
   rememberCopy.onchange = uniqueCopy.onchange = showAutomaticRefresh;
   applyPivot.hidden = !preset?.writePivot;
   function pivotLayout() {
-    if (!preset?.writePivot || conditions.length > 1 || conditions.some(hasFilterValue)) return null;
+    if (!preset?.writePivot || conditions.length > 1 || conditions.some(filterIsConfigured)) return null;
     if (axisIndices.has(Number(value.value))) return null;
     const fields = [group, pivot, value].map(select => headings[Number(select.value)]);
     const selected = [...fields, ...[secondRow, secondColumn].map(select => headings[Number(select.value)]).filter(Boolean)];
@@ -178,7 +177,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       ? fields : null;
   }
   function newPivotFields() {
-    if (!insertPivot || conditions.some(hasFilterValue)) return null;
+    if (!insertPivot || conditions.some(filterIsConfigured)) return null;
     const indices = [group, pivot, value].map(select => Number(select.value));
     return indices.every(index => index >= 0) && new Set(indices).size === 3 ? indices : null;
   }
