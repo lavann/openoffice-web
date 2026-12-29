@@ -1394,6 +1394,36 @@ fn authored_array_saves_as_a_native_block_and_clears_as_one_edit() {
 }
 
 #[test]
+fn native_matrix_functions_evaluate_corresponding_argument_cells() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [("A1", "1.235"), ("A2", "-2.375"), ("B1", "2"), ("B2", "1"),
+        ("C1", "North"), ("C2", "Western"), ("D1", "2"), ("D2", "3"), ("E1", "1"), ("E2", "2")]
+    {
+        set(&mut wb, cell, value);
+    }
+    wb.fill_matrix(0, 0, 5, "=ROUND(A1:A2;B1:B2)").unwrap();
+    wb.fill_matrix(0, 0, 6, "=MID(C1:C2;E1:E2;D1:D2)").unwrap();
+    wb.fill_matrix(0, 0, 7, "=MID(C1:C2;{1;2};D1:D2)").unwrap();
+    wb.fill_matrix(0, 0, 9, "=LEFT(C1:C2)").unwrap();
+    wb.fill_matrix(0, 0, 10, "=LEFT(C1:C2;D3)").unwrap();
+    assert_eq!(show(&wb, "F1"), "1.24");
+    assert_eq!(show(&wb, "F2"), "-2.4");
+    assert_eq!(show(&wb, "G1"), "No");
+    assert_eq!(show(&wb, "G2"), "est");
+    assert_eq!(show(&wb, "H1"), "No");
+    for cell in ["I1", "H2", "I2"] {
+        assert_eq!(show(&wb, cell), "#VALUE!");
+    }
+    assert_eq!(show(&wb, "J2"), "W");
+    assert_eq!(show(&wb, "K2"), "");
+    let saved = ods::save(&wb);
+    let mut reopened = ods::load(&saved).unwrap().wb;
+    set(&mut reopened, "D1", "4");
+    assert_eq!(show(&reopened, "G1"), "Nort");
+    assert_eq!(show(&reopened, "I1"), "#VALUE!");
+}
+
+#[test]
 fn native_array_over_256_cells_recalculates_and_roundtrips() {
     let mut wb = Workbook::new();
     for row in 0..512 {

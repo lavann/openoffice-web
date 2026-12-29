@@ -1078,7 +1078,7 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_) | Expr::Func(F::If, _) => true,
-            Expr::Func(function, _) => Self::array_cell_function(*function),
+            Expr::Func(function, _) => Self::array_cell_arity(*function).is_some(),
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_native_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Concat |
@@ -1088,33 +1088,73 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn array_cell_function(function: F) -> bool {
-        matches!(function, F::Abs | F::Sqrt | F::Cos | F::Len | F::IsNumber)
+    fn array_cell_arity(function: F) -> Option<(usize, usize)> {
+        match function {
+            F::Abs | F::Sqrt | F::Cos | F::Len | F::IsNumber | F::Upper => Some((1, 1)),
+            F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right => Some((1, 2)),
+            F::Mod | F::Power => Some((2, 2)),
+            F::Mid => Some((3, 3)),
+            _ => None,
+        }
     }
 
     fn apply_array_cell_function(&self, function: F, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
-        argc(args, 1, 1)?;
-        let mut values = self.native_matrix(&args[0])?;
-        for cell in values.iter_mut().flatten() {
-            let argument = match std::mem::replace(cell, Value::Empty) {
-                Value::Empty => Expr::Missing,
-                Value::Num(number) => Expr::Num(number),
-                Value::Text(text) => Expr::Str(text),
-                Value::Bool(value) => Expr::Func(if value { F::True } else { F::False }, Vec::new()),
-                Value::Err(error) => Expr::Err(error),
-            };
-            *cell = match self.call(function, std::slice::from_ref(&argument)) {
-                Ok(Arg::V(value)) => value,
-                Err(error) => Value::Err(error),
-                Ok(Arg::R(_)) => Value::Err(err::ILLEGAL_ARGUMENT),
-            };
+        let inputs = args.iter().map(|arg| {
+            if matches!(arg, Expr::Missing) { Ok(None) } else { self.native_matrix(arg).map(Some) }
+        }).collect::<Result<Vec<_>, u16>>()?;
+        let (mut rows, mut cols) = (1, 1);
+        let (mut common_rows, mut common_cols) = (usize::MAX, usize::MAX);
+        // Single-cell operands apply to every cell. Multi-cell operands share their overlapping positions.
+        for input in inputs.iter().flatten() {
+            let (height, width) = (input.len(), input[0].len());
+            if height == 1 && width == 1 { continue; }
+            rows = rows.max(height);
+            cols = cols.max(width);
+            common_rows = common_rows.min(height);
+            common_cols = common_cols.min(width);
         }
-        Ok(values)
+        if rows.saturating_mul(cols) > 1_000_000 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let mut arguments = Vec::with_capacity(args.len());
+        let mut output = Vec::with_capacity(rows);
+        for row in 0..rows {
+            let mut values = Vec::with_capacity(cols);
+            for col in 0..cols {
+                if row >= common_rows || col >= common_cols {
+                    values.push(Value::Err(err::NO_VALUE));
+                    continue;
+                }
+                arguments.clear();
+                arguments.extend(inputs.iter().map(|input| match input.as_ref().map(|input| matrix_item(input, row, col)) {
+                    None => Expr::Missing,
+                    // Parentheses preserve a supplied empty value in functions with optional arguments.
+                    Some(Value::Empty) => Expr::Paren(Box::new(Expr::Missing)),
+                    Some(Value::Num(number)) => Expr::Num(number),
+                    Some(Value::Text(text)) => Expr::Str(text),
+                    Some(Value::Bool(value)) => Expr::Func(if value { F::True } else { F::False }, Vec::new()),
+                    Some(Value::Err(error)) => Expr::Err(error),
+                }));
+                values.push(match self.call(function, &arguments) {
+                    Ok(Arg::V(value)) => value,
+                    Err(error) => Value::Err(error),
+                    Ok(Arg::R(_)) => Value::Err(err::ILLEGAL_ARGUMENT),
+                });
+            }
+            output.push(values);
+        }
+        Ok(output)
     }
 
     // An explicit array formula evaluates its operators against all cells in a range.
     // Scalar consumers keep the normal implicit-intersection behavior.
     pub(crate) fn native_matrix(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
+        if let Expr::Func(function, args) = expr {
+            if let Some((minimum, maximum)) = Self::array_cell_arity(*function) {
+                argc(args, minimum, maximum)?;
+                return self.apply_array_cell_function(*function, args);
+            }
+        }
         match expr {
             Expr::Paren(value) | Expr::Plus(value) => self.native_matrix(value),
             Expr::Neg(value) | Expr::Percent(value) => {
@@ -1152,8 +1192,6 @@ impl<'a> Ctx<'a> {
                 }).collect()).collect())
             }
             Expr::Func(F::If, args) => self.native_if(args),
-            Expr::Func(function, args) if Self::array_cell_function(*function) =>
-                self.apply_array_cell_function(*function, args),
             _ => {
                 if let Some(values) = self.matrix(expr)? {
                     return Ok(values);
