@@ -116,7 +116,8 @@ encrypted files remain open.
   statistical subtotals persist native `#VALUE!` errors for a single numeric value.
   Multi-field reports can add or remove a page field and change its selected item.
   Saved reports with one row field, one column field and several value fields can
-  refresh the measures together in the row and category-first column Data layouts.
+  refresh the measures together with Data down the rows, or across the columns
+  grouped by category or by measure.
   Change the value field while retaining the saved row and column fields.
   Reassign primary fields and add, remove or replace second fields on either axis
   of a supported saved layout.

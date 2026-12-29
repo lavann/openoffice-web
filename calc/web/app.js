@@ -2037,6 +2037,7 @@
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
     const measures = pivot.measures;
     const across = pivot.dataAxis === 'column';
+    const dataFirst = pivot.dataFirst;
     const rowsPerGroup = across ? 1 : measures.length;
     const captionRows = across ? 2 : 1;
     const emptyMeasures = () => measures.map(emptyPivotStats);
@@ -2083,6 +2084,9 @@
     const rows = [...rowGroups.values()].sort((left, right) => comparePivotParts([left.label], [right.label]));
     const columns = [...columnLabels].sort(([, left], [, right]) => comparePivotParts([left], [right]));
     const { right, bottom } = pivot.grandTotals;
+    const dataColumns = !across ? [] : dataFirst
+      ? measures.flatMap((_, index) => columns.map((_, column) => [column, index]))
+      : columns.flatMap((_, column) => measures.map((_, index) => [column, index]));
     const width = across ? 1 + measures.length * (columns.length + Number(right)) : 2 + columns.length + Number(right);
     const height = header - output.r + 1 + rowsPerGroup * (rows.length + Number(bottom));
     if (output.c + width > MAX_COL || output.r + height > MAX_ROW || width * height > 5000000) {
@@ -2093,18 +2097,24 @@
     const report = Array.from({ length: header - output.r - captionRows }, (_, row) =>
       Array.from({ length: width }, (_, col) => oldCell(output.r + row, col)));
     const blank = () => Array(width).fill('');
+    const oldCategories = (output.width - 1) / measures.length - Number(right);
     const measureNames = measures.map((measure, index) => {
-      const caption = across ? cell(header, output.c + 1 + index)
-        : captions.get((header + 1 + index) * MAX_COL + output.c + 1)?.text;
+      const caption = dataFirst ? cell(header - 1, output.c + 1 + index * oldCategories)
+        : across ? cell(header, output.c + 1 + index)
+          : captions.get((header + 1 + index) * MAX_COL + output.c + 1)?.text;
       return caption || `${measure.method} - ${measure.name}`;
     });
     const caption = blank();
     if (across) {
-      caption[1] = text(pivot.fields[1]);
-      caption[2] = oldCell(header - 2, 2);
+      const dataCaption = oldCell(header - 2, dataFirst ? 1 : 2) || text('Data');
+      caption[dataFirst ? 1 : 2] = dataCaption;
+      caption[dataFirst ? 2 : 1] = text(pivot.fields[1]);
       report.push(caption);
-      const categories = ['', ...columns.flatMap(([, label]) => [member(label), ...measures.slice(1).map(() => '')])];
-      const labels = [text(pivot.fields[0]), ...columns.flatMap(() => measureNames.map(text))];
+      const categories = ['', ...dataColumns.map(([column, index]) => dataFirst
+        ? (column === 0 ? text(measureNames[index]) : '')
+        : (index === 0 ? member(columns[column][1]) : ''))];
+      const labels = [text(pivot.fields[0]), ...dataColumns.map(([column, index]) => dataFirst
+        ? member(columns[column][1]) : text(measureNames[index]))];
       if (right) {
         categories.push(...measureNames.map((name, index) => oldCell(header - 1, output.width - measures.length + index)
           || text('Total ' + name)));
@@ -2122,7 +2132,7 @@
     const grandTotals = emptyMeasures();
     function writeMeasures(labels, totals, read) {
       if (across) {
-        const entries = [...labels[0], ...columns.flatMap((_, column) => measures.map((_, index) => result(read(column, index), index)))];
+        const entries = [...labels[0], ...dataColumns.map(([column, index]) => result(read(column, index), index))];
         if (right) entries.push(...totals.map(result));
         report.push(entries);
       } else {
