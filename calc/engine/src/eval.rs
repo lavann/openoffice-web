@@ -79,6 +79,16 @@ fn statistic_number(value: Value) -> Result<f64, u16> {
     }
 }
 
+fn log_response(values: &mut [f64]) -> Result<(), u16> {
+    for value in values {
+        if *value <= 0.0 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        *value = value.ln();
+    }
+    Ok(())
+}
+
 fn fit_paired_line(stats: &PairedStats, fit_intercept: bool) -> Result<(f64, f64, f64, f64), u16> {
     let count = stats.count as f64;
     let (xx, xy) = if fit_intercept {
@@ -892,7 +902,7 @@ impl<'a> Ctx<'a> {
     pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
         match expr {
             Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency |
-                F::Linest | F::Trend | F::Growth, _) => true,
+                F::Linest | F::Trend | F::Growth | F::Logest, _) => true,
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow, a, b) =>
@@ -951,7 +961,8 @@ impl<'a> Ctx<'a> {
             }
             Expr::Func(F::Frequency, args) => Ok(Some(self.frequency(args)?.into_iter()
                 .map(|count| vec![Value::Num(count as f64)]).collect())),
-            Expr::Func(F::Linest, args) => self.linest(args).map(Some),
+            Expr::Func(function @ (F::Linest | F::Logest), args) =>
+                self.regression_coefficients(args, *function == F::Logest).map(Some),
             Expr::Func(function @ (F::Trend | F::Growth), args) =>
                 self.regression_predictions(args, *function == F::Growth).map(Some),
             Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
@@ -1042,7 +1053,7 @@ impl<'a> Ctx<'a> {
         })
     }
 
-    fn linest(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+    fn regression_coefficients(&self, args: &[Expr], exponential: bool) -> Result<Vec<Vec<Value>>, u16> {
         argc(args, 1, 4)?;
         let fit_intercept = truthy(self.opt_num(args, 2, 1.0)?);
         let verbose = truthy(self.opt_num(args, 3, 0.0)?);
@@ -1056,7 +1067,11 @@ impl<'a> Ctx<'a> {
             Some(expr) => Some(self.statistic_values(expr)?),
         };
 
-        let ys: Vec<f64> = ys.into_iter().flatten().map(statistic_number).collect::<Result<_, _>>()?;
+        let mut ys: Vec<f64> = ys.into_iter().flatten().map(statistic_number).collect::<Result<_, _>>()?;
+        if exponential {
+            log_response(&mut ys)?;
+        }
+        let coefficient = |value: f64| finite(if exponential { value.exp() } else { value }).map(Value::Num);
         let xs: Vec<f64> = match xm {
             Some(matrix) => {
                 let column_response = shape.1 == 1;
@@ -1076,7 +1091,13 @@ impl<'a> Ctx<'a> {
                             columns[index].push(statistic_number(item)?);
                         }
                     }
-                    return linest_multiple(columns, ys, fit_intercept, verbose);
+                    let mut result = linest_multiple(columns, ys, fit_intercept, verbose)?;
+                    if exponential {
+                        for value in &mut result[0] {
+                            *value = coefficient(statistic_number(value.clone())?)?;
+                        }
+                    }
+                    return Ok(result);
                 }
                 matrix.into_iter().flatten().map(statistic_number).collect::<Result<_, _>>()?
             }
@@ -1093,7 +1114,7 @@ impl<'a> Ctx<'a> {
         }
         let count = stats.count as f64;
         let (xx, xy, slope, intercept) = fit_paired_line(&stats, fit_intercept)?;
-        let mut result = vec![vec![Value::Num(slope), Value::Num(intercept)]];
+        let mut result = vec![vec![coefficient(slope)?, coefficient(intercept)?]];
         if !verbose {
             return Ok(result);
         }
@@ -1144,10 +1165,7 @@ impl<'a> Ctx<'a> {
         let observations = shape.0 * shape.1;
         let mut response: Vec<_> = response.into_iter().flatten().collect();
         if exponential {
-            for value in &mut response {
-                if *value <= 0.0 { return Err(err::ILLEGAL_ARGUMENT); }
-                *value = value.ln();
-            }
+            log_response(&mut response)?;
         }
         let new_points = match args.get(2) {
             Some(expr) if !matches!(expr, Expr::Missing) => Some(read_grid(expr)?),
@@ -2848,7 +2866,7 @@ impl<'a> Ctx<'a> {
             }
             MDeterm => num(self.square_matrix(a, false)?.0),
             Frequency => num(self.frequency(a)?[0] as f64),
-            Linest => Ok(Arg::V(self.linest(a)?[0][0].clone())),
+            Linest | Logest => Ok(Arg::V(self.regression_coefficients(a, f == Logest)?[0][0].clone())),
             Trend | Growth => Ok(Arg::V(self.regression_predictions(a, f == Growth)?[0][0].clone())),
             Transpose => {
                 let matrix = self.matrix(&Expr::Func(Transpose, a.to_vec()))?.ok_or(err::ILLEGAL_ARGUMENT)?;
