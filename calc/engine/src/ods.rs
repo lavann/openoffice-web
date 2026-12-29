@@ -2613,6 +2613,7 @@ fn chart_kind(kind: u32) -> Result<ChartKind, String> {
         4 => Ok(ChartKind::Area { stacked: true }),
         5 => Ok(ChartKind::Pie),
         6 => Ok(ChartKind::Scatter),
+        7 => Ok(ChartKind::Radar),
         _ => Err("Choose a supported chart type.".into()),
     }
 }
@@ -2654,16 +2655,26 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         ChartKind::Area { .. } => ("area", false),
         ChartKind::Pie => ("circle", false),
         ChartKind::Scatter => ("scatter", false),
+        ChartKind::Radar => ("radar", false),
     };
-    let stacking = match kind {
+    let plot_properties = match kind {
         ChartKind::Area { stacked: true } => " chart:stacked=\"true\"",
+        ChartKind::Radar => " chart:treat-empty-cells=\"leave-gap\"",
         _ => "",
     };
     let scatter = matches!(kind, ChartKind::Scatter);
-    let points_style = if scatter {
+    let radar = matches!(kind, ChartKind::Radar);
+    let series_style = if scatter {
         r##"<style:style style:name="points" style:family="chart">
           <style:chart-properties chart:symbol-type="named-symbol" chart:symbol-name="square"/>
           <style:graphic-properties draw:stroke="none" draw:fill="solid" draw:fill-color="#185abc"/>
+        </style:style>"##
+    } else if radar {
+        r##"<style:style style:name="points" style:family="chart">
+          <style:chart-properties chart:symbol-type="named-symbol" chart:symbol-name="square"
+            chart:symbol-width="0.25cm" chart:symbol-height="0.25cm"/>
+          <style:graphic-properties draw:stroke="solid" draw:fill="solid" draw:fill-color="#004586"
+            svg:stroke-color="#004586" svg:stroke-width="0.08cm"/>
         </style:style>"##
     } else {
         ""
@@ -2674,9 +2685,9 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
         <office:automatic-styles>
           <style:style style:name="plot" style:family="chart">
-            <style:chart-properties chart:series-source="columns" chart:vertical="{vertical}"{stacking}/>
+            <style:chart-properties chart:series-source="columns" chart:vertical="{vertical}"{plot_properties}/>
           </style:style>
-          {points_style}
+          {series_style}
         </office:automatic-styles>
         <office:body><office:chart>
           <chart:chart chart:class="chart:{class}" svg:width="16cm" svg:height="9cm">
@@ -2698,7 +2709,7 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
     if let Some(titles) = axes { write_chart_title(&titles[1], &mut chart); }
     chart.push_str("</chart:axis>");
     // A column inserted between the two inputs moves the value series to the right edge.
-    let first_series = if scatter || matches!(kind, ChartKind::Pie) { source.c2 } else { source.c1 + 1 };
+    let first_series = if scatter || radar || matches!(kind, ChartKind::Pie) { source.c2 } else { source.c1 + 1 };
     for col in first_series..=source.c2 {
         let label = Area { c1: col, c2: col, r2: source.r1, ..source };
         let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
@@ -2706,8 +2717,10 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         attr("chart:class", &format!("chart:{class}"), &mut chart);
         attr("chart:label-cell-address", &chart_address(wb, label, true), &mut chart);
         attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut chart);
-        if scatter {
+        if scatter || radar {
             attr("chart:style-name", "points", &mut chart);
+        }
+        if scatter {
             chart.push_str("><chart:domain");
             attr("table:cell-range-address", &chart_address(wb, categories, false), &mut chart);
             chart.push_str("/></chart:series>");
@@ -2859,6 +2872,9 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     }
     if matches!(kind, ChartKind::Scatter) {
         return Err("Use Insert chart and select an X column and a Y column for an XY scatter chart.".into());
+    }
+    if matches!(kind, ChartKind::Radar) {
+        return Err("Use Insert chart and select a category column and a value column for a radar chart.".into());
     }
     let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
     let content = chart_content(wb, source, kind, "", None, None);
@@ -4397,6 +4413,9 @@ pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area
     if matches!(kind, ChartKind::Scatter) && source.c2 - source.c1 != 1 {
         return Err("Select one X column and one Y column for an XY scatter chart.".into());
     }
+    if matches!(kind, ChartKind::Radar) && source.c2 - source.c1 != 1 {
+        return Err("A radar chart needs one category column and one value column.".into());
+    }
     if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
         return Err("Select up to 500 categories and 24 series.".into());
     }
@@ -4896,6 +4915,7 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
         ChartKind::Area { .. } => "chart:area",
         ChartKind::Pie => return Err("Use Insert chart to create a pie chart.".into()),
         ChartKind::Scatter => return Err("Use Insert chart to create an XY scatter chart.".into()),
+        ChartKind::Radar => return Err("Use Insert chart to create a radar chart.".into()),
     };
     let mut series = 0;
     loop {

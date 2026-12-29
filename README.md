@@ -281,9 +281,9 @@ What it does:
   line, area, stacked area or single-series pie chart whose series refer to the result cells. Linked charts
   appear at their saved worksheet positions and reflect edits to their source cells.
   These chart types also render the data stored in their own ODS chart objects.
-  Single-series pie and XY scatter charts can also be inserted directly.
-  XY scatter takes a numeric X column and a Y column. Imported single-series
-  radar charts also appear in the worksheet.
+  Single-series pie, radar and XY scatter charts can also be inserted directly.
+  Radar uses categories and one values column. XY scatter takes a numeric X
+  column and a Y column.
   Native candlestick charts with complete open, low, high and close data also
   render in place. **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a

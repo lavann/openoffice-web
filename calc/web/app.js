@@ -2280,6 +2280,7 @@
     const oneSeries = area.c2 - area.c1 === 1;
     kind.querySelector('option[value="5"]').disabled = !oneSeries;
     kind.querySelector('option[value="6"]').disabled = !oneSeries;
+    kind.querySelector('option[value="7"]').disabled = !oneSeries;
     kind.value = '0';
     dialog.returnValue = 'cancel';
     dialog.onclose = () => {
