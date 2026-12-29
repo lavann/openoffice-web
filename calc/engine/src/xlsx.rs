@@ -261,6 +261,12 @@ fn layout_pixels(value: f64, pixels_per_unit: f64) -> Option<u32> {
     (pixels > 0.0 && pixels <= 8192.0).then(|| pixels.round().max(1.0) as u32)
 }
 
+fn frozen_count(attrs: &str, name: &str, limit: u32) -> u32 {
+    dimension(attrs, name)
+        .filter(|count| *count >= 0.0 && *count < limit as f64 && count.fract() == 0.0)
+        .map_or(0, |count| count as u32)
+}
+
 fn convert_formula(source: &str) -> String {
     let mut output = String::with_capacity(source.len());
     let mut quote = None;
@@ -385,13 +391,27 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
     let (mut row, mut column) = (0u32, 0u32);
     let mut saw_row = false;
     let mut inside_columns = false;
+    let mut saw_view = false;
+    let mut primary_view = false;
     while let Some(event) = reader.next()? {
         let Ev::Start { name, attrs, empty } = event else {
             if matches!(event, Ev::End { name } if tag(name) == "cols") {
                 inside_columns = false;
             }
+            if matches!(event, Ev::End { name } if tag(name) == "sheetView") {
+                primary_view = false;
+            }
             continue;
         };
+        if tag(name) == "sheetView" {
+            primary_view = !saw_view && !empty;
+            saw_view = true;
+        } else if tag(name) == "pane" && primary_view
+            && matches!(xml::attr(attrs, "state").as_deref(), Some("frozen" | "frozenSplit")) {
+            let target = &mut wb.sheets[sheet as usize];
+            target.frozen_columns = frozen_count(attrs, "xSplit", MAX_COL);
+            target.frozen_rows = frozen_count(attrs, "ySplit", MAX_ROW);
+        }
         if tag(name) == "cols" {
             inside_columns = !empty;
         } else if tag(name) == "col" && inside_columns {
