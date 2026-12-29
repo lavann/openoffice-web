@@ -4751,3 +4751,28 @@ fn real_trigonometry_keeps_quadrants_and_array_shapes() {
     assert_eq!(show(&wb,"B1"),"1");
     assert!(matches!(wb.value_at(0,1,1),Value::Num(v) if (v-1.0_f64.cosh()).abs()<1e-12));
 }
+
+// Wayfinder specification p. 13 and OpenFormula 6.18.
+#[test]
+fn descriptive_statistics_interpolate_and_propagate_range_edits() {
+    let mut wb = Workbook::new();
+    for (cell, x) in [("A1","1"),("A2","2"),("A3","3"),("A4","4"),("A5","9")] {
+        set(&mut wb,cell,x);
+    }
+    for (expr, expected) in [
+        ("=PERCENTILE(A1:A4;0.25)",1.75), ("=PERCENTRANK(A1:A4;2.5)",0.5),
+        ("=QUARTILE(A1:A4;3)",3.25), ("=TRIMMEAN(A1:A5;0.4)",3.0),
+        ("=DEVSQ(A1:A4)",5.0), ("=AVEDEV(A1:A4)",1.0), ("=SKEW(A1:A4)",0.0),
+        ("=KURT(A1:A4)",-1.2), ("=MODE(9;7;9;7)",7.0), ("=GEOMEAN(1;4)",2.0),
+        ("=HARMEAN(1;2;4)",12.0/7.0), ("=STANDARDIZE(9;3;2)",3.0),
+        ("=FISHERINV(FISHER(0.4))",0.4), ("=PHI(0)",0.3989422804014327)
+    ] {
+        set(&mut wb,"B1",expr);
+        assert!(matches!(wb.value_at(0,0,1),Value::Num(v) if (v-expected).abs()<1e-10),"{expr}");
+    }
+    set(&mut wb,"B1","=PERCENTILE(A1:A4;0.5)");
+    set(&mut wb,"A3","7");
+    assert_eq!(show(&wb,"B1"),"3");
+    set(&mut wb,"B2","=MODE(A1:A4)");
+    assert_eq!(show(&wb,"B2"),"#VALUE!");
+}

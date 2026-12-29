@@ -1381,11 +1381,12 @@ impl<'a> Ctx<'a> {
             | F::Acos | F::Atan | F::Exp | F::Ln | F::Log10 | F::Degrees | F::Radians | F::Sign | F::Int
             | F::Acot | F::Asinh | F::Acosh | F::Atanh | F::Acoth | F::Sinh | F::Cosh | F::Tanh
             | F::Coth | F::Cot | F::Csc | F::Csch | F::Sec | F::Sech
+            | F::Fisher | F::FisherInv | F::Phi
             | F::Even | F::Odd => Some((1, 1)),
             F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
             F::Mod | F::Power | F::Rept | F::Exact | F::TextFn | F::Atan2 => Some((2, 2)),
             F::Find | F::Search => Some((2, 3)),
-            F::Mid | F::Date | F::Time => Some((3, 3)),
+            F::Mid | F::Date | F::Time | F::Standardize => Some((3, 3)),
             F::Substitute => Some((3, 4)),
             F::Replace => Some((4, 4)),
             _ => None,
@@ -2438,7 +2439,8 @@ impl<'a> Ctx<'a> {
                 term => out.push(term.clone()),
             }
         }
-        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
+        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP
+            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew)
             && a.iter().any(|e| matches!(unwrapped(e), Expr::Bin(Op::Union, _, _)))
         {
             let mut references = Vec::new();
@@ -2449,7 +2451,8 @@ impl<'a> Ctx<'a> {
         }
         // Scalar aggregates consume each sheet of a 3D range and every entry of
         // a constant array. Other functions retain their own argument semantics.
-        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP)
+        if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP
+            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew)
             && a.iter().any(|e| Self::is_matrix_expression(e)
                 || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
                 || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
@@ -3027,6 +3030,87 @@ impl<'a> Ctx<'a> {
             }
             Slope | Intercept | Forecast | Steyx | Correl | Pearson | Rsq | Covar =>
                 self.paired_statistic(f, a),
+            AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew => {
+                argc(a, 1, usize::MAX)?;
+                let mut data = self.nums(a)?;
+                let n = data.len() as f64;
+                if data.is_empty() { return Err(err::NO_VALUE); }
+                if f == Mode {
+                    data.sort_by(f64::total_cmp);
+                    let (mut best, mut count, mut freq) = (data[0], 1, 1);
+                    for pair in data.windows(2) {
+                        count = if pair[0] == pair[1] { count + 1 } else { 1 };
+                        if count > freq { best = pair[1]; freq = count; }
+                    }
+                    return if freq == 1 { Err(err::NO_VALUE) } else { num(best) };
+                }
+                if matches!(f, GeoMean | HarMean) {
+                    if data.iter().any(|&x| x <= 0.0) { return Err(err::ILLEGAL_ARGUMENT); }
+                    return num(if f == GeoMean {
+                        (data.iter().map(|x| x.ln()).sum::<f64>() / n).exp()
+                    } else { n / data.iter().map(|x| x.recip()).sum::<f64>() });
+                }
+                let mean = data.iter().sum::<f64>() / n;
+                if f == AveDev { return num(data.iter().map(|x| (x-mean).abs()).sum::<f64>() / n); }
+                let ss = data.iter().map(|x| (x-mean).powi(2)).sum::<f64>();
+                if f == DevSq { return num(ss); }
+                if n < if f == Kurt { 4.0 } else { 3.0 } { return Err(err::NO_VALUE); }
+                if ss == 0.0 { return Err(if f == Kurt { err::DIV_ZERO } else { err::ILLEGAL_ARGUMENT }); }
+                let stdev = (ss/(n-1.0)).sqrt();
+                if f == Skew {
+                    let sum = data.iter().map(|x| ((x-mean)/stdev).powi(3)).sum::<f64>();
+                    return num(n*sum/((n-1.0)*(n-2.0)));
+                }
+                let sum = data.iter().map(|x| ((x-mean)/stdev).powi(4)).sum::<f64>();
+                num(n*(n+1.0)*sum/((n-1.0)*(n-2.0)*(n-3.0)) - 3.0*(n-1.0).powi(2)/((n-2.0)*(n-3.0)))
+            }
+            Percentile | PercentRank | Quartile | TrimMean => {
+                argc(a, 2, 2)?;
+                let mut data = self.nums(&a[..1])?;
+                if data.is_empty() { return Err(err::NO_VALUE); }
+                data.sort_by(f64::total_cmp);
+                let t = self.num(&a[1])?;
+                let last = data.len()-1;
+                if f == TrimMean {
+                    if !(0.0..1.0).contains(&t) { return Err(err::ILLEGAL_ARGUMENT); }
+                    let skip = (data.len() as f64 * t / 2.0).floor() as usize;
+                    let kept = &data[skip..data.len()-skip];
+                    return num(kept.iter().sum::<f64>() / kept.len() as f64);
+                }
+                if f == PercentRank {
+                    if t < data[0] || t > data[last] { return Err(err::NO_VALUE); }
+                    if last == 0 { return num(1.0); }
+                    let i = data.partition_point(|&x| x < t);
+                    let rank = if data[i] == t { i as f64 } else {
+                        (i-1) as f64 + (t-data[i-1]) / (data[i]-data[i-1])
+                    };
+                    return num(rank / last as f64);
+                }
+                let p = if f == Quartile { t.floor()/4.0 } else { t };
+                if !(0.0..=1.0).contains(&p) { return Err(err::ILLEGAL_ARGUMENT); }
+                let pos = p * last as f64;
+                let i = pos.floor() as usize;
+                num(data[i] + pos.fract() * (data[pos.ceil() as usize] - data[i]))
+            }
+            Fisher | FisherInv | Phi => {
+                argc(a, 1, 1)?;
+                let x = self.num(&a[0])?;
+                match f {
+                    Fisher if x.abs() >= 1.0 => Err(err::ILLEGAL_ARGUMENT),
+                    Fisher => num(x.atanh()),
+                    FisherInv => num(x.tanh()),
+                    _ => num((-0.5 * x * x).exp() / (2.0 * std::f64::consts::PI).sqrt()),
+                }
+            }
+            Standardize => {
+                argc(a, 3, 3)?;
+                let x = self.num(&a[0])?;
+                let mean = self.num(&a[1])?;
+                let sigma = self.num(&a[2])?;
+                if sigma == 0.0 { return Err(err::DIV_ZERO); }
+                if sigma < 0.0 { return Err(err::ILLEGAL_ARGUMENT); }
+                num((x - mean)/sigma)
+            }
             Median | StDev | StDevP | Var | VarP => {
                 let mut v = self.nums(a)?;
                 let n = v.len() as f64;
