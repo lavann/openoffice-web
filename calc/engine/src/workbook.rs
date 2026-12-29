@@ -92,7 +92,7 @@ pub enum Cell {
     Formula(u32),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Column {
     pub rows: Vec<u32>,
     pub cells: Vec<Cell>,
@@ -131,11 +131,13 @@ impl Column {
     }
 }
 
+#[derive(Clone)]
 struct Listener {
     area: Area,
     formula: u32,
 }
 
+#[derive(Clone)]
 pub struct Sheet {
     // Original half-open row intervals, with true for filter-hidden rows.
     pub(crate) hidden: Vec<(u32, u32, bool)>,
@@ -184,6 +186,7 @@ impl Sheet {
     }
 }
 
+#[derive(Clone)]
 pub struct FCell {
     pub expr: Expr,
     pub value: Value,
@@ -877,6 +880,7 @@ enum Step {
 
 // Most source cells have only one dependent. Store that ID inline instead of
 // allocating a separate vector for every cell in a long calculation chain.
+#[derive(Clone)]
 enum Dependents {
     One(u32),
     Many(Vec<u32>),
@@ -2219,6 +2223,109 @@ impl Workbook {
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
         Ok(count as usize)
+    }
+
+    // Goal Seek works on calculation state only. Trials must not consume an undo
+    // step, disturb the random stream, or change a workbook that the user cancels.
+    pub fn goal_seek(&self, formula: Area, variable: Area, target: f64) -> Result<(f64, f64), String> {
+        if !target.is_finite() || !formula.is_cell() || !variable.is_cell() {
+            return Err("Choose two single cells and a finite numeric target.".into());
+        }
+        self.check_editable(variable.sheet, variable.r1, variable.c1)?;
+        self.check_array_edit(variable)?;
+        let Some(Cell::Formula(id)) = self.cell(formula.sheet, formula.r1, formula.c1) else {
+            return Err("The result cell must contain a formula.".into());
+        };
+        let (start, fmt) = match self.cell(variable.sheet, variable.r1, variable.c1) {
+            Some(Cell::Num(x, f)) if *f != Fmt::Bool => (*x, *f),
+            None => (0.0, Fmt::General),
+            _ => return Err("The changing cell must be a number or blank. Its formula or text was kept.".into()),
+        };
+        if self.cell_count() > 250_000 || self.formulas.len() > 250_000 {
+            return Err("Goal Seek can preview workbooks with up to 250,000 populated cells.".into());
+        }
+        let mut trial = Workbook::empty();
+        trial.sheets = self.sheets.clone();
+        trial.formulas = self.formulas.clone();
+        trial.cell_deps = self.cell_deps.clone();
+        trial.native_arrays = self.native_arrays.clone();
+        trial.iteration = self.iteration;
+        trial.null_date = self.null_date;
+        trial.names = self.names.clone();
+        trial.name_index = self.name_index.clone();
+        trial.name_last_sheet = self.name_last_sheet.clone();
+        trial.unsupported_names = self.unsupported_names.clone();
+        trial.grid_filters = self.grid_filters.clone();
+        trial.line_ops = self.line_ops.clone();
+        trial.row_visibility = self.row_visibility.clone();
+        trial.case_sensitive = self.case_sensitive;
+        trial.criteria_pattern = self.criteria_pattern;
+        trial.criteria_whole_cell = self.criteria_whole_cell;
+        trial.now = self.now;
+        if trial.closure_of(&|f| f.expr.is_volatile() || f.expr.has_unsupported() || f.src.is_some())[*id as usize] {
+            return Err("Goal Seek needs a supported formula with a stable result.".into());
+        }
+        let mut evaluate = |x: f64| -> Option<f64> {
+            if !x.is_finite() { return None; }
+            trial.store(variable.sheet, variable.r1, variable.c1, Some(Cell::Num(x, fmt)));
+            trial.pending.push((variable.sheet, variable.r1, variable.c1));
+            trial.recalculate(false);
+            match trial.formulas[*id as usize].value {
+                Value::Num(y) if y.is_finite() && (y - target).is_finite() => Some(y),
+                _ => None,
+            }
+        };
+        let (x, y) = Self::seek_candidate(start, target, &mut evaluate)?;
+        // A nearby integer is preferable only when a fresh calculation proves
+        // that it reaches the target exactly. Never round the target itself.
+        let integer = x.round();
+        if (x - integer).abs() <= 1e-10 && integer != x && evaluate(integer) == Some(target) {
+            return Ok((integer, target));
+        }
+        Ok((x, y))
+    }
+
+    fn seek_candidate(start: f64, target: f64, evaluate: &mut impl FnMut(f64) -> Option<f64>)
+        -> Result<(f64, f64), String>
+    {
+        let failure = "No solution within tolerance. Check the target and changing cell. Nothing changed.";
+        let tolerance = 1e-10 * target.abs().max(1.0);
+        let initial = evaluate(start).ok_or("The formula must currently return a finite number.")?;
+        if (initial - target).abs() <= tolerance { return Ok((start, initial)); }
+        // Search on both sides of the starting value, trying a secant step
+        // first. When the residual changes sign, use safeguarded bisection.
+        let mut step = start.abs().max(1.0) * 0.01;
+        let mut bracket = None;
+        'search: for _ in 0..42 {
+            for x in [start + step, start - step] {
+                let Some(y) = evaluate(x) else { continue };
+                if (y - target).abs() <= tolerance { return Ok((x, y)); }
+                if (initial < target) != (y < target) {
+                    bracket = Some((start, initial, x, y));
+                    break 'search;
+                }
+                if y != initial {
+                    let guess = start + (x - start) * (target - initial) / (y - initial);
+                    if let Some(result) = evaluate(guess) {
+                        if (result - target).abs() <= tolerance { return Ok((guess, result)); }
+                        if (initial < target) != (result < target) {
+                            bracket = Some((start, initial, guess, result));
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            step *= 2.0;
+        }
+        let (mut lo, mut left, mut hi, mut right) = bracket.ok_or(failure)?;
+        for _ in 0..96 {
+            let fraction = (target - left) / (right - left);
+            let x = lo + (hi - lo) * if (0.1..=0.9).contains(&fraction) { fraction } else { 0.5 };
+            let y = evaluate(x).ok_or(failure)?;
+            if (y - target).abs() <= tolerance { return Ok((x, y)); }
+            if (left < target) == (y < target) { (lo, left) = (x, y); } else { (hi, right) = (x, y); }
+        }
+        Err(failure.into())
     }
 
     // Entry proposals are read-only. The usual input path performs validation,

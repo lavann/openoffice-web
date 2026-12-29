@@ -366,6 +366,7 @@
     if (info.autoFilterBlocked) say('Automatic filter refresh kept the previous output. Check the saved destination.', true);
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !pivots.length;
+    $('goalSeek').disabled = info.sheets[sheet].protected;
     $('insertChart').disabled = info.sheets[sheet].protected;
     $('charts').hidden = !chartObjects(sheet).length;
     $('undo').disabled = !info.undo;
@@ -3034,6 +3035,73 @@
     } finally {
       $('applyRules').disabled = false;
     }
+  };
+
+  const goalDialog = $('goalDialog');
+  let goalRequest = 0, goalSolution = null;
+  function resetGoal() {
+    goalRequest++;
+    goalSolution = null;
+    $('goalApply').disabled = true;
+    $('goalSolve').disabled = false;
+    $('goalResult').textContent = '';
+    $('goalError').textContent = '';
+  }
+  $('goalSeek').onclick = async () => {
+    await finishEdit();
+    if (info.sheets[sheet].protected) return say('This sheet is protected.', true);
+    resetGoal();
+    $('goalCell').value = colName(sel.c) + (sel.r + 1);
+    $('goalTarget').value = '';
+    $('goalVariable').value = '';
+    goalDialog.showModal();
+    $('goalTarget').focus();
+  };
+  $('goalForm').oninput = resetGoal;
+  $('goalCancel').onclick = () => goalDialog.close();
+  goalDialog.onclose = () => { resetGoal(); if (document.activeElement !== nameBox) scroller.focus(); };
+  $('goalForm').onsubmit = async event => {
+    event.preventDefault();
+    resetGoal();
+    const request = goalRequest, version = documentVersion, owner = sheet;
+    function address(id) {
+      const text = $(id).value.trim().toUpperCase();
+      if (!/^\$?[A-Z]{1,3}\$?[1-9]\d*$/.test(text)) throw new Error('Choose a single cell on this sheet, such as B2.');
+      const cell = localRange(text);
+      const merge = mergeAt(cell.r, cell.c);
+      if (merge && (cell.r !== merge.r || cell.c !== merge.c)) throw new Error('Choose the top-left cell of the merge.');
+      return cell;
+    }
+    try {
+      const target = $('goalTarget').valueAsNumber;
+      const formula = address('goalCell'), variable = address('goalVariable');
+      if (formula.r === variable.r && formula.c === variable.c) throw new Error('Choose different cells for the formula and the input.');
+      $('goalSolve').disabled = true;
+      $('goalResult').textContent = 'Trying values…';
+      const reply = await call('wb_goal_seek', owner, formula.r, formula.c, variable.r, variable.c, target);
+      if (request !== goalRequest || owner !== sheet || version !== documentVersion) return;
+      if (reply.result < 0) throw new Error(reply.text);
+      const [input, result] = reply.text.split('\t');
+      if (![input, result].every(n => n && Number.isFinite(Number(n)))) throw new Error('No finite solution.');
+      const label = cell => colName(cell.c) + (cell.r + 1);
+      const show = number => Number(Number(number).toPrecision(12)).toString();
+      $('goalResult').textContent = 'Set ' + label(variable) + ' to ' + show(input) + ' for ' + label(formula) + ' = ' + show(result) + '.';
+      goalSolution = { owner, version, variable, input };
+      $('goalApply').disabled = false;
+    } catch (error) {
+      $('goalResult').textContent = '';
+      $('goalError').textContent = error.message;
+    } finally {
+      if (request === goalRequest) $('goalSolve').disabled = false;
+    }
+  };
+  $('goalApply').onclick = async () => {
+    if (!goalSolution || goalSolution.owner !== sheet || goalSolution.version !== documentVersion) return;
+    const { variable, input } = goalSolution;
+    goalDialog.close();
+    select(variable.r, variable.c, false, true);
+    startEdit(input, true);
+    await finishEdit();
   };
 
   function chartImage(chart, object, series, plot, categories) {

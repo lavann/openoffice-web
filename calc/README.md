@@ -116,6 +116,19 @@ A difference can mean that the file contains an old result. If Calc cannot
 read a formula, it may refuse to save after a structural change. Undo the
 row or column change before saving in that case.
 
+## Goal Seek
+
+Enter a number in A1 and `=A1*2+5` in B1. Select B1, then choose
+**Analysis → Goal Seek**. Set the target to 25 and the changing cell to A1.
+**Preview** proposes 10 without editing your sheet. **Apply** makes a normal
+edit that you can undo. Cancel leaves the workbook unchanged.
+
+The formula and one numeric or empty changing cell must be on the current
+sheet. The preview uses a calculation copy for up to 250,000 populated cells.
+Volatile or unsupported dependencies, invalid input and failure to converge
+produce a diagnostic. The search can find one local solution. It cannot prove
+that a function has no solution.
+
 ## Filter and analyse
 
 - **Analyse** groups values and applies text, numeric or empty-cell criteria.
