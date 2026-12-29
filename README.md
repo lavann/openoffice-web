@@ -322,8 +322,8 @@ What it does:
   editor checks common literal Stop rules on direct entry and plain-text paste. Direct
   formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.
   Choose **Values from cells** to create a list from a range, including on
-  another sheet, with a Stop, Warning or Information alert. Range lists check the live source
-  values. More complex formula criteria, recalculated values and internal copies
+  another sheet, with a Stop, Warning or Information alert. Fixed lists offer
+  the same alerts. Range lists check the live source values. More complex formula criteria, recalculated values and internal copies
   still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
 - A dedicated worker runs the embedded WebAssembly engine. Its code comes from the

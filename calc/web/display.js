@@ -285,7 +285,7 @@ const CalcDisplay = (() => {
         allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
         stop: mode === 'stop',
         advice: (/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)
-          || /^cell-content-is-in-list\(\s*\[/.test(rule))
+          || /^cell-content-is-in-list\(/.test(rule))
           && (mode === 'warning' || mode === 'information') ? mode : '',
         title: error && attr(error, 'table', 'title'),
       });

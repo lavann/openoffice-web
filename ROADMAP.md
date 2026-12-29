@@ -146,7 +146,9 @@ encrypted files remain open.
   including when the rule itself moves with a cell.
   Absolute-range lists can be opened or created with Stop, Warning or Information
   alerts. Direct edits check the live worksheet values and confirm advisory
-  exceptions before storing them. Numeric rules can be opened or created with absolute cell
+  exceptions before storing them. Fixed lists offer the same alerts and match
+  typed text without regard to case. Numeric entries match by value, so `04`
+  can satisfy an allowed entry of `4`. Numeric rules can be opened or created with absolute cell
   references for their minimum and maximum. Literal
   chart titles, category and value axis titles, and column, horizontal bar or line
   presentation can be edited in place. Linear and logarithmic value axes support fixed minima,
