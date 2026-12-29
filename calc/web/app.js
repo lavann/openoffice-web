@@ -1819,6 +1819,7 @@
     const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
     const scaleTools = $('chartScaleTools');
     const scaleInputs = [$('chartScaleMin'), $('chartScaleMax'), $('chartScaleInterval')];
+    const reverseAxis = $('chartScaleReverse');
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
@@ -1854,10 +1855,14 @@
         const scale = chart.valueScale;
         [scaleInputs[0].value, scaleInputs[1].value, scaleInputs[2].value] =
           [scale?.minimum ?? '', scale?.maximum ?? '', scale?.interval ?? ''];
+        reverseAxis.checked = !!scale?.reversed;
         kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
         const { min, max } = chartValueDomain(values, chart);
-        const unit = value => (value - min) / (max - min || 1);
+        const unit = value => {
+          const fraction = (value - min) / (max - min || 1);
+          return scale?.reversed ? 1 - fraction : fraction;
+        };
         const zero = clamp(0, min, max);
         const x = value => Math.round(clamp(unit(value), 0, 1) * 480);
         const ticks = chartScaleTicks(min, max, scale?.interval);
@@ -2002,7 +2007,7 @@
               ctx.fillRect(Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
             }
             ctx.fillStyle = '#666';
-            ctx.fillRect(x(zero), 0, 1, 22);
+            ctx.fillRect(Math.min(479, x(zero)), 0, 1, 22);
             line.append(heading, canvas, amount);
             section.append(line);
           });
@@ -2035,7 +2040,7 @@
           const bytes = enc.encode([path, categoryTitle.value, valueTitle.value].join('\n'));
           result = await run('Updated chart axis titles', () => send('wb_chart_axes', bytes, chartSheet));
         } else if (button.value === 'scale') {
-          const bytes = enc.encode([path, ...scaleInputs.map(input => input.value)].join('\n'));
+          const bytes = enc.encode([path, ...scaleInputs.map(input => input.value), String(reverseAxis.checked)].join('\n'));
           result = await run('Updated chart value scale', () => send('wb_chart_value_scale', bytes, chartSheet));
         } else if (button.value === 'data') {
           const range = absoluteRangeAddress(localRange(dataInput.value.trim()));

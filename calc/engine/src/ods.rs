@@ -4431,20 +4431,24 @@ fn rewrite_chart_value_scale(mut xml: String, scale: ChartScale) -> Result<Strin
                 if !previous.is_empty() && template.0.is_empty() {
                     return Err("The primary value axis style is unavailable.".into());
                 }
-                if previous.is_empty() && scale.minimum.is_none() && scale.maximum.is_none() && scale.interval.is_none() {
+                if previous.is_empty() && scale.minimum.is_none() && scale.maximum.is_none() && scale.interval.is_none()
+                    && scale.reversed != Some(true)
+                {
                     return Ok(xml);
                 }
                 let style = chart_style_with_properties(template, &previous, &name, |attrs, out| {
-                    if ["chart:logarithmic", "chart:reverse-direction"].iter().any(|key| {
-                        matches!(xml::attr(attrs, key).as_deref(), Some("true" | "1"))
-                    }) {
-                        return Err("Use a linear value axis in its normal direction.".into());
+                    if matches!(xml::attr(attrs, "chart:logarithmic").as_deref(), Some("true" | "1")) {
+                        return Err("Choose a chart with a linear value axis.".into());
                     }
                     let changes = [("chart:minimum", scale.minimum), ("chart:maximum", scale.maximum),
                         ("chart:interval-major", scale.interval)];
-                    start_tag("style:chart-properties", attrs, &|key| changes.iter().any(|(name, _)| *name == key), out);
+                    start_tag("style:chart-properties", attrs, &|key| changes.iter().any(|(name, _)| *name == key)
+                        || (key == "chart:reverse-direction" && scale.reversed.is_some()), out);
                     for (key, value) in changes {
                         if let Some(value) = value { attr(key, &value.to_string(), out); }
+                    }
+                    if let Some(reversed) = scale.reversed {
+                        attr("chart:reverse-direction", if reversed { "true" } else { "false" }, out);
                     }
                     Ok(())
                 })?;

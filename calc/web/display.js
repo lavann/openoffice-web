@@ -640,7 +640,7 @@ const CalcDisplay = (() => {
       return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
     };
     const scaleEditable = !!axes[1] && ['chart:bar', 'chart:line'].includes(chartClass) && (!scaleName || !!scaleStyle)
-      && ['logarithmic', 'reverse-direction'].every(name => !['true', '1'].includes(attr(scaleProperties, 'chart', name)));
+      && !['true', '1'].includes(attr(scaleProperties, 'chart', 'logarithmic'));
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
     const series = seriesNodes.map(node => ({
@@ -653,6 +653,7 @@ const CalcDisplay = (() => {
       axisTitles: axisTitles.map(chartTitleText),
       valueScale: scaleEditable ? {
         minimum: scaleNumber('minimum'), maximum: scaleNumber('maximum'), interval: scaleNumber('interval-major'),
+        reversed: ['true', '1'].includes(attr(scaleProperties, 'chart', 'reverse-direction')),
       } : null,
       axesEditable: ['chart:bar', 'chart:line'].includes(chartClass) && axes.every(Boolean)
         && axisTitles.every(item => !item || !attr(item, 'table', 'cell-range')),
