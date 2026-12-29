@@ -66,6 +66,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   additional report cells are clear. Refresh recalculates native row and column
   grand totals and preserves any Filter header. A text page field can be added,
   changed or removed. Select an individual item or All items and the report resizes to fit.
+  Saved pivots with two fields on either or both axes can refresh when those axes
+  have no subtotals or custom layout. The report preserves numeric axis labels.
   Column, horizontal bar and
   line charts can be inserted into the current workbook or exported as native ODS
   objects. Whole-number and decimal Stop
@@ -84,8 +86,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   can reverse their value direction.
   Linked charts can change their data range or use a different name cell and
   values range for one series. The chart can add or remove a series and retain
-  its categories and axes. Multiple fields per pivot axis and general formula
-  criteria remain open.
+  its categories and axes. Editing multi-field pivot layouts, axis subtotals,
+  and general formula criteria remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,

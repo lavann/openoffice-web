@@ -267,7 +267,11 @@ const CalcDisplay = (() => {
       const select = axis => fields.filter(node => attr(node, 'table', 'orientation') === axis);
       const rows = select('row'), columns = select('column'), values = select('data');
       const pages = select('page');
-      if (rows.length !== 1 || columns.length !== 1 || values.length !== 1 || pages.length > 1) return [];
+      if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || values.length !== 1 || pages.length > 1) return [];
+      const name = field => attr(field, 'table', 'source-field-name');
+      const multipleFields = rows.length > 1 || columns.length > 1;
+      if (multipleFields && (pages.length || [...rows, ...columns].some(field =>
+        all(field, 'table', 'data-pilot-level').some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')) || elements(level).length)))) return [];
       const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
         [attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
@@ -277,8 +281,9 @@ const CalcDisplay = (() => {
         source: attr(source, 'table', 'cell-range-address'),
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
-        fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
-        availableFields: fields.map(field => attr(field, 'table', 'source-field-name')).filter(Boolean),
+        fields: [rows[0], columns[0], values[0]].map(name),
+        availableFields: fields.map(name).filter(Boolean),
+        multiAxis: multipleFields ? { rows: rows.map(name), columns: columns.map(name) } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method,
