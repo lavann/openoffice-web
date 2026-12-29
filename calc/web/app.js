@@ -728,12 +728,19 @@
     const firstY = vertical === 'top' ? y + 2 + step / 2
       : vertical === 'bottom' ? y + Math.max(2, ch - textHeight - 2) + step / 2
       : y + (ch - textHeight + step) / 2 + Number(!wrapped && !appearance.vertical);
+    const rotated = !!appearance.rotation;
+    if (rotated) {
+      ctx.translate(tx, firstY);
+      ctx.rotate(-appearance.rotation * Math.PI / 180);
+    }
+    const textX = rotated ? 0 : tx;
+    const textY = rotated ? 0 : firstY;
     for (const [i, line] of lines.entries()) {
-      const ty = firstY + i * step;
-      ctx.fillText(line, tx, ty);
+      const ty = textY + i * step;
+      ctx.fillText(line, textX, ty);
       if (appearance.underline || appearance.strike) {
         const length = ctx.measureText(line).width;
-        const start = align === 'left' ? tx : align === 'right' ? tx - length : tx - length / 2;
+        const start = align === 'left' ? textX : align === 'right' ? textX - length : textX - length / 2;
         if (appearance.underline) ctx.fillRect(start, ty + (appearance.size || 13) * 0.33, length, 1);
         if (appearance.strike) ctx.fillRect(start, ty, length, 1);
       }

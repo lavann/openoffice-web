@@ -87,6 +87,8 @@ const CalcDisplay = (() => {
         if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';
         const vertical = attr(part, 'style', 'vertical-align');
         if (['top', 'middle', 'bottom'].includes(vertical)) props.vertical = vertical;
+        const angle = attr(part, 'style', 'rotation-angle');
+        if (angle && Number.isFinite(Number(angle))) props.rotation = Number(angle) % 360;
       } else if (is(part, 'style', 'text-properties')) {
         const face = attr(part, 'style', 'font-name');
         const family = attr(part, 'fo', 'font-family') || fonts.get(face) || face;
