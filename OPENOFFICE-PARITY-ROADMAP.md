@@ -1,10 +1,21 @@
 # Roadmap to Apache OpenOffice parity
 
-This roadmap follows the Calc milestone with an offline browser implementation of the Apache OpenOffice workflows in the Wayfinder specification. Apache OpenOffice 4.1.17 is the reference for the current parity checks. [Apache OpenOffice product description](https://www.openoffice.org/product/index.html) · [Wayfinder inputs](README.md#inputs)
+[Hart Office](https://office.harten.io/) · [Calc roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Wayfinder inputs](README.md#inputs)
 
-The [first Writer release](writer/README.md) covers the editing and review
-workflows below. Broader page layout and tracked-change compatibility remain
-part of the parity work.
+## Available now
+
+- [Calc](calc/README.md) opens and saves ODS workbooks. Its first milestone
+  covers the seven stages in the [Calc roadmap](ROADMAP.md). More recent
+  work adds formatting, conditional rules and the chart wizard.
+- [Writer](writer/README.md) opens, edits and saves ODT documents. Its first
+  release includes paragraph editing, tables, pictures and review of supported
+  changes. Broader pagination and tracked-change coverage remain open.
+
+## Work towards parity
+
+The table lists the order of work and what to verify. It includes capabilities
+that are still planned. Apache OpenOffice 4.1.17 is the current reference for
+comparison. See the [Apache OpenOffice product description](https://www.openoffice.org/product/index.html).
 
 | Order | Workstream | What to verify |
 | --- | --- | --- |
@@ -15,6 +26,13 @@ part of the parity work.
 | 5 | Base | Add local database tables, queries, forms and reports. Verify saved database documents, validation, transactions and report generation. Qualify external database connections as a separate deployment capability. |
 | 6 | Suite interoperability | Exercise linked and embedded objects across apps. Qualify legacy and Microsoft Office formats, document protection, printing and PDF export, plus the supported automation and extension interfaces. |
 
-Each workstream starts with a reusable set of OpenOffice fixtures and a pinned native reference build. A release check exercises the same edit in both apps and verifies native reopen. Layout features also need a visual comparison. External data, macros and extensions need an explicit permission model so an ordinary document can still open offline.
+## How to check a workflow
 
-The [Calc roadmap](ROADMAP.md) records the remaining Calc-specific compatibility gaps and the evidence for the shipped workflows.
+Start with reusable fixtures and a pinned OpenOffice build. Perform the same
+edit in each application, save and reopen in OpenOffice, and compare the
+results. Compare layout visually when positioning matters. External data,
+macros and extensions require explicit permission before use so ordinary
+documents can still open offline.
+
+See the [verification notes](docs/verification.md) for completed comparisons
+and their limits.

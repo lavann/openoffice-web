@@ -1,0 +1,155 @@
+# Hart Office Calc
+
+[Open Calc](https://office.harten.io/apps/calc/) · [Hart Office](../README.md) · [Compatibility](../docs/calc-compatibility.md) · [Roadmap](../ROADMAP.md)
+
+Calc reads, recalculates and saves OpenDocument spreadsheets in your browser.
+Choose **Open** for an ODS file. You can also open a supported XLSX workbook and
+save a separate ODS copy. See [Excel import](../ROADMAP.md#excel-import) for what
+carries over. Encrypted documents are refused.
+
+## Try a workbook
+
+Choose **Demo**, select an order count and press **Build**. Use the toolbar
+arrows to reach groups on narrower screens. Edit a quantity and watch the
+dependent formulas recalculate. Select the orders and choose **Analyse** to
+group by **Band** and sum **Line total**.
+
+Alternatively, start with **New** and paste this tab-separated example into A1.
+
+```text
+Quarter	Target	Sales	Variance
+Q1	1600	1820	=C2-B2
+Q2	1900	1680	=C3-B3
+Q3	2100	2440	=C4-B4
+Q4	2500	2760	=C5-B5
+Year	=SUM(B2:B5)	=SUM(C2:C5)	=SUM(D2:D5)
+```
+
+Sales total £8,700 against a target of £8,100. Change C3 to `2000`. The Q2
+variance should turn positive at £100 and the year’s variance should rise to
+£920. Undo the edit to restore the example. The steps below add the presentation.
+
+![Quarterly sales with a negative second quarter and a £600 annual variance](../docs/screenshots/calc.png)
+
+## Format cells
+
+1. Select B2:D6. Use **Format → Cells…**, right-click or press **Ctrl+1**.
+2. Choose **Currency**, select **£** and set **Decimal places** to zero.
+3. Choose **Apply**. Format the heading and total rows separately with the font,
+   colour and border controls.
+
+The preview below shows the same currency with two decimal places.
+The dialog also supports alignment, wrapping, rotation and shrink-to-fit.
+Apply a change to up to 100,000 cells at once. **Clear formatting** keeps
+the contents. A preview changes only the dialog until you apply it.
+
+![Format Cells preview with currency, font, alignment, colours and border controls](../docs/screenshots/format-cells.png)
+
+## Conditional formatting
+
+Select D2:D5 and choose **Conditional formatting** on the **Format** card.
+Set **Less than** `0` to **Negative**. Add a second rule with **At least**
+`0` and **Positive**. Apply the rules and change a sales value to see the
+colour update.
+
+The editor starts with the top-left cell’s rules. The first matching rule
+wins. Use the arrows to reorder up to three rules. For a formula comparing
+each row with its own target, apply `=C2>B2` to C2:C5.
+
+![Two ordered conditional rules for the variance column](../docs/screenshots/conditional-formatting.png)
+
+## Charts
+
+1. Select A1:C5, leaving out the total. Choose **Analysis → Insert chart**.
+2. Choose **Column**. In **Data range**, use columns for series and keep both
+   label options selected. You can pick the range again on the sheet.
+3. In **Series**, choose which series to include. Reorder them with the arrows
+   or expand a range to edit its label cell and source values.
+4. In **Elements**, add a title and choose the available axes, grid, legend and
+   labels. Select **Insert chart**. One undo removes the inserted object.
+
+![The chart wizard previewing quarterly sales and target before insertion](../docs/screenshots/chart-wizard.png)
+
+Use **Charts** to inspect a saved chart. A linked chart follows worksheet edits.
+Supported charts let you change titles, axes, scale, type and source ranges.
+The wizard handles 24 series with up to 500 points each on one sheet.
+
+| Chart | Input |
+| --- | --- |
+| Column, horizontal bar, line, area, stacked area | One or more series. Column and line also offer value labels, linear trendlines and symmetric fixed error bars. |
+| Pie | One series of values |
+| XY scatter | Numeric X values and one Y series |
+| Radar | Categories and one or more series |
+| Candlestick | Categories and four series in open, low, high and close order |
+
+## Edit and recalculate
+
+| Action | Control |
+| --- | --- |
+| Select a cell or range | Enter an address such as `B2:D6` in the name box |
+| Edit a cell | F2 or the formula bar |
+| Undo or redo | Ctrl+Z or Ctrl+Y, up to 200 steps |
+| Fill down or right | Ctrl+D or Ctrl+R |
+| Refresh volatile functions and dependants | F9 |
+| Recalculate all formulas | **Recalculate all** or Ctrl+Shift+F9 |
+| Enter a live array in a blank block | Ctrl+Shift+Enter, up to 4,096 cells |
+
+Copy adjusts relative references. Cut moves the cells and updates references
+to them, including across sheets. Use **Sort options** for a second key,
+headings or case-sensitive comparisons. Drag column boundaries or choose
+**Row height** to set dimensions. Protected sheets refuse edits.
+
+On open, Calc compares recalculated results with values stored in the file.
+A difference can mean that the file contains an old result. If Calc cannot
+read a formula, it may refuse to save after a structural change. Undo the
+row or column change before saving in that case.
+
+## Filter and analyse
+
+- **Analyse** groups values and applies text, numeric or empty-cell criteria.
+  **Apply filter to sheet** hides other rows and updates `SUBTOTAL`.
+  **Clear grid filter** restores filtered rows. Copying skips filtered rows.
+- **Remember destination on save** retains a copied filter’s settings.
+  **Refresh filter output** reapplies them. **Unique rows only** compares
+  displayed cell text.
+- **Subtotals** groups the selected table, inserts live totals and creates
+  row outlines. **Row outlines** manages those groups.
+- To insert a pivot, select an unfiltered source with headings and choose
+  **Analyse**. Choose a row field, a column field and a value. Choose a clear
+  destination on an editable sheet and select **Insert pivot in this workbook**.
+  Use **Refresh pivot** after a source change.
+- **Save pivot with filtered source** exports a refreshable report with its
+  source data. **Save chart as ODS** exports grouped values and a linked chart.
+  CSV and static ODS snapshots are also available.
+
+## Validation and comments
+
+**Validation** controls allowed values. Choose a number, date, time, text
+length, fixed list or worksheet range. **Mark invalid data** circles cells
+that fail supported rules. Some rules allow a warning or information message.
+See [validation coverage](../docs/calc-compatibility.md#validation-and-comments)
+for formula and paste limits.
+
+Use **Comment** to read, add, edit or remove a note. Editing an existing note
+keeps its saved attribution and placement.
+
+## Build
+
+Open [the standalone file](dist/calc.html) from a local checkout or
+[download the HTML](https://raw.githubusercontent.com/lavann/openoffice-web/main/calc/dist/calc.html)
+and save it as `calc.html`. It contains the WebAssembly engine, worker,
+grid and styles. It can run from disk without a network connection.
+
+To rebuild from the repository root, use Rust with the `wasm32-unknown-unknown`
+target and Node.js 24. The commands assume Cargo’s default target directory.
+
+```sh
+cargo test --locked --release --manifest-path calc/engine/Cargo.toml
+cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path calc/engine/Cargo.toml
+cp calc/engine/target/wasm32-unknown-unknown/release/calc_engine.wasm calc/web/calc.wasm
+node calc/bundle.mjs
+```
+
+The [hosted demo](../demo/README.md) serves the WebAssembly separately.
+The [verification notes](../docs/verification.md) explain the native checks
+and the original test environment.

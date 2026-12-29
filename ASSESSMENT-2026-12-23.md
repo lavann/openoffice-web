@@ -1,5 +1,10 @@
 # OpenOffice in the browser: document review and feasibility
 
+> **Historical assessment from 23 December 2026.** This review covers an earlier
+> Wayfinder export. The team stopped the proposed source port and built the
+> browser editors from Wayfinder’s documents. See the [case study](docs/wayfinder.md),
+> [current inputs](README.md#inputs) and [suite roadmap](OPENOFFICE-PARITY-ROADMAP.md).
+
 Date: 23 December 2026. Author: Hart (Primary, read-only from home).
 
 Confidence labels: **observed** = read today in the PDF or the live source; **inferred** = reasoned
