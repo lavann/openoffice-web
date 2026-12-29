@@ -278,6 +278,9 @@ encrypted files remain open.
   settings. [OpenOffice LOOKUP guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_LOOKUP_function).
   Explicit arrays can use a range of search keys in MATCH, VLOOKUP, HLOOKUP
   and LOOKUP. Each key produces a result or an error at its own position.
+  MATCH, VLOOKUP and HLOOKUP use saved regular-expression and whole-cell
+  settings for text keys. Exact searches return the first match. Sorted
+  searches retain their ordered fallback and support matching text groups.
   With an array condition, IF propagates a selected error from a calculated
   branch across the result. Errors in a direct range, unselected positions,
   missing array positions and scalar branches retain their native scope.
