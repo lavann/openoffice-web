@@ -1304,7 +1304,21 @@ pub extern "C" fn wb_sort_keys(
 pub unsafe extern "C" fn wb_group_subtotals(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
     group: u32, ascending: u32, case_sensitive: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    let fields: Option<Vec<(u32, u8)>> = input(ptr, len).lines().map(|line| {
+    subtotal_request(area(sheet, r1, c1, r2, c2), &[group], ascending, case_sensitive, input(ptr, len))
+}
+
+/// Insert two levels of live grouped subtotals with the same calculations at each level.
+/// # Safety
+/// The buffer must contain the column and function pairs in UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_nested_subtotals(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    first: u32, second: u32, ascending: u32, case_sensitive: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    subtotal_request(area(sheet, r1, c1, r2, c2), &[first, second], ascending, case_sensitive, input(ptr, len))
+}
+
+fn subtotal_request(area: Area, groups: &[u32], ascending: u32, case_sensitive: u32, wire: &str) -> i32 {
+    let fields: Option<Vec<(u32, u8)>> = wire.lines().map(|line| {
         let (col, function) = line.split_once('\t')?;
         Some((col.parse().ok()?, function.parse().ok()?))
     }).collect();
@@ -1312,7 +1326,7 @@ pub unsafe extern "C" fn wb_group_subtotals(sheet: u32, r1: u32, c1: u32, r2: u3
         let fields = fields.ok_or("The subtotal calculation fields are invalid.")?;
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
-        wb.insert_group_subtotals(area(sheet, r1, c1, r2, c2), group, &fields, ascending != 0, case_sensitive != 0)
+        wb.insert_subtotals_by(area, groups, &fields, ascending != 0, case_sensitive != 0)
     }))
 }
 
