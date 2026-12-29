@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-QXuTLcI1Njr4Khe/1wrUlHove3nhTR6ccWtTy9sOls8=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-pM+os/FYhXV5rwJGk8GH4bikMlfqa29YwOOMyp9uzcg=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -780,22 +780,23 @@ const CalcDisplay = (() => {
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
       const subtotalMethods = { ...methods, auto: 'Auto', count: 'Count values', product: 'Product',
         stdev: 'StDev', stdevp: 'StDevP', var: 'Var', varp: 'VarP' };
+      function readSubtotals(field) {
+        const levels = all(field, 'table', 'data-pilot-level');
+        if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
+        const children = elements(levels[0]);
+        if (!children.length) return [];
+        const [container] = children;
+        const entries = elements(container);
+        if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals')
+          || entries.some(entry => !is(entry, 'table', 'data-pilot-subtotal'))) return null;
+        const subtotals = entries.map(entry => subtotalMethods[attr(entry, 'table', 'function')]);
+        return subtotals.every(method => typeof method === 'string') ? subtotals : null;
+      }
+      const fieldSubtotals = new Map(fields.map(field => [name(field), readSubtotals(field)]));
       function axis(fields) {
-        let outerSubtotals = [];
-        for (const [index, field] of fields.entries()) {
-          const levels = all(field, 'table', 'data-pilot-level');
-          if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
-          const children = elements(levels[0]);
-          if (!children.length) continue;
-          const [container] = children;
-          const entries = elements(container);
-          if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals')
-            || entries.some(entry => !is(entry, 'table', 'data-pilot-subtotal'))) return null;
-          const subtotals = entries.map(entry => subtotalMethods[attr(entry, 'table', 'function')]);
-          if (subtotals.some(method => typeof method !== 'string')) return null;
-          if (index === 0) outerSubtotals = subtotals;
-        }
-        return { fields: fields.map(name), outerSubtotals };
+        const names = fields.map(name);
+        if (names.some(field => !fieldSubtotals.get(field))) return null;
+        return names;
       }
       const rowAxis = axis(rows), columnAxis = axis(columns);
       if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
@@ -810,9 +811,8 @@ const CalcDisplay = (() => {
         fields: [rows[0], columns[0], values[0]].map(name),
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
-        rowSubtotals: rowAxis?.outerSubtotals || [], columnSubtotals: columnAxis?.outerSubtotals || [],
-        multiAxis: multipleFields ? { rows: rowAxis.fields, columns: columnAxis.fields,
-          rowSubtotals: rowAxis.outerSubtotals, columnSubtotals: columnAxis.outerSubtotals } : null,
+        fieldSubtotals,
+        multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method,
@@ -1310,6 +1310,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const savedSecond = [savedAxes?.rows[1] ?? -1, savedAxes?.columns[1] ?? -1];
   let multiAxis = savedAxes, rowFieldCount = multiAxis?.rows.length ?? 1;
   let axisIndices = new Set();
+  const canEditPivotFields = !!preset?.writePivot && preset.defaultAxisLayout && !preset.page;
   const pageColumn = $('pivotPageColumn'), pageSelect = $('pivotPageValue');
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
   $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
@@ -1392,13 +1393,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const useAxisLayout = !!savedAxes || second.some(index => index >= 0);
     multiAxis = useAxisLayout ? {
       rows, columns,
-      rowSubtotals: rows.length > 1 && rows[0] === preset.indices[0] ? preset.rowSubtotals : [],
-      columnSubtotals: columns.length > 1 && columns[0] === preset.indices[1] ? preset.columnSubtotals : [],
+      rowSubtotals: rows.length > 1 ? preset.fieldSubtotals.get(headings[rows[0]]) || [] : [],
+      columnSubtotals: columns.length > 1 ? preset.fieldSubtotals.get(headings[columns[0]]) || [] : [],
     } : null;
     rowFieldCount = multiAxis?.rows.length ?? 1;
     axisIndices = new Set(multiAxis ? [...rows, ...columns] : []);
-    const allowSecondFields = !!preset?.writePivot && preset.defaultAxisLayout && !preset.page && !pageName;
-    group.disabled = useAxisLayout;
+    const allowSecondFields = canEditPivotFields && !pageName;
+    group.disabled = useAxisLayout && !allowSecondFields;
     $('pivotSecondRowLabel').hidden = $('pivotSecondColumnLabel').hidden = !allowSecondFields;
     secondRow.disabled = secondColumn.disabled = !allowSecondFields || !rows.length || !columns.length;
     $('pivotPageColumnLabel').hidden = !preset?.writePivot || useAxisLayout;
@@ -1412,11 +1413,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     for (const axis of [...axes, secondRow, secondColumn]) {
       for (const option of axis.options) {
         const index = Number(option.value), field = headings[index];
-        option.disabled = (!!pageName && field === pageName) || (axis === value && !!multiAxis
+        const editingPrimary = useAxisLayout && (axis === group || axis === pivot);
+        const conflictsWithPrimary = editingPrimary && (index < 0
+          || axes.some(select => select !== axis && Number(select.value) === index)
+          || second.includes(index) || !preset.fieldSubtotals.get(field));
+        option.disabled = conflictsWithPrimary || (!!pageName && field === pageName) || (axis === value && !!multiAxis
           && (axisIndices.has(index) || !preset.availableFields.includes(field)))
           || ((axis === secondRow || axis === secondColumn) && index >= 0 &&
             (axes.some(select => Number(select.value) === index) || Number((axis === secondRow ? secondColumn : secondRow).value) === index
-              || !preset?.availableFields.includes(field)));
+              || !preset?.fieldSubtotals.get(field)));
       }
     }
   }
@@ -1513,7 +1518,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupIndex = Number(group.value), valueIndex = Number(value.value);
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
-    pivot.disabled = !grouped || !!multiAxis;
+    pivot.disabled = !grouped || (!!multiAxis && !canEditPivotFields);
     value.disabled = !grouped || (!!multiAxis && !preset?.writePivot);
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
@@ -1731,7 +1736,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const run = generation;
     try {
       const second = [Number(secondRow.value), Number(secondColumn.value)];
-      const extraFields = second.some((value, index) => value !== savedSecond[index]) ? second.map(index => headings[index] || '') : null;
+      const changedPrimary = multiAxis && (Number(group.value) !== preset.indices[0] || Number(pivot.value) !== preset.indices[1]);
+      const changedSecond = second.some((value, index) => value !== savedSecond[index]);
+      const extraFields = changedPrimary || changedSecond ? second.map(index => headings[index] || '') : null;
       await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage,
         axisColumns, axisRows, extraFields },
         () => generation === run);
@@ -3292,8 +3299,6 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const multiAxis = preset?.multiAxis && {
       rows: preset.multiAxis.rows.map(name => headings.indexOf(name)),
       columns: preset.multiAxis.columns.map(name => headings.indexOf(name)),
-      rowSubtotals: preset.multiAxis.rowSubtotals,
-      columnSubtotals: preset.multiAxis.columnSubtotals,
     };
     if (indices?.includes(-1) || page?.index === -1 || multiAxis?.rows.includes(-1) || multiAxis?.columns.includes(-1)) {
       say('The pivot fields no longer match the source headings.', true);
@@ -3329,7 +3334,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
-      defaultAxisLayout: preset.defaultAxisLayout, rowSubtotals: preset.rowSubtotals, columnSubtotals: preset.columnSubtotals,
+      defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
         const { headers, rows, method, fields, pageName, selectedPage, axisColumns, axisRows, extraFields } = result;
@@ -4619,8 +4624,6 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const second = edited?.[9];
       const multiAxis = second ? (second.some(Boolean) ? {
         rows: [fields[0], second[0]].filter(Boolean), columns: [fields[1], second[1]].filter(Boolean),
-        rowSubtotals: fields[0] === pivot.fields[0] ? pivot.rowSubtotals : [],
-        columnSubtotals: fields[1] === pivot.fields[1] ? pivot.columnSubtotals : [],
       } : null) : pivot.multiAxis;
       const selectedPage = edited?.[8];
       const page = selectedPage ? (selectedPage[1] ? { name: selectedPage[1], selected: selectedPage[0] } : null) : pivot.page;

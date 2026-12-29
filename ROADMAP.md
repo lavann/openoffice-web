@@ -72,7 +72,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   on either outer field. Crossing cells follow the native function rules. Sample
   statistical subtotals persist native `#VALUE!` errors for a single numeric value.
   Change the value field while retaining the saved row and column fields.
-  Add, remove or replace a second field on either axis of a supported saved layout.
+  Reassign primary fields and add, remove or replace second fields on either axis
+  of a supported saved layout.
   Subtotal and grand averages use the source counts,
   and numeric axis labels stay numeric.
   Column, horizontal bar and
@@ -97,8 +98,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   can reverse their value direction.
   Linked charts can change their data range or use a different name cell and
   values range for one series. The chart can add or remove a series and retain
-  its categories and axes. Reassigning a primary field within a multi-field pivot,
-  other pivot layouts and general formula criteria remain open.
+  its categories and axes. Other pivot layouts and general formula criteria
+  remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,

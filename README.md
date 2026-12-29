@@ -489,11 +489,12 @@ This check found more defects, all fixed and now tests:
   on either axis can refresh the default layout with automatic subtotals or multiple
   saved calculations using Sum, Count, Count numbers, Average, Min, Max, Product,
   standard deviation and variance, including the sample and population variants.
-  They can switch the value field and add, remove or replace a second field on either axis.
+  They can switch the value field, reassign primary fields, and add, remove or replace
+  a second field on either axis.
   Embedded chart previews follow their worksheet data. Edit chart and axis titles, value
   scales, chart types and the linked name and values of an individual series in **Charts**.
   Add or remove series while keeping the existing categories and axes.
-  Reassigning a primary field within a multi-field pivot and other pivot layouts remains open.
+  Other pivot layouts remain open.
 - Imported ODS iteration settings run circular formulas within the saved convergence
   tolerance when address selectors stay fixed during recalculation. Selectors that
   depend on recalculated formulas and wider native array expressions remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database

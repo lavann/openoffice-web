@@ -1422,8 +1422,6 @@
     const multiAxis = preset?.multiAxis && {
       rows: preset.multiAxis.rows.map(name => headings.indexOf(name)),
       columns: preset.multiAxis.columns.map(name => headings.indexOf(name)),
-      rowSubtotals: preset.multiAxis.rowSubtotals,
-      columnSubtotals: preset.multiAxis.columnSubtotals,
     };
     if (indices?.includes(-1) || page?.index === -1 || multiAxis?.rows.includes(-1) || multiAxis?.columns.includes(-1)) {
       say('The pivot fields no longer match the source headings.', true);
@@ -1459,7 +1457,7 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
-      defaultAxisLayout: preset.defaultAxisLayout, rowSubtotals: preset.rowSubtotals, columnSubtotals: preset.columnSubtotals,
+      defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
         const { headers, rows, method, fields, pageName, selectedPage, axisColumns, axisRows, extraFields } = result;
@@ -2749,8 +2747,6 @@
       const second = edited?.[9];
       const multiAxis = second ? (second.some(Boolean) ? {
         rows: [fields[0], second[0]].filter(Boolean), columns: [fields[1], second[1]].filter(Boolean),
-        rowSubtotals: fields[0] === pivot.fields[0] ? pivot.rowSubtotals : [],
-        columnSubtotals: fields[1] === pivot.fields[1] ? pivot.columnSubtotals : [],
       } : null) : pivot.multiAxis;
       const selectedPage = edited?.[8];
       const page = selectedPage ? (selectedPage[1] ? { name: selectedPage[1], selected: selectedPage[0] } : null) : pivot.page;

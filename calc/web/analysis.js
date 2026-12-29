@@ -92,6 +92,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const savedSecond = [savedAxes?.rows[1] ?? -1, savedAxes?.columns[1] ?? -1];
   let multiAxis = savedAxes, rowFieldCount = multiAxis?.rows.length ?? 1;
   let axisIndices = new Set();
+  const canEditPivotFields = !!preset?.writePivot && preset.defaultAxisLayout && !preset.page;
   const pageColumn = $('pivotPageColumn'), pageSelect = $('pivotPageValue');
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
   $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
@@ -174,13 +175,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const useAxisLayout = !!savedAxes || second.some(index => index >= 0);
     multiAxis = useAxisLayout ? {
       rows, columns,
-      rowSubtotals: rows.length > 1 && rows[0] === preset.indices[0] ? preset.rowSubtotals : [],
-      columnSubtotals: columns.length > 1 && columns[0] === preset.indices[1] ? preset.columnSubtotals : [],
+      rowSubtotals: rows.length > 1 ? preset.fieldSubtotals.get(headings[rows[0]]) || [] : [],
+      columnSubtotals: columns.length > 1 ? preset.fieldSubtotals.get(headings[columns[0]]) || [] : [],
     } : null;
     rowFieldCount = multiAxis?.rows.length ?? 1;
     axisIndices = new Set(multiAxis ? [...rows, ...columns] : []);
-    const allowSecondFields = !!preset?.writePivot && preset.defaultAxisLayout && !preset.page && !pageName;
-    group.disabled = useAxisLayout;
+    const allowSecondFields = canEditPivotFields && !pageName;
+    group.disabled = useAxisLayout && !allowSecondFields;
     $('pivotSecondRowLabel').hidden = $('pivotSecondColumnLabel').hidden = !allowSecondFields;
     secondRow.disabled = secondColumn.disabled = !allowSecondFields || !rows.length || !columns.length;
     $('pivotPageColumnLabel').hidden = !preset?.writePivot || useAxisLayout;
@@ -194,11 +195,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     for (const axis of [...axes, secondRow, secondColumn]) {
       for (const option of axis.options) {
         const index = Number(option.value), field = headings[index];
-        option.disabled = (!!pageName && field === pageName) || (axis === value && !!multiAxis
+        const editingPrimary = useAxisLayout && (axis === group || axis === pivot);
+        const conflictsWithPrimary = editingPrimary && (index < 0
+          || axes.some(select => select !== axis && Number(select.value) === index)
+          || second.includes(index) || !preset.fieldSubtotals.get(field));
+        option.disabled = conflictsWithPrimary || (!!pageName && field === pageName) || (axis === value && !!multiAxis
           && (axisIndices.has(index) || !preset.availableFields.includes(field)))
           || ((axis === secondRow || axis === secondColumn) && index >= 0 &&
             (axes.some(select => Number(select.value) === index) || Number((axis === secondRow ? secondColumn : secondRow).value) === index
-              || !preset?.availableFields.includes(field)));
+              || !preset?.fieldSubtotals.get(field)));
       }
     }
   }
@@ -295,7 +300,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupIndex = Number(group.value), valueIndex = Number(value.value);
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
-    pivot.disabled = !grouped || !!multiAxis;
+    pivot.disabled = !grouped || (!!multiAxis && !canEditPivotFields);
     value.disabled = !grouped || (!!multiAxis && !preset?.writePivot);
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
@@ -513,7 +518,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const run = generation;
     try {
       const second = [Number(secondRow.value), Number(secondColumn.value)];
-      const extraFields = second.some((value, index) => value !== savedSecond[index]) ? second.map(index => headings[index] || '') : null;
+      const changedPrimary = multiAxis && (Number(group.value) !== preset.indices[0] || Number(pivot.value) !== preset.indices[1]);
+      const changedSecond = second.some((value, index) => value !== savedSecond[index]);
+      const extraFields = changedPrimary || changedSecond ? second.map(index => headings[index] || '') : null;
       await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage,
         axisColumns, axisRows, extraFields },
         () => generation === run);
