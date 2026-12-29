@@ -47,6 +47,13 @@ const CalcDisplay = (() => {
       .filter(Boolean).map(name => JSON.stringify(name)).join(', ');
   }
 
+  function solidBorder(value) {
+    const [size, line, color] = value.trim().split(/\s+/);
+    const width = measure(size || '');
+    const ink = colour(color || '');
+    return line === 'solid' && width > 0 && ink ? { width, ink } : null;
+  }
+
   function styleProperties(node, fonts) {
     const props = {};
     const format = attr(node, 'style', 'data-style-name');
@@ -61,6 +68,12 @@ const CalcDisplay = (() => {
       } else if (is(part, 'style', 'table-cell-properties')) {
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
+        const shorthand = attr(part, 'fo', 'border');
+        for (const [property, name] of [['borderTop', 'top'], ['borderRight', 'right'],
+          ['borderBottom', 'bottom'], ['borderLeft', 'left']]) {
+          const value = attr(part, 'fo', 'border-' + name) || shorthand;
+          if (value) props[property] = solidBorder(value);
+        }
         const wrap = attr(part, 'fo', 'wrap-option');
         if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';
         const vertical = attr(part, 'style', 'vertical-align');

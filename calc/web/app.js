@@ -801,6 +801,8 @@
       // Project the entire merge into each pane, then clip at the frozen boundary.
       const xAt = c => cc.edge + columnEdges[c] - columnEdges[cc.begin];
       const yAt = r => rr.edge + rowOffset(r) - rowOffset(rr.begin);
+      const borders = [];
+      let activeOutline;
       const paneMerges = merges.filter(m => m.r < rr.end && m.c < cc.end
         && m.re + m.down - 1 > rr.begin && m.ce + m.across - 1 > cc.begin);
       const painted = new Set();
@@ -828,6 +830,11 @@
             ? { ...cell, text: appearance.wrap ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
               : cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
           paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
+          if (active) activeOutline = [x, y, width, height];
+          if (appearance.borderTop) borders.push([appearance.borderTop, x, y, x + width, y]);
+          if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
+          if (appearance.borderBottom) borders.push([appearance.borderBottom, x, y + height, x + width, y + height]);
+          if (appearance.borderLeft) borders.push([appearance.borderLeft, x, y, x, y + height]);
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;
             ctx.strokeStyle = '#d93025';
@@ -840,6 +847,25 @@
             ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
           }
         }
+      }
+      if (borders.length) {
+        ctx.save();
+        borders.sort((a, b) => a[0].width - b[0].width);
+        for (const [{ width, ink }, startX, startY, endX, endY] of borders) {
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(endX, endY);
+          ctx.stroke();
+        }
+        if (activeOutline) {
+          const [x, y, width, height] = activeOutline;
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#1a73e8';
+          ctx.strokeRect(x + 1, y + 1, width - 1, height - 1);
+        }
+        ctx.restore();
       }
       if (ranged) {
         const sx = clamp(xAt(selection.c1), cc.edge - 1, cc.limit + 1);

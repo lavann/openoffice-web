@@ -39,6 +39,7 @@ encrypted files remain open.
   the title's font and merge, selected number formats, and pinned rows and columns.
   Cells with a saved wrap setting display multiple lines and retain explicit
   line breaks. The layout follows the saved row height and column width.
+  Solid cell borders display with their saved sides, colours and widths.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles. Mixed
   and improper fractions preserve the saved digit widths and alignment spaces.
