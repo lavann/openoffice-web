@@ -111,7 +111,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   in a matrix formula or within a `SUMPRODUCT` condition. Explicit matrices can
   apply `ABS`, `SQRT`, `COS`, `LEN` and `ISNUMBER` to each cell. Rounding,
   `MOD`, `POWER`, `LEFT`, `RIGHT` and `MID` also accept worksheet ranges as
-  elementwise arguments. `UPPER` works across the input array.
+  elementwise arguments. Case conversion, trimming, repetition, comparison,
+  search, replacement and `TEXT` formatting can apply to each cell. Date and time
+  parts and `WEEKDAY` can likewise be evaluated element by element.
+  Decimal `TEXT` masks round ties away from zero, as OpenOffice does.
   `FREQUENCY` follows
   OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
