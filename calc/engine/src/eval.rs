@@ -1090,10 +1090,14 @@ impl<'a> Ctx<'a> {
 
     fn array_cell_arity(function: F) -> Option<(usize, usize)> {
         match function {
-            F::Abs | F::Sqrt | F::Cos | F::Len | F::IsNumber | F::Upper => Some((1, 1)),
-            F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right => Some((1, 2)),
-            F::Mod | F::Power => Some((2, 2)),
+            F::Abs | F::Sqrt | F::Cos | F::Len | F::IsNumber | F::Upper | F::Lower | F::Proper | F::Trim
+            | F::Year | F::Month | F::Day | F::Hour | F::Minute | F::Second => Some((1, 1)),
+            F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday => Some((1, 2)),
+            F::Mod | F::Power | F::Rept | F::Exact | F::TextFn => Some((2, 2)),
+            F::Find | F::Search => Some((2, 3)),
             F::Mid => Some((3, 3)),
+            F::Substitute => Some((3, 4)),
+            F::Replace => Some((4, 4)),
             _ => None,
         }
     }

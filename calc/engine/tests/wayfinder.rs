@@ -1454,11 +1454,30 @@ fn native_matrix_functions_evaluate_corresponding_argument_cells() {
     }
     assert_eq!(show(&wb, "J2"), "W");
     assert_eq!(show(&wb, "K2"), "");
+    set(&mut wb, "L1", "45292.5625");
+    set(&mut wb, "L2", "45351.125");
+    wb.fill_matrix(0, 0, 12, "=MONTH(L1:L2)").unwrap();
+    wb.fill_matrix(0, 0, 13, "=LOWER(C1:C2)").unwrap();
+    wb.fill_matrix(0, 0, 14, "=FIND(\"o\";C1:C2)").unwrap();
+    wb.fill_matrix(0, 0, 15, "=WEEKDAY(L1:L2;2)").unwrap();
+    wb.fill_matrix(0, 0, 16, "=TEXT(L1:L2;\"0.00\")").unwrap();
+    for (cell, value) in [("M1", "1"), ("M2", "2"), ("N2", "western"), ("O1", "2"), ("O2", "#VALUE!"),
+        ("P1", "1"), ("Q1", "45292.56"), ("Q2", "45351.13")]
+    {
+        assert_eq!(show(&wb, cell), value, "{cell}");
+    }
     let saved = ods::save(&wb);
     let mut reopened = ods::load(&saved).unwrap().wb;
     set(&mut reopened, "D1", "4");
     assert_eq!(show(&reopened, "G1"), "Nort");
     assert_eq!(show(&reopened, "I1"), "#VALUE!");
+    set(&mut reopened, "L1", "45351.375");
+    assert_eq!(show(&reopened, "M1"), "2");
+    assert_eq!(show(&reopened, "P1"), "4");
+    assert_eq!(show(&reopened, "Q1"), "45351.38");
+    for (input, expected) in [(-2.625, "-2.63"), (2.625, "2.63"), (2.62499, "2.62")] {
+        assert_eq!(calc_engine::value::format_pattern(input, "0.00", reopened.null_date).unwrap(), expected);
+    }
 }
 
 #[test]

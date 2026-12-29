@@ -448,6 +448,11 @@ pub fn format_pattern(value: f64, pattern: &str, null_date: i64) -> Result<Strin
         return Err(err::ILLEGAL_ARGUMENT);
     }
     let amount = value.abs() * if pattern.contains('%') { 100.0 } else { 1.0 };
+    // Calc rounds decimal ties away from zero. Detect a half after scaling, within binary rounding noise.
+    let scale = 10_f64.powi(decimals.len() as i32);
+    let scaled = amount * scale;
+    let tolerance = (scaled * f64::EPSILON).min(1e-7);
+    let amount = if (scaled.fract() - 0.5).abs() <= tolerance { scaled.ceil() / scale } else { amount };
     let rounded = format!("{:.*}", decimals.len(), amount);
     let (integer, fraction) = rounded.split_once('.').unwrap_or((&rounded, ""));
     let width = whole.matches('0').count();
