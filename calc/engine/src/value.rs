@@ -80,6 +80,9 @@ fn trim_zeros(s: &str) -> String {
 }
 
 pub fn fmt_general(v: f64) -> String {
+    if v == 0.0 && v.is_sign_negative() {
+        return "-0".to_string();
+    }
     fmt_digits(v, 10, 1e-9)
 }
 

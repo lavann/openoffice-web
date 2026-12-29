@@ -1481,6 +1481,27 @@ fn native_matrix_functions_evaluate_corresponding_argument_cells() {
 }
 
 #[test]
+fn native_math_arrays_roundtrip_domain_errors_and_negative_zero() {
+    let mut workbook = Workbook::new();
+    for (cell, value) in [("A1", "-0.05"), ("A2", "0.5"), ("C1", "2"), ("C2", "1"),
+        ("E1", "=LN(0)"), ("E2", "=0/-2"), ("F1", "-0")]
+    {
+        set(&mut workbook, cell, value);
+    }
+    workbook.fill_matrix(0, 0, 1, "=TRUNC(A1:A2;1)").unwrap();
+    workbook.fill_matrix(0, 0, 3, "=ASIN(C1:C2)").unwrap();
+    let saved = ods::save(&workbook);
+    let mut reopened = ods::load(&saved).unwrap().wb;
+    for cell in ["B1", "E2", "F1"] {
+        assert_eq!(show(&reopened, cell), "-0", "{cell}");
+    }
+    assert_eq!(show(&reopened, "D1"), "#VALUE!");
+    assert_eq!(show(&reopened, "E1"), "Err:502");
+    set(&mut reopened, "C1", "0");
+    assert_eq!(show(&reopened, "D1"), "0");
+}
+
+#[test]
 fn native_array_over_256_cells_recalculates_and_roundtrips() {
     let mut wb = Workbook::new();
     for row in 0..512 {
