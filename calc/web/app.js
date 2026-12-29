@@ -280,6 +280,8 @@
     const response = await call('wb_info');
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
+    info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
+      [name.toUpperCase(), { source, r, c, height: r2 - r + 1, width: c2 - c + 1 }]));
     sheetChartImages.clear();
     if (sheet >= info.sheets.length) sheet = 0;
     if (!resizing) {
@@ -961,10 +963,16 @@
     ctx.stroke();
   }
 
+  function showName({ r1, c1, r2, c2 } = box()) {
+    const first = colName(c1) + (r1 + 1);
+    nameBox.value = r1 === r2 && c1 === c2 ? first : `${first}:${colName(c2)}${r2 + 1}`;
+  }
+
   function showActive() {
-    const r1 = Math.min(sel.r, sel.r2), r2 = Math.max(sel.r, sel.r2), c1 = Math.min(sel.c, sel.c2), c2 = Math.max(sel.c, sel.c2);
+    const selection = box();
+    const { r1, c1, r2, c2 } = selection;
     const single = r1 === r2 && c1 === c2;
-    nameBox.value = single ? colName(c1) + (r1 + 1) : `${colName(c1)}${r1 + 1}:${colName(c2)}${r2 + 1}`;
+    if (document.activeElement !== nameBox) showName(selection);
     const { comment, validation } = cellDetails(sel.r, sel.c);
     $('comment').textContent = comment ? 'Edit comment' : 'Comment';
     $('comment').title = comment || 'Add a comment to this cell';
@@ -1011,13 +1019,14 @@
   }
 
   // The name box also accepts A1-style addresses for navigation and selection.
+  nameBox.addEventListener('blur', () => showName());
   nameBox.addEventListener('keydown', async event => {
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     if (event.key === 'Escape') {
-      showActive();
       scroller.focus();
+      showActive();
       return;
     }
     const address = nameBox.value.trim().toUpperCase();
@@ -1031,8 +1040,8 @@
         const anchor = mergeAt(r, c);
         sel = { r: anchor?.r ?? r, c: anchor?.c ?? c, r2: match[3] ? r2 : anchor?.r ?? r, c2: match[3] ? c2 : anchor?.c ?? c };
         ensureVisible(sel.r, sel.c);
-        showActive();
         scroller.focus();
+        showActive();
         return;
       }
     }
@@ -1828,6 +1837,14 @@
       ? source.slice(1, -1) : '';
   }
 
+  function validityListName(rule) {
+    return /^cell-content-is-in-list\(\s*([\p{L}_][\p{L}\p{N}_.]*)\s*\)$/iu.exec(rule)?.[1] || '';
+  }
+
+  function namedValidationRange(name) {
+    return info?.namedRangeIndex?.get(name.toUpperCase());
+  }
+
   function absoluteRangeAddress(cells) {
     const { source, r, c, width, height } = cells;
     if (r < 0 || c < 0 || r + height > MAX_ROW || c + width > MAX_COL) {
@@ -2011,6 +2028,8 @@
 
   function validityRange(validation, row, column, diagnose = false) {
     if (!validation || (!diagnose && !validation.stop)) return null;
+    const name = validityListName(validation.rule);
+    if (name) return namedValidationRange(name) || null;
     const range = validityRangeAddress(validation.rule);
     if (!range) return null;
     try {
@@ -3584,7 +3603,8 @@
     const dates = isDate ? temporalValidationCriteria(current.rule, calendarDate) : null;
     const times = isTime ? temporalValidationCriteria(current.rule, clockTime) : null;
     const listAddress = validityRangeAddress(current?.rule || '');
-    type.value = isTime ? 'time' : isDate ? 'date' : length ? 'length' : listAddress ? 'range'
+    const listName = validityListName(current?.rule || '');
+    type.value = isTime ? 'time' : isDate ? 'date' : length ? 'length' : (listAddress || listName) ? 'range'
       : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
     const base = current ? validationBase(current) : null;
@@ -3593,7 +3613,7 @@
     listRange.value = relativeList.checked
       ? (base && liveList ? relativeListAt(listAddress, range.r1 - base.r, range.c1 - base.c) : listAddress)
         .split(':').map(ref => ref.slice(1)).join(':')
-      : liveList ? absoluteRangeAddress(liveList) : listAddress;
+      : listName || (liveList ? absoluteRangeAddress(liveList) : listAddress);
     formulaLimits.checked = !!(isDate && !dates || isTime && !times);
     const workbookLimits = (numeric() || formulaLimits.checked) && numericValidationCriteria(current?.rule || '');
     comparison.value = workbookLimits?.comparison || dates?.comparison || times?.comparison || length?.comparison || 'between';
@@ -3658,6 +3678,11 @@
       } else if (type.value === 'range') {
         try {
           const typed = listRange.value.trim();
+          const namedRule = 'cell-content-is-in-list(' + typed + ')';
+          if (!relativeList.checked && validityListName(namedRule) && namedValidationRange(typed)) {
+            rule = namedRule;
+            return;
+          }
           let address;
           if (relativeList.checked) {
             address = typed.split(':').map(ref => ref.startsWith('.') ? ref : '.' + ref).join(':');

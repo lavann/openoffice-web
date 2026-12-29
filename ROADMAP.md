@@ -201,6 +201,8 @@ encrypted files remain open.
   values in absolute-range lists, including lists on another sheet.
   Same-sheet lists can also use relative row or column addresses. The saved base
   cell fixes the origin, and each validated cell checks its own shifted range.
+  List rules can use an existing workbook name for a single-sheet range and
+  check the live values at that name's current address.
   The comment editor shows saved attribution and preserves the author, date,
   visibility and placement when the text is edited. Repeated spaces and
   paragraphs survive the ODS round trip.
