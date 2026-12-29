@@ -383,7 +383,7 @@ pub(crate) struct RowOutline {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterOperator {
-    Contains, TextEquals, Equal, NotEqual, Less, AtMost, Greater, AtLeast,
+    Contains, TextEquals, Equal, NotEqual, Less, AtMost, Greater, AtLeast, Empty, NotEmpty,
 }
 
 impl FilterOperator {
@@ -397,6 +397,8 @@ impl FilterOperator {
             "<=" => Self::AtMost,
             ">" => Self::Greater,
             ">=" => Self::AtLeast,
+            "empty" => Self::Empty,
+            "!empty" => Self::NotEmpty,
             _ => return None,
         })
     }
@@ -411,11 +413,17 @@ impl FilterOperator {
             Self::AtMost => "<=",
             Self::Greater => ">",
             Self::AtLeast => ">=",
+            Self::Empty => "empty",
+            Self::NotEmpty => "!empty",
         }
     }
 
+    pub(crate) fn requires_value(self) -> bool {
+        !matches!(self, Self::Empty | Self::NotEmpty)
+    }
+
     pub(crate) fn numeric(self) -> bool {
-        !matches!(self, Self::Contains | Self::TextEquals)
+        matches!(self, Self::Equal | Self::NotEqual | Self::Less | Self::AtMost | Self::Greater | Self::AtLeast)
     }
 
     fn matches_number(self, value: Value, limit: f64) -> bool {
@@ -427,7 +435,7 @@ impl FilterOperator {
             Self::AtMost => number <= limit,
             Self::Greater => number > limit,
             Self::AtLeast => number >= limit,
-            Self::Contains | Self::TextEquals => false,
+            Self::Contains | Self::TextEquals | Self::Empty | Self::NotEmpty => false,
         }
     }
 }
@@ -468,6 +476,12 @@ pub(crate) struct FilterClause {
     pub case_sensitive: bool,
 }
 
+impl FilterClause {
+    pub(crate) fn has_criterion(&self) -> bool {
+        !self.operator.requires_value() || !self.query.is_empty()
+    }
+}
+
 #[derive(Clone)]
 pub struct FilterCriteria {
     pub name: String,
@@ -490,8 +504,11 @@ impl FilterCriteria {
             if clause.operator.numeric() && (clause.field.is_none() || !clause.query.parse::<f64>().is_ok_and(f64::is_finite)) {
                 return Err("Choose a column and enter a number for this filter.".into());
             }
+            if !clause.operator.requires_value() && clause.field.is_none() {
+                return Err("Choose a column to check for empty cells.".into());
+            }
             if clause.field.is_some_and(|col| col < first_col || col > last_col) || clause.query.len() > 4096
-                || (clauses.len() > 1 && (clause.field.is_none() || clause.query.is_empty()))
+                || (clauses.len() > 1 && (clause.field.is_none() || !clause.has_criterion()))
             {
                 return Err("Choose a column and value for every filter condition.".into());
             }
@@ -2960,7 +2977,7 @@ impl Workbook {
         clauses: Vec<FilterClause>, join: FilterJoin, skip_duplicates: bool, automatic: bool,
     ) -> Result<usize, String> {
         FilterCriteria::validate(source.c1, source.c2, &clauses)?;
-        if source.r1 == source.r2 || clauses.iter().any(|clause| clause.query.is_empty()) {
+        if source.r1 == source.r2 || clauses.iter().any(|clause| !clause.has_criterion()) {
             return Err("Add a filter condition before remembering a destination.".into());
         }
         let rows = self.filter_copy_rows(source, mask)?;

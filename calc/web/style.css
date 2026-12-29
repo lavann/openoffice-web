@@ -48,7 +48,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #analysis .controls[hidden] { display: none; }
 #analysis form { justify-content: space-between; font-size: 16px; }
 #analysis .controls { margin-top: 16px; }
-#analysis label { display: grid; gap: 4px; }
+#analysis label:not([hidden]) { display: grid; gap: 4px; }
 #analysis input, #analysis select { font: inherit; padding: 5px; border: 1px solid #b4bcc6; border-radius: 4px; max-width: 165px; }
 #analysis .results { max-height: 52vh; overflow: auto; }
 #analysis table { border-collapse: collapse; width: 100%; }
