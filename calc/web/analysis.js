@@ -104,6 +104,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
   const copyControls = $('filterCopyOutput'), copySheet = $('filterCopySheet'), copyCell = $('filterCopyCell');
   const copyButton = $('copyFilterResults'), rememberCopy = $('rememberFilterCopy'), uniqueCopy = $('uniqueFilterCopy');
+  const autoCopy = $('autoFilterCopy');
   copyControls.hidden = !copyFilter;
   if (copyFilter) {
     copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
@@ -113,7 +114,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     copyCell.value = saved?.cell ?? '';
     rememberCopy.checked = !!saved;
     uniqueCopy.checked = !!saved?.unique;
+    autoCopy.checked = !!saved?.automatic;
   }
+  function showAutomaticRefresh() {
+    $('autoFilterCopyLabel').hidden = !copyFilter || !rememberCopy.checked;
+    autoCopy.disabled = !rememberCopy.checked || uniqueCopy.checked || conditions.some(({ comparison }) => textFilter(comparison.value));
+  }
+  rememberCopy.onchange = uniqueCopy.onchange = showAutomaticRefresh;
   applyPivot.hidden = !preset?.writePivot;
   function pivotLayout() {
     if (!preset?.writePivot || conditions.length > 1 || query.value) return null;
@@ -296,6 +303,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   async function update() {
+    showAutomaticRefresh();
     const run = ++generation;
     const groupIndex = Number(group.value), valueIndex = Number(value.value);
     const matchesRow = filterRows(), method = operation.value;
@@ -504,7 +512,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
         mask = rows.join('');
       }
-      await copyFilter.copy(target, address, mask, clauses, mode, groups, unique);
+      await copyFilter.copy(target, address, mask, clauses, mode, groups, unique, autoCopy.checked && !autoCopy.disabled);
       if (run === generation && dialog.open) dialog.close();
     } catch (error) {
       if (run === generation && dialog.open) status.textContent = error.message;

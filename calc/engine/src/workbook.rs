@@ -367,6 +367,19 @@ impl FilterOperator {
     pub(crate) fn numeric(self) -> bool {
         !matches!(self, Self::Contains | Self::TextEquals)
     }
+
+    fn matches_number(self, value: Value, limit: f64) -> bool {
+        let Value::Num(number) = value else { return self == Self::NotEqual; };
+        match self {
+            Self::Equal => number == limit,
+            Self::NotEqual => number != limit,
+            Self::Less => number < limit,
+            Self::AtMost => number <= limit,
+            Self::Greater => number > limit,
+            Self::AtLeast => number >= limit,
+            Self::Contains | Self::TextEquals => false,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -444,10 +457,15 @@ pub(crate) struct FilterOutput {
     pub original_destination: Option<Area>,
     pub criteria: FilterCriteria,
     pub skip_duplicates: bool,
+    pub automatic: bool,
     pub modified: bool,
 }
 
 impl FilterOutput {
+    pub(crate) fn supports_automatic(clauses: &[FilterClause], skip_duplicates: bool) -> bool {
+        !skip_duplicates && !clauses.is_empty() && clauses.iter().all(|clause| clause.operator.numeric())
+    }
+
     fn follow_lines(&mut self, op: LineOp) -> Option<()> {
         if self.source.sheet == op.sheet {
             if op.rows {
@@ -870,6 +888,7 @@ pub struct Workbook {
     pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
     pub(crate) filter_outputs: Vec<FilterOutput>,
+    pub(crate) automatic_filter_blocked: bool,
     pub(crate) database_range_names: Vec<String>,
     pub(crate) subtotal_settings: Vec<SubtotalSettings>,
     pub validations: FxMap<u64, Rc<ValidationRule>>,
@@ -954,6 +973,7 @@ impl Workbook {
             native_arrays: Vec::new(),
             grid_filters: FxMap::default(),
             filter_outputs: Vec::new(),
+            automatic_filter_blocked: false,
             database_range_names: Vec::new(),
             subtotal_settings: Vec::new(),
             validations: FxMap::default(),
@@ -1591,6 +1611,32 @@ impl Workbook {
     }
 
     fn finish_cells(&mut self, array_before: Option<Vec<NativeArray>>) -> usize {
+        self.automatic_filter_blocked = false;
+        if array_before.is_none() && !self.current.is_empty() && self.filter_outputs.iter().any(|output| output.automatic) {
+            self.propagate();
+            let sources: Vec<_> = self.filter_outputs.iter().filter(|output| output.automatic && (
+                self.current.iter().any(|change| change.sheet == output.source.sheet && output.source.contains(change.row, change.col))
+                || self.dirty.iter().map(|&id| &self.formulas[id as usize]).any(|cell| {
+                    cell.live && cell.sheet == output.source.sheet && output.source.contains(cell.row, cell.col)
+                })
+            )).cloned().collect();
+            if !sources.is_empty() {
+                let before = self.filter_outputs.clone();
+                let calculated = self.recalc();
+                let mut refreshed = false;
+                for output in sources {
+                    if self.refresh_automatic_filter(output).is_ok() { refreshed = true; }
+                    else { self.automatic_filter_blocked = true; }
+                }
+                if refreshed {
+                    let copied = self.recalculate(false);
+                    self.record_cell_changes(|changes| Step::FilterOutput { changes, before });
+                    return calculated + copied;
+                }
+                self.record_cell_changes(Step::Cells);
+                return calculated;
+            }
+        }
         self.finish_changes(|changes| match array_before {
             Some(before) => Step::ArrayCells { changes, before },
             None => Step::Cells(changes),
@@ -1599,6 +1645,11 @@ impl Workbook {
 
     fn finish_changes(&mut self, step: impl FnOnce(Vec<Change>) -> Step) -> usize {
         let n = self.recalc();
+        self.record_cell_changes(step);
+        n
+    }
+
+    fn record_cell_changes(&mut self, step: impl FnOnce(Vec<Change>) -> Step) {
         if self.current.len() > MAX_UNDO_CELLS {
             self.current.clear();
             self.undo.clear();
@@ -1611,7 +1662,6 @@ impl Workbook {
                 self.undo.remove(0);
             }
         }
-        n
     }
 
     pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str,
@@ -2118,6 +2168,7 @@ impl Workbook {
 
     // Reverses the last edit; None when there is nothing to undo.
     pub fn undo(&mut self) -> Option<usize> {
+        self.automatic_filter_blocked = false;
         let step = self.undo.pop()?;
         let (inverse, n) = self.reverse(step, -1);
         self.redo.push(inverse);
@@ -2125,6 +2176,7 @@ impl Workbook {
     }
 
     pub fn redo(&mut self) -> Option<usize> {
+        self.automatic_filter_blocked = false;
         let step = self.redo.pop()?;
         let (inverse, n) = self.reverse(step, 1);
         self.undo.push(inverse);
@@ -2721,14 +2773,26 @@ impl Workbook {
     }
 
     pub(crate) fn copy_saved_filter_output(&mut self, source: Area, destination: Area, mask: &str,
-        clauses: Vec<FilterClause>, join: FilterJoin, skip_duplicates: bool,
+        clauses: Vec<FilterClause>, join: FilterJoin, skip_duplicates: bool, automatic: bool,
     ) -> Result<usize, String> {
         FilterCriteria::validate(source.c1, source.c2, &clauses)?;
         if source.r1 == source.r2 || clauses.iter().any(|clause| clause.query.is_empty()) {
             return Err("Add a filter condition before remembering a destination.".into());
         }
         let rows = self.filter_copy_rows(source, mask)?;
-        let output = Self::filter_copy_area(source, destination, &rows)?;
+        if automatic && !FilterOutput::supports_automatic(&clauses, skip_duplicates) {
+            return Err("Automatic refresh uses numeric conditions without unique rows.".into());
+        }
+        let before = self.filter_outputs.clone();
+        self.write_saved_filter_output(source, destination, &rows, clauses, join, skip_duplicates, automatic)?;
+        self.automatic_filter_blocked = false;
+        Ok(self.finish_changes(|changes| Step::FilterOutput { changes, before }))
+    }
+
+    fn write_saved_filter_output(&mut self, source: Area, destination: Area, rows: &[u32],
+        clauses: Vec<FilterClause>, join: FilterJoin, skip_duplicates: bool, automatic: bool,
+    ) -> Result<(), String> {
+        let output = Self::filter_copy_area(source, destination, rows)?;
         let prior = self.filter_outputs.iter().find(|saved| saved.source == source);
         let name = prior.map(|saved| saved.criteria.name.clone()).unwrap_or_default();
         let previous = prior.filter(|saved| saved.destination.same_start(destination));
@@ -2749,14 +2813,51 @@ impl Workbook {
             }
             self.check_array_edit(area)?;
         }
-        self.copy_range_rows(source, output, Some(&rows))?;
+        self.copy_range_rows(source, output, Some(rows))?;
         for area in obsolete { self.wipe(area); }
-        let before = self.filter_outputs.clone();
         self.filter_outputs.retain(|saved| saved.source != source);
-        self.filter_outputs.push(FilterOutput { source, destination: output, original_destination, modified: true, skip_duplicates, criteria: FilterCriteria {
+        self.filter_outputs.push(FilterOutput { source, destination: output, original_destination, modified: true, skip_duplicates, automatic, criteria: FilterCriteria {
             name, first_col: source.c1, last_col: source.c2, clauses, join,
         } });
-        Ok(self.finish_changes(|changes| Step::FilterOutput { changes, before }))
+        Ok(())
+    }
+
+    fn refresh_automatic_filter(&mut self, saved: FilterOutput) -> Result<(), String> {
+        let src = saved.source;
+        let rules = saved.criteria.clauses.iter().map(|clause| {
+            Some((clause.field?, clause.query.parse::<f64>().ok()?, clause.operator))
+        }).collect::<Option<Vec<_>>>().ok_or("Invalid numeric filter.")?;
+        let mut rows = vec![0];
+        for row in src.r1 + 1..=src.r2 {
+            let matches = |&(column, limit, operator): &(u32, f64, FilterOperator)| {
+                operator.matches_number(self.value_at(src.sheet, row, column), limit)
+            };
+            let keep = match &saved.criteria.join {
+                FilterJoin::All => rules.iter().all(matches),
+                FilterJoin::Any => rules.iter().any(matches),
+                FilterJoin::Groups(groups) => {
+                    let mut start = 0;
+                    groups.iter().any(|size| {
+                        let end = start + size;
+                        let keep = rules[start..end].iter().all(matches);
+                        start = end;
+                        keep
+                    })
+                }
+            };
+            if keep { rows.push(row - src.r1); }
+        }
+        let output = Self::filter_copy_area(src, saved.destination, &rows)?;
+        let sheet = &self.sheets[output.sheet as usize];
+        let end = (output.c2 + 1).min(sheet.cols.len() as u32);
+        let occupied = (output.c1..end).any(|column| sheet.cols[column as usize].slice(output.r1, output.r2).0
+            .iter().any(|&row| !saved.destination.contains(row, column)));
+        let shared = self.filter_outputs.iter().any(|other| other.source != src
+            && (areas_overlap(other.source, output) || areas_overlap(other.destination, output)));
+        if occupied || shared {
+            return Err("The refreshed results would overwrite cells outside the saved output.".into());
+        }
+        self.write_saved_filter_output(src, saved.destination, &rows, saved.criteria.clauses, saved.criteria.join, false, true)
     }
 
     fn copy_range_rows(&mut self, src: Area, dst: Area, rows: Option<&[u32]>) -> Result<(), String> {
@@ -3389,7 +3490,11 @@ impl Workbook {
     // Interprets every dirty formula after the formulas it depends on.
     // Formulas on a reference cycle end with the circular-reference error.
     pub fn recalc(&mut self) -> usize {
-        for &id in &self.volatile {
+        self.recalculate(true)
+    }
+
+    fn recalculate(&mut self, refresh_volatile: bool) -> usize {
+        for &id in self.volatile.iter().filter(|_| refresh_volatile) {
             let formula = &mut self.formulas[id as usize];
             if formula.state == CLEAN {
                 formula.state = DIRTY;
