@@ -11,6 +11,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Added 15 statistical functions covering percentiles, ranks, quartiles,
+  measures of spread and shape, standardisation and Fisher transformations.
 - Added 14 real-valued mathematical functions, including reciprocal and
   hyperbolic trigonometry and their inverses, in cells and arrays.
 - **[Find and replace](calc/README.md#find-and-replace)** searches worksheet
