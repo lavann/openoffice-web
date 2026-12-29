@@ -1787,9 +1787,23 @@
   });
 
   function chartValueDomain(values, chart) {
+    const scale = chart.valueScale;
+    if (scale?.logarithmic) {
+      const positive = values.filter(value => value > 0);
+      const autoMin = positive.length
+        ? Math.max(Number.MIN_VALUE, 10 ** Math.floor(Math.log10(Math.min(...positive)))) : 1;
+      const autoMax = positive.length
+        ? Math.min(Number.MAX_VALUE, 10 ** Math.ceil(Math.log10(Math.max(...positive)))) : 10;
+      const minimum = scale.minimum > 0 ? scale.minimum : null;
+      const maximum = scale.maximum > 0 ? scale.maximum : null;
+      let min = minimum ?? autoMin, max = maximum ?? autoMax;
+      if (min >= max && maximum == null) max = Math.min(Number.MAX_VALUE, min * 10);
+      if (min >= max && minimum == null) min = Math.max(Number.MIN_VALUE, max / 10);
+      if (min < max) return { min, max };
+      return { min: autoMin < autoMax ? autoMin : Math.max(Number.MIN_VALUE, autoMin / 10), max: autoMax };
+    }
     const numbers = chart.kind === 'line' && values.length ? values : [0, ...values];
     const autoMin = Math.min(...numbers), autoMax = Math.max(...numbers);
-    const scale = chart.valueScale;
     let min = scale?.minimum ?? autoMin, max = scale?.maximum ?? autoMax;
     if (min >= max && scale?.minimum != null && scale.maximum == null) max = min + Math.max(1, Math.abs(min) / 10);
     if (min >= max && scale?.maximum != null && scale.minimum == null) min = max - Math.max(1, Math.abs(max) / 10);
@@ -1797,13 +1811,19 @@
     return { min, max };
   }
 
-  function chartScaleTicks(min, max, interval) {
+  function chartScaleTicks(min, max, interval, logarithmic) {
+    if (logarithmic && interval == null) interval = 1;
     if (!(interval > 0) || min >= max) return [];
-    const count = Math.floor((max - min) / interval) + 1;
-    if (!Number.isFinite(count)) return [];
+    const first = logarithmic ? Math.ceil(Math.log10(min) / interval - 1e-12) * interval : min;
+    const last = logarithmic ? Math.log10(max) : max;
+    const count = Math.floor((last - first) / interval + 1e-12) + 1;
+    if (!Number.isFinite(count) || count < 1) return [];
     const stride = Math.max(1, Math.ceil(count / 12));
     const ticks = [];
-    for (let index = 0; index < count && ticks.length < 12; index += stride) ticks.push(min + index * interval);
+    for (let index = 0; index < count && ticks.length < 12; index += stride) {
+      const tick = first + index * interval;
+      ticks.push(logarithmic ? 10 ** tick : tick);
+    }
     return ticks;
   }
 
@@ -1820,6 +1840,7 @@
     const scaleTools = $('chartScaleTools');
     const scaleInputs = [$('chartScaleMin'), $('chartScaleMax'), $('chartScaleInterval')];
     const reverseAxis = $('chartScaleReverse');
+    const logarithmicAxis = $('chartScaleLogarithmic');
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
@@ -1856,16 +1877,24 @@
         [scaleInputs[0].value, scaleInputs[1].value, scaleInputs[2].value] =
           [scale?.minimum ?? '', scale?.maximum ?? '', scale?.interval ?? ''];
         reverseAxis.checked = !!scale?.reversed;
+        logarithmicAxis.checked = !!scale?.logarithmic;
         kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
         const { min, max } = chartValueDomain(values, chart);
+        const logarithmic = !!scale?.logarithmic;
+        const position = logarithmic ? Math.log10 : value => value;
+        const first = position(min), span = position(max) - first || 1;
         const unit = value => {
-          const fraction = (value - min) / (max - min || 1);
+          const fraction = (position(value) - first) / span;
           return scale?.reversed ? 1 - fraction : fraction;
         };
-        const zero = clamp(0, min, max);
+        const pointValue = point => {
+          const number = point?.raw ? Number(point.raw) : NaN;
+          return Number.isFinite(number) && (!logarithmic || number > 0) ? number : null;
+        };
+        const zero = logarithmic ? min : clamp(0, min, max);
         const x = value => Math.round(clamp(unit(value), 0, 1) * 480);
-        const ticks = chartScaleTicks(min, max, scale?.interval);
+        const ticks = chartScaleTicks(min, max, scale?.interval, logarithmic);
         const tickText = value => value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
         const count = Math.max(...series.map(s => s.values.length));
         const columns = chart.kind === 'column';
@@ -1928,10 +1957,11 @@
               const slot = width / count, barWidth = slot * 0.78 / series.length;
               context.fillStyle = colour;
               values.forEach((point, i) => {
-                if (!point?.raw) return;
-                const position = y(Number(point.raw));
+                const value = pointValue(point);
+                if (value === null) return;
+                const ordinate = y(value);
                 const barStart = left + slot * (i + 0.11) + index * barWidth;
-                context.fillRect(barStart, Math.min(axis, position), Math.max(1, barWidth - 1), Math.abs(axis - position));
+                context.fillRect(barStart, Math.min(axis, ordinate), Math.max(1, barWidth - 1), Math.abs(axis - ordinate));
               });
               return;
             }
@@ -1940,11 +1970,12 @@
             context.beginPath();
             let connected = false;
             values.forEach((point, i) => {
-              if (!point?.raw) {
+              const value = pointValue(point);
+              if (value === null) {
                 connected = false;
                 return;
               }
-              const px = pointX(i), py = y(Number(point.raw));
+              const px = pointX(i), py = y(value);
               if (connected) context.lineTo(px, py);
               else context.moveTo(px, py);
               connected = true;
@@ -2001,8 +2032,9 @@
             amount.textContent = values[i]?.text || '';
             ctx.fillStyle = '#e1e7ed';
             for (const tick of ticks) ctx.fillRect(x(tick), 0, 1, 22);
-            if (values[i]?.raw) {
-              const end = x(Number(values[i].raw));
+            const value = pointValue(values[i]);
+            if (value !== null) {
+              const end = x(value);
               ctx.fillStyle = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][j % 4];
               ctx.fillRect(Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
             }
@@ -2040,7 +2072,7 @@
           const bytes = enc.encode([path, categoryTitle.value, valueTitle.value].join('\n'));
           result = await run('Updated chart axis titles', () => send('wb_chart_axes', bytes, chartSheet));
         } else if (button.value === 'scale') {
-          const bytes = enc.encode([path, ...scaleInputs.map(input => input.value), String(reverseAxis.checked)].join('\n'));
+          const bytes = enc.encode([path, ...scaleInputs.map(input => input.value), String(reverseAxis.checked), String(logarithmicAxis.checked)].join('\n'));
           result = await run('Updated chart value scale', () => send('wb_chart_value_scale', bytes, chartSheet));
         } else if (button.value === 'data') {
           const range = absoluteRangeAddress(localRange(dataInput.value.trim()));

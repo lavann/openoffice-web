@@ -1741,6 +1741,12 @@ fn chart_value_axis_scale_roundtrips_and_can_return_to_automatic() {
         && !automatic.contains("chart:interval-major"));
     assert!(!automatic.contains("chart:reverse-direction=\"true\""));
     assert!(automatic.contains("<text:p>Revenue</text:p>"));
+    assert_eq!(set_scale(b"Chart1\n0\n100\n1\nfalse\ntrue"), -1);
+    assert_eq!(set_scale(b"Chart1\n1\n100\n1\nfalse\ntrue"), 0);
+    let logarithmic = read_chart();
+    assert!(logarithmic.contains("chart:logarithmic=\"true\"") && logarithmic.contains("chart:maximum=\"100\""));
+    assert_eq!(set_scale(b"Chart1\n1\n1000\n1"), 0);
+    assert!(read_chart().contains("chart:logarithmic=\"true\""));
 }
 
 #[test]
