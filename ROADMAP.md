@@ -111,8 +111,9 @@ encrypted files remain open.
   column, horizontal bar and line charts. Saved area charts render linked or
   internal data in place. Stacked plots accumulate signed values by category, as
   OpenOffice does.
-  Imported single-series pie charts use the absolute size of each value, with
-  OpenOffice’s default counterclockwise order from the top.
+  Insert a single-series pie chart from one category and one value column, or
+  export a single grouped series as a pie chart. Pie charts use the absolute
+  size of each value, with OpenOffice’s default counterclockwise order from the top.
   Imported single-series XY charts use numeric domains for point positions.
   Linked or internal data preserves the saved line setting and the tested
   diamond and square markers.

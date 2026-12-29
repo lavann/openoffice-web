@@ -298,6 +298,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     next.disabled = (page + 1) * size >= output.length;
     exportOds.disabled = download.disabled = !output.length;
     exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1' || rowFieldCount > 1;
+    const chartType = $('chartExportType');
+    chartType.querySelector('option[value="5"]').disabled = headers.length !== 2;
+    if (chartType.selectedOptions[0]?.disabled) chartType.value = '0';
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1' || !!multiAxis;
     exportChart.disabled = exportPivot.disabled = false;
     applyPivot.disabled = !output.length || !pivotLayout();

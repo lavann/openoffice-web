@@ -2744,6 +2744,31 @@ fn area_chart_authoring_preserves_sheet_links_and_saved_stacking() {
 }
 
 #[test]
+fn pie_chart_keeps_one_series_when_its_value_column_moves() {
+    use calc_engine::workbook::{Area, LineOp};
+
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Source".into();
+    for (address, value) in [
+        ("A1", "Region"), ("B1", "Units"), ("A2", "East"), ("B2", "-4"), ("A3", "West"), ("B3", "8"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 1 };
+    let history = wb.history();
+    assert!(ods::insert_chart(None, &mut wb, Area { c2: 2, ..source }, 5, "").is_err());
+    assert_eq!(wb.history(), history);
+    ods::insert_chart(None, &mut wb, source, 5, "Regional share").unwrap();
+    assert!(ods::save_chart(&wb, 5).is_ok());
+    wb.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
+    let xml = String::from_utf8(ods::read_chart(None, &wb, "HartChart1").unwrap()).unwrap();
+    assert_eq!(xml.matches("<chart:series").count(), 1);
+    assert_eq!(xml.matches("chart:class=\"chart:circle\"").count(), 2);
+    assert!(xml.contains("Source.A2:.A3") && xml.contains("Source.C2:.C3"));
+    assert!(ods::save_chart(&wb, 5).is_err());
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [
