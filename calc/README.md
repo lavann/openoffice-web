@@ -129,6 +129,18 @@ A difference can mean that the file contains an old result. If Calc cannot
 read a formula, it may refuse to save after a structural change. Undo the
 row or column change before saving in that case.
 
+## Print a selection or selected sheets
+
+Press Ctrl+P in the grid or choose **Workbook → Print…**. Pick **Selection**
+or **Selected sheets**, check the preview and choose **Print…** for the
+browser print dialog. **Set selection as print area** saves one rectangle
+for this sheet in ODS. **Clear print area** restores the used cells.
+
+The preview is for cell values and basic formatting, up to 25,000 cells and
+48 columns per selected range. It does not reproduce desktop page styles,
+multiple print areas on one sheet, charts or drawings. Other selected sheets
+can differ in row visibility and conditional formatting.
+
 ## Freeze panes
 
 Select B2 and choose **Columns & panes → Freeze panes** to keep row 1

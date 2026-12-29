@@ -233,7 +233,7 @@ const CalcDisplay = (() => {
       }
     }
     await readEntries(table);
-    return { name: attr(table, 'table', 'name'), rows, columns, merges, rowStyles, objects };
+    return { name: attr(table, 'table', 'name'), printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects };
   }
 
   function readFreeze(settings) {

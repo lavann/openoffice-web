@@ -4841,3 +4841,27 @@ fn panes_can_be_added_repositioned_undone_and_removed_in_ods() {
     assert!(is_formula(&ods::load(&clear).unwrap().wb,"B2"));
     assert!(wb.freeze_panes(0,1048576,0).is_err());
 }
+
+// Wayfinder documentation pp. 212 and 510. Changes to print ranges
+// must survive save and follow the cells across structural edits.
+#[test]
+fn print_area_tracks_rows_and_can_be_cleared_after_reopen() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","Report");
+    let area=Area {sheet:0,r1:0,c1:0,r2:2,c2:2};
+    wb.set_print_area(0,Some(area)).unwrap();
+    let save=ods::save(&wb);
+    let read=|bytes:&[u8]| String::from_utf8(zip::Zip::open(bytes).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert!(read(&save).contains(":.$C$3"));
+    wb.edit_lines(LineOp {sheet:0,rows:true,at:1,n:1,insert:true}).unwrap();
+    assert!(read(&ods::save(&wb)).contains(":.$C$4"));
+    wb.undo().unwrap();
+    assert!(read(&ods::save(&wb)).contains(":.$C$3"));
+    let mut opened=ods::load(&save).unwrap().wb;
+    let original=ods::Original {package:save,sheets:1};
+    opened.set_print_area(0,None).unwrap();
+    assert!(!read(&ods::save_patched(&mut opened,&original).unwrap()).contains("table:print-ranges"));
+    opened.undo().unwrap();
+    assert!(read(&ods::save_patched(&mut opened,&original).unwrap()).contains(":.$C$3"));
+}

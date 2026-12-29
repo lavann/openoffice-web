@@ -13,7 +13,8 @@
   <div id="toolStrip">
     <strong id="brand">Calc</strong>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
-      <span class="tool-label" id="workbookTools">Workbook</span>
+      <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
+        <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
         <button id="new" type="button">New</button>
         <button id="open" type="button">Open&hellip;</button>
@@ -155,6 +156,22 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="sheetPrint" aria-labelledby="printHeading">
+  <h2 id="printHeading">Print preview</h2>
+  <div class="checks">
+    <select id="printScope" aria-label="Print range">
+      <option value="selection">Selection</option>
+      <option value="sheets">Selected sheets</option>
+    </select>
+    <button id="printSet" type="button">Set selection as print area</button>
+    <button id="printClear" type="button">Clear print area</button>
+  </div>
+  <div class="checks" id="printSheets"></div>
+  <p>Selected sheets use their saved print area or the used cells. This preview prints cell values and basic formatting. Charts, drawings and page styles are omitted. Choose paper and PDF options in your browser.</p>
+  <p id="printIssue" class="form-error" role="alert"></p>
+  <div id="printContent"></div>
+  <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
 <dialog class="author" id="textImport" aria-labelledby="textTitle">
   <form id="textForm">
     <h2 id="textTitle">Import text <small id="textFile"></small></h2>
