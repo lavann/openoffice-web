@@ -1620,6 +1620,36 @@ fn replacing_a_reopened_filter_reveals_its_former_rows() {
 }
 
 #[test]
+fn diagnose_live_range_list_values_without_changing_the_targets() {
+    let mut workbook = Workbook::new();
+    let source = workbook.add_sheet("Allowed Values").unwrap();
+    for (row, entry) in ["Red", "'12", "42", "Blue"].into_iter().enumerate() {
+        workbook.set_input(source, row as u32, 0, entry).unwrap();
+    }
+    for (address, input) in [("A1", "red"), ("A2", "12"), ("A3", "42"), ("A4", "'42"), ("A5", "=\"Blue\"")] {
+        set(&mut workbook, address, input);
+    }
+    let bytes = ods::save(&workbook);
+    assert_eq!(unsafe { calc_engine::wb_load(bytes.as_ptr(), bytes.len()) }, 1);
+    let targets = b"0,0\n1,0\n2,0\n3,0\n4,0";
+    let check = || {
+        assert_eq!(unsafe {
+            calc_engine::wb_check_range_members(0, source as u32, 0, 0, 3, 0, targets.as_ptr(), targets.len())
+        }, 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    assert_eq!(check(), b"10101");
+    let replacement = b"Amber";
+    assert!(unsafe { calc_engine::wb_set(source as u32, 0, 0, replacement.as_ptr(), replacement.len()) } >= 0);
+    assert_eq!(check(), b"00101");
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    let reopened = ods::load(saved).unwrap().wb;
+    assert_eq!(show(&reopened, "A1"), "red");
+    assert_eq!(show(&reopened, "A5"), "Blue");
+}
+
+#[test]
 fn range_list_validation_uses_live_values_and_refuses_formula_entries() {
     use calc_engine::workbook::Area;
     let mut wb = Workbook::new();

@@ -841,6 +841,24 @@ pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
     }))
 }
 
+/// Checks the values of target cells against an absolute range list.
+/// # Safety
+/// The UTF-8 buffer contains one comma-separated row and column per line.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_range_members(
+    sheet: u32, source: u32, r1: u32, c1: u32, r2: u32, c2: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    count_or_error(WB.with(|w| {
+        let targets: Option<Vec<_>> = input(ptr, len).lines().map(|line| {
+            let (row, col) = line.split_once(',')?;
+            Some((row.parse().ok()?, col.parse().ok()?))
+        }).collect();
+        let targets = targets.ok_or("Invalid target cells for the range list.")?;
+        out(w.borrow().check_range_list_members(sheet as u16, area(source, r1, c1, r2, c2), &targets)?);
+        Ok(1)
+    }))
+}
+
 /// Checks a numeric edit against two local cell addresses or literal bounds.
 /// # Safety
 /// The buffer contains UTF-8 in lower-bound-newline-upper-bound-newline-input order.

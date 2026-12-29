@@ -64,6 +64,24 @@ pub(crate) fn areas_overlap(a: Area, b: Area) -> bool {
     a.sheet == b.sheet && a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2
 }
 
+#[derive(PartialEq, Eq, Hash)]
+enum RangeListValue {
+    Text(String),
+    Number(u64),
+}
+
+impl RangeListValue {
+    fn from(value: Value) -> Option<Self> {
+        match value {
+            Value::Text(text) => Some(Self::Text(text.to_lowercase())),
+            Value::Num(number) if number.is_finite() => {
+                Some(Self::Number(if number == 0.0 { 0 } else { number.to_bits() }))
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Cell {
     Num(f64, Fmt),
@@ -1504,6 +1522,27 @@ impl Workbook {
         Ok(self.finish_edit())
     }
 
+    fn range_list_values(&self, list: Area) -> Result<impl Iterator<Item = Value> + '_, String> {
+        let source = self.sheets.get(list.sheet as usize).ok_or("The list sheet is missing.")?;
+        let end = list.c2.saturating_add(1).min(source.cols.len() as u32);
+        let first = list.c1.min(end);
+        Ok(source.cols[first as usize..end as usize].iter()
+            .flat_map(move |column| column.slice(list.r1, list.r2).1)
+            .map(|cell| self.cell_value(cell)))
+    }
+
+    pub(crate) fn check_range_list_members(&self, sheet: u16, list: Area, targets: &[(u32, u32)])
+        -> Result<Vec<u8>, String>
+    {
+        self.sheets.get(sheet as usize).ok_or("The target sheet is missing.")?;
+        let choices: std::collections::HashSet<_> = self.range_list_values(list)?
+            .filter_map(RangeListValue::from).collect();
+        Ok(targets.iter().map(|&(row, col)| {
+            let candidate = RangeListValue::from(self.value_at(sheet, row, col));
+            if candidate.is_some_and(|candidate| choices.contains(&candidate)) { b'1' } else { b'0' }
+        }).collect())
+    }
+
     pub fn set_input_in_range_list(&mut self, sheet: u16, row: u32, col: u32, text: &str,
         list: Area, allow_empty: bool,
     ) -> Result<usize, String> {
@@ -1512,17 +1551,14 @@ impl Workbook {
         if matches!(input, Input::Empty) && allow_empty {
             return self.set_input(sheet, row, col, text);
         }
-        let source = self.sheets.get(list.sheet as usize).ok_or("The list sheet is missing.")?;
-        let folded = if let Input::Text(text) = &input { text.to_lowercase() } else { String::new() };
-        let end = (list.c2 + 1).min(source.cols.len() as u32);
-        let found = (list.c1..end).any(|column| {
-            let (_, values) = source.cols[column as usize].slice(list.r1, list.r2);
-            values.iter().any(|cell| match (&input, self.cell_value(cell)) {
-                (Input::Text(_), Value::Text(candidate)) => folded == candidate.to_lowercase(),
-                (Input::Num(a, _), Value::Num(b)) => *a == b,
-                _ => false,
-            })
-        });
+        let mut values = self.range_list_values(list)?;
+        let candidate = match input {
+            Input::Num(value, _) => RangeListValue::from(Value::Num(value)),
+            Input::Text(value) => RangeListValue::from(Value::Text(value)),
+            _ => None,
+        };
+        let found = candidate.is_some_and(|candidate| values.any(|value| RangeListValue::from(value).as_ref() == Some(&candidate)));
+        drop(values);
         if !found {
             return Err("Enter a value from the allowed range.".into());
         }
