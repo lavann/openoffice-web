@@ -479,18 +479,35 @@ const CalcDisplay = (() => {
   }
 
   function decimal(value, term, locale) {
-    let result = number(value, locale, {
+    const formatter = intl(numberCache, Intl.NumberFormat, locale, {
       useGrouping: term.group, minimumIntegerDigits: Math.max(1, term.integers),
       minimumFractionDigits: Math.min(term.decimals, term.minDecimals ?? term.decimals),
       maximumFractionDigits: term.decimals,
     });
-    for (const { position, text } of term.embedded.slice().sort((a, b) => a.position - b.position)) {
-      const separator = number(1.1, locale, { useGrouping: false }).replace(/\p{Number}/gu, '');
-      const integerEnd = result.includes(separator) ? result.indexOf(separator) : result.length;
-      let at = integerEnd, digits = position;
-      while (at > 0 && digits > 0) {
-        if (/\p{Number}/u.test(result[--at])) digits--;
+    if (!term.embedded.length) return formatter.format(value);
+    const parts = formatter.formatToParts(value);
+    let result = parts.map(part => part.value).join('');
+    const digits = [];
+    let offset = 0, integerEnd = 0;
+    for (const part of parts) {
+      if (part.type === 'decimal') break;
+      if (part.type === 'integer') {
+        for (const digit of part.value) {
+          digits.push(offset);
+          offset += digit.length;
+        }
+        integerEnd = offset;
+      } else {
+        offset += part.value.length;
       }
+    }
+    const insertions = new Map();
+    for (const { position, text } of term.embedded) {
+      const at = position === 0 ? integerEnd : digits[Math.max(0, digits.length - position)] ?? integerEnd;
+      insertions.set(at, (insertions.get(at) || '') + text);
+    }
+    // Positions refer to the original integer digits, including when a literal contains digits or punctuation.
+    for (const [at, text] of [...insertions].sort(([left], [right]) => right - left)) {
       result = result.slice(0, at) + text + result.slice(at);
     }
     return result;

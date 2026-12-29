@@ -27,6 +27,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles. Mixed
   and improper fractions preserve the saved digit widths and alignment spaces.
+  Custom masks position embedded literals against the original integer digits,
+  including literals containing digits or punctuation.
+  The browser renders the grouping stored in ODS. OpenOffice 4.1.17 omitted
+  grouping when it reopened its own saved copy of the tested grouped mask.
   Thai Buddhist formats display the saved calendar year and era, including when
   a single format combines Buddhist and Gregorian fields.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
