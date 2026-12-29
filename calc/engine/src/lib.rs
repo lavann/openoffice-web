@@ -465,6 +465,9 @@ pub extern "C" fn wb_info() {
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if let Some((rows,cols)) = wb.pane_edits.get(&(i as u16)) {
+                s.push_str(&format!(",\"paneEdit\":{{\"rows\":{rows},\"cols\":{cols}}}"));
+            }
             if sh.frozen_rows != 0 || sh.frozen_columns != 0 {
                 s.push_str(&format!(",\"frozen\":{{\"rows\":{},\"cols\":{}}}", sh.frozen_rows, sh.frozen_columns));
             }
@@ -710,6 +713,11 @@ pub extern "C" fn wb_info() {
 #[no_mangle]
 pub unsafe extern "C" fn wb_comment(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().comment(sheet as u16, row, col, input(ptr, len))))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_freeze(sheet: u32, rows: u32, columns: u32) -> i32 {
+    count_or_error(WB.with(|wb| wb.borrow_mut().freeze_panes(sheet as u16, rows, columns)))
 }
 
 #[no_mangle]
