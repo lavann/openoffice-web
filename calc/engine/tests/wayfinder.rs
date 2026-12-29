@@ -1803,6 +1803,42 @@ fn iterative_selectors_follow_fixed_indirect_and_offset_inputs() {
 }
 
 #[test]
+fn iterative_references_follow_selectors_with_moving_acyclic_inputs() {
+    use calc_engine::workbook::IterationSettings;
+    let cases = [
+        ("=(INDIRECT(E1)+D1)/2", r#"=IF(INDIRECT("G"&F1)>0;"B1";"H1")"#, "1", "2", "1", "-1", "1"),
+        ("=(OFFSET(A1;0;E1)+D1)/2", "=OFFSET(G1;F1;0)+1", "0", "1", "0", "6", "0"),
+    ];
+    let check = |workbook: &Workbook, cell: &str, expected: f64| {
+        let (row, col) = at(cell);
+        let result = workbook.value_at(0, row, col);
+        assert!(matches!(result, Value::Num(value) if (value - expected).abs() < 1e-7), "{cell}: {result:?}");
+    };
+    for (expression, selector, initial, redirected, first, second, restored) in cases {
+        let mut workbook = Workbook::new();
+        workbook.iteration = Some(IterationSettings { steps: 200, tolerance: 1e-9 });
+        for (cell, input) in [("A1", expression), ("B1", "=A1/2"), ("C1", "=A1+B1"), ("D1", "10"),
+            ("E1", selector), ("F1", initial), ("G1", first), ("G2", second), ("H1", "18")]
+        {
+            let (row, col) = at(cell);
+            workbook.set_deferred(0, row, col, input).unwrap();
+        }
+        workbook.finish_edit();
+        check(&workbook, "A1", 20.0 / 3.0);
+        set(&mut workbook, "F1", redirected);
+        check(&workbook, "A1", 14.0);
+        check(&workbook, "C1", 21.0);
+        let mut reopened = ods::load(&ods::save(&workbook)).unwrap().wb;
+        set(&mut reopened, "G2", restored);
+        check(&reopened, "A1", 20.0 / 3.0);
+        set(&mut reopened, "G2", second);
+        check(&reopened, "A1", 14.0);
+        set(&mut reopened, "F1", initial);
+        check(&reopened, "A1", 20.0 / 3.0);
+    }
+}
+
+#[test]
 fn formula_validation_bounds_recalculate_at_saved_coordinates_after_insertion() {
     let mut wb = Workbook::new();
     for (address, value) in [("A1", "15"), ("A2", "17"), ("F1", "10"), ("G1", "2"), ("H1", "4")] {
