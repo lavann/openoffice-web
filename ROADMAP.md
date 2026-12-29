@@ -79,8 +79,11 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Numeric rules can be created with Stop, Warning, Information or no alert,
   including a saved title and multiline message.
   Numeric criteria support between, not between and six comparisons, with
-  literal values or live cell references as operands. Imported numeric limits
-  based on worksheet formulas with absolute references use the current values.
+  literal values or live cell references as operands. Numeric limits based on
+  supported worksheet formulas with absolute references use the current values.
+  Enter or edit these limits in the validation dialog using normal formula syntax.
+  Numeric limits keep their saved coordinates after inserting rows or columns,
+  including when the rule itself moves with a cell.
   Absolute-range Stop lists can be opened or created in the browser and use live
   worksheet values. Numeric rules can be opened or created with absolute cell
   references for their minimum and maximum. Literal
@@ -91,7 +94,7 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Linked charts can change their data range or use a different name cell and
   values range for one series. The chart can add or remove a series and retain
   its categories and axes. Editing multi-field pivot layouts, additional subtotal
-  functions, authoring formula limits and general formula criteria remain open.
+  functions, relative-reference limits and general formula criteria remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,

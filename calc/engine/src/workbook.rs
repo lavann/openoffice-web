@@ -1498,6 +1498,30 @@ impl Workbook {
         self.set_input(sheet, row, col, text)
     }
 
+    pub(crate) fn validation_formula_text(&self, source: &str, from_file: bool) -> Result<String, String> {
+        let expression = self.compile(source, from_file)
+            .map_err(|_| "Enter a valid worksheet formula.")?;
+        if !from_file {
+            if expression.has_unsupported() {
+                return Err("Use worksheet functions supported by Calc.".into());
+            }
+            let absolute = formula::ABS_ROW | formula::ABS_COL;
+            let pinned = |address: &CRef| address.flags & absolute == absolute;
+            let mut relative = false;
+            expression.walk(&mut |term| relative |= match term {
+                Expr::Ref(cell) => !pinned(cell),
+                Expr::Range(first, last) => !pinned(first) || !pinned(last),
+                _ => false,
+            });
+            if relative {
+                return Err("Use absolute references such as $F$1 in a validation formula.".into());
+            }
+        }
+        let mut text = String::new();
+        formula::print(&expression, !from_file, &|index| self.sheets[index as usize].name.clone(), &mut text);
+        Ok(text)
+    }
+
     pub(crate) fn check_input_in_numeric_bounds(
         &self, sheet: u16, row: u32, col: u32, text: &str, lower: &str, upper: &str,
         whole: bool, allow_empty: bool, comparison: NumericValidationComparison,
@@ -1511,16 +1535,8 @@ impl Workbook {
             if let Ok(value) = raw.parse::<f64>() {
                 return value.is_finite().then_some(value);
             }
-            let original = raw.strip_prefix("of-original:");
-            if let Some(operand) = original.or_else(|| raw.strip_prefix("of:")) {
-                let mut expression = self.compile(operand, true).ok()?;
-                if original.is_some() {
-                    for op in &self.line_ops {
-                        if let Some(moved) = formula::rewrite(&expression, &mut |a, b| op.moved(sheet, a, b)) {
-                            expression = moved;
-                        }
-                    }
-                }
+            if let Some(operand) = raw.strip_prefix("of:") {
+                let expression = self.compile(operand, true).ok()?;
                 let context = Ctx { wb: self, sheet, row, col };
                 let value = match context.eval(&expression) {
                     crate::eval::Arg::V(value) => value,
@@ -1528,6 +1544,7 @@ impl Workbook {
                     _ => return None,
                 };
                 return match value {
+                    Value::Empty => Some(0.0),
                     Value::Num(value) => value.is_finite().then_some(value),
                     Value::Bool(value) => Some(value as u8 as f64),
                     _ => None,
@@ -1539,6 +1556,7 @@ impl Workbook {
                 return None;
             }
             match self.value_at(source.sheet, source.r1, source.c1) {
+                Value::Empty => Some(0.0),
                 Value::Num(value) => Some(value),
                 Value::Bool(value) => Some(value as u8 as f64),
                 _ => None,
@@ -2508,7 +2526,7 @@ impl Workbook {
         self.validations = edits.into_iter().filter_map(|(key, rule)| {
             let key = op.key(key)?;
             let applied = mapped_rules.entry(rule.clone()).or_insert_with(|| {
-                match crate::ods::map_validation_references(&rule.condition, None, self, std::slice::from_ref(&op)) {
+                match crate::ods::map_validation_list(&rule.condition, self, std::slice::from_ref(&op)) {
                     Some(condition) => Rc::new(ValidationRule { condition, ..(*rule).clone() }),
                     None => rule,
                 }

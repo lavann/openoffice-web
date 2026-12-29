@@ -3110,7 +3110,7 @@ fn map_address(entry: &str, wb: &Workbook, moves: &[LineOp], collapse: bool) -> 
     Some(out)
 }
 
-fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineOp]) -> Option<String> {
+pub(crate) fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineOp]) -> Option<String> {
     let expression = condition.strip_prefix("of:").or_else(|| condition.strip_prefix("oooc:"))
         .unwrap_or(condition);
     let argument = expression.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
@@ -3118,52 +3118,6 @@ fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineOp]) -> Opti
     let moved = map_address(range, wb, moves, false)?;
     let prefix = &condition[..condition.len() - expression.len()];
     Some(format!("{prefix}cell-content-is-in-list([{moved}])"))
-}
-
-pub(crate) fn map_validation_references(
-    condition: &str, base: Option<&str>, wb: &Workbook, moves: &[LineOp],
-) -> Option<String> {
-    if let Some(list) = map_validation_list(condition, wb, moves) {
-        return Some(list);
-    }
-    if !(condition.contains("cell-content-is-whole-number()") || condition.contains("cell-content-is-decimal-number()"))
-        || !(condition.contains("cell-content()") || condition.contains("cell-content-is-between(")
-            || condition.contains("cell-content-is-not-between("))
-    {
-        return None;
-    }
-    let home = base.and_then(|address| {
-        let cell = split_outside_quotes(address, '.').pop()?;
-        address.get(..address.len().checked_sub(cell.len() + 1)?)
-    });
-    let mut rewritten = String::new();
-    let mut remaining = condition;
-    let mut changed = false;
-    let mut quoted = false;
-    while let Some((prefix, after_open)) = remaining.split_once('[') {
-        let Some((reference, tail)) = after_open.split_once(']') else { break };
-        quoted ^= prefix.bytes().filter(|&byte| byte == b'"').count() % 2 != 0;
-        let expanded = home.filter(|_| reference.starts_with('.')).map(|name| format!("{name}{reference}"));
-        let mapped = if quoted { None } else { map_address(expanded.as_deref().unwrap_or(reference), wb, moves, false) };
-        rewritten.push_str(prefix);
-        rewritten.push('[');
-        if let Some(mapped) = mapped {
-            let local = expanded.as_ref().and_then(|_| home).and_then(|name| mapped.strip_prefix(name));
-            rewritten.push_str(local.unwrap_or(&mapped));
-            changed = true;
-        } else {
-            rewritten.push_str(reference);
-        }
-        rewritten.push(']');
-        quoted ^= reference.bytes().filter(|&byte| byte == b'"').count() % 2 != 0;
-        remaining = tail;
-    }
-    if changed {
-        rewritten.push_str(remaining);
-        Some(rewritten)
-    } else {
-        None
-    }
 }
 
 // Updates every address-holding attribute of a document for the rows and columns that moved.
@@ -3190,7 +3144,11 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         while let Some(i) = xml[from..].find(&pattern) {
             let start = from + i + pattern.len();
             let Some(len) = xml[start..].find('"') else { break };
-            if !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
+            // Calc keeps validation bases at their saved sheet coordinates.
+            let validation_base = name == "table:base-cell-address" && xml[..start].rfind('<').is_some_and(|tag| {
+                matches!(Reader::new(&xml[tag..]).next(), Ok(Some(Ev::Start { name: "table:content-validation", .. })))
+            });
+            if !validation_base && !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
                 let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse } };
                 spots.push((start, start + len, mapping));
             }
@@ -3213,14 +3171,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
                 joined.join(" ")
             }
             Mapping::ValidationCondition => {
-                let base = xml[..start].rfind('<').and_then(|tag| {
-                    match Reader::new(&xml[tag..]).next().ok().flatten()? {
-                        Ev::Start { name: "table:content-validation", attrs, .. } =>
-                            xml::attr(attrs, "table:base-cell-address"),
-                        _ => None,
-                    }
-                });
-                let Some(moved) = map_validation_references(&value, base.as_deref(), wb, wb.line_ops()) else { continue };
+                let Some(moved) = map_validation_list(&value, wb, wb.line_ops()) else { continue };
                 moved
             }
         };

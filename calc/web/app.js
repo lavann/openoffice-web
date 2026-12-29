@@ -434,18 +434,7 @@
   }
 
   async function invalidNumericCells(cells) {
-    const invalid = new Set(), requests = new Map(), pending = [];
-    const readBound = async address => {
-      if (numericLiteral.test(address)) return Number(address);
-      if (!address) return NaN;
-      try {
-        const { source, r, c } = localRange(address);
-        const cell = await readScreenCell(cells, requests, source, r, c);
-        return cell?.raw ? Number(cell.raw) : NaN;
-      } catch {
-        return NaN;
-      }
-    };
+    const invalid = new Set(), pending = [];
     for (const [key, cell] of cells) {
       const row = Math.floor(key / MAX_COL), column = key % MAX_COL;
       const rule = cellDetails(row, column).validation;
@@ -458,15 +447,9 @@
       if (!raw) continue;
       const bounds = validityNumericBounds(rule, true);
       if (bounds) {
-        if (bounds.values.some(limit => /^of(?:-original)?:/.test(limit))) {
-          pending.push(send('wb_check_numeric_comparison', enc.encode([...bounds.values, raw].join('\n')),
-            sheet, row, column, Number(rule.rule.includes('cell-content-is-whole-number()')), Number(rule.allowEmpty),
-            numericComparisons.indexOf(bounds.comparison)).then(({ result }) => { if (result < 0) invalid.add(key); }));
-        } else {
-          pending.push(Promise.all(bounds.values.map(readBound)).then(([first, last]) => {
-            if (!numericComparisonAccepts(bounds.comparison, Number(raw), first, last)) invalid.add(key);
-          }));
-        }
+        pending.push(send('wb_check_numeric_comparison', enc.encode([...bounds.values, raw].join('\n')),
+          sheet, row, column, Number(rule.rule.includes('cell-content-is-whole-number()')), Number(rule.allowEmpty),
+          numericComparisons.indexOf(bounds.comparison)).then(({ result }) => { if (result < 0) invalid.add(key); }));
       }
     }
     await Promise.all(pending);
@@ -484,7 +467,8 @@
         rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
         allowEmpty: true, stop: mode === 'stop', authored: true,
         advice: mode === 'information' || mode === 'warning' ? mode : '',
-        entries: Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')),
+        entries: rule.startsWith('cell-content-is-in-list(')
+          ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
       } : undefined;
     }
     return { comment: info.comments?.[key] ?? details?.comment ?? '', validation };
@@ -1645,29 +1629,22 @@
         values.push(limit);
         continue;
       }
-      if (!absoluteValidationReference.test(limit)) {
-        const references = limit.replace(/"(?:[^"]|"")*"/g, '').match(/\[[^\[\]]*\]/g) || [];
-        if (references.some(reference => !absoluteValidationRange.test(reference))) return null;
-        values.push((validation.authored ? 'of:' : 'of-original:') + limit.replace(/[\r\n]+/g, ' '));
-        continue;
-      }
-      const address = limit.slice(1, -1);
-      try {
-        const { source, r, c, width, height } = validation.authored ? localRange(address) : currentLocalRange(address);
-        values.push(width === 1 && height === 1 ? absoluteCellAddress(source, r, c) : '');
-      } catch {
-        values.push('');
-      }
+      const references = limit.replace(/"(?:[^"]|"")*"/g, '').match(/\[[^\[\]]*\]/g) || [];
+      if (references.some(reference => !absoluteValidationRange.test(reference))) return null;
+      values.push('of:' + limit.replace(/[\r\n]+/g, ' '));
     }
     return { comparison: criteria.comparison, values };
   }
 
-  function validationBoundLabel(limit, validation) {
+  async function validationBoundLabel(limit) {
     if (!limit || numericLiteral.test(limit)) return limit || '';
-    if (!absoluteValidationReference.test(limit)) return '=' + limit;
+    if (!absoluteValidationReference.test(limit)) {
+      const { result, text } = await send('wb_validation_formula', enc.encode(limit), 1);
+      return '=' + (result < 0 ? limit : text);
+    }
     const address = limit.slice(1, -1);
     try {
-      const ref = validation.authored ? localRange(address) : currentLocalRange(address);
+      const ref = localRange(address);
       if (ref.source !== sheet) return absoluteCellAddress(ref.source, ref.r, ref.c);
       return colName(ref.c) + (ref.r + 1);
     } catch {
@@ -1675,12 +1652,17 @@
     }
   }
 
-  function validationBoundInput(value, whole) {
+  async function validationBoundInput(value, whole) {
     const text = value.trim();
     if (numericLiteral.test(text)) {
       const number = Number(text);
       if (Number.isFinite(number) && (!whole || Number.isInteger(number))) return number;
-      throw new Error(whole ? 'Enter a whole number or a cell address.' : 'Enter a valid number or a cell address.');
+      throw new Error(whole ? 'Use a whole number, a cell address or a formula.' : 'Use a number, a cell address or a formula.');
+    }
+    if (text.startsWith('=')) {
+      const { result, text: operand } = await send('wb_validation_formula', enc.encode(text.slice(1)), 0);
+      if (result < 0) throw new Error(operand);
+      return operand;
     }
     const { source, r, c, height, width } = localRange(text);
     if (height !== 1 || width !== 1) throw new Error('Enter one cell address for each limit.');
@@ -2478,8 +2460,12 @@
     listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
     const numericLimits = numeric() && numericValidationCriteria(current?.rule || '');
     comparison.value = numericLimits?.comparison || 'between';
-    min.value = numericLimits ? validationBoundLabel(numericLimits.values[0], current) : limits?.[1] || '';
-    max.value = numericLimits ? validationBoundLabel(numericLimits.values[1], current) : length?.[1] || limits?.[2] || '';
+    const [minimum, maximum] = numericLimits
+      ? await Promise.all(numericLimits.values.map(validationBoundLabel))
+      : [limits?.[1] || '', length?.[1] || limits?.[2] || ''];
+    if (version !== documentVersion || target !== sheet) return;
+    min.value = minimum;
+    max.value = maximum;
     firstDate.value = dates?.first.iso || '';
     lastDate.value = dates?.last.iso || '';
     firstTime.value = times?.first.normalized || '';
@@ -2508,7 +2494,7 @@
     type.onchange();
     dialog.returnValue = 'cancel';
     let rule = '';
-    $('validationForm').onsubmit = event => {
+    $('validationForm').onsubmit = async event => {
       if (event.submitter?.value !== 'apply') return;
       if (type.value === 'list') {
         const entries = list.value.split(/\r?\n/).filter(Boolean);
@@ -2551,23 +2537,32 @@
         }
         rule = 'cell-content-text-length()<=' + upper;
       } else {
+        event.preventDefault();
+        const apply = event.submitter;
+        const closeHandler = dialog.onclose;
+        apply.disabled = true;
         try {
-          const whole = type.value === 'whole';
-          const first = validationBoundInput(min.value, whole);
+          const kind = type.value, operator = comparison.value, whole = kind === 'whole';
+          const [first, last] = await Promise.all([
+            validationBoundInput(min.value, whole),
+            interval() ? validationBoundInput(max.value, whole) : undefined,
+          ]);
+          if (!dialog.open || dialog.onclose !== closeHandler || version !== documentVersion) return;
           let criterion;
-          if (interval()) {
-            const last = validationBoundInput(max.value, whole);
+          if (last !== undefined) {
             if (typeof first === 'number' && typeof last === 'number' && first > last) {
               throw new Error('The minimum must be at or below the maximum.');
             }
-            criterion = 'cell-content-is-' + (comparison.value === 'outside' ? 'not-between' : 'between') + '(' + first + ',' + last + ')';
+            criterion = 'cell-content-is-' + (operator === 'outside' ? 'not-between' : 'between') + '(' + first + ',' + last + ')';
           } else {
-            criterion = 'cell-content()' + comparison.value + first;
+            criterion = 'cell-content()' + operator + first;
           }
-          rule = 'cell-content-is-' + type.value + '-number() and ' + criterion;
+          rule = 'cell-content-is-' + kind + '-number() and ' + criterion;
+          dialog.close('apply');
         } catch (error) {
           status.textContent = error.message;
-          event.preventDefault();
+        } finally {
+          apply.disabled = false;
         }
       }
     };
@@ -2576,7 +2571,7 @@
       if (dialog.returnValue === 'remove') rule = '';
       await run(rule ? 'Applied validation' : 'Removed validation', () => {
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
-        if (!rule || !numeric()) return send('wb_validation', enc.encode(rule), ...bounds);
+        if (!/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)) return send('wb_validation', enc.encode(rule), ...bounds);
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
         const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
         return send('wb_numeric_validation', bytes, ...bounds, mode);
