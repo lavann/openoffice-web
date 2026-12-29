@@ -25,6 +25,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
         Expr::Func(F::Irr | F::Mirr | F::Rate, _) => Fmt::Percent,
+        Expr::Func(F::CumIpmt | F::CumPrinc, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
             (Fmt::General, f) | (f, Fmt::General) => f,
@@ -2108,6 +2109,34 @@ impl<'a> Ctx<'a> {
         num(if f == F::Ipmt { interest } else { payment - interest })
     }
 
+    fn cumulative_loan(&self, function: F, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 6, 6)?;
+        if matches!(args[0], Expr::Missing) || matches!(args[5], Expr::Missing) {
+            return Err(err::PARAMETER_EXPECTED);
+        }
+        let rate = self.num(&args[0])?;
+        let periods = self.num(&args[1])?;
+        let principal = self.num(&args[2])?;
+        let start = self.num(&args[3])?.floor();
+        let end = self.num(&args[4])?.floor();
+        let advance = self.num(&args[5])? > 0.0;
+        if rate <= 0.0 || periods <= 0.0 || principal <= 0.0 || start < 1.0 || end < start || end > periods {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+
+        let growth = rate.ln_1p();
+        let timing = if advance { 1.0 + rate } else { 1.0 };
+        let payment = -(principal / timing) * (rate / -(-growth * periods).exp_m1());
+        let count = end - start + 1.0;
+        // The first advance payment repays principal only. For later payments,
+        // the principal is the change in the discounted value of remaining payments.
+        let immediate = if advance && start == 1.0 { 1.0 } else { 0.0 };
+        let discounted = (-growth * (periods - end)).exp();
+        let principal_paid = payment * immediate
+            - payment * discounted * ((-growth * (count - immediate)).exp_m1() / rate);
+        num(if function == F::CumIpmt { payment * count - principal_paid } else { principal_paid })
+    }
+
     fn annuity(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
         argc(args, 3, 5)?;
         let rate = self.num(&args[0])?;
@@ -2378,6 +2407,7 @@ impl<'a> Ctx<'a> {
             Pv | Fv | Pmt | Nper => self.annuity(f, a),
             Rate => self.annuity_rate(a),
             Ipmt | Ppmt => self.loan_components(f, a),
+            CumIpmt | CumPrinc => self.cumulative_loan(f, a),
             Irr => {
                 argc(a, 1, 2)?;
                 self.range(&a[0])?;

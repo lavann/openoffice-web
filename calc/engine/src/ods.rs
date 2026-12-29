@@ -2042,7 +2042,7 @@ impl DisplayRow {
                         }
                     }
                     let keep = |key: &str| matches!(key,
-                        "table:style-name" | "table:content-validation-name" |
+                        "table:style-name" | "table:content-validation-name" | "office:currency" |
                         "table:number-rows-spanned" | "table:number-columns-spanned" |
                         "table:number-columns-repeated") || key.starts_with("xmlns");
                     let plain_cell = name == "table:table-cell" && metadata.is_empty()

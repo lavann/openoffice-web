@@ -52,6 +52,7 @@ encrypted files remain open.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles. Mixed
   and improper fractions preserve the saved digit widths and alignment spaces.
+  A saved currency code supplies the symbol when the cell has no number style.
   Custom masks position embedded literals against the original integer digits,
   including literals containing digits or punctuation.
   The browser renders the grouping stored in ODS. OpenOffice 4.1.17 omitted
@@ -238,6 +239,12 @@ encrypted files remain open.
   function `RATE` follows payment timing, fractional periods and the roots
   selected by the initial guess. It matches OpenOffice’s zero-payment
   endpoints and percentage display.
+  CUMIPMT and CUMPRINC calculate interest and principal across inclusive payment
+  periods, with payments in advance or arrears and native period rounding.
+  Imported currency styles keep their symbols. New formulas use the workbook
+  editor's two-decimal currency display.
+  [CUMIPMT guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_CUMIPMT_function).
+  [CUMPRINC guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_CUMPRINC_function).
   The legacy OpenOffice
   `WEEKNUM` calculation and its ODS compatibility name are supported, alongside
   month offsets with `EDATE` and `EOMONTH`, and working-day calculations with

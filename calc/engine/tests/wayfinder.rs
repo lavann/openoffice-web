@@ -1255,11 +1255,14 @@ fn display_metadata_compacts_plain_cells_and_preserves_notes_and_styles() {
         <table:table-cell office:value="1"><text:p>discard</text:p></table:table-cell>
         <table:table-cell/>
         <table:table-cell table:style-name="keep"><office:annotation><text:p>note</text:p></office:annotation></table:table-cell>
+        <table:table-cell office:value-type="currency" office:currency="USD" office:value="12.25"><text:p>$12.25</text:p></table:table-cell>
         </table:table-row>"#);
     let compact = String::from_utf8(ods::display_content(&source).unwrap()).unwrap();
     assert!(compact.contains(r#"table:number-columns-repeated="2""#));
     assert!(compact.contains(r#"table:style-name="keep""#));
     assert!(compact.contains("<text:p>note</text:p>"));
+    assert!(compact.contains(r#"office:currency="USD""#));
+    assert!(!compact.contains("12.25"));
     assert!(!compact.contains("discard"));
 }
 
@@ -2961,6 +2964,44 @@ fn candlestick_chart_keeps_four_roles_after_a_column_is_inserted() {
     for column in ["B", "D", "E", "F"] {
         assert!(xml.contains(&format!("chart:values-cell-range-address=\"Prices.{column}2:.{column}3\"")));
     }
+}
+
+#[test]
+fn cumulative_loan_functions_share_the_native_inclusive_payment_rules() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "F1", "1000");
+    for (address, formula, expected) in [
+        ("A1", "=CUMIPMT(.01;12;$F$1;1;6;0)", -48.01379665024966),
+        ("A2", "=CUMPRINC(.01;12;$F$1;1;6;0)", -485.0789354198006),
+        ("A3", "=CUMPRINC(.01;12;1000;1;1;1)", -87.96909770132841),
+        ("A4", "=CUMIPMT(.01;12.5;1000;2.75;6.4;0)", -38.52241311785257),
+        ("A5", "=CUMPRINC(.01;12;1000;2.9;2.1;0)", -79.63727656512512),
+        ("A6", "=CUMIPMT(.01;12;1000;1;6;.25)", -37.63742242598978),
+        ("A7", "=CUMIPMT(.01;12;1000;1;6;-1)", -48.01379665024966),
+        ("A8", "=CUMIPMT(0.000000001;3600;10000;2;12;0)", -0.00010981666698140577),
+    ] {
+        set(&mut wb, address, formula);
+        let (row, col) = at(address);
+        let Value::Num(value) = wb.value_at(0, row, col) else { panic!("{formula} did not return a number"); };
+        assert!((value - expected).abs() <= value.abs().max(1.0) * 1e-12, "{formula}: {value}");
+    }
+    assert_eq!(show(&wb, "A1"), "-48.01");
+    for (address, formula, expected) in [
+        ("B1", "=CUMPRINC(0;12;1000;1;6;0)", "Err:502"),
+        ("B2", "=CUMIPMT(.01;12;1000;.9;6;0)", "Err:502"),
+        ("B3", "=CUMPRINC(.01;12;1000;1;6)", "Err:511"),
+        ("B4", "=CUMPRINC(;12;1000;1;6;0)", "Err:511"),
+        ("B5", "=CUMPRINC(.01;;1000;1;6;0)", "Err:502"),
+    ] {
+        set(&mut wb, address, formula);
+        assert_eq!(show(&wb, address), expected, "{formula}");
+    }
+    set(&mut wb, "F1", "2400");
+    let saved = ods::save(&wb);
+    let reopened = ods::load(&saved).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "A1"), "-115.23");
+    assert_eq!(show(&reopened.wb, "A2"), "-1164.19");
 }
 
 #[test]

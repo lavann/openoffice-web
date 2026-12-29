@@ -192,6 +192,8 @@ const CalcDisplay = (() => {
             const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));
             const style = attr(cell, 'table', 'style-name');
             const validation = attr(cell, 'table', 'content-validation-name');
+            const code = attr(cell, 'office', 'currency');
+            const currency = /^[A-Z]{3}$/.test(code) ? code : undefined;
             const annotation = cell.firstElementChild && elements(cell).find(child => is(child, 'office', 'annotation'));
             let comment = '', attribution = '';
             if (annotation) {
@@ -200,7 +202,9 @@ const CalcDisplay = (() => {
               const date = all(annotation, 'dc', 'date')[0]?.textContent;
               attribution = [author, date?.split('T')[0]].filter(Boolean).join(' · ');
             }
-            if (style || comment || validation) cells.push({ start: c, end: next, style, comment, attribution, validation });
+            if (style || comment || validation || currency) {
+              cells.push({ start: c, end: next, style, comment, attribution, validation, currency });
+            }
             if (is(cell, 'table', 'table-cell')) {
               const down = integer(attr(cell, 'table', 'number-rows-spanned'), 1, 1, maxRows);
               const across = integer(attr(cell, 'table', 'number-columns-spanned'), 1, 1, maxCols);
@@ -414,9 +418,10 @@ const CalcDisplay = (() => {
         if (!sh) return emptyStyle;
         const run = runAt(sh.rows, row);
         const column = runAt(sh.columns, col);
-        const cellStyle = run && runAt(run.cells, col)?.style;
+        const stored = run && runAt(run.cells, col);
         const columnStyle = run && col < run.limit ? column?.cellStyle : '';
-        const style = resolve('table-cell', cellStyle || run?.cellStyle || columnStyle || '');
+        const resolved = resolve('table-cell', stored?.style || run?.cellStyle || columnStyle || '');
+        const style = stored?.currency ? { ...resolved, currency: stored.currency } : resolved;
         if (!style.conditions) return style;
         const text = cell?.kind === 't';
         const value = text ? cell.text.toLowerCase() : cell?.kind === 'n' && cell.raw !== '' ? Number(cell.raw) : NaN;
@@ -445,6 +450,9 @@ const CalcDisplay = (() => {
       },
       frozen(sheet) { return freeze.get(sheetList[sheet]?.name); },
       formatted(style, raw, kind, text, nullDate) {
+        if (style?.currency && !formats.has(style.format) && kind === 'n' && raw !== '') {
+          return { text: number(Number(raw), 'en-US', { style: 'currency', currency: style.currency }) };
+        }
         return formatValue(formats, style?.format, raw, kind, text, nullDate);
       },
     };
