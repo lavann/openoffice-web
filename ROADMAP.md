@@ -233,6 +233,10 @@ encrypted files remain open.
   searches the first row or column of a table and returns its opposite edge.
   It supports fixed arrays, worksheet ranges and the saved search-pattern
   settings. [OpenOffice LOOKUP guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_LOOKUP_function).
+  Explicit arrays can use a range of search keys in MATCH, VLOOKUP, HLOOKUP
+  and LOOKUP. Each key produces a result or an error at its own position.
+  A nested IF with an unavailable lookup match can spread that error to the
+  entire result in OpenOffice. Hart Office keeps the error on the affected key.
   `TREND` and `GROWTH` predict new values in live, saved arrays. They use
   linear and exponential fits respectively, with optional predictors and an
   optional fixed intercept or factor. [TREND guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_TREND_function), [GROWTH guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_GROWTH_function).
