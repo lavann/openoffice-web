@@ -476,9 +476,10 @@ This check found more defects, all fixed and now tests:
   insertion, as observed in Apache OpenOffice. **Mark invalid data** circles cells
   whose current values fail supported numeric rules, including calculated values.
   The marks refresh when values or their limits change.
-  Structural updates for conditional formatting and other formula-based validation
-  criteria remain open. For a whole-number or decimal rule, use numbers, cell
-  addresses or supported formulas with absolute or sheet-local relative references for its bounds. **Validation** can
+  Conditional style thresholds keep their saved addresses through row insertion.
+  General formula-based validation criteria remain open. For a whole-number or decimal rule,
+  use numbers, cell addresses or supported formulas with absolute or sheet-local relative
+  references for its bounds. **Validation** can
   save a Stop, Warning, Information or disabled alert with a custom title and
   message. Enter accepts an Information alert and declines a Warning alert, as
   in OpenOffice. Page-anchored

@@ -380,10 +380,10 @@
   }
 
   function conditionalTarget(rule, row, column) {
-    const target = currentLocalRange(rule.address);
+    const target = localRange(rule.address);
     if (target.width !== 1 || target.height !== 1) return null;
     if (rule.relativeRow || rule.relativeColumn) {
-      const base = currentLocalRange(rule.base);
+      const base = localRange(rule.base);
       if (base.source !== sheet || target.source !== sheet || base.width !== 1 || base.height !== 1) return null;
       if (rule.relativeRow) target.r += row - base.r;
       if (rule.relativeColumn) target.c += column - base.c;

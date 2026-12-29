@@ -3331,11 +3331,16 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         while let Some(i) = xml[from..].find(&pattern) {
             let start = from + i + pattern.len();
             let Some(len) = xml[start..].find('"') else { break };
-            // Calc keeps validation bases at their saved sheet coordinates.
-            let validation_base = name == "table:base-cell-address" && xml[..start].rfind('<').is_some_and(|tag| {
-                matches!(Reader::new(&xml[tag..]).next(), Ok(Some(Ev::Start { name: "table:content-validation", .. })))
-            });
-            if !validation_base && !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
+            // Calc keeps the origins of validation and conditional style rules at their saved addresses.
+            let rule_tag = match name {
+                "table:base-cell-address" => Some("table:content-validation"),
+                "style:base-cell-address" => Some("style:map"),
+                _ => None,
+            };
+            let rule_base = rule_tag.is_some_and(|rule| xml[..start].rfind('<').is_some_and(|tag| {
+                matches!(Reader::new(&xml[tag..]).next(), Ok(Some(Ev::Start { name, .. })) if name == rule)
+            }));
+            if !rule_base && !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
                 let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse } };
                 spots.push((start, start + len, mapping));
             }
