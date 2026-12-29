@@ -33,3 +33,19 @@ edited the same native ODT. Both reopened copies agreed on text, the retained
 bold run, heading style and table values. The browser also created a separate
 ODT with a heading, significant spaces, numbered list and 2×2 table. OpenOffice
 read them back. A failed open kept the current document in the editor.
+
+## Page layout and objects
+
+Writer displays saved page dimensions and margins, explicit page breaks,
+running headers and footers, protected sections, footnotes and embedded images.
+From the toolbar, insert a section around a paragraph, add a footnote, insert
+a PNG or JPEG, edit simple running text, or print. Paragraphs containing
+unsupported objects or embedded fields are read-only to protect their structure.
+The first master page supplies the running text. Long automatically flowing
+pages, advanced page styles and floating frames can differ from the native layout.
+
+Two A4 fixtures produced the same page count, page boundaries and text per
+page in Chromium and OpenOffice. The raster comparison showed differences
+in line spacing, image position and the footnote separator. OpenOffice
+confirmed the protected section survived another section's edit, and read
+the new image, header, footer and footnote from the browser-created file.
