@@ -2954,22 +2954,29 @@ impl Workbook {
     // selected ranges so edits to those cells also invalidate the referring formula.
     fn update_dynamic_refs(&mut self, f: u32) -> bool {
         let fc = &self.formulas[f as usize];
-        let ctx = self.formula_context(fc);
-        let mut dynamic = false;
         let mut refs = Vec::new();
-        fc.expr.walk(&mut |expr| {
-            if matches!(expr, Expr::Func(formula::F::Indirect | formula::F::Offset, _)) {
+        if !Self::collect_computed_ranges(&fc.expr, &self.formula_context(fc), &mut refs) {
+            return false;
+        }
+        self.collect_refs(&fc.expr, fc.sheet, &mut refs);
+        self.register_dynamic_refs(f, refs)
+    }
+
+    fn collect_computed_ranges(expr: &Expr, ctx: &Ctx<'_>, refs: &mut Vec<Area>) -> bool {
+        let mut dynamic = false;
+        expr.walk(&mut |part| {
+            if matches!(part, Expr::Func(formula::F::Indirect | formula::F::Offset, _)) {
                 dynamic = true;
-                if let crate::eval::Arg::R(area) = ctx.eval(expr) {
+                if let crate::eval::Arg::R(area) = ctx.eval(part) {
                     refs.push(area);
                 }
             }
         });
-        if !dynamic {
-            return false;
-        }
-        self.collect_refs(&fc.expr, fc.sheet, &mut refs);
-        if fc.refs.as_ref() == refs {
+        dynamic
+    }
+
+    fn register_dynamic_refs(&mut self, f: u32, refs: Vec<Area>) -> bool {
+        if self.formulas[f as usize].refs.as_ref() == refs {
             return false;
         }
         self.unregister(f);
@@ -2978,12 +2985,27 @@ impl Workbook {
         true
     }
 
+    fn literal_address_operand(expr: &Expr) -> bool {
+        match expr {
+            Expr::Missing | Expr::Num(_) | Expr::Str(_) => true,
+            Expr::Func(formula::F::True | formula::F::False, args) => args.is_empty(),
+            Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) => Self::literal_address_operand(inner),
+            _ => false,
+        }
+    }
+
     fn is_static_selector_expression(expr: &Expr) -> bool {
         let mut stable = true;
         expr.walk(&mut |part| {
-            stable &= !matches!(part,
-                Expr::Func(formula::F::Indirect | formula::F::Offset | formula::F::Rand |
-                    formula::F::Today | formula::F::Now, _) | Expr::Unknown(..) | Expr::Unsupported(_));
+            stable &= match part {
+                Expr::Func(formula::F::Indirect, args) => args.iter().all(Self::literal_address_operand),
+                Expr::Func(formula::F::Offset, args) => match args.split_first() {
+                    Some((Expr::Ref(_) | Expr::Range(..) | Expr::Name(_), offsets)) => offsets.iter().all(Self::literal_address_operand),
+                    _ => false,
+                },
+                Expr::Func(formula::F::Rand | formula::F::Today | formula::F::Now, _) | Expr::Unknown(..) | Expr::Unsupported(_) => false,
+                _ => true,
+            };
         });
         stable
     }
@@ -3010,7 +3032,10 @@ impl Workbook {
                 dynamic = true;
                 for arg in args {
                     stable &= Self::is_static_selector_expression(arg);
-                    self.collect_refs(arg, cell.sheet, &mut selector_ranges);
+                    if stable {
+                        Self::collect_computed_ranges(arg, &self.formula_context(cell), &mut selector_ranges);
+                        self.collect_refs(arg, cell.sheet, &mut selector_ranges);
+                    }
                 }
             });
             if !stable {
@@ -3020,11 +3045,11 @@ impl Workbook {
                 computed.push(id);
             }
         }
-        // Select addresses after their inputs have been calculated. A selector
-        // can depend on formulas whose own dependency graph has fixed references.
+        // Resolve the fixed references used by selectors before calculating their inputs.
         let mut unchecked: Vec<_> = self.formula_precedents(&selector_ranges).collect();
         let mut seen = FxMap::default();
         let mut dirty_selectors = Vec::new();
+        let mut fixed_refs = Vec::new();
         while let Some(id) = unchecked.pop() {
             if seen.insert(id, ()).is_some() { continue; }
             let formula = &self.formulas[id as usize];
@@ -3034,7 +3059,17 @@ impl Workbook {
             if formula.state != CLEAN {
                 dirty_selectors.push(id);
             }
-            unchecked.extend(self.formula_precedents(&formula.refs));
+            let mut refs = Vec::new();
+            if Self::collect_computed_ranges(&formula.expr, &self.formula_context(formula), &mut refs) {
+                self.collect_refs(&formula.expr, formula.sheet, &mut refs);
+                unchecked.extend(self.formula_precedents(&refs));
+                fixed_refs.push((id, refs));
+            } else {
+                unchecked.extend(self.formula_precedents(&formula.refs));
+            }
+        }
+        for (id, refs) in fixed_refs {
+            self.register_dynamic_refs(id, refs);
         }
         let recalculated = if dirty_selectors.is_empty() { 0 }
             else { self.recalc_iterative_static(&dirty_selectors, settings) };

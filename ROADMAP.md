@@ -109,8 +109,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Collinear predictors return `#VALUE!`. OpenOffice 4.1.17 returned unstable
   coefficients for the collinear test fixture. Imported
   iteration settings run circular formulas through direct references and computed
-  addresses whose selectors use fixed references. Wider matrix expression coverage
-  and address selectors that depend on changing references remain open. Stage 4.
+  addresses whose selectors use fixed references, including literal `INDIRECT`
+  addresses and fixed `OFFSET` displacements within selector formulas. Wider
+  matrix expression coverage and selectors that depend on changing addresses
+  remain open. Stage 4.
 - Chromium on a two-vCPU Ubuntu VM opened the formatting-heavy OpenOffice
   fixture `complex_19s.ods` in 2.54 s, down from 3.83 s after reducing display XML
   from 23.2 million to 4.4 million characters. The longest measured frame interval
@@ -125,7 +127,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   A later build repeated these checks on the same VM. It opened the styled workbook
   in 2.53 s with a 100 ms maximum frame interval, built 300,000 rows in 3.32 s and
   reached row 1,048,576 in 19.17 s. The full-height edit took 2.36 s with a 17 ms
-  maximum frame interval. Stage 5.
+  maximum frame interval. After adding the wider array functions, the same VM
+  opened the styled workbook in 2.49 s, built 300,000 orders in 3.04 s and reached
+  row 1,048,576 in 19.71 s. The full-height edit took 2.41 s with a 17 ms maximum
+  frame interval. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.
