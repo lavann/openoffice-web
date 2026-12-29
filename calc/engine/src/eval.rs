@@ -1091,9 +1091,11 @@ impl<'a> Ctx<'a> {
     fn array_cell_arity(function: F) -> Option<(usize, usize)> {
         match function {
             F::Abs | F::Sqrt | F::Cos | F::Len | F::IsNumber | F::Upper | F::Lower | F::Proper | F::Trim
-            | F::Year | F::Month | F::Day | F::Hour | F::Minute | F::Second => Some((1, 1)),
-            F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday => Some((1, 2)),
-            F::Mod | F::Power | F::Rept | F::Exact | F::TextFn => Some((2, 2)),
+            | F::Year | F::Month | F::Day | F::Hour | F::Minute | F::Second | F::Sin | F::Tan | F::Asin
+            | F::Acos | F::Atan | F::Exp | F::Ln | F::Log10 | F::Degrees | F::Radians | F::Sign | F::Int
+            | F::Even | F::Odd => Some((1, 1)),
+            F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
+            F::Mod | F::Power | F::Rept | F::Exact | F::TextFn | F::Atan2 => Some((2, 2)),
             F::Find | F::Search => Some((2, 3)),
             F::Mid => Some((3, 3)),
             F::Substitute => Some((3, 4)),
@@ -2193,14 +2195,8 @@ impl<'a> Ctx<'a> {
                     Sin => x.sin(),
                     Cos => x.cos(),
                     Tan => x.tan(),
-                    Asin => {
-                        domain(x.abs() <= 1.0)?;
-                        x.asin()
-                    }
-                    Acos => {
-                        domain(x.abs() <= 1.0)?;
-                        x.acos()
-                    }
+                    Asin => x.asin(),
+                    Acos => x.acos(),
                     Atan => x.atan(),
                     Sign => {
                         if x > 0.0 {

@@ -131,6 +131,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   search, replacement and `TEXT` formatting can apply to each cell. Date and time
   parts and `WEEKDAY` can likewise be evaluated element by element.
   Decimal `TEXT` masks round ties away from zero, as OpenOffice does.
+  Trigonometry, logarithms, exponentials, sign, integer rounding and truncation
+  follow the same matrix rules, with native domain errors and signed zero display.
   `FREQUENCY` follows
   OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
