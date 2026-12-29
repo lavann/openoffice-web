@@ -280,7 +280,8 @@ What it does:
   series refer to the result cells. Linked column, horizontal bar and line charts
   appear at their saved worksheet positions and reflect edits to their source cells.
   These chart types also render the data stored in their own ODS chart objects.
-  Imported standard and stacked area charts also appear in the worksheet. **Charts**
+  Imported standard and stacked area charts and single-series pie charts
+  also appear in the worksheet. **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
   title, **Apply axis titles** to change its category and value labels, or

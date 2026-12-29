@@ -823,6 +823,7 @@ const CalcDisplay = (() => {
       kind: columns ? 'column' : chartClass.split(':').at(-1),
       kindEditable: ['chart:bar', 'chart:line'].includes(chartClass) && sameSeriesType,
       area,
+      pie: chartClass === 'chart:circle' && sameSeriesType && series.length === 1,
       categories: categoryAddress,
       embeddedVector: data.vector,
       usesEmbeddedTable: [categoryAddress, ...series.flatMap(({ values, label }) => [values, label])]
