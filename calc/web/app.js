@@ -1457,7 +1457,7 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
-      indices, method: preset.method, name: preset.name,
+      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals,
       writePivot: preset.outputRange ? (headers, rows, method, valueField, swapAxes, current) =>
         refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, clauses, join }) => {
@@ -1655,22 +1655,32 @@
       .sort((a, b) => compare(a.label, b.label));
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, current) {
-    const { source, r, c, height, width } = preset.outputRange;
+  async function readPivotHead(range, rowField) {
+    const { source, r, c, height, width } = range;
     const labels = new Map();
     const headerRows = Math.min(4, height);
     await screenCells(source, r, c, headerRows, width, labels);
     const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
     const header = Array.from({ length: headerRows }, (_, index) => r + index)
-      .find(row => cell(row, c) === preset.fields[0] && (width === 1 || cell(row, c + 1)));
+      .find(row => cell(row, c) === rowField && (width === 1 || cell(row, c + 1)));
+    return { header, cell };
+  }
+
+  async function refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, current) {
+    const { source, r, c, height, width } = preset.outputRange;
+    const { header, cell } = await readPivotHead(preset.outputRange, preset.fields[0]);
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
     if (!current()) return;
     const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-    const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
-    const sortedColumns = pivotSortColumns(headers, sortLabels.compare);
+    const totals = preset.grandTotals;
+    const orderedRows = rows.slice(0, totals?.bottom ? -1 : rows.length).sort((a, b) => sortLabels.compare(a[0], b[0]));
+    if (totals?.bottom) orderedRows.push(rows.at(-1));
+    const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers, sortLabels.compare);
+    if (totals?.right) sortedColumns.push({ label: headers.at(-1), index: headers.length - 1 });
     const changedMethod = method !== preset.method;
     const changedField = valueField !== preset.fields[2];
-    if (swapAxes || changedMethod || changedField || width !== headers.length || (r + height - header - 1) !== rows.length) {
+    if (totals?.bottom || totals?.right || swapAxes || changedMethod || changedField
+      || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;
       const measure = header > r && !changedMethod && !changedField ? cell(captionRow, c) : method + ' - ' + valueField;
       const axis = swapAxes ? preset.fields[0] : (header > r ? cell(captionRow, c + 1) : preset.fields[1]);
@@ -2463,6 +2473,7 @@
   $('analyse').addEventListener('click', () => analyse());
   $('refreshPivot').addEventListener('click', async () => {
     try {
+      const version = documentVersion;
       const pivot = display.pivots[Number($('pivots').value)];
       const { source, r, c, height, width } = currentLocalRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
@@ -2480,7 +2491,18 @@
       const swappedAxes = !!edited?.[7];
       const valueField = edited?.[8] || pivot.fields[2];
       const fields = swappedAxes ? [pivot.fields[1], pivot.fields[0], valueField] : [pivot.fields[0], pivot.fields[1], valueField];
-      await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange });
+      const grandTotals = { ...pivot.grandTotals };
+      if (outputRange && grandTotals.right) {
+        const { header, cell } = await readPivotHead(outputRange, fields[0]);
+        if (header !== undefined) grandTotals.rightLabel = cell(header, outputRange.c + outputRange.width - 1);
+      }
+      if (outputRange && grandTotals.bottom) {
+        const labels = new Map(), bottom = outputRange.r + outputRange.height - 1;
+        await screenCells(outputRange.source, bottom, outputRange.c, 1, 1, labels);
+        grandTotals.bottomLabel = labels.get(bottom * MAX_COL + outputRange.c)?.text;
+      }
+      if (version !== documentVersion) return;
+      await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange, grandTotals });
     } catch (error) {
       reportError(error);
     }

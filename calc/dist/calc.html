@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-b8SVwlk6QkNtev47EQIvp0KHJCtHgP46E+tgQHF+p9k=' 'wasm-unsafe-eval'; style-src 'sha256-6tJxxwom3QDLMNGRjOAQq3+BjGBbAhQriKUa1dC1Rv0='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-zmRRM5Bcnh+5JxrZSNAZZXGeTfr3V6DqovaLMMeNDLM=' 'wasm-unsafe-eval'; style-src 'sha256-6tJxxwom3QDLMNGRjOAQq3+BjGBbAhQriKUa1dC1Rv0='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -752,12 +752,12 @@ const CalcDisplay = (() => {
       const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
         [attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
+      const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
         source: attr(source, 'table', 'cell-range-address'),
-        target: attr(table, 'table', 'grand-total') === 'none'
-          && attr(table, 'table', 'show-filter-button') === 'false'
-          ? attr(table, 'table', 'target-range-address') : '',
+        target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
+        grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
         method,
       }];
@@ -1154,6 +1154,16 @@ const CalcDisplay = (() => {
 
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 
+const emptyPivotStats = () => ({ count: 0, total: 0, min: Infinity, max: -Infinity });
+
+function combinePivotStats(target, source) {
+  target.count += source.count;
+  target.total += source.total;
+  target.min = Math.min(target.min, source.min);
+  target.max = Math.max(target.max, source.max);
+  return target;
+}
+
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
@@ -1291,6 +1301,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const grouped = groupIndex >= 0;
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
+    const totals = pivotIndex >= 0 ? preset?.grandTotals : null;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
     if (!matchesRow) {
@@ -1326,7 +1337,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (!groups.has(key)) groups.set(key, new Map());
       const groupStats = groups.get(key);
       if (!groupStats.has(category)) {
-        groupStats.set(category, { count: 0, total: 0, min: Infinity, max: -Infinity });
+        groupStats.set(category, emptyPivotStats());
       }
       const stats = groupStats.get(category), amount = row[valueIndex].number;
       if (amount !== null) {
@@ -1342,32 +1353,47 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     copyButton.disabled = !copyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
-    if (columns.length > 1024 || groups.size * columns.length > 5000000) {
+    const width = columns.length + 1 + Number(!!totals?.right);
+    if (width > 1024 || (groups.size + Number(!!totals?.bottom)) * width > 5000000) {
       status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
       table.replaceChildren();
       return;
     }
+    const columnTotals = totals?.bottom ? columns.map(emptyPivotStats) : null;
+    const showAggregate = stats => {
+      let result = stats.total;
+      if (method === 'Count') result = stats.count;
+      if (method === 'Average') result = stats.total / stats.count;
+      if (method === 'Min') result = stats.min;
+      if (method === 'Max') result = stats.max;
+      const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
+      largest = Math.max(largest, Math.abs(Number(shown)));
+      return shown;
+    };
     for (const [key, values] of groups) {
       const fields = [key];
-      for (const column of columns) {
+      const rowTotal = totals?.right ? emptyPivotStats() : null;
+      for (const [index, column] of columns.entries()) {
         const stats = values.get(column);
         if (!stats) {
           fields.push('');
           continue;
         }
-        let result = stats.total;
-        if (method === 'Count') result = stats.count;
-        if (method === 'Average') result = stats.total / stats.count;
-        if (method === 'Min') result = stats.min;
-        if (method === 'Max') result = stats.max;
-        const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
-        largest = Math.max(largest, Math.abs(Number(shown)));
-        fields.push(shown);
+        if (columnTotals) combinePivotStats(columnTotals[index], stats);
+        if (rowTotal) combinePivotStats(rowTotal, stats);
+        fields.push(showAggregate(stats));
       }
+      if (rowTotal) fields.push(showAggregate(rowTotal));
       rows.push(fields);
+    }
+    if (columnTotals && groups.size) {
+      const row = [totals.bottomLabel || 'Total Result', ...columnTotals.map(showAggregate)];
+      if (totals.right) row.push(showAggregate(columnTotals.reduce(combinePivotStats, emptyPivotStats())));
+      rows.push(row);
     }
     headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
       ? [method + ' of ' + headings[valueIndex]] : columns)] : headings;
+    if (totals?.right) headers.push(totals.rightLabel || 'Total Result');
     output = rows;
     numericValues = numbers;
     page = 0;
@@ -1491,7 +1517,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         const type = grouped && row >= 0 && i > 0 ? 'n' : 't';
         return type + field.replace(/[\r\n\t\f]/g, ' ');
       }).join('\t');
-      const data = [encode(headers, -1), ...output.map(encode)].join('\n');
+      // New pivot exports use the existing layout without grand totals.
+      const trimRight = withSource && preset?.grandTotals?.right;
+      const exportHeaders = trimRight ? headers.slice(0, -1) : headers;
+      const exportRows = withSource && preset?.grandTotals?.bottom ? output.slice(0, -1) : output;
+      const data = [encode(exportHeaders, -1), ...exportRows.map((row, index) => encode(trimRight ? row.slice(0, -1) : row, index))].join('\n');
       if (!withSource) {
         await saveOds(data, chart ? { chart: Number($('chartExportType').value || '0') } : undefined);
         return;
@@ -3001,7 +3031,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
-      indices, method: preset.method, name: preset.name,
+      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals,
       writePivot: preset.outputRange ? (headers, rows, method, valueField, swapAxes, current) =>
         refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, clauses, join }) => {
@@ -3199,22 +3229,32 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       .sort((a, b) => compare(a.label, b.label));
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, current) {
-    const { source, r, c, height, width } = preset.outputRange;
+  async function readPivotHead(range, rowField) {
+    const { source, r, c, height, width } = range;
     const labels = new Map();
     const headerRows = Math.min(4, height);
     await screenCells(source, r, c, headerRows, width, labels);
     const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
     const header = Array.from({ length: headerRows }, (_, index) => r + index)
-      .find(row => cell(row, c) === preset.fields[0] && (width === 1 || cell(row, c + 1)));
+      .find(row => cell(row, c) === rowField && (width === 1 || cell(row, c + 1)));
+    return { header, cell };
+  }
+
+  async function refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, current) {
+    const { source, r, c, height, width } = preset.outputRange;
+    const { header, cell } = await readPivotHead(preset.outputRange, preset.fields[0]);
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
     if (!current()) return;
     const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-    const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
-    const sortedColumns = pivotSortColumns(headers, sortLabels.compare);
+    const totals = preset.grandTotals;
+    const orderedRows = rows.slice(0, totals?.bottom ? -1 : rows.length).sort((a, b) => sortLabels.compare(a[0], b[0]));
+    if (totals?.bottom) orderedRows.push(rows.at(-1));
+    const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers, sortLabels.compare);
+    if (totals?.right) sortedColumns.push({ label: headers.at(-1), index: headers.length - 1 });
     const changedMethod = method !== preset.method;
     const changedField = valueField !== preset.fields[2];
-    if (swapAxes || changedMethod || changedField || width !== headers.length || (r + height - header - 1) !== rows.length) {
+    if (totals?.bottom || totals?.right || swapAxes || changedMethod || changedField
+      || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;
       const measure = header > r && !changedMethod && !changedField ? cell(captionRow, c) : method + ' - ' + valueField;
       const axis = swapAxes ? preset.fields[0] : (header > r ? cell(captionRow, c + 1) : preset.fields[1]);
@@ -4007,6 +4047,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   $('analyse').addEventListener('click', () => analyse());
   $('refreshPivot').addEventListener('click', async () => {
     try {
+      const version = documentVersion;
       const pivot = display.pivots[Number($('pivots').value)];
       const { source, r, c, height, width } = currentLocalRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
@@ -4024,7 +4065,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const swappedAxes = !!edited?.[7];
       const valueField = edited?.[8] || pivot.fields[2];
       const fields = swappedAxes ? [pivot.fields[1], pivot.fields[0], valueField] : [pivot.fields[0], pivot.fields[1], valueField];
-      await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange });
+      const grandTotals = { ...pivot.grandTotals };
+      if (outputRange && grandTotals.right) {
+        const { header, cell } = await readPivotHead(outputRange, fields[0]);
+        if (header !== undefined) grandTotals.rightLabel = cell(header, outputRange.c + outputRange.width - 1);
+      }
+      if (outputRange && grandTotals.bottom) {
+        const labels = new Map(), bottom = outputRange.r + outputRange.height - 1;
+        await screenCells(outputRange.source, bottom, outputRange.c, 1, 1, labels);
+        grandTotals.bottomLabel = labels.get(bottom * MAX_COL + outputRange.c)?.text;
+      }
+      if (version !== documentVersion) return;
+      await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange, grandTotals });
     } catch (error) {
       reportError(error);
     }
