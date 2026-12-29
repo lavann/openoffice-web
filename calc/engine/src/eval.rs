@@ -241,9 +241,13 @@ fn working_days_between(first: i64, last: i64, holidays: &[i64]) -> i64 {
 }
 
 fn matrix_item(values: &[Vec<Value>], row: usize, col: usize) -> Value {
+    matrix_value_at(values, row, col).cloned().unwrap_or(Value::Err(err::NA))
+}
+
+fn matrix_value_at(values: &[Vec<Value>], row: usize, col: usize) -> Option<&Value> {
     let row = if values.len() == 1 { 0 } else { row };
     let col = if values[0].len() == 1 { 0 } else { col };
-    values.get(row).and_then(|items| items.get(col)).cloned().unwrap_or(Value::Err(err::NA))
+    values.get(row).and_then(|items| items.get(col))
 }
 
 fn concatenate_text(left: &str, right: &str) -> Result<Value, u16> {
@@ -1394,6 +1398,16 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    fn computed_matrix(expr: &Expr) -> bool {
+        match expr {
+            Expr::Paren(inner) | Expr::Plus(inner) => Self::computed_matrix(inner),
+            Expr::Neg(_) | Expr::Percent(_) | Expr::Bin(..) => true,
+            Expr::Func(function, _) => Self::is_matrix_expression(expr) || *function == F::If
+                || Self::array_cell_arity(*function).is_some() || Self::lookup_arity(*function).is_some(),
+            _ => false,
+        }
+    }
+
     fn native_if(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
         argc(args, 1, 3)?;
         let condition: Vec<Vec<_>> = self.native_matrix(&args[0])?.into_iter()
@@ -1413,20 +1427,41 @@ impl<'a> Ctx<'a> {
         let selected_false = condition.iter().flatten().any(|value| *value == Ok(false));
         let yes = selected_true.then(|| branch(true));
         let no = selected_false.then(|| branch(false));
-        Ok(condition.into_iter().enumerate().map(|(row, tests)| {
+        let propagates = |index: usize, result: &Option<Result<Vec<Vec<Value>>, u16>>| {
+            args.get(index).is_some_and(Self::computed_matrix)
+                && matches!(result, Some(Ok(values)) if values.len() > 1 || values[0].len() > 1)
+        };
+        let propagate_yes = propagates(1, &yes);
+        let propagate_no = propagates(2, &no);
+        let mut branch_error = None;
+        let mut output: Vec<Vec<Value>> = condition.into_iter().enumerate().map(|(row, tests)| {
             tests.into_iter().enumerate().map(|(col, test)| {
-                let selected = match test {
-                    Ok(true) => yes.as_ref(),
-                    Ok(false) => no.as_ref(),
+                let (selected, propagate) = match test {
+                    Ok(true) => (yes.as_ref(), propagate_yes),
+                    Ok(false) => (no.as_ref(), propagate_no),
                     Err(error) => return Value::Err(error),
                 };
                 match selected {
-                    Some(Ok(values)) => matrix_item(values, row, col),
+                    Some(Ok(values)) => {
+                        let item = matrix_value_at(values, row, col);
+                        // A selected error from a computed matrix is propagated by Calc's array IF.
+                        // A range's stored errors and missing positions remain local.
+                        if let (true, Some(Value::Err(error))) = (propagate, item) {
+                            branch_error.get_or_insert(*error);
+                        }
+                        item.cloned().unwrap_or(Value::Err(err::NA))
+                    }
                     Some(Err(error)) => Value::Err(*error),
                     None => Value::Err(err::NA),
                 }
             }).collect()
-        }).collect())
+        }).collect();
+        if let Some(error) = branch_error {
+            for cell in output.iter_mut().flatten() {
+                *cell = Value::Err(error);
+            }
+        }
+        Ok(output)
     }
 
     fn workday_date(&self, serial: f64) -> Result<i64, u16> {
