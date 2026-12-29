@@ -80,6 +80,7 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Average, Min, Max, Product, sample or population standard deviation and variance
   on either outer field. Crossing cells follow the native function rules. Sample
   statistical subtotals persist native `#VALUE!` errors for a single numeric value.
+  Multi-field reports can also refresh with their existing saved page selection.
   Change the value field while retaining the saved row and column fields.
   Reassign primary fields and add, remove or replace second fields on either axis
   of a supported saved layout.
@@ -107,8 +108,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   can reverse their value direction.
   Linked charts can change their data range or use a different name cell and
   values range for one series. The chart can add or remove a series and retain
-  its categories and axes. Other pivot layouts and general formula criteria
-  remain open.
+  its categories and axes. Editing a page in a multi-field pivot, other pivot
+  layouts, and general formula criteria remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
@@ -163,7 +164,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   maximum frame interval. After adding the wider array functions, the same VM
   opened the styled workbook in 2.49 s, built 300,000 orders in 3.04 s and reached
   row 1,048,576 in 19.71 s. The full-height edit took 2.41 s with a 17 ms maximum
-  frame interval. Stage 5.
+  frame interval. The 29 December embedded-number-format build on that VM
+  opened the styled workbook in 2.46 s with a 100 ms maximum frame interval,
+  built 300,000 orders in 2.99 s, and reached row 1,048,576 in 18.81 s. Its full-height
+  edit took 2.34 s with a 17 ms maximum frame interval. Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.

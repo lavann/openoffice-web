@@ -293,7 +293,7 @@ const CalcDisplay = (() => {
         return names;
       }
       const rowAxis = axis(rows), columnAxis = axis(columns);
-      if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
+      if (multipleFields && (!rowAxis || !columnAxis)) return [];
       const method = methods[attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';

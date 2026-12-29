@@ -97,6 +97,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
   $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
   pageSelect.replaceChildren(new Option('All items', ''));
+  pageSelect.disabled = !!savedAxes;
   if (selectedPage !== null) pageSelect.add(new Option(selectedPage, selectedPage, false, true));
   pageSelect.onchange = () => { selectedPage = pageSelect.value || null; update(); };
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
@@ -309,7 +310,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
     pivot.disabled = !grouped || (!!multiAxis && !canEditPivotFields);
-    value.disabled = !grouped || (!!multiAxis && !preset?.writePivot);
+    value.disabled = !grouped || (!!multiAxis && (!preset?.writePivot || !!preset.page));
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     const totals = pivotIndex >= 0 ? preset?.grandTotals : null;
