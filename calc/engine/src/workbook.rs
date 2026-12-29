@@ -367,19 +367,32 @@ impl FilterOperator {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum FilterJoin {
     All,
     Any,
+    Groups(Vec<usize>),
 }
 
 impl FilterJoin {
-    pub(crate) fn symbol(self) -> &'static str {
+    pub(crate) fn symbol(&self) -> &'static str {
         match self {
             Self::All => "and",
             Self::Any => "or",
+            Self::Groups(_) => "groups",
         }
     }
+
+    pub(crate) fn from_group_sizes(sizes: Vec<usize>) -> Self {
+        if sizes.len() == 1 {
+            Self::All
+        } else if sizes.iter().all(|&size| size == 1) {
+            Self::Any
+        } else {
+            Self::Groups(sizes)
+        }
+    }
+
 }
 
 #[derive(Clone, PartialEq, Eq)]

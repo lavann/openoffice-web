@@ -1402,12 +1402,17 @@
     const gridSeed = restore && matchesRange(restore)
       ? {
         field: saved[4][2] < 0 ? -1 : saved[4][2] - range.c1, query: saved[4][3], operator: saved[4][4], caseSensitive: saved[4][5],
-        join: saved[4][6], clauses: clausesForRange(saved[4][7]),
+        join: saved[4][6], clauses: clausesForRange(saved[4][7]), groups: saved[4][8],
       } : null;
     const savedOutput = gridSeed ? null : savedOutputs.find(output => matchesRange(output.range));
     const outputClauses = clausesForRange(savedOutput?.clauses);
     const filterSeed = gridSeed || (outputClauses?.length
-      ? { ...outputClauses[0], join: savedOutput.join, clauses: outputClauses } : null);
+      ? { ...outputClauses[0], join: savedOutput.join, clauses: outputClauses, groups: savedOutput.groups } : null);
+    const filterWire = (clauses, groups) => [
+      ...(groups.length ? [groups.join(',')] : []),
+      ...clauses.map(({ field, operator, caseSensitive, query }) =>
+        [field < 0 ? -1 : range.c1 + field, operator, caseSensitive, query].join('\t')),
+    ].join('\n');
     if (!filterSeed) {
       range.r2 = Math.min(range.r2, info.sheets[source].rows - 1);
       range.c2 = Math.min(range.c2, info.sheets[source].cols - 1);
@@ -1460,7 +1465,7 @@
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields,
       writePivot: preset.outputRange ? (headers, rows, method, fields, current) =>
         refreshPivotValues(preset, headers, rows, method, fields, () => current() && version === documentVersion) : null,
-    }, preset ? null : async ({ mask, clauses, join }) => {
+    }, preset ? null : async ({ mask, clauses, join, groups }) => {
       if (version !== documentVersion) return;
       const area = [source, range.r1 + 1, range.c1, range.c2];
       if (clauses.length === 1) {
@@ -1469,17 +1474,16 @@
         await run('Applied grid filter', () => send('wb_grid_filter_criteria',
           enc.encode([query, operator, caseSensitive, mask].join('\n')), ...area, column));
       } else {
-        const filters = clauses.map(({ field, operator, caseSensitive, query }) =>
-          [range.c1 + field, operator, caseSensitive, query].join('\t')).join('\n');
+        const filters = filterWire(clauses, groups);
         await run('Applied grid filter', () => send('wb_grid_filter_clauses',
-          enc.encode(filters + '\n\n' + mask), ...area, Number(join === 'or')));
+          enc.encode(filters + '\n\n' + mask), ...area, groups.length ? 2 : Number(join === 'or')));
       }
     }, filterSeed, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
         cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique } : null,
-      copy: async (target, address, mask, clauses, join, unique) => {
+      copy: async (target, address, mask, clauses, join, groups, unique) => {
         if (version !== documentVersion) return;
         if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
           throw new Error('Enter a starting cell such as A1.');
@@ -1501,9 +1505,8 @@
         const area = [source, range.r1, range.c1, range.r2, range.c2];
         const result = await run('Copied matching rows', () => {
           if (clauses) {
-            const rules = clauses.map(({ field, operator, caseSensitive, query }) =>
-              [field < 0 ? -1 : range.c1 + field, operator, caseSensitive, query].join('\t')).join('\n');
-            const options = Number(join === 'or') + (unique ? 2 : 0);
+            const rules = filterWire(clauses, groups);
+            const options = (groups.length ? 4 : Number(join === 'or')) + (unique ? 2 : 0);
             return send('wb_copy_saved_filter', enc.encode(rules + '\n\n1' + mask), ...area, target, r, c, options);
           }
           return send('wb_copy_masked_cells', enc.encode('1' + mask), ...area, target, r, c, lastRow, lastCol);

@@ -883,36 +883,63 @@ fn parse_filter_clause(attrs: &str, area: Area) -> Option<FilterClause> {
     Some(FilterClause { field: Some(area.c1 + col), query, operator, case_sensitive })
 }
 
-fn parse_filter_group(xml: &str, area: Area) -> Result<Option<(Vec<FilterClause>, FilterJoin)>, String> {
+struct FilterElement<'a> {
+    name: &'a str,
+    attrs: &'a str,
+    body: &'a str,
+}
+
+fn filter_children(xml: &str) -> Result<Vec<FilterElement<'_>>, String> {
     let mut reader = Reader::new(xml);
-    let mut join = None;
-    let mut open = false;
-    let mut clauses = Vec::new();
+    let mut nodes = Vec::new();
     while let Some(event) = reader.next()? {
-        match event {
-            Ev::Start { name: name @ ("table:filter-and" | "table:filter-or"), empty: false, .. }
-                if join.is_none() && clauses.is_empty() =>
-            {
-                join = Some(if name.ends_with("and") { FilterJoin::All } else { FilterJoin::Any });
-                open = true;
-            }
-            Ev::Start { name: "table:filter-condition", attrs, empty } if join.is_none() || open => {
-                let Some(clause) = parse_filter_clause(attrs, area) else { return Ok(None) };
-                clauses.push(clause);
-                if !empty {
-                    reader.skip()?;
-                }
-            }
-            Ev::End { name: "table:filter-and" | "table:filter-or" } => open = false,
-            Ev::Start { .. } => return Ok(None),
-            _ => {}
+        if let Ev::Start { name, attrs, empty } = event {
+            let body = reader.pos();
+            if !empty { reader.skip()?; }
+            nodes.push(FilterElement { name, attrs, body: element_body(xml, body, reader.pos(), empty) });
         }
     }
-    if clauses.is_empty() || open || (join.is_none() && clauses.len() != 1) {
-        return Ok(None);
-    }
+    Ok(nodes)
+}
 
-    let join = join.unwrap_or(FilterJoin::All);
+fn filter_term(node: &FilterElement<'_>, area: Area) -> Option<FilterClause> {
+    (node.name == "table:filter-condition").then(|| parse_filter_clause(node.attrs, area)).flatten()
+}
+
+fn parse_filter_group(xml: &str, area: Area) -> Result<Option<(Vec<FilterClause>, FilterJoin)>, String> {
+    let nodes = filter_children(xml)?;
+    let [root] = nodes.as_slice() else { return Ok(None) };
+    let (clauses, join) = match root.name {
+        "table:filter-condition" => {
+            let Some(clause) = filter_term(root, area) else { return Ok(None) };
+            (vec![clause], FilterJoin::All)
+        }
+        "table:filter-and" => {
+            let Some(clauses) = filter_children(root.body)?.iter().map(|node| filter_term(node, area)).collect() else { return Ok(None) };
+            (clauses, FilterJoin::All)
+        }
+        "table:filter-or" => {
+            let mut clauses = Vec::new();
+            let mut sizes = Vec::new();
+            for node in filter_children(root.body)? {
+                if node.name == "table:filter-and" {
+                    let Some(group): Option<Vec<_>> = filter_children(node.body)?.iter().map(|node| filter_term(node, area)).collect()
+                        else { return Ok(None) };
+                    if group.is_empty() { return Ok(None); }
+                    sizes.push(group.len());
+                    clauses.extend(group);
+                } else {
+                    let Some(clause) = filter_term(&node, area) else { return Ok(None) };
+                    sizes.push(1);
+                    clauses.push(clause);
+                }
+            }
+            (clauses, FilterJoin::from_group_sizes(sizes))
+        }
+        _ => return Ok(None),
+    };
+    if clauses.is_empty() { return Ok(None); }
+
     if join == FilterJoin::Any {
         let first = &clauses[0];
         if !first.operator.numeric() && clauses.iter().all(|clause| clause.operator == first.operator
@@ -1059,42 +1086,53 @@ fn filter_condition_xml(criteria: &FilterCriteria, destination: Option<&str>, sk
         attr("table:display-duplicates", "false", &mut output);
     }
     output.push('>');
-    let grouped = criteria.clauses.len() > 1
-        || (criteria.clauses[0].field.is_none() && criteria.first_col != criteria.last_col);
-    let group = if criteria.clauses.len() == 1 || criteria.join == FilterJoin::Any {
-        "table:filter-or"
+    if let FilterJoin::Groups(sizes) = &criteria.join {
+        output.push_str("<table:filter-or>");
+        let mut first = 0;
+        for &size in sizes {
+            let end = first + size;
+            write_filter_group(&mut output, criteria, &criteria.clauses[first..end], (size > 1).then_some("table:filter-and"));
+            first = end;
+        }
+        output.push_str("</table:filter-or>");
     } else {
-        "table:filter-and"
-    };
-    if grouped {
+        let grouped = criteria.clauses.len() > 1
+            || (criteria.clauses[0].field.is_none() && criteria.first_col != criteria.last_col);
+        let group = if criteria.clauses.len() == 1 || criteria.join == FilterJoin::Any { "table:filter-or" } else { "table:filter-and" };
+        write_filter_group(&mut output, criteria, &criteria.clauses, grouped.then_some(group));
+    }
+    output.push_str("</table:filter>");
+    output
+}
+
+fn write_filter_group(output: &mut String, criteria: &FilterCriteria, clauses: &[FilterClause], group: Option<&str>) {
+    if let Some(group) = group {
         output.push('<');
         output.push_str(group);
         output.push('>');
     }
-    for clause in &criteria.clauses {
+    for clause in clauses {
         let first = clause.field.unwrap_or(criteria.first_col);
         let last = clause.field.unwrap_or(criteria.last_col);
         let operator = clause.operator;
         let operand = if operator == FilterOperator::Contains { filter_pattern(&clause.query) } else { clause.query.clone() };
         for col in first..=last {
             output.push_str("<table:filter-condition");
-            attr("table:field-number", &(col - criteria.first_col).to_string(), &mut output);
-            attr("table:data-type", if operator.numeric() { "number" } else { "text" }, &mut output);
+            attr("table:field-number", &(col - criteria.first_col).to_string(), output);
+            attr("table:data-type", if operator.numeric() { "number" } else { "text" }, output);
             if !operator.numeric() {
-                attr("table:case-sensitive", if clause.case_sensitive { "true" } else { "false" }, &mut output);
+                attr("table:case-sensitive", if clause.case_sensitive { "true" } else { "false" }, output);
             }
-            attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, &mut output);
-            attr("table:value", &operand, &mut output);
+            attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, output);
+            attr("table:value", &operand, output);
             output.push_str("/>");
         }
     }
-    if grouped {
+    if let Some(group) = group {
         output.push_str("</");
         output.push_str(group);
         output.push('>');
     }
-    output.push_str("</table:filter>");
-    output
 }
 
 fn write_database_child(body: &str, child: &str, replacement: &str, insert_before: Option<&[&str]>, out: &mut String) -> Result<(), String> {
