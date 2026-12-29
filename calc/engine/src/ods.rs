@@ -2589,7 +2589,8 @@ fn chart_kind(kind: u32) -> Result<ChartKind, String> {
         2 => Ok(ChartKind::HorizontalBar),
         3 => Ok(ChartKind::Area { stacked: false }),
         4 => Ok(ChartKind::Area { stacked: true }),
-        _ => Err("Choose a column, bar, line or area chart.".into()),
+        5 => Ok(ChartKind::Pie),
+        _ => Err("Choose a column, bar, line, area or pie chart.".into()),
     }
 }
 
@@ -2628,6 +2629,7 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         ChartKind::HorizontalBar => ("bar", true),
         ChartKind::Line => ("line", false),
         ChartKind::Area { .. } => ("area", false),
+        ChartKind::Pie => ("circle", false),
     };
     let stacking = match kind {
         ChartKind::Area { stacked: true } => " chart:stacked=\"true\"",
@@ -2656,7 +2658,9 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
     chart.push_str(r#"/></chart:axis><chart:axis chart:dimension="y" chart:name="primary-y">"#);
     if let Some(titles) = axes { write_chart_title(&titles[1], &mut chart); }
     chart.push_str("</chart:axis>");
-    for col in source.c1 + 1..=source.c2 {
+    // A column inserted between the two inputs moves the value series to the right edge.
+    let first_series = if matches!(kind, ChartKind::Pie) { source.c2 } else { source.c1 + 1 };
+    for col in first_series..=source.c2 {
         let label = Area { c1: col, c2: col, r2: source.r1, ..source };
         let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
         chart.push_str("<chart:series");
@@ -2803,6 +2807,9 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     let (height, width) = wb.sheets[0].extent();
     if height < 2 || width < 2 {
         return Err("Select categories and at least one numeric series.".into());
+    }
+    if matches!(kind, ChartKind::Pie) && width != 2 {
+        return Err("A pie chart needs one category column and one value column.".into());
     }
     let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
     let content = chart_content(wb, source, kind, "", None, None);
@@ -4337,6 +4344,9 @@ pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area
     if source.r2 <= source.r1 || source.c2 <= source.c1 {
         return Err("Select headings, categories and at least one series of values.".into());
     }
+    if matches!(kind, ChartKind::Pie) && source.c2 - source.c1 != 1 {
+        return Err("A pie chart needs one category column and one value column.".into());
+    }
     if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
         return Err("Select up to 500 categories and 24 series.".into());
     }
@@ -4834,6 +4844,7 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
         ChartKind::Column | ChartKind::HorizontalBar => "chart:bar",
         ChartKind::Line => "chart:line",
         ChartKind::Area { .. } => "chart:area",
+        ChartKind::Pie => return Err("Use Insert chart to create a pie chart.".into()),
     };
     let mut series = 0;
     loop {

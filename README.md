@@ -277,10 +277,11 @@ What it does:
   report and its native definition in one undo step. **Refresh pivot** updates
   the report from its source before and after the file is saved.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar,
-  line, area or stacked area chart whose series refer to the result cells. Linked charts
+  line, area, stacked area or single-series pie chart whose series refer to the result cells. Linked charts
   appear at their saved worksheet positions and reflect edits to their source cells.
   These chart types also render the data stored in their own ODS chart objects.
-  Imported single-series pie, XY scatter and radar charts also appear in the worksheet.
+  Single-series pie charts can also be inserted directly. Imported single-series
+  XY scatter and radar charts also appear in the worksheet.
   Native candlestick charts with complete open, low, high and close data also
   render in place. **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
