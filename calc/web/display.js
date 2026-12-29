@@ -21,8 +21,8 @@ const CalcDisplay = (() => {
   const is = (node, prefix, name) => node.namespaceURI === ns[prefix] && node.localName === name;
   const all = (node, prefix, name) => Array.from(node?.getElementsByTagNameNS(ns[prefix], name) || []);
   const compatible = { fo: 'http://www.w3.org/1999/XSL/Format', svg: 'http://www.w3.org/2000/svg' };
-  const attr = (node, prefix, name) => node.getAttributeNS(ns[prefix], name)
-    || (compatible[prefix] ? node.getAttributeNS(compatible[prefix], name) : '') || '';
+  const attr = (node, prefix, name) => node?.getAttributeNS(ns[prefix], name)
+    || (compatible[prefix] ? node?.getAttributeNS(compatible[prefix], name) : '') || '';
   const integer = (value, fallback, min, max) => {
     const number = Number(value);
     return value && Number.isSafeInteger(number) ? Math.max(min, Math.min(max, number)) : fallback;
@@ -103,6 +103,26 @@ const CalcDisplay = (() => {
 
   async function readSheet(table, pause) {
     const rows = [], columns = [], merges = [], rowStyles = [];
+    const cellCharts = new Map();
+    const objects = [];
+    for (const node of all(table, 'draw', 'object')) {
+      const frame = node.parentElement;
+      const name = attr(frame, 'draw', 'name'), path = attr(node, 'xlink', 'href');
+      if (!/^(?:\.\/)?[^:/\\]+$/.test(path)) continue;
+      const object = { name, path };
+      const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(key => measure(attr(frame, 'svg', key)));
+      if (is(frame, 'draw', 'frame') && width > 0 && height > 0) {
+        const placement = { x: x ?? 0, y: y ?? 0, width, height };
+        const parent = frame.parentElement;
+        if (is(parent, 'table', 'shapes')) object.placement = placement;
+        else if (is(parent, 'table', 'table-cell')) {
+          const positions = cellCharts.get(parent) || [];
+          positions.push({ object, placement });
+          cellCharts.set(parent, positions);
+        }
+      }
+      objects.push(object);
+    }
     let rowIndex = 0, colIndex = 0, visitedRows = 0, visitedCells = 0;
     async function readEntries(node) {
       for (const child of node.children) {
@@ -131,6 +151,12 @@ const CalcDisplay = (() => {
               if (delay) await delay;
             }
             if (!is(cell, 'table', 'table-cell') && !is(cell, 'table', 'covered-table-cell')) continue;
+            const anchoredCharts = cellCharts.size ? cellCharts.get(cell) : undefined;
+            if (anchoredCharts) {
+              for (const { object, placement } of anchoredCharts) {
+                object.placement = { ...placement, row: rowIndex, column: c };
+              }
+            }
             const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));
             const style = attr(cell, 'table', 'style-name');
             const validation = attr(cell, 'table', 'content-validation-name');
@@ -165,10 +191,6 @@ const CalcDisplay = (() => {
       }
     }
     await readEntries(table);
-    const objects = all(table, 'draw', 'object').map(node => ({
-      name: attr(node.parentNode, 'draw', 'name'),
-      path: attr(node, 'xlink', 'href'),
-    })).filter(item => /^(?:\.\/)?[^:/\\]+$/.test(item.path));
     return { name: attr(table, 'table', 'name'), rows, columns, merges, rowStyles, objects };
   }
 

@@ -2665,14 +2665,21 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
     }
 }
 
+pub(crate) fn inserted_chart_geometry(source: Area, order: usize) -> [u32; 4] {
+    [((source.c2 + 2) * 30).max(120), order as u32 * 100 + 5, 160, 90]
+}
+
 fn chart_part_document(path: &str, source: Area, content: String, name: &str, order: usize, ranges: &str) -> ChartPart {
     let object = path.strip_suffix("/content.xml").expect("chart part name");
     let mut frame = String::from(r#"<draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
         xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
-        xmlns:xlink="http://www.w3.org/1999/xlink" svg:width="16cm" svg:height="9cm""#);
+        xmlns:xlink="http://www.w3.org/1999/xlink""#);
+    let [x, y, width, height] = inserted_chart_geometry(source, order).map(|millimetres| millimetres as f64 / 10.0);
+    attr("svg:width", &format!("{width}cm"), &mut frame);
+    attr("svg:height", &format!("{height}cm"), &mut frame);
     attr("draw:name", name, &mut frame);
-    attr("svg:x", &format!("{}cm", ((source.c2 + 2) * 3).max(12)), &mut frame);
-    attr("svg:y", &format!("{}.5cm", order * 10), &mut frame);
+    attr("svg:x", &format!("{x}cm"), &mut frame);
+    attr("svg:y", &format!("{y}cm"), &mut frame);
     frame.push_str(r#"><draw:object xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#);
     attr("xlink:href", &format!("./{object}"), &mut frame);
     attr("draw:notify-on-update-of-ranges", ranges, &mut frame);

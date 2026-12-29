@@ -404,18 +404,27 @@ pub extern "C" fn wb_info() {
         s.push(']');
         s.push_str(",\"insertedCharts\":[");
         let mut charts: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| {
-            Some((change.source?.sheet, path.strip_suffix("/content.xml")?, change.title.as_deref()))
+            Some((change.source?, path.strip_suffix("/content.xml")?, change.title.as_deref()))
         }).collect();
-        charts.sort_unstable_by_key(|(sheet, path, _)| (*sheet, *path));
-        for (i, (sheet, path, title)) in charts.into_iter().enumerate() {
+        charts.sort_unstable_by_key(|(source, path, _)| (source.sheet, *path));
+        let mut chart_sheet = None;
+        let mut order = 0;
+        for (i, (source, path, title)) in charts.into_iter().enumerate() {
             if i != 0 {
                 s.push(',');
             }
+            let sheet = source.sheet;
+            if chart_sheet != Some(sheet) {
+                chart_sheet = Some(sheet);
+                order = 0;
+            }
+            let [x, y, width, height] = ods::inserted_chart_geometry(source, order);
+            order += 1;
             s.push_str(&format!("[{sheet},"));
             json_string(path, &mut s);
             s.push(',');
             json_string(title.unwrap_or(""), &mut s);
-            s.push(']');
+            s.push_str(&format!(",[{x},{y},{width},{height}]]"));
         }
         s.push(']');
         s.push_str(",\"resizedPivots\":[");
