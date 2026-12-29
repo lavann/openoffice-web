@@ -548,6 +548,18 @@ pub unsafe extern "C" fn wb_validation(
     count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
 }
 
+/// Converts a validation operand between the worksheet editor and OpenFormula.
+/// # Safety
+/// The input buffer must contain len readable UTF-8 bytes of a formula body.
+#[no_mangle]
+pub unsafe extern "C" fn wb_validation_formula(from_file: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|w| {
+        let text = w.borrow().validation_formula_text(input(ptr, len), from_file != 0)?;
+        out(text.into_bytes());
+        Ok(1)
+    }))
+}
+
 /// Applies an authored numeric rule and its alert text.
 /// # Safety
 /// The buffer must contain condition-newline-title-newline-message in UTF-8.

@@ -1784,7 +1784,7 @@ fn iterative_selectors_follow_fixed_indirect_and_offset_inputs() {
 }
 
 #[test]
-fn formula_validation_bounds_recalculate_and_follow_moved_references() {
+fn formula_validation_bounds_recalculate_at_saved_coordinates_after_insertion() {
     let mut wb = Workbook::new();
     for (address, value) in [("A1", "15"), ("A2", "17"), ("F1", "10"), ("G1", "2"), ("H1", "4")] {
         set(&mut wb, address, value);
@@ -1795,17 +1795,60 @@ fn formula_validation_bounds_recalculate_and_follow_moved_references() {
         let input = format!("{lower}\n{upper}\n{value}");
         unsafe { calc_engine::wb_set_in_numeric_comparison(0, row, 0, whole, 0, operator, input.as_ptr(), input.len()) }
     };
-    let limit = "of-original:SUM([.$F$1];[.$G$1])";
-    let upper = "of-original:[.$F$1]+2*[.$H$1]";
+    let limit = "of:SUM([.$F$1];[.$G$1])";
+    let upper = "of:[.$F$1]+2*[.$H$1]";
     assert_eq!(compare(0, 1, 6, limit, "", "12"), -1);
     assert!(compare(0, 1, 6, limit, "", "13") >= 0);
     assert_eq!(compare(1, 0, 0, limit, upper, "11"), -1);
     assert!(compare(1, 0, 0, limit, upper, "18") >= 0);
     assert!(calc_engine::wb_lines(0, 1, 0, 1, 1) >= 0);
+    assert_eq!(compare(1, 1, 6, limit, "", "0"), -1);
+    assert!(compare(1, 1, 6, limit, "", "1") >= 0);
+    assert_eq!(compare(1, 1, 6, "of:[.$F$1]", "", "0"), -1);
+    assert!(compare(1, 1, 6, "of:[.$F$1]", "", "1") >= 0);
     let new_source = b"5";
-    assert!(unsafe { calc_engine::wb_set(0, 1, 6, new_source.as_ptr(), new_source.len()) } >= 0);
-    assert_eq!(compare(1, 1, 6, limit, "", "14"), -1);
-    assert!(compare(1, 1, 6, limit, "", "16") >= 0);
+    assert!(unsafe { calc_engine::wb_set(0, 0, 6, new_source.as_ptr(), new_source.len()) } >= 0);
+    assert_eq!(compare(1, 1, 6, limit, "", "5"), -1);
+    assert!(compare(1, 1, 6, limit, "", "6") >= 0);
+}
+
+#[test]
+fn validation_formula_editor_translates_absolute_references_and_closed_strings() {
+    let file = ods::save(&Workbook::new());
+    assert_eq!(unsafe { calc_engine::wb_load(file.as_ptr(), file.len()) }, 1);
+    let translate = |format, body: &str| {
+        let result = unsafe { calc_engine::wb_validation_formula(format, body.as_ptr(), body.len()) };
+        let raw = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+        (result, std::str::from_utf8(raw).unwrap().to_owned())
+    };
+    let native = "SUM([.$F$1:.$F$3])+LEN(\"[.$A$1]\")";
+    assert_eq!(translate(0, "SUM($F$1:$F$3)+LEN(\"[.$A$1]\")"), (1, native.into()));
+    assert_eq!(translate(0, "SUM(F1:$F$3)").0, -1);
+    assert_eq!(translate(0, "SUM(").0, -1);
+    assert_eq!(translate(0, "IMPORTEDMACRO($F$1)").0, -1);
+    assert!(calc_engine::wb_lines(0, 1, 0, 1, 1) >= 0);
+    assert_eq!(translate(1, native), (1, "SUM($F$1:$F$3)+LEN(\"[.$A$1]\")".into()));
+}
+
+#[test]
+fn imported_formula_validation_preserves_its_saved_coordinates() {
+    use calc_engine::workbook::{Area, LineOp};
+    let mut workbook = Workbook::new();
+    let condition = "cell-content-is-whole-number() and cell-content()>SUM([.$F$1:.$G$1])+LEN(\"[.$A$1]\")";
+    let target = Area { sheet: 0, r1: 0, c1: 0, r2: 0, c2: 0 };
+    workbook.set_validation(target, condition).unwrap();
+    let initial = ods::save(&workbook);
+    let content = zip::Zip::open(&initial).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    let xml = String::from_utf8(content).unwrap().replace("<table:content-validation ",
+        "<table:content-validation table:base-cell-address=\"Sheet1.A1\" ");
+    let original = ods::Original { package: package(&xml), sheets: 1 };
+    let mut workbook = ods::load(&original.package).unwrap().wb;
+    workbook.edit_lines(LineOp { sheet: 0, rows: true, at: 0, n: 1, insert: true }).unwrap();
+    let output = ods::save_patched(&mut workbook, &original).unwrap();
+    let content = zip::Zip::open(&output).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    let xml = std::str::from_utf8(&content).unwrap();
+    assert!(xml.contains("table:base-cell-address=\"Sheet1.A1\""));
+    assert!(xml.contains("SUM([.$F$1:.$G$1])+LEN(&quot;[.$A$1]&quot;)"));
 }
 
 #[test]
@@ -2365,7 +2408,7 @@ fn paired_statistics_use_numeric_pairs_and_openoffice_shape_rules() {
 
 
 #[test]
-fn authored_numeric_limits_follow_inserted_columns() {
+fn authored_numeric_limits_keep_their_coordinates_after_column_insertion() {
     use calc_engine::workbook::{Area, LineOp};
 
     let mut wb = Workbook::new();
@@ -2375,8 +2418,7 @@ fn authored_numeric_limits_follow_inserted_columns() {
     set(&mut wb, "B1", "1");
     set(&mut wb, "C1", "10");
     wb.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
-    assert_eq!(wb.validations[&0].condition,
-        "cell-content-is-whole-number() and cell-content-is-between([Sheet1.$C$1],[Sheet1.$D$1])");
+    assert_eq!(wb.validations[&0].condition, condition);
     wb.undo().unwrap();
     assert_eq!(wb.validations[&0].condition, condition);
 }
