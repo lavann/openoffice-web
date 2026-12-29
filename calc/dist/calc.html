@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-IYH2iZpbIOPi7TeU3W9EdgHF6rGdUhLhE9cizu+91jI=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-OcQ22A5l2eh7gxVuLzjEUOiswkPGlHJbibbFidJ8Z3c=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -258,27 +258,27 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <option value="list">Values from a list</option>
       <option value="range">Values from cells</option>
       <option value="length">Maximum text length</option>
-      <option value="date">Date range</option>
-      <option value="time">Time range</option>
+      <option value="date">Date</option>
+      <option value="time">Time</option>
+    </select></label>
+    <label id="validationComparisonLabel">Condition <select id="validationComparison">
+      <option value="between">Between</option><option value="outside">Not between</option>
+      <option value="=">Equal to</option><option value="!=">Not equal to</option>
+      <option value="&lt;">Less than</option><option value="&lt;=">At most</option>
+      <option value="&gt;">Greater than</option><option value="&gt;=">At least</option>
     </select></label>
     <div id="validationBounds">
-      <label id="validationComparisonLabel">Condition <select id="validationComparison">
-        <option value="between">Between</option><option value="outside">Not between</option>
-        <option value="=">Equal to</option><option value="!=">Not equal to</option>
-        <option value="&lt;">Less than</option><option value="&lt;=">At most</option>
-        <option value="&gt;">Greater than</option><option value="&gt;=">At least</option>
-      </select></label>
       <label id="validationMinLabel"><span id="validationMinText">Minimum</span> <input id="validationMin" type="text" maxlength="512" autocomplete="off"></label>
       <label id="validationMaxLabel">Maximum <input id="validationMax" type="text" maxlength="512" autocomplete="off"></label>
       <p id="validationBoundsHint" hidden>Use a number, a cell address or a formula. Use $ to fix a row or column.</p>
     </div>
     <div id="validationDates" hidden>
-      <label>First date <input type="date" id="validationFirstDate"></label>
-      <label>Last date <input type="date" id="validationLastDate"></label>
+      <label><span id="validationFirstDateText">First date</span> <input type="date" id="validationFirstDate"></label>
+      <label id="validationLastDateLabel">Last date <input type="date" id="validationLastDate"></label>
     </div>
     <div id="validationTimes" hidden>
-      <label>Earliest time <input type="time" step="1" id="validationFirstTime"></label>
-      <label>Latest time <input type="time" step="1" id="validationLastTime"></label>
+      <label><span id="validationFirstTimeText">Earliest time</span> <input type="time" step="1" id="validationFirstTime"></label>
+      <label id="validationLastTimeLabel">Latest time <input type="time" step="1" id="validationLastTime"></label>
     </div>
     <label id="validationListLabel" hidden>One value per line
       <textarea id="validationList" rows="5" cols="30" maxlength="4000"></textarea>
@@ -2400,13 +2400,6 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       formula: 'DATE(' + [y, m, d].join(';') + ')' };
   }
 
-  function dateRuleBounds(rule) {
-    const match = /cell-content-is-(not-)?between\(\s*(DATE\(\d+;\d+;\d+\))\s*[,;]\s*(DATE\(\d+;\d+;\d+\))\s*\)/i.exec(rule);
-    if (!match) return null;
-    const first = calendarDate(match[2]), last = calendarDate(match[3]);
-    return first && last ? { first, last, invert: !!match[1] } : null;
-  }
-
   function clockTime(input) {
     const literal = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(input);
     const formula = /^TIME\((\d{1,2});(\d{1,2});(\d{1,2})\)$/i.exec(input);
@@ -2418,11 +2411,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       formula: 'TIME(' + parts.join(';') + ')' };
   }
 
-  function timeRuleBounds(rule) {
-    const match = /cell-content-is-(not-)?between\(\s*(TIME\(\d+;\d+;\d+\))\s*[,;]\s*(TIME\(\d+;\d+;\d+\))\s*\)/i.exec(rule);
-    if (!match) return null;
-    const first = clockTime(match[2]), last = clockTime(match[3]);
-    return first && last ? { first, last, invert: !!match[1] } : null;
+  function temporalValidationCriteria(rule, parse) {
+    const criteria = numericValidationCriteria(rule);
+    if (!criteria) return null;
+    const [first, last] = criteria.values.map(value => value ? parse(value) : null);
+    return first && (!criteria.values[1] || last) ? { comparison: criteria.comparison, first, last } : null;
   }
 
   // Check the input before the spreadsheet interprets it.
@@ -2446,18 +2439,16 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (rule.rule.includes('cell-content-is-date()')) {
       const parsed = calendarDate(input);
       if (!parsed || !/^\d{4}-\d{2}-\d{2}$/.test(input)) return error;
-      const bounds = dateRuleBounds(rule.rule);
+      const bounds = temporalValidationCriteria(rule.rule, calendarDate);
       if (!bounds) return '';
-      const inside = parsed.iso >= bounds.first.iso && parsed.iso <= bounds.last.iso;
-      return inside !== bounds.invert ? '' : error;
+      return comparisonAccepts(bounds.comparison, parsed.iso, bounds.first.iso, bounds.last?.iso) ? '' : error;
     }
     if (rule.rule.includes('cell-content-is-time()')) {
       const parsed = clockTime(input);
       if (!parsed || !input.includes(':')) return error;
-      const bounds = timeRuleBounds(rule.rule);
+      const bounds = temporalValidationCriteria(rule.rule, clockTime);
       if (!bounds) return '';
-      const inside = parsed.normalized >= bounds.first.normalized && parsed.normalized <= bounds.last.normalized;
-      return inside !== bounds.invert ? '' : error;
+      return comparisonAccepts(bounds.comparison, parsed.normalized, bounds.first.normalized, bounds.last?.normalized) ? '' : error;
     }
     const value = Number(input);
     if (rule.rule.includes('cell-content-is-whole-number()') && !Number.isInteger(value)) return error;
@@ -3525,11 +3516,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return { comparison: comparison[1] === '<>' ? '!=' : comparison[1], values: [comparison[2], ''] };
   }
 
-  function numericComparisonAccepts(comparison, value, first, last) {
-    if (!Number.isFinite(value) || !Number.isFinite(first)) return false;
+  function comparisonAccepts(comparison, value, first, last) {
     switch (comparison) {
-      case 'between': return Number.isFinite(last) && first <= value && value <= last;
-      case 'outside': return Number.isFinite(last) && (value < first || value > last);
+      case 'between': return first <= value && value <= last;
+      case 'outside': return value < first || value > last;
       case '=': return value === first;
       case '!=': return value !== first;
       case '<': return value < first;
@@ -3538,6 +3528,20 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       case '>=': return value >= first;
       default: return false;
     }
+  }
+
+  function numericComparisonAccepts(comparison, value, first, last) {
+    return Number.isFinite(value) && Number.isFinite(first)
+      && (!['between', 'outside'].includes(comparison) || Number.isFinite(last))
+      && comparisonAccepts(comparison, value, first, last);
+  }
+
+  function validationComparisonRule(comparison, first, last) {
+    if (comparison === 'between' || comparison === 'outside') {
+      const name = comparison === 'between' ? 'between' : 'not-between';
+      return `cell-content-is-${name}(${first},${last})`;
+    }
+    return 'cell-content()' + comparison + first;
   }
 
   function validationBase(rule) {
@@ -4410,6 +4414,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const listRange = $('validationRange');
     const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
     const numeric = () => type.value === 'decimal' || type.value === 'whole';
+    const temporal = () => type.value === 'date' || type.value === 'time';
     const interval = () => comparison.value === 'between' || comparison.value === 'outside';
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
@@ -4421,16 +4426,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
     $('validationTitle').textContent = 'Validation for ' + nameBox.value;
     const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
-    const dates = dateRuleBounds(current?.rule || '');
-    const times = timeRuleBounds(current?.rule || '');
+    const isDate = current?.rule.includes('cell-content-is-date()');
+    const isTime = current?.rule.includes('cell-content-is-time()');
+    const dates = isDate && temporalValidationCriteria(current.rule, calendarDate);
+    const times = isTime && temporalValidationCriteria(current.rule, clockTime);
     const listAddress = validityRangeAddress(current?.rule || '');
-    type.value = times ? 'time' : dates ? 'date' : length ? 'length' : listAddress ? 'range'
+    type.value = isTime ? 'time' : isDate ? 'date' : length ? 'length' : listAddress ? 'range'
       : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
     const liveList = validityRange(current);
     listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
     const numericLimits = numeric() && numericValidationCriteria(current?.rule || '');
-    comparison.value = numericLimits?.comparison || 'between';
+    comparison.value = numericLimits?.comparison || dates?.comparison || times?.comparison || 'between';
     const base = current ? validationBase(current) : null;
     const [minimum, maximum] = numericLimits
       ? await Promise.all(numericLimits.values.map(limit => validationBoundLabel(limit, base, range)))
@@ -4439,23 +4446,29 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     min.value = minimum;
     max.value = maximum;
     firstDate.value = dates?.first.iso || '';
-    lastDate.value = dates?.last.iso || '';
+    lastDate.value = dates?.last?.iso || '';
     firstTime.value = times?.first.normalized || '';
-    lastTime.value = times?.last.normalized || '';
+    lastTime.value = times?.last?.normalized || '';
     status.textContent = '';
     type.onchange = comparison.onchange = () => {
       const otherInput = ['list', 'range', 'date', 'time'].includes(type.value);
       $('validationBounds').hidden = otherInput;
       $('validationAlertOptions').hidden = !numeric();
       $('validationBoundsHint').hidden = !numeric();
-      $('validationComparisonLabel').hidden = !numeric();
-      comparison.disabled = !numeric();
+      $('validationComparisonLabel').hidden = !numeric() && !temporal();
+      comparison.disabled = !numeric() && !temporal();
       $('validationRangeLabel').hidden = type.value !== 'range';
       listRange.disabled = type.value !== 'range';
       $('validationTimes').hidden = type.value !== 'time';
-      firstTime.disabled = lastTime.disabled = type.value !== 'time';
+      $('validationLastTimeLabel').hidden = !interval();
+      $('validationFirstTimeText').textContent = interval() ? 'Earliest time' : 'Time';
+      firstTime.disabled = type.value !== 'time';
+      lastTime.disabled = firstTime.disabled || !interval();
       $('validationDates').hidden = type.value !== 'date';
-      firstDate.disabled = lastDate.disabled = type.value !== 'date';
+      $('validationLastDateLabel').hidden = !interval();
+      $('validationFirstDateText').textContent = interval() ? 'First date' : 'Date';
+      firstDate.disabled = type.value !== 'date';
+      lastDate.disabled = firstDate.disabled || !interval();
       $('validationListLabel').hidden = type.value !== 'list';
       $('validationMinLabel').hidden = type.value === 'length';
       $('validationMinText').textContent = numeric() && !interval() ? 'Value' : 'Minimum';
@@ -4484,22 +4497,17 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           status.textContent = error.message;
           event.preventDefault();
         }
-      } else if (type.value === 'time') {
-        const first = clockTime(firstTime.value), last = clockTime(lastTime.value);
-        if (!first || !last || first.normalized > last.normalized) {
-          status.textContent = 'Enter a valid earliest and latest time.';
+      } else if (temporal()) {
+        const isTime = type.value === 'time';
+        const parse = isTime ? clockTime : calendarDate;
+        const first = parse(isTime ? firstTime.value : firstDate.value);
+        const last = interval() ? parse(isTime ? lastTime.value : lastDate.value) : null;
+        if (!first || (interval() && (!last || (first.normalized || first.iso) > (last.normalized || last.iso)))) {
+          status.textContent = isTime ? 'Enter valid times for the selected condition.' : 'Enter valid dates for the selected condition.';
           event.preventDefault();
           return;
         }
-        rule = 'cell-content-is-time() and cell-content-is-between(' + first.formula + ',' + last.formula + ')';
-      } else if (type.value === 'date') {
-        const first = calendarDate(firstDate.value), last = calendarDate(lastDate.value);
-        if (!first || !last || first.iso > last.iso) {
-          status.textContent = 'Enter a valid first and last date.';
-          event.preventDefault();
-          return;
-        }
-        rule = 'cell-content-is-date() and cell-content-is-between(' + first.formula + ',' + last.formula + ')';
+        rule = 'cell-content-is-' + type.value + '() and ' + validationComparisonRule(comparison.value, first.formula, last?.formula);
       } else if (type.value === 'length') {
         const upper = Number(max.value);
         if (max.value === '' || !Number.isSafeInteger(upper) || upper < 0 || upper > 65535) {
@@ -4520,16 +4528,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
             interval() ? validationBoundInput(max.value, whole) : undefined,
           ]);
           if (!dialog.open || dialog.onclose !== closeHandler || version !== documentVersion) return;
-          let criterion;
-          if (last !== undefined) {
-            if (typeof first === 'number' && typeof last === 'number' && first > last) {
-              throw new Error('The minimum must be at or below the maximum.');
-            }
-            criterion = 'cell-content-is-' + (operator === 'outside' ? 'not-between' : 'between') + '(' + first + ',' + last + ')';
-          } else {
-            criterion = 'cell-content()' + operator + first;
+          if (typeof first === 'number' && typeof last === 'number' && first > last) {
+            throw new Error('The minimum must be at or below the maximum.');
           }
-          rule = 'cell-content-is-' + kind + '-number() and ' + criterion;
+          rule = 'cell-content-is-' + kind + '-number() and ' + validationComparisonRule(operator, first, last);
           dialog.close('apply');
         } catch (error) {
           status.textContent = error.message;
