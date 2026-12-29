@@ -505,13 +505,18 @@
       const temporal = /cell-content-is-(?:date|time)\(\)/.test(rule.rule);
       const length = textLengthCriteria(rule.rule);
       const entries = rule.entries?.length ? rule.entries : null;
-      const range = validityRange(rule, true);
-      if (!numeric && !temporal && !length && !entries && !range) return;
+      const range = validityRange(rule, row, column, true);
+      const relativeList = isRelativeList(validityRangeAddress(rule.rule));
+      if (!numeric && !temporal && !length && !entries && !range && !relativeList) return;
       const cell = cells.get(key);
       const raw = cell?.raw || (cell?.kind === 'b' ? (cell.text === 'TRUE' ? '1' : '0') : '');
       const blank = !raw && !cell?.text;
       if (blank) {
         if (!rule.allowEmpty) invalid.add(key);
+        return;
+      }
+      if (relativeList && !range) {
+        invalid.add(key);
         return;
       }
       if (length) {
@@ -1114,10 +1119,15 @@
     const changed = text !== editInitial && !(editInitial === null && text === '');
     const validate = changed || editTouched;
     const validation = validate ? cellDetails(r, c).validation : null;
-    const error = validate ? validationError(validation, text, true) : '';
+    let error = validate ? validationError(validation, text, true) : '';
     const needsCheck = !error && (validation?.advice || (!changed && validation?.stop));
     const checkBounds = needsCheck ? validityWorkbookBounds(validation) : null;
-    const checkList = needsCheck ? validityRange(validation, true) : null;
+    const list = validityRange(validation, r, c, true);
+    const checkList = needsCheck ? list : null;
+    if (!error && (validation?.stop || validation?.advice) && !list &&
+        isRelativeList(validityRangeAddress(validation.rule)) && (text || !validation.allowEmpty)) {
+      error = validityFailureMessage(validation, 'The allowed range falls outside the sheet.');
+    }
     const checkLiteral = !error && (validation?.stop || validation?.advice) &&
       validation.entries?.length && !text.startsWith('=');
     if ((error && validation.advice) || checkBounds || checkList || checkLiteral) {
@@ -1168,7 +1178,7 @@
   function applyEdit(text, r, c, move, validation, changed) {
     if (changed) {
       const t0 = performance.now();
-      const source = validityRange(validation);
+      const source = validityRange(validation, r, c);
       const bounds = validation?.stop ? validityWorkbookBounds(validation) : null;
       let edit;
       if (source) {
@@ -1804,8 +1814,9 @@
   }
 
   function validityRangeAddress(rule) {
-    const range = /^cell-content-is-in-list\(\s*\[([^\[\]]+)\]\s*\)$/i.exec(rule)?.[1];
-    return range && range.split(':').every(ref => /\$[a-z]+\$\d+$/i.test(ref)) ? range : '';
+    const source = /^cell-content-is-in-list\(\s*(\[[^\[\]]+\])\s*\)$/i.exec(rule)?.[1];
+    return source && (absoluteValidationRange.test(source) || localValidationRange.test(source))
+      ? source.slice(1, -1) : '';
   }
 
   function absoluteRangeAddress(cells) {
@@ -1971,11 +1982,34 @@
     return '[' + absoluteCellAddress(source, r, c) + ']';
   }
 
-  function validityRange(validation, diagnose = false) {
+  function isRelativeList(range) {
+    return range && localValidationRange.test('[' + range + ']') &&
+      range.split(':').some(ref => !/^\.\$[a-z]+\$\d+$/i.test(ref));
+  }
+
+  function relativeListAt(range, rowOffset, columnOffset) {
+    return range.split(':').map(ref => {
+      const [, fixedColumn, , fixedRow] = /^\.(\$?)([a-z]+)(\$?)(\d+)$/i.exec(ref);
+      const { r, c } = localRange(ref);
+      const row = r + (fixedRow ? 0 : rowOffset);
+      const column = c + (fixedColumn ? 0 : columnOffset);
+      if (row < 0 || row >= MAX_ROW || column < 0 || column >= MAX_COL) {
+        throw new Error('The allowed range falls outside the sheet.');
+      }
+      return '.' + fixedColumn + colName(column) + fixedRow + (row + 1);
+    }).join(':');
+  }
+
+  function validityRange(validation, row, column, diagnose = false) {
     if (!validation || (!diagnose && !validation.stop)) return null;
     const range = validityRangeAddress(validation.rule);
     if (!range) return null;
     try {
+      if (isRelativeList(range)) {
+        const base = validationBase(validation);
+        if (!base) return null;
+        return localRange(relativeListAt(range, row - base.r, column - base.c));
+      }
       return validation.authored ? localRange(range) : currentLocalRange(range);
     } catch {
       return null;
@@ -3416,6 +3450,7 @@
     const comparison = $('validationComparison');
     const formulaLimits = $('validationFormulaLimits');
     const listRange = $('validationRange');
+    const relativeList = $('validationRelativeList');
     const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
     const numeric = () => type.value === 'decimal' || type.value === 'whole';
     const temporal = () => type.value === 'date' || type.value === 'time';
@@ -3440,12 +3475,16 @@
     type.value = isTime ? 'time' : isDate ? 'date' : length ? 'length' : listAddress ? 'range'
       : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
-    const liveList = validityRange(current, true);
-    listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
+    const base = current ? validationBase(current) : null;
+    const liveList = validityRange(current, range.r1, range.c1, true);
+    relativeList.checked = !!isRelativeList(listAddress);
+    listRange.value = relativeList.checked
+      ? (base && liveList ? relativeListAt(listAddress, range.r1 - base.r, range.c1 - base.c) : listAddress)
+        .split(':').map(ref => ref.slice(1)).join(':')
+      : liveList ? absoluteRangeAddress(liveList) : listAddress;
     formulaLimits.checked = !!(isDate && !dates || isTime && !times);
     const workbookLimits = (numeric() || formulaLimits.checked) && numericValidationCriteria(current?.rule || '');
     comparison.value = workbookLimits?.comparison || dates?.comparison || times?.comparison || length?.comparison || 'between';
-    const base = current ? validationBase(current) : null;
     const [minimum, maximum] = workbookLimits
       ? await Promise.all(workbookLimits.values.map(limit => validationBoundLabel(limit, base, range)))
       : [limits?.[1] || '', limits?.[2] || ''];
@@ -3467,6 +3506,7 @@
       comparison.disabled = !numeric() && !temporal() && !textLength();
       $('validationRangeLabel').hidden = type.value !== 'range';
       listRange.disabled = type.value !== 'range';
+      $('validationRelativeListLabel').hidden = listRange.disabled;
       $('validationTimes').hidden = type.value !== 'time' || formulaMode;
       $('validationLastTimeLabel').hidden = !interval();
       $('validationFirstTimeText').textContent = interval() ? 'Earliest time' : 'Time';
@@ -3505,7 +3545,15 @@
         rule = 'cell-content-is-in-list(' + entries.map(s => '"' + s.replaceAll('"', '""') + '"').join(';') + ')';
       } else if (type.value === 'range') {
         try {
-          const address = absoluteRangeAddress(localRange(listRange.value.trim()));
+          const typed = listRange.value.trim();
+          let address;
+          if (relativeList.checked) {
+            address = typed.split(':').map(ref => ref.startsWith('.') ? ref : '.' + ref).join(':');
+            if (!isRelativeList(address)) throw new Error('Enter a range on this sheet with at least one relative row or column.');
+            localRange(address);
+          } else {
+            address = absoluteRangeAddress(localRange(typed));
+          }
           rule = 'cell-content-is-in-list([' + address + '])';
         } catch (error) {
           status.textContent = error.message;
@@ -3557,7 +3605,7 @@
       }
     };
     dialog.onclose = async () => {
-      if (dialog.returnValue === 'cancel' || version !== documentVersion) return;
+      if (!['apply', 'remove'].includes(dialog.returnValue) || version !== documentVersion) return;
       if (dialog.returnValue === 'remove') rule = '';
       await run(rule ? 'Applied validation' : 'Removed validation', () => {
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];

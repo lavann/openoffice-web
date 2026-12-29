@@ -182,6 +182,8 @@ encrypted files remain open.
   Mark invalid data checks numeric, date, time, text-length and list rules.
   It covers recalculated values, blanks where a value is required, and live
   values in absolute-range lists, including lists on another sheet.
+  Same-sheet lists can also use relative row or column addresses. The saved base
+  cell fixes the origin, and each validated cell checks its own shifted range.
   The comment editor shows saved attribution and preserves the author, date,
   visibility and placement when the text is edited. Repeated spaces and
   paragraphs survive the ODS round trip.
