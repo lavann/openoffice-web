@@ -1550,9 +1550,34 @@ impl Workbook {
     pub(crate) fn check_range_list_members(&self, sheet: u16, list: Area, targets: &[(u32, u32)])
         -> Result<Vec<u8>, String>
     {
-        self.sheets.get(sheet as usize).ok_or("The target sheet is missing.")?;
         let choices: std::collections::HashSet<_> = self.range_list_values(list)?
             .filter_map(RangeListValue::from).collect();
+        self.check_list_members(sheet, targets, &choices)
+    }
+
+    fn literal_list_choices(&self, entries: &str) -> std::collections::HashSet<RangeListValue> {
+        let mut choices = std::collections::HashSet::new();
+        for entry in entries.split('\0') {
+            choices.insert(RangeListValue::Text(entry.to_lowercase()));
+            if let Some((value, _)) = value::recognise(entry, self.null_date) {
+                if let Some(choice) = RangeListValue::from(Value::Num(value)) {
+                    choices.insert(choice);
+                }
+            }
+        }
+        choices
+    }
+
+    pub(crate) fn check_literal_list_members(&self, sheet: u16, entries: &str,
+        targets: &[(u32, u32)],
+    ) -> Result<Vec<u8>, String> {
+        self.check_list_members(sheet, targets, &self.literal_list_choices(entries))
+    }
+
+    fn check_list_members(&self, sheet: u16, targets: &[(u32, u32)],
+        choices: &std::collections::HashSet<RangeListValue>,
+    ) -> Result<Vec<u8>, String> {
+        self.sheets.get(sheet as usize).ok_or("The target sheet is missing.")?;
         Ok(targets.iter().map(|&(row, col)| {
             let candidate = RangeListValue::from(self.value_at(sheet, row, col));
             if candidate.is_some_and(|candidate| choices.contains(&candidate)) { b'1' } else { b'0' }
@@ -1570,21 +1595,38 @@ impl Workbook {
         list: Area, allow_empty: bool,
     ) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
-        let input = self.classify(sheet, text);
-        if matches!(input, Input::Empty) && allow_empty {
+        if text.is_empty() && allow_empty {
             return Ok(());
         }
         let mut values = self.range_list_values(list)?;
-        let candidate = match input {
-            Input::Num(value, _) => RangeListValue::from(Value::Num(value)),
-            Input::Text(value) => RangeListValue::from(Value::Text(value)),
-            _ => None,
-        };
+        let candidate = self.list_input_value(sheet, text);
         let found = candidate.is_some_and(|candidate| values.any(|value| RangeListValue::from(value).as_ref() == Some(&candidate)));
         if !found {
             return Err("Enter a value from the allowed range.".into());
         }
         Ok(())
+    }
+
+    pub(crate) fn check_input_in_literal_list(&self, sheet: u16, row: u32, col: u32, text: &str,
+        entries: &str, allow_empty: bool,
+    ) -> Result<(), String> {
+        self.check_editable(sheet, row, col)?;
+        if text.is_empty() && allow_empty {
+            return Ok(());
+        }
+        let choices = self.literal_list_choices(entries);
+        if !self.list_input_value(sheet, text).is_some_and(|candidate| choices.contains(&candidate)) {
+            return Err("Enter a value from the allowed list.".into());
+        }
+        Ok(())
+    }
+
+    fn list_input_value(&self, sheet: u16, text: &str) -> Option<RangeListValue> {
+        match self.classify(sheet, text) {
+            Input::Num(value, _) => RangeListValue::from(Value::Num(value)),
+            Input::Text(value) => RangeListValue::from(Value::Text(value)),
+            _ => None,
+        }
     }
 
     pub(crate) fn validation_formula_text(&self, source: &str, from_file: bool, rows: i32, cols: i32) -> Result<String, String> {
@@ -1994,9 +2036,9 @@ impl Workbook {
         }
         if rule.alert != ValidationAlert::Stop && !(rule.condition.starts_with("cell-content-is-whole-number()")
             || rule.condition.starts_with("cell-content-is-decimal-number()")
-            || rule.condition.starts_with("cell-content-is-in-list([") && rule.condition.ends_with("])"))
+            || rule.condition.starts_with("cell-content-is-in-list(") && rule.condition.ends_with(')'))
         {
-            return Err("Warning and Information alerts are available for numeric rules and lists from cells.".into());
+            return Err("Warning and Information alerts are available for numeric and list rules.".into());
         }
         let rule = Rc::new(rule);
         let mut changes = Vec::with_capacity(count as usize);

@@ -517,16 +517,11 @@
         if (cell.kind !== 't' || !comparisonAccepts(length.comparison, cell.text.length, first, last)) invalid.add(key);
         return;
       }
-      if (entries) {
-        const candidate = cell.kind === 't' ? cell.text.toLowerCase() : null;
-        if (candidate === null || !entries.some(entry => entry.toLowerCase() === candidate)) invalid.add(key);
-        return;
-      }
-      if (range) {
-        const { source, r, c, height, width } = range;
-        const area = [source, r, c, r + height - 1, c + width - 1];
-        const id = area.join(':');
-        if (!lists.has(id)) lists.set(id, { area, targets: [] });
+      if (entries || range) {
+        const area = range ? [range.source, range.r, range.c,
+          range.r + range.height - 1, range.c + range.width - 1] : [];
+        const id = entries ? rule.rule : area.join(':');
+        if (!lists.has(id)) lists.set(id, { area, entries, targets: [] });
         lists.get(id).targets.push({ key, address: row + ',' + column });
         return;
       }
@@ -541,9 +536,10 @@
           numericComparisons.indexOf(bounds.comparison)).then(({ result }) => { if (result < 0) invalid.add(key); }));
       }
     });
-    for (const { area, targets } of lists.values()) {
-      const payload = targets.map(target => target.address).join('\n');
-      pending.push(send('wb_check_range_members', enc.encode(payload), sheet, ...area)
+    for (const { area, entries, targets } of lists.values()) {
+      const coordinates = targets.map(target => target.address).join('\n');
+      const payload = entries ? coordinates + '\0\0' + entries.join('\0') : coordinates;
+      pending.push(send(entries ? 'wb_check_literal_members' : 'wb_check_range_members', enc.encode(payload), sheet, ...area)
         .then(({ result, text }) => {
           if (result > 0) targets.forEach((target, index) => {
             if (text[index] === '0') invalid.add(target.key);
@@ -620,7 +616,7 @@
       return directEntry && requiresNumber ? error : '';
     }
     if (!input) return error;
-    if (rule.entries?.length) return rule.entries.includes(input) ? '' : error;
+    if (rule.entries?.length) return directEntry || rule.entries.includes(input) ? '' : error;
     // ODF text-length rules compare the entered text, including spaces.
     const lengthRule = textLengthCriteria(rule.rule);
     if (lengthRule) {
@@ -1033,19 +1029,30 @@
     const needsCheck = !error && (validation?.advice || (!changed && validation?.stop));
     const checkBounds = needsCheck ? validityWorkbookBounds(validation) : null;
     const checkList = needsCheck ? validityRange(validation, true) : null;
-    if ((error && validation.advice) || checkBounds || checkList) {
+    const checkLiteral = !error && (validation?.stop || validation?.advice) &&
+      validation.entries?.length && !text.startsWith('=');
+    if ((error && validation.advice) || checkBounds || checkList || checkLiteral) {
       const target = sheet, version = documentVersion;
       const current = () => version === documentVersion && target === sheet;
-      const check = checkList ? send('wb_check_range_input', enc.encode(text), target, r, c, checkList.source,
-        checkList.r, checkList.c, checkList.r + checkList.height - 1, checkList.c + checkList.width - 1,
-        Number(validation.allowEmpty)) : checkBounds && send('wb_check_numeric_comparison',
+      let check;
+      if (checkLiteral) {
+        check = send('wb_check_literal_input', enc.encode([text, ...validation.entries].join('\0')),
+          target, r, c, Number(validation.allowEmpty));
+      } else if (checkList) {
+        check = send('wb_check_range_input', enc.encode(text), target, r, c, checkList.source,
+          checkList.r, checkList.c, checkList.r + checkList.height - 1, checkList.c + checkList.width - 1,
+          Number(validation.allowEmpty));
+      } else if (checkBounds) {
+        check = send('wb_check_numeric_comparison',
           enc.encode([...checkBounds.values, text].join('\n')), target, r, c,
           Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty),
           numericComparisons.indexOf(checkBounds.comparison));
+      }
       const decision = error ? askValidation(validation, error) : check.then(({ result, text: failure }) => {
         if (!current()) return false;
         if (result >= 0) return true;
-        if (failure === 'Enter a number within the allowed bounds.' || failure === 'Enter a value from the allowed range.') {
+        if (failure === 'Enter a number within the allowed bounds.' || failure === 'Enter a value from the allowed range.' ||
+          failure === 'Enter a value from the allowed list.') {
           const message = validityFailureMessage(validation, failure);
           if (validation.advice) return askValidation(validation, message);
           say(message, true);
@@ -3363,7 +3370,7 @@
       const formulaMode = temporal() && formulaLimits.checked;
       const otherInput = ['list', 'range'].includes(type.value) || (temporal() && !formulaMode);
       $('validationBounds').hidden = otherInput;
-      $('validationAlertOptions').hidden = !numeric() && type.value !== 'range';
+      $('validationAlertOptions').hidden = !numeric() && !['list', 'range'].includes(type.value);
       $('validationBoundsHint').hidden = !numeric() && !formulaMode;
       $('validationFormulaLimitsLabel').hidden = !temporal();
       $('validationComparisonLabel').hidden = !numeric() && !temporal() && !textLength();
@@ -3464,7 +3471,7 @@
       if (dialog.returnValue === 'remove') rule = '';
       await run(rule ? 'Applied validation' : 'Removed validation', () => {
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
-        if (!/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule) && !validityRangeAddress(rule)) {
+        if (!/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule) && !rule.startsWith('cell-content-is-in-list(')) {
           return send('wb_validation', enc.encode(rule), ...bounds);
         }
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);

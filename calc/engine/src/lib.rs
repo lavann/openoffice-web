@@ -885,12 +885,42 @@ pub unsafe extern "C" fn wb_check_range_members(
     sheet: u32, source: u32, r1: u32, c1: u32, r2: u32, c2: u32, ptr: *const u8, len: usize,
 ) -> i32 {
     count_or_error(WB.with(|w| {
-        let targets: Option<Vec<_>> = input(ptr, len).lines().map(|line| {
-            let (row, col) = line.split_once(',')?;
-            Some((row.parse().ok()?, col.parse().ok()?))
-        }).collect();
-        let targets = targets.ok_or("Invalid target cells for the range list.")?;
+        let targets = list_targets(input(ptr, len))?;
         out(w.borrow().check_range_list_members(sheet as u16, area(source, r1, c1, r2, c2), &targets)?);
+        Ok(1)
+    }))
+}
+
+fn list_targets(text: &str) -> Result<Vec<(u32, u32)>, String> {
+    let targets: Option<Vec<_>> = text.lines().map(|line| {
+        let (row, col) = line.split_once(',')?;
+        Some((row.parse().ok()?, col.parse().ok()?))
+    }).collect();
+    targets.ok_or_else(|| "Invalid target cells for the list.".into())
+}
+
+/// Checks proposed input against a list of fixed entries without storing it.
+/// # Safety
+/// The UTF-8 buffer contains the input and each allowed value separated by NUL characters.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_literal_input(
+    sheet: u32, row: u32, col: u32, allow_empty: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    count_or_error(WB.with(|w| {
+        let (text, entries) = input(ptr, len).split_once('\0').ok_or("The validation list is missing.")?;
+        w.borrow().check_input_in_literal_list(sheet as u16, row, col, text, entries, allow_empty != 0)?;
+        Ok(0)
+    }))
+}
+
+/// Checks the values of target cells against fixed list entries.
+/// # Safety
+/// The UTF-8 buffer contains target coordinates, two NUL characters and NUL-separated entries.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_literal_members(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|w| {
+        let (targets, entries) = input(ptr, len).split_once("\0\0").ok_or("The validation list is missing.")?;
+        out(w.borrow().check_literal_list_members(sheet as u16, entries, &list_targets(targets)?)?);
         Ok(1)
     }))
 }
