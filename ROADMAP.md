@@ -99,6 +99,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Enter or edit these limits in the validation dialog using normal formula syntax.
   Date and time Stop rules also support between, not between and six comparisons
   against constant dates or times.
+  Text length Stop rules support the same comparisons and ranges. They count
+  UTF-16 code units, as OpenOffice does for supplementary characters and combining marks.
   Numeric limits keep their saved coordinates after inserting rows or columns,
   including when the rule itself moves with a cell.
   Absolute-range Stop lists can be opened or created in the browser and use live
