@@ -2223,6 +2223,7 @@
     const series = await Promise.all(chart.series.slice(0, 24).map(async (item, i) => ({
       label: (await chartVector(chart, item.label, owner))[0]?.text || 'Series ' + (i + 1),
       values: await chartVector(chart, item.values, owner),
+      domain: chart.scatter ? await chartVector(chart, item.domain, owner) : null,
     })));
     return { categories, series };
   }
@@ -2262,13 +2263,14 @@
   async function loadSheetChart(object, owner, current) {
     try {
       const chart = await linkedChart(object);
-      if ((!chart.kindEditable && !chart.area && !chart.pie) || !chart.series.length
+      if ((!chart.kindEditable && !chart.area && !chart.pie && !chart.scatter) || !chart.series.length
         || sheetChartImages.get(object.path) !== current) return;
       const { categories, series } = await chartVectors(chart, owner);
       if (sheetChartImages.get(object.path) !== current) return;
       const plot = chartPlotState(chart, series);
       if (!plot.values.length) return;
       if (chart.pie) current.image = pieChartGraphic(chart, object, series[0], categories);
+      else if (chart.scatter) current.image = scatterChartGraphic(chart, object, series[0]);
       else if (chart.kind === 'bar') current.image = horizontalChartGraphic(chart, object, series, plot, categories);
       else current.image = chartGraphic(chart, object, series, plot, categories);
       current.title = chart.title || object.name || 'Chart';
@@ -2503,14 +2505,15 @@
   function chartDataTable(chart, series, categories, count) {
     const table = document.createElement('table');
     const header = table.insertRow();
-    for (const column of [chart.axisTitles[0] || 'Category', ...series.map(item => item.label)]) {
+    for (const column of [chart.axisTitles[0] || (chart.scatter ? 'X' : 'Category'), ...series.map(item => item.label)]) {
       const th = document.createElement('th');
       th.textContent = column;
       header.append(th);
     }
     for (let index = 0; index < count; index++) {
       const row = table.insertRow();
-      row.insertCell().textContent = categories[index]?.text || String(index + 1);
+      row.insertCell().textContent = chart.scatter ? series[0].domain[index]?.text || ''
+        : categories[index]?.text || String(index + 1);
       for (const item of series) row.insertCell().textContent = item.values[index]?.text || '';
     }
     return table;
@@ -2554,6 +2557,115 @@
       context.fillStyle = '#263140';
       context.fillText(categories[index]?.text || String(index + 1), 355, y, 260);
     }
+    return canvas;
+  }
+
+  function scatterChartAxis(values, scale) {
+    const { min, max } = chartValueDomain(values, { kind: 'line', valueScale: scale });
+    const logarithmic = !!scale?.logarithmic;
+    const transform = logarithmic ? Math.log10 : value => value;
+    const first = transform(min), span = transform(max) - first;
+    const unit = value => {
+      const position = span ? (transform(value) - first) / span : 0.5;
+      return scale?.reversed ? 1 - position : position;
+    };
+    const ticks = chartScaleTicks(min, max, scale?.interval, logarithmic);
+    if (!ticks.length && !logarithmic) {
+      for (let i = 0; i <= (min === max ? 0 : 4); i++) ticks.push(min + i * (max - min) / 4);
+    }
+    return { unit, ticks };
+  }
+
+  function scatterChartGraphic(chart, object, series) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'line-chart';
+    canvas.width = 640;
+    canvas.height = 278;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', [chart.title || object.name || 'XY scatter chart',
+      ...chart.axisTitles].filter(Boolean).join(', '));
+    const context = canvas.getContext('2d');
+    const points = series.values.map((value, index) => {
+      const domain = series.domain[index];
+      if (!domain?.raw || !value?.raw) return null;
+      const x = Number(domain.raw), y = Number(value.raw);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || (chart.domainScale?.logarithmic && x <= 0)
+        || (chart.valueScale?.logarithmic && y <= 0)) return null;
+      return { x, y };
+    });
+    const valid = points.filter(Boolean);
+    if (!valid.length) return canvas;
+    const horizontal = scatterChartAxis(valid.map(point => point.x), chart.domainScale);
+    const vertical = scatterChartAxis(valid.map(point => point.y), chart.valueScale);
+    const left = 80, right = 620, top = 20, bottom = 223;
+    const x = number => left + horizontal.unit(number) * (right - left);
+    const y = number => bottom - vertical.unit(number) * (bottom - top);
+    const label = number => number.toLocaleString(undefined, { maximumSignificantDigits: 6 });
+    context.font = '11px system-ui';
+    context.textBaseline = 'middle';
+    context.textAlign = 'center';
+    for (const tick of horizontal.ticks) {
+      context.fillStyle = '#e1e7ed';
+      context.fillRect(x(tick), top, 1, bottom - top);
+      context.fillStyle = '#44536a';
+      context.fillText(label(tick), x(tick), bottom + 14, 72);
+    }
+    context.textAlign = 'right';
+    for (const tick of vertical.ticks) {
+      context.fillStyle = '#e1e7ed';
+      context.fillRect(left, y(tick), right - left, 1);
+      context.fillStyle = '#44536a';
+      context.fillText(label(tick), left - 7, y(tick), left - 25);
+    }
+    context.fillStyle = '#aab4c2';
+    context.fillRect(left, bottom, right - left, 1);
+    context.fillRect(left, top, 1, bottom - top);
+    if (chart.scatter.connected) {
+      context.save();
+      context.beginPath();
+      context.rect(left, top, right - left, bottom - top);
+      context.clip();
+      context.strokeStyle = chart.scatter.line || chartSeriesColours[0];
+      context.lineWidth = clamp(chart.scatter.lineWidth || 2, 0.5, 12);
+      context.beginPath();
+      let connected = false;
+      for (const point of points) {
+        if (!point) {
+          if (!chart.scatter.skipMissing) connected = false;
+          continue;
+        }
+        if (connected) context.lineTo(x(point.x), y(point.y));
+        else context.moveTo(x(point.x), y(point.y));
+        connected = true;
+      }
+      context.stroke();
+      context.restore();
+    }
+    context.fillStyle = chart.scatter.ink || chartSeriesColours[0];
+    const halfWidth = clamp(chart.scatter.width || 8, 2, 30) / 2;
+    const halfHeight = clamp(chart.scatter.height || 8, 2, 30) / 2;
+    for (const point of chart.scatter.marks ? valid : []) {
+      const px = x(point.x), py = y(point.y);
+      if (px < left || px > right || py < top || py > bottom) continue;
+      context.beginPath();
+      if (chart.scatter.symbol === 'diamond') {
+        context.moveTo(px, py - halfHeight);
+        context.lineTo(px + halfWidth, py);
+        context.lineTo(px, py + halfHeight);
+        context.lineTo(px - halfWidth, py);
+        context.closePath();
+      } else if (chart.scatter.symbol === 'square') {
+        context.rect(px - halfWidth, py - halfHeight, 2 * halfWidth, 2 * halfHeight);
+      } else context.ellipse(px, py, halfWidth, halfHeight, 0, 0, 2 * Math.PI);
+      context.fill();
+    }
+    context.fillStyle = '#263140';
+    context.font = '13px system-ui';
+    context.textAlign = 'center';
+    context.fillText(chart.axisTitles[0] || 'X', (left + right) / 2, 263, right - left);
+    context.translate(14, (top + bottom) / 2);
+    context.rotate(-Math.PI / 2);
+    context.fillText(chart.axisTitles[1] || 'Y', 0, 0, bottom - top);
     return canvas;
   }
 
@@ -2634,6 +2746,11 @@
         if (chart.pie) {
           bars.append(pieChartGraphic(chart, object, series[0], categories), chartDataTable(chart, series, categories, count));
           status.textContent = 'Pie preview of the first 500 points.';
+          return;
+        }
+        if (chart.scatter) {
+          bars.append(scatterChartGraphic(chart, object, series[0]), chartDataTable(chart, series, [], count));
+          status.textContent = 'XY scatter preview of the first 500 points.';
           return;
         }
         if ((!chart.area && !['column', 'line', 'bar'].includes(chart.kind)) || (chart.area && !values.length)) {

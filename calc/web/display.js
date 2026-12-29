@@ -788,17 +788,25 @@ const CalcDisplay = (() => {
     const scaleName = attr(axes[1], 'chart', 'style-name');
     const scaleStyle = scaleName && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === scaleName);
     const scaleProperties = elements(scaleStyle).find(item => is(item, 'style', 'chart-properties'));
-    const scaleNumber = name => {
-      const raw = attr(scaleProperties, 'chart', name);
-      return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    const axisScale = properties => {
+      const number = name => {
+        const raw = attr(properties, 'chart', name);
+        return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+      };
+      return {
+        minimum: number('minimum'), maximum: number('maximum'), interval: number('interval-major'),
+        reversed: ['true', '1'].includes(attr(properties, 'chart', 'reverse-direction')),
+        logarithmic: ['true', '1'].includes(attr(properties, 'chart', 'logarithmic')),
+      };
     };
-    const hasValueScale = !!axes[1] && ['chart:bar', 'chart:line', 'chart:area'].includes(chartClass)
+    const hasValueScale = !!axes[1] && ['chart:bar', 'chart:line', 'chart:area', 'chart:scatter'].includes(chartClass)
       && (!scaleName || !!scaleStyle);
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
     const series = seriesNodes.map(node => ({
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
+      domain: attr(elements(node).find(child => is(child, 'chart', 'domain')), 'table', 'cell-range-address'),
     })).filter(item => item.values);
     const sameSeriesType = seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass);
     const area = chartClass === 'chart:area' && sameSeriesType
@@ -808,25 +816,42 @@ const CalcDisplay = (() => {
       } : null;
     const data = embeddedChartData(chart);
     const categoryAddress = categories ? attr(categories, 'table', 'cell-range-address') : '';
+    const xy = chartClass === 'chart:scatter' && sameSeriesType && series.length === 1 && !!series[0].domain;
+    const xyStyleName = xy && attr(seriesNodes[0], 'chart', 'style-name');
+    const xyStyle = xyStyleName && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === xyStyleName);
+    const xyGraphic = elements(xyStyle).find(item => is(item, 'style', 'graphic-properties'));
+    const xyProperties = elements(xyStyle).find(item => is(item, 'style', 'chart-properties'));
+    const scatter = xy ? {
+      connected: attr(xyGraphic, 'draw', 'stroke') !== 'none',
+      marks: (attr(xyProperties, 'chart', 'symbol-type') || attr(properties, 'chart', 'symbol-type')) !== 'none',
+      symbol: attr(xyProperties, 'chart', 'symbol-name'),
+      width: measure(attr(xyProperties, 'chart', 'symbol-width')),
+      height: measure(attr(xyProperties, 'chart', 'symbol-height')),
+      lineWidth: measure(attr(xyGraphic, 'svg', 'stroke-width')),
+      skipMissing: attr(properties, 'chart', 'treat-empty-cells') === 'ignore',
+      ink: colour(attr(xyGraphic, 'draw', 'fill-color')),
+      line: colour(attr(xyGraphic, 'svg', 'stroke-color')),
+    } : null;
+    const domainStyle = scatter && all(doc, 'style', 'style')
+      .find(item => attr(item, 'style', 'name') === attr(axes[0], 'chart', 'style-name'));
+    const domainScale = scatter ? axisScale(elements(domainStyle).find(item => is(item, 'style', 'chart-properties'))) : null;
     return {
       title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
       axisTitles: axisTitles.map(chartTitleText),
-      scaleEditable: hasValueScale && chartClass !== 'chart:area',
-      valueScale: hasValueScale ? {
-        minimum: scaleNumber('minimum'), maximum: scaleNumber('maximum'), interval: scaleNumber('interval-major'),
-        reversed: ['true', '1'].includes(attr(scaleProperties, 'chart', 'reverse-direction')),
-        logarithmic: ['true', '1'].includes(attr(scaleProperties, 'chart', 'logarithmic')),
-      } : null,
+      scaleEditable: hasValueScale && ['chart:bar', 'chart:line'].includes(chartClass),
+      valueScale: hasValueScale ? axisScale(scaleProperties) : null,
       axesEditable: ['chart:bar', 'chart:line'].includes(chartClass) && axes.every(Boolean)
         && axisTitles.every(item => !item || !attr(item, 'table', 'cell-range')),
       kind: columns ? 'column' : chartClass.split(':').at(-1),
       kindEditable: ['chart:bar', 'chart:line'].includes(chartClass) && sameSeriesType,
       area,
       pie: chartClass === 'chart:circle' && sameSeriesType && series.length === 1,
+      scatter,
+      domainScale,
       categories: categoryAddress,
       embeddedVector: data.vector,
-      usesEmbeddedTable: [categoryAddress, ...series.flatMap(({ values, label }) => [values, label])]
+      usesEmbeddedTable: [categoryAddress, ...series.flatMap(({ values, label, domain }) => [values, label, domain])]
         .some(data.usesEmbeddedTable),
       series,
     };
