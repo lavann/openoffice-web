@@ -791,6 +791,26 @@ pub(crate) struct ChartSeriesRange {
     pub values: Area,
 }
 
+#[derive(Clone)]
+pub(crate) struct ChartSeries {
+    pub original: Option<u32>,
+    pub label: Option<Area>,
+    pub values: Area,
+}
+
+#[derive(Clone)]
+pub(crate) struct ChartSeriesLayout {
+    pub categories: Area,
+    pub series: Vec<ChartSeries>,
+}
+
+impl ChartSeriesLayout {
+    pub fn ranges(&self) -> impl Iterator<Item = Area> + '_ {
+        std::iter::once(self.categories).chain(self.series.iter()
+            .flat_map(|series| series.label.into_iter().chain(std::iter::once(series.values))))
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct ChartChanges {
     pub title: Option<String>,
@@ -798,6 +818,7 @@ pub(crate) struct ChartChanges {
     pub source: Option<Area>,
     pub data_range: Option<Area>,
     pub series_ranges: BTreeMap<u32, ChartSeriesRange>,
+    pub series_layout: Option<ChartSeriesLayout>,
     pub axis_titles: Option<[String; 2]>,
     pub value_scale: Option<ChartScale>,
 }
@@ -1665,7 +1686,14 @@ impl Workbook {
 
     pub(crate) fn set_chart_data_range(&mut self, part: String, source: Area) {
         self.edit_chart(part, |change| {
-            if change.source.is_some() {
+            if let Some(layout) = &mut change.series_layout {
+                layout.categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
+                for (i, series) in layout.series.iter_mut().enumerate() {
+                    let column = source.c1 + i as u32 + 1;
+                    series.label = Some(Area { c1: column, c2: column, r2: source.r1, ..source });
+                    series.values = Area { c1: column, c2: column, r1: source.r1 + 1, ..source };
+                }
+            } else if change.source.is_some() {
                 change.source = Some(source);
             } else {
                 change.data_range = Some(source);
@@ -1675,7 +1703,24 @@ impl Workbook {
     }
 
     pub(crate) fn set_chart_series_range(&mut self, part: String, index: u32, range: ChartSeriesRange) {
-        self.edit_chart(part, |change| { change.series_ranges.insert(index, range); });
+        self.edit_chart(part, |change| {
+            if let Some(layout) = &mut change.series_layout {
+                if let Some(series) = layout.series.get_mut(index as usize) {
+                    series.label = Some(range.label);
+                    series.values = range.values;
+                }
+            } else {
+                change.series_ranges.insert(index, range);
+            }
+        });
+    }
+
+    pub(crate) fn set_chart_series_layout(&mut self, part: String, layout: ChartSeriesLayout) {
+        self.edit_chart(part, |change| {
+            change.data_range = None;
+            change.series_ranges.clear();
+            change.series_layout = Some(layout);
+        });
     }
 
     pub(crate) fn set_chart_axis_titles(&mut self, part: String, titles: [&str; 2]) {
@@ -2242,7 +2287,8 @@ impl Workbook {
         }) {
             return Err("This row or column change would split or remove a native array formula.".into());
         }
-        if self.chart_changes.values().filter_map(|change| change.source.or(change.data_range))
+        if self.chart_changes.values().filter(|change| change.series_layout.is_none())
+            .filter_map(|change| change.source.or(change.data_range))
             .filter(|source| source.sheet == op.sheet).any(|source| {
                 let (first, last) = if op.rows { (source.r1, source.r2) } else { (source.c1, source.c2) };
                 op.index(first).is_none() || !op.span(first, last).is_some_and(|(lo, hi)| lo < hi)
@@ -2250,8 +2296,10 @@ impl Workbook {
         {
             return Err("This change would remove the headers or data range of a new chart.".into());
         }
-        if self.chart_changes.values().flat_map(|change| change.series_ranges.values())
-            .flat_map(|range| [range.label, range.values]).filter(|area| area.sheet == op.sheet).any(|area| {
+        if self.chart_changes.values().flat_map(|change| {
+            let edited = change.series_ranges.values().flat_map(|range| [range.label, range.values]);
+            edited.chain(change.series_layout.iter().flat_map(ChartSeriesLayout::ranges))
+        }).filter(|area| area.sheet == op.sheet).any(|area| {
                 let (first, last) = if op.rows { (area.r1, area.r2) } else { (area.c1, area.c2) };
                 op.span(first, last).is_none()
             })
@@ -2368,7 +2416,13 @@ impl Workbook {
         self.subtotal_settings.retain_mut(|settings| settings.follow_lines(op).is_some());
         self.filter_outputs.retain_mut(|output| output.follow_lines(op).is_some());
         for chart in self.chart_changes.values_mut() {
-            if let Some(source) = chart.source.as_mut().or(chart.data_range.as_mut()) {
+            if let Some(layout) = &mut chart.series_layout {
+                follow(&mut layout.categories);
+                for series in &mut layout.series {
+                    if let Some(label) = &mut series.label { follow(label); }
+                    follow(&mut series.values);
+                }
+            } else if let Some(source) = chart.source.as_mut().or(chart.data_range.as_mut()) {
                 follow(source);
             }
             for range in chart.series_ranges.values_mut() {

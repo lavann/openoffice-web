@@ -1040,6 +1040,34 @@ pub unsafe extern "C" fn wb_chart_series_range(sheet: u32, index: u32, ptr: *con
     }))
 }
 
+/// Append a chart series with a local label cell and values range.
+/// # Safety
+/// The buffer contains the object path, absolute label address and absolute values range on separate lines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_add_chart_series(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let mut fields = input(ptr, len).splitn(3, '\n');
+    let (Some(path), Some(label), Some(values)) = (fields.next(), fields.next(), fields.next()) else {
+        return count_or_error(Err("Invalid chart series addresses.".into()));
+    };
+    chart_series_edit(sheet, path, ods::ChartSeriesEdit::Add { label, values })
+}
+
+/// Remove a series from a local chart.
+/// # Safety
+/// The buffer contains the UTF-8 chart object path.
+#[no_mangle]
+pub unsafe extern "C" fn wb_remove_chart_series(sheet: u32, index: u32, ptr: *const u8, len: usize) -> i32 {
+    chart_series_edit(sheet, input(ptr, len), ods::ChartSeriesEdit::Remove(index))
+}
+
+fn chart_series_edit(sheet: u32, path: &str, edit: ods::ChartSeriesEdit<'_>) -> i32 {
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::change_chart_series(original.as_ref(), &mut wb.borrow_mut(), sheet, path, edit))
+    }))
+}
+
 /// Edit the literal category and value titles of a local chart.
 /// # Safety
 /// The input buffer contains the path, category title and value title on separate lines.
