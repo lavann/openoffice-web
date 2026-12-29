@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-XlgYuXvr5abEbT2zhIuzOSNl+UWoFAD354VMUIJlrDg=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Wp4RvE1bu/Oxx7FbLqSBwgECR11liMNE7YbnDLB9TgU=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -574,6 +574,13 @@ const CalcDisplay = (() => {
       .filter(Boolean).map(name => JSON.stringify(name)).join(', ');
   }
 
+  function solidBorder(value) {
+    const [size, line, color] = value.trim().split(/\s+/);
+    const width = measure(size || '');
+    const ink = colour(color || '');
+    return line === 'solid' && width > 0 && ink ? { width, ink } : null;
+  }
+
   function styleProperties(node, fonts) {
     const props = {};
     const format = attr(node, 'style', 'data-style-name');
@@ -588,6 +595,12 @@ const CalcDisplay = (() => {
       } else if (is(part, 'style', 'table-cell-properties')) {
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
+        const shorthand = attr(part, 'fo', 'border');
+        for (const [property, name] of [['borderTop', 'top'], ['borderRight', 'right'],
+          ['borderBottom', 'bottom'], ['borderLeft', 'left']]) {
+          const value = attr(part, 'fo', 'border-' + name) || shorthand;
+          if (value) props[property] = solidBorder(value);
+        }
         const wrap = attr(part, 'fo', 'wrap-option');
         if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';
         const vertical = attr(part, 'style', 'vertical-align');
@@ -3026,6 +3039,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       // Project the entire merge into each pane, then clip at the frozen boundary.
       const xAt = c => cc.edge + columnEdges[c] - columnEdges[cc.begin];
       const yAt = r => rr.edge + rowOffset(r) - rowOffset(rr.begin);
+      const borders = [];
+      let activeOutline;
       const paneMerges = merges.filter(m => m.r < rr.end && m.c < cc.end
         && m.re + m.down - 1 > rr.begin && m.ce + m.across - 1 > cc.begin);
       const painted = new Set();
@@ -3053,6 +3068,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
             ? { ...cell, text: appearance.wrap ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
               : cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
           paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
+          if (active) activeOutline = [x, y, width, height];
+          if (appearance.borderTop) borders.push([appearance.borderTop, x, y, x + width, y]);
+          if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
+          if (appearance.borderBottom) borders.push([appearance.borderBottom, x, y + height, x + width, y + height]);
+          if (appearance.borderLeft) borders.push([appearance.borderLeft, x, y, x, y + height]);
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;
             ctx.strokeStyle = '#d93025';
@@ -3065,6 +3085,25 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
             ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
           }
         }
+      }
+      if (borders.length) {
+        ctx.save();
+        borders.sort((a, b) => a[0].width - b[0].width);
+        for (const [{ width, ink }, startX, startY, endX, endY] of borders) {
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(endX, endY);
+          ctx.stroke();
+        }
+        if (activeOutline) {
+          const [x, y, width, height] = activeOutline;
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#1a73e8';
+          ctx.strokeRect(x + 1, y + 1, width - 1, height - 1);
+        }
+        ctx.restore();
       }
       if (ranged) {
         const sx = clamp(xAt(selection.c1), cc.edge - 1, cc.limit + 1);
