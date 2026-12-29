@@ -1379,6 +1379,8 @@ impl<'a> Ctx<'a> {
             F::Abs | F::Sqrt | F::Cos | F::Len | F::Upper | F::Lower | F::Proper | F::Trim
             | F::Year | F::Month | F::Day | F::Hour | F::Minute | F::Second | F::Sin | F::Tan | F::Asin
             | F::Acos | F::Atan | F::Exp | F::Ln | F::Log10 | F::Degrees | F::Radians | F::Sign | F::Int
+            | F::Acot | F::Asinh | F::Acosh | F::Atanh | F::Acoth | F::Sinh | F::Cosh | F::Tanh
+            | F::Coth | F::Cot | F::Csc | F::Csch | F::Sec | F::Sech
             | F::Even | F::Odd => Some((1, 1)),
             F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
             F::Mod | F::Power | F::Rept | F::Exact | F::TextFn | F::Atan2 => Some((2, 2)),
@@ -2882,6 +2884,7 @@ impl<'a> Ctx<'a> {
                 num(s)
             }
             Abs | Sqrt | Int | Exp | Ln | Log10 | Sin | Cos | Tan | Asin | Acos | Atan | Sign | Even | Odd | Fact
+            | Acot | Asinh | Acosh | Atanh | Acoth | Sinh | Cosh | Tanh | Coth | Cot | Csc | Csch | Sec | Sech
             | Degrees | Radians => {
                 argc(a, 1, 1)?;
                 let x = self.num(&a[0])?;
@@ -2908,6 +2911,23 @@ impl<'a> Ctx<'a> {
                     Asin => x.asin(),
                     Acos => x.acos(),
                     Atan => x.atan(),
+                    // OpenFormula 6.16. ACOT is in (0, pi), including negative arguments.
+                    Acot => 1.0_f64.atan2(x),
+                    Asinh => x.asinh(),
+                    Acosh => { domain(x >= 1.0)?; x.acosh() }
+                    Atanh => { domain(x.abs() < 1.0)?; x.atanh() }
+                    Acoth => { domain(x.abs() > 1.0)?; x.recip().atanh() }
+                    Sinh => x.sinh(),
+                    Cosh => x.cosh(),
+                    Tanh => x.tanh(),
+                    Coth | Cot | Csc | Csch | Sec | Sech => {
+                        let denominator = match f {
+                            Coth => x.tanh(), Cot => x.tan(), Csc => x.sin(),
+                            Csch => x.sinh(), Sec => x.cos(), _ => x.cosh(),
+                        };
+                        if denominator == 0.0 { return Err(err::ILLEGAL_FP); }
+                        denominator.recip()
+                    }
                     Sign => {
                         if x > 0.0 {
                             1.0
