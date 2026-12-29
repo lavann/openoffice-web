@@ -22,6 +22,7 @@
       <div class="tool-row">
         <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
         <button id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
+        <button id="findCells" type="button" title="Find and replace (Ctrl+F)">Find</button>
         <button id="recalculate" type="button" title="Recalculate every formula (Ctrl+Shift+F9)">Recalculate all</button>
       </div>
     </div>
@@ -152,6 +153,26 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="findDialog" class="author" aria-labelledby="findTitle">
+  <form id="findForm">
+    <h2 id="findTitle">Find and replace</h2>
+    <label>Find<input id="findText" type="search" required autocomplete="off"></label>
+    <label>Replace with<input id="replacement" autocomplete="off"></label>
+    <div class="checks">
+      <label><input type="checkbox" id="findCase">Match case</label>
+      <label><input type="checkbox" id="findWhole">Entire cell</label>
+      <label><input type="checkbox" id="findSelection">Selection only</label>
+      <label><input type="checkbox" id="findTextOnly">Text cells only</label>
+    </div>
+    <p>Search cell inputs on this sheet. Select Text cells only to replace literal text. Formulas and numbers stay unchanged.</p>
+    <output id="findStatus" aria-live="polite"></output>
+    <p class="form-error" id="findProblem" role="alert"></p>
+    <footer><button id="findClose" type="button">Close</button>
+      <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
+      <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
+    </footer>
+  </form>
+</dialog>
 <dialog id="goalDialog" class="author" aria-labelledby="goalTitle">
   <form id="goalForm">
     <h2 id="goalTitle">Goal Seek</h2>

@@ -1317,6 +1317,37 @@ pub extern "C" fn wb_clear(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i3
     }))
 }
 
+/// Search the selected rectangle for literal text or cell input.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_find(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u32, options:u32, ptr:*const u8, len:usize) -> i32 {
+    count_or_error(WB.with(|w| {
+        let found = w.borrow().find_cells(area(sheet,r1,c1,r2,c2),input(ptr,len),options)?;
+        let mut text = String::from("[");
+        for (i,(row,col)) in found.iter().enumerate() {
+            if i > 0 { text.push(','); }
+            text.push_str(&format!("[{row},{col}]"));
+        }
+        text.push(']');
+        out(text.into_bytes());
+        Ok(found.len())
+    }))
+}
+
+/// A NUL separates the search term from the literal replacement.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_replace_text(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u32, options:u32, ptr:*const u8, len:usize) -> i32 {
+    count_or_error(WB.with(|w| {
+        let (needle, value) = input(ptr,len).split_once('\0').ok_or("Missing replacement.")?;
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.replace_text(area(sheet,r1,c1,r2,c2),needle,value,options)
+    }))
+}
+
 /// Calculate a candidate only. Applying it is a normal, validated edit.
 #[no_mangle]
 pub extern "C" fn wb_goal_seek(sheet: u32, r: u32, c: u32, vr: u32, vc: u32, target: f64) -> i32 {

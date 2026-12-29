@@ -11,6 +11,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- **[Find and replace](calc/README.md#find-and-replace)** searches worksheet
+  inputs and replaces literal text in a selection or sheet with one undo.
 - **[Goal Seek](calc/README.md#goal-seek)** previews one changing cell against a
   target formula and applies the result as one undoable edit.
 - Added AutoSum, a searchable function list and accept and cancel buttons.

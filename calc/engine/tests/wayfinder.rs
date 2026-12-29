@@ -4702,3 +4702,30 @@ fn goal_seek_checks_the_actual_residual_and_rejects_volatile_results() {
     assert!(wb.goal_seek(b,a,10.0).is_err());
     assert_eq!(show(&wb,"A1"),"2");
 }
+
+// Specification p. 12. A failed batch must not leave a prefix of the edits.
+#[test]
+fn find_and_replace_are_ordered_scoped_and_one_undo() {
+    let mut wb=Workbook::new();
+    for (cell,value) in [("B1","Blue"),("A2","Blue blue"),("C3","Blue"),("B2","=LEN(A2)")] {
+        set(&mut wb,cell,value);
+    }
+    let area=Area {sheet:0,r1:0,c1:0,r2:1,c2:1};
+    assert_eq!(wb.find_cells(area,"blue",0).unwrap(),[(0,1),(1,0)]);
+    assert_eq!(wb.find_cells(area,"blue",1).unwrap(),[(1,0)]);
+    assert_eq!(wb.find_cells(area,"blue",2).unwrap(),[(0,1)]);
+    assert_eq!(wb.find_cells(area,"len",0).unwrap(),[(1,1)]);
+    assert_eq!(wb.replace_text(area,"blue","=1+1",0).unwrap(),2);
+    assert_eq!(show(&wb,"B1"),"=1+1");
+    assert!(!is_formula(&wb,"B1"));
+    assert_eq!(show(&wb,"A2"),"=1+1 =1+1");
+    assert_eq!(show(&wb,"B2"),"9");
+    assert_eq!(show(&wb,"C3"),"Blue");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A2"),"Blue blue");
+    assert_eq!(show(&wb,"B1"),"Blue");
+    assert!(wb.replace_text(area,"blue",&"x".repeat(20000),0).is_err());
+    assert_eq!(show(&wb,"B1"),"Blue");
+    wb.sheets[0].protected=true;
+    assert!(wb.replace_text(area,"blue","",0).is_err());
+}
