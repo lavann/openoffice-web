@@ -2835,7 +2835,7 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let charts = inserted_charts(wb).expect("validated chart ranges in generated charts");
     let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
     let settings = frozen_view_settings(wb);
-    package_with_charts(&content, &charts, settings.as_deref())
+    package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb))
 }
 
 const PIVOT_METHODS: [&str; 5] = ["sum", "countnums", "average", "min", "max"];
@@ -2870,7 +2870,7 @@ pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
 }
 
 fn package_content(content: &str) -> Vec<u8> {
-    package_with_charts(content, &[], None)
+    package_with_charts(content, &[], None, "")
 }
 
 struct ChartPart {
@@ -3197,7 +3197,7 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     let content = chart_content(wb, source, kind, "", None, None);
     let charts = [chart_part_document("Chart1/content.xml", source, content, "Analysis chart", 0, &chart_address(wb, source, false))];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
-    Ok(package_with_charts(&content, &charts, None))
+    Ok(package_with_charts(&content, &charts, None, ""))
 }
 
 fn frozen_view_settings(wb: &Workbook) -> Option<String> {
@@ -3240,10 +3240,10 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     Some(settings)
 }
 
-fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>) -> Vec<u8> {
+fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>, named: &str) -> Vec<u8> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
-         <style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>",
+         <style:style style:name=\"Default\" style:family=\"table-cell\"/>{named}</office:styles></office:document-styles>",
         NAMESPACES
     );
     let meta = format!(
@@ -4480,11 +4480,20 @@ impl<'a> Patch<'a> {
     }
 }
 
+// U+001F is not an XML 1.0 character. It separates the automatic cell
+// style from named conditional targets which belong in styles.xml.
+fn named_formats(wb: &Workbook) -> String {
+    let active: BTreeMap<_, _> = wb.formatted_cells().map(|(_, (name, xml))| (name, xml)).collect();
+    let named: std::collections::BTreeSet<_> = active.values()
+        .flat_map(|xml| xml.split('\x1f').skip(1)).collect();
+    named.into_iter().collect()
+}
+
 fn add_cell_formats(out: &mut String, wb: &Workbook) {
     let active: BTreeMap<_, _> = wb.formatted_cells().map(|(_, (name, xml))| (name, xml)).collect();
     if active.is_empty() { return; }
     let mut defs = String::new();
-    for xml in active.values() { defs.push_str(xml); }
+    for xml in active.values() { defs.push_str(xml.split('\x1f').next().unwrap_or_default()); }
     if let Some(i) = out.find("</office:automatic-styles>") {
         out.insert_str(i, &defs);
     } else {
@@ -6192,6 +6201,10 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_filter_output_settings(content, wb)?;
     let content = update_chart_notifications(content, wb, original)?;
     let content = apply_chart_frames(content, &charts)?;
+    let named = named_formats(wb);
+    if !named.is_empty() && !styles.contains("</office:styles>") && !styles.contains("<office:styles/>") {
+        return Err("This file lacks a writable named style section for conditional formatting.".into());
+    }
     let mut patched = Some(content.into_bytes());
     if !charts.is_empty() && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
         return Err("The workbook has no manifest for new embedded charts.".into());
@@ -6200,6 +6213,13 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {
         let data = match name {
+            "styles.xml" if !named.is_empty() => {
+                if styles.contains("</office:styles>") {
+                    styles.replacen("</office:styles>", &format!("{named}</office:styles>"), 1).into_bytes()
+                } else {
+                    styles.replacen("<office:styles/>", &format!("<office:styles>{named}</office:styles>"), 1).into_bytes()
+                }
+            }
             "content.xml" => patched.take().unwrap_or_default(),
             "META-INF/manifest.xml" if !charts.is_empty() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();

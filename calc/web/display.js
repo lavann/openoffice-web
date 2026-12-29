@@ -427,7 +427,10 @@ const CalcDisplay = (() => {
     const hasFittedCells = !!needsFullText(defaults.get('table-cell')) ||
       [...definitions.values()].some(definition => needsFullText(definition.props));
     return {
-      sheets: sheetList, pivots, catalog, hasReferencedConditions, hasTextConditions, hasFormulaConditions,
+      sheets: sheetList, pivots, catalog,
+      get hasReferencedConditions() { return hasReferencedConditions || catalog.conditional; },
+      get hasTextConditions() { return hasTextConditions || catalog.conditional; },
+      get hasFormulaConditions() { return hasFormulaConditions || catalog.conditional; },
       get hasFittedCells() { return hasFittedCells || catalog.fitted; },
       precision(name) {
         const fmt = formats.get(catalog.resolve(name).format);

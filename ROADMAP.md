@@ -92,6 +92,11 @@ encrypted files remain open.
   number styles to up to 100,000 selected cells. Undo, redo and ODS save keep
   values and formulas separate from the style. Wayfinder documentation pp. 392,
   445 and 452 describe the underlying properties and their separate lifetimes.
+  Conditional formatting on the Format card edits a selection's ordered
+  rules and named style targets, including numeric intervals, text equality,
+  references and worksheet formulas. The editor starts with the top-left cell
+  and applies its list to the specified range. It creates up to three rules,
+  matching classic Calc. Unsupported imported definitions are left alone.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
   relative references were checked before and after an edit and in the saved file.
   Quoted text conditions compare case-insensitively in both native calculation

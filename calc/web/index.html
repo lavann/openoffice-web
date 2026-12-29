@@ -26,7 +26,8 @@
       </div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="formatTools" id="formatCard">
-      <span class="tool-label" id="formatTools">Format</span>
+      <div class="format-heading"><span class="tool-label" id="formatTools">Format</span>
+        <button id="editRules" type="button" title="Conditional formatting">Conditional formatting…</button></div>
       <div class="tool-row">
         <select id="quickFont" aria-label="Font family"></select>
         <select id="quickSize" aria-label="Font size"></select>
@@ -143,6 +144,41 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="rulesDialog" class="author" aria-labelledby="rulesTitle">
+  <form id="rulesForm">
+    <h2 id="rulesTitle">Conditional formatting</h2>
+    <div class="rule-head"><label>Apply to <input id="rulesRange" required aria-label="Apply to range"></label>
+      <button type="button" id="addRule">+ Add rule</button></div>
+    <p id="ruleHint">The first matching rule wins. Relative references start at the top left of the range.</p>
+    <div id="ruleList"></div>
+    <p id="ruleError" role="alert"></p>
+    <footer><button id="removeRules" type="button">Remove all</button><button type="button" id="cancelRules">Cancel</button>
+      <button class="primary" id="applyRules">Apply</button></footer>
+  </form>
+</dialog>
+<template id="ruleTemplate">
+  <fieldset class="rule">
+    <legend></legend>
+    <div class="rule-controls">
+      <select aria-label="Condition" class="rule-test">
+        <option value="&gt;">Greater than</option><option value="&gt;=">At least</option>
+        <option value="&lt;">Less than</option><option value="&lt;=">At most</option>
+        <option value="=">Equal to</option><option value="!=">Not equal to</option>
+        <option value="between">Between</option><option value="outside">Not between</option>
+        <option value="formula">Formula is true</option>
+      </select>
+      <input class="rule-value" aria-label="Value or formula" maxlength="1024" placeholder="10 or $B2" required>
+      <input class="rule-upper" aria-label="Upper bound" placeholder="Upper bound" maxlength="64" hidden>
+      <select aria-label="Cell style" class="rule-style"></select>
+    </div>
+    <div class="rule-order">
+      <span class="rule-preview"></span>
+      <button type="button" class="rule-up" aria-label="Move rule up">↑</button>
+      <button type="button" class="rule-down" aria-label="Move rule down">↓</button>
+      <button type="button" class="rule-remove">Remove</button>
+    </div>
+  </fieldset>
+</template>
 <dialog id="formatDialog" class="author" aria-labelledby="formatTitle">
   <form id="formatForm">
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>

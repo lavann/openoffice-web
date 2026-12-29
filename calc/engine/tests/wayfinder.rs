@@ -4562,3 +4562,29 @@ fn percentages_and_money_use_typed_ods_values() {
         assert!(is_formula(&ods::load(&bytes).unwrap().wb, "B1"));
     }
 }
+
+// Wayfinder documentation pp. 445, 452, 1017. Conditional targets are named styles.
+#[test]
+fn conditional_targets_are_shared_and_undoable() {
+    let mut book = Workbook::new();
+    set(&mut book, "A1", "5");
+    let original = ods::Original { package: ods::save(&book), sheets: 1 };
+    let area = Area { sheet: 0, r1: 0, r2: 1, c1: 0, c2: 0 };
+    let edit = concat!("0,0\0hf_1\n<style:style style:name=\"hf_1\" style:family=\"table-cell\">",
+        "<style:map style:condition=\"cell-content()&gt;0\" style:apply-style-name=\"Good\"/>",
+        "</style:style>\x1f<style:style style:name=\"Good\" style:family=\"table-cell\"/>");
+    book.format_cells(area, edit).unwrap();
+    for bytes in [ods::save(&book), ods::save_patched(&mut book, &original).unwrap()] {
+        let package = zip::Zip::open(&bytes).unwrap();
+        let content = String::from_utf8(package.read("content.xml", 100000).unwrap().unwrap()).unwrap();
+        let styles = String::from_utf8(package.read("styles.xml", 100000).unwrap().unwrap()).unwrap();
+        assert_eq!(styles.matches("style:name=\"Good\"").count(), 1);
+        assert!(content.contains("style:apply-style-name=\"Good\""));
+        assert!(!content.contains("style:name=\"Good\""));
+        assert!(!content.contains('\x1f'));
+    }
+    book.undo().unwrap();
+    let bytes = ods::save(&book);
+    let xml = zip::Zip::open(&bytes).unwrap().read("styles.xml", 100000).unwrap().unwrap();
+    assert!(!String::from_utf8(xml).unwrap().contains("Good"));
+}

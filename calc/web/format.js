@@ -4,7 +4,7 @@
 // a new automatic style, leaving other cells sharing the old style untouched.
 function createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts }) {
   const serializer = new XMLSerializer();
-  let serial = 0, fitted = false;
+  let serial = 0, fitted = false, conditions = false;
   const set = (node, key, value) => node.setAttributeNS(ns[key.split(':')[0]], key, String(value));
   const make = (name, fields = {}) => {
     const node = document.createElementNS(ns[name.split(':')[0]], name);
@@ -38,6 +38,34 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     return node;
   }
   const family = 'table-cell:';
+  const created = new Map(), choices = new Map();
+  const presets = [
+    ['Positive', '#145139', '#d9f3e4'], ['Warning', '#784810', '#ffedbf'],
+    ['Negative', '#902338', '#ffe0e4'], ['Highlight', '#254999', '#dfeaff'],
+  ];
+  for (const [label, ink, fill] of presets) {
+    const name = 'Hart' + label;
+    choices.set(name, label);
+    if (definitions.has(family + name)) continue;
+    const node = make('style:style', { 'style:name': name, 'style:family': 'table-cell', 'style:parent-style-name': 'Default' });
+    node.append(make('style:table-cell-properties', { 'fo:background-color': fill }),
+      make('style:text-properties', { 'fo:color': ink, 'fo:font-weight': 'bold' }));
+    created.set(name, serializer.serializeToString(node));
+    definitions.set(family + name, { node, props: styleProperties(node, fonts), parent: 'Default' });
+  }
+  for (const [key, entry] of definitions) {
+    if (entry.automatic || !key.startsWith(family)) continue;
+    const name = key.slice(family.length);
+    if (!choices.has(name)) choices.set(name, attr(entry.node, 'style', 'display-name') || name);
+  }
+  const mappings = node => elements(node).filter(n => is(n, 'style', 'map'));
+  function rules(name) {
+    const node = definitions.get(family + name)?.node;
+    return mappings(node).map(map => ({
+      expression: attr(map, 'style', 'condition'), target: attr(map, 'style', 'apply-style-name'),
+      base: attr(map, 'style', 'base-cell-address'),
+    }));
+  }
   function derive(base, patch) {
     const previous = definitions.get(family + base);
     const direct = previous?.automatic && !patch.clear;
@@ -98,15 +126,24 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       set(data, 'style:name', name + '_num');
       set(node, 'style:data-style-name', name + '_num');
     }
+    if (patch.rules) {
+      for (const map of mappings(node)) map.remove();
+      for (const rule of patch.rules) node.append(make('style:map', {
+        'style:condition': rule.expression, 'style:apply-style-name': rule.target,
+        'style:base-cell-address': rule.base,
+      }));
+    }
     return { name, node, data };
   }
   function register({ name, node, data }) {
     if (data) formats.set(name + '_num', readFormat(data));
     const props = styleProperties(node, fonts);
+    conditions ||= !!props.conditions;
     fitted ||= !!(props.wrap || props.shrinkToFit);
     definitions.set(family + name, { props, parent: attr(node, 'style', 'parent-style-name'), node, automatic: true, data });
     const xml = (data ? serializer.serializeToString(data) : '') + serializer.serializeToString(node);
-    return name + '\n' + xml;
+    const named = mappings(node).map(map => created.get(attr(map, 'style', 'apply-style-name'))).filter(Boolean);
+    return [name + '\n' + xml, ...new Set(named)].join('\x1f');
   }
-  return { derive, register, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
+  return { derive, register, choices, rules, get conditional() { return conditions; }, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
 }
