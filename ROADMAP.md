@@ -267,6 +267,8 @@ encrypted files remain open.
   DB and DDB calculate declining-balance depreciation. DB applies the rounded
   fixed rate and partial first and final years. DDB uses the chosen factor, can
   evaluate fractional periods, and stops depreciating at the salvage value.
+  VDB totals depreciation across a selected interval, with optional switching
+  to straight-line depreciation and support for partial periods.
   [EFFECTIVE guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_EFFECTIVE_function).
   [NOMINAL guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_NOMINAL_function).
   The legacy OpenOffice

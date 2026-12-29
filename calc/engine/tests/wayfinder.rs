@@ -3351,6 +3351,34 @@ fn declining_balance_depreciation_preserves_native_periods_and_saved_formulas() 
 }
 
 #[test]
+fn variable_depreciation_switches_rates_and_matches_native_fractional_intervals() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "F1", "1000");
+    for (address, formula, expected) in [
+        ("A1", "=VDB(F1;0;5;3;4)", 108.0),
+        ("A2", "=VDB(F1;0;5;3;4;2;TRUE())", 86.4),
+        ("A3", "=VDB(F1;0;5;0.5;2)", 416.0),
+        ("A4", "=VDB(F1;0;5;0.5;2;2;TRUE())", 440.0),
+        ("A5", "=VDB(F1;0;5;4.5;5;1.5)", 83.3),
+        ("A6", "=VDB(F1;0;5;2.7;4;1)", 260.0),
+        ("A7", "=VDB(F1;100;5.5;4;5.5)", 63.99153063315339),
+        ("A8", "=VDB(F1;300;5;1.5;2.5;1)", 144.0),
+        ("A9", "=VDB(F1;0;5;0;5;2;TRUE())", 922.24),
+        ("A10", "=VDB(F1;0;5;3;3)", 0.0),
+        ("A11", "=VDB(F1;0;1000000000;0;1000000000)", 1000.0),
+    ] {
+        set(&mut wb, address, formula);
+        let (row, col) = at(address);
+        let Value::Num(actual) = wb.value_at(0, row, col) else { panic!("{formula}"); };
+        assert!((actual - expected).abs() < 1e-8, "{formula}: {actual} vs {expected}");
+    }
+    let mut reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    set(&mut reopened.wb, "F1", "2100");
+    assert_eq!(show(&reopened.wb, "A1"), "226.80");
+}
+
+#[test]
 fn lookup_matches_sorted_vectors_and_native_matrix_orientation() {
     use calc_engine::workbook::CriteriaPattern;
     let mut wb = Workbook::new();

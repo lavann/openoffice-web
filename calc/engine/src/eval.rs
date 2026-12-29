@@ -25,7 +25,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
         Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal, _) => Fmt::Percent,
-        Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb, _) => Fmt::Currency,
+        Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb | F::Vdb, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
             (Fmt::General, f) | (f, Fmt::General) => f,
@@ -227,6 +227,66 @@ fn days_360(start: (i64, i64, i64), end: (i64, i64, i64), european: bool) -> i64
     };
     let last_day = if last_day == 31 && (european || first_day == 30) { 30 } else { last_day };
     (last_year - first_year) * 360 + (last_month - first_month) * 30 + last_day - first_day
+}
+
+fn declining_book_value(cost: f64, salvage: f64, rate: f64, period: f64) -> f64 {
+    let whole = period.floor();
+    let balance = (cost * (1.0 - rate).powf(whole)).max(salvage);
+    balance - (balance * rate).min(balance - salvage) * (period - whole)
+}
+
+fn depreciation_before(cost: f64, salvage: f64, life: f64, rate: f64, period: f64) -> f64 {
+    if period <= 0.0 || cost <= salvage {
+        return 0.0;
+    }
+    if rate == 0.0 {
+        return (cost - salvage) * (period / life);
+    }
+
+    let book = |completed: f64| declining_book_value(cost, salvage, rate, completed);
+    let straight_line = |completed: f64| {
+        let balance = book(completed);
+        (balance - salvage) / (life - completed) > (balance * rate).min(balance - salvage)
+    };
+    let last_full_year = (life - 1.0).floor().min(period.ceil() - 1.0);
+    let mut switch = None;
+    if last_full_year >= 0.0 && rate < 1.0 {
+        // On whole years, the straight-line test is positive on a single interval.
+        // Find its peak, then search toward the first year in that interval.
+        let decay = -(-rate).ln_1p();
+        let peak = if salvage == 0.0 {
+            last_full_year
+        } else {
+            (rate.ln() + cost.ln() - salvage.ln() - decay.ln()) / decay
+        };
+        let lower_peak = peak.floor().clamp(0.0, last_full_year);
+        let mut upper = if straight_line(lower_peak) {
+            lower_peak
+        } else {
+            (lower_peak + 1.0).min(last_full_year)
+        };
+        if straight_line(upper) {
+            let mut lower = -1.0;
+            while upper - lower > 1.0 {
+                let middle = (lower + (upper - lower) / 2.0).floor();
+                if middle <= lower || middle >= upper {
+                    break;
+                }
+                if straight_line(middle) { upper = middle; }
+                else { lower = middle; }
+            }
+            switch = Some(upper);
+        }
+    }
+    let final_year = life.floor();
+    if switch.is_none() && final_year < period && straight_line(final_year) {
+        switch = Some(final_year);
+    }
+    if let Some(year) = switch {
+        let balance = book(year);
+        return cost - balance + (balance - salvage) * ((period - year) / (life - year));
+    }
+    cost - book(period)
 }
 
 fn is_weekday(day: i64) -> bool {
@@ -2621,6 +2681,41 @@ impl<'a> Ctx<'a> {
                     let prior_balance = cost * (1.0 - rate).powf(period - 1.0);
                     num((prior_balance * rate).min((prior_balance - salvage).max(0.0)))
                 }
+            }
+            Vdb => {
+                argc(a, 5, 7)?;
+                if a.iter().any(|arg| matches!(arg, Expr::Missing)) {
+                    return Err(err::PARAMETER_EXPECTED);
+                }
+                let cost = self.num(&a[0])?;
+                let salvage = self.num(&a[1])?;
+                let life = self.num(&a[2])?;
+                let start = self.num(&a[3])?;
+                let end = self.num(&a[4])?;
+                let factor = self.opt_num(a, 5, 2.0)?;
+                let no_switch = truthy(self.opt_num(a, 6, 0.0)?);
+                if salvage < 0.0 || cost < salvage || life <= 0.0 || start < 0.0
+                    || end < start || end > life || factor <= 0.0 {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                if start == end {
+                    return num(0.0);
+                }
+
+                let rate = (factor / life).min(1.0);
+                let book = |period| declining_book_value(cost, salvage, rate, period);
+                if no_switch {
+                    return num(book(start) - book(end));
+                }
+
+                // Calc restarts late fractional intervals at half of the asset's life.
+                let half_life = life / 2.0;
+                let (balance, elapsed) = if start.fract() != 0.0 && factor > 1.0 && start >= half_life {
+                    (book(half_life), half_life)
+                } else {
+                    (cost - depreciation_before(cost, salvage, life, rate, start), start)
+                };
+                num(depreciation_before(balance, salvage, life - elapsed, rate, end - start))
             }
             Sln | Syd => {
                 let size = if f == Sln { 3 } else { 4 };
