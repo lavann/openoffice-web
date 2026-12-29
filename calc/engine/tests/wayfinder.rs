@@ -3088,6 +3088,25 @@ fn ungrouping_preserves_visibility_and_promotes_nested_groups() {
 }
 
 #[test]
+fn conditional_style_rule_coordinates_survive_row_insertion() {
+    use calc_engine::workbook::LineOp;
+    let styles = r#"<office:automatic-styles><style:style style:name="ce1" style:family="table-cell"><style:map style:base-cell-address="Data.A1" style:condition="cell-content()&lt;[.$F$1]" style:apply-style-name="Alert"/></style:style></office:automatic-styles>"#;
+    let rows = r#"<table:table-row><table:table-cell table:style-name="ce1" office:value-type="float" office:value="-10"/></table:table-row>"#;
+    let name = r#"<table:named-expressions><table:named-range table:name="StoredRange" table:base-cell-address="Data.A1" table:cell-range-address="Data.A1"/></table:named-expressions>"#;
+    let xml = sheet_xml(rows).replace("<office:body>", &(styles.to_owned() + "<office:body>"))
+        .replace("</office:spreadsheet>", &(name.to_owned() + "</office:spreadsheet>"));
+    let original = ods::Original { package: package(&xml), sheets: 1 };
+    let mut workbook = ods::load(&original.package).unwrap().wb;
+    workbook.edit_lines(LineOp { sheet: 0, rows: true, at: 0, n: 1, insert: true }).unwrap();
+    let saved = ods::save_patched(&mut workbook, &original).unwrap();
+    let content = zip::Zip::open(&saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    let output = std::str::from_utf8(&content).unwrap();
+    assert!(output.contains(r#"style:base-cell-address="Data.A1" style:condition="cell-content()&lt;[.$F$1]""#));
+    assert!(output.contains(r#"table:base-cell-address="Data.A2""#));
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "A2"), "-10");
+}
+
+#[test]
 fn row_groups_can_cross_the_end_of_print_title_rows() {
     let xml = sheet_xml(concat!(
         r#"<table:table-row table:number-rows-repeated="2"><table:table-cell/></table:table-row>"#,
