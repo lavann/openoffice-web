@@ -2902,26 +2902,36 @@ fn scatter_chart_persists_separate_x_and_y_links() {
 
 #[test]
 fn radar_chart_keeps_its_categories_and_series_when_saved() {
-    use calc_engine::workbook::Area;
+    use calc_engine::workbook::{Area, LineOp};
     let mut wb = Workbook::new();
     wb.sheets[0].name = "Scores".into();
     for (address, value) in [
-        ("A1", "Direction"), ("B1", "Score"), ("A2", "North"), ("B2", "12"),
-        ("A3", "East"), ("B3", "7"), ("A4", "South"), ("B4", "9"),
+        ("A1", "Direction"), ("B1", "Score"), ("C1", "Comparison"),
+        ("A2", "North"), ("B2", "12"), ("C2", "3"),
+        ("A3", "East"), ("B3", "7"), ("C3", "7"),
+        ("A4", "South"), ("B4", "9"), ("C4", "4"),
     ] {
         set(&mut wb, address, value);
     }
     let source = Area { sheet: 0, r1: 0, c1: 0, r2: 3, c2: 1 };
-    assert!(ods::insert_chart(None, &mut wb, Area { c2: 2, ..source }, 7, "Scores").is_err());
+    assert!(ods::insert_chart(None, &mut wb, Area { c2: 0, ..source }, 7, "Scores").is_err());
+    assert!(ods::insert_chart(None, &mut wb, Area { c2: 25, ..source }, 7, "Scores").is_err());
     ods::insert_chart(None, &mut wb, source, 7, "Scores").unwrap();
+    ods::insert_chart(None, &mut wb, Area { c2: 2, ..source }, 7, "Compare").unwrap();
+    wb.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
     let original = ods::Original { package: ods::save(&wb), sheets: 1 };
     let reopened = ods::load(&original.package).unwrap().wb;
     let xml = String::from_utf8(ods::read_chart(&original, &reopened, "HartChart1").unwrap()).unwrap();
     assert_eq!(xml.matches("chart:class=\"chart:radar\"").count(), 2);
     assert!(xml.contains("<chart:categories table:cell-range-address=\"Scores.A2:.A4\"/>"));
-    assert!(xml.contains("chart:values-cell-range-address=\"Scores.B2:.B4\""));
+    assert!(xml.contains("chart:values-cell-range-address=\"Scores.C2:.C4\""));
     assert!(xml.contains("chart:symbol-name=\"square\""));
     assert!(xml.contains("chart:treat-empty-cells=\"leave-gap\""));
+    let multi = String::from_utf8(ods::read_chart(&original, &reopened, "HartChart2").unwrap()).unwrap();
+    assert_eq!(multi.matches("<chart:series").count(), 2);
+    assert!(multi.contains("chart:values-cell-range-address=\"Scores.C2:.C4\""));
+    assert!(multi.contains("chart:values-cell-range-address=\"Scores.D2:.D4\""));
+    assert!(multi.contains("chart:symbol-name=\"diamond\""));
 }
 
 #[test]
