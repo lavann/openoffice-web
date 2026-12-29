@@ -2769,6 +2769,34 @@ fn pie_chart_keeps_one_series_when_its_value_column_moves() {
 }
 
 #[test]
+fn scatter_chart_persists_separate_x_and_y_links() {
+    use calc_engine::workbook::{Area, LineOp};
+
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Source".into();
+    for (address, value) in [
+        ("A1", "Distance"), ("B1", "Response"), ("A2", "0"), ("B2", "2"),
+        ("A3", "9"), ("B3", "3"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 1 };
+    let history = wb.history();
+    assert!(ods::insert_chart(None, &mut wb, Area { c2: 2, ..source }, 6, "").is_err());
+    assert_eq!(wb.history(), history);
+    ods::insert_chart(None, &mut wb, source, 6, "Response by distance").unwrap();
+    wb.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: true }).unwrap();
+    let original = ods::Original { package: ods::save(&wb), sheets: 1 };
+    let read = ods::load(&original.package).unwrap().wb;
+    let xml = String::from_utf8(ods::read_chart(&original, &read, "HartChart1").unwrap()).unwrap();
+    assert_eq!(xml.matches("<chart:series").count(), 1);
+    assert_eq!(xml.matches("chart:class=\"chart:scatter\"").count(), 2);
+    assert!(xml.contains("<chart:domain table:cell-range-address=\"Source.A2:.A3\"/>"));
+    assert!(xml.contains("chart:values-cell-range-address=\"Source.C2:.C3\""));
+    assert!(xml.contains("draw:stroke=\"none\""));
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [

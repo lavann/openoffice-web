@@ -2265,7 +2265,9 @@
     const name = $('insertChartName'), kind = $('insertChartKind');
     $('insertChartRange').textContent = colName(area.c1) + (area.r1 + 1) + ':' + colName(area.c2) + (area.r2 + 1);
     name.value = '';
-    kind.querySelector('option[value="5"]').disabled = area.c2 - area.c1 !== 1;
+    const oneSeries = area.c2 - area.c1 === 1;
+    kind.querySelector('option[value="5"]').disabled = !oneSeries;
+    kind.querySelector('option[value="6"]').disabled = !oneSeries;
     kind.value = '0';
     dialog.returnValue = 'cancel';
     dialog.onclose = () => {
