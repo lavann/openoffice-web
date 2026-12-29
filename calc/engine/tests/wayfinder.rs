@@ -2174,7 +2174,7 @@ fn relative_validity_uses_each_targets_offset_from_a_saved_base() {
         assert_eq!(check(row, boundary + 1), 0);
     }
     let condition = b"cell-content-is-whole-number() and cell-content()>SUM([.G4];[.$H$4])\n\n";
-    assert_eq!(unsafe { calc_engine::wb_numeric_validation(0, 3, 2, 5, 2, 0, condition.as_ptr(), condition.len()) }, 0);
+    assert_eq!(unsafe { calc_engine::wb_numeric_validation(0, 3, 2, 5, 2, 4, condition.as_ptr(), condition.len()) }, 0);
     assert!(calc_engine::wb_lines(0, 1, 3, 1, 1) >= 0);
     assert_eq!(check(4, 10), -1);
     assert_eq!(check(4, 11), 0);
@@ -2184,6 +2184,7 @@ fn relative_validity_uses_each_targets_offset_from_a_saved_base() {
     let content = std::str::from_utf8(&xml).unwrap();
     assert!(content.contains("table:base-cell-address=\"$'Sheet1'.$C$4\""));
     assert!(content.contains("SUM([.G4];[.$H$4])"));
+    assert!(content.contains("table:allow-empty-cell=\"false\""));
 }
 
 #[test]

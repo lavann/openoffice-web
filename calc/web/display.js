@@ -313,7 +313,7 @@ const CalcDisplay = (() => {
       validations.set(attr(definition, 'table', 'name'), {
         rule, message, entries, mode: mode || 'none',
         baseAddress: attr(definition, 'table', 'base-cell-address'),
-        allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
+        allowEmpty: !['false', '0'].includes(attr(definition, 'table', 'allow-empty-cell')),
         stop: mode === 'stop',
         advice: (/cell-content-is-(?:(?:whole|decimal)-number|date|time)\(\)/.test(rule)
           || /^cell-content-(?:is-in-list\(|text-length)/.test(rule))

@@ -203,6 +203,8 @@ encrypted files remain open.
   cell fixes the origin, and each validated cell checks its own shifted range.
   List rules can use an existing workbook name for a single-sheet range and
   check the live values at that name's current address.
+  Validation rules can require a value. The editor preserves the saved
+  allowance for empty cells and marks empty required cells as invalid.
   The comment editor shows saved attribution and preserves the author, date,
   visibility and placement when the text is edited. Repeated spaces and
   paragraphs survive the ODS round trip.

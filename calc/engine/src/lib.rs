@@ -425,7 +425,7 @@ pub extern "C" fn wb_info() {
             }
             json_string(&key.to_string(), &mut s);
             s.push(':');
-            if (rule.is_default_alert() && rule.base.is_none()) || rule.condition.is_empty() {
+            if rule.is_default() || rule.condition.is_empty() {
                 json_string(&rule.condition, &mut s);
             } else {
                 s.push('[');
@@ -435,8 +435,10 @@ pub extern "C" fn wb_info() {
                 }
                 if let Some((sheet, row, col)) = rule.base {
                     s.push_str(&format!(",[{sheet},{row},{col}]"));
+                } else {
+                    s.push_str(",null");
                 }
-                s.push(']');
+                s.push_str(if rule.allow_empty { ",true]" } else { ",false]" });
             }
         }
         s.push('}');
@@ -689,20 +691,22 @@ pub unsafe extern "C" fn wb_style_formulas(sheet: u32, ptr: *const u8, len: usiz
     1
 }
 
-/// Applies an authored numeric rule and its alert text.
+/// Applies an authored rule, its alert, and an optional requirement to enter a value.
 /// # Safety
 /// The buffer must contain condition-newline-title-newline-message in UTF-8.
 #[no_mangle]
 pub unsafe extern "C" fn wb_numeric_validation(
-    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, alert: u32, ptr: *const u8, len: usize,
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, options: u32, ptr: *const u8, len: usize,
 ) -> i32 {
+    const REQUIRE_VALUE: u32 = 4;
     let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
-    let ([condition, title, message], Some(alert)) = (fields.as_slice(), ValidationAlert::from_index(alert)) else {
+    let ([condition, title, message], Some(alert)) = (fields.as_slice(), ValidationAlert::from_index(options & !REQUIRE_VALUE)) else {
         return count_or_error(Err("Invalid validation alert.".into()));
     };
     let rule = ValidationRule {
         condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
         base: Some((sheet as u16, r1.min(r2), c1.min(c2))),
+        allow_empty: options & REQUIRE_VALUE == 0,
     };
     count_or_error(WB.with(|w| w.borrow_mut().set_validation_rule(area(sheet, r1, c1, r2, c2), rule)))
 }

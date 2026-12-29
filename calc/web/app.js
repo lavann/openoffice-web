@@ -565,10 +565,10 @@
     const authored = info.validations?.[key];
     let validation = details?.validation;
     if (authored !== undefined) {
-      const [rule, mode = 'stop', title, message, base] = Array.isArray(authored) ? authored : [authored];
+      const [rule, mode = 'stop', title, message, base, allowEmpty = true] = Array.isArray(authored) ? authored : [authored];
       validation = rule ? {
         rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
-        allowEmpty: true, stop: mode === 'stop', authored: true, base,
+        allowEmpty, stop: mode === 'stop', authored: true, base,
         advice: mode === 'information' || mode === 'warning' ? mode : '',
         entries: rule.startsWith('cell-content-is-in-list(')
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
@@ -3582,6 +3582,7 @@
     const formulaLimits = $('validationFormulaLimits');
     const listRange = $('validationRange');
     const relativeList = $('validationRelativeList');
+    const allowEmpty = $('validationAllowEmpty');
     const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
     const numeric = () => type.value === 'decimal' || type.value === 'whole';
     const temporal = () => type.value === 'date' || type.value === 'time';
@@ -3592,6 +3593,7 @@
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
     const range = box(), target = sheet, version = documentVersion;
     const current = cellDetails(sel.r, sel.c).validation;
+    allowEmpty.checked = current?.allowEmpty ?? true;
     alertMode.value = current?.mode || 'stop';
     alertTitle.value = current?.title || '';
     alertText.value = current?.message || '';
@@ -3748,8 +3750,9 @@
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
         if (!rule) return send('wb_validation', enc.encode(''), ...bounds);
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
+        const options = mode | (allowEmpty.checked ? 0 : 4);
         const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
-        return send('wb_numeric_validation', bytes, ...bounds, mode);
+        return send('wb_numeric_validation', bytes, ...bounds, options);
       });
       scroller.focus();
     };
