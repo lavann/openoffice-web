@@ -1345,6 +1345,48 @@ fn matrix_arithmetic_broadcasts_scalars_and_combines_equal_shapes() {
 }
 
 #[test]
+fn annuity_rate_matches_native_roots_errors_and_percent_display() {
+    let mut workbook = Workbook::new();
+    for (address, input) in [
+        ("B1", "1150"),
+        ("A1", "=RATE(12;-100;B1)"),
+        ("A2", "=RATE(12;-100;1200)"),
+        ("A3", "=RATE(1.5;-100;140)"),
+        ("A4", "=RATE(12;-100;1250;0;0;-1)"),
+        ("A5", "=RATE(1200;0;-1000;999)"),
+        ("A6", "=RATE(12;100;1000)"),
+        ("A7", "=RATE(0;100;1000)"),
+        ("A8", "=RATE(12;-100;1150;;1;0)"),
+        ("A9", "=RATE(12;0;1000;0)"),
+        ("A10", "=RATE(12;0;1000;0;0;-1)"),
+        ("A11", "=RATE(24;PMT(0.008125;24;18000);18000)"),
+        ("A12", "=RATE(30;PMT(0.00425;30;2500;100;1);2500;100;1)"),
+        ("A13", "=RATE(12;-100;1250;0;0;-0.1)"),
+        ("A14", "=RATE(12;-100;1250;0;2)"),
+    ] {
+        set(&mut workbook, address, input);
+    }
+    for (address, expected) in [
+        ("A1", 0.006609153389988453), ("A2", 0.0), ("A3", 0.056880672139789264),
+        ("A4", -1.7697186782341916), ("A5", -8.337499303863702e-7), ("A8", 0.007834617177656222),
+        ("A9", -0.9630479267217983), ("A10", -1.0),
+        ("A11", 0.008125), ("A12", 0.00425), ("A13", -0.00622510674178571), ("A14", -0.008942592890880712),
+    ] {
+        let (row, col) = at(address);
+        let value = workbook.value_at(0, row, col);
+        assert!(matches!(value, Value::Num(number) if (number - expected).abs() < 1e-8), "{address}: {value:?}");
+    }
+    assert_eq!(show(&workbook, "A5"), "0.00%");
+    assert_eq!(show(&workbook, "A6"), "Err:523");
+    assert_eq!(show(&workbook, "A7"), "Err:502");
+    let bytes = ods::save(&workbook);
+    let mut reopened = ods::load(&bytes).unwrap().wb;
+    assert_eq!(show(&reopened, "A1"), "0.66%");
+    set(&mut reopened, "B1", "1250");
+    assert_eq!(show(&reopened, "A1"), "-0.62%");
+}
+
+#[test]
 fn irr_handles_positive_and_negative_rates_and_displays_percent() {
     let mut wb = Workbook::new();
     set(&mut wb, "B1", "-100");
