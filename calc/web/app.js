@@ -1462,7 +1462,7 @@
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
         const { headers, rows, method, fields, pageName, selectedPage, axisColumns, axisRows } = result;
-        return multiAxis ? refreshMultiAxisPivot(preset, headers, rows, method, axisColumns, axisRows, isCurrent)
+        return multiAxis ? refreshMultiAxisPivot(preset, headers, rows, method, fields[2], axisColumns, axisRows, isCurrent)
           : refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, isCurrent);
       } : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
@@ -1719,7 +1719,7 @@
     return { header, cell };
   }
 
-  async function refreshMultiAxisPivot(preset, headers, rows, method, axisColumns, axisRows, current) {
+  async function refreshMultiAxisPivot(preset, headers, rows, method, valueField, axisColumns, axisRows, current) {
     const { source, r, c, height, width } = preset.outputRange;
     const rowFields = preset.multiAxis.rows, columnFields = preset.multiAxis.columns;
     const { header, cell } = await readPivotHead(preset.outputRange, rowFields[0]);
@@ -1733,7 +1733,8 @@
     const blankRow = () => Array(reportWidth).fill('');
     const prefix = Array.from({ length: captionRow - r }, (_, row) => blankRow().map((_, col) => text(cell(r + row, c + col))));
     const caption = blankRow();
-    caption[0] = text(method === preset.method ? cell(captionRow, c) : method + ' - ' + preset.fields[2]);
+    const changedValue = valueField !== preset.fields[2];
+    caption[0] = text(method === preset.method && !changedValue ? cell(captionRow, c) : method + ' - ' + valueField);
     columnFields.forEach((field, column) => { caption[rowFieldsCount + column] = text(field); });
     const repeated = (labels, previous, level) => previous && labels.slice(0, level + 1)
       .every((value, i) => samePivotPart(value, previous[i]));
@@ -1760,11 +1761,19 @@
         ? member(entry.parts[column]) : '';
     }));
     const report = [...prefix, caption, ...top, ...body];
-    const bytes = enc.encode(preset.name + '\n' + report.map(row => row.join('\t')).join('\n'));
+    const data = preset.name + '\n' + report.map(row => row.join('\t')).join('\n');
+    const bytes = enc.encode(data);
     const coordinates = [source, r, c, r + height - 1, c + width - 1, r + report.length - 1, c + reportWidth - 1];
-    const result = method === preset.method
-      ? await run('Updated pivot values', () => send('wb_resize_pivot', bytes, ...coordinates))
-      : await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, pivotMethods.indexOf(method)));
+    const methodIndex = pivotMethods.indexOf(method);
+    let result;
+    if (changedValue) {
+      result = await run('Changed pivot value field', () => send('wb_pivot_value_field',
+        enc.encode(valueField + '\n' + data), ...coordinates, methodIndex, 0));
+    } else if (method === preset.method) {
+      result = await run('Updated pivot values', () => send('wb_resize_pivot', bytes, ...coordinates));
+    } else {
+      result = await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, methodIndex));
+    }
     if (result < 0) throw new Error(msg.textContent);
   }
 

@@ -4976,6 +4976,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     let mut current = None;
     let mut fields = None;
     let mut page = None;
+    let mut preserve_axis_fields = None;
     let resolve = |raw: &str, collapse: bool| {
         let moved = map_address(raw, wb, wb.line_ops(), collapse);
         let (begin, end) = formula::parse_odf_address(moved.as_deref().unwrap_or(raw), &|s| wb.sheet_index(s))?;
@@ -5038,9 +5039,15 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                         return Err("Changing the aggregation requires one numeric pivot field.".into());
                     }
                     if let Some(layout) = &layout {
-                        let [[Some(row)], [Some(column)], [Some(value)]] = axes.each_ref().map(Vec::as_slice) else {
-                            return Err("Changing the layout requires one field on each axis and one value field.".into());
+                        let [[Some(row), ..], [Some(column), ..], [Some(value)]] = axes.each_ref().map(Vec::as_slice) else {
+                            return Err("Changing the layout requires both axes and one value field.".into());
                         };
+                        let multi = axes[0].len() > 1 || axes[1].len() > 1;
+                        if multi && (!matches!(layout, PivotLayout::OriginalAxes { swapped: false, value: Some(_) })
+                            || axes[0].len() > 2 || axes[1].len() > 2 || !pages.is_empty())
+                        {
+                            return Err("This layout supports changing the value field with up to two fields on each axis.".into());
+                        }
                         let current_edit = wb.resized_pivots.get(table_name.as_ref());
                         let current_value = current_edit.and_then(|edit| edit.fields)
                             .and_then(|fields| wb.pivot_field_name(fields[2]));
@@ -5071,7 +5078,11 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                                 choices.retain(|field| field.as_ref() != active.as_ref());
                             }
                         }
+                        if multi && axes[..2].iter().flatten().flatten().any(|name| name.as_ref() == requested[2]) {
+                            return Err("Choose a value field that is not already on a pivot axis.".into());
+                        }
                         fields = Some(pivot_source_fields(wb, source, requested, &choices)?);
+                        preserve_axis_fields = Some(multi);
                     }
                 } else if areas_overlap(target, footprint) {
                     return Err("The resized report would overlap another pivot.".into());
@@ -5088,7 +5099,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     if areas_overlap(source, footprint) {
         return Err("The resized report would overlap its source range.".into());
     }
-    wb.resize_pivot(name, old, new, data, method, fields, page)
+    wb.resize_pivot(name, old, new, data, method, fields, page, preserve_axis_fields)
 }
 
 fn pivot_heading_column(wb: &Workbook, source: Area, name: &str) -> Option<u32> {
@@ -5178,14 +5189,18 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                             page_written = true;
                                         }
                                         let selected_axis = names.as_ref().and_then(|names| names.iter()
-                                            .position(|name| name.as_deref() == field_name.as_deref()));
+                                            .position(|name| name.as_deref() == field_name.as_deref()))
+                                            .filter(|&index| !edit.preserve_axis_fields || index == 2);
+                                        let replace_old_axis = names.is_some() && old_axis.as_deref().is_some_and(|axis| {
+                                            axis == "data" || (!edit.preserve_axis_fields && PIVOT_AXES.contains(&axis))
+                                        });
                                         let new_axis = if selected_page {
                                             Some("page")
                                         } else if let Some(index) = selected_axis {
                                             if written[index] { return Err("A selected pivot field matches multiple saved fields.".into()); }
                                             written[index] = true;
                                             Some(PIVOT_AXES[index])
-                                        } else if retired_page || (names.is_some() && old_axis.as_deref().is_some_and(|axis| PIVOT_AXES.contains(&axis))) {
+                                        } else if retired_page || replace_old_axis {
                                             Some("hidden")
                                         } else {
                                             None
@@ -5217,7 +5232,8 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                 _ => {}
                             }
                         }
-                        if names.is_some() && written != [true; 3] {
+                        let required = if edit.preserve_axis_fields { written[2] } else { written == [true; 3] };
+                        if names.is_some() && !required {
                             return Err("A selected pivot field no longer matches its saved source heading.".into());
                         }
                         if page_name.is_some() && !page_written {
