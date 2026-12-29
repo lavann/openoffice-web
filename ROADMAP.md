@@ -38,7 +38,8 @@ encrypted files remain open.
   styled ODS, before and after scrolling. The check covered saved widths, colours,
   the title's font and merge, selected number formats, and pinned rows and columns.
   Cells with a saved wrap setting display multiple lines and retain explicit
-  line breaks. The layout follows the saved row height and column width.
+  line breaks. The layout follows the saved row height and column width. Saved
+  top, middle and bottom alignment also applies to single-line cells.
   Solid cell borders display with their saved sides, colours and widths.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles. Mixed
