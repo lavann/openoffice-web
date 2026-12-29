@@ -8,9 +8,11 @@ function comparePivotMemberOrder(left, right, order) {
   return (order.get(left) ?? order.size) - (order.get(right) ?? order.size);
 }
 
-function comparePivotParts(left, right, directions = [], manual = []) {
+function comparePivotParts(left, right, directions = [], manual = [], leftValues = [], rightValues = []) {
   for (let index = 0; index < left.length; index++) {
     const a = left[index], b = right[index];
+    const measureOrder = (leftValues[index] ?? 0) - (rightValues[index] ?? 0);
+    if (measureOrder) return measureOrder;
     const position = comparePivotMemberOrder(a.text, b.text, manual[index]);
     if (position) return position;
     let order;
@@ -80,6 +82,25 @@ function pivotResult(stats, aggregation, raw = false) {
   }
   if (!Number.isFinite(result)) return '';
   return raw ? result : String(Number(result.toPrecision(15)));
+}
+
+function pivotAxisValueWeights(labels, totals, directions, method) {
+  if (!directions.some(Boolean)) return new Map();
+  const byPrefix = directions.map(direction => direction ? new Map() : null);
+  const prefix = (parts, index) => pivotPartsKey(parts.slice(0, index + 1));
+  for (const [key, parts] of labels) {
+    for (const [index, groups] of byPrefix.entries()) {
+      if (!groups) continue;
+      const group = prefix(parts, index);
+      if (!groups.has(group)) groups.set(group, emptyPivotStats());
+      combinePivotStats(groups.get(group), totals.get(key));
+    }
+  }
+  return new Map([...labels].map(([key, parts]) => [
+    key, byPrefix.map((groups, index) => groups
+      ? directions[index] * (Number(pivotResult(groups.get(prefix(parts, index)), method, true)) || 0)
+      : 0),
+  ]));
 }
 
 function pivotAxisEntries(keys, labels, subtotals, measure) {
@@ -459,8 +480,30 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const columnDirections = multiAxis.columns.map(direction), rowDirections = multiAxis.rows.map(direction);
       const manual = index => preset.fieldManualSort?.get(headings[index]);
       const columnManual = multiAxis.columns.map(manual), rowManual = multiAxis.rows.map(manual);
-      columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right), columnDirections, columnManual));
-      orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right), rowDirections, rowManual));
+      const valueDirection = index => pivotValueDirection(preset, headings[index], headings[valueIndex]);
+      const rowValueDirections = multiAxis.rows.map(valueDirection);
+      const columnValueDirections = multiAxis.columns.map(valueDirection);
+      const sortRowsByValue = rowValueDirections.some(Boolean);
+      const sortColumnsByValue = columnValueDirections.some(Boolean);
+      const rowTotals = new Map(), columnTotals = new Map();
+      if (sortRowsByValue || sortColumnsByValue) {
+        for (const [row, members] of groups) {
+          if (sortRowsByValue) rowTotals.set(row, emptyPivotStats());
+          for (const [column, stats] of members) {
+            if (sortRowsByValue) combinePivotStats(rowTotals.get(row), stats);
+            if (sortColumnsByValue) {
+              if (!columnTotals.has(column)) columnTotals.set(column, emptyPivotStats());
+              combinePivotStats(columnTotals.get(column), stats);
+            }
+          }
+        }
+      }
+      const rowWeights = pivotAxisValueWeights(groupParts, rowTotals, rowValueDirections, method);
+      const columnWeights = pivotAxisValueWeights(categoryParts, columnTotals, columnValueDirections, method);
+      columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right),
+        columnDirections, columnManual, columnWeights.get(left), columnWeights.get(right)));
+      orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right),
+        rowDirections, rowManual, rowWeights.get(left), rowWeights.get(right)));
     } else if (preset) {
       const rowDirection = pivotValueDirection(preset, headings[groupIndex], headings[valueIndex]);
       const columnDirection = pivotValueDirection(preset, headings[pivotIndex], headings[valueIndex]);

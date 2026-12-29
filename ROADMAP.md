@@ -146,6 +146,8 @@ encrypted files remain open.
   labels, including on two-level axes. New labels appear after the saved
   labels in their group, in name order. OpenOffice confirmed both nested
   layouts after a browser refresh and ODS save.
+  Single-measure reports also preserve sorting by measure on nested axes.
+  Each group and its members reorder by their own measure totals after source edits.
   Saved single-axis pivots with one row or column field and one value field
   also refresh and grow in place.
   Change the value field while retaining the saved row and column fields.
