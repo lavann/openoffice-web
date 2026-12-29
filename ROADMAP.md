@@ -43,6 +43,7 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Analyse can copy matching rows and their headings to another range in the
   workbook while leaving the source rows visible. Relative formulas follow the copy.
   **Remember destination on save** writes the filter settings for OpenOffice to refresh.
+  **Unique rows only** removes copied rows with identical displayed cell text.
   Analyse restores the saved conditions and destination when reopening the source range.
   A remembered copy updates the saved output range and uses its recorded bounds
   to clear stale cells when fewer rows match.

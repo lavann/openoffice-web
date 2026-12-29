@@ -359,13 +359,13 @@
     if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); }
   }
 
-  async function screenCells(sheet, row, col, rows, cols, result) {
+  async function screenCells(sheet, row, col, rows, cols, result, fullText = false) {
     if (rows <= 0 || cols <= 0) return;
-    const response = await call('wb_screen', sheet, row, col, rows, cols);
+    const response = await call(fullText ? 'wb_analysis_screen' : 'wb_screen', sheet, row, col, rows, cols);
     for (const line of response.text.split('\n')) {
       if (!line) continue;
       const [r, c, kind, raw, origin, text] = line.split('\t');
-      result.set(+r * MAX_COL + +c, { kind, raw, origin, text });
+      result.set(+r * MAX_COL + +c, { kind, raw, origin, text: fullText ? JSON.parse(text) : text });
     }
   }
 
@@ -1433,11 +1433,11 @@
       say('The pivot fields no longer match the source headings.', true);
       return;
     }
-    const readRows = async function* () {
+    const readRows = async function* (fullText = false) {
       for (let first = range.r1 + 1; first <= range.r2; first += 256) {
         const batch = new Map();
         const size = Math.min(256, range.r2 - first + 1);
-        await screenCells(source, first, range.c1, size, headings.length, batch);
+        await screenCells(source, first, range.c1, size, headings.length, batch, fullText);
         for (let r = first; r < first + size; r++) {
           yield headings.map((_, index) => {
             const col = range.c1 + index;
@@ -1483,8 +1483,8 @@
       sheets: copySheets,
       source,
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
-        cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1) } : null,
-      copy: async (target, address, mask, clauses, join) => {
+        cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique } : null,
+      copy: async (target, address, mask, clauses, join, unique) => {
         if (version !== documentVersion) return;
         if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
           throw new Error('Enter a starting cell such as A1.');
@@ -1508,7 +1508,8 @@
           if (clauses) {
             const rules = clauses.map(({ field, operator, caseSensitive, query }) =>
               [field < 0 ? -1 : range.c1 + field, operator, caseSensitive, query].join('\t')).join('\n');
-            return send('wb_copy_saved_filter', enc.encode(rules + '\n\n1' + mask), ...area, target, r, c, Number(join === 'or'));
+            const options = Number(join === 'or') + (unique ? 2 : 0);
+            return send('wb_copy_saved_filter', enc.encode(rules + '\n\n1' + mask), ...area, target, r, c, options);
           }
           return send('wb_copy_masked_cells', enc.encode('1' + mask), ...area, target, r, c, lastRow, lastCol);
         });
