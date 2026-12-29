@@ -270,8 +270,23 @@ const CalcDisplay = (() => {
       if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || values.length !== 1 || pages.length > 1) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
-      if (multipleFields && (pages.length || [...rows, ...columns].some(field =>
-        all(field, 'table', 'data-pilot-level').some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')) || elements(level).length)))) return [];
+      function axis(fields) {
+        let outerSubtotal = false;
+        for (const [index, field] of fields.entries()) {
+          const levels = all(field, 'table', 'data-pilot-level');
+          if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
+          const children = elements(levels[0]);
+          if (!children.length) continue;
+          const [container] = children;
+          const entries = elements(container);
+          if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals') || entries.length !== 1
+            || !is(entries[0], 'table', 'data-pilot-subtotal') || attr(entries[0], 'table', 'function') !== 'auto') return null;
+          if (index === 0 && fields.length > 1) outerSubtotal = true;
+        }
+        return { fields: fields.map(name), outerSubtotal };
+      }
+      const rowAxis = multipleFields && axis(rows), columnAxis = multipleFields && axis(columns);
+      if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
       const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
         [attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
@@ -283,7 +298,8 @@ const CalcDisplay = (() => {
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(name),
         availableFields: fields.map(name).filter(Boolean),
-        multiAxis: multipleFields ? { rows: rows.map(name), columns: columns.map(name) } : null,
+        multiAxis: multipleFields ? { rows: rowAxis.fields, columns: columnAxis.fields,
+          rowSubtotals: rowAxis.outerSubtotal, columnSubtotals: columnAxis.outerSubtotal } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method,
