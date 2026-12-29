@@ -2262,15 +2262,15 @@
   async function loadSheetChart(object, owner, current) {
     try {
       const chart = await linkedChart(object);
-      if ((!chart.kindEditable && !chart.area) || !chart.series.length
+      if ((!chart.kindEditable && !chart.area && !chart.pie) || !chart.series.length
         || sheetChartImages.get(object.path) !== current) return;
       const { categories, series } = await chartVectors(chart, owner);
       if (sheetChartImages.get(object.path) !== current) return;
       const plot = chartPlotState(chart, series);
       if (!plot.values.length) return;
-      current.image = chart.kind === 'bar'
-        ? horizontalChartGraphic(chart, object, series, plot, categories)
-        : chartGraphic(chart, object, series, plot, categories);
+      if (chart.pie) current.image = pieChartGraphic(chart, object, series[0], categories);
+      else if (chart.kind === 'bar') current.image = horizontalChartGraphic(chart, object, series, plot, categories);
+      else current.image = chartGraphic(chart, object, series, plot, categories);
       current.title = chart.title || object.name || 'Chart';
       current.legend = series.map(item => item.label).join(' · ');
       requestDraw();
@@ -2516,6 +2516,47 @@
     return table;
   }
 
+  function pieChartGraphic(chart, object, series, categories) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'line-chart';
+    canvas.width = 640;
+    canvas.height = 278;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', chart.title || object.name || 'Pie chart');
+    const context = canvas.getContext('2d');
+    const centreX = 184, centreY = 139, radius = 113;
+    const magnitudes = series.values.map(cell => {
+      const value = Number(cell?.raw);
+      return Number.isFinite(value) ? Math.abs(value) : 0;
+    });
+    const largest = Math.max(0, ...magnitudes);
+    const weights = magnitudes.map(value => largest ? value / largest : 0);
+    const total = weights.reduce((sum, value) => sum + value, 0);
+    const colours = [...chartSeriesColours, '#a5691d', '#00758e', '#a13566', '#596a36'];
+    let angle = -Math.PI / 2;
+    for (const [index, weight] of weights.entries()) {
+      if (!weight) continue;
+      const end = angle - 2 * Math.PI * weight / total;
+      context.beginPath();
+      context.moveTo(centreX, centreY);
+      context.arc(centreX, centreY, radius, angle, end, true);
+      context.closePath();
+      context.fillStyle = colours[index % colours.length];
+      context.fill();
+      angle = end;
+    }
+    context.font = '13px system-ui';
+    context.textBaseline = 'middle';
+    for (let index = 0; index < Math.min(weights.length, 12); index++) {
+      const y = 21 + index * 21;
+      context.fillStyle = colours[index % colours.length];
+      context.fillRect(335, y - 5, 12, 10);
+      context.fillStyle = '#263140';
+      context.fillText(categories[index]?.text || String(index + 1), 355, y, 260);
+    }
+    return canvas;
+  }
+
   $('charts').addEventListener('click', async () => {
     await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
@@ -2590,6 +2631,11 @@
         }
         const plot = chartPlotState(chart, series);
         const { values, x, ticks, tickText, pointValue, zero, count, columns } = plot;
+        if (chart.pie) {
+          bars.append(pieChartGraphic(chart, object, series[0], categories), chartDataTable(chart, series, categories, count));
+          status.textContent = 'Pie preview of the first 500 points.';
+          return;
+        }
         if ((!chart.area && !['column', 'line', 'bar'].includes(chart.kind)) || (chart.area && !values.length)) {
           bars.append(chartDataTable(chart, series, categories, count));
           status.textContent = chart.usesEmbeddedTable ? 'Showing the chart’s stored data.' : 'Showing the chart’s worksheet data.';

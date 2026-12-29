@@ -102,6 +102,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   tables. Their worksheet versions and Charts dialog preserve missing data points.
   Imported standard and stacked area charts render linked or internal data in
   place. Stacked plots accumulate signed values by category, as OpenOffice does.
+  Imported single-series pie charts use the absolute size of each value, with
+  OpenOffice’s default counterclockwise order from the top.
   Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Imported numeric Warning
   and Information alerts offer a choice before committing an invalid direct edit.
