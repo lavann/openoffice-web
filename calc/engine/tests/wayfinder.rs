@@ -1888,6 +1888,33 @@ fn iterative_references_follow_selectors_with_moving_acyclic_inputs() {
 }
 
 #[test]
+fn circular_indirect_selector_reports_native_error_and_recovers() {
+    use calc_engine::workbook::IterationSettings;
+    for (iteration, code) in [(false, "Err:522"), (true, "Err:502")] {
+        let mut workbook = Workbook::new();
+        workbook.iteration = iteration.then_some(IterationSettings { steps: 200, tolerance: 1e-9 });
+        for (address, value) in [("A1", "=(INDIRECT(E1)+D1)/2"), ("B1", "=A1/2"), ("C1", "=A1+B1"),
+            ("D1", "10"), ("E1", r#"=IF(A1>5;"H1";"B1")"#), ("F1", "=20+1"), ("H1", "4"), ("J1", "8")]
+        {
+            let (row, col) = at(address);
+            workbook.set_deferred(0, row, col, value).unwrap();
+        }
+        workbook.finish_edit();
+        let mut reopened = ods::load(&ods::save(&workbook)).unwrap().wb;
+        for address in ["A1", "B1", "C1", "E1"] {
+            assert_eq!(show(&reopened, address), code, "{address}");
+        }
+        assert_eq!(show(&reopened, "F1"), "21");
+        set(&mut reopened, "E1", "H1");
+        assert_eq!(show(&reopened, "A1"), "7");
+        assert_eq!(show(&reopened, "C1"), "10.5");
+        set(&mut reopened, "E1", "J1");
+        assert_eq!(show(&reopened, "A1"), "9");
+        assert_eq!(show(&reopened, "C1"), "13.5");
+    }
+}
+
+#[test]
 fn iterative_offset_cycles_update_the_graph_when_the_selector_changes() {
     use calc_engine::workbook::IterationSettings;
     let mut workbook = Workbook::new();
