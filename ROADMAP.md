@@ -81,6 +81,9 @@ encrypted files remain open.
   one column and one value field can be reassigned from the saved source fields.
   An unfiltered Analyse selection can insert a new native two-axis pivot into
   a clear range in the current workbook. The grid and definition undo together.
+  A new report can include a grand total at the bottom, on the right, or both.
+  The total settings persist as native ODS options and are used before saving
+  and after reopening.
   The new pivot uses its original source, destination and aggregation before
   and after saving. Its report can refresh and grow into clear cells in either state.
   The report resizes when the

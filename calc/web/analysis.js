@@ -139,9 +139,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const copyButton = $('copyFilterResults'), rememberCopy = $('rememberFilterCopy'), uniqueCopy = $('uniqueFilterCopy');
   const autoCopy = $('autoFilterCopy');
   const pivotOutput = $('pivotInsertOutput'), insertButton = $('insertPivot');
+  const pivotTotalBottom = $('newPivotTotalBottom'), pivotTotalRight = $('newPivotTotalRight');
   const pivotName = $('newPivotName'), pivotSheet = $('newPivotSheet'), pivotCell = $('newPivotCell');
   pivotOutput.hidden = true;
   if (insertPivot) {
+    pivotTotalBottom.checked = pivotTotalRight.checked = false;
     pivotSheet.replaceChildren(...insertPivot.sheets.map(({ name, index }) => new Option(name, String(index))));
     pivotSheet.value = String(insertPivot.sheets.find(item => item.index !== insertPivot.source)?.index ?? insertPivot.sheets[0].index);
     pivotName.value = '';
@@ -686,6 +688,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const current = () => run === generation && dialog.open;
     const fields = indices.map(index => headings[index]);
     const method = operation.value;
+    const totals = { bottom: pivotTotalBottom.checked, right: pivotTotalRight.checked };
     const destination = { name: pivotName.value.trim(), sheet: Number(pivotSheet.value), cell: pivotCell.value.trim() };
     if (!destination.name || !destination.cell) {
       status.textContent = 'Enter a pivot name and a starting cell.';
@@ -704,7 +707,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         if (!aggregates.has(columnKey)) aggregates.set(columnKey, emptyPivotStats());
         addPivotObservation(aggregates.get(columnKey), measure);
       }
-      const width = columns.size + 1, height = rows.size + 2;
+      const width = columns.size + 1 + Number(totals.right);
+      const height = rows.size + 2 + Number(totals.bottom);
       if (width > 1024 || width * height > 1000000) {
         throw new Error('Choose fewer categories for one pivot report.');
       }
@@ -714,16 +718,36 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const orderedRows = [...rows.values()].sort((left, right) => comparePivotParts([left.label], [right.label]));
       const caption = [text(method + ' - ' + fields[2]), text(fields[1]), ...Array(width - 2).fill('')];
       const headings = [text(fields[0]), ...orderedColumns.map(([, column]) => label(column))];
-      const report = orderedRows.map(({ label: row, aggregates }) => [
-        label(row), ...orderedColumns.map(([key]) => {
+      const totalLabel = text('Total Result');
+      if (totals.right) headings.push(totalLabel);
+      const columnTotals = totals.bottom ? orderedColumns.map(emptyPivotStats) : [];
+      const overall = emptyPivotStats();
+      const renderTotal = stats => {
+        const value = pivotResult(stats, method);
+        return value === '#VALUE!' ? 'e#VALUE!' : value === '' ? '' : 'n' + value;
+      };
+      const report = orderedRows.map(({ label: row, aggregates }) => {
+        const rowTotal = totals.right ? emptyPivotStats() : null;
+        const cells = orderedColumns.map(([key], column) => {
           const stats = aggregates.get(key);
           if (!stats) return '';
-          const value = pivotResult(stats, method);
-          return value === '#VALUE!' ? 'e#VALUE!' : value === '' ? '' : 'n' + value;
-        }),
-      ]);
+          if (totals.bottom) combinePivotStats(columnTotals[column], stats);
+          if (rowTotal) combinePivotStats(rowTotal, stats);
+          return renderTotal(stats);
+        });
+        if (rowTotal) {
+          cells.push(renderTotal(rowTotal));
+          if (totals.bottom) combinePivotStats(overall, rowTotal);
+        }
+        return [label(row), ...cells];
+      });
+      if (totals.bottom) {
+        const bottom = [totalLabel, ...columnTotals.map(renderTotal)];
+        if (totals.right) bottom.push(renderTotal(overall));
+        report.push(bottom);
+      }
       if (!current()) return;
-      await insertPivot.write(destination, fields, pivotMethods.indexOf(method), width, height,
+      await insertPivot.write(destination, fields, pivotMethods.indexOf(method), totals, width, height,
         [caption, headings, ...report].map(row => row.join('\t')).join('\n'));
       if (current()) dialog.close();
     } catch (error) {
