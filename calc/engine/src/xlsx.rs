@@ -3,7 +3,7 @@ use crate::eval::result_fmt;
 use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
 use crate::ods::{self, Loaded};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{cell_key, Area, Cell, ImportedAppearance, ImportedFont, ImportedNote, RowVisibility, Workbook};
+use crate::workbook::{cell_key, Area, Cell, ImportedAlignment, ImportedAppearance, ImportedFont, ImportedNote, RowVisibility, Workbook};
 use crate::xml::{self, Ev, Reader};
 use crate::zip::Zip;
 use std::borrow::Cow;
@@ -273,6 +273,51 @@ fn basic_format(code: &str) -> Fmt {
     }
 }
 
+fn cell_alignment(reader: &mut Reader<'_>, empty: bool) -> Result<Option<ImportedAlignment>, String> {
+    if empty {
+        return Ok(None);
+    }
+    let mut alignment = ImportedAlignment::default();
+    loop {
+        match reader.next()? {
+            Some(Ev::Start { name, attrs, empty }) => {
+                if tag(name) == "alignment" {
+                    alignment.horizontal = match xml::attr(attrs, "horizontal").as_deref() {
+                        Some("left") => Some("start"),
+                        Some("center") => Some("center"),
+                        Some("right") => Some("end"),
+                        _ => None,
+                    };
+                    alignment.vertical = match xml::attr(attrs, "vertical").as_deref() {
+                        Some("top") => Some("top"),
+                        Some("center") => Some("middle"),
+                        Some("bottom") => Some("bottom"),
+                        _ => None,
+                    };
+                    let flag = |name| match xml::attr(attrs, name).as_deref() {
+                        Some("0" | "false") => Some(false),
+                        Some("1" | "true") => Some(true),
+                        _ => None,
+                    };
+                    alignment.wrap = flag("wrapText");
+                    alignment.shrink = flag("shrinkToFit");
+                    // Excel encodes downward rotation after 90, while ODS uses a full turn.
+                    alignment.rotation = match integer(attrs, "textRotation") {
+                        Some(degrees @ 0..=90) => Some(degrees as u16),
+                        Some(degrees @ 91..=180) => Some((450 - degrees) as u16),
+                        _ => None,
+                    };
+                }
+                if !empty { reader.skip()?; }
+            }
+            Some(Ev::End { name }) if tag(name) == "xf" => break,
+            None => return Err("An Excel cell format is incomplete.".into()),
+            _ => {}
+        }
+    }
+    Ok((alignment != ImportedAlignment::default()).then_some(alignment))
+}
+
 fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyles, String> {
     let Some(part) = parts.values().find(|part| part.kind == "styles") else {
         return Ok(SheetStyles { cell_formats: Vec::new(), appearances: Vec::new(),
@@ -314,9 +359,16 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                 "cellXfs" => cell_styles = !empty,
                 "xf" if cell_styles => {
                     let id = integer(attrs, "numFmtId").unwrap_or(0);
+                    let alignment = if enabled(attrs, "applyAlignment") {
+                        cell_alignment(&mut reader, empty)?
+                    } else {
+                        if !empty { reader.skip()?; }
+                        None
+                    };
                     style_ids.push((
                         integer(attrs, "fontId").filter(|_| enabled(attrs, "applyFont")),
                         integer(attrs, "fillId").filter(|_| enabled(attrs, "applyFill")),
+                        alignment,
                     ));
                     cell_formats.push(custom.get(&id).copied().unwrap_or(match id {
                         5..=8 => Fmt::Currency,
@@ -339,10 +391,11 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let (normal_font, normal_fill) = base_fonts.get(normal_style as usize).copied().unwrap_or_default();
     let digit_width = fonts.get(normal_font as usize).map_or_else(|| normal_digit_width("", 11.0),
         |font| normal_digit_width(&font.name, font.points));
-    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((font, fill), &format)| {
+    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((font, fill, alignment), &format)| {
         let font = font.filter(|&id| id != normal_font).and_then(|id| fonts.get(id as usize)).cloned();
         let background = fill.filter(|&id| id != normal_fill).and_then(|id| fills.get(id as usize)).cloned().flatten();
-        (font.is_some() || background.is_some()).then_some(ImportedAppearance { font, background, format })
+        (font.is_some() || background.is_some() || alignment.is_some())
+            .then_some(ImportedAppearance { font, background, alignment, format })
     }).collect();
     Ok(SheetStyles { cell_formats, appearances, digit_width })
 }
