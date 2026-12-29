@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Vv17ISUBMsRzvaR8Rx1CIow14rJY0u5GE/E0fy9pqYE=' 'wasm-unsafe-eval'; style-src 'sha256-vY6IPuaLNHO89+yuDXa8s+bx0+o+RL/xpZkvNCGLVbU='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-/gkHRwZ+YI4Ug8JBLRGnKEE5MsXZ1WoVao+YT+UcxEg=' 'wasm-unsafe-eval'; style-src 'sha256-vY6IPuaLNHO89+yuDXa8s+bx0+o+RL/xpZkvNCGLVbU='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -905,7 +905,7 @@ const CalcDisplay = (() => {
       }));
       const isManualSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'manual';
       const fieldManualSort = new Map(axes.flatMap(field => {
-        if (values.length !== 1 || !all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
+        if (!all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
         const members = all(field, 'table', 'data-pilot-member');
         const concealed = member => ['false', '0'].includes(attr(member, 'table', 'display'))
           || ['false', '0'].includes(attr(member, 'table', 'show-details'));
@@ -4700,12 +4700,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     const rowDirection = [pivot.fieldSort?.get(pivot.fields[0]) ?? 1];
     const columnDirection = [pivot.fieldSort?.get(pivot.fields[1]) ?? 1];
+    const rowManual = [pivot.fieldManualSort?.get(pivot.fields[0])];
+    const columnManual = [pivot.fieldManualSort?.get(pivot.fields[1])];
     const rows = [...rowGroups.values()].sort((left, right) =>
       (rowSort ? sortValue(left.sortStats, rowSort) - sortValue(right.sortStats, rowSort) : 0)
-      || comparePivotParts([left.label], [right.label], rowDirection));
+      || comparePivotParts([left.label], [right.label], rowDirection, rowManual));
     const columns = [...columnLabels].sort(([leftKey, left], [rightKey, right]) =>
       (columnSort ? sortValue(columnSortStats.get(leftKey), columnSort) - sortValue(columnSortStats.get(rightKey), columnSort) : 0)
-      || comparePivotParts([left], [right], columnDirection));
+      || comparePivotParts([left], [right], columnDirection, columnManual));
     const { right, bottom } = pivot.grandTotals;
     const dataColumns = !across ? [] : dataFirst
       ? measures.flatMap((_, index) => columns.map((_, column) => [column, index]))

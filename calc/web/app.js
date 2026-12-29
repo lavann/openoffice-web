@@ -2279,12 +2279,14 @@
     }
     const rowDirection = [pivot.fieldSort?.get(pivot.fields[0]) ?? 1];
     const columnDirection = [pivot.fieldSort?.get(pivot.fields[1]) ?? 1];
+    const rowManual = [pivot.fieldManualSort?.get(pivot.fields[0])];
+    const columnManual = [pivot.fieldManualSort?.get(pivot.fields[1])];
     const rows = [...rowGroups.values()].sort((left, right) =>
       (rowSort ? sortValue(left.sortStats, rowSort) - sortValue(right.sortStats, rowSort) : 0)
-      || comparePivotParts([left.label], [right.label], rowDirection));
+      || comparePivotParts([left.label], [right.label], rowDirection, rowManual));
     const columns = [...columnLabels].sort(([leftKey, left], [rightKey, right]) =>
       (columnSort ? sortValue(columnSortStats.get(leftKey), columnSort) - sortValue(columnSortStats.get(rightKey), columnSort) : 0)
-      || comparePivotParts([left], [right], columnDirection));
+      || comparePivotParts([left], [right], columnDirection, columnManual));
     const { right, bottom } = pivot.grandTotals;
     const dataColumns = !across ? [] : dataFirst
       ? measures.flatMap((_, index) => columns.map((_, column) => [column, index]))
