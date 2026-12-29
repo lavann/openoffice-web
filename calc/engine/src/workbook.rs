@@ -2225,6 +2225,78 @@ impl Workbook {
         Ok(count as usize)
     }
 
+    // Search populated cells, in sheet order, without expanding the empty grid.
+    fn search_pattern(needle: &str, options: u32) -> Result<regex::Regex, String> {
+        if needle.is_empty() || needle.len() > 4096 {
+            return Err("Enter a search term up to 4,096 bytes.".into());
+        }
+        let escaped = regex::escape(needle);
+        let pattern = if options & 2 != 0 { format!(r"\A{escaped}\z") } else { escaped };
+        regex::RegexBuilder::new(&pattern).case_insensitive(options & 1 == 0)
+            .size_limit(1 << 20).build().map_err(|_| "Search term is too complex.".to_string())
+    }
+
+    pub fn find_cells(&self, area: Area, needle: &str, options: u32) -> Result<Vec<(u32,u32)>, String> {
+        let pattern = Self::search_pattern(needle, options)?;
+        let sheet = self.sheets.get(area.sheet as usize).ok_or("No such sheet.")?;
+        let mut found = Vec::new();
+        for (c, column) in sheet.cols.iter().enumerate().take(area.c2 as usize + 1).skip(area.c1 as usize) {
+            let (rows, cells) = column.slice(area.r1, area.r2);
+            for (&row, cell) in rows.iter().zip(cells) {
+                let matches = match cell {
+                    Cell::Text(value) => pattern.is_match(value),
+                    _ if options & 4 != 0 => false,
+                    _ => pattern.is_match(&self.input_text(area.sheet, row, c as u32)),
+                };
+                if matches {
+                    if found.len() >= 100_000 { return Err("More than 100,000 matches. Narrow the selection.".into()); }
+                    found.push((row,c as u32));
+                }
+            }
+        }
+        found.sort_unstable();
+        Ok(found)
+    }
+
+    // Only literal text is replaceable. Preflight the entire batch before
+    // writing. A replacement beginning with '=' must never become a formula.
+    pub fn replace_text(&mut self, area: Area, needle: &str, value: &str, options: u32) -> Result<usize, String> {
+        self.check_editable(area.sheet, area.r1, area.c1)?;
+        self.check_editable(area.sheet, area.r2, area.c2)?;
+        let pattern = Self::search_pattern(needle, options)?;
+        let found = self.find_cells(area, needle, options | 4)?;
+        let mut updates = Vec::new();
+        let mut total = 0usize;
+        for (row,col) in found {
+            let cell = Area { sheet:area.sheet, r1:row, r2:row, c1:col, c2:col };
+            self.check_array_edit(cell)?;
+            let Some(Cell::Text(old)) = self.cell(area.sheet,row,col) else { continue };
+            let mut next = String::new();
+            let mut last = 0;
+            for m in pattern.find_iter(old) {
+                next.push_str(&old[last..m.start()]);
+                if next.len().saturating_add(value.len()) > 131_068 { return Err("A replacement is too long.".into()); }
+                next.push_str(value);
+                last = m.end();
+            }
+            next.push_str(&old[last..]);
+            if next.encode_utf16().count() > 32_767 { return Err("A replacement exceeds 32,767 characters.".into()); }
+            if next == old.as_ref() { continue; }
+            total += next.len();
+            if total > 32 << 20 { return Err("Replace a smaller selection at a time.".into()); }
+            updates.push((row,col,next));
+        }
+        let count = updates.len();
+        for (row,col,next) in updates {
+            self.record(area.sheet,row,col);
+            let value = if next.is_empty() { None } else { Some(Cell::Text(next.into())) };
+            self.store(area.sheet,row,col,value);
+            self.pending.push((area.sheet,row,col));
+        }
+        if count > 0 { self.finish_edit(); }
+        Ok(count)
+    }
+
     // Goal Seek works on calculation state only. Trials must not consume an undo
     // step, disturb the random stream, or change a workbook that the user cancels.
     pub fn goal_seek(&self, formula: Area, variable: Area, target: f64) -> Result<(f64, f64), String> {

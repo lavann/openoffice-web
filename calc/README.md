@@ -116,6 +116,18 @@ A difference can mean that the file contains an old result. If Calc cannot
 read a formula, it may refuse to save after a structural change. Undo the
 row or column change before saving in that case.
 
+## Find and replace
+
+Use **Find** or Ctrl+F to search the current sheet, including formula input.
+A selected range limits the search until you clear **Selection only**.
+**Next** and **Previous** wrap in sheet order. Choose **Match case** or
+**Entire cell** to narrow results.
+
+Ctrl+H opens text replacement. **Replace all** changes literal text cells as
+one undoable edit. A replacement starting with an equals sign stays text.
+Numbers, formulas and validated cells need individual edits. Narrow the
+range if there are more than 100,000 matches.
+
 ## Goal Seek
 
 Enter a number in A1 and `=A1*2+5` in B1. Select B1, then choose

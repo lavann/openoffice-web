@@ -1521,6 +1521,11 @@
     const el = document.activeElement;
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && ['f', 'h'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      openSearch(e.key.toLowerCase() === 'h');
+      return;
+    }
     if (e.altKey && !ctrl && e.key === '=') { e.preventDefault(); $('autoSum').click(); return; }
     if (ctrl && e.key === 'F2') { e.preventDefault(); $('functionPicker').click(); return; }
     if (ctrl && !e.shiftKey && !e.altKey) {
@@ -3035,6 +3040,101 @@
     } finally {
       $('applyRules').disabled = false;
     }
+  };
+
+  const findDialog = $('findDialog'), queryText = $('findText');
+  let findRequest = 0, matches = null, matchIndex = -1, searchBox;
+  const matchRange = () => $('findSelection').checked ? searchBox : {
+    r1: 0, c1: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1,
+  };
+  const matchOptions = () => Number($('findCase').checked) + 2 * Number($('findWhole').checked)
+    + 4 * Number($('findTextOnly').checked);
+  function clearMatches() {
+    findRequest++;
+    matches = null;
+    matchIndex = -1;
+    $('findStatus').textContent = '';
+    $('findProblem').textContent = '';
+    $('replaceOne').disabled = true;
+    $('replaceAll').disabled = !$('findTextOnly').checked || info.sheets[sheet].protected;
+  }
+  async function loadMatches() {
+    if (matches) return matches;
+    const request = ++findRequest;
+    const { r1, c1, r2, c2 } = matchRange();
+    const reply = await send('wb_find', enc.encode(queryText.value), sheet, r1, c1, r2, c2, matchOptions());
+    if (request !== findRequest || !findDialog.open) return;
+    if (reply.result < 0) { $('findProblem').textContent = reply.text; return; }
+    matches = JSON.parse(reply.text);
+    if (!matches.length) $('findStatus').textContent = 'No matches.';
+    return matches;
+  }
+  async function searchNext(direction) {
+    $('findProblem').textContent = '';
+    const list = await loadMatches();
+    if (!list?.length) return;
+    if (matchIndex < 0) {
+      const isAfter = ([r,c]) => r > sel.r || (r === sel.r && c >= sel.c);
+      const at = list.findIndex(isAfter);
+      matchIndex = direction > 0 ? Math.max(at, 0) : at <= 0 ? list.length - 1 : at - 1;
+    } else matchIndex = (matchIndex + direction + list.length) % list.length;
+    const [r,c] = list[matchIndex], version = findRequest, index = matchIndex;
+    select(r,c,false,true);
+    const { text } = await call('wb_input', sheet, r, c);
+    if (version !== findRequest || index !== matchIndex) return;
+    $('findStatus').textContent = (index + 1) + ' of ' + list.length + ' · ' + colName(c) + (r + 1) + ' · ' + text.slice(0, 150);
+    $('replaceOne').disabled = $('replaceAll').disabled;
+  }
+  async function replaceFound(all) {
+    if (!$('findTextOnly').checked || info.sheets[sheet].protected) return;
+    const list = await loadMatches();
+    if (!list?.length || (!all && matchIndex < 0)) return;
+    const selected = all ? list : [list[matchIndex]];
+    if (selected.some(([r,c]) => cellDetails(r,c).validation)) {
+      $('findProblem').textContent = 'The matches include validated cells. Edit those individually or narrow the selection.';
+      return;
+    }
+    const [[row,col]] = selected;
+    const { r1,c1,r2,c2 } = all ? matchRange() : {r1:row,c1:col,r2:row,c2:col};
+    const data = enc.encode(queryText.value + '\0' + $('replacement').value);
+    $('replaceOne').disabled = $('replaceAll').disabled = true;
+    const reply = await send('wb_replace_text', data, sheet, r1, c1, r2, c2, matchOptions());
+    clearMatches();
+    if (reply.result < 0) { $('findProblem').textContent = reply.text; return; }
+    await refresh();
+    const outcome = 'Updated ' + int(reply.result) + (reply.result === 1 ? ' cell.' : ' cells.');
+    $('findStatus').textContent = outcome;
+    say(outcome);
+    if (!all && reply.result && findDialog.open) {
+      const next = await loadMatches();
+      if (!next?.length) return;
+      matchIndex = next.findIndex(([r,c]) => r > row || (r === row && c > col)) - 1;
+      if (matchIndex < 0) matchIndex = next.length - 1;
+      await searchNext(1);
+    }
+  }
+  function openSearch(replacing) {
+    if (editing || !info) return;
+    searchBox = box();
+    $('findSelection').checked = searchBox.r1 !== searchBox.r2 || searchBox.c1 !== searchBox.c2;
+    $('findSelection').disabled = !$('findSelection').checked;
+    $('findTextOnly').checked = replacing;
+    clearMatches();
+    findDialog.showModal();
+    queryText.focus();
+    queryText.select();
+  }
+  $('findCells').onclick = async () => { await finishEdit(); openSearch(false); };
+  $('findForm').onsubmit = e => { e.preventDefault(); searchNext(1); };
+  $('findForm').oninput = e => { if (e.target.id !== 'replacement') clearMatches(); };
+  $('findPrev').onclick = () => searchNext(-1);
+  $('replaceOne').onclick = () => replaceFound(false);
+  $('replaceAll').onclick = () => replaceFound(true);
+  $('findClose').onclick = () => findDialog.close();
+  findDialog.onclose = () => {
+    if (findDialog.open) return;
+    findRequest++;
+    if (!editing && document.activeElement !== nameBox) scroller.focus();
   };
 
   const goalDialog = $('goalDialog');

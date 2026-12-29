@@ -337,3 +337,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #goalForm > label { display: grid; grid-template-columns: 44% 1fr; align-items: center; margin-bottom: 10px; }
 #goalResult:not(:empty) { display: block; background: #e8f4ed; color: #165b3e; padding: 12px; border-radius: 6px; font-weight: 600; }
 #goalCancel { margin-right: auto; }
+
+#findDialog { margin: min(18vh,140px) auto auto; width: min(560px,94vw); }
+#findForm > label { display: grid; grid-template-columns: 30% 1fr; align-items: center; margin-bottom: 9px; }
+#findForm footer { flex-wrap: wrap; }
+#findClose { margin-right:auto; }
+#findStatus { color: #19563e; overflow-wrap: anywhere; }
+#findForm > p:not(.form-error) { color: #55675f; }
+@media (max-width: 550px) { #findDialog { margin: auto; } }
