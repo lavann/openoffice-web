@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Writer · Hart Office</title>
+  {{STYLE}}
+</head>
+<body>
+  <header>
+    <div class="filebar">
+      <div class="brand"><span aria-hidden="true">Aa</span>Writer</div>
+      <input id="filename" aria-label="Document name" value="Untitled.odt" maxlength="140">
+      <button id="new">New</button>
+      <button id="open">Open</button>
+      <input type="file" id="file" accept=".odt,application/vnd.oasis.opendocument.text" hidden>
+      <button id="save" class="primary">Save ODT</button>
+    </div>
+    <div class="tools" role="group" aria-label="Document tools">
+      <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+      <select id="style" aria-label="Paragraph style">
+        <option value="0">Body text</option>
+        <option value="1">Heading 1</option>
+        <option value="2">Heading 2</option>
+        <option value="3">Heading 3</option>
+      </select>
+      <button data-format="bold" aria-label="Bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button data-format="italic" aria-label="Italic" title="Italic (Ctrl+I)"><i>I</i></button>
+      <button data-format="underline" aria-label="Underline" title="Underline (Ctrl+U)"><u>U</u></button>
+      <span class="divider"></span>
+      <button id="bullet">• Bullets</button>
+      <button id="number">1. Numbering</button>
+      <button id="table">Table</button>
+    </div>
+  </header>
+  <main aria-label="Document" id="document"></main>
+  <footer><span id="status" role="status">Starting Writer…</span><span id="count"></span></footer>
+  <dialog id="tableDialog">
+    <form method="dialog">
+      <h2>Insert table</h2>
+      <label>Rows <input type="number" id="rows" min="1" max="100" value="3" required></label>
+      <label>Columns <input type="number" id="cols" min="1" max="20" value="2" required></label>
+      <div><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="insert">Insert</button></div>
+    </form>
+  </dialog>
+  {{SCRIPT}}
+</body>
+</html>

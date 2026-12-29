@@ -1,0 +1,35 @@
+# Hart Office Writer
+
+Writer edits OpenDocument Text files locally in the browser. The first workflow
+opens, edits and saves paragraphs, headings, lists and tables. The editor keeps
+the package and patches edited content, so unrelated styles and media survive
+a round trip. Password-protected and signed input is refused.
+
+## Build
+
+Use Rust with the wasm32-unknown-unknown target and Node.js. From the repository
+root, run these commands in a shell with Cargo on its path.
+
+```sh
+cargo test --locked --release --manifest-path writer/engine/Cargo.toml
+cargo build --locked --release --target wasm32-unknown-unknown --manifest-path writer/engine/Cargo.toml
+cp writer/engine/target/wasm32-unknown-unknown/release/writer_package.wasm writer/web/package.wasm
+node writer/build.mjs
+```
+
+Open `writer/dist/writer.html` directly from disk. The package engine shares
+Calc's Rust ZIP reader and writer. The browser uses a namespace-aware XML model,
+a separate editable view and a download for each save.
+
+## Reference checks
+
+The [Wayfinder inputs](../README.md#inputs) guide the implementation.
+Documentation pages 8, 11, 26, 69 and 76 describe document objects, layout,
+protected content and text edits. Specification pages 78–80 and 96 distinguish
+an edit from a saved package and a successful reopen.
+
+On 29 December 2026, offline Chromium and Apache OpenOffice 4.1.17 on Ubuntu
+edited the same native ODT. Both reopened copies agreed on text, the retained
+bold run, heading style and table values. The browser also created a separate
+ODT with a heading, significant spaces, numbered list and 2×2 table. OpenOffice
+read them back. A failed open kept the current document in the editor.
