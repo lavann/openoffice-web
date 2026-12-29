@@ -2614,6 +2614,7 @@ fn chart_kind(kind: u32) -> Result<ChartKind, String> {
         5 => Ok(ChartKind::Pie),
         6 => Ok(ChartKind::Scatter),
         7 => Ok(ChartKind::Radar),
+        8 => Ok(ChartKind::Candlestick),
         _ => Err("Choose a supported chart type.".into()),
     }
 }
@@ -2656,14 +2657,17 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         ChartKind::Pie => ("circle", false),
         ChartKind::Scatter => ("scatter", false),
         ChartKind::Radar => ("radar", false),
+        ChartKind::Candlestick => ("stock", false),
     };
     let plot_properties = match kind {
         ChartKind::Area { stacked: true } => " chart:stacked=\"true\"",
         ChartKind::Radar => " chart:treat-empty-cells=\"leave-gap\"",
+        ChartKind::Candlestick => " chart:japanese-candle-stick=\"true\"",
         _ => "",
     };
     let scatter = matches!(kind, ChartKind::Scatter);
     let radar = matches!(kind, ChartKind::Radar);
+    let candlestick = matches!(kind, ChartKind::Candlestick);
     let series_style = if scatter {
         r##"<style:style style:name="points" style:family="chart">
           <style:chart-properties chart:symbol-type="named-symbol" chart:symbol-name="square"/>
@@ -2675,6 +2679,16 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
             chart:symbol-width="0.25cm" chart:symbol-height="0.25cm"/>
           <style:graphic-properties draw:stroke="solid" draw:fill="solid" draw:fill-color="#004586"
             svg:stroke-color="#004586" svg:stroke-width="0.08cm"/>
+        </style:style>"##
+    } else if candlestick {
+        r##"<style:style style:name="gain" style:family="chart">
+          <style:graphic-properties draw:fill="solid" draw:fill-color="#ffffff"/>
+        </style:style>
+        <style:style style:name="loss" style:family="chart">
+          <style:graphic-properties draw:fill="solid" draw:fill-color="#000000" svg:stroke-color="#b3b3b3"/>
+        </style:style>
+        <style:style style:name="wick" style:family="chart">
+          <style:graphic-properties draw:stroke="solid" svg:stroke-color="#004586"/>
         </style:style>"##
     } else {
         ""
@@ -2714,7 +2728,11 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         let label = Area { c1: col, c2: col, r2: source.r1, ..source };
         let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
         chart.push_str("<chart:series");
-        attr("chart:class", &format!("chart:{class}"), &mut chart);
+        if candlestick {
+            attr("chart:attached-axis", "primary-y", &mut chart);
+        } else {
+            attr("chart:class", &format!("chart:{class}"), &mut chart);
+        }
         attr("chart:label-cell-address", &chart_address(wb, label, true), &mut chart);
         attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut chart);
         if scatter || radar {
@@ -2727,6 +2745,11 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         } else {
             chart.push_str("/>");
         }
+    }
+    if candlestick {
+        chart.push_str(r#"<chart:stock-gain-marker chart:style-name="gain"/>
+          <chart:stock-loss-marker chart:style-name="loss"/>
+          <chart:stock-range-line chart:style-name="wick"/>"#);
     }
     chart.push_str("</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
     if let Some(scale) = scale {
@@ -2875,6 +2898,9 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     }
     if matches!(kind, ChartKind::Radar) {
         return Err("Use Insert chart and select a category column and a value column for a radar chart.".into());
+    }
+    if matches!(kind, ChartKind::Candlestick) {
+        return Err("Use Insert chart to create a candlestick chart from its five source columns.".into());
     }
     let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
     let content = chart_content(wb, source, kind, "", None, None);
@@ -4416,6 +4442,9 @@ pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area
     if matches!(kind, ChartKind::Radar) && source.c2 - source.c1 != 1 {
         return Err("A radar chart needs one category column and one value column.".into());
     }
+    if matches!(kind, ChartKind::Candlestick) && source.c2 - source.c1 != 4 {
+        return Err("Select the category, open, low, high and close columns for a candlestick chart.".into());
+    }
     if source.r2 - source.r1 > 500 || source.c2 - source.c1 > 24 {
         return Err("Select up to 500 categories and 24 series.".into());
     }
@@ -4708,7 +4737,8 @@ fn read_linked_chart(bytes: &[u8]) -> Result<LinkedChartXml<'_>, String> {
         let open_end = reader.pos();
         match event {
             Ev::Start { name: "chart:chart", attrs, .. } => {
-                class = xml::attr(attrs, "chart:class").filter(|class| matches!(class.as_ref(), "chart:bar" | "chart:line" | "chart:area"));
+                class = xml::attr(attrs, "chart:class").filter(|class| matches!(class.as_ref(),
+                    "chart:bar" | "chart:line" | "chart:area" | "chart:stock"));
             }
             Ev::Start { name: "chart:plot-area", attrs, empty } => {
                 if plot.replace(ChartXmlTag { start, open_end, end: open_end, attrs, empty }).is_some() {
@@ -4743,7 +4773,7 @@ fn read_linked_chart(bytes: &[u8]) -> Result<LinkedChartXml<'_>, String> {
             _ => {}
         }
     }
-    let Some(class) = class else { return Err("Choose a sheet-linked column, bar, line or area chart.".into()); };
+    let Some(class) = class else { return Err("Choose a supported sheet-linked chart.".into()); };
     let (Some(plot), Some(plot_end), Some(categories)) = (plot, plot_end, categories) else {
         return Err("The chart needs one plot and one sheet-linked category range.".into());
     };
@@ -4916,6 +4946,7 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
         ChartKind::Pie => return Err("Use Insert chart to create a pie chart.".into()),
         ChartKind::Scatter => return Err("Use Insert chart to create an XY scatter chart.".into()),
         ChartKind::Radar => return Err("Use Insert chart to create a radar chart.".into()),
+        ChartKind::Candlestick => return Err("Use Insert chart to create a candlestick chart.".into()),
     };
     let mut series = 0;
     loop {

@@ -127,8 +127,10 @@ encrypted files remain open.
   Insert a single-series radar chart from categories and a value column. Radar
   charts place categories counterclockwise around the value scale and use their
   linked or stored worksheet data.
-  Complete native open, low, high and close candlestick charts show wicks,
-  candle bodies and their saved gain and loss styles.
+  Insert candlestick charts from a category column followed by open, low, high
+  and close columns. The four roles keep their links when a blank column is
+  inserted between the inputs. Native candlesticks show wicks, candle bodies
+  and their saved gain and loss styles.
   Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Imported numeric Warning
   and Information alerts offer a choice before committing an invalid direct edit.
