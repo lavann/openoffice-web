@@ -3,7 +3,7 @@ use crate::eval::result_fmt;
 use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
 use crate::ods::{self, Loaded};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{cell_key, Area, Cell, ImportedAppearance, ImportedFont, RowVisibility, Workbook};
+use crate::workbook::{cell_key, Area, Cell, ImportedAppearance, ImportedFont, ImportedNote, RowVisibility, Workbook};
 use crate::xml::{self, Ev, Reader};
 use crate::zip::Zip;
 use std::borrow::Cow;
@@ -127,7 +127,9 @@ fn internal_path(folder: &str, target: &str) -> Option<String> {
     (!components.is_empty()).then(|| components.join("/"))
 }
 
-fn relationships(package: &Zip<'_>, path: &str, folder: &str) -> Result<HashMap<String, Part>, String> {
+fn relationships(package: &Zip<'_>, path: &str, folder: &str, only_kind: Option<&str>)
+    -> Result<HashMap<String, Part>, String>
+{
     let text = part_text(package, path)?;
     let mut reader = Reader::new(&text);
     let mut parts = HashMap::new();
@@ -139,9 +141,12 @@ fn relationships(package: &Zip<'_>, path: &str, folder: &str) -> Result<HashMap<
         let (Some(id), Some(kind), Some(target)) = (
             xml::attr(attrs, "Id"), xml::attr(attrs, "Type"), xml::attr(attrs, "Target"),
         ) else { continue };
+        let kind = kind.rsplit('/').next().unwrap_or(&kind);
+        if only_kind.is_some_and(|only| kind != only) {
+            continue;
+        }
         let path = internal_path(folder, &target).ok_or("An Excel package relationship leaves the workbook.")?;
-        let kind = kind.rsplit('/').next().unwrap_or(&kind).to_owned();
-        if parts.insert(id.into_owned(), Part { kind, path }).is_some() {
+        if parts.insert(id.into_owned(), Part { kind: kind.to_owned(), path }).is_some() {
             return Err("An Excel package relationship is duplicated.".into());
         }
     }
@@ -180,6 +185,46 @@ fn string_runs(reader: &mut Reader<'_>, empty: bool) -> Result<String, String> {
         }
     }
     Ok(text)
+}
+
+fn read_notes(package: &Zip<'_>, worksheet: &str, wb: &mut Workbook, sheet: u16) -> Result<(), String> {
+    let (folder, file) = worksheet.rsplit_once('/').unwrap_or(("", worksheet));
+    let relationship_path = if folder.is_empty() { format!("_rels/{file}.rels") }
+        else { format!("{folder}/_rels/{file}.rels") };
+    if !package.names().any(|name| name == relationship_path) {
+        return Ok(());
+    }
+    let parts = relationships(package, &relationship_path, folder, Some("comments"))?;
+    let mut comments = parts.values().filter(|part| part.kind == "comments");
+    let Some(part) = comments.next() else { return Ok(()); };
+    if comments.next().is_some() {
+        return Err("An Excel sheet has more than one notes part.".into());
+    }
+    let text = part_text(package, &part.path)?;
+    let mut reader = Reader::new(&text);
+    let mut authors = Vec::new();
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name, attrs, empty } = event else { continue };
+        match tag(name) {
+            "author" => authors.push(read_text(&mut reader, empty)?),
+            "comment" => {
+                let reference = xml::attr(attrs, "ref").ok_or("An Excel note has no cell address.")?;
+                let (row, column) = position(&reference).ok_or("An Excel note has an invalid cell address.")?;
+                if row >= MAX_ROW || column >= MAX_COL {
+                    return Err("An Excel note is outside Calc's supported worksheet area.".into());
+                }
+                let author = integer(attrs, "authorId").and_then(|index| authors.get(index as usize))
+                    .cloned().unwrap_or_default();
+                let text = string_runs(&mut reader, empty)?;
+                let key = cell_key(sheet, row, column);
+                if wb.imported_notes.insert(key, ImportedNote { text, author }).is_some() {
+                    return Err("An Excel cell has more than one note.".into());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn shared_strings(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Vec<String>, String> {
@@ -622,7 +667,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
 
 pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
     let package = Zip::open(bytes)?;
-    let root = relationships(&package, "_rels/.rels", "")?;
+    let root = relationships(&package, "_rels/.rels", "", None)?;
     let mut documents = root.values().filter(|part| part.kind == "officeDocument");
     let book = &documents.next().ok_or("This package has no Excel workbook.")?.path;
     if documents.next().is_some() {
@@ -630,7 +675,7 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
     }
     let (folder, name) = book.rsplit_once('/').unwrap_or(("", book));
     let folder_prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
-    let parts = relationships(&package, &format!("{folder_prefix}_rels/{name}.rels"), folder)?;
+    let parts = relationships(&package, &format!("{folder_prefix}_rels/{name}.rels"), folder, None)?;
     let text = part_text(&package, book)?;
     let mut reader = Reader::new(&text);
     let mut wb = Workbook::empty();
@@ -681,6 +726,7 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
     for (sheet, part) in sheets {
         let sheet_text = part_text(&package, &part.path)?;
         unsupported += read_sheet(&sheet_text, &mut wb, sheet, &strings, &styles, &mut cells)?;
+        read_notes(&package, &part.path, &mut wb, sheet)?;
     }
     wb.imported_appearances = styles.appearances;
     let replaced_formulas = unsupported;

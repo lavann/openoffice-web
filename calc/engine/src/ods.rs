@@ -1496,9 +1496,14 @@ fn write_plain_database_range(wb: &Workbook, area: Area, attrs: &str, out: &mut 
     out.push_str("/>");
 }
 
-fn write_comment(text: &str, out: &mut String) {
-    if !text.is_empty() {
+fn write_comment(text: &str, author: Option<&str>, out: &mut String) {
+    if !text.is_empty() || author.is_some() {
         out.push_str("<office:annotation>");
+        if let Some(author) = author {
+            out.push_str("<dc:creator>");
+            xml::escape(author, out);
+            out.push_str("</dc:creator>");
+        }
         write_text(text, out);
         out.push_str("</office:annotation>");
     }
@@ -1542,7 +1547,7 @@ fn update_comment(inner: &str, edit: &crate::workbook::CommentEdit, annotation: 
     }
     kept.push_str(&inner[copied..]);
     if annotation.is_empty() {
-        write_comment(&edit.text, annotation);
+        write_comment(&edit.text, None, annotation);
     }
     Ok(kept)
 }
@@ -1581,7 +1586,8 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
             cells.push((r, c, None));
         }
     }
-    for &key in wb.imported_cell_styles.keys() {
+    for &key in wb.imported_cell_styles.keys().chain(wb.imported_notes.keys()
+        .filter(|key| !wb.imported_cell_styles.contains_key(*key))) {
         let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
         if key >> 32 == sheet as u64 && sh.get(r, c).is_none() {
             cells.push((r, c, None));
@@ -1652,9 +1658,11 @@ fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, 
     } else {
         out.push('>');
     }
-    if let Some(comment) = wb.comments.get(&key) {
+    if let Some((text, author)) = wb.imported_notes.get(&key)
+        .map(|note| (note.text.as_str(), (!note.author.is_empty()).then_some(note.author.as_str())))
+        .or_else(|| wb.comments.get(&key).map(|comment| (comment.text.as_str(), None))) {
         let mut annotation = String::new();
-        write_comment(&comment.text, &mut annotation);
+        write_comment(text, author, &mut annotation);
         if let Some(close) = out[start..].find('>') {
             out.insert_str(start + close + 1, &annotation);
         }
@@ -1848,6 +1856,9 @@ fn content_xml(wb: &Workbook) -> String {
     out.push_str(NAMESPACES);
     if !wb.imported_cell_styles.is_empty() {
         out.push_str(" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\"");
+    }
+    if !wb.imported_notes.is_empty() {
+        out.push_str(" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"");
     }
     out.push_str("><office:automatic-styles>");
     out.push_str(STYLE_DEFS);
