@@ -672,6 +672,7 @@ pub(crate) struct SubtotalSettings {
     pub database_area: Area,
     pub result_area: Area,
     pub detail_groups: Vec<(u32, u32)>,
+    pub outline_ids: Option<std::ops::Range<u32>>,
     pub rules: Vec<SubtotalRule>,
     pub ascending: bool,
     pub case_sensitive: bool,
@@ -2961,6 +2962,7 @@ impl Workbook {
         let last = data.r2 + subtotals.len() as u32 + 1;
         self.write_subtotal_row(data.sheet, last, data.r1, rules[0].group, "Grand Total", &rules[0].columns);
         steps.push(Step::Cells(std::mem::take(&mut self.current)));
+        let outline_ids = self.add_subtotal_outlines(data.sheet, data.r1, last, &detail_groups, &mut steps);
         steps.push(Step::SubtotalSettings(self.subtotal_settings.clone()));
         self.subtotal_settings.push(SubtotalSettings {
             // The existing range already follows the data during the insertions.
@@ -2968,6 +2970,7 @@ impl Workbook {
             database_area: Area { r2: last - group_columns.len() as u32 - 1, ..area },
             result_area: Area { r2: last, ..area },
             detail_groups,
+            outline_ids,
             rules: rules.to_vec(),
             ascending,
             case_sensitive,
@@ -2980,6 +2983,30 @@ impl Workbook {
             }
         }
         Ok(self.recalc_moved())
+    }
+
+    fn add_subtotal_outlines(&mut self, sheet: u16, start: u32, end: u32, details: &[(u32, u32)], steps: &mut Vec<Step>)
+        -> Option<std::ops::Range<u32>>
+    {
+        let existing = self.row_outlines.iter().filter(|group| group.sheet == sheet);
+        if existing.clone().any(|group| !group.removed && group.start < end && start < group.end) {
+            return None;
+        }
+        let first = existing.map(|group| group.index).max().map_or(0, |index| index + 1);
+        let mut spans = vec![(start, end)];
+        spans.extend_from_slice(details);
+        spans.sort_unstable_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));
+        steps.push(Step::OutlineGroups { groups: self.row_outlines.clone(), visibility: None });
+        let mut ends = Vec::new();
+        for (offset, (start, end)) in spans.into_iter().enumerate() {
+            while ends.last().is_some_and(|&parent_end| parent_end <= start) { ends.pop(); }
+            ends.push(end);
+            self.row_outlines.push(RowOutline {
+                sheet, index: first + offset as u32, start, end, level: ends.len(), saved_collapsed: false,
+                collapsed: false, authored: true, removed: false,
+            });
+        }
+        Some(first..first + details.len() as u32 + 1)
     }
 
     fn write_subtotal_row(&mut self, sheet: u16, row: u32, start: u32, group: u32, label: &str, columns: &[(u32, u8)]) {

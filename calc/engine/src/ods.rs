@@ -2011,9 +2011,16 @@ fn write_outline_edge(edge: RowOutlineEdge, output: &mut String) {
     }
 }
 
+fn outline_fits_containers(start: u32, end: u32, containers: &[(u32, u32)]) -> bool {
+    containers.iter().all(|&(first, last)| end <= first || last <= start
+        || (first <= start && end <= last) || (start < first && last < end))
+}
+
 fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>>, String> {
     let mut edges = vec![Vec::new(); wb.sheets.len()];
-    let authored = || wb.row_outlines.iter().filter(|group| group.authored && !group.removed);
+    let authored = || wb.row_outlines.iter().filter(|group| group.authored && !group.removed
+        && !wb.subtotal_settings.iter().any(|subtotal| subtotal.result_area.sheet == group.sheet
+            && subtotal.outline_ids.as_ref().is_some_and(|ids| ids.contains(&group.index))));
     if wb.subtotal_settings.is_empty() && authored().next().is_none() {
         return Ok(edges);
     }
@@ -2059,28 +2066,36 @@ fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>
             _ => {}
         }
     }
+    let mut subtotal_areas = vec![Vec::new(); wb.sheets.len()];
     for subtotal in &wb.subtotal_settings {
         let area = subtotal.result_area;
         let sheet = area.sheet as usize;
         let (start, end) = (area.r1 + 1, area.r2);
-        if start >= end || subtotal.detail_groups.is_empty() || occupied[sheet].iter().any(|&(a, b)| a < end && start < b) {
+        if start >= end || subtotal.detail_groups.is_empty() || subtotal_areas[sheet].iter().any(|&(a, b)| a < end && start < b) {
             continue;
         }
-        occupied[sheet].push((start, end));
-        add_outline_edges(&mut edges[sheet], start, end, false);
-        for &(first, last) in &subtotal.detail_groups {
-            if start <= first && first < last && last <= end {
-                add_outline_edges(&mut edges[sheet], first, last, false);
+        if let Some(ids) = &subtotal.outline_ids {
+            let groups = || wb.row_outlines.iter().filter(|group| group.sheet == area.sheet && ids.contains(&group.index) && !group.removed);
+            if !groups().all(|group| outline_fits_containers(group.start, group.end, &occupied[sheet])) {
+                continue;
+            }
+            for group in groups() {
+                add_outline_edges(&mut edges[sheet], group.start, group.end, group.collapsed);
+            }
+        } else {
+            if occupied[sheet].iter().any(|&(a, b)| a < end && start < b) { continue; }
+            add_outline_edges(&mut edges[sheet], start, end, false);
+            for &(first, last) in &subtotal.detail_groups {
+                if start <= first && first < last && last <= end {
+                    add_outline_edges(&mut edges[sheet], first, last, false);
+                }
             }
         }
+        subtotal_areas[sheet].push((start, end));
     }
     for group in authored() {
         let sheet = group.sheet as usize;
-        if occupied[sheet].iter().any(|&(start, end)| {
-            start < group.end && group.start < end
-                && !(start <= group.start && group.end <= end)
-                && !(group.start < start && end < group.end)
-        }) {
+        if !outline_fits_containers(group.start, group.end, &occupied[sheet]) {
             return Err("The selected outline crosses a saved row container.".into());
         }
         add_outline_edges(&mut edges[sheet], group.start, group.end, group.collapsed);

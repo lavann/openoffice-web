@@ -2789,6 +2789,40 @@ fn subtotal_rules_keep_calculations_separate_by_level() {
 }
 
 #[test]
+fn subtotal_outlines_can_collapse_before_the_workbook_is_saved() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [("A1", "Region"), ("B1", "Sales"), ("A2", "East"), ("B2", "4"),
+        ("A3", "West"), ("B3", "9"), ("A4", "East"), ("B4", "2")]
+    {
+        set(&mut wb, cell, value);
+    }
+    let bytes = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(bytes.as_ptr(), bytes.len()) }, 1);
+    let fields = b"1\t9";
+    assert!(unsafe { calc_engine::wb_group_subtotals(0, 0, 0, 3, 1, 0, 1, 0, fields.as_ptr(), fields.len()) } >= 0);
+    let outlines = || {
+        calc_engine::wb_info();
+        let out = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+        std::str::from_utf8(out).unwrap().to_string()
+    };
+    assert!(outlines().contains("\"rowOutlines\":[[0,0,1,6,1,false,false],[0,1,1,3,2,false,false],[0,2,4,5,2,false,false]]"));
+    assert_eq!(calc_engine::wb_set_row_outline(0, 0, 1), 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let collapsed = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() };
+    let xml = String::from_utf8(zip::Zip::open(&collapsed).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("<table:table-row-group").count(), 3);
+    assert_eq!(xml.matches("<table:table-row-group table:display=\"false\">").count(), 1);
+    assert!(xml.contains("table:visibility=\"collapse\""));
+    assert_eq!(show(&ods::load(&collapsed).unwrap().wb, "B7"), "15");
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(outlines().contains("\"rowOutlines\":[[0,0,1,6,1,false,false]"));
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(outlines().contains("\"rowOutlines\":[]"));
+    assert!(calc_engine::wb_redo() >= 0);
+    assert!(outlines().contains("\"rowOutlines\":[[0,0,1,6,1,false,false]"));
+}
+
+#[test]
 fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
     use calc_engine::workbook::LineOp;
     let mut wb = Workbook::new();
