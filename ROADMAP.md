@@ -124,8 +124,9 @@ encrypted files remain open.
   Imported single-series XY charts use numeric domains for point positions.
   Linked or internal data preserves the saved line setting and the tested
   diamond and square markers.
-  Imported single-series radar charts place categories counterclockwise around
-  the value scale and use their linked or stored worksheet data.
+  Insert a single-series radar chart from categories and a value column. Radar
+  charts place categories counterclockwise around the value scale and use their
+  linked or stored worksheet data.
   Complete native open, low, high and close candlestick charts show wicks,
   candle bodies and their saved gain and loss styles.
   Whole-number and decimal Stop
@@ -239,7 +240,11 @@ encrypted files remain open.
   frame interval. The 29 December embedded-number-format build on that VM
   opened the styled workbook in 2.46 s with a 100 ms maximum frame interval,
   built 300,000 orders in 2.99 s, and reached row 1,048,576 in 18.81 s. Its full-height
-  edit took 2.34 s with a 17 ms maximum frame interval. Stage 5.
+  edit took 2.34 s with a 17 ms maximum frame interval. A repeat on published
+  revision a317031 opened the styled workbook in 2.50 s with an 83 ms maximum
+  frame interval, built 300,000 orders in 3.04 s, and reached row 1,048,576 in
+  18.91 s. The full-height edit took 2.35 s with a 17 ms maximum frame interval.
+  Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
 for stages not yet started.
