@@ -2438,10 +2438,27 @@
     await finishEdit();
     const source = sheet, version = documentVersion;
     const dialog = $('rowOutlineDialog'), list = $('rowOutlineList'), status = $('rowOutlineStatus');
+    const groupRows = $('groupRows');
+    async function changeOutline(verb, action, focus) {
+      if (list.inert || version !== documentVersion || source !== sheet) return;
+      list.inert = true;
+      try {
+        const result = await run(verb, action);
+        if (!dialog.open || version !== documentVersion || source !== sheet) return;
+        status.textContent = msg.textContent;
+        if (result >= 0) {
+          if (rowHeight(sel.r) === 0) select(nextVisibleRow(sel.r, 1), sel.c, false, true);
+          render();
+        }
+      } finally {
+        list.inert = false;
+        if (dialog.open) (focus?.() || groupRows).focus();
+      }
+    }
     const render = () => {
-      const groups = info.rowOutlines.filter(([index]) => index === source).sort((a, b) => a[2] - b[2] || a[4] - b[4]);
+      const groups = info.rowOutlines.filter(group => group[0] === source && !group[7]).sort((a, b) => a[2] - b[2] || a[4] - b[4]);
       const items = groups.map(([, index, start, end, level, , collapsed]) => {
-        const item = document.createElement('li'), button = document.createElement('button');
+        const item = document.createElement('li'), button = document.createElement('button'), remove = document.createElement('button');
         const verb = collapsed ? 'Expand' : 'Collapse';
         const rows = start + 1 === end ? `row ${end}` : `rows ${start + 1}–${end}`;
         item.style.marginInlineStart = Math.min(8, level - 1) + 'rem';
@@ -2449,40 +2466,20 @@
         button.textContent = `${verb} ${rows}`;
         button.setAttribute('aria-expanded', String(!collapsed));
         button.dataset.group = index;
-        button.onclick = async () => {
-          if (list.inert || version !== documentVersion || source !== sheet) return;
-          list.inert = true;
-          try {
-            const result = await run(`${collapsed ? 'Expanded' : 'Collapsed'} ${rows}`,
-              () => call('wb_set_row_outline', source, index, Number(!collapsed)));
-            if (!dialog.open || version !== documentVersion || source !== sheet) return;
-            status.textContent = msg.textContent;
-            if (result >= 0) {
-              if (rowHeight(sel.r) === 0) select(nextVisibleRow(sel.r, 1), sel.c, false, true);
-              render();
-            }
-          } finally {
-            list.inert = false;
-            if (dialog.open) list.querySelector(`[data-group="${index}"]`)?.focus();
-          }
-        };
-        item.append(button);
+        button.onclick = () => changeOutline(`${collapsed ? 'Expanded' : 'Collapsed'} ${rows}`,
+          () => call('wb_set_row_outline', source, index, Number(!collapsed)), () => list.querySelector(`[data-group="${index}"]`));
+        remove.type = 'button';
+        remove.textContent = 'Ungroup';
+        remove.setAttribute('aria-label', `Ungroup ${rows}`);
+        remove.onclick = () => changeOutline(`Ungrouped ${rows}`, () => call('wb_ungroup_rows', source, index));
+        item.append(button, remove);
         return item;
       });
       list.replaceChildren(...items);
     };
-    $('groupRows').onclick = async () => {
-      if (list.inert || version !== documentVersion || source !== sheet) return;
+    groupRows.onclick = () => {
       const { r1, r2 } = box();
-      list.inert = true;
-      try {
-        const result = await run('Grouped selected rows', () => call('wb_group_rows', source, r1, r2 + 1));
-        if (!dialog.open || version !== documentVersion || source !== sheet) return;
-        status.textContent = msg.textContent;
-        if (result >= 0) render();
-      } finally {
-        list.inert = false;
-      }
+      return changeOutline('Grouped selected rows', () => call('wb_group_rows', source, r1, r2 + 1));
     };
     status.textContent = '';
     render();

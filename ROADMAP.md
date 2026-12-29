@@ -55,9 +55,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   The ODS saves the grouping, calculations, sort direction and case setting in
   a native database range and writes row outlines OpenOffice can collapse.
   Use **Row outlines** to group selected rows or expand and collapse a saved or
-  newly created group. Nested groups save back to ODS. Removing groups,
-  grouping across saved row container boundaries and subtotaling by multiple
-  fields remain open.
+  newly created group. Ungrouping keeps the rows' visibility and promotes any
+  nested groups. The changes save back to ODS. Grouping across saved row container
+  boundaries and subtotaling by multiple fields remain open.
   Automatic refresh of filter outputs remains open. Supported
   two-axis pivots update values, labels and aggregation in place. One row,
   one column and one value field can be reassigned from the saved source fields.

@@ -328,6 +328,7 @@ pub(crate) struct RowOutline {
     pub saved_collapsed: bool,
     pub collapsed: bool,
     pub authored: bool,
+    pub removed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -706,7 +707,7 @@ enum Step {
     Group(Vec<Step>),
     SubtotalSettings(Vec<SubtotalSettings>),
     Outline { sheet: u16, index: u32, collapsed: bool },
-    OutlineGroups(Vec<RowOutline>),
+    OutlineGroups { groups: Vec<RowOutline>, visibility: Option<Vec<RowVisibility>> },
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
@@ -1865,7 +1866,7 @@ impl Workbook {
         if start >= end || end > MAX_ROW {
             return Err("Select rows within the sheet to group.".into());
         }
-        let groups = || self.row_outlines.iter().filter(|group| group.sheet == sheet);
+        let groups = || self.row_outlines.iter().filter(|group| group.sheet == sheet && !group.removed);
         let mut level = 1;
         for group in groups().filter(|group| group.start < end && start < group.end) {
             if (start, end) == (group.start, group.end) {
@@ -1881,23 +1882,53 @@ impl Workbook {
                 }
             }
         }
-        let index = groups().map(|group| group.index).max().map_or(0, |index| index + 1);
+        let index = self.row_outlines.iter().filter(|group| group.sheet == sheet)
+            .map(|group| group.index).max().map_or(0, |index| index + 1);
         let before = self.row_outlines.clone();
         for group in &mut self.row_outlines {
-            if group.sheet == sheet && start <= group.start && group.end <= end {
+            if group.sheet == sheet && !group.removed && start <= group.start && group.end <= end {
                 group.level += 1;
             }
         }
-        self.row_outlines.push(RowOutline { sheet, index, start, end, level, saved_collapsed: false, collapsed: false, authored: true });
-        self.undo.push(Step::OutlineGroups(before));
+        self.row_outlines.push(RowOutline {
+            sheet, index, start, end, level, saved_collapsed: false, collapsed: false, authored: true, removed: false,
+        });
+        self.record_outline_groups(before, None);
+        Ok(0)
+    }
+
+    pub(crate) fn ungroup_rows(&mut self, sheet: u16, index: u32) -> Result<usize, String> {
+        self.check_editable(sheet, 0, 0)?;
+        let group = self.row_outlines.iter().find(|group| group.sheet == sheet && group.index == index && !group.removed)
+            .copied().ok_or("This outline no longer exists.")?;
+        let before = self.row_outlines.clone();
+        let visibility = if group.collapsed {
+            let before = self.row_visibility.clone();
+            self.row_visibility.push(RowVisibility { sheet, start: group.start, end: group.end, hidden: true });
+            Some(before)
+        } else {
+            None
+        };
+        for outline in self.row_outlines.iter_mut().filter(|outline| outline.sheet == sheet && !outline.removed) {
+            if outline.index == index {
+                outline.removed = true;
+            } else if outline.level > group.level && group.start <= outline.start && outline.end <= group.end {
+                outline.level -= 1;
+            }
+        }
+        self.record_outline_groups(before, visibility);
+        Ok(0)
+    }
+
+    fn record_outline_groups(&mut self, groups: Vec<RowOutline>, visibility: Option<Vec<RowVisibility>>) {
+        self.undo.push(Step::OutlineGroups { groups, visibility });
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
-        Ok(0)
     }
 
     pub(crate) fn set_row_outline(&mut self, sheet: u16, index: u32, collapsed: bool) -> Result<usize, String> {
         self.check_editable(sheet, 0, 0)?;
-        let group = self.row_outlines.iter_mut().find(|group| group.sheet == sheet && group.index == index)
+        let group = self.row_outlines.iter_mut().find(|group| group.sheet == sheet && group.index == index && !group.removed)
             .ok_or("This outline no longer exists.")?;
         if group.collapsed != collapsed {
             let before = std::mem::replace(&mut group.collapsed, collapsed);
@@ -2008,9 +2039,10 @@ impl Workbook {
                     .map_or(collapsed, |group| std::mem::replace(&mut group.collapsed, collapsed));
                 (Step::Outline { sheet, index, collapsed: before }, 0)
             }
-            Step::OutlineGroups(groups) => {
-                let before = std::mem::replace(&mut self.row_outlines, groups);
-                (Step::OutlineGroups(before), 0)
+            Step::OutlineGroups { groups, visibility } => {
+                let groups = std::mem::replace(&mut self.row_outlines, groups);
+                let visibility = visibility.map(|value| std::mem::replace(&mut self.row_visibility, value));
+                (Step::OutlineGroups { groups, visibility }, 0)
             }
             Step::Filter { sheet, before } => {
                 let previous = match before {

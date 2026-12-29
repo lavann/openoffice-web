@@ -77,6 +77,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #rowOutlineDialog form { display: flex; justify-content: space-between; gap: 12px; }
 #rowOutlineDialog ul { list-style: none; padding: 0; max-height: 50vh; overflow: auto; }
 #rowOutlineDialog li { margin-block: 4px; }
+#rowOutlineDialog li button + button { margin-inline-start: 8px; }
 #rowOutlineDialog::backdrop { background: rgba(20,33,52,.3); }
 
 #chartDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; width: min(780px, 90vw); }

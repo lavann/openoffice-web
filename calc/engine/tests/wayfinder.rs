@@ -2670,6 +2670,43 @@ fn new_row_groups_roundtrip_with_nested_and_empty_rows() {
 }
 
 #[test]
+fn ungrouping_preserves_visibility_and_promotes_nested_groups() {
+    calc_engine::wb_new();
+    assert_eq!(calc_engine::wb_group_rows(0, 2, 8), 0);
+    assert_eq!(calc_engine::wb_group_rows(0, 3, 5), 0);
+    assert_eq!(calc_engine::wb_group_rows(0, 8, 10), 0);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 1, 1), 0);
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let xml = |saved: &[u8]| {
+        String::from_utf8(zip::Zip::open(saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    let info = || {
+        calc_engine::wb_info();
+        let out = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+        std::str::from_utf8(out).unwrap().to_string()
+    };
+    let source = save();
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    assert_eq!(calc_engine::wb_ungroup_rows(0, 0), 0);
+    assert!(info().contains("\"rowOutlines\":[[0,1,3,5,1,true,true],[0,2,8,10,1,false,false]]"));
+    assert_eq!(xml(&save()).matches("<table:table-row-group").count(), 2);
+    assert!(calc_engine::wb_undo() >= 0);
+    assert_eq!(calc_engine::wb_ungroup_rows(0, 1), 0);
+    let collapsed = xml(&save());
+    assert!(collapsed.contains("table:visibility=\"collapse\""));
+    assert_eq!(collapsed.matches("<table:table-row-group").count(), 2);
+    assert!(calc_engine::wb_undo() >= 0);
+    assert_eq!(calc_engine::wb_set_row_outline(0, 1, 0), 0);
+    assert_eq!(calc_engine::wb_ungroup_rows(0, 1), 0);
+    let expanded = xml(&save());
+    assert!(!expanded.contains("table:visibility=\"collapse\""));
+    assert_eq!(expanded.matches("<table:table-row-group").count(), 2);
+}
+
+#[test]
 fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
     use calc_engine::workbook::LineOp;
     let mut wb = Workbook::new();
