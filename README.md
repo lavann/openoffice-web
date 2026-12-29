@@ -322,6 +322,7 @@ What it does:
 - Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
   editor checks common literal Stop rules on direct entry and plain-text paste. Direct
   formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.
+  Date, time and text-length rules also support Warning and Information alerts.
   Choose **Values from cells** to create a list from a range, including on
   another sheet, with a Stop, Warning or Information alert. Fixed lists offer
   the same alerts. Range lists check the live source values. More complex formula criteria, recalculated values and internal copies
