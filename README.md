@@ -316,7 +316,8 @@ What it does:
 - Sheets up to 1,048,576 rows by 1,024 columns; keyboard navigation, range selection with a
   running sum, protected sheets refuse edits.
 - Use **Comment** to read, add, edit or remove cell notes. Edits are undoable and saved
-  with the workbook. Editing a note replaces it with plain text.
+  with the workbook. Existing notes show the saved author and date. Text edits
+  preserve the note's attribution, position, visibility and spacing.
 - Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
   editor checks common literal Stop rules on direct entry and plain-text paste. Direct
   formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.

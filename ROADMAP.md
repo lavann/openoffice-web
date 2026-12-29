@@ -157,6 +157,9 @@ encrypted files remain open.
   Mark invalid data checks numeric, date, time, text-length and list rules.
   It covers recalculated values, blanks where a value is required, and live
   values in absolute-range lists, including lists on another sheet.
+  The comment editor shows saved attribution and preserves the author, date,
+  visibility and placement when the text is edited. Repeated spaces and
+  paragraphs survive the ODS round trip.
   Stage 6.
 - The latest 44-file check compared 199,079 results. Four saved `DGET` values
   differed from a fresh calculation, and OpenOffice reproduced the recalculated

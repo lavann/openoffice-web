@@ -363,13 +363,14 @@ pub extern "C" fn wb_info() {
         }
         s.push(']');
         s.push_str(",\"comments\":{");
-        for (i, (key, text)) in wb.comments.iter().enumerate() {
+        for (i, (key, comment)) in wb.comments.iter().enumerate() {
             if i > 0 {
                 s.push(',');
             }
             json_string(&key.to_string(), &mut s);
-            s.push(':');
-            json_string(text, &mut s);
+            s.push_str(":[");
+            json_string(&comment.text, &mut s);
+            s.push_str(if comment.preserve_metadata { ",true]" } else { ",false]" });
         }
         s.push('}');
         s.push_str(",\"widths\":[");

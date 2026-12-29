@@ -6,6 +6,7 @@ const CalcDisplay = (() => {
     chart: 'urn:oasis:names:tc:opendocument:xmlns:chart:1.0',
     draw: 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0',
     xlink: 'http://www.w3.org/1999/xlink',
+    dc: 'http://purl.org/dc/elements/1.1/',
     office: 'urn:oasis:names:tc:opendocument:xmlns:office:1.0',
     style: 'urn:oasis:names:tc:opendocument:xmlns:style:1.0',
     text: 'urn:oasis:names:tc:opendocument:xmlns:text:1.0',
@@ -161,8 +162,14 @@ const CalcDisplay = (() => {
             const style = attr(cell, 'table', 'style-name');
             const validation = attr(cell, 'table', 'content-validation-name');
             const annotation = cell.firstElementChild && elements(cell).find(child => is(child, 'office', 'annotation'));
-            const comment = annotation ? all(annotation, 'text', 'p').map(node => node.textContent).join('\n') : '';
-            if (style || comment || validation) cells.push({ start: c, end: next, style, comment, validation });
+            let comment = '', attribution = '';
+            if (annotation) {
+              comment = all(annotation, 'text', 'p').map(odfText).join('\n');
+              const author = all(annotation, 'dc', 'creator')[0]?.textContent;
+              const date = all(annotation, 'dc', 'date')[0]?.textContent;
+              attribution = [author, date?.split('T')[0]].filter(Boolean).join(' · ');
+            }
+            if (style || comment || validation) cells.push({ start: c, end: next, style, comment, attribution, validation });
             if (is(cell, 'table', 'table-cell')) {
               const down = integer(attr(cell, 'table', 'number-rows-spanned'), 1, 1, maxRows);
               const across = integer(attr(cell, 'table', 'number-columns-spanned'), 1, 1, maxCols);
@@ -354,7 +361,7 @@ const CalcDisplay = (() => {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
         const cell = record && runAt(record.cells, col);
-        return { comment: cell?.comment || '', validation: validations.get(cell?.validation) };
+        return { comment: cell?.comment || '', attribution: cell?.attribution || '', validation: validations.get(cell?.validation) };
       },
       styleAt(sheet, row, col, cell, thresholds, matchingFormulas) {
         const sh = sheetList[sheet];
@@ -719,11 +726,13 @@ const CalcDisplay = (() => {
     return { text: sign + parts.join(''), foreground: fmt.ink };
   }
 
-  function chartTitleText(title) {
-    for (const space of all(title, 'text', 's')) {
-      space.replaceWith(' '.repeat(integer(attr(space, 'text', 'c'), 1, 1, 255)));
+  function odfText(node) {
+    for (const space of all(node, 'text', 's')) {
+      space.replaceWith(' '.repeat(integer(attr(space, 'text', 'c'), 1, 1, 4096)));
     }
-    return title?.textContent || '';
+    for (const tab of all(node, 'text', 'tab')) tab.replaceWith('\t');
+    for (const lineBreak of all(node, 'text', 'line-break')) lineBreak.replaceWith('\n');
+    return node?.textContent || '';
   }
 
   function chartDataReference(address) {
@@ -870,9 +879,9 @@ const CalcDisplay = (() => {
       } : null;
     const categoryChart = chartClass === 'chart:bar' || chartClass === 'chart:line' || !!area;
     return {
-      title: chartTitleText(title),
+      title: odfText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
-      axisTitles: axisTitles.map(chartTitleText),
+      axisTitles: axisTitles.map(odfText),
       scaleEditable: hasValueScale && categoryChart,
       valueScale: hasValueScale ? axisScale(scaleProperties) : null,
       axesEditable: categoryChart && axes.every(Boolean)

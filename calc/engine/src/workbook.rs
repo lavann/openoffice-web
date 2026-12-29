@@ -203,6 +203,12 @@ pub enum Input {
     Formula(Expr, Option<Box<str>>),
 }
 
+#[derive(Clone)]
+pub struct CommentEdit {
+    pub text: String,
+    pub(crate) preserve_metadata: bool,
+}
+
 // What a cell held before an edit, for undo.
 #[derive(Clone)]
 enum Snap {
@@ -781,14 +787,14 @@ enum Step {
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
-    Comment { key: u64, before: Option<String> },
+    Comment { key: u64, before: Option<CommentEdit> },
     Chart { part: String, before: Option<ChartChanges> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, String>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -913,7 +919,7 @@ pub struct Workbook {
     // Formatting travels with copied, moved and sorted cells. For a cell whose content came
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
-    pub comments: FxMap<u64, String>,
+    pub comments: FxMap<u64, CommentEdit>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub(crate) resized_pivots: FxMap<String, PivotEdit>,
     pub widths: FxMap<(u16, u32), u32>,
@@ -2233,7 +2239,9 @@ impl Workbook {
             return Err("The comment is too long.".into());
         }
         let key = cell_key(sheet, row, col);
-        let before = self.comments.insert(key, text.to_string());
+        let preserve_metadata = self.comments.get(&key)
+            .is_none_or(|edit| edit.preserve_metadata && !edit.text.is_empty());
+        let before = self.comments.insert(key, CommentEdit { text: text.into(), preserve_metadata });
         self.undo.push(Step::Comment { key, before });
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
