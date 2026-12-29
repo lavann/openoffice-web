@@ -11,6 +11,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- **[Goal Seek](calc/README.md#goal-seek)** previews one changing cell against a
+  target formula and applies the result as one undoable edit.
 - Added AutoSum, a searchable function list and accept and cancel buttons.
   Formula proposals use the same validation and undo path as manual edits.
 

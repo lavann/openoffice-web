@@ -332,3 +332,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   #entryTools { gap: 0; padding-inline: 2px; }
   #entryTools button { min-width: 22px; padding-inline: 3px; }
 }
+
+#goalDialog { width: min(430px, 94vw); }
+#goalForm > label { display: grid; grid-template-columns: 44% 1fr; align-items: center; margin-bottom: 10px; }
+#goalResult:not(:empty) { display: block; background: #e8f4ed; color: #165b3e; padding: 12px; border-radius: 6px; font-weight: 600; }
+#goalCancel { margin-right: auto; }

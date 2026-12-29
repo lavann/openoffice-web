@@ -4658,3 +4658,47 @@ fn automatic_sum_keeps_filtered_rows_out_of_the_result() {
     set(&mut book, "A3", &text);
     assert_eq!(show(&book, "A3"), "10");
 }
+
+// Wayfinder documentation pp. 11 and 212. The specification (pp. 13 and
+// 33) distinguishes search, writeback and restoration.
+#[test]
+fn goal_seek_trials_preserve_input_history_and_dependants() {
+    let mut wb = Workbook::new();
+    let a = Area {sheet:0, r1:0, r2:0, c1:0, c2:0};
+    let b = Area {c1:1,c2:1,..a};
+    set(&mut wb,"A1","3");
+    set(&mut wb,"A2","=A1*2");
+    set(&mut wb,"B1","=A2+5");
+    set(&mut wb,"C1","redo");
+    wb.undo().unwrap();
+    let before = (wb.history(), ods::save(&wb));
+    let (x,y) = wb.goal_seek(b,a,25.0).unwrap();
+    assert_eq!((x, y), (10.0, 25.0));
+    assert_eq!(before, (wb.history(), ods::save(&wb)));
+    assert_eq!(show(&wb,"B1"),"11");
+    assert!(wb.goal_seek(a,b,25.0).is_err());
+    assert!(wb.goal_seek(b,b,25.0).is_err());
+    assert!(wb.goal_seek(b,a,f64::NAN).is_err());
+    wb.sheets[0].protected=true;
+    assert!(wb.goal_seek(b,a,25.0).is_err());
+}
+
+#[test]
+fn goal_seek_checks_the_actual_residual_and_rejects_volatile_results() {
+    let mut wb = Workbook::new();
+    let a = Area {sheet:0, r1:0, r2:0, c1:0, c2:0};
+    let b = Area {c1:1,c2:1,..a};
+    set(&mut wb,"A1","2");
+    set(&mut wb,"B1","=A1^2");
+    let (x,y) = wb.goal_seek(b,a,81.0).unwrap();
+    assert_eq!((x, y), (9.0, 81.0));
+    let (root, _) = wb.goal_seek(b,a,2.0).unwrap();
+    assert!((root - 2.0_f64.sqrt()).abs() < 1e-8);
+    assert!(wb.goal_seek(b,a,-1.0).is_err());
+    set(&mut wb,"B1","=IF(A1>3;9;0)");
+    assert!(wb.goal_seek(b,a,4.0).is_err());
+    set(&mut wb,"C1","=RAND()");
+    set(&mut wb,"B1","=C1+A1");
+    assert!(wb.goal_seek(b,a,10.0).is_err());
+    assert_eq!(show(&wb,"A1"),"2");
+}

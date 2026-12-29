@@ -75,6 +75,7 @@
       </div>
       <div class="tool-row">
         <button id="insertChart" type="button">Insert chart</button>
+        <button id="goalSeek" type="button" title="Find an input for a target result">Goal Seek</button>
         <button id="charts" type="button" hidden>Charts</button>
       </div>
     </div>
@@ -151,6 +152,19 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="goalDialog" class="author" aria-labelledby="goalTitle">
+  <form id="goalForm">
+    <h2 id="goalTitle">Goal Seek</h2>
+    <p>Find one input that makes a formula reach a target. Use cells on this sheet.</p>
+    <label>Formula cell<input id="goalCell" required autocomplete="off" placeholder="B2"></label>
+    <label>Target value<input id="goalTarget" required type="number" step="any" placeholder="100"></label>
+    <label>Changing cell<input id="goalVariable" required autocomplete="off" placeholder="A2"></label>
+    <output id="goalResult" aria-live="polite"></output>
+    <p class="form-error" role="alert" id="goalError"></p>
+    <footer><button type="button" id="goalCancel">Cancel</button><button id="goalSolve">Preview</button>
+      <button id="goalApply" type="button" disabled class="primary">Apply</button></footer>
+  </form>
+</dialog>
 <dialog id="functionDialog" class="author" aria-labelledby="functionTitle">
   <form method="dialog">
     <h2 id="functionTitle">Insert function <small id="functionCount"></small></h2>
