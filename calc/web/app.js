@@ -2191,7 +2191,14 @@
     const indexes = [pivot.fields[0], pivot.fields[1], ...measures.map(measure => measure.name)].map(name => headings.indexOf(name));
     if (indexes.includes(-1)) throw new Error('The pivot fields no longer match the source headings.');
 
-    const rowGroups = new Map(), columnLabels = new Map();
+    const measureSort = field => {
+      const sort = pivot.fieldValueSort?.get(field);
+      const index = measures.findIndex(measure => measure.name === sort?.measure);
+      return index < 0 ? null : { direction: sort.direction, index, method: measures[index].method };
+    };
+    const rowSort = measureSort(pivot.fields[0]), columnSort = measureSort(pivot.fields[1]);
+    const sortValue = (stats, sort) => sort.direction * (Number(pivotResult(stats, sort.method, true)) || 0);
+    const rowGroups = new Map(), columnLabels = new Map(), columnSortStats = new Map();
     for (let row = input.r + 1; row < input.r + input.height; row += 256) {
       const batch = new Map(), count = Math.min(256, input.r + input.height - row);
       await screenCells(input.source, row, input.c, count, input.width, batch);
@@ -2203,17 +2210,29 @@
             : { text: '', number: null };
         });
         const rowKey = pivotPartsKey([rowLabel]), columnKey = pivotPartsKey([columnLabel]);
-        if (!rowGroups.has(rowKey)) rowGroups.set(rowKey, { label: rowLabel, columns: new Map() });
-        if (!columnLabels.has(columnKey)) columnLabels.set(columnKey, columnLabel);
-        const columns = rowGroups.get(rowKey).columns;
+        if (!rowGroups.has(rowKey)) {
+          rowGroups.set(rowKey, { label: rowLabel, columns: new Map(), sortStats: rowSort && emptyPivotStats() });
+        }
+        if (!columnLabels.has(columnKey)) {
+          columnLabels.set(columnKey, columnLabel);
+          if (columnSort) columnSortStats.set(columnKey, emptyPivotStats());
+        }
+        const group = rowGroups.get(rowKey);
+        if (rowSort) addPivotObservation(group.sortStats, values[rowSort.index]);
+        if (columnSort) addPivotObservation(columnSortStats.get(columnKey), values[columnSort.index]);
+        const columns = group.columns;
         if (!columns.has(columnKey)) columns.set(columnKey, emptyMeasures());
         values.forEach((value, index) => addPivotObservation(columns.get(columnKey)[index], value));
       }
     }
     const rowDirection = [pivot.fieldSort?.get(pivot.fields[0]) ?? 1];
     const columnDirection = [pivot.fieldSort?.get(pivot.fields[1]) ?? 1];
-    const rows = [...rowGroups.values()].sort((left, right) => comparePivotParts([left.label], [right.label], rowDirection));
-    const columns = [...columnLabels].sort(([, left], [, right]) => comparePivotParts([left], [right], columnDirection));
+    const rows = [...rowGroups.values()].sort((left, right) =>
+      (rowSort ? sortValue(left.sortStats, rowSort) - sortValue(right.sortStats, rowSort) : 0)
+      || comparePivotParts([left.label], [right.label], rowDirection));
+    const columns = [...columnLabels].sort(([leftKey, left], [rightKey, right]) =>
+      (columnSort ? sortValue(columnSortStats.get(leftKey), columnSort) - sortValue(columnSortStats.get(rightKey), columnSort) : 0)
+      || comparePivotParts([left], [right], columnDirection));
     const { right, bottom } = pivot.grandTotals;
     const dataColumns = !across ? [] : dataFirst
       ? measures.flatMap((_, index) => columns.map((_, column) => [column, index]))
