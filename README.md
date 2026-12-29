@@ -482,12 +482,12 @@ This check found more defects, all fixed and now tests:
 - Two-axis pivots with one field per axis and one value field can refresh in place or
   export. The saved layout can reassign those fields and retain the grand totals.
   A text page field can be added, changed or removed. Saved layouts with two fields
-  on either axis can refresh the default layout with automatic subtotals or one explicit
-  Sum, Count numbers, Average, Min or Max on each outer field.
+  on either axis can refresh the default layout with automatic subtotals or multiple
+  saved calculations using Sum, Count numbers, Average, Min and Max.
   Embedded chart previews follow their worksheet data. Edit chart and axis titles, value
   scales, chart types and the linked name and values of an individual series in **Charts**.
   Add or remove series while keeping the existing categories and axes.
-  Editing multi-field pivot layouts and using multiple subtotal functions per outer field remain open.
+  Editing multi-field pivot layouts and using other subtotal functions remain open.
 - Imported ODS iteration settings run circular formulas within the saved convergence
   tolerance when address selectors stay fixed during recalculation. Selectors that
   depend on recalculated formulas and wider native array expressions remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database
