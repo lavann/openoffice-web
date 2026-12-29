@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-jGi4nVxKfWmS2fjcJge/mMBdKva2Fso5AY3bRuptJcA=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-b5Zx6spBCUJN3Kep+mfyZK94aUYRSOCxVsT2W2THz58=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -614,6 +614,8 @@ const CalcDisplay = (() => {
         if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';
         const vertical = attr(part, 'style', 'vertical-align');
         if (['top', 'middle', 'bottom'].includes(vertical)) props.vertical = vertical;
+        const angle = attr(part, 'style', 'rotation-angle');
+        if (angle && Number.isFinite(Number(angle))) props.rotation = Number(angle) % 360;
       } else if (is(part, 'style', 'text-properties')) {
         const face = attr(part, 'style', 'font-name');
         const family = attr(part, 'fo', 'font-family') || fonts.get(face) || face;
@@ -2975,12 +2977,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const firstY = vertical === 'top' ? y + 2 + step / 2
       : vertical === 'bottom' ? y + Math.max(2, ch - textHeight - 2) + step / 2
       : y + (ch - textHeight + step) / 2 + Number(!wrapped && !appearance.vertical);
+    const rotated = !!appearance.rotation;
+    if (rotated) {
+      ctx.translate(tx, firstY);
+      ctx.rotate(-appearance.rotation * Math.PI / 180);
+    }
+    const textX = rotated ? 0 : tx;
+    const textY = rotated ? 0 : firstY;
     for (const [i, line] of lines.entries()) {
-      const ty = firstY + i * step;
-      ctx.fillText(line, tx, ty);
+      const ty = textY + i * step;
+      ctx.fillText(line, textX, ty);
       if (appearance.underline || appearance.strike) {
         const length = ctx.measureText(line).width;
-        const start = align === 'left' ? tx : align === 'right' ? tx - length : tx - length / 2;
+        const start = align === 'left' ? textX : align === 'right' ? textX - length : textX - length / 2;
         if (appearance.underline) ctx.fillRect(start, ty + (appearance.size || 13) * 0.33, length, 1);
         if (appearance.strike) ctx.fillRect(start, ty, length, 1);
       }
