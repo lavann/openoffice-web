@@ -245,6 +245,11 @@ encrypted files remain open.
   editor's two-decimal currency display.
   [CUMIPMT guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_CUMIPMT_function).
   [CUMPRINC guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_CUMPRINC_function).
+  EFFECTIVE and NOMINAL convert between effective and nominal rates. They use
+  whole compounding periods and display percentages. Calc reads and writes
+  EFFECT as the OpenFormula name for EFFECTIVE.
+  [EFFECTIVE guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_EFFECTIVE_function).
+  [NOMINAL guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_NOMINAL_function).
   The legacy OpenOffice
   `WEEKNUM` calculation and its ODS compatibility name are supported, alongside
   month offsets with `EDATE` and `EOMONTH`, and working-day calculations with

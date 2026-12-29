@@ -64,6 +64,7 @@ funcs! {
     Indirect => "INDIRECT", Offset => "OFFSET",
     Pv => "PV", Fv => "FV", Pmt => "PMT", Ipmt => "IPMT", Ppmt => "PPMT", Nper => "NPER", Rate => "RATE", Npv => "NPV", Irr => "IRR", Mirr => "MIRR", Sln => "SLN", Syd => "SYD",
     CumIpmt => "CUMIPMT", CumPrinc => "CUMPRINC",
+    Effective => "EFFECT", Nominal => "NOMINAL",
     DSum => "DSUM", DCount => "DCOUNT", DCountA => "DCOUNTA", DAverage => "DAVERAGE",
     DStDev => "DSTDEV", DStDevP => "DSTDEVP", DVar => "DVAR", DVarP => "DVARP",
     DMin => "DMIN", DMax => "DMAX", DProduct => "DPRODUCT", DGet => "DGET",
@@ -107,6 +108,7 @@ thread_local! {
 
 pub fn func_by_name(upper: &str) -> Option<F> {
     match upper {
+        "EFFECTIVE" => Some(F::Effective),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR" => Some(F::Xirr),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXNPV" => Some(F::Xnpv),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEDATE" => Some(F::EDate),
