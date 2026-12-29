@@ -80,10 +80,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   presentation can be edited in place. Linear and logarithmic value axes support fixed minima,
   maxima and major intervals, with automatic settings available for each, and
   can reverse their value direction.
-  Linked charts can change their data range while keeping the same number of
-  series, or use a different name cell and values range for one existing chart
-  series. Multiple fields per pivot axis, pivot page fields, creating or removing
-  individual chart series and general formula criteria remain open.
+  Linked charts can change their data range or use a different name cell and
+  values range for one series. The chart can add or remove a series and retain
+  its categories and axes. Multiple fields per pivot axis, pivot page fields
+  and general formula criteria remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,

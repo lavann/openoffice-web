@@ -1867,6 +1867,7 @@
     const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
     const seriesTools = $('chartSeriesTools'), seriesChoice = $('chartSeries');
     const seriesName = $('chartSeriesName'), seriesValues = $('chartSeriesValues');
+    const applySeries = $('applyChartSeries'), removeSeries = $('removeChartSeries');
     const scaleTools = $('chartScaleTools');
     const scaleInputs = [$('chartScaleMin'), $('chartScaleMax'), $('chartScaleInterval')];
     const reverseAxis = $('chartScaleReverse');
@@ -1874,7 +1875,7 @@
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
-    let request = 0, seriesObject;
+    let request = 0, seriesObject, preferredSeries;
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
@@ -1885,7 +1886,9 @@
         const object = objects[Number(choice.value)];
         const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
         const chart = CalcDisplay.readChart(text);
-        if (!chart?.series.length) throw new Error('This object has no readable sheet-linked chart series.');
+        if (!chart || (!chart.series.length && (!chart.kindEditable || !chart.categories))) {
+          throw new Error('This object has no readable sheet-linked chart series.');
+        }
         const categories = await chartVector(chart.categories);
         const series = await Promise.all(chart.series.slice(0, 24).map(async (item, i) => ({
           label: (await chartVector(item.label))[0]?.text || 'Series ' + (i + 1),
@@ -1897,20 +1900,26 @@
         titleTools.hidden = !chart.titleEditable || protectedSheet;
         kindTools.hidden = !chart.kindEditable || protectedSheet;
         axesTools.hidden = !chart.axesEditable || protectedSheet;
-        dataTools.hidden = !chart.kindEditable || !chart.categories || protectedSheet;
-        seriesTools.hidden = dataTools.hidden;
+        seriesTools.hidden = !chart.kindEditable || !chart.categories || protectedSheet;
+        dataTools.hidden = seriesTools.hidden || !series.length;
         scaleTools.hidden = !chart.valueScale || protectedSheet;
-        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && dataTools.hidden && scaleTools.hidden;
+        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && seriesTools.hidden && scaleTools.hidden;
         dataInput.value = chartRangeText(chart);
         if (!seriesTools.hidden) {
-          const index = seriesObject === object ? Number(seriesChoice.value) : 0;
+          const index = seriesObject === object ? preferredSeries ?? Number(seriesChoice.value) : 0;
           seriesObject = object;
+          preferredSeries = undefined;
+          const newSeries = new Option('New series', '-1');
+          newSeries.disabled = chart.series.length >= 24;
           seriesChoice.replaceChildren(...series.map((item, i) => new Option(item.label, String(i))));
+          seriesChoice.append(newSeries);
           seriesChoice.value = String(Math.min(index, series.length - 1));
           seriesChoice.onchange = () => {
             const item = chart.series[Number(seriesChoice.value)];
-            seriesName.value = seriesAddressText(item.label);
-            seriesValues.value = seriesAddressText(item.values);
+            seriesName.value = seriesAddressText(item?.label);
+            seriesValues.value = seriesAddressText(item?.values);
+            applySeries.textContent = item ? 'Apply series' : 'Add series';
+            removeSeries.hidden = !item;
           };
           seriesChoice.onchange();
         }
@@ -1922,6 +1931,10 @@
         reverseAxis.checked = !!scale?.reversed;
         logarithmicAxis.checked = !!scale?.logarithmic;
         kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
+        if (!series.length) {
+          status.textContent = 'Add a series to plot worksheet values.';
+          return;
+        }
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
         const { min, max } = chartValueDomain(values, chart);
         const logarithmic = !!scale?.logarithmic;
@@ -2101,7 +2114,8 @@
     $('chartEditForm').onsubmit = async event => {
       event.preventDefault();
       const button = event.submitter;
-      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools, scale: scaleTools, series: seriesTools }[button?.value];
+      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools, scale: scaleTools,
+        series: seriesTools, 'remove-series': seriesTools }[button?.value];
       if (!tool || tool.hidden || button.disabled) return;
       const current = request;
       const object = objects[Number(choice.value)];
@@ -2124,7 +2138,17 @@
           const label = absoluteRangeAddress(localRange(seriesName.value.trim()));
           const values = absoluteRangeAddress(localRange(seriesValues.value.trim()));
           const bytes = enc.encode([path, label, values].join('\n'));
-          result = await run('Updated chart series', () => send('wb_chart_series_range', bytes, chartSheet, Number(seriesChoice.value)));
+          const index = Number(seriesChoice.value);
+          if (index < 0) {
+            result = await run('Added chart series', () => send('wb_add_chart_series', bytes, chartSheet));
+            if (result >= 0) preferredSeries = seriesChoice.options.length - 1;
+          } else {
+            result = await run('Updated chart series', () => send('wb_chart_series_range', bytes, chartSheet, index));
+          }
+        } else if (button.value === 'remove-series') {
+          const index = Number(seriesChoice.value);
+          result = await run('Removed chart series', () => send('wb_remove_chart_series', enc.encode(path), chartSheet, index));
+          if (result >= 0) preferredSeries = Math.min(index, seriesChoice.options.length - 3);
         } else {
           result = await run('Updated chart title', () => send('wb_chart_title', enc.encode(path + '\n' + titleInput.value), chartSheet));
         }

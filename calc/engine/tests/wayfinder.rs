@@ -996,6 +996,44 @@ fn relinking_one_new_chart_series_survives_save_and_undo() {
 }
 
 #[test]
+fn chart_series_can_be_added_removed_and_rebound_after_a_count_change() {
+    calc_engine::wb_new();
+    let title = b"Revenue";
+    assert_eq!(unsafe { calc_engine::wb_insert_chart(0, 0, 0, 2, 2, 0, title.as_ptr(), title.len()) }, 0);
+    let object = b"HartChart1";
+    let add = |input: &[u8]| unsafe { calc_engine::wb_add_chart_series(0, input.as_ptr(), input.len()) };
+    let remove = |index| unsafe { calc_engine::wb_remove_chart_series(0, index, object.as_ptr(), object.len()) };
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let chart = |saved: &[u8]| {
+        String::from_utf8(zip::Zip::open(saved).unwrap().read("HartChart1/content.xml", 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    let forecast = b"HartChart1\nSheet1.F1\nSheet1.E2:.E3";
+    assert_eq!(add(b"HartChart1\nSheet1.F1\nSheet1.E2"), -1);
+    assert_eq!(add(forecast), 0);
+    assert_eq!(chart(&save()).matches("<chart:series ").count(), 3);
+    assert_eq!(remove(1), 0);
+    let edited = chart(&save());
+    assert_eq!(edited.matches("<chart:series ").count(), 2);
+    assert!(!edited.contains("chart:values-cell-range-address=\"Sheet1.C2:.C3\""));
+    assert!(edited.contains("chart:values-cell-range-address=\"Sheet1.E2:.E3\""));
+    let rectangular = b"HartChart1\nSheet1.A1:.C3";
+    assert_eq!(unsafe { calc_engine::wb_chart_data_range(0, rectangular.as_ptr(), rectangular.len()) }, 0);
+    assert!(chart(&save()).contains("chart:values-cell-range-address=\"Sheet1.C2:.C3\""));
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(chart(&save()).contains("chart:values-cell-range-address=\"Sheet1.E2:.E3\""));
+    assert_eq!(remove(1), 0);
+    assert_eq!(remove(0), 0);
+    let empty = save();
+    assert_eq!(chart(&empty).matches("<chart:series ").count(), 0);
+    assert_eq!(unsafe { calc_engine::wb_load(empty.as_ptr(), empty.len()) }, 1);
+    assert_eq!(add(forecast), 0);
+    assert_eq!(chart(&save()).matches("<chart:series ").count(), 1);
+}
+
+#[test]
 fn chart_title_edit_is_undoable_and_preserves_linked_series() {
     let mut wb = Workbook::new();
     wb.sheets[0].name = "Analysis".into();
