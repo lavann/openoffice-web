@@ -8,9 +8,11 @@ function comparePivotMemberOrder(left, right, order) {
   return (order.get(left) ?? order.size) - (order.get(right) ?? order.size);
 }
 
-function comparePivotParts(left, right, directions = []) {
+function comparePivotParts(left, right, directions = [], manual = []) {
   for (let index = 0; index < left.length; index++) {
     const a = left[index], b = right[index];
+    const position = comparePivotMemberOrder(a.text, b.text, manual[index]);
+    if (position) return position;
     let order;
     if (Number.isFinite(a.number) && Number.isFinite(b.number)) order = a.number - b.number;
     else if (Number.isFinite(a.number) !== Number.isFinite(b.number)) order = Number.isFinite(a.number) ? -1 : 1;
@@ -455,8 +457,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const direction = index => preset?.fieldSort?.get(headings[index]) ?? 1;
     if (multiAxis) {
       const columnDirections = multiAxis.columns.map(direction), rowDirections = multiAxis.rows.map(direction);
-      columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right), columnDirections));
-      orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right), rowDirections));
+      const manual = index => preset.fieldManualSort?.get(headings[index]);
+      const columnManual = multiAxis.columns.map(manual), rowManual = multiAxis.rows.map(manual);
+      columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right), columnDirections, columnManual));
+      orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right), rowDirections, rowManual));
     } else if (preset) {
       const rowDirection = pivotValueDirection(preset, headings[groupIndex], headings[valueIndex]);
       const columnDirection = pivotValueDirection(preset, headings[pivotIndex], headings[valueIndex]);
