@@ -3055,6 +3055,34 @@ fn trend_and_growth_predict_live_native_array_results() {
 }
 
 #[test]
+fn logest_returns_exponential_coefficients_and_log_scale_statistics() {
+    let mut wb = Workbook::new();
+    for (row, value) in [6, 11, 24, 51, 95].into_iter().enumerate() {
+        set(&mut wb, &format!("A{}", row + 1), &(row + 1).to_string());
+        set(&mut wb, &format!("B{}", row + 1), &value.to_string());
+        set(&mut wb, &format!("C{}", row + 1), &(1 << (row + 1)).to_string());
+    }
+    wb.fill_matrix(0, 0, 6, "=LOGEST(B1:B5;A1:A5;1;1)").unwrap();
+    wb.fill_matrix(0, 0, 9, "=LOGEST(C1:C5;A1:A5;0)").unwrap();
+    set(&mut wb, "G7", "=LOGEST(C1:C5)");
+    set(&mut wb, "G8", "=LOGEST(C1:C5;A1:A4)");
+    set(&mut wb, "G9", "=LOGEST({0;1})");
+    for (address, expected) in [
+        ("G1", 2.0254998720015385), ("H1", 2.8669038740755544),
+        ("G2", 0.017775589662817646), ("H2", 0.05895496133888619),
+        ("G3", 0.9981008464806328), ("H3", 0.056211350087048216),
+        ("G4", 1576.65112846676), ("H4", 3.0),
+        ("G5", 4.981769605642739), ("H5", 0.009479147635826086),
+        ("J1", 2.0), ("K1", 1.0), ("G7", 2.0),
+    ] {
+        let actual = show(&wb, address).parse::<f64>().unwrap();
+        assert!((actual - expected).abs() < 1e-8, "{address}: {actual}");
+    }
+    assert_eq!(show(&wb, "G8"), "Err:502");
+    assert_eq!(show(&wb, "G9"), "Err:502");
+}
+
+#[test]
 fn linest_records_native_two_column_statistics() {
     let mut wb = Workbook::new();
     for (cell, value) in [

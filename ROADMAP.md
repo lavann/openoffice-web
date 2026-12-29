@@ -202,6 +202,11 @@ encrypted files remain open.
   Paired statistical functions cover slope, intercept, prediction, covariance,
   correlation, R-squared and the standard error of the estimate. `LINEST` writes
   single- and multiple-predictor coefficients and statistics as native ODS arrays.
+  `LOGEST` returns exponential coefficients and optional regression statistics
+  calculated in log space. It takes one or more predictors and supports a fixed
+  factor of 1 as well as a fitted factor. A perfect two-predictor fit displays
+  zero residual variance and `#N/A` for the F statistic. OpenOffice produced a
+  small nonzero residual and a large finite F statistic in that fixture.
   `TREND` and `GROWTH` predict new values in live, saved arrays. They use
   linear and exponential fits respectively, with optional predictors and an
   optional fixed intercept or factor. [TREND guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_TREND_function), [GROWTH guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_GROWTH_function).
