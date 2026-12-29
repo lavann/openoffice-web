@@ -119,8 +119,8 @@ encrypted files remain open.
   refresh the measures together with Data down the rows, or across the columns
   grouped by category or by measure.
   Refresh preserves the saved name order of pivot row and column labels.
-  Saved pivots with one row field and one value field can also refresh when
-  there is no column field.
+  Saved single-axis pivots with one row or column field and one value field
+  also refresh and grow in place.
   Change the value field while retaining the saved row and column fields.
   Reassign primary fields and add, remove or replace second fields on either axis
   of a supported saved layout.
