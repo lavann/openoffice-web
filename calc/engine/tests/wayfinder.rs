@@ -2316,6 +2316,39 @@ fn compound_filter_conditions_survive_native_save_and_reopen() {
 
 
 #[test]
+fn filter_groups_survive_native_save_and_reopen() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [
+        ("A1", "Region"), ("B1", "Revenue"), ("A2", "North"), ("B2", "5"),
+        ("A3", "North"), ("B3", "12"), ("A4", "South"), ("B4", "7"),
+    ] {
+        set(&mut wb, cell, value);
+    }
+    let source = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    let filter = |sizes| {
+        let request = format!("{sizes}\n0\ttext-equal\tfalse\tNorth\n1\t>\tfalse\t10\n0\ttext-equal\tfalse\tSouth\n\n011");
+        unsafe { calc_engine::wb_grid_filter_clauses(0, 1, 0, 1, 2, request.as_ptr(), request.len()) }
+    };
+    assert_eq!(filter("2,0,1"), -1);
+    assert_eq!(filter("2,2"), -1);
+    assert_eq!(filter("2,1"), 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() };
+    let package = zip::Zip::open(&saved).unwrap();
+    let content = package.read("content.xml", 1 << 20).unwrap().unwrap();
+    let xml = std::str::from_utf8(&content).unwrap();
+    assert!(xml.contains("<table:filter-or><table:filter-and>"));
+    assert!(xml.contains("</table:filter-and><table:filter-condition"));
+    assert_eq!(unsafe { calc_engine::wb_load(saved.as_ptr(), saved.len()) }, 1);
+    calc_engine::wb_info();
+    let info = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    let info = std::str::from_utf8(info).unwrap();
+    assert!(info.contains(r#""011",true,[0,1"#));
+    assert!(info.contains("\"groups\",[[0,\"North\",\"text-equal\",false],[1,\"10\",\">\",false],[0,\"South\",\"text-equal\",false]],[2, 1]"));
+}
+
+#[test]
 fn copying_visible_rows_compacts_values_and_shifts_formulas() {
     let mut wb = Workbook::new();
     for (cell, value) in [

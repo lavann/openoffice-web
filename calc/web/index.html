@@ -240,11 +240,14 @@
     <button id="addFilterCondition" type="button">Add condition</button>
     <label id="filterJoinLabel" hidden>Match <select id="filterJoin">
       <option value="and">All conditions</option><option value="or">Any condition</option>
+      <option value="groups">All conditions in any group</option>
     </select></label>
   </div>
   <div id="additionalFilters"></div>
   <template id="filterConditionTemplate">
     <div class="controls">
+      <label hidden>Join <select data-connection><option value="and">AND in this group</option>
+        <option value="or">OR start a new group</option></select></label>
       <label>Filter column <select data-field></select></label>
       <label>Condition <select data-operator></select></label>
       <label>Value <input data-query type="search" step="any"></label>

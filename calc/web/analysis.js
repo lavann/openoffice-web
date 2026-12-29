@@ -67,10 +67,16 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   query.value = filterSeed?.query ?? '';
   additional.replaceChildren();
   join.value = filterSeed?.join || 'and';
-  for (const initial of filterSeed?.clauses?.slice(1) || []) {
-    appendCondition(initial);
+  const boundaries = new Set();
+  let first = 0;
+  for (const size of filterSeed?.groups || []) {
+    first += size;
+    boundaries.add(first);
   }
-  joinLabel.hidden = conditions.length === 1;
+  for (const [index, initial] of (filterSeed?.clauses?.slice(1) || []).entries()) {
+    appendCondition(initial, boundaries.has(index + 1));
+  }
+  showFilterConnections();
   operation.selectedIndex = 0;
   $('analysisTitle').textContent = preset ? 'Refreshed pivot · ' + preset.name : 'Analyse selection';
   if (preset) {
@@ -116,6 +122,16 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     '>': (value, limit) => value > limit, '>=': (value, limit) => value >= limit,
   };
 
+  function filterGroupSizes() {
+    if (join.value !== 'groups') return [];
+    const sizes = [1];
+    for (const { connection } of conditions.slice(1)) {
+      if (connection.value === 'or') sizes.push(1);
+      else sizes[sizes.length - 1]++;
+    }
+    return sizes;
+  }
+
   function filterRows() {
     const predicates = conditions.map(({ field, comparison, query, matchCase }) => {
       const index = Number(field.value), operator = comparison.value;
@@ -134,6 +150,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       return row => Number.isFinite(row[index].number) ? compare(row[index].number, number) : operator === '!=';
     });
     if (predicates.some(predicate => !predicate)) return null;
+    if (join.value === 'groups') {
+      let start = 0;
+      const groups = filterGroupSizes().map(size => {
+        const group = predicates.slice(start, start + size);
+        start += size;
+        return group;
+      });
+      return row => groups.some(group => group.every(predicate => predicate(row)));
+    }
     return join.value === 'or' ? row => predicates.some(predicate => predicate(row))
       : row => predicates.every(predicate => predicate(row));
   }
@@ -256,7 +281,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (!applyFilter || filterButton.disabled) return;
     const mask = currentMask;
     dialog.close();
-    await applyFilter({ mask, clauses: selectedClauses(), join: join.value });
+    await applyFilter({ mask, clauses: selectedClauses(), join: join.value, groups: filterGroupSizes() });
   };
   copyButton.onclick = async () => {
     if (!copyFilter || copyButton.disabled || copyControls.inert) return;
@@ -264,6 +289,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const target = Number(copySheet.value), address = copyCell.value.trim();
     const clauses = rememberCopy.checked ? selectedClauses() : null;
     const mode = join.value, unique = uniqueCopy.checked;
+    const groups = filterGroupSizes();
     let mask = currentMask;
     copyControls.inert = true;
     try {
@@ -282,7 +308,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
         mask = rows.join('');
       }
-      await copyFilter.copy(target, address, mask, clauses, mode, unique);
+      await copyFilter.copy(target, address, mask, clauses, mode, groups, unique);
       if (run === generation && dialog.open) dialog.close();
     } catch (error) {
       if (run === generation && dialog.open) status.textContent = error.message;
@@ -314,25 +340,35 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     matchCase.parentElement.hidden = !text;
   }
 
-  function appendCondition(initial = {}) {
+  function showFilterConnections() {
+    joinLabel.hidden = conditions.length === 1;
+    for (const { connection } of conditions.slice(1)) connection.parentElement.hidden = join.value !== 'groups';
+  }
+
+  function appendCondition(initial = {}, startsGroup = false) {
     const row = $('filterConditionTemplate').content.firstElementChild.cloneNode(true);
     const condition = {
       field: row.querySelector('[data-field]'), comparison: row.querySelector('[data-operator]'),
       query: row.querySelector('[data-query]'), matchCase: row.querySelector('[data-case]'),
+      connection: row.querySelector('[data-connection]'),
     };
     columns(condition.field, 'Choose column');
     for (const option of comparison.options) condition.comparison.append(option.cloneNode(true));
     condition.field.value = String(initial.field ?? -1);
     condition.comparison.value = initial.operator || 'match';
     condition.matchCase.checked = !!initial.caseSensitive;
+    condition.connection.value = startsGroup ? 'or' : 'and';
     setFilterInput(condition);
     condition.query.value = initial.query ?? '';
-    condition.field.onchange = condition.matchCase.onchange = condition.query.oninput = update;
+    condition.field.onchange = condition.matchCase.onchange = condition.query.oninput = condition.connection.onchange = update;
     condition.comparison.onchange = () => { setFilterInput(condition); update(); };
     row.querySelector('[data-remove]').onclick = () => {
-      conditions.splice(conditions.indexOf(condition), 1);
+      const index = conditions.indexOf(condition);
+      const following = conditions[index + 1];
+      if (condition.connection.value === 'or' && following) following.connection.value = 'or';
+      conditions.splice(index, 1);
       row.remove();
-      joinLabel.hidden = conditions.length === 1;
+      showFilterConnections();
       update();
     };
     conditions.push(condition);
@@ -340,10 +376,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   $('addFilterCondition').onclick = () => {
     appendCondition();
-    joinLabel.hidden = false;
+    showFilterConnections();
     update();
   };
-  join.onchange = update;
+  join.onchange = () => { showFilterConnections(); update(); };
   comparison.onchange = () => { setFilterInput(conditions[0]); update(); };
   query.oninput = update;
   matchCase.onchange = update;

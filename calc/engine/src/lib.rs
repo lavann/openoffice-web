@@ -459,6 +459,9 @@ pub extern "C" fn wb_info() {
                 json_string(criteria.join.symbol(), &mut s);
                 s.push(',');
                 json_filter_clauses(&criteria.clauses, &mut s);
+                if let FilterJoin::Groups(sizes) = &criteria.join {
+                    s.push_str(&format!(",{sizes:?}"));
+                }
                 s.push(']');
             } else {
                 s.push_str("null");
@@ -480,6 +483,9 @@ pub extern "C" fn wb_info() {
             s.push_str(if rule.skip_duplicates { ",\"unique\":true" } else { ",\"unique\":false" });
             s.push_str(",\"clauses\":");
             json_filter_clauses(&rule.criteria.clauses, &mut s);
+            if let FilterJoin::Groups(sizes) = &rule.criteria.join {
+                s.push_str(&format!(",\"groups\":{sizes:?}"));
+            }
             s.push('}');
         }
         s.push(']');
@@ -639,12 +645,28 @@ fn read_filter_clauses(wire: &str, allow_all_columns: bool) -> Result<Vec<Filter
     }).collect()
 }
 
+fn filter_rules(wire: &str, mode: u32, allow_all_columns: bool) -> Result<(Vec<FilterClause>, FilterJoin), &'static str> {
+    if mode < 2 {
+        let join = if mode == 0 { FilterJoin::All } else { FilterJoin::Any };
+        return Ok((read_filter_clauses(wire, allow_all_columns)?, join));
+    }
+    let (sizes, rules) = wire.split_once('\n').ok_or("Missing filter groups.")?;
+    let clauses = read_filter_clauses(rules, false)?;
+    let sizes = sizes.split(',').map(str::parse::<usize>).collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "Invalid filter group size.")?;
+    let total = sizes.iter().try_fold(0usize, |sum, &size| sum.checked_add(size));
+    if sizes.contains(&0) || total != Some(clauses.len()) {
+        return Err("Filter groups must cover every condition exactly once.");
+    }
+    Ok((clauses, FilterJoin::from_group_sizes(sizes)))
+}
+
 /// Saves a group of worksheet filter conditions and their resulting row visibility.
 /// # Safety
 /// The buffer contains tab-separated conditions and a mask after a blank delimiter line.
 #[no_mangle]
 pub unsafe extern "C" fn wb_grid_filter_clauses(
-    sheet: u32, start: u32, first: u32, last: u32, any: u32, ptr: *const u8, len: usize,
+    sheet: u32, start: u32, first: u32, last: u32, mode: u32, ptr: *const u8, len: usize,
 ) -> i32 {
     let data = input(ptr, len);
     count_or_error(WB.with(|w| {
@@ -652,8 +674,7 @@ pub unsafe extern "C" fn wb_grid_filter_clauses(
         if !mask.bytes().all(|byte| matches!(byte, b'0' | b'1')) {
             return Err("Invalid row filter data.".into());
         }
-        let clauses = read_filter_clauses(rules, false)?;
-        let join = if any == 0 { FilterJoin::All } else { FilterJoin::Any };
+        let (clauses, join) = filter_rules(rules, mode, false)?;
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.set_grid_filter_clauses(sheet as u16, start, mask.bytes().map(|b| b == b'1').collect(),
@@ -671,8 +692,8 @@ pub unsafe extern "C" fn wb_copy_saved_filter(sheet: u32, r1: u32, c1: u32, r2: 
     let data = input(ptr, len);
     count_or_error(WB.with(|w| {
         let (rules, mask) = data.split_once("\n\n").ok_or("Invalid filter data.")?;
-        let clauses = read_filter_clauses(rules, true)?;
-        let join = if options & 1 == 0 { FilterJoin::All } else { FilterJoin::Any };
+        let mode = if options & 4 == 0 { options & 1 } else { 2 };
+        let (clauses, join) = filter_rules(rules, mode, true)?;
         let skip_duplicates = options & 2 != 0;
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
