@@ -253,3 +253,19 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #clearFormat { margin-right: auto; }
 .format-sample { display: grid; place-items: center; height: 64px; overflow: hidden; border: 1px solid #d9e3dd; border-radius: 8px; margin-bottom: 15px; }
 #formatSample { display: block; padding: 6px 12px; }
+
+#rulesDialog { width: min(740px, 95vw); }
+.rule-head, .rule-order, .rule-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rule-head { justify-content: space-between; }
+.rule-head input { width: 150px; margin-left: 6px; }
+#ruleHint { color: #4d625a; }
+.rule-order { margin-top: 10px; }
+.rule-controls > * { flex: 1 1 130px; max-width: 100%; }
+.rule-preview { margin-right: auto; padding: 6px 14px; border-radius: 6px; }
+#ruleList { display: grid; gap: 12px; }
+#ruleError, .form-error { color: #ac2e1f; margin: 8px 0 0; }
+#removeRules { margin-right: auto; }
+
+.format-heading { display: flex; align-items: center; justify-content: space-between; }
+#editRules { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#editRules:hover { text-decoration: underline; }

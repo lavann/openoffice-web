@@ -2803,6 +2803,138 @@
     applyFormat(patch);
   };
 
+  // ODF style maps keep a reference origin and ordered named style targets.
+  const ruleList = $('ruleList'), rulesDialog = $('rulesDialog');
+  const ruleRows = () => Array.from(ruleList.children);
+  const ruleControl = (row, name) => row.querySelector('.rule-' + name);
+  function orderRules() {
+    const rows = ruleRows();
+    rows.forEach((row, i) => {
+      row.querySelector('legend').textContent = 'Rule ' + (i + 1);
+      ruleControl(row, 'up').disabled = !i;
+      ruleControl(row, 'down').disabled = i === rows.length - 1;
+    });
+    $('addRule').disabled = rows.length >= 3;
+    $('removeRules').disabled = !rows.length;
+    $('ruleError').textContent = '';
+  }
+
+  function addRule({ test = '>', value = '', upper = '', target = 'HartPositive' } = {}) {
+    const row = $('ruleTemplate').content.firstElementChild.cloneNode(true);
+    const field = key => ruleControl(row, key);
+    field('test').value = test;
+    field('value').value = value;
+    field('upper').value = upper;
+    for (const [name, label] of display.catalog.choices) field('style').add(new Option(label, name));
+    field('style').value = target;
+    if (!field('test').value || !field('style').value) throw new Error('This file uses a rule or style outside the editor.');
+    const update = () => {
+      const op = field('test').value, interval = op === 'between' || op === 'outside';
+      field('upper').hidden = !interval;
+      field('upper').required = interval;
+      field('value').placeholder = interval ? 'Lower bound' : op === 'formula' ? '=B2>10' : '10, $B2 or "text"';
+      const preview = field('preview'), style = display.catalog.resolve(field('style').value);
+      preview.textContent = field('style').selectedOptions[0].textContent + '  ·  ' + (field('value').value || 'Sample');
+      Object.assign(preview.style, { backgroundColor: style.background || '#f2f6f4', color: style.foreground || '#20362c',
+        fontWeight: style.weight || 'normal', fontStyle: style.slant || 'normal' });
+    };
+    row.oninput = update;
+    field('up').onclick = () => { ruleList.insertBefore(row, row.previousElementSibling); orderRules(); };
+    field('down').onclick = () => { row.nextElementSibling.after(row); orderRules(); };
+    field('remove').onclick = () => { row.remove(); orderRules(); };
+    ruleList.append(row);
+    update();
+    orderRules();
+  }
+
+  async function ruleFormula(input, fromFile, rows = 0, cols = 0) {
+    const { result, text } = await send('wb_validation_formula', enc.encode(input), Number(fromFile), rows, cols);
+    if (result < 0) throw new Error(text);
+    return text;
+  }
+
+  async function readRule({ expression, base, target }, area) {
+    const source = expression.replace(/^(?:of|oooc):/, '').trim();
+    const origin = base ? localRange(base) : { r: area.r1, c: area.c1 };
+    const convert = operand => ruleFormula(operand, true, area.r1 - origin.r, area.c1 - origin.c);
+    const formula = /^is-true-formula\((.+)\)$/i.exec(source);
+    if (formula) return { target, test: 'formula', value: '=' + await convert(formula[1]) };
+    const interval = /^cell-content-is-(not-)?between\(([^,;]+)[,;]([^)]+)\)$/i.exec(source);
+    if (interval && [interval[2], interval[3]].every(v => numericLiteral.test(v.trim()))) {
+      return { target, test: interval[1] ? 'outside' : 'between', value: interval[2].trim(), upper: interval[3].trim() };
+    }
+    const cmp = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(.+)$/i.exec(source);
+    if (cmp) {
+      const value = cmp[2].trim();
+      if (numericLiteral.test(value) || /^"(?:[^"]|"")*"$/.test(value) || /^\[.+\]$/.test(value)) {
+        return { target, test: cmp[1] === '<>' ? '!=' : cmp[1], value: value.startsWith('[') ? await convert(value) : value };
+      }
+    }
+    throw new Error('This rule cannot be edited here. Its original definition is unchanged.');
+  }
+
+  async function writeRule(row, base) {
+    const get = key => ruleControl(row, key).value.trim();
+    const test = get('test'), value = get('value'), target = get('style');
+    const numeric = v => numericLiteral.test(v) && Number.isFinite(Number(v));
+    let expression;
+    if (test === 'formula') {
+      expression = 'is-true-formula(' + await ruleFormula(value.replace(/^=/, ''), false) + ')';
+    } else if (test === 'between' || test === 'outside') {
+      const upper = get('upper');
+      if (!numeric(value) || !numeric(upper) || +value > +upper) throw new Error('Enter two numbers in ascending order.');
+      expression = 'cell-content-is-' + (test === 'outside' ? 'not-' : '') + 'between(' + value + ',' + upper + ')';
+    } else {
+      let operand = value;
+      if (/^\$?[A-Z]{1,3}\$?[1-9]\d*$/i.test(value)) {
+        localRange(value);
+        operand = await ruleFormula(value, false);
+      } else if (!numeric(value) && !(['=', '!='].includes(test) && /^"(?:[^"]|"")*"$/.test(value))) {
+        throw new Error('Enter a number, a cell reference or quoted text for equality.');
+      }
+      expression = 'cell-content()' + test + operand;
+    }
+    return { expression, target, base };
+  }
+
+  $('editRules').onclick = async () => {
+    await finishEdit();
+    const area = box();
+    display ||= await CalcDisplay.load('', '', '');
+    const cells = new Map();
+    await screenCells(sheet, area.r1, area.c1, 1, 1, cells);
+    const origin = cells.get(area.r1 * MAX_COL + area.c1)?.origin;
+    const rules = display.catalog.rules(cellStyleName(area.r1, area.c1, origin));
+    $('rulesRange').value = nameBox.value;
+    ruleList.replaceChildren();
+    if (rules.length) {
+      for (const rule of rules) addRule(await readRule(rule, area));
+    } else addRule();
+    rulesDialog.showModal();
+  };
+  $('addRule').onclick = () => addRule();
+  $('removeRules').onclick = () => { ruleList.replaceChildren(); orderRules(); };
+  $('cancelRules').onclick = () => rulesDialog.close();
+  rulesDialog.onclose = () => scroller.focus();
+  $('rulesForm').onsubmit = async e => {
+    e.preventDefault();
+    $('applyRules').disabled = true;
+    try {
+      const address = $('rulesRange').value.trim();
+      if (!/^\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?$/i.test(address)) throw new Error('Choose a range on this sheet, for example A2:A20.');
+      const { r, c, height, width } = localRange(address);
+      if (height * width > 100000) throw new Error('Choose up to 100,000 cells.');
+      const base = absoluteCellAddress(sheet, r, c);
+      const rules = await Promise.all(ruleRows().map(row => writeRule(row, base)));
+      if (await applyFormat({ rules }, { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 })) rulesDialog.close();
+      else $('ruleError').textContent = msg.textContent;
+    } catch (error) {
+      $('ruleError').textContent = error.message;
+    } finally {
+      $('applyRules').disabled = false;
+    }
+  };
+
   $('insertChart').addEventListener('click', async () => {
     await finishEdit();
     const area = box(), target = sheet, version = documentVersion;
