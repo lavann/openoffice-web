@@ -816,7 +816,7 @@ const CalcDisplay = (() => {
         logarithmic: ['true', '1'].includes(attr(properties, 'chart', 'logarithmic')),
       };
     };
-    const hasValueScale = !!axes[1] && ['chart:bar', 'chart:line', 'chart:area', 'chart:scatter', 'chart:radar'].includes(chartClass)
+    const hasValueScale = !!axes[1] && ['chart:bar', 'chart:line', 'chart:area', 'chart:scatter', 'chart:radar', 'chart:stock'].includes(chartClass)
       && (!scaleName || !!scaleStyle);
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
@@ -854,6 +854,17 @@ const CalcDisplay = (() => {
     const domainStyle = xy && all(doc, 'style', 'style')
       .find(item => attr(item, 'style', 'name') === attr(axes[0], 'chart', 'style-name'));
     const domainScale = xy ? axisScale(elements(domainStyle).find(item => is(item, 'style', 'chart-properties'))) : null;
+    const markerStyle = name => {
+      const marker = elements(plot).find(node => is(node, 'chart', name));
+      const styleName = attr(marker, 'chart', 'style-name');
+      const definition = styleName && all(doc, 'style', 'style').find(node => attr(node, 'style', 'name') === styleName);
+      const graphic = elements(definition).find(node => is(node, 'style', 'graphic-properties'));
+      return { fill: colour(attr(graphic, 'draw', 'fill-color')), line: colour(attr(graphic, 'svg', 'stroke-color')) };
+    };
+    const stock = chartClass === 'chart:stock' && series.length === 4
+      && ['true', '1'].includes(attr(properties, 'chart', 'japanese-candle-stick')) ? {
+        gain: markerStyle('stock-gain-marker'), loss: markerStyle('stock-loss-marker'), range: markerStyle('stock-range-line'),
+      } : null;
     return {
       title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
@@ -869,6 +880,7 @@ const CalcDisplay = (() => {
       scatter: xy ? seriesAppearance : null,
       radar: net ? seriesAppearance : null,
       domainScale,
+      stock,
       categories: categoryAddress,
       embeddedVector: data.vector,
       usesEmbeddedTable: [categoryAddress, ...series.flatMap(({ values, label, domain }) => [values, label, domain])]

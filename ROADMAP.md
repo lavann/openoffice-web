@@ -113,6 +113,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   diamond and square markers.
   Imported single-series radar charts place categories counterclockwise around
   the value scale and use their linked or stored worksheet data.
+  Complete native open, low, high and close candlestick charts show wicks,
+  candle bodies and their saved gain and loss styles.
   Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Imported numeric Warning
   and Information alerts offer a choice before committing an invalid direct edit.

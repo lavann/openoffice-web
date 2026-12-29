@@ -2346,7 +2346,7 @@
   async function loadSheetChart(object, owner, current) {
     try {
       const chart = await linkedChart(object);
-      if ((!chart.kindEditable && !chart.area && !chart.pie && !chart.scatter && !chart.radar) || !chart.series.length
+      if ((!chart.kindEditable && !chart.area && !chart.pie && !chart.scatter && !chart.radar && !chart.stock) || !chart.series.length
         || sheetChartImages.get(object.path) !== current) return;
       const { categories, series } = await chartVectors(chart, owner);
       if (sheetChartImages.get(object.path) !== current) return;
@@ -2355,6 +2355,7 @@
       if (chart.pie) current.image = pieChartGraphic(chart, object, series[0], categories);
       else if (chart.scatter) current.image = scatterChartGraphic(chart, object, series[0]);
       else if (chart.radar) current.image = radarChartGraphic(chart, object, series[0], plot, categories);
+      else if (chart.stock) current.image = stockChartGraphic(chart, object, series, plot, categories);
       else if (chart.kind === 'bar') current.image = horizontalChartGraphic(chart, object, series, plot, categories);
       else current.image = chartGraphic(chart, object, series, plot, categories);
       current.title = chart.title || object.name || 'Chart';
@@ -2515,7 +2516,7 @@
       context.font = '11px system-ui';
       for (let i = 0; i < count; i += stride) {
         const centre = columns ? left + (i + 0.5) * slot : pointX(i);
-        context.fillText(categories[i]?.text || String(i + 1), centre, 248,
+        context.fillText(chartCategory(categories, i), centre, 248,
           Math.max(12, Math.min(width / 3, slot * stride - 6)));
       }
       context.font = '13px system-ui';
@@ -2563,7 +2564,7 @@
       if (index % labelStride === 0) {
         context.fillStyle = '#263140';
         context.textAlign = 'right';
-        context.fillText(categories[index]?.text || String(index + 1), left - 7, y + slot / 2, left - 26);
+        context.fillText(chartCategory(categories, index), left - 7, y + slot / 2, left - 26);
       }
       series.forEach(({ values }, seriesIndex) => {
         const value = pointValue(values[index]);
@@ -2586,6 +2587,10 @@
     return canvas;
   }
 
+  function chartCategory(categories, index) {
+    return index < categories.length ? categories[index]?.text ?? '' : String(index + 1);
+  }
+
   function chartDataTable(chart, series, categories, count) {
     const table = document.createElement('table');
     const header = table.insertRow();
@@ -2597,7 +2602,7 @@
     for (let index = 0; index < count; index++) {
       const row = table.insertRow();
       row.insertCell().textContent = chart.scatter ? series[0].domain[index]?.text || ''
-        : categories[index]?.text || String(index + 1);
+        : chartCategory(categories, index);
       for (const item of series) row.insertCell().textContent = item.values[index]?.text || '';
     }
     return table;
@@ -2639,7 +2644,7 @@
       context.fillStyle = colours[index % colours.length];
       context.fillRect(335, y - 5, 12, 10);
       context.fillStyle = '#263140';
-      context.fillText(categories[index]?.text || String(index + 1), 355, y, 260);
+      context.fillText(chartCategory(categories, index), 355, y, 260);
     }
     return canvas;
   }
@@ -2792,7 +2797,7 @@
       if (index % step !== 0) return;
       const [x, y] = position(angle, radius + 14);
       context.textAlign = x < centreX - 10 ? 'right' : x > centreX + 10 ? 'left' : 'center';
-      context.fillText(categories[index]?.text || String(index + 1), x, y, 154);
+      context.fillText(chartCategory(categories, index), x, y, 154);
     });
     const points = series.values.map((cell, index) => {
       const value = plot.pointValue(cell);
@@ -2816,6 +2821,68 @@
       for (const point of points) {
         if (point) paintChartPoint(context, point[0], point[1], chart.radar);
       }
+    }
+    return canvas;
+  }
+
+  function stockChartGraphic(chart, object, series, plot, categories) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'line-chart';
+    canvas.width = 640;
+    canvas.height = 278;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', [chart.title || object.name || 'Stock chart',
+      ...chart.axisTitles].filter(Boolean).join(', '));
+    const context = canvas.getContext('2d');
+    const left = 78, right = 620, top = 22, bottom = 226;
+    const slot = (right - left) / plot.count, bodyWidth = Math.max(1, Math.min(28, slot * 0.58));
+    const axis = scatterChartAxis(plot.values, chart.valueScale);
+    const y = value => bottom - clamp(axis.unit(value), 0, 1) * (bottom - top);
+    const rangeColour = chart.stock.range.line || '#405269';
+    context.font = '11px system-ui';
+    context.textBaseline = 'middle';
+    context.textAlign = 'right';
+    for (const tick of axis.ticks) {
+      context.fillStyle = '#e1e7ed';
+      context.fillRect(left, y(tick), right - left, 1);
+      context.fillStyle = '#44536a';
+      context.fillText(plot.tickText(tick), left - 6, y(tick), left - 22);
+    }
+    context.fillStyle = '#aab4c2';
+    context.fillRect(left, bottom, right - left, 1);
+    context.fillRect(left, top, 1, bottom - top);
+    context.textAlign = 'center';
+    const labelStride = Math.max(1, Math.ceil(plot.count / 12));
+    for (let index = 0; index < plot.count; index++) {
+      const x = left + (index + 0.5) * slot;
+      if (index % labelStride === 0) {
+        context.fillStyle = '#263140';
+        context.fillText(chartCategory(categories, index), x, bottom + 15, Math.min(slot * labelStride - 4, 130));
+      }
+      const values = series.map(item => plot.pointValue(item.values[index]));
+      if (values.some(value => value === null)) continue;
+      const [open, low, high, close] = values;
+      context.lineWidth = 1;
+      context.strokeStyle = rangeColour;
+      context.beginPath();
+      context.moveTo(x, y(low));
+      context.lineTo(x, y(high));
+      context.stroke();
+      const gained = close >= open;
+      const marker = gained ? chart.stock.gain : chart.stock.loss;
+      const bodyY = Math.min(y(open), y(close)), bodyHeight = Math.max(1, Math.abs(y(open) - y(close)));
+      context.fillStyle = marker.fill || (gained ? '#fff' : '#000');
+      context.fillRect(x - bodyWidth / 2, bodyY, bodyWidth, bodyHeight);
+      context.strokeStyle = marker.line || rangeColour;
+      context.strokeRect(x - bodyWidth / 2, bodyY, bodyWidth, bodyHeight);
+    }
+    context.fillStyle = '#263140';
+    context.font = '13px system-ui';
+    if (chart.axisTitles[0]) context.fillText(chart.axisTitles[0], (left + right) / 2, 265, right - left);
+    if (chart.axisTitles[1]) {
+      context.translate(14, (top + bottom) / 2);
+      context.rotate(-Math.PI / 2);
+      context.fillText(chart.axisTitles[1], 0, 0, bottom - top);
     }
     return canvas;
   }
@@ -2909,6 +2976,11 @@
           status.textContent = 'Radar preview of the first 500 points.';
           return;
         }
+        if (chart.stock) {
+          bars.append(stockChartGraphic(chart, object, series, plot, categories), chartDataTable(chart, series, categories, count));
+          status.textContent = 'Stock preview of the first 500 points.';
+          return;
+        }
         if ((!chart.area && !['column', 'line', 'bar'].includes(chart.kind)) || (chart.area && !values.length)) {
           bars.append(chartDataTable(chart, series, categories, count));
           status.textContent = chart.usesEmbeddedTable ? 'Showing the chart’s stored data.' : 'Showing the chart’s worksheet data.';
@@ -2943,7 +3015,7 @@
         for (let i = 0; i < count; i++) {
           const section = document.createElement('section');
           const title = document.createElement('strong');
-          title.textContent = categories[i]?.text || String(i + 1);
+          title.textContent = chartCategory(categories, i);
           section.append(title);
           series.forEach(({ label, values }, j) => {
             const line = document.createElement('div');

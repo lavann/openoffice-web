@@ -281,7 +281,9 @@ What it does:
   appear at their saved worksheet positions and reflect edits to their source cells.
   These chart types also render the data stored in their own ODS chart objects.
   Imported standard and stacked area charts, single-series pie charts, and
-  single-series XY scatter and radar charts also appear in the worksheet. **Charts**
+  single-series XY scatter and radar charts also appear in the worksheet.
+  Native candlestick charts with complete open, low, high and close data also
+  render in place. **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
   title, **Apply axis titles** to change its category and value labels, or
