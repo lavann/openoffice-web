@@ -216,9 +216,14 @@
     <strong id="subtotalTitle">Insert subtotals</strong>
     <div><label>Group by <select id="subtotalGroup"></select></label>
       <label>Then by <select id="subtotalSecondGroup"></select></label>
+      <label>Third group <select id="subtotalThirdGroup"></select></label>
       <label>Order <select id="subtotalDirection"><option value="1">Ascending</option><option value="0">Descending</option></select></label></div>
     <label><input type="checkbox" id="subtotalCase"> Case sensitive</label>
-    <fieldset><legend>Calculate for each column</legend><div id="subtotalFields"></div></fieldset>
+    <label id="subtotalSeparateLabel" hidden><input type="checkbox" id="subtotalSeparate"> Separate calculations for each group</label>
+    <fieldset><legend>Calculate for each column</legend>
+      <label id="subtotalCalcScope" hidden>Group <select id="subtotalCalcLevel"></select></label>
+      <div id="subtotalFields"></div>
+    </fieldset>
     <p id="subtotalStatus" aria-live="polite"></p>
     <div><button value="cancel">Cancel</button> <button id="applySubtotals" value="insert">Insert subtotal rows</button></div>
   </form>
