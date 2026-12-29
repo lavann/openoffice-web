@@ -130,7 +130,8 @@ const CalcDisplay = (() => {
         if (is(child, 'table', 'table-column') && colIndex < maxCols) {
           const end = Math.min(maxCols, colIndex + repeat(child, 'columns', maxCols));
           columns.push({ start: colIndex, end, style: attr(child, 'table', 'style-name'),
-            cellStyle: attr(child, 'table', 'default-cell-style-name') });
+            cellStyle: attr(child, 'table', 'default-cell-style-name'),
+            hidden: attr(child, 'table', 'visibility') === 'collapse' });
           colIndex = end;
         } else if (is(child, 'table', 'table-row') && rowIndex < maxRows) {
           if (++visitedRows % 256 === 0) {
@@ -393,6 +394,10 @@ const CalcDisplay = (() => {
       widthAt(sheet, col) {
         const sh = sheetList[sheet];
         return sh ? resolve('table-column', runAt(sh.columns, col)?.style || '').width : undefined;
+      },
+      columnHidden(sheet, col) {
+        const sh = sheetList[sheet];
+        return !!sh && !!runAt(sh.columns, col)?.hidden;
       },
       frozen(sheet) { return freeze.get(sheetList[sheet]?.name); },
       formatted(style, raw, kind, text, nullDate) {

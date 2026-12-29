@@ -503,9 +503,15 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             let first = integer(attrs, "min").and_then(|index| index.checked_sub(1));
             let last = integer(attrs, "max").and_then(|index| index.checked_sub(1));
             let width = dimension(attrs, "width").and_then(|width| layout_pixels(width, styles.digit_width));
-            if let (Some(first), Some(last), Some(width)) = (first, last, width) {
+            let hidden = matches!(xml::attr(attrs, "hidden").as_deref(), Some("1" | "true"));
+            if let (Some(first), Some(last)) = (first, last) {
                 for column in first..=last.min(MAX_COL - 1) {
-                    wb.widths.insert((sheet, column), width);
+                    if let Some(width) = width {
+                        wb.widths.insert((sheet, column), width);
+                    }
+                    if hidden {
+                        wb.imported_hidden_columns.insert((sheet, column), ());
+                    }
                 }
             }
         }

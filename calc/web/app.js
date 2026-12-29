@@ -170,8 +170,10 @@
   function updateWidths() {
     widthSheet = sheet;
     for (let c = 0; c < MAX_COL; c++) {
-      const saved = display?.widthAt(sheet, originalIndex(c, false));
-      columnEdges[c + 1] = columnEdges[c] + (widths.get(sheet + ':' + c) ?? saved ?? COL_W);
+      const original = originalIndex(c, false);
+      const hidden = display?.columnHidden(sheet, original);
+      const saved = display?.widthAt(sheet, original);
+      columnEdges[c + 1] = columnEdges[c] + (hidden ? 0 : widths.get(sheet + ':' + c) ?? saved ?? COL_W);
     }
   }
 
@@ -776,6 +778,7 @@
           const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key), activeFormulas?.get(key));
           const x = xAt(anchorCol), y = yAt(anchorRow);
           const width = xAt(endCol) - x, height = yAt(endRow) - y;
+          if (width <= 0 || height <= 0) continue;
           const paintedCell = fullText && cell?.kind === 't'
             ? { ...cell, text: cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
           paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
@@ -816,6 +819,7 @@
       ctx.save();
       clipRect(cc.edge, 0, cc.limit - cc.edge, HEAD_H);
       for (let c = cc.begin; c < cc.end; c++) {
+        if (W(c) === 0) continue;
         const x = colX(c);
         if (c >= selection.c1 && c <= selection.c2) {
           ctx.fillStyle = '#dbe7fb';
