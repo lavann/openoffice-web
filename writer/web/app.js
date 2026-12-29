@@ -55,7 +55,9 @@
         field.classList.add('note');
         field.textContent = first(node, 'text', 'note-citation')?.textContent || '*';
         field.title = plain(node);
-      } else if (!is(node, 'text', 'soft-page-break')) {
+      } else if (node.namespaceURI === ns.text && ['change','change-start','change-end','soft-page-break'].includes(node.localName)) {
+        field.hidden = true;
+      } else {
         field.textContent = node.textContent || '\u200b';
       }
     }
@@ -365,6 +367,151 @@
     insertImage(file);
   };
 
+  // Single-paragraph redlines are resolved against their XML anchors. More complex
+  // ranges remain in the package, with the affected paragraphs locked for editing.
+  function changes() {
+    const records = first(body(), 'text', 'tracked-changes');
+    if (!records) return [];
+    const markers = new Map();
+    for (const kind of ['change','change-start','change-end']) {
+      for (const node of all(body(), 'text', kind)) {
+        const id = attr(node,'text','change-id');
+        if (!markers.has(id)) markers.set(id, {});
+        markers.get(id)[kind] = node;
+      }
+    }
+    return all(records,'text','changed-region').map(region => {
+      const edit = region.firstElementChild;
+      const id = attr(region, 'text', 'id');
+      const anchors = markers.get(id) || {};
+      const insertion = is(edit,'text','insertion');
+      const start = insertion ? anchors['change-start'] : anchors.change;
+      const end = insertion ? anchors['change-end'] : start;
+      const parent = start?.parentElement;
+      const removed = edit && Array.from(edit.children).filter(isParagraph);
+      const supports = insertion || (is(edit,'text','deletion') && removed.length === 1);
+      const allowed = supports && isParagraph(parent) && end?.parentElement === parent
+        && !protectedAncestor(parent) && !attr(records, 'text', 'protection-key');
+      let value = '', resolvable = !!allowed;
+      const nodes = [];
+      if (insertion && allowed) {
+        let node = start.nextSibling;
+        while (node && node !== end) {
+          if (node.namespaceURI === ns.text && node.localName.startsWith('change')) resolvable = false;
+          nodes.push(node);
+          value += plain(node);
+          node = node.nextSibling;
+        }
+        if (!node) resolvable = false;
+      } else if (removed?.length) {
+        value = removed.map(plain).join('\n');
+      }
+      const creator = first(region,'dc','creator')?.textContent;
+      return { region, insertion, start, end, nodes, removed, value, creator, resolvable, parent };
+    });
+  }
+
+  function protectedAncestor(node) {
+    for (let current = node; current; current = current.parentElement) {
+      if (['true','1'].includes(attr(current,'text','protected')) ||
+          ['true','1'].includes(attr(current,'table','protected'))) return true;
+    }
+    return false;
+  }
+
+  function resolveChange(item, accept) {
+    if (!item.resolvable || !item.region.isConnected) return;
+    checkpoint();
+    if (!accept) {
+      if (item.insertion) {
+        for (const node of item.nodes) node.remove();
+      } else {
+        item.start.before(...item.removed[0].childNodes);
+      }
+    }
+    if (item.insertion) item.end.remove();
+    item.start.remove();
+    const records = item.region.parentElement;
+    item.region.remove();
+    if (!records.childElementCount) records.remove();
+    render(item.parent);
+    status('Unsaved changes');
+  }
+
+  function refreshReview() {
+    const items = changes();
+    const panel = $('changes');
+    panel.replaceChildren();
+    $('review').textContent = 'Review' + (items.length ? ' (' + items.length + ')' : '');
+    if (!items.length) panel.textContent = 'No pending changes';
+    for (const item of items) {
+      const entry = html('section', panel, 'revision');
+      const title = item.insertion ? 'Insertion' : is(item.region.firstElementChild,'text','deletion') ? 'Deletion' : 'Change';
+      html('strong', entry).textContent = title + (item.creator ? ' · ' + item.creator : '');
+      html('p', entry).textContent = item.value;
+      if (!item.resolvable) {
+        html('small', entry).textContent = 'Review this range in the original editor.';
+        continue;
+      }
+      for (const accept of [true, false]) {
+        const button = html('button', entry);
+        button.type = 'button';
+        button.textContent = accept ? 'Accept' : 'Reject';
+        button.onclick = () => resolveChange(item, accept);
+      }
+    }
+  }
+
+  function suggest() {
+    const node = paragraph();
+    if (!node || protectedAncestor(node)) return status('Choose an editable paragraph first.', true);
+    const current = plain(node);
+    if (current.length > 2048 || current.includes('\n')) return status('Choose a single short paragraph.', true);
+    askText('Suggest replacement for this paragraph', current, value => {
+      if (value === current) return;
+      change(p => {
+        const doc = model.body;
+        let records = first(body(), 'text', 'tracked-changes');
+        if (attr(records, 'text', 'protection-key')) throw new Error('These revisions are protected.');
+        if (!records) {
+          records = make(doc, 'text:tracked-changes');
+          body().prepend(records);
+        }
+        function record(kind) {
+          const id = 'ct' + crypto.randomUUID().replaceAll('-', '');
+          const region = make(doc, 'text:changed-region', {'text:id':id});
+          region.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:id', id);
+          const edit = make(doc, 'text:' + kind);
+          const meta = make(doc, 'office:change-info');
+          const author = make(doc, 'dc:creator');
+          author.textContent = 'Hart Office';
+          const date = make(doc, 'dc:date');
+          date.textContent = new Date().toISOString().slice(0,19);
+          meta.append(author, date);
+          edit.append(meta);
+          region.append(edit);
+          records.append(region);
+          return {edit, marker: kind => make(doc, 'text:' + kind, {'text:change-id':id})};
+        }
+        if (current) {
+          const deletion = record('deletion');
+          const old = make(doc, 'text:p', {'text:style-name':attr(p,'text','style-name') || 'Standard'});
+          old.append(...p.childNodes);
+          deletion.edit.append(old);
+          p.append(deletion.marker('change'));
+        }
+        if (value) {
+          const insertion = record('insertion');
+          p.append(insertion.marker('change-start'), textFragment(doc,value), insertion.marker('change-end'));
+        }
+        return p;
+      });
+      $('reviewDialog').showModal();
+    });
+  }
+  $('suggest').onclick = suggest;
+  $('review').onclick = () => $('reviewDialog').showModal();
+
   function position(p, end = false) {
     if (!p) return;
     p.focus({preventScroll: true});
@@ -385,9 +532,10 @@
     for (const url of images.values()) URL.revokeObjectURL(url);
     images.clear();
     paginate();
+    refreshReview();
     const blocks = Array.from(canvas.querySelectorAll('.para[contenteditable]'));
     active = blocks.find(p => source.get(p) === focus) || blocks[0];
-    if (focus) position(active, end);
+    if (focus && !$('reviewDialog').open) position(active, end);
     update();
   }
 

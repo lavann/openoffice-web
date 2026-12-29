@@ -73,3 +73,8 @@ dialog form > div { justify-content: flex-end; }
   .page .para[contenteditable]:empty::before, .page:only-child > .para:first-child:nth-last-child(2):empty::before { display: none; }
   tr, img { break-inside: avoid; }
 }
+.revision { border-top: 1px solid #dce3eb; padding: 1em 0; }
+.revision p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5em 0; }
+.revision button { margin-right: .5rem; }
+#changes { width: min(30rem, 72vw); max-height: 55vh; overflow: auto; }
+#review { color: #284c83; }

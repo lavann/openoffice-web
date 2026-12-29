@@ -49,3 +49,17 @@ page in Chromium and OpenOffice. The raster comparison showed differences
 in line spacing, image position and the footnote separator. OpenOffice
 confirmed the protected section survived another section's edit, and read
 the new image, header, footer and footnote from the browser-created file.
+
+## Review
+
+Use **Suggest edit** to propose a replacement for the current paragraph.
+Writer records the deletion and insertion separately under the author name
+Hart Office. **Review** lets you accept or reject supported single-paragraph
+changes. Unsupported ranges stay in the package. Edits outside this action
+are direct edits.
+
+Writer accepted and rejected an OpenOffice-created pair of changes, then
+OpenOffice reopened both results and found the expected text and zero pending
+changes. For the reverse test, OpenOffice identified both revisions, displayed
+the final text with changes hidden, and exported that text to PDF. The headless
+bulk acceptance command left both changes pending, so that operation is unverified.
