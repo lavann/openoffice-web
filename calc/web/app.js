@@ -20,6 +20,32 @@
     msg.classList.toggle('error', !!isError);
   }
 
+  // Keep each group together and expose the rest of the strip on smaller screens.
+  const strip = $('toolStrip'), previousTools = $('previousTools'), nextTools = $('nextTools');
+  function updateToolScroll() {
+    previousTools.hidden = nextTools.hidden = strip.scrollWidth <= $('bar').clientWidth;
+    previousTools.disabled = strip.scrollLeft < 1;
+    nextTools.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
+  }
+  function scrollTools(forward) {
+    const viewport = strip.getBoundingClientRect();
+    const groups = Array.from(strip.children);
+    if (!forward) groups.reverse();
+    const group = groups.find(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width && (forward ? rect.right > viewport.right + 1 : rect.left < viewport.left - 1);
+    });
+    if (group) group.scrollIntoView({ block: 'nearest', inline: 'start' });
+    else strip.scrollLeft = forward ? strip.scrollWidth : 0;
+    updateToolScroll();
+  }
+  previousTools.onclick = () => scrollTools(false);
+  nextTools.onclick = () => scrollTools(true);
+  strip.addEventListener('scroll', updateToolScroll);
+  const toolResize = new ResizeObserver(updateToolScroll);
+  toolResize.observe(strip);
+  for (const group of strip.children) toolResize.observe(group);
+
   let engine;
   try {
     const binary = await calcEngineBytes();
