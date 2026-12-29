@@ -143,7 +143,9 @@ encrypted files remain open.
   measure and calculation. Changes to the source values can reorder either
   axis, and tied labels remain in name order.
   Single-measure reports keep a saved manual sequence for row and column
-  labels. New labels appear after the saved labels, in name order.
+  labels, including on two-level axes. New labels appear after the saved
+  labels in their group, in name order. OpenOffice confirmed both nested
+  layouts after a browser refresh and ODS save.
   Saved single-axis pivots with one row or column field and one value field
   also refresh and grow in place.
   Change the value field while retaining the saved row and column fields.
