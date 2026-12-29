@@ -61,6 +61,10 @@ const CalcDisplay = (() => {
       } else if (is(part, 'style', 'table-cell-properties')) {
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
+        const wrap = attr(part, 'fo', 'wrap-option');
+        if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';
+        const vertical = attr(part, 'style', 'vertical-align');
+        if (['top', 'middle', 'bottom'].includes(vertical)) props.vertical = vertical;
       } else if (is(part, 'style', 'text-properties')) {
         const face = attr(part, 'style', 'font-name');
         const family = attr(part, 'fo', 'font-family') || fonts.get(face) || face;
@@ -357,8 +361,10 @@ const CalcDisplay = (() => {
       definition => definition.props.conditions?.some(rule => rule.text));
     const hasFormulaConditions = [...definitions.values()].some(
       definition => definition.props.conditions?.some(rule => rule.formula));
+    const hasWrappedCells = !!defaults.get('table-cell')?.wrap ||
+      [...definitions.values()].some(definition => definition.props.wrap);
     return {
-      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions, hasFormulaConditions,
+      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions, hasFormulaConditions, hasWrappedCells,
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
