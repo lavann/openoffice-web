@@ -296,9 +296,11 @@ const CalcDisplay = (() => {
       if (multipleFields && (!rowAxis || !columnAxis)) return [];
       const measures = values.map(field => ({ name: name(field), method: methods[attr(field, 'table', 'function')] }));
       const dataLayout = savedFields.find(field => attr(field, 'table', 'is-data-layout-field') === 'true');
+      const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
       if (measures.length > 1 && (multipleFields || pages.length || !rowAxis || !columnAxis
-        || (dataLayout && attr(dataLayout, 'table', 'orientation') !== 'row'))) return [];
+        || !['row', 'column'].includes(dataAxis)
+        || (dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0])))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
@@ -314,6 +316,7 @@ const CalcDisplay = (() => {
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method: measures[0].method,
         measures: measures.length > 1 ? measures : null,
+        dataAxis,
       }];
     });
     const freeze = readFreeze(xml(settingsText));
