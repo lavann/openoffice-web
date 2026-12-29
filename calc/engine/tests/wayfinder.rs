@@ -3005,6 +3005,41 @@ fn cumulative_loan_functions_share_the_native_inclusive_payment_rules() {
 }
 
 #[test]
+fn effective_and_nominal_rates_keep_native_periods_and_openformula_names() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "F1", "0.05");
+    for (address, formula, expected) in [
+        ("A1", "=EFFECTIVE($F$1;12.8)", 0.051161897881732976),
+        ("A2", "=EFFECT(6%;4)", 0.06136355062499921),
+        ("A3", "=NOMINAL($F$1;12)", 0.04888948540378024),
+        ("A4", "=NOMINAL(.02;1000000000)", 0.019802604001029067),
+    ] {
+        set(&mut wb, address, formula);
+        let (row, column) = at(address);
+        let Value::Num(value) = wb.value_at(0, row, column) else { panic!("{formula} did not return a number"); };
+        assert!((value - expected).abs() < 1e-13, "{formula}: {value}");
+    }
+    for (address, formula, expected) in [
+        ("B1", "=EFFECTIVE(.05;.9)", "Err:502"),
+        ("B2", "=NOMINAL(0;12)", "Err:502"),
+        ("B3", "=NOMINAL(.05;)", "Err:511"),
+        ("B4", "=EFFECTIVE(.05;12;1)", "Err:504"),
+    ] {
+        set(&mut wb, address, formula);
+        assert_eq!(show(&wb, address), expected, "{formula}");
+    }
+    set(&mut wb, "F1", "0.125");
+    let saved = ods::save(&wb);
+    let xml = zip::Zip::open(&saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    let xml = std::str::from_utf8(&xml).unwrap();
+    assert!(xml.contains("table:formula=\"of:=EFFECT("));
+    let reopened = ods::load(&saved).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "A1"), "13.24%");
+    assert_eq!(show(&reopened.wb, "A3"), "11.84%");
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [

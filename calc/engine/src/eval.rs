@@ -24,7 +24,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Today | F::Date, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
-        Expr::Func(F::Irr | F::Mirr | F::Rate, _) => Fmt::Percent,
+        Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal, _) => Fmt::Percent,
         Expr::Func(F::CumIpmt | F::CumPrinc, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
@@ -2137,6 +2137,23 @@ impl<'a> Ctx<'a> {
         num(if function == F::CumIpmt { payment * count - principal_paid } else { principal_paid })
     }
 
+    fn interest_conversion(&self, function: F, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 2, 2)?;
+        if args.iter().any(|argument| matches!(argument, Expr::Missing)) {
+            return Err(err::PARAMETER_EXPECTED);
+        }
+        let rate = self.num(&args[0])?;
+        let periods = self.num(&args[1])?.floor();
+        if rate <= 0.0 || periods < 1.0 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        if function == F::Effective {
+            num((1.0 + rate / periods).powf(periods) - 1.0)
+        } else {
+            num(periods * ((1.0 + rate).powf(1.0 / periods) - 1.0))
+        }
+    }
+
     fn annuity(&self, f: F, args: &[Expr]) -> Result<Arg, u16> {
         argc(args, 3, 5)?;
         let rate = self.num(&args[0])?;
@@ -2408,6 +2425,7 @@ impl<'a> Ctx<'a> {
             Rate => self.annuity_rate(a),
             Ipmt | Ppmt => self.loan_components(f, a),
             CumIpmt | CumPrinc => self.cumulative_loan(f, a),
+            Effective | Nominal => self.interest_conversion(f, a),
             Irr => {
                 argc(a, 1, 2)?;
                 self.range(&a[0])?;
