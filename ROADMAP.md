@@ -35,6 +35,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   a single format combines Buddhist and Gregorian fields.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
   relative references were checked before and after an edit and in the saved file.
+  Quoted text conditions compare case-insensitively in both native calculation
+  case modes and keep text distinct from numbers.
   Thresholds and rule origins keep their saved addresses through row insertion,
   matching the OpenOffice rule and the displayed colour changes.
   Default rows and columns follow the OpenOffice dimensions measured at 100% zoom

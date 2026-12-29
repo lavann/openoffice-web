@@ -632,15 +632,16 @@
     const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
+    const fullText = !!display?.hasTextConditions;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
-        windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells));
+        windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells, fullText));
       }
       for (const m of merges) {
         if (m.r >= rr.end || m.c >= cc.end || m.re + m.down - 1 <= rr.begin || m.ce + m.across - 1 <= cc.begin) continue;
         if (m.r < rr.begin || m.c < cc.begin) {
           const r = Math.min(rr.begin, m.re - 1), c = Math.min(cc.begin, m.ce - 1);
-          windows.push(screenCells(sheet, r, c, Math.min(rr.end, m.re) - r, Math.min(cc.end, m.ce) - c, cells));
+          windows.push(screenCells(sheet, r, c, Math.min(rr.end, m.re) - r, Math.min(cc.end, m.ce) - c, cells, fullText));
         }
       }
     }
@@ -682,7 +683,9 @@
           const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key));
           const x = xAt(anchorCol), y = yAt(anchorRow);
           const width = xAt(endCol) - x, height = yAt(endRow) - y;
-          paintCell(x, y, width, height, appearance, cell, shaded, active);
+          const paintedCell = fullText && cell?.kind === 't'
+            ? { ...cell, text: cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
+          paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;
             ctx.strokeStyle = '#d93025';
