@@ -287,11 +287,11 @@ const CalcDisplay = (() => {
             || entries.some(entry => !is(entry, 'table', 'data-pilot-subtotal'))) return null;
           const subtotals = entries.map(entry => subtotalMethods[attr(entry, 'table', 'function')]);
           if (subtotals.some(method => typeof method !== 'string')) return null;
-          if (index === 0 && fields.length > 1) outerSubtotals = subtotals;
+          if (index === 0) outerSubtotals = subtotals;
         }
         return { fields: fields.map(name), outerSubtotals };
       }
-      const rowAxis = multipleFields && axis(rows), columnAxis = multipleFields && axis(columns);
+      const rowAxis = axis(rows), columnAxis = axis(columns);
       if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
       const method = methods[attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
@@ -303,6 +303,8 @@ const CalcDisplay = (() => {
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(name),
         availableFields: fields.map(name).filter(Boolean),
+        defaultAxisLayout: !!rowAxis && !!columnAxis,
+        rowSubtotals: rowAxis?.outerSubtotals || [], columnSubtotals: columnAxis?.outerSubtotals || [],
         multiAxis: multipleFields ? { rows: rowAxis.fields, columns: columnAxis.fields,
           rowSubtotals: rowAxis.outerSubtotals, columnSubtotals: columnAxis.outerSubtotals } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,

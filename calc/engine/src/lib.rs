@@ -451,6 +451,16 @@ pub extern "C" fn wb_info() {
                 else { s.push_str("null"); }
                 s.push(']');
             }
+            if let Some(fields) = edit.secondary_fields {
+                if edit.page.is_none() { s.push_str(",null"); }
+                s.push_str(",[");
+                for (index, field) in fields.into_iter().enumerate() {
+                    if index != 0 { s.push(','); }
+                    if let Some(name) = field.and_then(|key| wb.pivot_field_name(key)) { json_string(&name, &mut s); }
+                    else { s.push_str("null"); }
+                }
+                s.push(']');
+            }
             s.push(']');
         }
         s.push(']');
@@ -878,6 +888,22 @@ pub unsafe extern "C" fn wb_pivot_value_field(sheet: u32, row: u32, col: u32, ol
     };
     update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2),
         report, Some(method), Some(ods::PivotLayout::OriginalAxes { swapped: swapped_axes != 0, value: Some(value_field) }))
+}
+
+/// Assign the primary and optional second axis fields of a native two-axis pivot.
+/// # Safety
+/// The buffer contains five NUL-terminated headings followed by the name and typed report.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_secondary_fields(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, method: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let parts = input(ptr, len).splitn(6, '\0').collect::<Vec<_>>();
+    let [row_field, column_field, value_field, second_row, second_column, report] = parts.as_slice() else {
+        return count_or_error(Err("The pivot layout is missing its fields or report.".into()));
+    };
+    let extra = [*second_row, *second_column].map(|field| (!field.is_empty()).then_some(field));
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2),
+        report, Some(method), Some(ods::PivotLayout::Secondary { fields: [row_field, column_field, value_field], extra }))
 }
 
 /// Assign the row, column and data fields of a native two-axis pivot and replace its report.
