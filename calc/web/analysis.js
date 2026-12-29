@@ -88,6 +88,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
   const multiAxis = preset?.multiAxis;
+  const axisIndices = new Set(multiAxis ? [...multiAxis.rows, ...multiAxis.columns] : []);
   const rowFieldCount = multiAxis?.rows.length ?? 1;
   const pageColumn = $('pivotPageColumn'), pageSelect = $('pivotPageValue');
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
@@ -113,6 +114,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   applyPivot.hidden = !preset?.writePivot;
   function pivotLayout() {
     if (!preset?.writePivot || conditions.length > 1 || query.value) return null;
+    if (axisIndices.has(Number(value.value))) return null;
     const fields = [group, pivot, value].map(select => headings[Number(select.value)]);
     return new Set(fields).size === 3 && fields.every(field => field && field !== pageName && preset.availableFields.includes(field))
       ? fields : null;
@@ -170,7 +172,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pageColumn.replaceChildren(new Option('None', ''), ...available.map(field => new Option(field, field)));
     pageColumn.value = pageName;
     for (const axis of axes) {
-      for (const option of axis.options) option.disabled = !!pageName && headings[Number(option.value)] === pageName;
+      for (const option of axis.options) {
+        const index = Number(option.value), field = headings[index];
+        option.disabled = (!!pageName && field === pageName) || (axis === value && !!multiAxis
+          && (axisIndices.has(index) || !preset.availableFields.includes(field)));
+      }
     }
   }
   showPageFields();
@@ -266,7 +272,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupIndex = Number(group.value), valueIndex = Number(value.value);
     const matchesRow = filterRows(), method = operation.value;
     const grouped = groupIndex >= 0;
-    pivot.disabled = value.disabled = !grouped || !!multiAxis;
+    pivot.disabled = !grouped || !!multiAxis;
+    value.disabled = !grouped || (!!multiAxis && !preset?.writePivot);
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
     const totals = pivotIndex >= 0 ? preset?.grandTotals : null;

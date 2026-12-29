@@ -5,6 +5,9 @@ version took 51 minutes on 23 December 2026. The 28 December build adds spreadsh
 background calculation, more formulas, comments, validation, pivots and charts. Both builds use
 the two Wayfinder documents in this repository.
 
+[Open the current Hart Office Calc build](https://lavann.github.io/openoffice-web/calc/dist/calc.html).
+The [roadmap](ROADMAP.md) records the browser and OpenOffice checks for later changes.
+
 - **Part one** is for anyone deciding how to modernise an application: what was tested and what
   happened.
 - **Part two** is for engineers: how it was built, how it was checked, and what is not done.
@@ -67,7 +70,7 @@ We then gave those two documents to an AI agent with three rules:
 
 ## The result on 28 December 2026
 
-[Download the current Calc HTML file](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
+[Download the Calc HTML file used for these measurements](https://raw.githubusercontent.com/lavann/openoffice-web/calc-roadmap-20261228/calc/dist/calc.html)
 and open it locally. The application is one self-contained file of about 1.3 MB.
 
 | Check | Observed result |
@@ -486,10 +489,11 @@ This check found more defects, all fixed and now tests:
   on either axis can refresh the default layout with automatic subtotals or multiple
   saved calculations using Sum, Count, Count numbers, Average, Min, Max, Product,
   standard deviation and variance, including the sample and population variants.
+  They can switch the value field while keeping the saved axes.
   Embedded chart previews follow their worksheet data. Edit chart and axis titles, value
   scales, chart types and the linked name and values of an individual series in **Charts**.
   Add or remove series while keeping the existing categories and axes.
-  Editing multi-field pivot layouts remains open.
+  Editing the row and column fields of a multi-field pivot remains open.
 - Imported ODS iteration settings run circular formulas within the saved convergence
   tolerance when address selectors stay fixed during recalculation. Selectors that
   depend on recalculated formulas and wider native array expressions remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database

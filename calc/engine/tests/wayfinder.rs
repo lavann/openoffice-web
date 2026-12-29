@@ -2050,7 +2050,7 @@ fn changing_pivot_fields_updates_saved_layout_and_undoes() {
     let definitions = pivot[start..end + "</table:data-pilot-tables>".len()].replace("Source.A1:.C5", "Source.A1:.D5")
         .replace("</table:data-pilot-table>", r#"<table:data-pilot-field table:source-field-name="Cost" table:orientation="hidden" table:function="auto"/></table:data-pilot-table>"#);
     for (r, value) in ["Cost", "2", "7", "4", "5"].iter().enumerate() { wb.set_input(source, r as u32, 3, value).unwrap(); }
-    let xml = read_xml(&ods::save(&wb)).replace("</office:spreadsheet>", &(definitions + "</office:spreadsheet>"));
+    let xml = read_xml(&ods::save(&wb)).replace("</office:spreadsheet>", &(definitions.clone() + "</office:spreadsheet>"));
     let original = zip::write(&[
         ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet", true),
         ("content.xml", xml.as_bytes(), false),
@@ -2102,6 +2102,24 @@ fn changing_pivot_fields_updates_saved_layout_and_undoes() {
     assert!(calc_engine::wb_undo() >= 0);
     assert!(calc_engine::wb_undo() >= 0);
     assert_eq!(show(&ods::load(&save()).unwrap().wb, "A1"), "Sum - Cost");
+
+    for (row, channel) in ["Channel", "Direct", "Direct", "Partner", "Partner"].iter().enumerate() {
+        wb.set_input(source, row as u32, 4, channel).unwrap();
+    }
+    let multiple_fields = definitions.replace("Source.A1:.D5", "Source.A1:.E5")
+        .replace("</table:data-pilot-table>", r#"<table:data-pilot-field table:source-field-name="Channel" table:orientation="row" table:function="auto"/></table:data-pilot-table>"#);
+    let xml = read_xml(&ods::save(&wb)).replace("</office:spreadsheet>", &(multiple_fields + "</office:spreadsheet>"));
+    let multi = package(&xml);
+    assert_eq!(unsafe { calc_engine::wb_load(multi.as_ptr(), multi.len()) }, 1);
+    let choose_multi = |name: &str| {
+        let data = format!("{name}\nAnalysisPivot\ntSum - Cost\t\ttQuarter\t\ntRegion\ttChannel\ttQ1\ttQ2\ntNorth\ttDirect\tn2\tn7\ntSouth\ttPartner\tn4\tn5");
+        unsafe { calc_engine::wb_pivot_value_field(0, 0, 0, 3, 2, 3, 3, 0, 0, data.as_ptr(), data.len()) }
+    };
+    assert_eq!(choose_multi("Channel"), -1);
+    assert!(choose_multi("Cost") >= 0);
+    let xml = read_xml(&save());
+    assert!(xml.contains(r#"table:source-field-name="Channel" table:orientation="row""#));
+    assert!(xml.contains(r#"table:source-field-name="Cost" table:orientation="data" table:function="sum""#));
 }
 
 #[test]
