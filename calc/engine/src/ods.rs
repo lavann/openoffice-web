@@ -1504,24 +1504,46 @@ fn write_comment(text: &str, out: &mut String) {
     }
 }
 
-fn without_comment(inner: &str) -> Result<String, String> {
+fn update_comment(inner: &str, edit: &crate::workbook::CommentEdit, annotation: &mut String) -> Result<String, String> {
     let mut reader = Reader::new(inner);
     let mut kept = String::new();
     let mut copied = 0;
     loop {
         let start = reader.pos();
         let Some(event) = reader.next()? else { break };
-        if let Ev::Start { name, empty, .. } = event {
+        if let Ev::Start { name, attrs, empty } = event {
+            let body = reader.pos();
             if !empty {
                 reader.skip()?;
             }
             if name == "office:annotation" {
+                if edit.preserve_metadata && annotation.is_empty() && !edit.text.is_empty() {
+                    start_tag(name, attrs, &|_| false, annotation);
+                    annotation.push('>');
+                    let contents = element_body(inner, body, reader.pos(), empty);
+                    let mut children = Reader::new(contents);
+                    loop {
+                        let start = children.pos();
+                        let Some(child) = children.next()? else { break };
+                        if let Ev::Start { name, empty, .. } = child {
+                            if !empty { children.skip()?; }
+                            if !name.starts_with("text:") {
+                                annotation.push_str(&contents[start..children.pos()]);
+                            }
+                        }
+                    }
+                    write_text(&edit.text, annotation);
+                    annotation.push_str("</office:annotation>");
+                }
                 kept.push_str(&inner[copied..start]);
                 copied = reader.pos();
             }
         }
     }
     kept.push_str(&inner[copied..]);
+    if annotation.is_empty() {
+        write_comment(&edit.text, annotation);
+    }
     Ok(kept)
 }
 
@@ -1544,16 +1566,16 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     for (c, col) in sh.cols.iter().enumerate() {
         cells.extend(col.rows.iter().zip(&col.cells).map(|(r, cell)| (*r, c as u32, Some(cell))));
     }
-    for (&key, text) in &wb.comments {
+    for (&key, comment) in &wb.comments {
         let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
-        if key >> 32 == sheet as u64 && !text.is_empty() && sh.get(r, c).is_none() {
+        if key >> 32 == sheet as u64 && !comment.text.is_empty() && sh.get(r, c).is_none() {
             cells.push((r, c, None));
         }
     }
     for (&key, rule) in &wb.validations {
         let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
         if key >> 32 == sheet as u64 && !rule.condition.is_empty() && sh.get(r, c).is_none()
-            && !wb.comments.get(&key).is_some_and(|text| !text.is_empty()) {
+            && !wb.comments.get(&key).is_some_and(|comment| !comment.text.is_empty()) {
             cells.push((r, c, None));
         }
     }
@@ -1586,7 +1608,7 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
             }
             if let Some(comment) = wb.comments.get(&crate::workbook::cell_key(sheet as u16, r, c)) {
                 let mut annotation = String::new();
-                write_comment(comment, &mut annotation);
+                write_comment(&comment.text, &mut annotation);
                 if let Some(close) = out[start..].find('>') {
                     out.insert_str(start + close + 1, &annotation);
                 }
@@ -3964,10 +3986,10 @@ impl<'a> Patch<'a> {
         out: &mut String,
     ) -> Result<(), String> {
         let key = crate::workbook::cell_key(sheet as u16, r, c);
-        let comment = self.wb.comments.get(&key);
+        let mut annotation = String::new();
         let filtered;
-        let inner = if comment.is_some() {
-            filtered = without_comment(inner)?;
+        let inner = if let Some(comment) = self.wb.comments.get(&key) {
+            filtered = update_comment(inner, comment, &mut annotation)?;
             &filtered
         } else {
             inner
@@ -3978,7 +4000,7 @@ impl<'a> Patch<'a> {
                 || (changed_rule && k == "table:content-validation-name"), out);
             validation_attr(self.wb, key, out);
             out.push('>');
-            write_comment(comment.map_or("", String::as_str), out);
+            out.push_str(&annotation);
             out.push_str(inner);
             out.push_str("</");
             out.push_str(name);
@@ -4051,9 +4073,7 @@ impl<'a> Patch<'a> {
             self.plain_attr(out);
         }
         out.push_str(&value[..close]);
-        if let Some(text) = comment {
-            write_comment(text, out);
-        }
+        out.push_str(&annotation);
         keep_children(inner, true, out)?;
         out.push_str(&value[close..]);
         keep_children(inner, false, out)?;

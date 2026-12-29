@@ -569,7 +569,8 @@
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
       } : undefined;
     }
-    return { comment: info.comments?.[key] ?? details?.comment ?? '', validation };
+    const [comment, preserveMetadata] = info.comments?.[key] ?? [details?.comment || '', true];
+    return { comment, attribution: comment && preserveMetadata ? details?.attribution : '', validation };
   }
 
   function calendarDate(input) {
@@ -3556,9 +3557,11 @@
     const dialog = $('commentDialog'), field = $('commentText');
     const { r, c } = sel;
     const targetSheet = sheet, version = documentVersion;
-    const initial = cellDetails(r, c).comment;
+    const { comment: initial, attribution } = cellDetails(r, c);
     field.value = initial;
     $('commentTitle').textContent = 'Comment on ' + colName(c) + (r + 1);
+    $('commentAttribution').textContent = attribution || '';
+    $('commentAttribution').hidden = !attribution;
     dialog.returnValue = 'cancel';
     dialog.onclose = async () => {
       if (dialog.returnValue === 'cancel' || version !== documentVersion) return;

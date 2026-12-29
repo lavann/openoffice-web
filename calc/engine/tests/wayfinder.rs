@@ -1065,6 +1065,42 @@ fn chart_title_edit_is_undoable_and_preserves_linked_series() {
 }
 
 #[test]
+fn editing_a_saved_note_preserves_its_metadata_through_undo() {
+    let xml = concat!(
+        "<office:document-content><office:body><office:spreadsheet><table:table table:name=\"Sheet1\">",
+        "<table:table-row><table:table-cell office:value-type=\"float\" office:value=\"10\">",
+        "<office:annotation office:display=\"true\" svg:width=\"2cm\">",
+        "<dc:creator>Reviewer</dc:creator><dc:date>2026-12-29T00:00:00</dc:date>",
+        "<text:p>Original note</text:p></office:annotation><text:p>10</text:p>",
+        "</table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"
+    );
+    let original = ods::Original { package: package(xml), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    let sheet_xml = |book: &mut Workbook| {
+        let bytes = ods::save_patched(book, &original).unwrap();
+        let zip = zip::Zip::open(&bytes).unwrap();
+        String::from_utf8(zip.read("content.xml", 100_000).unwrap().unwrap()).unwrap()
+    };
+
+    wb.comment(0, 0, 0, "Edited note").unwrap();
+    assert!(sheet_xml(&mut wb).contains("<dc:creator>Reviewer</dc:creator>"));
+    set(&mut wb, "A1", "12");
+    let edited = sheet_xml(&mut wb);
+    assert!(edited.contains("office:display=\"true\" svg:width=\"2cm\""));
+    assert!(edited.contains("<dc:date>2026-12-29T00:00:00</dc:date>"));
+    assert!(edited.contains("<text:p>Edited note</text:p>") && edited.contains("office:value=\"12\""));
+    wb.comment(0, 0, 0, "").unwrap();
+    wb.comment(0, 0, 0, "New note").unwrap();
+    let replaced = sheet_xml(&mut wb);
+    assert!(replaced.contains("<office:annotation><text:p>New note</text:p>"));
+    assert!(!replaced.contains("<dc:creator>"));
+    wb.undo().unwrap();
+    assert!(!sheet_xml(&mut wb).contains("<office:annotation"));
+    wb.undo().unwrap();
+    assert!(sheet_xml(&mut wb).contains("<dc:creator>Reviewer</dc:creator>"));
+}
+
+#[test]
 fn validation_on_empty_cells_roundtrips_and_can_be_removed() {
     use calc_engine::workbook::Area;
     let mut wb = Workbook::new();
