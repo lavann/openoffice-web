@@ -2061,7 +2061,7 @@ impl Workbook {
         self.edit_chart(part, |change| {
             change.source = Some(source);
             change.kind = Some(kind);
-            if matches!(kind, ChartKind::Candlestick) {
+            if matches!(kind, ChartKind::Radar | ChartKind::Candlestick) {
                 let categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
                 let series = (source.c1 + 1..=source.c2).enumerate().map(|(index, column)| ChartSeries {
                     original: Some(index as u32),

@@ -157,9 +157,10 @@ encrypted files remain open.
   Imported single-series XY charts use numeric domains for point positions.
   Linked or internal data preserves the saved line setting and the tested
   diamond and square markers.
-  Insert a single-series radar chart from categories and a value column. Radar
-  charts place categories counterclockwise around the value scale and use their
-  linked or stored worksheet data.
+  Insert a radar chart from a category column and one or more value columns.
+  Radar charts place categories counterclockwise around the value scale and use
+  their linked or stored worksheet data. Inserted columns keep the original
+  series linked to their values.
   Saved radar charts can display several series at once, preserving each
   series's line colour and marker.
   Insert candlestick charts from a category column followed by open, low, high

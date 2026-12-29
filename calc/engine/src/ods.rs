@@ -2890,6 +2890,24 @@ fn write_chart_paragraph(title: &str, chart: &mut String) {
     chart.push_str("</text:p>");
 }
 
+fn radar_series_styles(count: usize) -> String {
+    let colours = ["#004586", "#ff420e", "#ffd320", "#579d1c", "#7e0021", "#83caff", "#314004", "#aecf00"];
+    let symbols = ["square", "diamond", "circle"];
+    let mut xml = String::new();
+    for index in 0..count {
+        let colour_index = index % colours.len();
+        let colour = colours[colour_index];
+        let symbol = symbols[(colour_index + index / colours.len()) % symbols.len()];
+        xml.push_str(&format!(r#"<style:style style:name="points-{index}" style:family="chart">
+          <style:chart-properties chart:symbol-type="named-symbol" chart:symbol-name="{symbol}"
+            chart:symbol-width="0.25cm" chart:symbol-height="0.25cm"/>
+          <style:graphic-properties draw:stroke="solid" draw:fill="solid" draw:fill-color="{colour}"
+            svg:stroke-color="{colour}" svg:stroke-width="0.08cm"/>
+        </style:style>"#));
+    }
+    xml
+}
+
 fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes: Option<&[String; 2]>, scale: Option<ChartScale>) -> String {
     let (class, vertical) = match kind {
         ChartKind::Column => ("bar", false),
@@ -2911,19 +2929,14 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
     let radar = matches!(kind, ChartKind::Radar);
     let candlestick = matches!(kind, ChartKind::Candlestick);
     let series_style = if scatter {
-        r##"<style:style style:name="points" style:family="chart">
+        Cow::Borrowed(r##"<style:style style:name="points" style:family="chart">
           <style:chart-properties chart:symbol-type="named-symbol" chart:symbol-name="square"/>
           <style:graphic-properties draw:stroke="none" draw:fill="solid" draw:fill-color="#185abc"/>
-        </style:style>"##
+        </style:style>"##)
     } else if radar {
-        r##"<style:style style:name="points" style:family="chart">
-          <style:chart-properties chart:symbol-type="named-symbol" chart:symbol-name="square"
-            chart:symbol-width="0.25cm" chart:symbol-height="0.25cm"/>
-          <style:graphic-properties draw:stroke="solid" draw:fill="solid" draw:fill-color="#004586"
-            svg:stroke-color="#004586" svg:stroke-width="0.08cm"/>
-        </style:style>"##
+        Cow::Owned(radar_series_styles((source.c2 - source.c1) as usize))
     } else if candlestick {
-        r##"<style:style style:name="gain" style:family="chart">
+        Cow::Borrowed(r##"<style:style style:name="gain" style:family="chart">
           <style:graphic-properties draw:fill="solid" draw:fill-color="#ffffff"/>
         </style:style>
         <style:style style:name="loss" style:family="chart">
@@ -2931,9 +2944,9 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         </style:style>
         <style:style style:name="wick" style:family="chart">
           <style:graphic-properties draw:stroke="solid" svg:stroke-color="#004586"/>
-        </style:style>"##
+        </style:style>"##)
     } else {
-        ""
+        Cow::Borrowed("")
     };
     let mut chart = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
       <office:document-content{NAMESPACES} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
@@ -2964,8 +2977,8 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
     chart.push_str(r#"</chart:axis><chart:axis chart:dimension="y" chart:name="primary-y">"#);
     if let Some(titles) = axes { write_chart_title(&titles[1], &mut chart); }
     chart.push_str("</chart:axis>");
-    // A column inserted between the two inputs moves the value series to the right edge.
-    let first_series = if scatter || radar || matches!(kind, ChartKind::Pie) { source.c2 } else { source.c1 + 1 };
+    // Scatter and pie use their final column for values when columns are inserted between inputs.
+    let first_series = if scatter || matches!(kind, ChartKind::Pie) { source.c2 } else { source.c1 + 1 };
     for col in first_series..=source.c2 {
         let label = Area { c1: col, c2: col, r2: source.r1, ..source };
         let values = Area { c1: col, c2: col, r1: source.r1 + 1, ..source };
@@ -2977,8 +2990,10 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         }
         attr("chart:label-cell-address", &chart_address(wb, label, true), &mut chart);
         attr("chart:values-cell-range-address", &chart_address(wb, values, false), &mut chart);
-        if scatter || radar {
+        if scatter {
             attr("chart:style-name", "points", &mut chart);
+        } else if radar {
+            attr("chart:style-name", &format!("points-{}", col - first_series), &mut chart);
         }
         if scatter {
             chart.push_str("><chart:domain");
@@ -3139,7 +3154,7 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
         return Err("Use Insert chart and select an X column and a Y column for an XY scatter chart.".into());
     }
     if matches!(kind, ChartKind::Radar) {
-        return Err("Use Insert chart and select a category column and a value column for a radar chart.".into());
+        return Err("Use Insert chart and select a category column and at least one value column for a radar chart.".into());
     }
     if matches!(kind, ChartKind::Candlestick) {
         return Err("Use Insert chart to create a candlestick chart from its five source columns.".into());
@@ -4730,9 +4745,6 @@ pub fn insert_chart(original: Option<&Original>, wb: &mut Workbook, source: Area
     if matches!(kind, ChartKind::Scatter) && source.c2 - source.c1 != 1 {
         return Err("Select one X column and one Y column for an XY scatter chart.".into());
     }
-    if matches!(kind, ChartKind::Radar) && source.c2 - source.c1 != 1 {
-        return Err("A radar chart needs one category column and one value column.".into());
-    }
     if matches!(kind, ChartKind::Candlestick) && source.c2 - source.c1 != 4 {
         return Err("Select the category, open, low, high and close columns for a candlestick chart.".into());
     }
@@ -5029,7 +5041,7 @@ fn read_linked_chart(bytes: &[u8]) -> Result<LinkedChartXml<'_>, String> {
         match event {
             Ev::Start { name: "chart:chart", attrs, .. } => {
                 class = xml::attr(attrs, "chart:class").filter(|class| matches!(class.as_ref(),
-                    "chart:bar" | "chart:line" | "chart:area" | "chart:stock"));
+                    "chart:bar" | "chart:line" | "chart:area" | "chart:radar" | "chart:stock"));
             }
             Ev::Start { name: "chart:plot-area", attrs, empty } => {
                 if plot.replace(ChartXmlTag { start, open_end, end: open_end, attrs, empty }).is_some() {
