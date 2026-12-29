@@ -21,7 +21,7 @@ Basic `.xlsx` import opens typed worksheets and supported formulas, then saves
 an independent ODS working copy. It carries over explicitly saved column widths
 and row heights, including sized empty rows. Column widths use the Normal font
 and browser-pixel rounding, verified for Calibri and Arial fixtures. Unspecified
-dimensions use the Calc grid defaults. Explicitly hidden rows are preserved.
+dimensions use the Calc grid defaults. Explicitly hidden rows and columns are preserved.
 Both `SUM` and OpenOffice’s `SUBTOTAL(9)` include manually hidden rows in the
 tested workbook. Frozen rows and columns remain pinned
 in the browser, and merged ranges retain their span and anchor value. Explicit
