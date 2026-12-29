@@ -1432,8 +1432,8 @@
       return;
     }
     let loadedDisplay = null;
-    if (!xlsx) {
-      const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
+    const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
+    if (streams[0].text) {
       if (version !== documentVersion) return;
       try {
         loadedDisplay = await CalcDisplay.load(...streams.map(stream => stream.text));

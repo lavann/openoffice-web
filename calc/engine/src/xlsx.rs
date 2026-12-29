@@ -3,11 +3,11 @@ use crate::eval::result_fmt;
 use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
 use crate::ods::{self, Loaded};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{Cell, Workbook};
+use crate::workbook::{Area, Cell, Workbook};
 use crate::xml::{self, Ev, Reader};
 use crate::zip::Zip;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const MAX_CELLS: usize = 5_000_000;
 const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
@@ -383,6 +383,37 @@ fn compile_formula(wb: &Workbook, source: &str) -> Option<Expr> {
     (!unknown_name).then_some(expression)
 }
 
+fn read_merge(sheet: u16, reference: &str) -> Result<Option<Area>, String> {
+    let (first, last) = reference.split_once(':').unwrap_or((reference, reference));
+    let (r1, c1) = position(first).ok_or("An Excel merge starts at an invalid cell.")?;
+    let (r2, c2) = position(last).ok_or("An Excel merge ends at an invalid cell.")?;
+    if r1 > r2 || c1 > c2 || r2 >= MAX_ROW || c2 >= MAX_COL {
+        return Err("An Excel merge is outside Calc's supported worksheet area.".into());
+    }
+    Ok((r1 != r2 || c1 != c2).then_some(Area { sheet, r1, c1, r2, c2 }))
+}
+
+fn validate_merges(areas: &[Area]) -> Result<(), String> {
+    let mut edges: Vec<_> = areas.iter().flat_map(|area| [
+        (area.r1, true, area.c1, area.c2),
+        (area.r2 + 1, false, area.c1, area.c2),
+    ]).collect();
+    edges.sort_unstable();
+    let mut active = BTreeMap::new();
+    for (_, starts, first, last) in edges {
+        if !starts {
+            active.remove(&first);
+            continue;
+        }
+        if active.range(..=first).next_back().is_some_and(|(_, end)| *end >= first)
+            || active.range(first..).next().is_some_and(|(start, _)| *start <= last) {
+            return Err("The Excel worksheet contains overlapping merged cells.".into());
+        }
+        active.insert(first, last);
+    }
+    Ok(())
+}
+
 fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], styles: &SheetStyles,
     total_cells: &mut usize,
 ) -> Result<usize, String> {
@@ -422,6 +453,12 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
                 for column in first..=last.min(MAX_COL - 1) {
                     wb.widths.insert((sheet, column), width);
                 }
+            }
+        }
+        if tag(name) == "mergeCell" {
+            let reference = xml::attr(attrs, "ref").ok_or("An Excel merge has no cell address.")?;
+            if let Some(area) = read_merge(sheet, &reference)? {
+                wb.sheets[sheet as usize].imported_merges.push(area);
             }
         }
         if tag(name) == "row" {
@@ -485,6 +522,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
         }
         column += 1;
     }
+    validate_merges(&wb.sheets[sheet as usize].imported_merges)?;
     let shared: HashMap<_, _> = pending.iter().filter_map(|cell| {
         let ExcelFormula::Shared(id, body) = &cell.formula else { return None; };
         if body.is_empty() { None } else { Some((*id, (cell.row, cell.column, compile_formula(wb, body)?))) }
