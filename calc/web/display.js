@@ -252,6 +252,7 @@ const CalcDisplay = (() => {
       const entries = list && Array.from(list[1].matchAll(/"((?:[^"]|"")*)"/g), match => match[1].replaceAll('""', '"'));
       validations.set(attr(definition, 'table', 'name'), {
         rule, message, entries, mode: mode || 'none',
+        baseAddress: attr(definition, 'table', 'base-cell-address'),
         allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
         stop: mode === 'stop',
         advice: /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)

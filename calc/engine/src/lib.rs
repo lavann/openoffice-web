@@ -370,13 +370,16 @@ pub extern "C" fn wb_info() {
             }
             json_string(&key.to_string(), &mut s);
             s.push(':');
-            if rule.is_default_alert() || rule.condition.is_empty() {
+            if (rule.is_default_alert() && rule.base.is_none()) || rule.condition.is_empty() {
                 json_string(&rule.condition, &mut s);
             } else {
                 s.push('[');
                 for (index, value) in [rule.condition.as_str(), rule.alert.symbol(), &rule.title, &rule.message].into_iter().enumerate() {
                     if index != 0 { s.push(','); }
                     json_string(value, &mut s);
+                }
+                if let Some((sheet, row, col)) = rule.base {
+                    s.push_str(&format!(",[{sheet},{row},{col}]"));
                 }
                 s.push(']');
             }
@@ -552,9 +555,9 @@ pub unsafe extern "C" fn wb_validation(
 /// # Safety
 /// The input buffer must contain len readable UTF-8 bytes of a formula body.
 #[no_mangle]
-pub unsafe extern "C" fn wb_validation_formula(from_file: u32, ptr: *const u8, len: usize) -> i32 {
+pub unsafe extern "C" fn wb_validation_formula(from_file: u32, rows: i32, cols: i32, ptr: *const u8, len: usize) -> i32 {
     count_or_error(WB.with(|w| {
-        let text = w.borrow().validation_formula_text(input(ptr, len), from_file != 0)?;
+        let text = w.borrow().validation_formula_text(input(ptr, len), from_file != 0, rows, cols)?;
         out(text.into_bytes());
         Ok(1)
     }))
@@ -573,6 +576,7 @@ pub unsafe extern "C" fn wb_numeric_validation(
     };
     let rule = ValidationRule {
         condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
+        base: Some((sheet as u16, r1.min(r2), c1.min(c2))),
     };
     count_or_error(WB.with(|w| w.borrow_mut().set_validation_rule(area(sheet, r1, c1, r2, c2), rule)))
 }

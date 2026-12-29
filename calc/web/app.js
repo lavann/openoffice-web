@@ -462,10 +462,10 @@
     const authored = info.validations?.[key];
     let validation = details?.validation;
     if (authored !== undefined) {
-      const [rule, mode = 'stop', title, message] = Array.isArray(authored) ? authored : [authored];
+      const [rule, mode = 'stop', title, message, base] = Array.isArray(authored) ? authored : [authored];
       validation = rule ? {
         rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
-        allowEmpty: true, stop: mode === 'stop', authored: true,
+        allowEmpty: true, stop: mode === 'stop', authored: true, base,
         advice: mode === 'information' || mode === 'warning' ? mode : '',
         entries: rule.startsWith('cell-content-is-in-list(')
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
@@ -1567,6 +1567,7 @@
   const absoluteValidationCell = String.raw`(?:(?:\$?'(?:[^']|'')*'|\$?[^.:[\]]+)?\.)?\$[a-z]+\$\d+`;
   const absoluteValidationReference = new RegExp(String.raw`^\[${absoluteValidationCell}\]$`, 'i');
   const absoluteValidationRange = new RegExp(String.raw`^\[${absoluteValidationCell}(?::${absoluteValidationCell})?\]$`, 'i');
+  const localValidationRange = /^\[\.\$?[a-z]+\$?\d+(?::\.\$?[a-z]+\$?\d+)?\]$/i;
   const numericComparisons = ['between', 'outside', '=', '!=', '<', '<=', '>', '>='];
   const numericLiteral = new RegExp('^' + numericValidationNumber + '$', 'i');
 
@@ -1618,6 +1619,20 @@
     }
   }
 
+  function validationBase(rule) {
+    if (rule.base) {
+      const [source, r, c] = rule.base;
+      return source === sheet ? { r, c } : null;
+    }
+    if (!rule.baseAddress) return null;
+    try {
+      const { source, r, c, width, height } = localRange(rule.baseAddress);
+      return source === sheet && width === 1 && height === 1 ? { r, c } : null;
+    } catch {
+      return null;
+    }
+  }
+
   function validityNumericBounds(validation, diagnose = false) {
     if (!validation || (!diagnose && !validation.stop && !validation.advice)
       || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
@@ -1630,16 +1645,24 @@
         continue;
       }
       const references = limit.replace(/"(?:[^"]|"")*"/g, '').match(/\[[^\[\]]*\]/g) || [];
-      if (references.some(reference => !absoluteValidationRange.test(reference))) return null;
-      values.push('of:' + limit.replace(/[\r\n]+/g, ' '));
+      const relative = references.filter(reference => !absoluteValidationRange.test(reference));
+      const source = limit.replace(/[\r\n]+/g, ' ');
+      if (relative.length) {
+        const base = validationBase(validation);
+        if (!base || relative.some(reference => !localValidationRange.test(reference))) return null;
+        values.push(`of-relative:${base.r},${base.c}:${source}`);
+      } else {
+        values.push('of:' + source);
+      }
     }
     return { comparison: criteria.comparison, values };
   }
 
-  async function validationBoundLabel(limit) {
+  async function validationBoundLabel(limit, base, target) {
     if (!limit || numericLiteral.test(limit)) return limit || '';
     if (!absoluteValidationReference.test(limit)) {
-      const { result, text } = await send('wb_validation_formula', enc.encode(limit), 1);
+      const rows = base ? target.r1 - base.r : 0, columns = base ? target.c1 - base.c : 0;
+      const { result, text } = await send('wb_validation_formula', enc.encode(limit), 1, rows, columns);
       return '=' + (result < 0 ? limit : text);
     }
     const address = limit.slice(1, -1);
@@ -1660,7 +1683,7 @@
       throw new Error(whole ? 'Use a whole number, a cell address or a formula.' : 'Use a number, a cell address or a formula.');
     }
     if (text.startsWith('=')) {
-      const { result, text: operand } = await send('wb_validation_formula', enc.encode(text.slice(1)), 0);
+      const { result, text: operand } = await send('wb_validation_formula', enc.encode(text.slice(1)), 0, 0, 0);
       if (result < 0) throw new Error(operand);
       return operand;
     }
@@ -2460,8 +2483,9 @@
     listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
     const numericLimits = numeric() && numericValidationCriteria(current?.rule || '');
     comparison.value = numericLimits?.comparison || 'between';
+    const base = current ? validationBase(current) : null;
     const [minimum, maximum] = numericLimits
-      ? await Promise.all(numericLimits.values.map(validationBoundLabel))
+      ? await Promise.all(numericLimits.values.map(limit => validationBoundLabel(limit, base, range)))
       : [limits?.[1] || '', length?.[1] || limits?.[2] || ''];
     if (version !== documentVersion || target !== sheet) return;
     min.value = minimum;
