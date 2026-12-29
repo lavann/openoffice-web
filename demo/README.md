@@ -1,0 +1,37 @@
+# Hart Office demo
+
+The landing page lists the Hart Office apps and launches the working Calc demo.
+The container serves static files on port 8080 and responds to GET /healthz.
+
+## Build locally
+
+From the repository root with PowerShell, Node.js, and Docker:
+
+```powershell
+./demo/build-image.ps1 -Image hart-office-demo:local
+docker run --rm -p 127.0.0.1:8080:8080 hart-office-demo:local
+```
+
+Open [the local landing page](http://127.0.0.1:8080/). The default build uses the
+compiled Calc binary in `calc/web/calc.wasm`. To package a locally built or
+downloaded binary, pass `-WasmPath` and its `-WasmSha256`. The script also
+supports downloading a pinned HTTPS artifact with `-WasmUrl` and `-WasmSha256`.
+
+The hosted Calc page loads a separate, content-addressed Wasm file. Its
+bootstrap blocks further network requests before Calc starts handling files.
+`node calc/bundle.mjs` still produces the standalone offline `calc/dist/calc.html`,
+with CSS, JavaScript, and Base64-encoded Wasm embedded in that one file.
+
+## Publish from the workstation
+
+Sign in to Azure CLI with access to the selected ACR and Container App.
+Use a unique release tag, then deploy the digest printed by the publish script.
+
+```powershell
+$image = ./demo/publish-image.ps1 -Subscription $subscription -Registry $registry -Tag $releaseTag
+az containerapp update --subscription $subscription --resource-group $group --name $app --image $image
+```
+
+The Container App needs ingress on port 8080 and an identity allowed to pull
+from that registry. Azure ingress handles HTTPS. Bind the public hostname in
+Cloudflare after the Azure revision is healthy and its origin is verified.

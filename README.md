@@ -187,6 +187,10 @@ It does not show a finished product:
 
 The [GitHub Pages demo](https://lavann.github.io/openoffice-web/calc/dist/calc.html) serves the bundle from main.
 
+The [Hart Office demo container](demo/README.md) adds a landing page for the
+suite and serves Calc with a separate WebAssembly download. Its Docker build
+and Azure publish steps run from the workstation.
+
 ## Licence
 
 The software is licensed under the [Apache License, Version 2.0](LICENSE), the same licence as

@@ -22,7 +22,7 @@
 
   let engine;
   try {
-    const binary = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+    const binary = await calcEngineBytes();
     engine = await connectEngine(binary, say);
   } catch (e) {
     say('This browser could not start the WebAssembly engine: ' + e.message, true);
