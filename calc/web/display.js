@@ -632,6 +632,15 @@ const CalcDisplay = (() => {
     const plotStyle = plot && attr(plot, 'chart', 'style-name');
     const style = plotStyle && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === plotStyle);
     const properties = elements(style).find(item => is(item, 'style', 'chart-properties'));
+    const scaleName = attr(axes[1], 'chart', 'style-name');
+    const scaleStyle = scaleName && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === scaleName);
+    const scaleProperties = elements(scaleStyle).find(item => is(item, 'style', 'chart-properties'));
+    const scaleNumber = name => {
+      const raw = attr(scaleProperties, 'chart', name);
+      return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    };
+    const scaleEditable = !!axes[1] && ['chart:bar', 'chart:line'].includes(chartClass) && (!scaleName || !!scaleStyle)
+      && ['logarithmic', 'reverse-direction'].every(name => !['true', '1'].includes(attr(scaleProperties, 'chart', name)));
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
     const series = seriesNodes.map(node => ({
@@ -642,6 +651,9 @@ const CalcDisplay = (() => {
       title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
       axisTitles: axisTitles.map(chartTitleText),
+      valueScale: scaleEditable ? {
+        minimum: scaleNumber('minimum'), maximum: scaleNumber('maximum'), interval: scaleNumber('interval-major'),
+      } : null,
       axesEditable: ['chart:bar', 'chart:line'].includes(chartClass) && axes.every(Boolean)
         && axisTitles.every(item => !item || !attr(item, 'table', 'cell-range')),
       kind: columns ? 'column' : chartClass.split(':').at(-1),

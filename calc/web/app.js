@@ -1786,6 +1786,27 @@
     dialog.showModal();
   });
 
+  function chartValueDomain(values, chart) {
+    const numbers = chart.kind === 'line' && values.length ? values : [0, ...values];
+    const autoMin = Math.min(...numbers), autoMax = Math.max(...numbers);
+    const scale = chart.valueScale;
+    let min = scale?.minimum ?? autoMin, max = scale?.maximum ?? autoMax;
+    if (min >= max && scale?.minimum != null && scale.maximum == null) max = min + Math.max(1, Math.abs(min) / 10);
+    if (min >= max && scale?.maximum != null && scale.minimum == null) min = max - Math.max(1, Math.abs(max) / 10);
+    if (min > max || !Number.isFinite(max - min)) return { min: autoMin, max: autoMax };
+    return { min, max };
+  }
+
+  function chartScaleTicks(min, max, interval) {
+    if (!(interval > 0) || min >= max) return [];
+    const count = Math.floor((max - min) / interval) + 1;
+    if (!Number.isFinite(count)) return [];
+    const stride = Math.max(1, Math.ceil(count / 12));
+    const ticks = [];
+    for (let index = 0; index < count && ticks.length < 12; index += stride) ticks.push(min + index * interval);
+    return ticks;
+  }
+
   $('charts').addEventListener('click', async () => {
     await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
@@ -1796,6 +1817,8 @@
     const kindTools = $('chartKindTools'), kindInput = $('chartKind');
     const axesTools = $('chartAxesTools'), categoryTitle = $('chartCategoryTitle'), valueTitle = $('chartValueTitle');
     const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
+    const scaleTools = $('chartScaleTools');
+    const scaleInputs = [$('chartScaleMin'), $('chartScaleMax'), $('chartScaleInterval')];
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
@@ -1823,14 +1846,22 @@
         kindTools.hidden = !chart.kindEditable || protectedSheet;
         axesTools.hidden = !chart.axesEditable || protectedSheet;
         dataTools.hidden = !chart.kindEditable || !chart.categories || protectedSheet;
-        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && dataTools.hidden;
+        scaleTools.hidden = !chart.valueScale || protectedSheet;
+        editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && dataTools.hidden && scaleTools.hidden;
         dataInput.value = chartRangeText(chart);
         titleInput.value = chart.title;
         [categoryTitle.value, valueTitle.value] = chart.axisTitles;
+        const scale = chart.valueScale;
+        [scaleInputs[0].value, scaleInputs[1].value, scaleInputs[2].value] =
+          [scale?.minimum ?? '', scale?.maximum ?? '', scale?.interval ?? ''];
         kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
         const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
-        const min = Math.min(0, ...values), max = Math.max(0, ...values);
-        const x = value => Math.round((value - min) * 480 / (max - min || 1));
+        const { min, max } = chartValueDomain(values, chart);
+        const unit = value => (value - min) / (max - min || 1);
+        const zero = clamp(0, min, max);
+        const x = value => Math.round(clamp(unit(value), 0, 1) * 480);
+        const ticks = chartScaleTicks(min, max, scale?.interval);
+        const tickText = value => value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
         const count = Math.max(...series.map(s => s.values.length));
         const columns = chart.kind === 'column';
         if ((columns || chart.kind === 'line') && values.length) {
@@ -1842,16 +1873,29 @@
           canvas.width = 640;
           canvas.height = 260;
           const context = canvas.getContext('2d');
-          const minY = columns ? min : Math.min(...values), maxY = columns ? max : Math.max(...values);
-          const y = n => 236 - (n - minY) * 212 / (maxY - minY || 1);
-          const pointX = i => 40 + i * 580 / Math.max(1, count - 1);
+          const left = ticks.length ? 76 : 40, right = 620;
+          const width = right - left;
+          const y = value => 236 - unit(value) * 212;
+          const pointX = i => left + i * width / Math.max(1, count - 1);
+          context.font = '11px system-ui';
+          context.textAlign = 'right';
+          context.textBaseline = 'middle';
+          for (const tick of ticks) {
+            context.strokeStyle = '#e1e7ed';
+            context.beginPath();
+            context.moveTo(left, y(tick));
+            context.lineTo(right, y(tick));
+            context.stroke();
+            context.fillStyle = '#44536a';
+            context.fillText(tickText(tick), left - 5, y(tick), left - 24);
+          }
           context.strokeStyle = '#aab4c2';
           context.beginPath();
-          context.moveTo(40, 20);
-          const axis = columns ? y(0) : 236;
-          context.lineTo(40, 236);
-          context.moveTo(40, axis);
-          context.lineTo(620, axis);
+          context.moveTo(left, 20);
+          const axis = columns ? y(zero) : 236;
+          context.lineTo(left, 236);
+          context.moveTo(left, axis);
+          context.lineTo(right, axis);
           context.stroke();
           const legend = document.createElement('p');
           legend.textContent = series.map(item => item.label).join(' \u00b7 ');
@@ -1869,16 +1913,20 @@
             for (const item of series) row.insertCell().textContent = item.values[i]?.text || '';
           }
           bars.append(data);
+          context.save();
+          context.beginPath();
+          context.rect(left, 24, width + 1, 213);
+          context.clip();
           series.forEach(({ values }, index) => {
             const colour = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
             if (columns) {
-              const slot = 580 / count, width = slot * 0.78 / series.length;
+              const slot = width / count, barWidth = slot * 0.78 / series.length;
               context.fillStyle = colour;
               values.forEach((point, i) => {
                 if (!point?.raw) return;
                 const position = y(Number(point.raw));
-                const x = 40 + slot * (i + 0.11) + index * width;
-                context.fillRect(x, Math.min(axis, position), Math.max(1, width - 1), Math.abs(axis - position));
+                const barStart = left + slot * (i + 0.11) + index * barWidth;
+                context.fillRect(barStart, Math.min(axis, position), Math.max(1, barWidth - 1), Math.abs(axis - position));
               });
               return;
             }
@@ -1898,6 +1946,7 @@
             });
             context.stroke();
           });
+          context.restore();
           context.fillStyle = '#263140';
           context.font = '13px system-ui';
           context.textAlign = 'center';
@@ -1918,6 +1967,19 @@
           label.textContent = chart.axisTitles[0];
           bars.append(label);
         }
+        if (ticks.length) {
+          const row = document.createElement('div'), labels = document.createElement('canvas');
+          row.className = 'chart-scale';
+          labels.width = 480;
+          labels.height = 22;
+          const context = labels.getContext('2d');
+          context.font = '11px system-ui';
+          context.fillStyle = '#44536a';
+          context.textAlign = 'center';
+          for (const tick of ticks) context.fillText(tickText(tick), clamp(x(tick), 20, 460), 16, 40);
+          row.append(labels);
+          bars.append(row);
+        }
         for (let i = 0; i < count; i++) {
           const section = document.createElement('section');
           const title = document.createElement('strong');
@@ -1932,13 +1994,15 @@
             const ctx = canvas.getContext('2d');
             heading.textContent = label;
             amount.textContent = values[i]?.text || '';
+            ctx.fillStyle = '#e1e7ed';
+            for (const tick of ticks) ctx.fillRect(x(tick), 0, 1, 22);
             if (values[i]?.raw) {
               const end = x(Number(values[i].raw));
               ctx.fillStyle = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][j % 4];
-              ctx.fillRect(Math.min(x(0), end), 4, Math.abs(end - x(0)), 14);
+              ctx.fillRect(Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
             }
             ctx.fillStyle = '#666';
-            ctx.fillRect(x(0), 0, 1, 22);
+            ctx.fillRect(x(zero), 0, 1, 22);
             line.append(heading, canvas, amount);
             section.append(line);
           });
@@ -1957,7 +2021,7 @@
     $('chartEditForm').onsubmit = async event => {
       event.preventDefault();
       const button = event.submitter;
-      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools }[button?.value];
+      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools, scale: scaleTools }[button?.value];
       if (!tool || tool.hidden || button.disabled) return;
       const current = request;
       const object = objects[Number(choice.value)];
@@ -1970,6 +2034,9 @@
         } else if (button.value === 'axes') {
           const bytes = enc.encode([path, categoryTitle.value, valueTitle.value].join('\n'));
           result = await run('Updated chart axis titles', () => send('wb_chart_axes', bytes, chartSheet));
+        } else if (button.value === 'scale') {
+          const bytes = enc.encode([path, ...scaleInputs.map(input => input.value)].join('\n'));
+          result = await run('Updated chart value scale', () => send('wb_chart_value_scale', bytes, chartSheet));
         } else if (button.value === 'data') {
           const range = absoluteRangeAddress(localRange(dataInput.value.trim()));
           result = await run('Updated chart data range', () => send('wb_chart_data_range', enc.encode(path + '\n' + range), chartSheet));

@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, ChartScale, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -2284,7 +2284,7 @@ fn write_chart_paragraph(title: &str, chart: &mut String) {
     chart.push_str("</text:p>");
 }
 
-fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes: Option<&[String; 2]>) -> String {
+fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes: Option<&[String; 2]>, scale: Option<ChartScale>) -> String {
     let (class, vertical) = match kind {
         ChartKind::Column => ("bar", false),
         ChartKind::HorizontalBar => ("bar", true),
@@ -2323,7 +2323,11 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         chart.push_str("/>");
     }
     chart.push_str("</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
-    chart
+    if let Some(scale) = scale {
+        rewrite_chart_value_scale(chart, scale).expect("generated chart has an editable value axis")
+    } else {
+        chart
+    }
 }
 
 fn chart_part_document(wb: &Workbook, path: &str, source: Area, content: String, name: &str, order: usize) -> ChartPart {
@@ -2348,7 +2352,7 @@ fn inserted_charts(wb: &Workbook) -> Vec<ChartPart> {
     authored.into_iter().map(|(path, change, source, kind)| {
         let order = by_sheet.entry(source.sheet).or_default();
         let name = path.trim_end_matches("/content.xml");
-        let content = chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref());
+        let content = chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref(), change.value_scale);
         let part = chart_part_document(wb, path, source, content, name, *order);
         *order += 1;
         part
@@ -2439,7 +2443,7 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
         return Err("Select categories and at least one numeric series.".into());
     }
     let source = Area { sheet: 0, r1: 0, c1: 0, r2: height - 1, c2: width - 1 };
-    let content = chart_content(wb, source, kind, "", None);
+    let content = chart_content(wb, source, kind, "", None, None);
     let charts = [chart_part_document(wb, "Chart1/content.xml", source, content, "Analysis chart", 0)];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
     Ok(package_with_charts(&content, &charts))
@@ -3983,7 +3987,7 @@ pub fn read_chart<'a>(original: impl Into<Option<&'a Original>>, wb: &Workbook, 
     let part = chart_part(object).ok_or("Invalid local chart path.")?;
     if let Some(change) = wb.chart_changes.get(&part) {
         if let (Some(source), Some(kind)) = (change.source, change.kind) {
-            return Ok(chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref()).into_bytes());
+            return Ok(chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref(), change.value_scale).into_bytes());
         }
     }
     let original = original.into().ok_or("Embedded chart not found.")?;
@@ -4073,6 +4077,29 @@ pub(crate) fn set_chart_axis_titles(
     Ok(0)
 }
 
+pub(crate) fn set_chart_value_scale(
+    original: Option<&Original>, wb: &mut Workbook, sheet: u16, object: &str, scale: ChartScale,
+) -> Result<usize, String> {
+    wb.check_editable(sheet, 0, 0)?;
+    if [scale.minimum, scale.maximum, scale.interval].into_iter().flatten().any(|value| !value.is_finite()) {
+        return Err("Enter a finite number or leave the setting automatic.".into());
+    }
+    if let (Some(minimum), Some(maximum)) = (scale.minimum, scale.maximum) {
+        if maximum <= minimum || !(maximum - minimum).is_finite() {
+            return Err("The maximum must be greater than the minimum within a finite range.".into());
+        }
+    }
+    if scale.interval.is_some_and(|interval| interval <= 0.0) {
+        return Err("The major interval must be positive.".into());
+    }
+    let part = chart_part(object).ok_or("Invalid local chart path.")?;
+    let existing = String::from_utf8(read_chart(original, wb, object)?)
+        .map_err(|_| "The embedded chart is not valid UTF-8.")?;
+    rewrite_chart_value_scale(existing, scale)?;
+    wb.set_chart_value_scale(part, scale);
+    Ok(0)
+}
+
 pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Workbook, sheet: u16, object: &str, kind: u32) -> Result<usize, String> {
     wb.check_editable(sheet, 0, 0)?;
     let kind = chart_kind(kind)?;
@@ -4092,6 +4119,10 @@ fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges, wb: &Workbook) 
     }
     if let Some(titles) = &change.axis_titles {
         data = rewrite_chart_axes(&data, [&titles[0], &titles[1]])?.into_bytes();
+    }
+    if let Some(scale) = change.value_scale {
+        let xml = String::from_utf8(data).map_err(|_| "The embedded chart is not valid UTF-8.")?;
+        data = rewrite_chart_value_scale(xml, scale)?.into_bytes();
     }
     if let Some(source) = change.data_range {
         data = rewrite_chart_data(&data, wb, source)?.into_bytes();
@@ -4271,10 +4302,9 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
     rewrite_chart_orientation(output, matches!(target, ChartKind::HorizontalBar))
 }
 
-fn chart_orientation_style(xml: &str, previous: &str, name: &str, horizontal: bool) -> Result<String, String> {
+fn chart_style_template<'a>(xml: &'a str, previous: &str) -> Result<(&'a str, &'a str), String> {
+    if previous.is_empty() { return Ok(("", "")); }
     let mut source = Reader::new(xml);
-    let mut attributes = "";
-    let mut body = "";
     while let Some(event) = source.next()? {
         if let Ev::Start { name: "style:style", attrs, empty } = event {
             let matching = xml::attr(attrs, "style:name").as_deref() == Some(previous);
@@ -4283,12 +4313,17 @@ fn chart_orientation_style(xml: &str, previous: &str, name: &str, horizontal: bo
                 source.skip()?;
             }
             if matching {
-                attributes = attrs;
-                body = element_body(xml, from, source.pos(), empty);
-                break;
+                return Ok((attrs, element_body(xml, from, source.pos(), empty)));
             }
         }
     }
+    Ok(("", ""))
+}
+
+fn chart_style_with_properties(template: (&str, &str), previous: &str, name: &str,
+    write_properties: impl Fn(&str, &mut String) -> Result<(), String>,
+) -> Result<String, String> {
+    let (attributes, body) = template;
     let mut output = String::new();
     start_tag("style:style", attributes, &|key| matches!(key, "style:name" | "style:display-name"), &mut output);
     attr("style:name", name, &mut output);
@@ -4300,23 +4335,20 @@ fn chart_orientation_style(xml: &str, previous: &str, name: &str, horizontal: bo
     }
     output.push('>');
     let mut properties = Reader::new(body);
-    let vertical = if horizontal { "true" } else { "false" };
     let mut copied = 0;
     loop {
         let from = properties.pos();
         match properties.next()? {
             Some(Ev::Start { name: "style:chart-properties", attrs, empty }) => {
                 output.push_str(&body[..from]);
-                start_tag("style:chart-properties", attrs, &|key| key == "chart:vertical", &mut output);
-                attr("chart:vertical", vertical, &mut output);
+                write_properties(attrs, &mut output)?;
                 output.push_str(if empty { "/>" } else { ">" });
                 copied = properties.pos();
                 break;
             }
             Some(_) => {}
             None => {
-                output.push_str("<style:chart-properties");
-                attr("chart:vertical", vertical, &mut output);
+                write_properties("", &mut output)?;
                 output.push_str("/>");
                 break;
             }
@@ -4325,6 +4357,26 @@ fn chart_orientation_style(xml: &str, previous: &str, name: &str, horizontal: bo
     output.push_str(&body[copied..]);
     output.push_str("</style:style>");
     Ok(output)
+}
+
+fn insert_chart_style(xml: &mut String, style: &str) -> Result<(), String> {
+    if let Some(at) = xml.find("</office:automatic-styles>") {
+        xml.insert_str(at, style);
+    } else {
+        let wrapped = format!("<office:automatic-styles>{style}</office:automatic-styles>");
+        if let Some(at) = xml.find("<office:automatic-styles") {
+            let mut empty = Reader::new(&xml[at..]);
+            if !matches!(empty.next()?, Some(Ev::Start { empty: true, .. })) {
+                return Err("The chart's automatic styles are incomplete.".into());
+            }
+            let end = at + empty.pos();
+            xml.replace_range(at..end, &wrapped);
+        } else {
+            let at = xml.find("<office:body").ok_or("The embedded chart has no document body.")?;
+            xml.insert_str(at, &wrapped);
+        }
+    }
+    Ok(())
 }
 
 fn rewrite_chart_orientation(mut xml: String, horizontal: bool) -> Result<String, String> {
@@ -4338,30 +4390,74 @@ fn rewrite_chart_orientation(mut xml: String, horizontal: bool) -> Result<String
         match reader.next()?.ok_or("The chart has no plot area.")? {
             Ev::Start { name: "chart:plot-area", attrs, empty } => {
                 let previous = xml::attr(attrs, "chart:style-name").unwrap_or_default();
-                let style = chart_orientation_style(&xml, &previous, &name, horizontal)?;
+                let template = chart_style_template(&xml, &previous)?;
+                let style = chart_style_with_properties(template, &previous, &name, |attrs, out| {
+                    start_tag("style:chart-properties", attrs, &|key| key == "chart:vertical", out);
+                    attr("chart:vertical", if horizontal { "true" } else { "false" }, out);
+                    Ok(())
+                })?;
                 let mut plot = String::new();
                 start_tag("chart:plot-area", attrs, &|key| key == "chart:style-name", &mut plot);
                 attr("chart:style-name", &name, &mut plot);
                 plot.push_str(if empty { "/>" } else { ">" });
                 let end = reader.pos();
                 xml.replace_range(start..end, &plot);
-                if let Some(at) = xml.find("</office:automatic-styles>") {
-                    xml.insert_str(at, &style);
-                } else {
-                    let wrapped = format!("<office:automatic-styles>{style}</office:automatic-styles>");
-                    if let Some(at) = xml.find("<office:automatic-styles") {
-                        let mut empty = Reader::new(&xml[at..]);
-                        if !matches!(empty.next()?, Some(Ev::Start { empty: true, .. })) {
-                            return Err("The chart's automatic styles are incomplete.".into());
-                        }
-                        xml.replace_range(at..at + empty.pos(), &wrapped);
-                    } else {
-                        let at = xml.find("<office:body").ok_or("The embedded chart has no document body.")?;
-                        xml.insert_str(at, &wrapped);
-                    }
-                }
+                insert_chart_style(&mut xml, &style)?;
                 return Ok(xml);
             }
+            _ => {}
+        }
+    }
+}
+
+fn rewrite_chart_value_scale(mut xml: String, scale: ChartScale) -> Result<String, String> {
+    let mut reader = Reader::new(&xml);
+    let mut supported = false;
+    let mut name = String::from("HartOfficeValueAxisScale");
+    while xml.contains(&name) { name.push('_'); }
+    loop {
+        let start = reader.pos();
+        match reader.next()?.ok_or("The chart has no editable primary value axis.")? {
+            Ev::Start { name: "chart:chart", attrs, .. } => {
+                supported = matches!(xml::attr(attrs, "chart:class").as_deref(), Some("chart:bar" | "chart:line"));
+                if !supported { return Err("Choose a column, bar or line chart.".into()); }
+            }
+            Ev::Start { name: "chart:axis", attrs, empty } if supported
+                && xml::attr(attrs, "chart:dimension").as_deref() == Some("y")
+                && !xml::attr(attrs, "chart:name").is_some_and(|axis| axis.starts_with("secondary-")) =>
+            {
+                let previous = xml::attr(attrs, "chart:style-name").unwrap_or_default();
+                let template = chart_style_template(&xml, &previous)?;
+                if !previous.is_empty() && template.0.is_empty() {
+                    return Err("The primary value axis style is unavailable.".into());
+                }
+                if previous.is_empty() && scale.minimum.is_none() && scale.maximum.is_none() && scale.interval.is_none() {
+                    return Ok(xml);
+                }
+                let style = chart_style_with_properties(template, &previous, &name, |attrs, out| {
+                    if ["chart:logarithmic", "chart:reverse-direction"].iter().any(|key| {
+                        matches!(xml::attr(attrs, key).as_deref(), Some("true" | "1"))
+                    }) {
+                        return Err("Use a linear value axis in its normal direction.".into());
+                    }
+                    let changes = [("chart:minimum", scale.minimum), ("chart:maximum", scale.maximum),
+                        ("chart:interval-major", scale.interval)];
+                    start_tag("style:chart-properties", attrs, &|key| changes.iter().any(|(name, _)| *name == key), out);
+                    for (key, value) in changes {
+                        if let Some(value) = value { attr(key, &value.to_string(), out); }
+                    }
+                    Ok(())
+                })?;
+                let mut axis = String::new();
+                start_tag("chart:axis", attrs, &|key| key == "chart:style-name", &mut axis);
+                attr("chart:style-name", &name, &mut axis);
+                axis.push_str(if empty { "/>" } else { ">" });
+                let end = reader.pos();
+                xml.replace_range(start..end, &axis);
+                insert_chart_style(&mut xml, &style)?;
+                return Ok(xml);
+            }
+            Ev::End { name: "chart:chart" } => return Err("The chart has no editable primary value axis.".into()),
             _ => {}
         }
     }

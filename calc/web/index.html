@@ -92,6 +92,12 @@
         <label>Value axis <input id="chartValueTitle" maxlength="255" autocomplete="off"></label>
         <button id="applyChartAxes" type="submit" value="axes">Apply axis titles</button>
       </div>
+      <div id="chartScaleTools" hidden>
+        <label>Value minimum <input id="chartScaleMin" type="number" step="any" placeholder="Automatic"></label>
+        <label>Value maximum <input id="chartScaleMax" type="number" step="any" placeholder="Automatic"></label>
+        <label>Major interval <input id="chartScaleInterval" type="number" step="any" placeholder="Automatic"></label>
+        <button id="applyChartScale" type="submit" value="scale">Apply value scale</button>
+      </div>
       <div id="chartDataTools">
         <label>Data range <input id="chartDataRange" maxlength="512" placeholder="A1:C10" autocomplete="off" spellcheck="false"></label>
         <button id="applyChartDataRange" type="submit" value="data">Apply range</button>

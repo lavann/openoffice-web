@@ -1705,6 +1705,40 @@ fn changing_a_chart_type_preserves_the_title_and_data_and_can_be_undone() {
 }
 
 #[test]
+fn chart_value_axis_scale_roundtrips_and_can_return_to_automatic() {
+    let mut wb = Workbook::new();
+    for (cell, text) in [("A1", "Quarter"), ("B1", "Amount"), ("A2", "Q1"), ("B2", "8"), ("A3", "Q2"), ("B3", "16")] {
+        set(&mut wb, cell, text);
+    }
+    let source = ods::save_chart(&wb, 0).unwrap();
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    let axes = b"Chart1\nPeriod\nRevenue";
+    assert_eq!(unsafe { calc_engine::wb_chart_axes(0, axes.as_ptr(), axes.len()) }, 0);
+    let set_scale = |change: &[u8]| unsafe { calc_engine::wb_chart_value_scale(0, change.as_ptr(), change.len()) };
+    let read_chart = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        let data = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+        let package = zip::Zip::open(data).unwrap();
+        String::from_utf8(package.read("Chart1/content.xml", 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    assert_eq!(set_scale(b"Chart1\n2\n24\n5"), 0);
+    assert_eq!(set_scale(b"Chart1\n24\n2\n5"), -1);
+    let scaled = read_chart();
+    assert!(scaled.contains("chart:minimum=\"2\"") && scaled.contains("chart:maximum=\"24\"")
+        && scaled.contains("chart:interval-major=\"5\""));
+    assert!(scaled.contains("<text:p>Revenue</text:p>"));
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(!read_chart().contains("chart:maximum"));
+    assert!(calc_engine::wb_redo() >= 0);
+    assert!(read_chart().contains("chart:maximum=\"24\""));
+    assert_eq!(set_scale(b"Chart1\n\n\n"), 0);
+    let automatic = read_chart();
+    assert!(!automatic.contains("chart:minimum") && !automatic.contains("chart:maximum")
+        && !automatic.contains("chart:interval-major"));
+    assert!(automatic.contains("<text:p>Revenue</text:p>"));
+}
+
+#[test]
 fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
     use calc_engine::workbook::Area;
     let mut wb = Workbook::new();

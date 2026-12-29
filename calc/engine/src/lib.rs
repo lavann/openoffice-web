@@ -8,7 +8,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, FilterClause, FilterJoin, FilterOperator, NumericValidationComparison, ValidationAlert, ValidationRule, Workbook};
+use workbook::{Area, ChartScale, FilterClause, FilterJoin, FilterOperator, NumericValidationComparison, ValidationAlert, ValidationRule, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -959,6 +959,28 @@ pub unsafe extern "C" fn wb_chart_axes(sheet: u32, ptr: *const u8, len: usize) -
         let original = original.borrow();
         let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
         WB.with(|wb| ods::set_chart_axis_titles(original.as_ref(), &mut wb.borrow_mut(), sheet, path, [category, value]))
+    }))
+}
+
+/// Edit the scale of the primary value axis. An empty value leaves it automatic.
+/// # Safety
+/// The buffer contains the chart path, minimum, maximum and interval on separate lines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_value_scale(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let fields: Vec<_> = input(ptr, len).splitn(4, '\n').collect();
+    let [path, minimum, maximum, interval] = fields.as_slice() else {
+        return count_or_error(Err("Invalid chart scale.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        let parse = |text: &str| -> Result<Option<f64>, String> {
+            if text.is_empty() { return Ok(None); }
+            text.parse::<f64>().ok().filter(|value| value.is_finite()).map(Some)
+                .ok_or_else(|| "Enter a finite number or leave the setting automatic.".into())
+        };
+        let scale = ChartScale { minimum: parse(minimum)?, maximum: parse(maximum)?, interval: parse(interval)? };
+        WB.with(|wb| ods::set_chart_value_scale(original.as_ref(), &mut wb.borrow_mut(), sheet, path, scale))
     }))
 }
 

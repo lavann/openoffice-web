@@ -70,9 +70,11 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   worksheet values. Numeric rules can be opened or created with absolute cell
   references for their minimum and maximum. Literal
   chart titles, category and value axis titles, and column, horizontal bar or line
-  presentation can be edited in place. Linked charts can change their data range
-  while keeping the same number of series. Editing pivot layouts, other chart axis
-  settings and individual series, and general formula criteria remain open.
+  presentation can be edited in place. Linear value axes support fixed minima,
+  maxima and major intervals, with automatic settings available for each.
+  Linked charts can change their data range while keeping the same number of
+  series. Editing pivot layouts, logarithmic and reversed axes, individual
+  series, and general formula criteria remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
