@@ -1458,8 +1458,8 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name,
-      writePivot: preset.outputRange ? (headers, rows, method, swapAxes, current) =>
-        refreshPivotValues(preset, headers, rows, method, swapAxes, () => current() && version === documentVersion) : null,
+      writePivot: preset.outputRange ? (headers, rows, method, valueField, swapAxes, current) =>
+        refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, clauses, join }) => {
       if (version !== documentVersion) return;
       const area = [source, range.r1 + 1, range.c1, range.c2];
@@ -1655,33 +1655,42 @@
       .sort((a, b) => compare(a.label, b.label));
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, swapAxes, current) {
+  async function refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, current) {
     const { source, r, c, height, width } = preset.outputRange;
     const labels = new Map();
-    await screenCells(source, r, c, Math.min(2, height), width, labels);
+    const headerRows = Math.min(4, height);
+    await screenCells(source, r, c, headerRows, width, labels);
     const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
-    const header = [r, r + 1].find(row => row < r + height && cell(row, c) === preset.fields[0]);
+    const header = Array.from({ length: headerRows }, (_, index) => r + index)
+      .find(row => cell(row, c) === preset.fields[0] && (width === 1 || cell(row, c + 1)));
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
     if (!current()) return;
     const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const orderedRows = [...rows].sort((a, b) => sortLabels.compare(a[0], b[0]));
     const sortedColumns = pivotSortColumns(headers, sortLabels.compare);
     const changedMethod = method !== preset.method;
-    if (swapAxes || changedMethod || width !== headers.length || (r + height - header - 1) !== rows.length) {
-      const measure = header > r && !changedMethod ? cell(r, c) : method + ' - ' + preset.fields[2];
-      const axis = swapAxes ? preset.fields[0] : (header > r ? cell(r, c + 1) : preset.fields[1]);
+    const changedField = valueField !== preset.fields[2];
+    if (swapAxes || changedMethod || changedField || width !== headers.length || (r + height - header - 1) !== rows.length) {
+      const captionRow = header > r ? header - 1 : r;
+      const measure = header > r && !changedMethod && !changedField ? cell(captionRow, c) : method + ' - ' + valueField;
+      const axis = swapAxes ? preset.fields[0] : (header > r ? cell(captionRow, c + 1) : preset.fields[1]);
       const text = value => value ? 't' + value : '';
+      const prefix = Array.from({ length: captionRow - r }, (_, row) => headers.map((_, col) => text(cell(r + row, c + col))));
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
       const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
       const dataRows = orderedRows.map(values => [text(values[0]),
         ...sortedColumns.map(item => values[item.index] === '' ? '' : 'n' + values[item.index])]);
-      const newBottom = r + dataRows.length + 1;
+      const newBottom = captionRow + dataRows.length + 1;
       const newRight = c + headers.length - 1;
-      const data = preset.name + '\n' + [caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
+      const data = preset.name + '\n' + [...prefix, caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
       const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
       const bytes = enc.encode(data);
       let result;
-      if (swapAxes) {
+      if (changedField) {
+        const swap = swapAxes ? !preset.swappedAxes : preset.swappedAxes;
+        result = await run('Changed pivot value field', () => send('wb_pivot_value_field', enc.encode(valueField + '\n' + data),
+          ...coordinates, pivotMethods.indexOf(method), Number(swap)));
+      } else if (swapAxes) {
         result = await run('Swapped pivot axes', () => send('wb_pivot_axes', bytes,
           ...coordinates, pivotMethods.indexOf(method), Number(!preset.swappedAxes)));
       } else if (changedMethod) {
@@ -2469,7 +2478,8 @@
       }
       const method = pivotMethods[edited?.[6]] || pivot.method;
       const swappedAxes = !!edited?.[7];
-      const fields = swappedAxes ? [pivot.fields[1], pivot.fields[0], pivot.fields[2]] : pivot.fields;
+      const valueField = edited?.[8] || pivot.fields[2];
+      const fields = swappedAxes ? [pivot.fields[1], pivot.fields[0], valueField] : [pivot.fields[0], pivot.fields[1], valueField];
       await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange });
     } catch (error) {
       reportError(error);

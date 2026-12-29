@@ -29,8 +29,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   applyPivot.hidden = !preset?.writePivot;
   function pivotAxisSwap() {
-    if (!preset?.writePivot || conditions.length > 1 || query.value || Number(value.value) !== preset.indices[2]) return undefined;
+    if (!preset?.writePivot || conditions.length > 1 || query.value) return undefined;
     const row = Number(group.value), column = Number(pivot.value);
+    const measure = Number(value.value);
+    if (measure === row || measure === column) return undefined;
     const [savedRow, savedColumn] = preset.indices;
     if (row === savedRow && column === savedColumn) return false;
     if (row === savedColumn && column === savedRow) return true;
@@ -271,7 +273,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot(headers, output, operation.value, pivotAxisSwap(), () => generation === run);
+      await preset.writePivot(headers, output, operation.value, headings[Number(value.value)], pivotAxisSwap(), () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
       if (generation === run) {

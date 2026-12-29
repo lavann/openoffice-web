@@ -644,6 +644,7 @@ pub(crate) struct PivotEdit {
     pub area: Area,
     pub method: Option<u32>,
     pub swapped_axes: bool,
+    pub value_field: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -1501,7 +1502,7 @@ impl Workbook {
     }
 
     pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str,
-        method: Option<u32>, swapped_axes: Option<bool>,
+        method: Option<u32>, swapped_axes: Option<bool>, value_field: Option<u64>,
     ) -> Result<usize, String> {
         if (old.sheet, old.r1, old.c1) != (new.sheet, new.r1, new.c1) {
             return Err("Refresh the pivot at its current anchor cell.".into());
@@ -1542,8 +1543,17 @@ impl Workbook {
         let current = self.resized_pivots.get(name);
         let method = method.or_else(|| current.and_then(|edit| edit.method));
         let swapped_axes = swapped_axes.unwrap_or_else(|| current.is_some_and(|edit| edit.swapped_axes));
-        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method, swapped_axes });
+        let value_field = value_field.or_else(|| current.and_then(|edit| edit.value_field));
+        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method, swapped_axes, value_field });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
+    }
+
+    pub(crate) fn pivot_value_name(&self, key: u64) -> Option<Rc<str>> {
+        let (sheet, row, col) = ((key >> 32) as u16, (key & 0xf_ffff) as u32, ((key >> 20) & 0xfff) as u32);
+        match self.value_at(sheet, row, col) {
+            Value::Text(name) if !name.is_empty() => Some(name),
+            _ => None,
+        }
     }
 
     fn snapshot(&self, sheet: u16, row: u32, col: u32) -> Snap {
@@ -2111,6 +2121,9 @@ impl Workbook {
             return Err(format!("There are no such {}.", what));
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
+        if self.resized_pivots.values().filter_map(|pivot| pivot.value_field).any(|key| op.key(key).is_none()) {
+            return Err("This change would remove the selected value field of a pivot.".into());
+        }
         if self.native_arrays.iter().any(|array| {
             let a = array.area;
             if a.sheet != op.sheet {
@@ -2232,7 +2245,10 @@ impl Workbook {
         self.native_arrays.iter_mut().for_each(|array| follow(&mut array.area));
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
-        self.resized_pivots.values_mut().for_each(|edit| follow(&mut edit.area));
+        for edit in self.resized_pivots.values_mut() {
+            follow(&mut edit.area);
+            edit.value_field = edit.value_field.and_then(|key| op.key(key));
+        }
         self.subtotal_settings.retain_mut(|settings| settings.follow_lines(op).is_some());
         self.filter_outputs.retain_mut(|output| output.follow_lines(op).is_some());
         for chart in self.chart_changes.values_mut() {
