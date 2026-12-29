@@ -82,6 +82,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; width: min(780px, 90vw); }
 #chartDialog form { display: flex; justify-content: space-between; margin-bottom: 12px; }
 #chartDialog #chartEditForm { flex-wrap: wrap; gap: 8px; }
+#chartScaleTools input { width: 7em; }
 #chartDialog::backdrop { background: rgba(20,33,52,.3); }
 #chartBars { overflow: auto; max-height: 62vh; }
 #chartBars section { padding: 8px 0; border-top: 1px solid #d9d9d9; }
@@ -89,6 +90,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartBars span { overflow-wrap: anywhere; }
 #chartBars span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 #chartBars canvas { width: 100%; height: 22px; }
+#chartBars .chart-scale canvas { grid-column: 2; }
 
 #validationDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; max-width: 94vw; }
 #validationForm { display: grid; gap: 12px; }
