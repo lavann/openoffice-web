@@ -11,6 +11,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Added AutoSum, a searchable function list and accept and cancel buttons.
+  Formula proposals use the same validation and undo path as manual edits.
+
 - **[Writer](writer/README.md)** opens, edits and saves ODT documents. The first
   release includes paragraph formatting, lists, tables, pictures, sections, page
   breaks, headers, footnotes and review of supported paragraph edits.

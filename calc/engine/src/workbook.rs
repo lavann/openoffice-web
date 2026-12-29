@@ -2221,6 +2221,48 @@ impl Workbook {
         Ok(count as usize)
     }
 
+    // Entry proposals are read-only. The usual input path performs validation,
+    // calculation and undo only after the user accepts the formula.
+    pub fn sum_proposal(&self, mut a: Area) -> Result<(u32, u32, String), String> {
+        let s = a.sheet;
+        self.check_editable(s, a.r1, a.c1)?;
+        self.check_editable(s, a.r2, a.c2)?;
+        let numeric = |r, c| matches!(self.value_at(s, r, c), Value::Num(_));
+        let blank = |r, c| self.cell(s, r, c).is_none();
+        let (row, col) = if a.is_cell() && blank(a.r1, a.c1) {
+            let position = (a.r1, a.c1);
+            if a.r1 > 0 && numeric(a.r1 - 1, a.c1) {
+                a.r2 -= 1;
+                while a.r1 > 0 && numeric(a.r1 - 1, a.c1) { a.r1 -= 1; }
+            } else if a.c1 > 0 && numeric(a.r1, a.c1 - 1) {
+                a.c2 -= 1;
+                while a.c1 > 0 && numeric(a.r1, a.c1 - 1) { a.c1 -= 1; }
+            } else {
+                return Err("Select a range of numbers or a blank cell below or beside it.".into());
+            }
+            position
+        } else if a.r1 == a.r2 && a.c1 != a.c2 {
+            let col = if blank(a.r1, a.c2) { a.c2 -= 1; a.c2 + 1 } else { a.c2 + 1 };
+            (a.r1, col)
+        } else if a.c1 == a.c2 && a.r1 != a.r2 && blank(a.r2, a.c1) {
+            a.r2 -= 1;
+            (a.r2 + 1, a.c1)
+        } else {
+            (a.r2 + 1, a.c1)
+        };
+        self.check_editable(s, row, col)?;
+        if !blank(row, col) { return Err("The total would overwrite a cell. Choose a blank destination.".into()); }
+        self.check_array_edit(Area { sheet: s, r1: row, r2: row, c1: col, c2: col })?;
+        let address = |r, c| format!("{}{}", formula::col_name(c), r + 1);
+        let range = format!("{}:{}", address(a.r1, a.c1), address(a.r2, a.c2));
+        let filtered = self.grid_filters.get(&s).is_some_and(|f| f.active && a.r2 >= f.start
+            && a.r1 < f.start + f.matches.len() as u32
+            && f.criteria.as_ref().is_none_or(|rule| a.c1 <= rule.last_col && a.c2 >= rule.first_col))
+            || (a.r1..=a.r2).any(|r| self.filtered_row(s, r));
+        let text = if filtered { format!("=SUBTOTAL(9;{range})") } else { format!("=SUM({range})") };
+        Ok((row, col, text))
+    }
+
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
         self.set_validation_rule(area, ValidationRule {
             condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),

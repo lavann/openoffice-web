@@ -1023,6 +1023,7 @@
 
   function showActive() {
     syncFormat();
+    updateEntryTools();
     const selection = box();
     const { r1, c1, r2, c2 } = selection;
     const single = r1 === r2 && c1 === c2;
@@ -1137,6 +1138,7 @@
       });
     }
     editing = true;
+    updateEntryTools();
     editCell = { r: sel.r, c: sel.c };
     const value = text ?? editInitial ?? '';
     fbar.value = value;
@@ -1303,6 +1305,103 @@
   fbar.addEventListener('focus', () => startEdit(null, true));
   fbar.addEventListener('input', () => { editTouched = true; if (!editor.hidden) editor.value = fbar.value; });
 
+  // The input line and in-cell editor share the same edit. Quick commands
+  // prepare a draft. Enter and the check mark go through normal validation.
+  function updateEntryTools() {
+    const locked = !info || info.sheets[sheet].protected;
+    $('autoSum').disabled = locked || editing;
+    $('startFormula').disabled = locked || editing;
+    $('functionPicker').disabled = locked;
+    $('acceptEntry').disabled = !editing;
+    $('cancelEntry').disabled = !editing;
+  }
+  function draftFormula(text, start = text.length, end = start) {
+    if (!editing) startEdit(text, true);
+    editor.hidden = true;
+    fbar.value = text;
+    editTouched = true;
+    fbar.focus();
+    fbar.setSelectionRange(start, end);
+  }
+  $('startFormula').onclick = () => draftFormula('=');
+  $('cancelEntry').onclick = () => { cancelEdit(); scroller.focus(); };
+  $('acceptEntry').onclick = async () => { await finishEdit(); if (!editing) scroller.focus(); };
+  $('autoSum').onclick = async () => {
+    const { r1, c1, r2, c2 } = box(), request = activeRequest, version = documentVersion;
+    const reply = await call('wb_sum_proposal', sheet, r1, c1, r2, c2);
+    if (request !== activeRequest || version !== documentVersion || editing) return;
+    if (reply.result < 0) return say(reply.text, true);
+    const [r, c, formula] = reply.text.split('\t');
+    if (mergeAt(+r, +c)) return say('Choose an unmerged cell for the total.', true);
+    select(+r, +c, false, true);
+    const start = formula.startsWith('=SUBTOTAL') ? formula.indexOf(';') + 1 : formula.indexOf('(') + 1;
+    draftFormula(formula, start, formula.length - 1);
+    say('Check the total range. Enter accepts it and Escape cancels.');
+  };
+
+  const picker = $('functionDialog'), functionList = $('functionList'), functionSearch = $('functionSearch');
+  $('functionPicker').onclick = async () => {
+    const selection = box(), request = activeRequest, version = documentVersion;
+    const input = editor.hidden ? fbar : editor;
+    const existing = editing ? input.value : '';
+    const start = input.selectionStart, end = input.selectionEnd;
+    const names = (await call('wb_function_names')).text.split('\n').filter(Boolean);
+    if (request !== activeRequest || version !== documentVersion) return;
+    const { r1, c1, r2, c2 } = selection;
+    const multi = (r1 !== r2 || c1 !== c2) && !editing;
+    let proposal;
+    if (multi) {
+      const reply = await call('wb_sum_proposal', sheet, r1, c1, r2, c2);
+      if (request !== activeRequest || version !== documentVersion) return;
+      if (reply.result < 0) return say(reply.text, true);
+      const [r, c, formula] = reply.text.split('\t');
+      if (mergeAt(+r, +c)) return say('Choose an unmerged destination.', true);
+      proposal = { row: +r, col: +c, range: formula.match(/[A-Z]+\d+:[A-Z]+\d+/)[0] };
+    }
+    functionSearch.value = '';
+    const renderNames = () => {
+      const pattern = functionSearch.value.trim().toUpperCase();
+      const matched = names.filter(n => n.includes(pattern));
+      functionList.replaceChildren(...matched.map(n => new Option(n, n)));
+      functionList.selectedIndex = matched.length ? 0 : -1;
+      $('insertFunction').disabled = !matched.length;
+      $('functionCount').textContent = matched.length + ' of ' + names.length;
+    };
+    functionSearch.oninput = renderNames;
+    functionSearch.onkeydown = event => {
+      if (event.key === 'ArrowDown' && functionList.options.length) {
+        event.preventDefault();
+        functionList.focus();
+      }
+    };
+    $('functionHint').textContent = proposal ? 'Use ' + proposal.range + ' as the first argument.'
+      : 'Insert a function into the formula bar. Separate arguments with a semicolon.';
+    picker.returnValue = 'cancel';
+    picker.onclose = () => {
+      if (version !== documentVersion || request !== activeRequest) return;
+      const name = functionList.value;
+      if (picker.returnValue !== 'insert' || !name) {
+        if (editing) input.focus();
+        else scroller.focus();
+        return;
+      }
+      if (proposal) select(proposal.row, proposal.col, false, true);
+      const nested = existing.startsWith('=') && start > 0;
+      const prefix = nested ? existing.slice(0, start) : '=';
+      const suffix = nested ? existing.slice(end) : '';
+      const args = /^(?:NOW|TODAY|TRUE|FALSE|PI|RAND|NA)$/.test(name) ? ''
+        : proposal?.range || (nested ? existing.slice(start, end) : '');
+      const head = prefix + name + '(';
+      draftFormula(head + args + ')' + suffix, head.length, head.length + args.length);
+    };
+    renderNames();
+    picker.showModal();
+    functionSearch.focus();
+  };
+  functionList.ondblclick = () => { if (functionList.value) picker.close('insert'); };
+
+  $('cancelFunction').onclick = () => picker.close('cancel');
+
   function cellAt(e) {
     const b = scroller.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
     if (x >= scroller.clientWidth || y >= scroller.clientHeight) return null;
@@ -1421,6 +1520,8 @@
     const el = document.activeElement;
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (e.altKey && !ctrl && e.key === '=') { e.preventDefault(); $('autoSum').click(); return; }
+    if (ctrl && e.key === 'F2') { e.preventDefault(); $('functionPicker').click(); return; }
     if (ctrl && !e.shiftKey && !e.altKey) {
       const command = ({ '1': 'formatCells', b: 'quickBold', i: 'quickItalic', u: 'quickUnderline' })[e.key.toLowerCase()];
       if (command) { e.preventDefault(); $(command).click(); return; }

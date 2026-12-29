@@ -136,6 +136,13 @@
 </header>
 <div id="fbar">
   <input id="name" aria-label="Cell or range address" title="Type a cell or range address and press Enter" spellcheck="false" autocomplete="off">
+  <div id="entryTools" role="group" aria-label="Formula tools">
+    <button type="button" id="functionPicker" title="Insert function (Ctrl+F2)" aria-label="Insert function"><i>ƒx</i></button>
+    <button type="button" id="autoSum" title="AutoSum (Alt+=)" aria-label="AutoSum">Σ</button>
+    <button type="button" id="startFormula" title="Start formula" aria-label="Start formula">=</button>
+    <button type="button" id="cancelEntry" disabled title="Cancel entry (Escape)" aria-label="Cancel entry">×</button>
+    <button type="button" id="acceptEntry" disabled title="Accept entry (Enter)" aria-label="Accept entry">✓</button>
+  </div>
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Press Ctrl+Shift+Enter to fill a matrix result from the active cell">
 </div>
 <main id="gridwrap">
@@ -144,6 +151,15 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog id="functionDialog" class="author" aria-labelledby="functionTitle">
+  <form method="dialog">
+    <h2 id="functionTitle">Insert function <small id="functionCount"></small></h2>
+    <input id="functionSearch" aria-label="Search functions" type="search" placeholder="Search functions" autocomplete="off">
+    <select id="functionList" size="9" aria-label="Functions"></select>
+    <p id="functionHint"></p>
+    <footer><button type="button" id="cancelFunction">Cancel</button><button id="insertFunction" class="primary" value="insert">Insert</button></footer>
+  </form>
+</dialog>
 <dialog id="rulesDialog" class="author" aria-labelledby="rulesTitle">
   <form id="rulesForm">
     <h2 id="rulesTitle">Conditional formatting</h2>

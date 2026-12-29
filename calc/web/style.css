@@ -316,3 +316,19 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   .author footer { flex-wrap: wrap; gap: 4px; }
   .author footer button { padding-inline: 8px; }
 }
+
+#entryTools { display: flex; align-items: center; gap: 2px; padding: 2px 5px; border-right: 1px solid #dce6e1; }
+#entryTools button { padding: 1px 4px; border: 0; color: #184d39; font-size: 15px; font-weight: 600; min-width: 26px; height: 25px; }
+#entryTools button:enabled:hover { background: #e7f2ec; }
+#entryTools #cancelEntry:enabled { color: #b3261e; }
+#entryTools button:disabled { color: #b0bdb7; background: transparent; }
+#functionDialog { width: min(420px, 94vw); }
+#functionDialog :is(input, select) { display: block; width: 100%; }
+#functionList { margin-top: 10px; font: 14px Consolas, monospace; }
+#functionList option { padding: 4px 6px; }
+#functionHint { color: #3f5e51; }
+@media (max-width: 550px) {
+  #name { width: 78px; }
+  #entryTools { gap: 0; padding-inline: 2px; }
+  #entryTools button { min-width: 22px; padding-inline: 3px; }
+}

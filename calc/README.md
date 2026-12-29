@@ -82,6 +82,18 @@ The wizard handles 24 series with up to 500 points each on one sheet.
 | Radar | Categories and one or more series |
 | Candlestick | Categories and four series in open, low, high and close order |
 
+## Enter a formula
+
+Select a column of numbers or the blank cell below it and choose **Σ**
+(Alt+=). A horizontal selection writes the proposal to its right. Calc
+suggests SUM or SUBTOTAL for filtered rows and refuses to overwrite a total.
+Check the range in the formula bar, then press Enter or click the check mark.
+Escape or the cross discards the draft.
+
+Choose **ƒx** (Ctrl+F2) to search the engine’s function names. A selected
+range supplies the argument. In a formula, select text to wrap it in a
+function. The equals button starts a new formula.
+
 ## Edit and recalculate
 
 | Action | Control |
