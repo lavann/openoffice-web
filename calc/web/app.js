@@ -2979,7 +2979,8 @@
           [scale?.minimum ?? '', scale?.maximum ?? '', scale?.interval ?? ''];
         reverseAxis.checked = !!scale?.reversed;
         logarithmicAxis.checked = !!scale?.logarithmic;
-        kindInput.value = chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
+        kindInput.value = chart.area ? (chart.area.stacked ? '4' : '3')
+          : chart.kind === 'line' ? '1' : chart.kind === 'bar' ? '2' : '0';
         if (!series.length) {
           status.textContent = 'Add a series to plot worksheet values.';
           return;

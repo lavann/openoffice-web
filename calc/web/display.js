@@ -868,16 +868,17 @@ const CalcDisplay = (() => {
       && ['true', '1'].includes(attr(properties, 'chart', 'japanese-candle-stick')) ? {
         gain: markerStyle('stock-gain-marker'), loss: markerStyle('stock-loss-marker'), range: markerStyle('stock-range-line'),
       } : null;
+    const categoryChart = chartClass === 'chart:bar' || chartClass === 'chart:line' || !!area;
     return {
       title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
       axisTitles: axisTitles.map(chartTitleText),
-      scaleEditable: hasValueScale && ['chart:bar', 'chart:line'].includes(chartClass),
+      scaleEditable: hasValueScale && categoryChart,
       valueScale: hasValueScale ? axisScale(scaleProperties) : null,
-      axesEditable: ['chart:bar', 'chart:line'].includes(chartClass) && axes.every(Boolean)
+      axesEditable: categoryChart && axes.every(Boolean)
         && axisTitles.every(item => !item || !attr(item, 'table', 'cell-range')),
       kind: columns ? 'column' : chartClass.split(':').at(-1),
-      kindEditable: ['chart:bar', 'chart:line'].includes(chartClass) && sameSeriesType,
+      kindEditable: categoryChart && sameSeriesType,
       area,
       pie: chartClass === 'chart:circle' && sameSeriesType && series.length === 1,
       scatter: xy ? seriesAppearance : null,

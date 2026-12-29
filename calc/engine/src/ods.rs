@@ -2587,7 +2587,9 @@ fn chart_kind(kind: u32) -> Result<ChartKind, String> {
         0 => Ok(ChartKind::Column),
         1 => Ok(ChartKind::Line),
         2 => Ok(ChartKind::HorizontalBar),
-        _ => Err("Choose a column, bar or line chart.".into()),
+        3 => Ok(ChartKind::Area { stacked: false }),
+        4 => Ok(ChartKind::Area { stacked: true }),
+        _ => Err("Choose a column, bar, line or area chart.".into()),
     }
 }
 
@@ -2625,13 +2627,18 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
         ChartKind::Column => ("bar", false),
         ChartKind::HorizontalBar => ("bar", true),
         ChartKind::Line => ("line", false),
+        ChartKind::Area { .. } => ("area", false),
+    };
+    let stacking = match kind {
+        ChartKind::Area { stacked: true } => " chart:stacked=\"true\"",
+        _ => "",
     };
     let mut chart = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
       <office:document-content{NAMESPACES} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
         xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
         <office:automatic-styles>
           <style:style style:name="plot" style:family="chart">
-            <style:chart-properties chart:series-source="columns" chart:vertical="{vertical}"/>
+            <style:chart-properties chart:series-source="columns" chart:vertical="{vertical}"{stacking}/>
           </style:style>
         </office:automatic-styles>
         <office:body><office:chart>
@@ -4521,8 +4528,8 @@ fn rewrite_chart_data(bytes: &[u8], wb: &Workbook, source: Area) -> Result<Strin
         match event {
             Ev::Start { name: "chart:chart", attrs, .. } => {
                 let class = xml::attr(attrs, "chart:class");
-                if !matches!(class.as_deref(), Some("chart:bar" | "chart:line")) {
-                    return Err("Choose a sheet-linked column, bar or line chart.".into());
+                if !matches!(class.as_deref(), Some("chart:bar" | "chart:line" | "chart:area")) {
+                    return Err("Choose a sheet-linked column, bar, line or area chart.".into());
                 }
             }
             Ev::Start { name: "chart:plot-area", attrs, empty } => {
@@ -4553,7 +4560,7 @@ fn rewrite_chart_data(bytes: &[u8], wb: &Workbook, source: Area) -> Result<Strin
             Ev::Start { name: "chart:series", attrs, empty } => {
                 let column = columns.next().ok_or("Select one data column for each existing series.")?;
                 let class = xml::attr(attrs, "chart:class");
-                if !matches!(class.as_deref(), None | Some("chart:bar" | "chart:line"))
+                if !matches!(class.as_deref(), None | Some("chart:bar" | "chart:line" | "chart:area"))
                     || xml::attr(attrs, "chart:values-cell-range-address").is_none()
                 {
                     return Err("The chart contains an unsupported series.".into());
@@ -4622,7 +4629,7 @@ fn read_linked_chart(bytes: &[u8]) -> Result<LinkedChartXml<'_>, String> {
         let open_end = reader.pos();
         match event {
             Ev::Start { name: "chart:chart", attrs, .. } => {
-                class = xml::attr(attrs, "chart:class").filter(|class| matches!(class.as_ref(), "chart:bar" | "chart:line"));
+                class = xml::attr(attrs, "chart:class").filter(|class| matches!(class.as_ref(), "chart:bar" | "chart:line" | "chart:area"));
             }
             Ev::Start { name: "chart:plot-area", attrs, empty } => {
                 if plot.replace(ChartXmlTag { start, open_end, end: open_end, attrs, empty }).is_some() {
@@ -4657,7 +4664,7 @@ fn read_linked_chart(bytes: &[u8]) -> Result<LinkedChartXml<'_>, String> {
             _ => {}
         }
     }
-    let Some(class) = class else { return Err("Choose a sheet-linked column, bar or line chart.".into()); };
+    let Some(class) = class else { return Err("Choose a sheet-linked column, bar, line or area chart.".into()); };
     let (Some(plot), Some(plot_end), Some(categories)) = (plot, plot_end, categories) else {
         return Err("The chart needs one plot and one sheet-linked category range.".into());
     };
@@ -4826,6 +4833,7 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
     let replacement = match target {
         ChartKind::Column | ChartKind::HorizontalBar => "chart:bar",
         ChartKind::Line => "chart:line",
+        ChartKind::Area { .. } => "chart:area",
     };
     let mut series = 0;
     loop {
@@ -4833,8 +4841,8 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
         match reader.next()? {
             Some(Ev::Start { name: "chart:chart", attrs, empty: false }) if kind.is_none() => {
                 kind = match xml::attr(attrs, "chart:class") {
-                    Some(value) if matches!(&*value, "chart:bar" | "chart:line") => Some(value),
-                    _ => return Err("Choose an existing bar or line chart.".into()),
+                    Some(value) if matches!(&*value, "chart:bar" | "chart:line" | "chart:area") => Some(value),
+                    _ => return Err("Choose an existing column, bar, line or area chart.".into()),
                 };
                 output.push_str(&xml[copied..start]);
                 start_tag("chart:chart", attrs, &|key| key == "chart:class", &mut output);
@@ -4863,7 +4871,12 @@ fn rewrite_chart_kind(bytes: &[u8], target: ChartKind) -> Result<String, String>
         return Err("This chart has no series.".into());
     }
     output.push_str(&xml[copied..]);
-    rewrite_chart_orientation(output, matches!(target, ChartKind::HorizontalBar))
+    let stacking = match target {
+        ChartKind::Area { stacked } => Some(stacked),
+        _ if kind.as_deref() == Some("chart:area") => Some(false),
+        _ => None,
+    };
+    rewrite_chart_plot_type(output, matches!(target, ChartKind::HorizontalBar), stacking)
 }
 
 fn chart_style_template<'a>(xml: &'a str, previous: &str) -> Result<(&'a str, &'a str), String> {
@@ -4943,7 +4956,7 @@ fn insert_chart_style(xml: &mut String, style: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn rewrite_chart_orientation(mut xml: String, horizontal: bool) -> Result<String, String> {
+fn rewrite_chart_plot_type(mut xml: String, horizontal: bool, stacking: Option<bool>) -> Result<String, String> {
     let mut reader = Reader::new(&xml);
     let mut name = String::from("HartOfficePlotOrientation");
     while xml.contains(&name) {
@@ -4956,8 +4969,12 @@ fn rewrite_chart_orientation(mut xml: String, horizontal: bool) -> Result<String
                 let previous = xml::attr(attrs, "chart:style-name").unwrap_or_default();
                 let template = chart_style_template(&xml, &previous)?;
                 let style = chart_style_with_properties(template, &previous, &name, |attrs, out| {
-                    start_tag("style:chart-properties", attrs, &|key| key == "chart:vertical", out);
+                    start_tag("style:chart-properties", attrs, &|key| key == "chart:vertical"
+                        || stacking.is_some() && matches!(key, "chart:stacked" | "chart:percentage"), out);
                     attr("chart:vertical", if horizontal { "true" } else { "false" }, out);
+                    if let Some(stacked) = stacking {
+                        attr("chart:stacked", if stacked { "true" } else { "false" }, out);
+                    }
                     Ok(())
                 })?;
                 let mut plot = String::new();
@@ -4983,8 +5000,8 @@ fn rewrite_chart_value_scale(mut xml: String, scale: ChartScale) -> Result<Strin
         let start = reader.pos();
         match reader.next()?.ok_or("The chart has no editable primary value axis.")? {
             Ev::Start { name: "chart:chart", attrs, .. } => {
-                supported = matches!(xml::attr(attrs, "chart:class").as_deref(), Some("chart:bar" | "chart:line"));
-                if !supported { return Err("Choose a column, bar or line chart.".into()); }
+                supported = matches!(xml::attr(attrs, "chart:class").as_deref(), Some("chart:bar" | "chart:line" | "chart:area"));
+                if !supported { return Err("Choose a column, bar, line or area chart.".into()); }
             }
             Ev::Start { name: "chart:axis", attrs, empty } if supported
                 && xml::attr(attrs, "chart:dimension").as_deref() == Some("y")

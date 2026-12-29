@@ -106,8 +106,11 @@ encrypted files remain open.
   They update when source cells change.
   Column, horizontal bar and line charts also read their internal ODS data
   tables. Their worksheet versions and Charts dialog preserve missing data points.
-  Imported standard and stacked area charts render linked or internal data in
-  place. Stacked plots accumulate signed values by category, as OpenOffice does.
+  Create standard and stacked area charts in a workbook or export them as native
+  ODS objects. The chart editor can switch between those types and existing
+  column, horizontal bar and line charts. Saved area charts render linked or
+  internal data in place. Stacked plots accumulate signed values by category, as
+  OpenOffice does.
   Imported single-series pie charts use the absolute size of each value, with
   OpenOffice’s default counterclockwise order from the top.
   Imported single-series XY charts use numeric domains for point positions.

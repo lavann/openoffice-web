@@ -276,18 +276,17 @@ What it does:
   destination on any editable sheet. **Insert pivot in this workbook** writes the
   report and its native definition in one undo step. **Refresh pivot** updates
   the report from its source before and after the file is saved.
-  **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
-  series refer to the result cells. Linked column, horizontal bar and line charts
+  **Save chart as ODS** writes the grouped results and a native column, horizontal bar,
+  line, area or stacked area chart whose series refer to the result cells. Linked charts
   appear at their saved worksheet positions and reflect edits to their source cells.
   These chart types also render the data stored in their own ODS chart objects.
-  Imported standard and stacked area charts, single-series pie charts, and
-  single-series XY scatter and radar charts also appear in the worksheet.
+  Imported single-series pie, XY scatter and radar charts also appear in the worksheet.
   Native candlestick charts with complete open, low, high and close data also
   render in place. **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
   title, **Apply axis titles** to change its category and value labels, or
-  **Apply type** to choose columns, horizontal bars or lines. **Apply range** links
+  **Apply type** to choose columns, horizontal bars, lines, area or stacked area. **Apply range** links
   the chart to a rectangle with the same number of series, taking the labels from
   its first row and the categories from its first column. These edits
   are undoable and save into the original chart object. To add a chart to the
