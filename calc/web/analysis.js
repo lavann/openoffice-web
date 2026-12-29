@@ -97,7 +97,6 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
   $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
   pageSelect.replaceChildren(new Option('All items', ''));
-  pageSelect.disabled = !!savedAxes;
   if (selectedPage !== null) pageSelect.add(new Option(selectedPage, selectedPage, false, true));
   pageSelect.onchange = () => { selectedPage = pageSelect.value || null; update(); };
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
