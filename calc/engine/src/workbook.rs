@@ -744,12 +744,30 @@ pub struct ValidationRule {
     pub(crate) message: String,
     pub(crate) base: Option<(u16, u32, u32)>,
     pub(crate) allow_empty: bool,
+    pub(crate) list_display: ValidationListDisplay,
 }
 
 impl ValidationRule {
     pub(crate) fn is_default(&self) -> bool {
         self.alert == ValidationAlert::Stop && self.title.is_empty() && self.message.is_empty()
-            && self.base.is_none() && self.allow_empty
+            && self.base.is_none() && self.allow_empty && self.list_display == ValidationListDisplay::Unsorted
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ValidationListDisplay {
+    Unsorted,
+    Sorted,
+    Hidden,
+}
+
+impl ValidationListDisplay {
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::Unsorted => "unsorted",
+            Self::Sorted => "sorted-ascending",
+            Self::Hidden => "no",
+        }
     }
 }
 
@@ -1604,13 +1622,38 @@ impl Workbook {
         Ok(self.finish_edit())
     }
 
-    fn range_list_values(&self, list: Area) -> Result<impl Iterator<Item = Value> + '_, String> {
+    fn range_list_cells(&self, list: Area) -> Result<impl Iterator<Item = &Cell> + '_, String> {
         let source = self.sheets.get(list.sheet as usize).ok_or("The list sheet is missing.")?;
         let end = list.c2.saturating_add(1).min(source.cols.len() as u32);
         let first = list.c1.min(end);
         Ok(source.cols[first as usize..end as usize].iter()
-            .flat_map(move |column| column.slice(list.r1, list.r2).1)
-            .map(|cell| self.cell_value(cell)))
+            .flat_map(move |column| column.slice(list.r1, list.r2).1))
+    }
+
+    fn range_list_values(&self, list: Area) -> Result<impl Iterator<Item = Value> + '_, String> {
+        Ok(self.range_list_cells(list)?.map(|cell| self.cell_value(cell)))
+    }
+
+    pub(crate) fn range_list_choices(&self, sheet: u16, list: Area) -> Result<Vec<(String, String)>, String> {
+        self.sheets.get(sheet as usize).ok_or("The target sheet is missing.")?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(self.range_list_cells(list)?.filter_map(|cell| {
+            let value = self.cell_value(cell);
+            let key = RangeListValue::from(value.clone())?;
+            if !seen.insert(key) { return None; }
+            let input = match value {
+                Value::Num(value) => value.to_string(),
+                Value::Text(text) if !text.is_empty() => {
+                    if matches!(self.classify(sheet, &text), Input::Text(parsed) if parsed == text) {
+                        text.to_string()
+                    } else {
+                        format!("'{text}")
+                    }
+                }
+                _ => return None,
+            };
+            Some((input, self.display_cell(cell).0))
+        }).take(500).collect())
     }
 
     pub(crate) fn check_range_list_members(&self, sheet: u16, list: Area, targets: &[(u32, u32)])
@@ -2093,7 +2136,7 @@ impl Workbook {
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
         self.set_validation_rule(area, ValidationRule {
             condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),
-            base: None, allow_empty: true,
+            base: None, allow_empty: true, list_display: ValidationListDisplay::Unsorted,
         })
     }
 

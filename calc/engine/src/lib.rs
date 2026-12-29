@@ -9,7 +9,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, ChartScale, FilterClause, FilterJoin, FilterOperator, NumericValidationComparison, SubtotalRule, ValidationAlert, ValidationRule, Workbook};
+use workbook::{Area, ChartScale, FilterClause, FilterJoin, FilterOperator, NumericValidationComparison, SubtotalRule, ValidationAlert, ValidationListDisplay, ValidationRule, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -438,7 +438,9 @@ pub extern "C" fn wb_info() {
                 } else {
                     s.push_str(",null");
                 }
-                s.push_str(if rule.allow_empty { ",true]" } else { ",false]" });
+                s.push_str(if rule.allow_empty { ",true," } else { ",false," });
+                json_string(rule.list_display.symbol(), &mut s);
+                s.push(']');
             }
         }
         s.push('}');
@@ -699,14 +701,23 @@ pub unsafe extern "C" fn wb_numeric_validation(
     sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, options: u32, ptr: *const u8, len: usize,
 ) -> i32 {
     const REQUIRE_VALUE: u32 = 4;
+    const LIST_MODE: u32 = 24;
+    let list_display = match options & LIST_MODE {
+        0 => ValidationListDisplay::Unsorted,
+        8 => ValidationListDisplay::Sorted,
+        16 => ValidationListDisplay::Hidden,
+        _ => return count_or_error(Err("Invalid validation list display.".into())),
+    };
     let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
-    let ([condition, title, message], Some(alert)) = (fields.as_slice(), ValidationAlert::from_index(options & !REQUIRE_VALUE)) else {
+    let ([condition, title, message], Some(alert)) =
+        (fields.as_slice(), ValidationAlert::from_index(options & !(REQUIRE_VALUE | LIST_MODE))) else {
         return count_or_error(Err("Invalid validation alert.".into()));
     };
     let rule = ValidationRule {
         condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
         base: Some((sheet as u16, r1.min(r2), c1.min(c2))),
         allow_empty: options & REQUIRE_VALUE == 0,
+        list_display,
     };
     count_or_error(WB.with(|w| w.borrow_mut().set_validation_rule(area(sheet, r1, c1, r2, c2), rule)))
 }
@@ -928,6 +939,26 @@ pub unsafe extern "C" fn wb_check_range_members(
     count_or_error(WB.with(|w| {
         let targets = list_targets(input(ptr, len))?;
         out(w.borrow().check_range_list_members(sheet as u16, area(source, r1, c1, r2, c2), &targets)?);
+        Ok(1)
+    }))
+}
+
+/// Returns usable validation list choices as display labels and editable values.
+#[no_mangle]
+pub extern "C" fn wb_range_list_choices(sheet: u32, source: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let choices = w.borrow().range_list_choices(sheet as u16, area(source, r1, c1, r2, c2))?;
+        let mut text = String::from("[");
+        for (index, (input, label)) in choices.iter().enumerate() {
+            if index > 0 { text.push(','); }
+            text.push('[');
+            json_string(input, &mut text);
+            text.push(',');
+            json_string(label, &mut text);
+            text.push(']');
+        }
+        text.push(']');
+        out(text.into_bytes());
         Ok(1)
     }))
 }

@@ -565,10 +565,11 @@
     const authored = info.validations?.[key];
     let validation = details?.validation;
     if (authored !== undefined) {
-      const [rule, mode = 'stop', title, message, base, allowEmpty = true] = Array.isArray(authored) ? authored : [authored];
+      const [rule, mode = 'stop', title, message, base, allowEmpty = true, listDisplay = 'unsorted'] =
+        Array.isArray(authored) ? authored : [authored];
       validation = rule ? {
         rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
-        allowEmpty, stop: mode === 'stop', authored: true, base,
+        allowEmpty, listDisplay, stop: mode === 'stop', authored: true, base,
         advice: mode === 'information' || mode === 'warning' ? mode : '',
         entries: rule.startsWith('cell-content-is-in-list(')
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
@@ -976,12 +977,10 @@
     const { comment, validation } = cellDetails(sel.r, sel.c);
     $('comment').textContent = comment ? 'Edit comment' : 'Comment';
     $('comment').title = comment || 'Add a comment to this cell';
-    const choices = $('allowedValues');
-    choices.replaceChildren();
-    for (const entry of validation?.entries || []) choices.append(new Option(entry, entry));
     editor.title = validation?.message || validation?.rule || '';
     fbar.title = editor.title;
     const request = ++activeRequest;
+    showValidationChoices(validation, sel.r, sel.c, request);
     copyCache = null;
     if (!editing) {
       inputReady = false;
@@ -2041,6 +2040,31 @@
       return validation.authored ? localRange(range) : currentLocalRange(range);
     } catch {
       return null;
+    }
+  }
+
+  function showValidationChoices(validation, row, column, request) {
+    const list = $('allowedValues');
+    list.replaceChildren();
+    if (!validation || validation.listDisplay === 'no') return;
+    const populate = options => {
+      if (request !== activeRequest) return;
+      if (validation.listDisplay === 'sorted-ascending') {
+        const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+        options.sort((a, b) => collator.compare(a[1], b[1]));
+      }
+      list.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+    };
+    if (validation.entries?.length) {
+      populate(validation.entries.map(entry => [entry, entry]));
+      return;
+    }
+    const range = validityRange(validation, row, column, true);
+    if (range) {
+      call('wb_range_list_choices', sheet, range.source, range.r, range.c,
+        range.r + range.height - 1, range.c + range.width - 1).then(({ result, text }) => {
+        if (result >= 0 && request === activeRequest) populate(JSON.parse(text));
+      });
     }
   }
 
@@ -3583,6 +3607,7 @@
     const listRange = $('validationRange');
     const relativeList = $('validationRelativeList');
     const allowEmpty = $('validationAllowEmpty');
+    const listDisplay = $('validationListDisplay');
     const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
     const numeric = () => type.value === 'decimal' || type.value === 'whole';
     const temporal = () => type.value === 'date' || type.value === 'time';
@@ -3594,6 +3619,7 @@
     const range = box(), target = sheet, version = documentVersion;
     const current = cellDetails(sel.r, sel.c).validation;
     allowEmpty.checked = current?.allowEmpty ?? true;
+    listDisplay.value = current?.listDisplay || 'unsorted';
     alertMode.value = current?.mode || 'stop';
     alertTitle.value = current?.title || '';
     alertText.value = current?.message || '';
@@ -3652,6 +3678,7 @@
       firstDate.disabled = type.value !== 'date' || formulaMode;
       lastDate.disabled = firstDate.disabled || !interval();
       $('validationListLabel').hidden = type.value !== 'list';
+      $('validationListDisplayLabel').hidden = !['list', 'range'].includes(type.value);
       $('validationMinLabel').hidden = maximumLength();
       $('validationMinText').textContent = !interval() ? 'Value' : 'Minimum';
       $('validationMaxLabel').hidden = !interval() && !maximumLength();
@@ -3750,7 +3777,7 @@
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
         if (!rule) return send('wb_validation', enc.encode(''), ...bounds);
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
-        const options = mode | (allowEmpty.checked ? 0 : 4);
+        const options = mode | (allowEmpty.checked ? 0 : 4) | (listDisplay.selectedIndex << 3);
         const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
         return send('wb_numeric_validation', bytes, ...bounds, options);
       });
