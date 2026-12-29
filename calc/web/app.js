@@ -3345,8 +3345,8 @@
     const length = textLengthCriteria(current?.rule || '');
     const isDate = current?.rule.includes('cell-content-is-date()');
     const isTime = current?.rule.includes('cell-content-is-time()');
-    const dates = isDate && temporalValidationCriteria(current.rule, calendarDate);
-    const times = isTime && temporalValidationCriteria(current.rule, clockTime);
+    const dates = isDate ? temporalValidationCriteria(current.rule, calendarDate) : null;
+    const times = isTime ? temporalValidationCriteria(current.rule, clockTime) : null;
     const listAddress = validityRangeAddress(current?.rule || '');
     type.value = isTime ? 'time' : isDate ? 'date' : length ? 'length' : listAddress ? 'range'
       : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
@@ -3372,7 +3372,6 @@
       const formulaMode = temporal() && formulaLimits.checked;
       const otherInput = ['list', 'range'].includes(type.value) || (temporal() && !formulaMode);
       $('validationBounds').hidden = otherInput;
-      $('validationAlertOptions').hidden = !numeric() && !['list', 'range'].includes(type.value);
       $('validationBoundsHint').hidden = !numeric() && !formulaMode;
       $('validationFormulaLimitsLabel').hidden = !temporal();
       $('validationComparisonLabel').hidden = !numeric() && !temporal() && !textLength();
@@ -3473,9 +3472,7 @@
       if (dialog.returnValue === 'remove') rule = '';
       await run(rule ? 'Applied validation' : 'Removed validation', () => {
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
-        if (!/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule) && !rule.startsWith('cell-content-is-in-list(')) {
-          return send('wb_validation', enc.encode(rule), ...bounds);
-        }
+        if (!rule) return send('wb_validation', enc.encode(''), ...bounds);
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
         const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
         return send('wb_numeric_validation', bytes, ...bounds, mode);

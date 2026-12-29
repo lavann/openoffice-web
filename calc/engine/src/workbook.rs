@@ -2047,9 +2047,12 @@ impl Workbook {
         }
         if rule.alert != ValidationAlert::Stop && !(rule.condition.starts_with("cell-content-is-whole-number()")
             || rule.condition.starts_with("cell-content-is-decimal-number()")
+            || rule.condition.starts_with("cell-content-is-date()")
+            || rule.condition.starts_with("cell-content-is-time()")
+            || rule.condition.starts_with("cell-content-text-length")
             || rule.condition.starts_with("cell-content-is-in-list(") && rule.condition.ends_with(')'))
         {
-            return Err("Warning and Information alerts are available for numeric and list rules.".into());
+            return Err("Choose a supported validation rule for this alert.".into());
         }
         let rule = Rc::new(rule);
         let mut changes = Vec::with_capacity(count as usize);

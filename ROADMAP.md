@@ -142,10 +142,10 @@ encrypted files remain open.
   literal values or live cell references as operands. Numeric limits based on
   supported worksheet formulas with absolute or sheet-local relative references use the current values.
   Enter or edit these limits in the validation dialog using normal formula syntax.
-  Date and time Stop rules also support between, not between and six comparisons
+  Date and time rules support Stop, Warning and Information alerts with between, not between and six comparisons
   against constants, cell references or supported worksheet formulas.
   Retyping the stored value checks its current validity limits.
-  Text length Stop rules support the same comparisons and ranges. They count
+  Text length rules support the same alerts, comparisons and ranges. They count
   UTF-16 code units, as OpenOffice does for supplementary characters and combining marks.
   Numeric limits keep their saved coordinates after inserting rows or columns,
   including when the rule itself moves with a cell.
