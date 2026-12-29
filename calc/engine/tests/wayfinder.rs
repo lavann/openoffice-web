@@ -4776,3 +4776,36 @@ fn descriptive_statistics_interpolate_and_propagate_range_edits() {
     set(&mut wb,"B2","=MODE(A1:A4)");
     assert_eq!(show(&wb,"B2"),"#VALUE!");
 }
+
+// Wayfinder pp. 572 and 816. Parsing the preview and importing must agree.
+#[test]
+fn delimited_import_respects_quotes_types_and_skipped_columns() {
+    use calc_engine::delimited;
+    let csv = "\u{feff}intro\r\nCode;Ignore;Price;Note;Raw\r\n0012;q;3.50;\"x;\"\"y\"\"\r\nz\";=2+3\r\n\"23\";v;5;;\r\n";
+    assert!(delimited::preview(csv,';').unwrap().contains("\"rows\":4,\"cols\":5"));
+    let mut book = delimited::import(csv,';',1,"n-nnn").unwrap();
+    assert_eq!(show(&book,"A2"),"0012");
+    assert_eq!(show(&book,"A3"),"23");
+    assert_eq!(show(&book,"C2"),"x;\"y\"\nz");
+    assert_eq!(show(&book,"D2"),"=2+3");
+    assert!(!is_formula(&book,"D2"));
+    set(&mut book,"B4","=SUM(B2:B3)");
+    assert_eq!(show(&book,"B4"),"8.5");
+    let copy=ods::load(&ods::save(&book)).unwrap().wb;
+    assert_eq!(show(&copy,"C2"),"x;\"y\"\nz");
+    assert!(!is_formula(&copy,"D2"));
+    let tsv = delimited::import("12\t13\t99",'\t',0,"tn-").unwrap();
+    assert!(matches!(tsv.cell(0,0,0),Some(Cell::Text(_))));
+    assert!(matches!(tsv.cell(0,0,1),Some(Cell::Num(_, _))));
+    assert!(tsv.cell(0,0,2).is_none());
+}
+
+#[test]
+fn malformed_or_oversized_delimited_records_cannot_be_installed() {
+    use calc_engine::delimited;
+    for text in ["\"not closed", "\"q\"suffix", "bad\0text", &"a,".repeat(1025)] {
+        assert!(delimited::preview(text,',').is_err());
+        assert!(delimited::import(text,',',0,"").is_err());
+    }
+    assert!(delimited::import("1,2,3",',',0,"---").is_err());
+}

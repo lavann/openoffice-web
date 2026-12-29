@@ -7,6 +7,19 @@ Choose **Open** for an ODS file. You can also open a supported XLSX workbook and
 save a separate ODS copy. See [Excel import](../ROADMAP.md#excel-import) for what
 carries over. Encrypted documents are refused.
 
+## Import a CSV or TSV file
+
+Choose **Open** and select a CSV, TSV or delimited TXT file. Check the field
+preview, encoding, separator and starting row. Choose **Text** for identifiers
+or **Skip** to omit a column. Auto converts unquoted plain numbers while
+keeping padded identifiers and long digit strings as text. Formula-like fields
+stay literal. Save creates an ODS copy.
+
+The preview shows eight records. The first twelve columns have individual type
+controls and the rest use Auto. The current import limit is 32 MiB, two million
+fields and the spreadsheet grid limits. Fixed-width records and custom date
+conventions remain open.
+
 ## Try a workbook
 
 Choose **Demo**, select an order count and press **Build**. Use the toolbar

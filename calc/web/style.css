@@ -345,3 +345,13 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #findStatus { color: #19563e; overflow-wrap: anywhere; }
 #findForm > p:not(.form-error) { color: #55675f; }
 @media (max-width: 550px) { #findDialog { margin: auto; } }
+
+#textImport { width: min(780px, 94vw); }
+#textFile { overflow-wrap: anywhere; }
+.text-settings { display: flex; flex-wrap: wrap; gap: 12px; }
+.text-settings label { display: grid; gap: 5px; flex: 1 1 130px; min-width: 0; }
+.text-grid { overflow: auto; max-height: 42vh; }
+#textPreview { border-collapse: collapse; min-width: 100%; }
+#textPreview td, #textPreview th { border: 1px solid #d6e0d9; padding: 7px; text-align: left; max-width: 280px; overflow-wrap: anywhere; white-space: pre-wrap; }
+#textPreview th { background: #eaf2ed; }
+#textPreview th select { width: 100%; min-width: 84px; }

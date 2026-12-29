@@ -153,6 +153,25 @@
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="textImport" aria-labelledby="textTitle">
+  <form id="textForm">
+    <h2 id="textTitle">Import text <small id="textFile"></small></h2>
+    <div class="text-settings">
+      <label>Separator<select id="textSeparator">
+        <option value="44">Comma</option><option value="59">Semicolon</option>
+        <option value="9">Tab</option><option value="124">Vertical bar</option>
+      </select></label>
+      <label>Encoding<select id="textEncoding"><option value="utf-8">UTF-8</option>
+        <option value="windows-1252">Western (Windows)</option><option value="utf-16le">UTF-16 LE</option></select></label>
+      <label>From row<input type="number" min="1" required id="textStart"></label>
+    </div>
+    <p id="textSize"></p>
+    <div class="text-grid"><table id="textPreview"></table></div>
+    <p>Auto reads plain numbers. Quoted fields, leading zeros and formula-like text stay literal. Columns beyond the preview use Auto.</p>
+    <p id="textError" class="form-error" role="alert"></p>
+    <footer><button id="textCancel" type="button">Cancel</button><button id="textOpen" class="primary">Import</button></footer>
+  </form>
+</dialog>
 <dialog id="findDialog" class="author" aria-labelledby="findTitle">
   <form id="findForm">
     <h2 id="findTitle">Find and replace</h2>
@@ -600,7 +619,7 @@
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
   <span id="agg"></span>
 </footer>
-<input type="file" id="file" accept=".ods,.ots,.xlsx,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+<input type="file" id="file" accept=".ods,.ots,.xlsx,.csv,.tsv,.txt,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 {{SCRIPT}}
 </body>
 </html>
