@@ -1470,8 +1470,8 @@
       defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
-        const { headers, rows, method, fields, pageName, selectedPage, axisColumns, axisRows, extraFields } = result;
-        return multiAxis || extraFields ? refreshMultiAxisPivot(preset, headers, rows, method, fields, axisColumns, axisRows, extraFields, isCurrent)
+        const { headers, rows, method, fields, pageName, selectedPage, extraFields } = result;
+        return multiAxis || extraFields ? refreshMultiAxisPivot(preset, result, isCurrent)
           : refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, isCurrent);
       } : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
@@ -1730,7 +1730,8 @@
     return { header, cell };
   }
 
-  async function refreshMultiAxisPivot(preset, headers, rows, method, fields, axisColumns, axisRows, extraFields, current) {
+  async function refreshMultiAxisPivot(preset, result, current) {
+    const { headers, rows, method, fields, axisColumns, axisRows, extraFields, pageName, selectedPage } = result;
     const { source, r, c, height, width } = preset.outputRange;
     const [rowField, columnField, valueField] = fields;
     const [secondRow, secondColumn] = extraFields || [preset.multiAxis?.rows[1], preset.multiAxis?.columns[1]];
@@ -1745,6 +1746,12 @@
     const member = part => Number.isFinite(part.number) ? 'n' + part.number : text(part.text);
     const blankRow = () => Array(reportWidth).fill('');
     const prefix = Array.from({ length: captionRow - r }, (_, row) => blankRow().map((_, col) => text(cell(r + row, c + col))));
+    const changedPage = !!preset.page && selectedPage !== preset.page.selected;
+    if (changedPage) {
+      const pageHeader = prefix.find(fields => fields[0] === text(pageName) && fields[1]);
+      if (!pageHeader) throw new Error('The saved pivot page heading could not be matched.');
+      pageHeader[1] = text(selectedPage ?? '- all -');
+    }
     const caption = blankRow();
     const changedValue = valueField !== preset.fields[2];
     caption[0] = text(method === preset.method && !changedValue ? cell(captionRow, c) : method + ' - ' + valueField);
@@ -1778,19 +1785,22 @@
     const bytes = enc.encode(data);
     const coordinates = [source, r, c, r + height - 1, c + width - 1, r + report.length - 1, c + reportWidth - 1];
     const methodIndex = pivotMethods.indexOf(method);
-    let result;
-    if (extraFields) {
+    let applied;
+    if (changedPage) {
+      const input = enc.encode([...fields, pageName, selectedPage ?? '', data].join('\0'));
+      applied = await run('Changed pivot page', () => send('wb_pivot_page', input, ...coordinates, methodIndex));
+    } else if (extraFields) {
       const input = enc.encode([...fields, ...extraFields, data].join('\0'));
-      result = await run('Changed pivot axis fields', () => send('wb_pivot_secondary_fields', input, ...coordinates, methodIndex));
+      applied = await run('Changed pivot axis fields', () => send('wb_pivot_secondary_fields', input, ...coordinates, methodIndex));
     } else if (changedValue) {
-      result = await run('Changed pivot value field', () => send('wb_pivot_value_field',
+      applied = await run('Changed pivot value field', () => send('wb_pivot_value_field',
         enc.encode(valueField + '\n' + data), ...coordinates, methodIndex, 0));
     } else if (method === preset.method) {
-      result = await run('Updated pivot values', () => send('wb_resize_pivot', bytes, ...coordinates));
+      applied = await run('Updated pivot values', () => send('wb_resize_pivot', bytes, ...coordinates));
     } else {
-      result = await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, methodIndex));
+      applied = await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, methodIndex));
     }
-    if (result < 0) throw new Error(msg.textContent);
+    if (applied < 0) throw new Error(msg.textContent);
   }
 
   async function refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, current) {

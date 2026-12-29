@@ -5224,7 +5224,10 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                         let has_page = current_edit.and_then(|edit| edit.page.as_ref()).map_or(!pages.is_empty(),
                             |page| page.field.is_some());
                         let changes_secondary = matches!(layout, PivotLayout::Secondary { .. });
-                        if (multi || changes_secondary) && (!matches!(layout,
+                        let changes_existing_page = matches!(layout, PivotLayout::Page { fields, name: Some(name), .. }
+                            if pages.len() == 1 && pages[0].as_deref() == Some(*name)
+                                && *fields == [row.as_ref(), column.as_ref(), value.as_ref()]);
+                        if (multi || changes_secondary) && !changes_existing_page && (!matches!(layout,
                             PivotLayout::OriginalAxes { swapped: false, value: Some(_) } | PivotLayout::Secondary { .. })
                             || axes[0].len() > 2 || axes[1].len() > 2 || has_page)
                         {
