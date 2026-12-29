@@ -1,6 +1,6 @@
 # Hart Office demo
 
-The landing page lists the Hart Office apps and launches the working Calc demo.
+The landing page lists the Hart Office apps and launches Writer and Calc.
 The container serves static files on port 8080 and responds to GET /healthz.
 
 ## Build locally
@@ -17,8 +17,11 @@ compiled Calc binary in `calc/web/calc.wasm`. To package a locally built or
 downloaded binary, pass `-WasmPath` and its `-WasmSha256`. The script also
 supports downloading a pinned HTTPS artifact with `-WasmUrl` and `-WasmSha256`.
 
-The hosted Calc page loads a separate, content-addressed Wasm file. Its
-bootstrap blocks further network requests before Calc starts handling files.
+The hosted apps load separate, content-addressed Wasm files. Each bootstrap
+blocks further network requests before the editor starts handling files.
+The local image build uses `writer/web/package.wasm` for Writer. The
+[Writer build instructions](../writer/README.md) cover rebuilding it and
+generating the standalone `writer/dist/writer.html` file.
 `node calc/bundle.mjs` still produces the standalone offline `calc/dist/calc.html`,
 with CSS, JavaScript, and Base64-encoded Wasm embedded in that one file.
 

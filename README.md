@@ -179,6 +179,12 @@ It does not show a finished product:
 
 ## Try it
 
+[Hart Office](https://office.harten.io/) launches [Calc](https://office.harten.io/apps/calc/)
+and [Writer](https://office.harten.io/apps/writer/). Writer supports local ODT
+editing, formatting, lists, tables, embedded pictures, sections, page breaks,
+footnotes and review of paragraph changes. The [Writer guide](writer/README.md)
+includes the offline build and the limits of this first release.
+
 1. [Download the standalone build](https://raw.githubusercontent.com/lavann/openoffice-web/main/calc/dist/calc.html)
    or open [the bundled file](calc/dist/calc.html) from this checkout.
 2. Open the saved HTML file in a browser. Build the demo or open an ODS file.
