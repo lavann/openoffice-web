@@ -4570,17 +4570,21 @@ fn rewrite_chart_axes(bytes: &[u8], titles: [&str; 2]) -> Result<String, String>
 pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
     data: &str,
 ) -> Result<usize, String> {
-    update_pivot(original, wb, name, old, new, data, None, None, None)
+    update_pivot(original, wb, name, old, new, data, None, None)
 }
 
+pub(crate) enum PivotLayout<'a> {
+    OriginalAxes { swapped: bool, value: Option<&'a str> },
+    Assigned([&'a str; 3]),
+}
+
+const PIVOT_AXES: [&str; 3] = ["row", "column", "data"];
+
 pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
-    data: &str, method: Option<u32>, swapped_axes: Option<bool>, value_field: Option<&str>,
+    data: &str, method: Option<u32>, layout: Option<PivotLayout<'_>>,
 ) -> Result<usize, String> {
     if method.is_some_and(|index| index as usize >= PIVOT_METHODS.len()) {
         return Err("No such pivot aggregation.".into());
-    }
-    if value_field.is_some() && method.is_none() {
-        return Err("Choose an aggregation for the new value field.".into());
     }
     let package = zip::Zip::open(&original.package)?;
     let content = package.read("content.xml", MAX_XML)?.ok_or("The original workbook has no sheet content.")?;
@@ -4589,6 +4593,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     let mut reader = Reader::new(&xml[start..]);
     let mut source_area = None;
     let mut current = None;
+    let mut fields = None;
     let resolve = |raw: &str, collapse: bool| {
         let moved = map_address(raw, wb, wb.line_ops(), collapse);
         let (begin, end) = formula::parse_odf_address(moved.as_deref().unwrap_or(raw), &|s| wb.sheet_index(s))?;
@@ -4615,46 +4620,51 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                     }
                     let contents = element_body(&xml[start..], body, reader.pos(), empty);
                     let mut children = Reader::new(contents);
-                    let (mut data_fields, mut rows, mut columns, mut choices) = (0, 0, 0, 0);
+                    let mut axes = [Vec::new(), Vec::new(), Vec::new()];
+                    let mut choices = Vec::new();
                     while let Some(child) = children.next()? {
                         if let Ev::Start { name, attrs, empty } = child {
                             if name == "table:source-cell-range" {
                                 source_area = xml::attr(attrs, "table:cell-range-address")
                                     .and_then(|raw| resolve(&raw, false));
-                                if method.is_none() && swapped_axes.is_none() && value_field.is_none() { break; }
+                                if method.is_none() && layout.is_none() { break; }
                             } else if name == "table:data-pilot-field"
                                 && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
                             {
                                 let orientation = xml::attr(attrs, "table:orientation");
-                                if value_field.is_some() && xml::attr(attrs, "table:source-field-name").as_deref() == value_field
-                                    && matches!(orientation.as_deref(), None | Some("hidden" | "data"))
-                                {
-                                    choices += 1;
+                                if layout.is_some() && orientation.as_deref().is_some_and(|axis| axis != "hidden" && !PIVOT_AXES.contains(&axis)) {
+                                    return Err("This native pivot has an unsupported field orientation.".into());
                                 }
-                                match orientation.as_deref() {
-                                    Some("row") => rows += 1,
-                                    Some("column") => columns += 1,
-                                    Some("data") => {
-                                        let aggregate = xml::attr(attrs, "table:function");
-                                        if !aggregate.as_deref().is_some_and(|name| PIVOT_METHODS.contains(&name)) {
-                                            return Err("This native pivot uses an unsupported aggregation.".into());
-                                        }
-                                        data_fields += 1;
+                                let field = xml::attr(attrs, "table:source-field-name");
+                                if let Some(index) = PIVOT_AXES.iter().position(|axis| Some(*axis) == orientation.as_deref()) {
+                                    if index == 2 && !xml::attr(attrs, "table:function").as_deref().is_some_and(|name| PIVOT_METHODS.contains(&name)) {
+                                        return Err("This native pivot uses an unsupported aggregation.".into());
                                     }
-                                    _ => {}
+                                    axes[index].push(field.clone());
                                 }
+                                if let Some(field) = field { choices.push(field); }
                             }
                             if !empty { children.skip()?; }
                         }
                     }
-                    if method.is_some() && data_fields != 1 {
+                    if method.is_some() && axes[2].len() != 1 {
                         return Err("Changing the aggregation requires one numeric pivot field.".into());
                     }
-                    if swapped_axes.is_some() && (rows, columns, data_fields) != (1, 1, 1) {
-                        return Err("Exchanging axes requires one pivot field on each axis and one value field.".into());
-                    }
-                    if value_field.is_some() && choices != 1 {
-                        return Err("Choose an unused source field or the current value field.".into());
+                    if let Some(layout) = &layout {
+                        let [[Some(row)], [Some(column)], [Some(value)]] = axes.each_ref().map(Vec::as_slice) else {
+                            return Err("Changing the layout requires one field on each axis and one value field.".into());
+                        };
+                        let current_value = wb.resized_pivots.get(table_name.as_ref()).and_then(|edit| edit.fields)
+                            .and_then(|fields| wb.pivot_field_name(fields[2]));
+                        let requested = match layout {
+                            PivotLayout::Assigned(names) => *names,
+                            PivotLayout::OriginalAxes { swapped, value: new_value } => {
+                                let (row, column) = if *swapped { (column, row) } else { (row, column) };
+                                [row, column, new_value.or(current_value.as_deref()).unwrap_or(value)]
+                            }
+                        };
+                        let source = source_area.ok_or("The native pivot has an unreadable source range.")?;
+                        fields = Some(pivot_source_fields(wb, source, requested, &choices)?);
                     }
                 } else if areas_overlap(target, footprint) {
                     return Err("The resized report would overlap another pivot.".into());
@@ -4671,16 +4681,24 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     if areas_overlap(source, footprint) {
         return Err("The resized report would overlap its source range.".into());
     }
-    let value_field = value_field.map(|name| {
+    wb.resize_pivot(name, old, new, data, method, fields)
+}
+
+fn pivot_source_fields(wb: &Workbook, source: Area, names: [&str; 3], choices: &[Cow<'_, str>]) -> Result<[u64; 3], String> {
+    let mut fields = [0; 3];
+    for (index, name) in names.into_iter().enumerate() {
+        if name.is_empty() || names[..index].contains(&name) || choices.iter().filter(|field| field.as_ref() == name).count() != 1 {
+            return Err("Choose three distinct fields defined by this pivot.".into());
+        }
         let mut matches = (source.c1..=source.c2).filter(|&col| {
             matches!(wb.value_at(source.sheet, source.r1, col), Value::Text(text) if text.as_ref() == name)
         });
-        match (matches.next(), matches.next()) {
-            (Some(column), None) => Ok(crate::workbook::cell_key(source.sheet, source.r1, column)),
-            _ => Err("Choose a value field with a unique source heading."),
-        }
-    }).transpose()?;
-    wb.resize_pivot(name, old, new, data, method, swapped_axes, value_field)
+        let (Some(column), None) = (matches.next(), matches.next()) else {
+            return Err("Choose pivot fields with unique source headings.".into());
+        };
+        fields[index] = crate::workbook::cell_key(source.sheet, source.r1, column);
+    }
+    Ok(fields)
 }
 
 fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
@@ -4710,10 +4728,12 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                     copied = start + reader.pos();
                 }
                 if !empty {
-                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.swapped_axes || edit.value_field.is_some()) {
-                        let selected_value = edit.value_field.map(|key| wb.pivot_value_name(key)
-                            .ok_or("The selected pivot value field no longer has a source heading.")).transpose()?;
-                        let mut value_written = selected_value.is_none();
+                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.fields.is_some()) {
+                        let names = edit.fields.map(|keys| keys.map(|key| wb.pivot_field_name(key)));
+                        if names.as_ref().is_some_and(|names| names.iter().any(Option::is_none)) {
+                            return Err("A selected pivot field no longer has a source heading.".into());
+                        }
+                        let mut written = [false; 3];
                         loop {
                             let child = start + reader.pos();
                             match reader.next()? {
@@ -4723,19 +4743,17 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                     {
                                         let old_axis = xml::attr(attrs, "table:orientation");
                                         let field_name = xml::attr(attrs, "table:source-field-name");
-                                        let is_selected = selected_value.is_some() && field_name.as_deref() == selected_value.as_deref();
-                                        let new_axis = if is_selected && matches!(old_axis.as_deref(), None | Some("hidden" | "data")) {
-                                            value_written = true;
-                                            Some("data")
-                                        } else if selected_value.is_some() && old_axis.as_deref() == Some("data") {
-                                            Some("hidden")
-                                        } else {
-                                            match (edit.swapped_axes, old_axis.as_deref()) {
-                                                (true, Some("row")) => Some("column"),
-                                                (true, Some("column")) => Some("row"),
-                                                _ => None,
+                                        let new_axis = if let Some(names) = &names {
+                                            if let Some(index) = names.iter().position(|name| name.as_deref() == field_name.as_deref()) {
+                                                if written[index] { return Err("A selected pivot field matches multiple saved fields.".into()); }
+                                                written[index] = true;
+                                                Some(PIVOT_AXES[index])
+                                            } else if old_axis.as_deref().is_some_and(|axis| PIVOT_AXES.contains(&axis)) {
+                                                Some("hidden")
+                                            } else {
+                                                None
                                             }
-                                        };
+                                        } else { None };
                                         let method = edit.method.filter(|_| new_axis.or(old_axis.as_deref()) == Some("data"));
                                         if new_axis.is_some() || method.is_some() {
                                             output.push_str(&xml[copied..child]);
@@ -4759,8 +4777,8 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                 _ => {}
                             }
                         }
-                        if !value_written {
-                            return Err("The selected pivot value field no longer matches its saved source heading.".into());
+                        if names.is_some() && written != [true; 3] {
+                            return Err("A selected pivot field no longer matches its saved source heading.".into());
                         }
                     } else {
                         reader.skip()?;

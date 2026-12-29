@@ -277,6 +277,7 @@ const CalcDisplay = (() => {
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
+        availableFields: fields.map(field => attr(field, 'table', 'source-field-name')).filter(Boolean),
         method,
       }];
     });

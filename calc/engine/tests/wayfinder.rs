@@ -1795,7 +1795,7 @@ fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
 }
 
 #[test]
-fn changing_a_pivot_value_field_preserves_its_axes_and_undoes() {
+fn changing_pivot_fields_updates_saved_layout_and_undoes() {
     let mut wb = Workbook::new();
     wb.sheets[0].name = "Analysis".into();
     let source = wb.add_sheet("Source").unwrap();
@@ -1848,6 +1848,26 @@ fn changing_a_pivot_value_field_preserves_its_axes_and_undoes() {
     assert!(calc_engine::wb_undo() >= 0);
     assert_eq!(show(&ods::load(&save()).unwrap().wb, "A1"), "Sum - Revenue");
     assert!(calc_engine::wb_redo() >= 0);
+    assert_eq!(show(&ods::load(&save()).unwrap().wb, "A1"), "Sum - Cost");
+
+    let change_layout = |row: &str, column: &str, value: &str| {
+        let report = "AnalysisPivot\ntSum - Revenue\ttRegion\t\ntQuarter\ttNorth\ttSouth\ntQ1\tn5\tn9\ntQ2\tn15\tn11";
+        let input = format!("{row}\0{column}\0{value}\0{report}");
+        unsafe { calc_engine::wb_pivot_layout(0, 0, 0, 3, 2, 3, 2, 0, input.as_ptr(), input.len()) }
+    };
+    assert_eq!(change_layout("Quarter", "Quarter", "Revenue"), -1);
+    assert_eq!(change_layout("Quarter", "Missing", "Revenue"), -1);
+    assert!(change_layout("Quarter", "Region", "Revenue") >= 0);
+    assert_eq!(calc_engine::wb_lines(source.into(), 0, 0, 1, 0), -1);
+    assert!(calc_engine::wb_lines(source.into(), 0, 0, 1, 1) >= 0);
+    let revised = save();
+    let xml = read_xml(&revised);
+    assert!(xml.contains("table:source-field-name=\"Quarter\" table:orientation=\"row\""));
+    assert!(xml.contains("table:source-field-name=\"Region\" table:orientation=\"column\""));
+    assert!(xml.contains("table:source-field-name=\"Revenue\" table:orientation=\"data\""));
+    assert_eq!(show(&ods::load(&revised).unwrap().wb, "C3"), "9");
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(calc_engine::wb_undo() >= 0);
     assert_eq!(show(&ods::load(&save()).unwrap().wb, "A1"), "Sum - Cost");
 }
 

@@ -1457,9 +1457,9 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
-      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals,
-      writePivot: preset.outputRange ? (headers, rows, method, valueField, swapAxes, current) =>
-        refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, () => current() && version === documentVersion) : null,
+      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields,
+      writePivot: preset.outputRange ? (headers, rows, method, fields, current) =>
+        refreshPivotValues(preset, headers, rows, method, fields, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, clauses, join }) => {
       if (version !== documentVersion) return;
       const area = [source, range.r1 + 1, range.c1, range.c2];
@@ -1666,7 +1666,7 @@
     return { header, cell };
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, valueField, swapAxes, current) {
+  async function refreshPivotValues(preset, headers, rows, method, fields, current) {
     const { source, r, c, height, width } = preset.outputRange;
     const { header, cell } = await readPivotHead(preset.outputRange, preset.fields[0]);
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
@@ -1678,12 +1678,13 @@
     const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers, sortLabels.compare);
     if (totals?.right) sortedColumns.push({ label: headers.at(-1), index: headers.length - 1 });
     const changedMethod = method !== preset.method;
-    const changedField = valueField !== preset.fields[2];
-    if (totals?.bottom || totals?.right || swapAxes || changedMethod || changedField
+    const changedValue = fields[2] !== preset.fields[2];
+    const changedAxes = fields[0] !== preset.fields[0] || fields[1] !== preset.fields[1];
+    if (totals?.bottom || totals?.right || changedAxes || changedMethod || changedValue
       || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;
-      const measure = header > r && !changedMethod && !changedField ? cell(captionRow, c) : method + ' - ' + valueField;
-      const axis = swapAxes ? preset.fields[0] : (header > r ? cell(captionRow, c + 1) : preset.fields[1]);
+      const measure = header > r && !changedMethod && !changedValue ? cell(captionRow, c) : method + ' - ' + fields[2];
+      const axis = header > r && fields[1] === preset.fields[1] ? cell(captionRow, c + 1) : fields[1];
       const text = value => value ? 't' + value : '';
       const prefix = Array.from({ length: captionRow - r }, (_, row) => headers.map((_, col) => text(cell(r + row, c + col))));
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
@@ -1696,13 +1697,10 @@
       const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
       const bytes = enc.encode(data);
       let result;
-      if (changedField) {
-        const swap = swapAxes ? !preset.swappedAxes : preset.swappedAxes;
-        result = await run('Changed pivot value field', () => send('wb_pivot_value_field', enc.encode(valueField + '\n' + data),
-          ...coordinates, pivotMethods.indexOf(method), Number(swap)));
-      } else if (swapAxes) {
-        result = await run('Swapped pivot axes', () => send('wb_pivot_axes', bytes,
-          ...coordinates, pivotMethods.indexOf(method), Number(!preset.swappedAxes)));
+      if (changedAxes || changedValue) {
+        const status = changedAxes ? 'Changed pivot layout' : 'Changed pivot value field';
+        result = await run(status, () => send('wb_pivot_layout', enc.encode([...fields, data].join('\0')),
+          ...coordinates, pivotMethods.indexOf(method)));
       } else if (changedMethod) {
         result = await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, pivotMethods.indexOf(method)));
       } else {
@@ -2488,9 +2486,7 @@
         outputRange = null;
       }
       const method = pivotMethods[edited?.[6]] || pivot.method;
-      const swappedAxes = !!edited?.[7];
-      const valueField = edited?.[8] || pivot.fields[2];
-      const fields = swappedAxes ? [pivot.fields[1], pivot.fields[0], valueField] : [pivot.fields[0], pivot.fields[1], valueField];
+      const fields = edited?.[7] || pivot.fields;
       const grandTotals = { ...pivot.grandTotals };
       if (outputRange && grandTotals.right) {
         const { header, cell } = await readPivotHead(outputRange, fields[0]);
@@ -2502,7 +2498,7 @@
         grandTotals.bottomLabel = labels.get(bottom * MAX_COL + outputRange.c)?.text;
       }
       if (version !== documentVersion) return;
-      await analyse({ ...pivot, method, fields, swappedAxes, sourceSheet: source, range, outputRange, grandTotals });
+      await analyse({ ...pivot, method, fields, sourceSheet: source, range, outputRange, grandTotals });
     } catch (error) {
       reportError(error);
     }

@@ -55,9 +55,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   a group. The new state saves back to ODS. Controls for unsaved outlines,
   adding outlines over existing row groups and grouping by multiple fields remain open.
   Nested criteria and automatic refresh of filter outputs remain open. Supported
-  two-axis pivots update values, labels and
-  aggregation in place, can exchange row and column fields, replace a single
-  value field and resize when the
+  two-axis pivots update values, labels and aggregation in place. One row,
+  one column and one value field can be reassigned from the saved source fields.
+  The report resizes when the
   additional report cells are clear. Refresh recalculates native row and column
   grand totals and preserves any Filter header. Column, horizontal bar and
   line charts can be inserted into the current workbook or exported as native ODS
@@ -76,8 +76,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   maxima and major intervals, with automatic settings available for each, and
   can reverse their value direction.
   Linked charts can change their data range while keeping the same number of
-  series. Editing pivot layouts, individual chart series and general formula
-  criteria remain open.
+  series. Multiple fields per pivot axis, pivot page fields, individual chart
+  series and general formula criteria remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
