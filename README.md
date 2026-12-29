@@ -484,7 +484,7 @@ This check found more defects, all fixed and now tests:
   export. The saved layout can reassign those fields and retain the grand totals.
   A text page field can be added, changed or removed. Saved layouts with two fields
   on either axis can refresh the default layout with automatic subtotals or multiple
-  saved calculations using Sum, Count numbers, Average, Min and Max.
+  saved calculations using Sum, Count, Count numbers, Average, Min, Max and Product.
   Embedded chart previews follow their worksheet data. Edit chart and axis titles, value
   scales, chart types and the linked name and values of an individual series in **Charts**.
   Add or remove series while keeping the existing categories and axes.

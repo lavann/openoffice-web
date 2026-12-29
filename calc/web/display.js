@@ -272,6 +272,7 @@ const CalcDisplay = (() => {
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
+      const subtotalMethods = { ...methods, auto: 'Auto', count: 'Count values', product: 'Product' };
       function axis(fields) {
         let outerSubtotals = [];
         for (const [index, field] of fields.entries()) {
@@ -283,10 +284,7 @@ const CalcDisplay = (() => {
           const entries = elements(container);
           if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals')
             || entries.some(entry => !is(entry, 'table', 'data-pilot-subtotal'))) return null;
-          const subtotals = entries.map(entry => {
-            const code = attr(entry, 'table', 'function');
-            return code === 'auto' ? 'Auto' : methods[code];
-          });
+          const subtotals = entries.map(entry => subtotalMethods[attr(entry, 'table', 'function')]);
           if (subtotals.some(method => typeof method !== 'string')) return null;
           if (index === 0 && fields.length > 1) outerSubtotals = subtotals;
         }
