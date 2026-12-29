@@ -881,15 +881,41 @@ fn parse_filter_clause(attrs: &str, area: Area) -> Option<FilterClause> {
     if col > area.c2 - area.c1 {
         return None;
     }
-    let value = xml::attr(attrs, "table:value")?;
     let query = match operator {
-        FilterOperator::Contains => literal_substring(&value)?,
-        FilterOperator::TextEquals => value.into_owned(),
-        _ if datatype.as_deref() == Some("number") => value.parse::<f64>().ok().filter(|n| n.is_finite())?.to_string(),
+        FilterOperator::Empty | FilterOperator::NotEmpty => String::new(),
+        FilterOperator::Contains => literal_substring(&xml::attr(attrs, "table:value")?)?,
+        FilterOperator::TextEquals => xml::attr(attrs, "table:value")?.into_owned(),
+        _ if datatype.as_deref() == Some("number") => xml::attr(attrs, "table:value")?
+            .parse::<f64>().ok().filter(|n| n.is_finite())?.to_string(),
         _ => return None,
     };
-    let case_sensitive = !numeric && xml::attr(attrs, "table:case-sensitive").as_deref() == Some("true");
+    let case_sensitive = !numeric && operator.requires_value()
+        && xml::attr(attrs, "table:case-sensitive").as_deref() == Some("true");
     Some(FilterClause { field: Some(area.c1 + col), query, operator, case_sensitive })
+}
+
+#[cfg(test)]
+#[test]
+fn standard_blank_filter_operators_roundtrip_without_changing_numeric_equality() {
+    let source = Area { sheet: 0, r1: 0, r2: 8, c1: 2, c2: 4 };
+    for symbol in ["empty", "!empty"] {
+        let raw = format!(r#"table:field-number="1" table:operator="{symbol}""#);
+        let parsed = parse_filter_clause(&raw, source).unwrap();
+        assert_eq!(parsed.field, Some(3));
+        assert_eq!(parsed.operator.symbol(), symbol);
+        assert!(parsed.has_criterion());
+        assert!(parsed.query.is_empty());
+        let criteria = FilterCriteria { name: "Blanks".into(), first_col: source.c1,
+            last_col: source.c2, clauses: vec![parsed], join: FilterJoin::All };
+        let output = filter_condition_xml(&criteria, None, false, false);
+        assert!(output.contains(&format!(r#"table:operator="{symbol}" table:value="""#)));
+    }
+    for number in ["66", "67"] {
+        let raw = format!(r#"table:field-number="1" table:data-type="number" table:operator="=" table:value="{number}""#);
+        let parsed = parse_filter_clause(&raw, source).unwrap();
+        assert_eq!(parsed.operator.symbol(), "=");
+        assert_eq!(parsed.query, number);
+    }
 }
 
 struct FilterElement<'a> {
@@ -951,7 +977,7 @@ fn parse_filter_group(xml: &str, area: Area) -> Result<Option<(Vec<FilterClause>
 
     if join == FilterJoin::Any {
         let first = &clauses[0];
-        if !first.operator.numeric() && clauses.iter().all(|clause| clause.operator == first.operator
+        if !first.operator.numeric() && first.operator.requires_value() && clauses.iter().all(|clause| clause.operator == first.operator
             && clause.query == first.query && clause.case_sensitive == first.case_sensitive)
         {
             let mut fields: Vec<_> = clauses.iter().filter_map(|clause| clause.field).collect();
@@ -1131,12 +1157,13 @@ fn write_filter_group(output: &mut String, criteria: &FilterCriteria, clauses: &
         let first = clause.field.unwrap_or(criteria.first_col);
         let last = clause.field.unwrap_or(criteria.last_col);
         let operator = clause.operator;
-        let operand = if operator == FilterOperator::Contains { filter_pattern(&clause.query) } else { clause.query.clone() };
+        let operand = if operator == FilterOperator::Contains { filter_pattern(&clause.query) }
+            else if operator.requires_value() { clause.query.clone() } else { String::new() };
         for col in first..=last {
             output.push_str("<table:filter-condition");
             attr("table:field-number", &(col - criteria.first_col).to_string(), output);
             attr("table:data-type", if operator.numeric() { "number" } else { "text" }, output);
-            if !operator.numeric() {
+            if !operator.numeric() && operator.requires_value() {
                 attr("table:case-sensitive", if clause.case_sensitive { "true" } else { "false" }, output);
             }
             attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, output);
@@ -1196,7 +1223,8 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
             imported.push((detached.clone(), String::new()));
         }
         let Some(criteria) = &filter.criteria else { continue };
-        let include = filter.active && filter.start != 0 && criteria.clauses.iter().all(|rule| !rule.query.is_empty()) && !filter.matches.is_empty();
+        let include = filter.active && filter.start != 0 && criteria.clauses.iter().all(FilterClause::has_criterion)
+            && !filter.matches.is_empty();
         if let Some(original) = &filter.imported {
             imported.push((original.clone(), if include { filter_condition_xml(criteria, None, false, false) } else { String::new() }));
             continue;

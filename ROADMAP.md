@@ -70,6 +70,10 @@ encrypted files remain open.
 - Analyse filters the grid and groups tables, including two-axis summaries. Its text
   criteria or a single-column numeric comparison and resulting row visibility
   persist as a native ODS database filter and can be reopened and cleared.
+  **Is empty** and **Is not empty** distinguish blank cells from cells with
+  whitespace, zero, errors or formulas returning empty text. These criteria work
+  for in-place filtering and remembered copied results, and save as native ODS
+  empty and nonempty operators.
   Supported imports retain their database range. Combine conditions with flat
   AND/OR or match any group of AND conditions. Reapply a filter after changing
   its source values, as in OpenOffice.

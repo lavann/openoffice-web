@@ -117,6 +117,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const additional = $('additionalFilters'), join = $('filterJoin'), joinLabel = $('filterJoinLabel');
   const conditions = [{ field: filter, comparison, query, matchCase }];
   const textFilter = operator => operator === 'match' || operator === 'text-equal';
+  const blankFilter = operator => operator === 'empty' || operator === '!empty';
+  const hasFilterValue = ({ comparison, query }) => blankFilter(comparison.value) || query.value !== '';
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
@@ -162,12 +164,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   function showAutomaticRefresh() {
     $('autoFilterCopyLabel').hidden = !copyFilter || !rememberCopy.checked;
-    autoCopy.disabled = !rememberCopy.checked || uniqueCopy.checked || conditions.some(({ comparison }) => textFilter(comparison.value));
+    autoCopy.disabled = !rememberCopy.checked || uniqueCopy.checked || conditions.some(({ comparison }) =>
+      textFilter(comparison.value) || blankFilter(comparison.value));
   }
   rememberCopy.onchange = uniqueCopy.onchange = showAutomaticRefresh;
   applyPivot.hidden = !preset?.writePivot;
   function pivotLayout() {
-    if (!preset?.writePivot || conditions.length > 1 || query.value) return null;
+    if (!preset?.writePivot || conditions.length > 1 || conditions.some(hasFilterValue)) return null;
     if (axisIndices.has(Number(value.value))) return null;
     const fields = [group, pivot, value].map(select => headings[Number(select.value)]);
     const selected = [...fields, ...[secondRow, secondColumn].map(select => headings[Number(select.value)]).filter(Boolean)];
@@ -175,7 +178,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       ? fields : null;
   }
   function newPivotFields() {
-    if (!insertPivot || conditions.some(({ query }) => query.value)) return null;
+    if (!insertPivot || conditions.some(hasFilterValue)) return null;
     const indices = [group, pivot, value].map(select => Number(select.value));
     return indices.every(index => index >= 0) && new Set(indices).size === 3 ? indices : null;
   }
@@ -330,6 +333,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   function filterRows() {
     const predicates = conditions.map(({ field, comparison, query, matchCase }) => {
       const index = Number(field.value), operator = comparison.value;
+      if (blankFilter(operator)) {
+        if (index < 0) return null;
+        const empty = operator === 'empty';
+        return row => (row[index].kind === undefined) === empty;
+      }
       if (conditions.length > 1 && (index < 0 || !query.value)) return null;
       if (textFilter(operator)) {
         const fold = matchCase.checked ? value => value : value => value.toLowerCase();
@@ -374,8 +382,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
     insertButton.disabled = true;
     if (!matchesRow) {
-      status.textContent = conditions.length > 1 ? 'Choose a column and value for each condition.'
-        : 'Choose a column and enter a number.';
+      status.textContent = conditions.length > 1 ? 'Complete each filter condition.'
+        : blankFilter(comparison.value) ? 'Choose a column for this condition.' : 'Choose a column and enter a number.';
       currentMask = '';
       table.replaceChildren();
       return;
@@ -513,7 +521,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   function selectedClauses() {
     return conditions.map(({ field, comparison, query, matchCase }) => ({
-      field: Number(field.value), operator: comparison.value, query: query.value,
+      field: Number(field.value), operator: comparison.value,
+      query: blankFilter(comparison.value) ? '' : query.value,
       caseSensitive: textFilter(comparison.value) && matchCase.checked,
     }));
   }
@@ -583,7 +592,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   for (const select of [group, pivot, value, secondRow, secondColumn]) select.onchange = () => { showPageFields(); update(); };
   function setFilterInput({ comparison, query, matchCase }) {
     const text = textFilter(comparison.value);
-    query.type = text ? 'search' : 'number';
+    const blank = blankFilter(comparison.value);
+    if (!blank) query.type = text ? 'search' : 'number';
+    query.disabled = query.parentElement.hidden = blank;
     query.placeholder = text ? 'All values' : '';
     matchCase.parentElement.hidden = !text;
   }
