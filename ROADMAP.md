@@ -67,8 +67,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   grand totals and preserves any Filter header. A text page field can be added,
   changed or removed. Select an individual item or All items and the report resizes to fit.
   Saved pivots with two fields on either or both axes can refresh the default
-  layout with automatic subtotals or multiple saved Sum, Count numbers, Average,
-  Min and Max calculations on either outer field. Crossing cells follow the
+  layout with automatic subtotals or multiple saved Sum, Count, Count numbers,
+  Average, Min, Max and Product calculations on either outer field. Crossing cells follow the
   native function rules. Subtotal and grand averages use the source counts,
   and numeric axis labels stay numeric.
   Column, horizontal bar and

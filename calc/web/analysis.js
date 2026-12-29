@@ -18,11 +18,13 @@ function comparePivotParts(left, right) {
 const pivotPartsKey = parts => JSON.stringify(parts.map(({ text, number }) => [text, number]));
 const samePivotPart = (left, right) => left.text === right.text && left.number === right.number;
 
-const emptyPivotStats = () => ({ count: 0, total: 0, min: Infinity, max: -Infinity });
+const emptyPivotStats = () => ({ count: 0, countValues: 0, total: 0, product: 1, min: Infinity, max: -Infinity });
 
 function combinePivotStats(target, source) {
   target.count += source.count;
+  target.countValues += source.countValues;
   target.total += source.total;
+  target.product *= source.product;
   target.min = Math.min(target.min, source.min);
   target.max = Math.max(target.max, source.max);
   return target;
@@ -40,7 +42,8 @@ function pivotAxisEntries(keys, labels, subtotals, measure) {
     const members = keys.slice(start, index + 1);
     for (const subtotal of subtotals) {
       const method = subtotal === 'Auto' ? null : subtotal;
-      const caption = method ? `${method} - ${measure}` : 'Result';
+      const label = method === 'Count values' ? 'Count' : method;
+      const caption = label ? `${label} - ${measure}` : 'Result';
       const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' ' + caption : '', number: null }));
       expanded.push({ parts, keys: members, method, functionCount: subtotals.length });
     }
@@ -311,10 +314,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (!groupStats.has(category)) {
         groupStats.set(category, emptyPivotStats());
       }
-      const stats = groupStats.get(category), amount = row[valueIndex].number;
+      const stats = groupStats.get(category), cell = row[valueIndex], amount = cell.number;
+      if (cell.kind) stats.countValues++;
       if (amount !== null) {
         stats.count++;
         stats.total += amount;
+        stats.product *= amount;
         stats.min = Math.min(stats.min, amount);
         stats.max = Math.max(stats.max, amount);
       }
@@ -350,6 +355,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const showAggregate = (stats, aggregation = method) => {
       let result = stats.total;
       if (aggregation === 'Count') result = stats.count;
+      if (aggregation === 'Count values') result = stats.countValues || NaN;
+      if (aggregation === 'Product') result = stats.count ? stats.product : NaN;
       if (aggregation === 'Average') result = stats.total / stats.count;
       if (aggregation === 'Min') result = stats.min;
       if (aggregation === 'Max') result = stats.max;
