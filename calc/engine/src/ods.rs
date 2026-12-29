@@ -2,7 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, ChartScale, ChartSeries, ChartSeriesLayout, ChartSeriesRange, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
+use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, ChartScale, ChartSeries, ChartSeriesLayout, ChartSeriesRange, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, PivotPageEdit, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
 use std::borrow::Cow;
@@ -4985,6 +4985,7 @@ pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Are
 pub(crate) enum PivotLayout<'a> {
     OriginalAxes { swapped: bool, value: Option<&'a str> },
     Assigned([&'a str; 3]),
+    SelectedPage { fields: [&'a str; 3], name: &'a str, selected: Option<&'a str> },
 }
 
 const PIVOT_AXES: [&str; 3] = ["row", "column", "data"];
@@ -5003,6 +5004,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     let mut source_area = None;
     let mut current = None;
     let mut fields = None;
+    let mut page = None;
     let resolve = |raw: &str, collapse: bool| {
         let moved = map_address(raw, wb, wb.line_ops(), collapse);
         let (begin, end) = formula::parse_odf_address(moved.as_deref().unwrap_or(raw), &|s| wb.sheet_index(s))?;
@@ -5031,6 +5033,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                     let mut children = Reader::new(contents);
                     let mut axes = [Vec::new(), Vec::new(), Vec::new()];
                     let mut choices = Vec::new();
+                    let mut pages = Vec::new();
                     while let Some(child) = children.next()? {
                         if let Ev::Start { name, attrs, empty } = child {
                             if name == "table:source-cell-range" {
@@ -5041,7 +5044,7 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                                 && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
                             {
                                 let orientation = xml::attr(attrs, "table:orientation");
-                                if layout.is_some() && orientation.as_deref().is_some_and(|axis| axis != "hidden" && !PIVOT_AXES.contains(&axis)) {
+                                if layout.is_some() && orientation.as_deref().is_some_and(|axis| !matches!(axis, "hidden" | "page") && !PIVOT_AXES.contains(&axis)) {
                                     return Err("This native pivot has an unsupported field orientation.".into());
                                 }
                                 let field = xml::attr(attrs, "table:source-field-name");
@@ -5051,7 +5054,11 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                                     }
                                     axes[index].push(field.clone());
                                 }
-                                if let Some(field) = field { choices.push(field); }
+                                if orientation.as_deref() == Some("page") {
+                                    pages.push(field);
+                                } else if let Some(field) = field {
+                                    choices.push(field);
+                                }
                             }
                             if !empty { children.skip()?; }
                         }
@@ -5065,14 +5072,20 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                         };
                         let current_value = wb.resized_pivots.get(table_name.as_ref()).and_then(|edit| edit.fields)
                             .and_then(|fields| wb.pivot_field_name(fields[2]));
+                        let source = source_area.ok_or("The native pivot has an unreadable source range.")?;
                         let requested = match layout {
                             PivotLayout::Assigned(names) => *names,
+                            PivotLayout::SelectedPage { fields, name, selected } => {
+                                let [Some(saved)] = pages.as_slice() else { return Err("Choose a pivot with one saved page field.".into()); };
+                                if saved.as_ref() != *name { return Err("The saved pivot page field has changed.".into()); }
+                                page = Some(pivot_page_selection(wb, source, name, *selected)?);
+                                *fields
+                            }
                             PivotLayout::OriginalAxes { swapped, value: new_value } => {
                                 let (row, column) = if *swapped { (column, row) } else { (row, column) };
                                 [row, column, new_value.or(current_value.as_deref()).unwrap_or(value)]
                             }
                         };
-                        let source = source_area.ok_or("The native pivot has an unreadable source range.")?;
                         fields = Some(pivot_source_fields(wb, source, requested, &choices)?);
                     }
                 } else if areas_overlap(target, footprint) {
@@ -5090,7 +5103,29 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     if areas_overlap(source, footprint) {
         return Err("The resized report would overlap its source range.".into());
     }
-    wb.resize_pivot(name, old, new, data, method, fields)
+    wb.resize_pivot(name, old, new, data, method, fields, page)
+}
+
+fn pivot_heading_column(wb: &Workbook, source: Area, name: &str) -> Option<u32> {
+    let mut matches = (source.c1..=source.c2).filter(|&col| {
+        matches!(wb.value_at(source.sheet, source.r1, col), Value::Text(text) if text.as_ref() == name)
+    });
+    match (matches.next(), matches.next()) {
+        (Some(column), None) => Some(column),
+        _ => None,
+    }
+}
+
+fn pivot_page_selection(wb: &Workbook, source: Area, name: &str, selected: Option<&str>) -> Result<PivotPageEdit, String> {
+    let column = pivot_heading_column(wb, source, name).ok_or("Choose a pivot page field with a unique source heading.")?;
+    if let Some(item) = selected {
+        let matches = source.r1 < source.r2 && wb.sheets[source.sheet as usize].cols.get(column as usize).is_some_and(|col| {
+            col.slice(source.r1 + 1, source.r2).1.iter()
+                .any(|cell| matches!(wb.cell_value(cell), Value::Text(text) if text.as_ref() == item))
+        });
+        if item.is_empty() || !matches { return Err("Choose an existing text item from the pivot page field.".into()); }
+    }
+    Ok(PivotPageEdit { field: crate::workbook::cell_key(source.sheet, source.r1, column), selected: selected.map(Into::into) })
 }
 
 fn pivot_source_fields(wb: &Workbook, source: Area, names: [&str; 3], choices: &[Cow<'_, str>]) -> Result<[u64; 3], String> {
@@ -5099,12 +5134,7 @@ fn pivot_source_fields(wb: &Workbook, source: Area, names: [&str; 3], choices: &
         if name.is_empty() || names[..index].contains(&name) || choices.iter().filter(|field| field.as_ref() == name).count() != 1 {
             return Err("Choose three distinct fields defined by this pivot.".into());
         }
-        let mut matches = (source.c1..=source.c2).filter(|&col| {
-            matches!(wb.value_at(source.sheet, source.r1, col), Value::Text(text) if text.as_ref() == name)
-        });
-        let (Some(column), None) = (matches.next(), matches.next()) else {
-            return Err("Choose pivot fields with unique source headings.".into());
-        };
+        let column = pivot_heading_column(wb, source, name).ok_or("Choose pivot fields with unique source headings.")?;
         fields[index] = crate::workbook::cell_key(source.sheet, source.r1, column);
     }
     Ok(fields)
@@ -5137,12 +5167,16 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                     copied = start + reader.pos();
                 }
                 if !empty {
-                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.fields.is_some()) {
+                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.fields.is_some() || edit.page.is_some()) {
                         let names = edit.fields.map(|keys| keys.map(|key| wb.pivot_field_name(key)));
                         if names.as_ref().is_some_and(|names| names.iter().any(Option::is_none)) {
                             return Err("A selected pivot field no longer has a source heading.".into());
                         }
+                        let page_name = edit.page.as_ref().map(|page| wb.pivot_field_name(page.field)
+                            .ok_or("The pivot page field no longer has a source heading.")).transpose()?;
+                        let selection = edit.page.as_ref().and_then(|page| page.selected.as_deref());
                         let mut written = [false; 3];
+                        let mut page_written = false;
                         loop {
                             let child = start + reader.pos();
                             match reader.next()? {
@@ -5152,6 +5186,12 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                     {
                                         let old_axis = xml::attr(attrs, "table:orientation");
                                         let field_name = xml::attr(attrs, "table:source-field-name");
+                                        let selected_page = old_axis.as_deref() == Some("page") && page_name.is_some()
+                                            && field_name.as_deref() == page_name.as_deref();
+                                        if selected_page {
+                                            if page_written { return Err("The pivot page field matches multiple saved fields.".into()); }
+                                            page_written = true;
+                                        }
                                         let new_axis = if let Some(names) = &names {
                                             if let Some(index) = names.iter().position(|name| name.as_deref() == field_name.as_deref()) {
                                                 if written[index] { return Err("A selected pivot field matches multiple saved fields.".into()); }
@@ -5164,17 +5204,21 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                             }
                                         } else { None };
                                         let method = edit.method.filter(|_| new_axis.or(old_axis.as_deref()) == Some("data"));
-                                        if new_axis.is_some() || method.is_some() {
+                                        if new_axis.is_some() || method.is_some() || selected_page {
                                             output.push_str(&xml[copied..child]);
                                             start_tag(name, attrs, &|key| {
                                                 (new_axis.is_some() && key == "table:orientation")
                                                     || (method.is_some() && key == "table:function")
+                                                    || (selected_page && key == "table:selected-page")
                                             }, &mut output);
                                             if let Some(axis) = new_axis {
                                                 attr("table:orientation", axis, &mut output);
                                             }
                                             if let Some(method) = method {
                                                 attr("table:function", PIVOT_METHODS[method as usize], &mut output);
+                                            }
+                                            if let Some(item) = selection.filter(|_| selected_page) {
+                                                attr("table:selected-page", item, &mut output);
                                             }
                                             output.push_str(if empty { "/>" } else { ">" });
                                             copied = start + reader.pos();
@@ -5188,6 +5232,9 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                         }
                         if names.is_some() && written != [true; 3] {
                             return Err("A selected pivot field no longer matches its saved source heading.".into());
+                        }
+                        if page_name.is_some() && !page_written {
+                            return Err("The pivot page field no longer matches its saved source heading.".into());
                         }
                     } else {
                         reader.skip()?;

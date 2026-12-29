@@ -266,7 +266,8 @@ const CalcDisplay = (() => {
         && attr(node, 'table', 'is-data-layout-field') !== 'true');
       const select = axis => fields.filter(node => attr(node, 'table', 'orientation') === axis);
       const rows = select('row'), columns = select('column'), values = select('data');
-      if (rows.length !== 1 || columns.length !== 1 || values.length !== 1 || select('page').length) return [];
+      const pages = select('page');
+      if (rows.length !== 1 || columns.length !== 1 || values.length !== 1 || pages.length > 1) return [];
       const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
         [attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
@@ -277,7 +278,8 @@ const CalcDisplay = (() => {
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
-        availableFields: fields.map(field => attr(field, 'table', 'source-field-name')).filter(Boolean),
+        availableFields: fields.filter(field => field !== pages[0]).map(field => attr(field, 'table', 'source-field-name')).filter(Boolean),
+        page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         method,
       }];
     });
