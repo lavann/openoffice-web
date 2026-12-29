@@ -1274,18 +1274,22 @@ fn subtotal_rules_xml(settings: &SubtotalSettings) -> String {
     if !settings.ascending {
         attr("table:order", "descending", &mut output);
     }
-    output.push_str("/><table:subtotal-rule");
+    output.push_str("/>");
     let first = settings.result_area.c1;
-    attr("table:group-by-field-number", &(settings.group - first).to_string(), &mut output);
-    output.push('>');
     let functions = ["average", "countnums", "count", "max", "min", "product", "stdev", "stdevp", "sum", "var", "varp"];
-    for &(column, code) in &settings.columns {
-        output.push_str("<table:subtotal-field");
-        attr("table:field-number", &(column - first).to_string(), &mut output);
-        attr("table:function", functions[code as usize - 1], &mut output);
-        output.push_str("/>");
+    for &group in &settings.groups {
+        output.push_str("<table:subtotal-rule");
+        attr("table:group-by-field-number", &(group - first).to_string(), &mut output);
+        output.push('>');
+        for &(column, code) in &settings.columns {
+            output.push_str("<table:subtotal-field");
+            attr("table:field-number", &(column - first).to_string(), &mut output);
+            attr("table:function", functions[code as usize - 1], &mut output);
+            output.push_str("/>");
+        }
+        output.push_str("</table:subtotal-rule>");
     }
-    output.push_str("</table:subtotal-rule></table:subtotal-rules>");
+    output.push_str("</table:subtotal-rules>");
     output
 }
 

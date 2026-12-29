@@ -666,7 +666,7 @@ pub(crate) struct SubtotalSettings {
     pub database_area: Area,
     pub result_area: Area,
     pub detail_groups: Vec<(u32, u32)>,
-    pub group: u32,
+    pub groups: Vec<u32>,
     pub columns: Vec<(u32, u8)>,
     pub ascending: bool,
     pub case_sensitive: bool,
@@ -690,7 +690,9 @@ impl SubtotalSettings {
             for area in [&mut self.database_area, &mut self.result_area] {
                 (area.c1, area.c2) = op.span(area.c1, area.c2)?;
             }
-            self.group = op.index(self.group)?;
+            for group in &mut self.groups {
+                *group = op.index(*group)?;
+            }
             self.columns.retain_mut(|(col, _)| {
                 let Some(new_col) = op.index(*col) else { return false };
                 *col = new_col;
@@ -2824,10 +2826,17 @@ impl Workbook {
     pub fn insert_group_subtotals(&mut self, area: Area, group: u32, columns: &[(u32, u8)],
         ascending: bool, case_sensitive: bool,
     ) -> Result<usize, String> {
+        self.insert_subtotals_by(area, &[group], columns, ascending, case_sensitive)
+    }
+
+    pub(crate) fn insert_subtotals_by(&mut self, area: Area, group_columns: &[u32], columns: &[(u32, u8)],
+        ascending: bool, case_sensitive: bool,
+    ) -> Result<usize, String> {
         self.check_editable(area.sheet, area.r2, area.c2)?;
         let in_table = |column| (area.c1..=area.c2).contains(&column);
-        if area.r1 >= area.r2 || !in_table(group) || columns.is_empty()
-            || columns.iter().any(|&(col, function)| !in_table(col) || col == group || !(1..=11).contains(&function))
+        if area.r1 >= area.r2 || group_columns.is_empty() || columns.is_empty()
+            || group_columns.iter().enumerate().any(|(i, &col)| !in_table(col) || group_columns[..i].contains(&col))
+            || columns.iter().any(|&(col, function)| !in_table(col) || group_columns.contains(&col) || !(1..=11).contains(&function))
         {
             return Err("Choose a group column and at least one other column to subtotal.".into());
         }
@@ -2854,42 +2863,65 @@ impl Workbook {
         if self.unreadable_formulas() != 0 {
             return Err("This workbook contains formulas whose references cannot be updated when subtotal rows are inserted.".into());
         }
-        if !matches!(self.value_at(area.sheet, area.r1, group), Value::Text(text) if !text.is_empty()) {
-            return Err("The group column needs a heading.".into());
+        for &group in group_columns {
+            if !matches!(self.value_at(area.sheet, area.r1, group), Value::Text(text) if !text.is_empty()) {
+                return Err("Each group column needs a heading.".into());
+            }
         }
         self.check_array_edit(data)?;
         let mut keys: Vec<_> = (data.r1..=data.r2).map(|row| {
-            let value = self.value_at(data.sheet, row, group);
-            let label = self.cell(data.sheet, row, group).map(|cell| self.display_cell(cell).0).unwrap_or_default();
-            (value, label)
+            group_columns.iter().map(|&group| {
+                let value = self.value_at(data.sheet, row, group);
+                let label = self.cell(data.sheet, row, group).map(|cell| self.display_cell(cell).0).unwrap_or_default();
+                (value, label)
+            }).collect::<Vec<_>>()
         }).collect();
         let compare = |x: &Value, y: &Value| compare_sort_values(x, y, ascending, case_sensitive);
-        keys.sort_by(|(x, _), (y, _)| compare(x, y));
-        let mut groups = Vec::new();
-        let mut start = 0;
+        keys.sort_by(|left, right| left.iter().zip(right).map(|((a, _), (b, _))| compare(a, b))
+            .find(|ordering| !ordering.is_eq()).unwrap_or(std::cmp::Ordering::Equal));
+        struct SubtotalRow<'a> {
+            start: u32,
+            end: u32,
+            group: u32,
+            label: &'a str,
+        }
+        let mut subtotals = Vec::new();
+        let mut starts = vec![0; group_columns.len()];
         for end in 1..=keys.len() {
-            if end == keys.len() || !compare(&keys[start].0, &keys[end].0).is_eq() {
-                groups.push((data.r1 + start as u32, data.r1 + end as u32, keys[start].1.as_str()));
-                start = end;
+            let shared = keys.get(end).map_or(0, |next| keys[end - 1].iter().zip(next)
+                .take_while(|((a, _), (b, _))| compare(a, b).is_eq()).count());
+            // Finish inner groups first when several groups end on the same source row.
+            for level in (shared..group_columns.len()).rev() {
+                let start = std::mem::replace(&mut starts[level], end);
+                subtotals.push(SubtotalRow {
+                    start: data.r1 + start as u32,
+                    end: data.r1 + end as u32,
+                    group: group_columns[level],
+                    label: keys[start][level].1.as_str(),
+                });
             }
         }
-        if groups.len() > MAX_UNDO_STEPS {
+        if subtotals.len() > MAX_UNDO_STEPS {
             return Err(format!("This operation supports up to {} distinct subtotal groups.", MAX_UNDO_STEPS));
         }
         // Every inserted group row also moves the cells below it and their undo records.
         let changed_cells = cell_count.saturating_add(self.edited.len());
-        if changed_cells.saturating_mul(groups.len()) > 5 * MAX_UNDO_CELLS {
+        if changed_cells.saturating_mul(subtotals.len()) > 5 * MAX_UNDO_CELLS {
             return Err("The subtotal rows would move too many cells in one undoable operation.".into());
         }
-        if used_rows + groups.len() as u32 + 1 > MAX_ROW {
+        if used_rows + subtotals.len() as u32 + 1 > MAX_ROW {
             return Err("The subtotal rows would push populated cells off the sheet.".into());
         }
-        let mut steps = Vec::with_capacity(groups.len() + 2);
-        self.sort_cells(data, &[(group, ascending)], case_sensitive)?;
+        let mut steps = Vec::with_capacity(subtotals.len() + 2);
+        let sort: Vec<_> = group_columns.iter().map(|&group| (group, ascending)).collect();
+        self.sort_cells(data, &sort, case_sensitive)?;
         steps.push(Step::Cells(std::mem::take(&mut self.current)));
-        for (index, &(_, end, _)) in groups.iter().enumerate().rev() {
-            let count = if index + 1 == groups.len() { 2 } else { 1 };
-            let operation = LineOp { sheet: data.sheet, rows: true, at: end, n: count, insert: true };
+        let mut next = subtotals.len();
+        while next > 0 {
+            let end = subtotals[next - 1].end;
+            let first = subtotals[..next].partition_point(|subtotal| subtotal.end < end);
+            let count = next - first + usize::from(next == subtotals.len());
+            let operation = LineOp { sheet: data.sheet, rows: true, at: end, n: count as u32, insert: true };
             match self.edit_lines_step(operation) {
                 Ok(step) => steps.push(step),
                 Err(error) => {
@@ -2897,33 +2929,35 @@ impl Workbook {
                     return Err(error);
                 }
             }
+            next = first;
         }
         let suffixes = ["", "Average", "Count", "Count", "Max", "Min", "Product",
             "StDev", "StDev", "Sum", "Var", "Var"];
-        let suffix = if columns.iter().all(|&(_, code)| code == columns[0].1) {
+        let suffix = if columns.len() == 1 {
             suffixes[columns[0].1 as usize]
         } else {
             "Result"
         };
-        for (offset, &(start, end, label)) in groups.iter().enumerate() {
-            let offset = offset as u32;
-            let group_label = if label.is_empty() { "(empty)" } else { label };
+        let mut detail_groups = Vec::with_capacity(subtotals.len());
+        for (offset, subtotal) in subtotals.iter().enumerate() {
+            let start = subtotal.start + subtotals.partition_point(|earlier| earlier.end <= subtotal.start) as u32;
+            let end = subtotal.end + offset as u32;
+            let group_label = if subtotal.label.is_empty() { "(empty)" } else { subtotal.label };
             let label = format!("{group_label} {suffix}");
-            self.write_subtotal_row(data.sheet, end + offset, start + offset, group, &label, columns);
+            self.write_subtotal_row(data.sheet, end, start, subtotal.group, &label, columns);
+            detail_groups.push((start, end));
         }
-        let last = data.r2 + groups.len() as u32 + 1;
-        self.write_subtotal_row(data.sheet, last, data.r1, group, "Grand Total", columns);
+        let last = data.r2 + subtotals.len() as u32 + 1;
+        self.write_subtotal_row(data.sheet, last, data.r1, group_columns[0], "Grand Total", columns);
         steps.push(Step::Cells(std::mem::take(&mut self.current)));
         steps.push(Step::SubtotalSettings(self.subtotal_settings.clone()));
         self.subtotal_settings.push(SubtotalSettings {
             // The existing range already follows the data during the insertions.
-            // It ends before the final group subtotal and grand total rows.
-            database_area: Area { r2: last - 2, ..area },
+            // The final subtotal at each level and the grand total follow its last data row.
+            database_area: Area { r2: last - group_columns.len() as u32 - 1, ..area },
             result_area: Area { r2: last, ..area },
-            detail_groups: groups.iter().enumerate().map(|(offset, &(start, end, _))| {
-                (start + offset as u32, end + offset as u32)
-            }).collect(),
-            group,
+            detail_groups,
+            groups: group_columns.to_vec(),
             columns: columns.to_vec(),
             ascending,
             case_sensitive,

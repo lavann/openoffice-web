@@ -2203,6 +2203,7 @@
       return;
     }
     const cells = new Map(), dialog = $('subtotalDialog'), group = $('subtotalGroup');
+    const secondGroup = $('subtotalSecondGroup');
     const status = $('subtotalStatus'), fields = $('subtotalFields'), apply = $('applySubtotals');
     await screenCells(source, range.r1, range.c1, 1, range.c2 - range.c1 + 1, cells);
     if (version !== documentVersion || sheet !== source) return;
@@ -2210,6 +2211,7 @@
       'Product', 'Sample standard deviation', 'Population standard deviation', 'Sum',
       'Sample variance', 'Population variance'];
     group.replaceChildren();
+    secondGroup.replaceChildren(new Option('None', '-1'));
     fields.replaceChildren();
     status.textContent = '';
     $('subtotalDirection').value = '1';
@@ -2219,6 +2221,7 @@
       const heading = cells.get(range.r1 * MAX_COL + col)?.text;
       const title = colName(col) + (heading ? ' · ' + heading : '');
       group.append(new Option(title, String(col)));
+      secondGroup.append(new Option(title, String(col)));
       const label = document.createElement('label'), select = document.createElement('select');
       select.append(...functions.map((name, index) => new Option(name, String(index))));
       label.append(title, ' ', select);
@@ -2226,9 +2229,11 @@
       selectors.push({ col, label, select });
     }
     group.value = String(clamp(sel.c, range.c1, range.c2));
-    group.onchange = () => {
+    group.onchange = secondGroup.onchange = () => {
+      if (secondGroup.value === group.value) secondGroup.value = '-1';
+      for (const option of secondGroup.options) option.disabled = option.value === group.value;
       for (const { col, label, select } of selectors) {
-        select.disabled = col === Number(group.value);
+        select.disabled = col === Number(group.value) || col === Number(secondGroup.value);
         label.hidden = select.disabled;
       }
     };
@@ -2245,8 +2250,11 @@
       }
       apply.disabled = true;
       try {
-        const result = await run('Inserted subtotals', () => send('wb_group_subtotals', enc.encode(columns.join('\n')),
-          source, range.r1, range.c1, range.r2, range.c2, Number(group.value),
+        const groups = [Number(group.value)];
+        if (secondGroup.value !== '-1') groups.push(Number(secondGroup.value));
+        const method = groups.length === 2 ? 'wb_nested_subtotals' : 'wb_group_subtotals';
+        const result = await run('Inserted subtotals', () => send(method, enc.encode(columns.join('\n')),
+          source, range.r1, range.c1, range.r2, range.c2, ...groups,
           Number($('subtotalDirection').value), Number($('subtotalCase').checked)));
         if (result < 0) status.textContent = msg.textContent;
         else {

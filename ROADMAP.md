@@ -50,14 +50,14 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Analyse restores the saved conditions and destination when reopening the source range.
   A remembered copy updates the saved output range and uses its recorded bounds
   to clear stale cells when fewer rows match.
-  Subtotals can sort a table by one field, insert live group and grand-total
-  formulas for several columns, and undo the whole worksheet operation at once.
+  Subtotals can sort a table by one or two fields, insert live subtotals at each
+  level and a grand total, and undo the whole worksheet operation at once.
   The ODS saves the grouping, calculations, sort direction and case setting in
   a native database range and writes row outlines OpenOffice can collapse.
   Use **Row outlines** to group selected rows or expand and collapse a saved or
   newly created group. Ungrouping keeps the rows' visibility and promotes any
   nested groups. The changes save back to ODS. Grouping across saved row container
-  boundaries and subtotaling by multiple fields remain open.
+  boundaries, a third subtotal level and separate calculations per level remain open.
   Automatic refresh of filter outputs remains open. Supported
   two-axis pivots update values, labels and aggregation in place. One row,
   one column and one value field can be reassigned from the saved source fields.
