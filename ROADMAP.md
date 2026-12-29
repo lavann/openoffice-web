@@ -41,6 +41,8 @@ encrypted files remain open.
   line breaks. The layout follows the saved row height and column width. Saved
   top, middle and bottom alignment also applies to single-line cells.
   Text uses the saved cell rotation angle.
+  Saved **Shrink to fit** reduces the displayed font for single-line text and
+  formatted numbers so they fit the current column width.
   Solid and double cell borders display with their saved sides and colours.
   Double borders use the stored inner and outer widths and gap.
   Scientific formats with one, two and three mantissa digits, calendar weeks and

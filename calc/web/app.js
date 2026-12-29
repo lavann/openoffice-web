@@ -713,23 +713,32 @@
     if (!shown) return;
     ctx.save();
     clipRect(x + 1, y + 1, cw - 2, ch - 2);
-    ctx.font = FONT;
-    if (appearance.family || appearance.size || appearance.weight || appearance.slant) {
-      const family = appearance.family ? appearance.family + ', system-ui, sans-serif' : 'system-ui, sans-serif';
-      ctx.font = `${appearance.slant || 'normal'} ${appearance.weight || 'normal'} ${appearance.size || 13}px ${family}`;
-    }
+    const styledFont = appearance.family || appearance.size || appearance.weight || appearance.slant;
+    const family = appearance.family ? appearance.family + ', system-ui, sans-serif'
+      : styledFont ? 'system-ui, sans-serif' : 'system-ui, "Segoe UI", sans-serif';
+    const fontStyle = styledFont ? `${appearance.slant || 'normal'} ${appearance.weight || 'normal'}` : 'normal normal';
+    let fontSize = appearance.size || 13;
+    ctx.font = styledFont ? `${fontStyle} ${fontSize}px ${family}` : FONT;
     ctx.fillStyle = formatted?.foreground || appearance.foreground || (kind === 'e' ? '#b3261e' : '#1f1f1f');
     ctx.textBaseline = 'middle';
     const align = appearance.align || (kind === 'n' ? 'right' : kind === 't' ? 'left' : 'center');
     ctx.textAlign = align;
-    if (kind === 'n' && ctx.measureText(shown).width > cw - 8) shown = '###';
     const wrapped = kind === 't' && appearance.wrap;
+    const fit = appearance.shrinkToFit && !wrapped && !appearance.rotation && !shown.includes('\n');
     const inset = wrapped ? 2 : 5;
+    if (fit) {
+      const width = ctx.measureText(shown).width, available = Math.max(1, cw - inset * 2);
+      if (width > available) {
+        fontSize = Math.max(1, fontSize * (available / width));
+        ctx.font = `${fontStyle} ${fontSize}px ${family}`;
+      }
+    }
+    if (kind === 'n' && ctx.measureText(shown).width > cw - 8) shown = '###';
     const tx = align === 'left' ? x + inset : align === 'right' ? x + cw - inset : x + cw / 2;
-    const step = Math.ceil((appearance.size || 13) * 1.18);
+    const step = Math.ceil(fontSize * 1.18);
     const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
     const textHeight = lines.length * step;
-    const vertical = appearance.vertical || (wrapped ? 'bottom' : 'middle');
+    const vertical = appearance.vertical || (wrapped || fit ? 'bottom' : 'middle');
     const firstY = vertical === 'top' ? y + 2 + step / 2
       : vertical === 'bottom' ? y + Math.max(2, ch - textHeight - 2) + step / 2
       : y + (ch - textHeight + step) / 2 + Number(!wrapped && !appearance.vertical);
@@ -746,7 +755,7 @@
       if (appearance.underline || appearance.strike) {
         const length = ctx.measureText(line).width;
         const start = align === 'left' ? textX : align === 'right' ? textX - length : textX - length / 2;
-        if (appearance.underline) ctx.fillRect(start, ty + (appearance.size || 13) * 0.33, length, 1);
+        if (appearance.underline) ctx.fillRect(start, ty + fontSize * 0.33, length, 1);
         if (appearance.strike) ctx.fillRect(start, ty, length, 1);
       }
     }
@@ -781,7 +790,7 @@
     const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
-    const fullText = !!display?.hasTextConditions || !!display?.hasWrappedCells || markInvalid;
+    const fullText = !!display?.hasTextConditions || !!display?.hasFittedCells || markInvalid;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
         windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells, fullText));
