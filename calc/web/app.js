@@ -656,6 +656,40 @@
     ctx.clip();
   }
 
+  function wrapCellLines(text, width, limit) {
+    const lines = [];
+    for (const paragraph of text.replace(/\r\n?/g, '\n').split('\n')) {
+      let line = '';
+      for (const token of paragraph.match(/[ \t]+|[^ \t]+/gu) || []) {
+        if (ctx.measureText(line + token).width <= width) {
+          line += token;
+          continue;
+        }
+        if (line.trim()) {
+          lines.push(line.trimEnd());
+          if (lines.length >= limit) return lines;
+        }
+        line = '';
+        const word = token.trimStart();
+        if (ctx.measureText(word).width <= width) {
+          line = word;
+          continue;
+        }
+        for (const letter of word) {
+          if (line && ctx.measureText(line + letter).width > width) {
+            lines.push(line);
+            if (lines.length >= limit) return lines;
+            line = '';
+          }
+          line += letter;
+        }
+      }
+      lines.push(line.trimEnd());
+      if (lines.length >= limit) break;
+    }
+    return lines;
+  }
+
   function paintCell(x, y, cw, ch, appearance, cell, shaded, active) {
     ctx.fillStyle = appearance.background && appearance.background !== 'transparent' ? appearance.background : '#fff';
     ctx.fillRect(x, y, cw, ch);
@@ -684,14 +718,25 @@
     const align = appearance.align || (kind === 'n' ? 'right' : kind === 't' ? 'left' : 'center');
     ctx.textAlign = align;
     if (kind === 'n' && ctx.measureText(shown).width > cw - 8) shown = '###';
-    const tx = align === 'left' ? x + 5 : align === 'right' ? x + cw - 5 : x + cw / 2;
-    const ty = y + ch / 2 + 1;
-    ctx.fillText(shown, tx, ty);
-    if (appearance.underline || appearance.strike) {
-      const length = ctx.measureText(shown).width;
-      const start = align === 'left' ? tx : align === 'right' ? tx - length : tx - length / 2;
-      if (appearance.underline) ctx.fillRect(start, ty + (appearance.size || 13) * 0.33, length, 1);
-      if (appearance.strike) ctx.fillRect(start, ty, length, 1);
+    const wrapped = kind === 't' && appearance.wrap;
+    const inset = wrapped ? 2 : 5;
+    const tx = align === 'left' ? x + inset : align === 'right' ? x + cw - inset : x + cw / 2;
+    const step = Math.ceil((appearance.size || 13) * 1.18);
+    const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
+    const textHeight = lines.length * step;
+    const firstY = !wrapped ? y + ch / 2 + 1
+      : appearance.vertical === 'top' ? y + 2 + step / 2
+      : appearance.vertical === 'middle' ? y + (ch - textHeight + step) / 2
+      : y + Math.max(2, ch - textHeight - 2) + step / 2;
+    for (const [i, line] of lines.entries()) {
+      const ty = firstY + i * step;
+      ctx.fillText(line, tx, ty);
+      if (appearance.underline || appearance.strike) {
+        const length = ctx.measureText(line).width;
+        const start = align === 'left' ? tx : align === 'right' ? tx - length : tx - length / 2;
+        if (appearance.underline) ctx.fillRect(start, ty + (appearance.size || 13) * 0.33, length, 1);
+        if (appearance.strike) ctx.fillRect(start, ty, length, 1);
+      }
     }
     ctx.restore();
   }
@@ -724,7 +769,7 @@
     const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
-    const fullText = !!display?.hasTextConditions || markInvalid;
+    const fullText = !!display?.hasTextConditions || !!display?.hasWrappedCells || markInvalid;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
         windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells, fullText));
@@ -780,7 +825,8 @@
           const width = xAt(endCol) - x, height = yAt(endRow) - y;
           if (width <= 0 || height <= 0) continue;
           const paintedCell = fullText && cell?.kind === 't'
-            ? { ...cell, text: cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
+            ? { ...cell, text: appearance.wrap ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
+              : cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
           paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;

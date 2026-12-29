@@ -37,6 +37,8 @@ encrypted files remain open.
 - Chromium and graphical OpenOffice 4.1.17 were captured side by side with the same
   styled ODS, before and after scrolling. The check covered saved widths, colours,
   the title's font and merge, selected number formats, and pinned rows and columns.
+  Cells with a saved wrap setting display multiple lines and retain explicit
+  line breaks. The layout follows the saved row height and column width.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles. Mixed
   and improper fractions preserve the saved digit widths and alignment spaces.
@@ -268,6 +270,9 @@ encrypted files remain open.
   revision a317031 opened the styled workbook in 2.50 s with an 83 ms maximum
   frame interval, built 300,000 orders in 3.04 s, and reached row 1,048,576 in
   18.91 s. The full-height edit took 2.35 s with a 17 ms maximum frame interval.
+  The saved-wrap build opened the styled workbook in 2.49 s, reached row
+  1,048,576 in 18.79 s and completed the full-height edit in 2.31 s. The edit's
+  maximum frame interval was 17 ms.
   Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given
