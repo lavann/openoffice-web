@@ -118,6 +118,7 @@ encrypted files remain open.
   Saved reports with one row field, one column field and several value fields can
   refresh the measures together with Data down the rows, or across the columns
   grouped by category or by measure.
+  Refresh preserves saved ascending or descending name order for pivot fields.
   Change the value field while retaining the saved row and column fields.
   Reassign primary fields and add, remove or replace second fields on either axis
   of a supported saved layout.

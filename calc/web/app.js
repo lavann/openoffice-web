@@ -1699,7 +1699,7 @@
     }, preset && {
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
       fixedLayout: !!preset.createdSource,
-      defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals,
+      defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals, fieldSort: preset.fieldSort,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
         const { headers, rows, method, fields, pageName, selectedPage, extraFields } = result;
@@ -2081,8 +2081,10 @@
         values.forEach((value, index) => addPivotObservation(columns.get(columnKey)[index], value));
       }
     }
-    const rows = [...rowGroups.values()].sort((left, right) => comparePivotParts([left.label], [right.label]));
-    const columns = [...columnLabels].sort(([, left], [, right]) => comparePivotParts([left], [right]));
+    const rowDirection = [pivot.fieldSort?.get(pivot.fields[0]) ?? 1];
+    const columnDirection = [pivot.fieldSort?.get(pivot.fields[1]) ?? 1];
+    const rows = [...rowGroups.values()].sort((left, right) => comparePivotParts([left.label], [right.label], rowDirection));
+    const columns = [...columnLabels].sort(([, left], [, right]) => comparePivotParts([left], [right], columnDirection));
     const { right, bottom } = pivot.grandTotals;
     const dataColumns = !across ? [] : dataFirst
       ? measures.flatMap((_, index) => columns.map((_, column) => [column, index]))
@@ -2270,9 +2272,12 @@
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
     if (!current()) return;
     const totals = preset.grandTotals;
-    const orderedRows = rows.slice(0, totals?.bottom ? -1 : rows.length).sort((a, b) => comparePivotLabels(a[0], b[0]));
+    const rowDirection = preset.fieldSort?.get(fields[0]) ?? 1;
+    const columnDirection = preset.fieldSort?.get(fields[1]) ?? 1;
+    const orderedRows = rows.slice(0, totals?.bottom ? -1 : rows.length).sort((a, b) => rowDirection * comparePivotLabels(a[0], b[0]));
     if (totals?.bottom) orderedRows.push(rows.at(-1));
-    const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers, comparePivotLabels);
+    const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers,
+      (left, right) => columnDirection * comparePivotLabels(left, right));
     if (totals?.right) sortedColumns.push({ label: headers.at(-1), index: headers.length - 1 });
     const changedMethod = method !== preset.method;
     const changedValue = fields[2] !== preset.fields[2];

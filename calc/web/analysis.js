@@ -3,14 +3,14 @@
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 const comparePivotLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
-function comparePivotParts(left, right) {
+function comparePivotParts(left, right, directions = []) {
   for (let index = 0; index < left.length; index++) {
     const a = left[index], b = right[index];
     let order;
     if (Number.isFinite(a.number) && Number.isFinite(b.number)) order = a.number - b.number;
     else if (Number.isFinite(a.number) !== Number.isFinite(b.number)) order = Number.isFinite(a.number) ? -1 : 1;
     else order = comparePivotLabels(a.text, b.text);
-    if (order) return order;
+    if (order) return order * (directions[index] ?? 1);
   }
   return 0;
 }
@@ -433,11 +433,16 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     copyButton.disabled = !copyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
-    if (multiAxis) columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right)));
-    else if (preset) columns.sort(comparePivotLabels);
     let orderedGroups = groups;
-    if (multiAxis) orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right)));
-    else if (preset) orderedGroups = [...groups].sort(([left], [right]) => comparePivotLabels(left, right));
+    const direction = index => preset?.fieldSort?.get(headings[index]) ?? 1;
+    if (multiAxis) {
+      const columnDirections = multiAxis.columns.map(direction), rowDirections = multiAxis.rows.map(direction);
+      columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right), columnDirections));
+      orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right), rowDirections));
+    } else if (preset) {
+      columns.sort((left, right) => direction(pivotIndex) * comparePivotLabels(left, right));
+      orderedGroups = [...groups].sort(([left], [right]) => direction(groupIndex) * comparePivotLabels(left, right));
+    }
     const measure = headings[valueIndex];
     axisColumns = multiAxis ? pivotAxisEntries(columns, categoryParts, multiAxis.columnSubtotals, measure) : null;
     axisRows = multiAxis ? pivotAxisEntries(orderedGroups.map(([key]) => key), groupParts, multiAxis.rowSubtotals, measure) : null;
