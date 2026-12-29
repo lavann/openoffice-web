@@ -2032,6 +2032,144 @@ fn outline_fits_containers(start: u32, end: u32, containers: &[(u32, u32)]) -> b
         || (first <= start && end <= last) || (start < first && last < end))
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct RowContainer {
+    name: &'static str,
+    opening: String,
+    start: u32,
+    end: u32,
+    position: usize,
+}
+
+fn movable_row_containers(xml: String, wb: &Workbook) -> Result<(String, Vec<Vec<RowContainer>>), String> {
+    let mut authored = vec![false; wb.sheets.len()];
+    for group in wb.row_outlines.iter().filter(|group| group.authored && !group.removed) {
+        authored[group.sheet as usize] = true;
+    }
+    let mut containers = vec![Vec::new(); wb.sheets.len()];
+    if !authored.contains(&true) || (!xml.contains("<table:table-header-rows") && !xml.contains("<table:table-rows")) {
+        return Ok((xml, containers));
+    }
+    let mut reader = Reader::new(&xml);
+    let mut output = String::new();
+    let mut copied = 0;
+    let mut row = 0u32;
+    let mut sheet = 0;
+    let mut active = Vec::<(RowContainer, usize)>::new();
+    loop {
+        let at = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", empty, .. } => {
+                row = 0;
+                active.clear();
+                if empty { sheet += 1; }
+            }
+            Ev::End { name: "table:table" } => sheet += 1,
+            Ev::Start { name: "table:table-row", attrs, empty } => {
+                let repeat = xml::attr(attrs, "table:number-rows-repeated").and_then(|n| n.parse().ok()).unwrap_or(1u32);
+                row = row.saturating_add(repeat.max(1));
+                if !empty { reader.skip()?; }
+            }
+            Ev::Start { name, empty: false, .. } if matches!(name, "table:table-rows" | "table:table-header-rows")
+                && authored.get(sheet).copied().unwrap_or(false) =>
+            {
+                let name = if name == "table:table-rows" { "table:table-rows" } else { "table:table-header-rows" };
+                output.push_str(&xml[copied..at]);
+                copied = reader.pos();
+                let section = RowContainer { name, opening: xml[at..copied].into(), start: row, end: row, position: at };
+                active.push((section, output.len()));
+            }
+            Ev::End { name: "table:table-rows" | "table:table-header-rows" } if !active.is_empty() => {
+                let (mut section, output_start) = active.pop().unwrap();
+                section.end = row;
+                output.push_str(&xml[copied..at]);
+                copied = reader.pos();
+                if section.start < section.end {
+                    containers[sheet].push(section);
+                } else {
+                    output.insert_str(output_start, &section.opening);
+                    output.push_str(&xml[at..copied]);
+                }
+            }
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    if copied == 0 {
+        return Ok((xml, containers));
+    }
+    for sheet in &mut containers {
+        sheet.sort_unstable_by_key(|section| section.position);
+    }
+    output.push_str(&xml[copied..]);
+    Ok((output, containers))
+}
+
+fn close_row_containers(open: &mut Vec<&RowContainer>, keep: usize, output: &mut String) {
+    for section in open.drain(keep..).rev() {
+        output.push_str("</");
+        output.push_str(section.name);
+        output.push('>');
+    }
+}
+
+fn restore_row_containers(xml: String, containers: &[Vec<RowContainer>]) -> Result<String, String> {
+    if containers.iter().all(Vec::is_empty) {
+        return Ok(xml);
+    }
+    let mut reader = Reader::new(&xml);
+    let mut output = String::new();
+    let mut copied = 0;
+    let mut sheet = 0;
+    let mut row = 0u32;
+    let mut sections: &[RowContainer] = &[];
+    let mut active = Vec::<&RowContainer>::new();
+    let mut open = Vec::<&RowContainer>::new();
+    loop {
+        let at = reader.pos();
+        let Some(event) = reader.next()? else { break };
+        match event {
+            Ev::Start { name: "table:table", empty, .. } => {
+                sections = if empty { &[] } else { containers.get(sheet).map_or(&[], Vec::as_slice) };
+                sheet += 1;
+                row = 0;
+                active.clear();
+            }
+            Ev::Start { name: "table:table-row-group", .. } | Ev::End { name: "table:table-row-group" | "table:table" } => {
+                if !open.is_empty() {
+                    output.push_str(&xml[copied..at]);
+                    close_row_containers(&mut open, 0, &mut output);
+                    copied = at;
+                }
+            }
+            Ev::Start { name: "table:table-row", attrs, empty } => {
+                active.retain(|section| row < section.end);
+                while let Some((section, rest)) = sections.split_first() {
+                    if section.start > row { break; }
+                    sections = rest;
+                    if row < section.end { active.push(section); }
+                }
+                let keep = open.iter().zip(&active).take_while(|(old, new)| old == new).count();
+                if keep != open.len() || keep != active.len() {
+                    output.push_str(&xml[copied..at]);
+                    close_row_containers(&mut open, keep, &mut output);
+                    for section in &active[keep..] { output.push_str(&section.opening); }
+                    open.extend_from_slice(&active[keep..]);
+                    copied = at;
+                }
+                let repeat = xml::attr(attrs, "table:number-rows-repeated").and_then(|n| n.parse().ok()).unwrap_or(1u32);
+                row = row.saturating_add(repeat.max(1));
+                if !empty { reader.skip()?; }
+            }
+            Ev::Start { name, empty: false, .. } if SKIPPED.contains(&name) => reader.skip()?,
+            _ => {}
+        }
+    }
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
 fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>>, String> {
     let mut edges = vec![Vec::new(); wb.sheets.len()];
     let authored = || wb.row_outlines.iter().filter(|group| group.authored && !group.removed
@@ -2142,6 +2280,8 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
     {
         return Ok(xml);
     }
+    // OpenOffice splits repeat-title and row containers at outline edges, preserving their row spans.
+    let (xml, containers) = movable_row_containers(xml, wb)?;
     let outlines = row_outline_edges(&xml, wb)?;
     let templates = if wb.heights.is_empty() { HashMap::new() } else {
         let before_body = xml.find("<office:body").unwrap_or(xml.len());
@@ -2354,7 +2494,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
             }
         }
     }
-    Ok(output)
+    restore_row_containers(output, &containers)
 }
 
 pub fn save(wb: &Workbook) -> Vec<u8> {
