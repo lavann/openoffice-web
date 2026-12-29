@@ -1246,7 +1246,8 @@ impl<'a> Ctx<'a> {
             return true;
         }
         match expr {
-            Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_) | Expr::Func(F::If, _) => true,
+            Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
+            | Expr::Func(F::If | F::Index, _) => true,
             Expr::Func(function, _) => Self::array_cell_arity(*function).is_some()
                 || Self::lookup_arity(*function).is_some(),
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
@@ -1387,6 +1388,7 @@ impl<'a> Ctx<'a> {
                 }).collect()).collect())
             }
             Expr::Func(F::If, args) => self.native_if(args),
+            Expr::Func(F::Index, args) => self.native_index(args),
             _ => {
                 if let Some(values) = self.matrix(expr)? {
                     return Ok(values);
@@ -1397,6 +1399,51 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+    }
+
+    fn index_position(&self, args: &[Expr], rows: usize, columns: usize) -> Result<(usize, usize), u16> {
+        let mut row = self.opt_num(args, 1, 0.0)?.floor();
+        let mut column = self.opt_num(args, 2, 0.0)?.floor();
+        if args.len() == 2 && rows == 1 && columns > 1 {
+            column = row;
+            row = 0.0;
+        }
+        if row < 0.0 || column < 0.0 || row > rows as f64 || column > columns as f64 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        Ok((row as usize, column as usize))
+    }
+
+    fn index_range(&self, args: &[Expr]) -> Result<Area, u16> {
+        let source = self.range(&args[0])?;
+        let rows = (source.r2 - source.r1 + 1) as usize;
+        let columns = (source.c2 - source.c1 + 1) as usize;
+        let (row, column) = self.index_position(args, rows, columns)?;
+        let mut output = source;
+        if row > 0 {
+            output.r1 = source.r1 + row as u32 - 1;
+            output.r2 = output.r1;
+        }
+        if column > 0 {
+            output.c1 = source.c1 + column as u32 - 1;
+            output.c2 = output.c1;
+        }
+        Ok(output)
+    }
+
+    fn native_index(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {
+        argc(args, 1, 3)?;
+        let Some(matrix) = self.matrix(&args[0])? else {
+            return self.matrix_range(self.index_range(args)?);
+        };
+        let rows = matrix.len();
+        let columns = matrix[0].len();
+        let (row, column) = self.index_position(args, rows, columns)?;
+        let row_count = if row == 0 { rows } else { 1 };
+        let column_count = if column == 0 { columns } else { 1 };
+        Ok(matrix.into_iter().skip(row.saturating_sub(1)).take(row_count).map(|items| {
+            items.into_iter().skip(column.saturating_sub(1)).take(column_count).collect()
+        }).collect())
     }
 
     fn computed_matrix(expr: &Expr) -> bool {
@@ -3083,36 +3130,10 @@ impl<'a> Ctx<'a> {
             Index => {
                 argc(a, 1, 3)?;
                 if let Some(matrix) = self.matrix(&a[0])? {
-                    let mut row = self.opt_num(a, 1, 0.0)?.floor();
-                    let mut col = self.opt_num(a, 2, 0.0)?.floor();
-                    if a.len() == 2 && matrix.len() == 1 && matrix[0].len() > 1 {
-                        col = row;
-                        row = 0.0;
-                    }
-                    if row < 0.0 || col < 0.0 || row > matrix.len() as f64 || col > matrix[0].len() as f64 {
-                        return Err(err::ILLEGAL_ARGUMENT);
-                    }
-                    return Ok(Arg::V(matrix[(row as usize).saturating_sub(1)][(col as usize).saturating_sub(1)].clone()));
+                    let (row, column) = self.index_position(a, matrix.len(), matrix[0].len())?;
+                    return Ok(Arg::V(matrix[row.saturating_sub(1)][column.saturating_sub(1)].clone()));
                 }
-                let t = self.range(&a[0])?;
-                let mut r = self.opt_num(a, 1, 0.0)?.floor();
-                let mut c = self.opt_num(a, 2, 0.0)?.floor();
-                if a.len() == 2 && t.r1 == t.r2 && t.c1 != t.c2 {
-                    c = r;
-                    r = 0.0;
-                }
-                let (rows, cols) = ((t.r2 - t.r1 + 1) as f64, (t.c2 - t.c1 + 1) as f64);
-                if r < 0.0 || c < 0.0 || r > rows || c > cols {
-                    return Err(err::ILLEGAL_ARGUMENT);
-                }
-                let (r, c) = (r as u32, c as u32);
-                Ok(Arg::R(Area {
-                    sheet: t.sheet,
-                    r1: if r == 0 { t.r1 } else { t.r1 + r - 1 },
-                    r2: if r == 0 { t.r2 } else { t.r1 + r - 1 },
-                    c1: if c == 0 { t.c1 } else { t.c1 + c - 1 },
-                    c2: if c == 0 { t.c2 } else { t.c1 + c - 1 },
-                }))
+                self.index_range(a).map(Arg::R)
             }
             Choose => {
                 argc(a, 2, 255)?;

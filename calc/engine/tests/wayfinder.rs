@@ -3075,6 +3075,43 @@ fn explicit_date_and_time_arrays_use_native_serials_and_clock_rollover() {
 }
 
 #[test]
+fn explicit_index_arrays_keep_whole_selected_rows_and_columns() {
+    let mut wb = Workbook::new();
+    for (row, fields) in [[1, 2, 3], [4, 5, 6], [7, 8, 9]].iter().enumerate() {
+        for (column, value) in fields.iter().enumerate() {
+            wb.set_input(0, row as u32, column as u32, &value.to_string()).unwrap();
+        }
+    }
+    for (anchor, formula) in [
+        ("E1", "=INDEX(A1:C3;2;0)"),
+        ("E3", "=INDEX(A1:C3;0;2)"),
+        ("G3", "=INDEX(A1:C3;0;0)"),
+        ("J1", "=INDEX({1;2;3|4;5;6};2;0)"),
+        ("J3", "=INDEX({1;2;3|4;5;6};0;2)"),
+        ("K3", "=INDEX({1;2;3|4;5;6};0;0)"),
+        ("N1", "=INDEX(A1:C1;0)"),
+    ] {
+        let (row, column) = at(anchor);
+        wb.fill_matrix(0, row, column, formula).unwrap();
+    }
+    set(&mut wb, "N3", "=INDEX({1;2;3|4;5;6};0;0)");
+    for (address, expected) in [
+        ("E1", "4"), ("F1", "5"), ("G1", "6"),
+        ("E3", "2"), ("E4", "5"), ("E5", "8"), ("I5", "9"),
+        ("J1", "4"), ("L1", "6"), ("J4", "5"), ("M4", "6"), ("P1", "3"), ("N3", "1"),
+    ] {
+        assert_eq!(show(&wb, address), expected, "{address}");
+    }
+    set(&mut wb, "B2", "55");
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    for address in ["F1", "E4", "H4"] {
+        assert_eq!(show(&reopened.wb, address), "55", "{address}");
+    }
+    assert_eq!(show(&reopened.wb, "J4"), "5");
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [
