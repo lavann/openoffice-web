@@ -1030,19 +1030,22 @@
     const validate = changed || editTouched;
     const validation = validate ? cellDetails(r, c).validation : null;
     const error = validate ? validationError(validation, text, true) : '';
-    const checkBounds = !error && (validation?.advice || (!changed && validation?.stop))
-      ? validityWorkbookBounds(validation) : null;
-    if ((error && validation.advice) || checkBounds) {
+    const needsCheck = !error && (validation?.advice || (!changed && validation?.stop));
+    const checkBounds = needsCheck ? validityWorkbookBounds(validation) : null;
+    const checkList = needsCheck ? validityRange(validation, true) : null;
+    if ((error && validation.advice) || checkBounds || checkList) {
       const target = sheet, version = documentVersion;
       const current = () => version === documentVersion && target === sheet;
-      const decision = error ? askValidation(validation, error) : send('wb_check_numeric_comparison',
-        enc.encode([...checkBounds.values, text].join('\n')), target, r, c,
-        Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty),
-        numericComparisons.indexOf(checkBounds.comparison),
-      ).then(({ result, text: failure }) => {
+      const check = checkList ? send('wb_check_range_input', enc.encode(text), target, r, c, checkList.source,
+        checkList.r, checkList.c, checkList.r + checkList.height - 1, checkList.c + checkList.width - 1,
+        Number(validation.allowEmpty)) : checkBounds && send('wb_check_numeric_comparison',
+          enc.encode([...checkBounds.values, text].join('\n')), target, r, c,
+          Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty),
+          numericComparisons.indexOf(checkBounds.comparison));
+      const decision = error ? askValidation(validation, error) : check.then(({ result, text: failure }) => {
         if (!current()) return false;
         if (result >= 0) return true;
-        if (failure === 'Enter a number within the allowed bounds.') {
+        if (failure === 'Enter a number within the allowed bounds.' || failure === 'Enter a value from the allowed range.') {
           const message = validityFailureMessage(validation, failure);
           if (validation.advice) return askValidation(validation, message);
           say(message, true);
@@ -3339,7 +3342,7 @@
     type.value = isTime ? 'time' : isDate ? 'date' : length ? 'length' : listAddress ? 'range'
       : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
-    const liveList = validityRange(current);
+    const liveList = validityRange(current, true);
     listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
     formulaLimits.checked = !!(isDate && !dates || isTime && !times);
     const workbookLimits = (numeric() || formulaLimits.checked) && numericValidationCriteria(current?.rule || '');
@@ -3360,7 +3363,7 @@
       const formulaMode = temporal() && formulaLimits.checked;
       const otherInput = ['list', 'range'].includes(type.value) || (temporal() && !formulaMode);
       $('validationBounds').hidden = otherInput;
-      $('validationAlertOptions').hidden = !numeric();
+      $('validationAlertOptions').hidden = !numeric() && type.value !== 'range';
       $('validationBoundsHint').hidden = !numeric() && !formulaMode;
       $('validationFormulaLimitsLabel').hidden = !temporal();
       $('validationComparisonLabel').hidden = !numeric() && !temporal() && !textLength();
@@ -3461,7 +3464,9 @@
       if (dialog.returnValue === 'remove') rule = '';
       await run(rule ? 'Applied validation' : 'Removed validation', () => {
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
-        if (!/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)) return send('wb_validation', enc.encode(rule), ...bounds);
+        if (!/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule) && !validityRangeAddress(rule)) {
+          return send('wb_validation', enc.encode(rule), ...bounds);
+        }
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
         const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
         return send('wb_numeric_validation', bytes, ...bounds, mode);

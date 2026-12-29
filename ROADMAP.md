@@ -144,8 +144,9 @@ encrypted files remain open.
   UTF-16 code units, as OpenOffice does for supplementary characters and combining marks.
   Numeric limits keep their saved coordinates after inserting rows or columns,
   including when the rule itself moves with a cell.
-  Absolute-range Stop lists can be opened or created in the browser and use live
-  worksheet values. Numeric rules can be opened or created with absolute cell
+  Absolute-range lists can be opened or created with Stop, Warning or Information
+  alerts. Direct edits check the live worksheet values and confirm advisory
+  exceptions before storing them. Numeric rules can be opened or created with absolute cell
   references for their minimum and maximum. Literal
   chart titles, category and value axis titles, and column, horizontal bar or line
   presentation can be edited in place. Linear and logarithmic value axes support fixed minima,

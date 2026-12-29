@@ -321,8 +321,8 @@ What it does:
 - Use **Validation** to create whole-number, decimal, list, maximum text-length, date-range or time-range rules for a selection. The
   editor checks common literal Stop rules on direct entry and plain-text paste. Direct
   formula entry into a whole-number or decimal Stop cell is refused, as in OpenOffice.
-  Choose **Values from cells** to create a Stop list from a range, including on
-  another sheet. Imported and newly authored range lists check the live source
+  Choose **Values from cells** to create a list from a range, including on
+  another sheet, with a Stop, Warning or Information alert. Range lists check the live source
   values. More complex formula criteria, recalculated values and internal copies
   still need coverage.
 - A demo button builds up to 300,000 order lines with dependent formulas.
