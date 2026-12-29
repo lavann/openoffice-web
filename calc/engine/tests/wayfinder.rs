@@ -2161,6 +2161,49 @@ fn chart_value_axis_scale_roundtrips_and_can_return_to_automatic() {
 }
 
 #[test]
+fn native_pivot_insertion_is_atomic_and_saves_its_source_and_result() {
+    let mut workbook = Workbook::new();
+    let report = workbook.add_sheet("Report").unwrap();
+    for (address, value) in [("A1", "Region"), ("B1", "Quarter"), ("C1", "Revenue"),
+        ("A2", "North"), ("B2", "Q1"), ("C2", "12"), ("A3", "South"), ("B3", "Q2"), ("C3", "9")]
+    {
+        set(&mut workbook, address, value);
+    }
+    workbook.set_input(report, 0, 0, "Keep").unwrap();
+    let original = ods::save(&workbook);
+    assert_eq!(unsafe { calc_engine::wb_load(original.as_ptr(), original.len()) }, 1);
+    let payload = b"Sales report\0Region\0Quarter\0Revenue\0tSum - Revenue\ttQuarter\t\ntRegion\ttQ1\ttQ2\ntNorth\tn12\t\ntSouth\t\tn9";
+    let insert = |row, col| unsafe {
+        calc_engine::wb_insert_pivot(0, 0, 0, 2, 2, 1, row, col, row + 3, col + 2, 0, payload.as_ptr(), payload.len())
+    };
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let xml = |bytes: &[u8]| {
+        String::from_utf8(zip::Zip::open(bytes).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    assert_eq!(insert(0, 0), -1);
+    assert!(!xml(&save()).contains("table:data-pilot-table"));
+    assert!(insert(2, 2) >= 0);
+    assert_eq!(insert(8, 2), -1);
+    assert!(calc_engine::wb_undo() >= 0);
+    let undone = save();
+    assert!(!xml(&undone).contains("table:data-pilot-table"));
+    assert!(matches!(ods::load(&undone).unwrap().wb.value_at(report, 2, 2), Value::Empty));
+    assert!(calc_engine::wb_redo() >= 0);
+    let saved = save();
+    let definition = xml(&saved);
+    assert!(definition.contains(r#"table:name="Sales report""#));
+    assert!(definition.contains(r#"table:source-field-name="Revenue" table:orientation="data" table:function="sum""#));
+    let reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "C2"), "12");
+    assert!(matches!(reopened.value_at(report, 0, 0), Value::Text(value) if value.as_ref() == "Keep"));
+    assert!(matches!(reopened.value_at(report, 4, 3), Value::Num(12.0)));
+    assert!(matches!(reopened.value_at(report, 5, 4), Value::Num(9.0)));
+}
+
+#[test]
 fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
     use calc_engine::workbook::Area;
     let mut wb = Workbook::new();

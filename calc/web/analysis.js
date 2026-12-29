@@ -110,7 +110,7 @@ function pivotSubtotalColumn(values, keys) {
   return subtotal;
 }
 
-function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter) {
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
   const matchCase = $('filterMatchCase');
@@ -138,6 +138,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const copyControls = $('filterCopyOutput'), copySheet = $('filterCopySheet'), copyCell = $('filterCopyCell');
   const copyButton = $('copyFilterResults'), rememberCopy = $('rememberFilterCopy'), uniqueCopy = $('uniqueFilterCopy');
   const autoCopy = $('autoFilterCopy');
+  const pivotOutput = $('pivotInsertOutput'), insertButton = $('insertPivot');
+  const pivotName = $('newPivotName'), pivotSheet = $('newPivotSheet'), pivotCell = $('newPivotCell');
+  pivotOutput.hidden = true;
+  if (insertPivot) {
+    pivotSheet.replaceChildren(...insertPivot.sheets.map(({ name, index }) => new Option(name, String(index))));
+    pivotSheet.value = String(insertPivot.sheets.find(item => item.index !== insertPivot.source)?.index ?? insertPivot.sheets[0].index);
+    pivotName.value = '';
+    pivotCell.value = '';
+  }
   copyControls.hidden = !copyFilter;
   if (copyFilter) {
     copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
@@ -162,6 +171,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const selected = [...fields, ...[secondRow, secondColumn].map(select => headings[Number(select.value)]).filter(Boolean)];
     return new Set(selected).size === selected.length && selected.every(field => field && field !== pageName && preset.availableFields.includes(field))
       ? fields : null;
+  }
+  function newPivotFields() {
+    if (!insertPivot || conditions.some(({ query }) => query.value)) return null;
+    const indices = [group, pivot, value].map(select => Number(select.value));
+    return indices.every(index => index >= 0) && new Set(indices).size === 3 ? indices : null;
   }
   filterButton.hidden = !applyFilter;
   let currentMask = '';
@@ -287,6 +301,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1' || !!multiAxis;
     exportChart.disabled = exportPivot.disabled = false;
     applyPivot.disabled = !output.length || !pivotLayout();
+    pivotOutput.hidden = !output.length || !newPivotFields();
+    insertButton.disabled = pivotOutput.hidden;
     table.parentElement.scrollTop = 0;
   }
 
@@ -351,6 +367,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const pageIndex = pageName ? headings.indexOf(pageName) : -1;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
+    insertButton.disabled = true;
     if (!matchesRow) {
       status.textContent = conditions.length > 1 ? 'Choose a column and value for each condition.'
         : 'Choose a column and enter a number.';
@@ -659,6 +676,59 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   exportChart.onclick = () => exportSpreadsheet(false, true);
   exportOds.onclick = () => exportSpreadsheet(false);
   exportPivot.onclick = () => exportSpreadsheet(true);
+  insertButton.onclick = async () => {
+    const indices = newPivotFields();
+    if (!indices || insertButton.disabled || pivotOutput.inert) return;
+    const run = generation;
+    const current = () => run === generation && dialog.open;
+    const fields = indices.map(index => headings[index]);
+    const method = operation.value;
+    const destination = { name: pivotName.value.trim(), sheet: Number(pivotSheet.value), cell: pivotCell.value.trim() };
+    if (!destination.name || !destination.cell) {
+      status.textContent = 'Enter a pivot name and a starting cell.';
+      return;
+    }
+    pivotOutput.inert = true;
+    try {
+      const rows = new Map(), columns = new Map();
+      for await (const input of readRows(true)) {
+        if (!current()) return;
+        const [row, column, measure] = indices.map(index => input[index]);
+        const rowKey = pivotPartsKey([row]), columnKey = pivotPartsKey([column]);
+        if (!rows.has(rowKey)) rows.set(rowKey, { label: row, aggregates: new Map() });
+        if (!columns.has(columnKey)) columns.set(columnKey, column);
+        const { aggregates } = rows.get(rowKey);
+        if (!aggregates.has(columnKey)) aggregates.set(columnKey, emptyPivotStats());
+        addPivotObservation(aggregates.get(columnKey), measure);
+      }
+      const width = columns.size + 1, height = rows.size + 2;
+      if (width > 1024 || width * height > 1000000) {
+        throw new Error('Choose fewer categories for one pivot report.');
+      }
+      const text = value => value === '' ? '' : 't' + value.replace(/[\r\n\t\f]/g, ' ');
+      const label = item => Number.isFinite(item.number) ? 'n' + item.number : text(item.text);
+      const orderedColumns = [...columns].sort((left, right) => comparePivotParts([left[1]], [right[1]]));
+      const orderedRows = [...rows.values()].sort((left, right) => comparePivotParts([left.label], [right.label]));
+      const caption = [text(method + ' - ' + fields[2]), text(fields[1]), ...Array(width - 2).fill('')];
+      const headings = [text(fields[0]), ...orderedColumns.map(([, column]) => label(column))];
+      const report = orderedRows.map(({ label: row, aggregates }) => [
+        label(row), ...orderedColumns.map(([key]) => {
+          const stats = aggregates.get(key);
+          if (!stats) return '';
+          const value = pivotResult(stats, method);
+          return value === '#VALUE!' ? 'e#VALUE!' : value === '' ? '' : 'n' + value;
+        }),
+      ]);
+      if (!current()) return;
+      await insertPivot.write(destination, fields, pivotMethods.indexOf(method), width, height,
+        [caption, headings, ...report].map(row => row.join('\t')).join('\n'));
+      if (current()) dialog.close();
+    } catch (error) {
+      if (current()) status.textContent = error.message;
+    } finally {
+      pivotOutput.inert = false;
+    }
+  };
   download.onclick = () => {
     const csv = fields => fields.map(field => {
       const safe = /^[=+@-]/.test(field) && !Number.isFinite(Number(field)) ? "'" + field : field;

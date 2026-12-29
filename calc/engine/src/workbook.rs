@@ -680,6 +680,12 @@ pub(crate) struct PivotPageEdit {
 }
 
 #[derive(Clone)]
+pub(crate) struct CreatedPivot {
+    pub source: Area,
+    pub headings: [Rc<str>; 3],
+}
+
+#[derive(Clone)]
 pub(crate) struct PivotEdit {
     pub area: Area,
     pub method: Option<u32>,
@@ -687,6 +693,7 @@ pub(crate) struct PivotEdit {
     pub page: Option<PivotPageEdit>,
     pub preserve_axis_fields: bool,
     pub secondary_fields: Option<[Option<u64>; 2]>,
+    pub created: Option<CreatedPivot>,
 }
 
 #[derive(Clone)]
@@ -1665,6 +1672,27 @@ impl Workbook {
         }
     }
 
+    pub(crate) fn insert_pivot(&mut self, name: &str, end: Area, data: &str,
+        method: u32, fields: [u64; 3], created: CreatedPivot,
+    ) -> Result<usize, String> {
+        if areas_overlap(created.source, end) {
+            return Err("Choose a pivot destination outside the source range.".into());
+        }
+        if (end.r2 - end.r1 + 1) as u64 * (end.c2 - end.c1 + 1) as u64 > MAX_UNDO_CELLS as u64 {
+            return Err("The pivot output is too large to insert as one edit.".into());
+        }
+        self.check_editable(end.sheet, end.r1, end.c1)?;
+        if self.cell(end.sheet, end.r1, end.c1).is_some() {
+            return Err("The pivot destination is occupied.".into());
+        }
+        let anchor = Area { r2: end.r1, c2: end.c1, ..end };
+        let count = self.resize_pivot(name, anchor, end, data, Some(method), Some(fields), None, None, None)?;
+        if let Some(edit) = self.resized_pivots.get_mut(name) {
+            edit.created = Some(created);
+        }
+        Ok(count)
+    }
+
     pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str,
         method: Option<u32>, fields: Option<[u64; 3]>, page: Option<PivotPageEdit>, preserve_axis_fields: Option<bool>,
         secondary_fields: Option<[Option<u64>; 2]>,
@@ -1713,8 +1741,9 @@ impl Workbook {
         let page = page.or_else(|| current.and_then(|edit| edit.page.clone()));
         let preserve_axis_fields = preserve_axis_fields.or_else(|| current.map(|edit| edit.preserve_axis_fields)).unwrap_or(false);
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
+        let created = current.and_then(|edit| edit.created.clone());
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            area: new, method, fields, page, preserve_axis_fields, secondary_fields,
+            area: new, method, fields, page, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
     }
@@ -2531,6 +2560,9 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         for edit in self.resized_pivots.values_mut() {
             follow(&mut edit.area);
+            if let Some(created) = &mut edit.created {
+                follow(&mut created.source);
+            }
             if let Some(fields) = &mut edit.fields {
                 for key in fields {
                     *key = op.key(*key).expect("pivot header removal was checked");

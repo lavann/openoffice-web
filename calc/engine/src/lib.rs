@@ -858,6 +858,32 @@ fn check_numeric_edit(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u
     }))
 }
 
+/// Inserts a native pivot with typed report data in the open workbook.
+/// # Safety
+/// The UTF-8 buffer holds the title and three field names separated by NUL,
+/// then the rows of the report with their type prefixes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_insert_pivot(
+    source_sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    target_sheet: u32, first_row: u32, first_col: u32, last_row: u32, last_col: u32,
+    method: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let parts: Vec<_> = input(ptr, len).splitn(5, '\0').collect();
+    let [name, row, column, value, report] = parts.as_slice() else {
+        return count_or_error(Err("The new pivot needs three fields and its report.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let source = area(source_sheet, r1, c1, r2, c2);
+        let destination = area(target_sheet, first_row, first_col, last_row, last_col);
+        WB.with(|w| {
+            let mut wb = w.borrow_mut();
+            sync_now(&mut wb);
+            ods::insert_pivot(original.as_ref(), &mut wb, name, source, destination, [row, column, value], method, report)
+        })
+    }))
+}
+
 /// Resize and refresh an existing native pivot from tab-separated typed results.
 /// # Safety
 /// The input buffer must contain len readable UTF-8 bytes in name-newline-results order.

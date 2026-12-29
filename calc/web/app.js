@@ -1538,6 +1538,30 @@
         });
         if (result < 0) throw new Error(msg.textContent);
       },
+    } : null, !preset && copySheets.length ? {
+      sheets: copySheets,
+      source,
+      async write(destination, fields, method, width, height, report) {
+        if (version !== documentVersion) return;
+        const { name, sheet: target, cell } = destination;
+        if (!/^\$?[A-Za-z]+\$?\d+$/.test(cell)) throw new Error('Enter one pivot starting cell, such as A1.');
+        const { r, c } = localRange(cell, target);
+        const lastRow = r + height - 1, lastCol = c + width - 1;
+        if (lastRow >= MAX_ROW || lastCol >= MAX_COL) {
+          throw new Error('The pivot would extend past the destination sheet.');
+        }
+        const area = [source, range.r1, range.c1, range.r2, range.c2];
+        const payload = enc.encode([name, ...fields, report].join('\0'));
+        const result = await run('Inserted pivot', () => send('wb_insert_pivot', payload,
+          ...area, target, r, c, lastRow, lastCol, method));
+        if (result < 0) throw new Error(msg.textContent);
+        if (target !== sheet) {
+          sheet = target;
+          top = left = 0;
+          await refresh();
+        }
+        select(r, c, false, true);
+      },
     } : null);
   }
 

@@ -271,6 +271,11 @@ What it does:
   Count, Average, Min or Max to change the saved aggregation while keeping the
   same fields. Exchange the row and column fields to turn the report around.
   The edit saves with the native pivot and can be undone in one step.
+  To create a pivot in this workbook, choose a row field, column field and value
+  in an unfiltered **Analyse** selection. Name the pivot and choose a clear
+  destination on any editable sheet. **Insert pivot in this workbook** writes the
+  report and its native definition in one undo step. Save and reopen the file to
+  refresh the new pivot from its original worksheet source.
   **Save chart as ODS** writes the grouped results and a native column, horizontal bar or line chart whose
   series refer to the result cells. Linked column and line charts appear at their
   saved worksheet positions and reflect edits to their source cells. **Charts**

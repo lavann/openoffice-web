@@ -2534,6 +2534,7 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_filter_definitions(content, wb).expect("generated ODS XML");
     let content = apply_subtotal_settings(content, wb).expect("generated ODS XML");
     let content = apply_filter_output_settings(content, wb).expect("generated ODS XML");
+    let content = apply_created_pivots(content, wb).expect("generated ODS pivot definitions");
     let charts = inserted_charts(wb).expect("validated chart ranges in generated charts");
     let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
     package_with_charts(&content, &charts)
@@ -5358,8 +5359,104 @@ fn pivot_source_fields(wb: &Workbook, source: Area, names: [&str; 3], choices: &
     Ok(fields)
 }
 
+pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name: &str,
+    source: Area, target: Area, names: [&str; 3], method: u32, report: &str,
+) -> Result<usize, String> {
+    if name.trim().is_empty() || name.chars().count() > 255 || name.chars().any(char::is_control) {
+        return Err("Enter a pivot name of up to 255 printable characters.".into());
+    }
+    if method as usize >= PIVOT_METHODS.len() || source.sheet as usize >= wb.sheets.len()
+        || source.r2 >= MAX_ROW || source.c2 >= MAX_COL || source.r1 == source.r2 || source.c2 - source.c1 < 2
+        || target.r1 == target.r2 || target.c1 == target.c2 || !report.starts_with('t')
+    {
+        return Err("Select headings, data and three fields for a native pivot.".into());
+    }
+    let duplicate = "A pivot with that name already exists.";
+    if wb.resized_pivots.keys().any(|existing| existing.eq_ignore_ascii_case(name)) {
+        return Err(duplicate.into());
+    }
+    if let Some(original) = original {
+        let pkg = zip::Zip::open(&original.package)?;
+        let content = pkg.read("content.xml", MAX_XML)?.ok_or("The original workbook has no content.xml.")?;
+        let content = std::str::from_utf8(&content).map_err(|_| "The original workbook has invalid XML text.")?;
+        let mut reader = Reader::new(content);
+        while let Some(event) = reader.next()? {
+            if let Ev::Start { name: "table:data-pilot-table", attrs, .. } = event {
+                if xml::attr(attrs, "table:name").is_some_and(|existing| existing.eq_ignore_ascii_case(name)) {
+                    return Err(duplicate.into());
+                }
+            }
+        }
+    }
+    let choices: Vec<_> = (source.c1..=source.c2).filter_map(|column| {
+        let key = crate::workbook::cell_key(source.sheet, source.r1, column);
+        wb.pivot_field_name(key).map(|heading| Cow::Owned(heading.to_string()))
+    }).collect();
+    let fields = pivot_source_fields(wb, source, names, &choices)?;
+    let created = crate::workbook::CreatedPivot { source, headings: names.map(Into::into) };
+    wb.insert_pivot(name, target, report, method, fields, created)
+}
+
+fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String> {
+    let mut definitions = String::new();
+    let mut pivots: Vec<_> = wb.resized_pivots.iter().filter_map(|(name, edit)| Some((name, edit, edit.created.as_ref()?))).collect();
+    pivots.sort_unstable_by_key(|(name, _, _)| name.as_str());
+    for (name, edit, created) in pivots {
+        let target = edit.area;
+        let mut target_address = String::new();
+        address(wb, &target, &mut target_address);
+        let mut source_address = String::new();
+        address(wb, &created.source, &mut source_address);
+        let mut buttons = String::new();
+        address(wb, &Area { r1: target.r1 + 1, r2: target.r1 + 1, c2: target.c1, ..target }, &mut buttons);
+        buttons.push(' ');
+        address(wb, &Area { c1: target.c1 + 1, c2: target.c1 + 1, r2: target.r1, ..target }, &mut buttons);
+        definitions.push_str("<table:data-pilot-table table:grand-total=\"none\" table:show-filter-button=\"false\"");
+        attr("table:name", name, &mut definitions);
+        attr("table:target-range-address", &target_address, &mut definitions);
+        attr("table:buttons", &buttons, &mut definitions);
+        definitions.push_str("><table:source-cell-range");
+        attr("table:cell-range-address", &source_address, &mut definitions);
+        definitions.push_str("/>");
+        for (index, orientation) in ["row", "column", "data"].into_iter().enumerate() {
+            let heading = edit.fields.and_then(|keys| wb.pivot_field_name(keys[index]))
+                .unwrap_or_else(|| created.headings[index].clone());
+            let method = if index == 2 { PIVOT_METHODS[edit.method.unwrap_or(0) as usize] } else { "auto" };
+            definitions.push_str("<table:data-pilot-field");
+            attr("table:source-field-name", &heading, &mut definitions);
+            attr("table:orientation", orientation, &mut definitions);
+            attr("table:function", method, &mut definitions);
+            definitions.push_str("><table:data-pilot-level table:show-empty=\"false\"/></table:data-pilot-field>");
+        }
+        definitions.push_str("</table:data-pilot-table>");
+    }
+    if definitions.is_empty() {
+        return Ok(xml);
+    }
+    const CLOSE: &str = "</table:data-pilot-tables>";
+    if let Some(at) = xml.find(CLOSE) {
+        xml.insert_str(at, &definitions);
+    } else if let Some(at) = xml.find("<table:data-pilot-tables") {
+        let mut reader = Reader::new(&xml[at..]);
+        let Some(Ev::Start { attrs, empty: true, .. }) = reader.next()? else {
+            return Err("The workbook has an incomplete pivot table collection.".into());
+        };
+        let mut replacement = String::new();
+        start_tag("table:data-pilot-tables", attrs, &|_| false, &mut replacement);
+        replacement.push('>');
+        replacement.push_str(&definitions);
+        replacement.push_str(CLOSE);
+        let end = at + reader.pos();
+        xml.replace_range(at..end, &replacement);
+    } else {
+        let at = xml.rfind("</office:spreadsheet>").ok_or("Spreadsheet body missing.")?;
+        xml.insert_str(at, &format!("<table:data-pilot-tables>{definitions}{CLOSE}"));
+    }
+    Ok(xml)
+}
+
 fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
-    if wb.resized_pivots.is_empty() {
+    if wb.resized_pivots.values().all(|edit| edit.created.is_some()) {
         return Ok(xml);
     }
     let start = xml.find("<table:data-pilot-tables").ok_or("The saved pivot definitions are missing.")?;
@@ -5374,7 +5471,7 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
         match event {
             (at, Ev::Start { name: "table:data-pilot-table", attrs, empty }) => {
                 let name = xml::attr(attrs, "table:name");
-                let edit = name.as_deref().and_then(|name| wb.resized_pivots.get(name));
+                let edit = name.as_deref().and_then(|name| wb.resized_pivots.get(name)).filter(|edit| edit.created.is_none());
                 if let Some(edit) = edit {
                     output.push_str(&xml[copied..at]);
                     start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address", &mut output);
@@ -5540,6 +5637,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_widths(content, wb)?;
     let content = apply_row_layout(content, styles, wb)?;
     let content = apply_pivot_targets(content, wb)?;
+    let content = apply_created_pivots(content, wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;

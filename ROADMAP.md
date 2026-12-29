@@ -73,6 +73,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   filters remain open. Supported
   two-axis pivots update values, labels and aggregation in place. One row,
   one column and one value field can be reassigned from the saved source fields.
+  An unfiltered Analyse selection can insert a new native two-axis pivot into
+  a clear range in the current workbook. The grid and definition undo together.
+  The new pivot reopens with its original source, destination and aggregation.
   The report resizes when the
   additional report cells are clear. Refresh recalculates native row and column
   grand totals and preserves any Filter header. A text page field can be added,
