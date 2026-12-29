@@ -60,6 +60,7 @@
   const widths = new Map();
   let resizing = null, clip = null;
   let display = null, ops = [], merges = [], freezeRows = 0, freezeCols = 0;
+  const sheetChartImages = new Map();
   const columnEdges = new Float64Array(MAX_COL + 1);
   let widthSheet = -1, rowMetrics = [], rowMetricsDisplay, rowMetricsSheet = -1, rowMetricsOps = "";
 
@@ -277,6 +278,7 @@
     const response = await call('wb_info');
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
+    sheetChartImages.clear();
     if (sheet >= info.sheets.length) sheet = 0;
     if (!resizing) {
       widths.clear();
@@ -647,6 +649,7 @@
     if (request !== drawRequest) return;
     const invalid = markInvalid ? await invalidNumericCells(cells) : undefined;
     if (request !== drawRequest) return;
+    const chartFrames = chartObjects(sheet).filter(object => object.placement);
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
     for (const rr of rows) for (const cc of cols) {
@@ -701,6 +704,7 @@
         ctx.strokeStyle = '#1a73e8';
         ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
       }
+      for (const object of chartFrames) paintSheetChart(object, rr, cc);
       ctx.restore();
     }
 
@@ -1539,13 +1543,13 @@
 
   // Embedded chart addresses are local sheet ranges. Read their current values
   // from the worker, so edits show up even when a chart has a stale cached table.
-  function localRange(address) {
+  function localRange(address, defaultSheet = sheet) {
     const ref = /^(?:(?:\$?'((?:[^']|'')*)'|\$?([^.:]+))?\.)?\$?([A-Za-z]+)\$?(\d+)$/;
     const [first, last = first] = address.split(':');
     const start = ref.exec(first), end = ref.exec(last);
     if (!start || !end) throw new Error('The source uses an unsupported range.');
     const name = m => m[1]?.replaceAll("''", "'") || m[2];
-    const source = name(start) ? info.sheets.findIndex(sh => sh.name === name(start)) : sheet;
+    const source = name(start) ? info.sheets.findIndex(sh => sh.name === name(start)) : defaultSheet;
     if (source < 0 || (name(end) && name(end) !== info.sheets[source].name)) {
       throw new Error('The source refers to a sheet outside this workbook.');
     }
@@ -2063,9 +2067,9 @@
     if (updated < 0) throw new Error(msg.textContent);
   }
 
-  async function chartVector(address) {
+  async function chartVector(address, owner) {
     if (!address) return [];
-    const { source, r, c, height, width } = localRange(address);
+    const { source, r, c, height, width } = localRange(address, owner);
     if (Math.min(height, width) > 1) throw new Error('This chart needs a single row or column of data.');
     const cells = new Map();
     const limit = 500;
@@ -2107,9 +2111,10 @@
   }
 
   function chartObjects(index) {
-    const authored = info.insertedCharts.filter(([target]) => target === index).map(([, path, title]) => ({
-      path, name: title || 'Chart ' + path.slice('HartChart'.length),
-    }));
+    const authored = info.insertedCharts.filter(([target]) => target === index).map(([, path, title, geometry]) => {
+      const [x, y, width, height] = geometry.map(millimetres => millimetres * 96 / 25.4);
+      return { path, name: title || 'Chart ' + path.slice('HartChart'.length), placement: { x, y, width, height } };
+    });
     return [...(display?.sheets[index]?.objects || []), ...authored];
   }
 
@@ -2176,6 +2181,194 @@
     return ticks;
   }
 
+  async function linkedChart(object) {
+    const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
+    const chart = CalcDisplay.readChart(text);
+    if (!chart || (!chart.series.length && (!chart.kindEditable || !chart.categories))) {
+      throw new Error('This object has no readable sheet-linked chart series.');
+    }
+    return chart;
+  }
+
+  async function chartVectors(chart, owner) {
+    const categories = await chartVector(chart.categories, owner);
+    const series = await Promise.all(chart.series.slice(0, 24).map(async (item, i) => ({
+      label: (await chartVector(item.label, owner))[0]?.text || 'Series ' + (i + 1),
+      values: await chartVector(item.values, owner),
+    })));
+    return { categories, series };
+  }
+
+  function paintSheetChart(object, rows, columns) {
+    const frame = object.placement;
+    const anchorRow = frame.row === undefined ? 0 : mapSpan(frame.row, frame.row + 1, true)?.[0];
+    const anchorColumn = frame.column === undefined ? 0 : mapSpan(frame.column, frame.column + 1, false)?.[0];
+    if (anchorRow === undefined || anchorColumn === undefined) return;
+    const x = columns.edge + columnEdges[anchorColumn] - columnEdges[columns.begin] + frame.x;
+    const y = rows.edge + rowOffset(anchorRow) - rowOffset(rows.begin) + frame.y;
+    const { width, height } = frame;
+    if (!(width > 36 && height > 56) || !Number.isFinite(width + height)
+      || x >= columns.limit || y >= rows.limit || x + width <= columns.edge || y + height <= rows.edge) return;
+    let current = sheetChartImages.get(object.path);
+    if (!current) {
+      current = {};
+      sheetChartImages.set(object.path, current);
+      loadSheetChart(object, sheet, current);
+    }
+    if (!current.image) return;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x, y, width, height);
+    ctx.strokeStyle = '#aab4c2';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+    ctx.drawImage(current.image, x + 4, y + 30, width - 8, height - 53);
+    ctx.fillStyle = '#263140';
+    ctx.font = '600 15px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(current.title, x + width / 2, y + 16, width - 16);
+    ctx.font = '11px system-ui';
+    ctx.fillText(current.legend, x + width / 2, y + height - 12, width - 16);
+  }
+
+  async function loadSheetChart(object, owner, current) {
+    try {
+      const chart = await linkedChart(object);
+      if (!chart.kindEditable || !['column', 'line'].includes(chart.kind) || !chart.series.length
+        || sheetChartImages.get(object.path) !== current) return;
+      const { categories, series } = await chartVectors(chart, owner);
+      if (sheetChartImages.get(object.path) !== current) return;
+      const plot = chartPlotState(chart, series);
+      if (!plot.values.length) return;
+      current.image = chartGraphic(chart, object, series, plot, categories);
+      current.title = chart.title || object.name || 'Chart';
+      current.legend = series.map(item => item.label).join(' · ');
+      requestDraw();
+    } catch {
+      // Non-chart objects and unsupported charts are still kept in the ODS.
+    }
+  }
+
+  function chartPlotState(chart, series) {
+    const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
+    const { min, max } = chartValueDomain(values, chart);
+    const scale = chart.valueScale;
+    const logarithmic = !!scale?.logarithmic;
+    const position = logarithmic ? Math.log10 : value => value;
+    const first = position(min), span = position(max) - first || 1;
+    const unit = value => {
+      const fraction = (position(value) - first) / span;
+      return scale?.reversed ? 1 - fraction : fraction;
+    };
+    const pointValue = point => {
+      const number = point?.raw ? Number(point.raw) : NaN;
+      return Number.isFinite(number) && (!logarithmic || number > 0) ? number : null;
+    };
+    const zero = logarithmic ? min : clamp(0, min, max);
+    const x = value => Math.round(clamp(unit(value), 0, 1) * 480);
+    const ticks = chartScaleTicks(min, max, scale?.interval, logarithmic);
+    const tickText = value => value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
+    const count = Math.max(...series.map(s => s.values.length));
+    const columns = chart.kind === 'column';
+    return { values, unit, pointValue, zero, x, ticks, tickText, count, columns };
+  }
+
+  function chartGraphic(chart, object, series, plot, categories = []) {
+    const { unit, pointValue, zero, ticks, tickText, count, columns } = plot;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'line-chart';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', [chart.title || object.name || (columns ? 'Column chart' : 'Line chart'),
+      ...chart.axisTitles].filter(Boolean).join(', '));
+    canvas.width = 640;
+    canvas.height = categories.length ? 278 : 260;
+    const context = canvas.getContext('2d');
+    const left = ticks.length ? 76 : 40, right = 620;
+    const width = right - left;
+    const y = value => 236 - unit(value) * 212;
+    const pointX = i => left + i * width / Math.max(1, count - 1);
+    context.font = '11px system-ui';
+    context.textAlign = 'right';
+    context.textBaseline = 'middle';
+    for (const tick of ticks) {
+      context.strokeStyle = '#e1e7ed';
+      context.beginPath();
+      context.moveTo(left, y(tick));
+      context.lineTo(right, y(tick));
+      context.stroke();
+      context.fillStyle = '#44536a';
+      context.fillText(tickText(tick), left - 5, y(tick), left - 24);
+    }
+    context.strokeStyle = '#aab4c2';
+    context.beginPath();
+    context.moveTo(left, 20);
+    const axis = columns ? y(zero) : 236;
+    context.lineTo(left, 236);
+    context.moveTo(left, axis);
+    context.lineTo(right, axis);
+    context.stroke();
+    context.save();
+    context.beginPath();
+    context.rect(left, 24, width + 1, 213);
+    context.clip();
+    series.forEach(({ values }, index) => {
+      const colour = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
+      if (columns) {
+        const slot = width / count, barWidth = slot * 0.78 / series.length;
+        context.fillStyle = colour;
+        values.forEach((point, i) => {
+          const value = pointValue(point);
+          if (value === null) return;
+          const ordinate = y(value);
+          const barStart = left + slot * (i + 0.11) + index * barWidth;
+          context.fillRect(barStart, Math.min(axis, ordinate), Math.max(1, barWidth - 1), Math.abs(axis - ordinate));
+        });
+        return;
+      }
+      context.strokeStyle = colour;
+      context.lineWidth = 2;
+      context.beginPath();
+      let connected = false;
+      values.forEach((point, i) => {
+        const value = pointValue(point);
+        if (value === null) {
+          connected = false;
+          return;
+        }
+        const px = pointX(i), py = y(value);
+        if (connected) context.lineTo(px, py);
+        else context.moveTo(px, py);
+        connected = true;
+      });
+      context.stroke();
+    });
+    context.restore();
+    context.fillStyle = '#263140';
+    context.font = '13px system-ui';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    if (categories.length) {
+      const stride = Math.max(1, Math.ceil(count / 12));
+      const slot = width / count;
+      context.font = '11px system-ui';
+      for (let i = 0; i < count; i += stride) {
+        const centre = columns ? left + (i + 0.5) * slot : pointX(i);
+        context.fillText(categories[i]?.text || String(i + 1), centre, 248,
+          Math.max(12, Math.min(width / 3, slot * stride - 6)));
+      }
+      context.font = '13px system-ui';
+    }
+    if (chart.axisTitles[0]) context.fillText(chart.axisTitles[0], 330, categories.length ? 268 : 249, 580);
+    if (chart.axisTitles[1]) {
+      context.save();
+      context.translate(17, 130);
+      context.rotate(-Math.PI / 2);
+      context.fillText(chart.axisTitles[1], 0, 0, 212);
+      context.restore();
+    }
+    return canvas;
+  }
+
   $('charts').addEventListener('click', async () => {
     await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
@@ -2205,16 +2398,8 @@
       status.textContent = 'Reading data\u2026';
       try {
         const object = objects[Number(choice.value)];
-        const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
-        const chart = CalcDisplay.readChart(text);
-        if (!chart || (!chart.series.length && (!chart.kindEditable || !chart.categories))) {
-          throw new Error('This object has no readable sheet-linked chart series.');
-        }
-        const categories = await chartVector(chart.categories);
-        const series = await Promise.all(chart.series.slice(0, 24).map(async (item, i) => ({
-          label: (await chartVector(item.label))[0]?.text || 'Series ' + (i + 1),
-          values: await chartVector(item.values),
-        })));
+        const chart = await linkedChart(object);
+        const { categories, series } = await chartVectors(chart, chartSheet);
         if (current !== request) return;
         $('chartTitle').textContent = chart.title || object.name || 'Chart data';
         const protectedSheet = info.sheets[chartSheet].protected;
@@ -2256,58 +2441,10 @@
           status.textContent = 'Add a series to plot worksheet values.';
           return;
         }
-        const values = series.flatMap(s => s.values.filter(v => v?.raw).map(v => Number(v.raw)));
-        const { min, max } = chartValueDomain(values, chart);
-        const logarithmic = !!scale?.logarithmic;
-        const position = logarithmic ? Math.log10 : value => value;
-        const first = position(min), span = position(max) - first || 1;
-        const unit = value => {
-          const fraction = (position(value) - first) / span;
-          return scale?.reversed ? 1 - fraction : fraction;
-        };
-        const pointValue = point => {
-          const number = point?.raw ? Number(point.raw) : NaN;
-          return Number.isFinite(number) && (!logarithmic || number > 0) ? number : null;
-        };
-        const zero = logarithmic ? min : clamp(0, min, max);
-        const x = value => Math.round(clamp(unit(value), 0, 1) * 480);
-        const ticks = chartScaleTicks(min, max, scale?.interval, logarithmic);
-        const tickText = value => value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
-        const count = Math.max(...series.map(s => s.values.length));
-        const columns = chart.kind === 'column';
+        const plot = chartPlotState(chart, series);
+        const { values, x, ticks, tickText, pointValue, zero, count, columns } = plot;
         if ((columns || chart.kind === 'line') && values.length) {
-          const canvas = document.createElement('canvas');
-          canvas.className = 'line-chart';
-          canvas.setAttribute('role', 'img');
-          canvas.setAttribute('aria-label', [chart.title || object.name || (columns ? 'Column chart' : 'Line chart'),
-            ...chart.axisTitles].filter(Boolean).join(', '));
-          canvas.width = 640;
-          canvas.height = 260;
-          const context = canvas.getContext('2d');
-          const left = ticks.length ? 76 : 40, right = 620;
-          const width = right - left;
-          const y = value => 236 - unit(value) * 212;
-          const pointX = i => left + i * width / Math.max(1, count - 1);
-          context.font = '11px system-ui';
-          context.textAlign = 'right';
-          context.textBaseline = 'middle';
-          for (const tick of ticks) {
-            context.strokeStyle = '#e1e7ed';
-            context.beginPath();
-            context.moveTo(left, y(tick));
-            context.lineTo(right, y(tick));
-            context.stroke();
-            context.fillStyle = '#44536a';
-            context.fillText(tickText(tick), left - 5, y(tick), left - 24);
-          }
-          context.strokeStyle = '#aab4c2';
-          context.beginPath();
-          context.moveTo(left, 20);
-          const axis = columns ? y(zero) : 236;
-          context.lineTo(left, 236);
-          context.moveTo(left, axis);
-          context.lineTo(right, axis);
-          context.stroke();
+          const canvas = chartGraphic(chart, object, series, plot);
           const legend = document.createElement('p');
           legend.textContent = series.map(item => item.label).join(' \u00b7 ');
           bars.append(canvas, legend);
@@ -2324,54 +2461,6 @@
             for (const item of series) row.insertCell().textContent = item.values[i]?.text || '';
           }
           bars.append(data);
-          context.save();
-          context.beginPath();
-          context.rect(left, 24, width + 1, 213);
-          context.clip();
-          series.forEach(({ values }, index) => {
-            const colour = ['#185abc', '#0b7958', '#ab4c18', '#7447a6'][index % 4];
-            if (columns) {
-              const slot = width / count, barWidth = slot * 0.78 / series.length;
-              context.fillStyle = colour;
-              values.forEach((point, i) => {
-                const value = pointValue(point);
-                if (value === null) return;
-                const ordinate = y(value);
-                const barStart = left + slot * (i + 0.11) + index * barWidth;
-                context.fillRect(barStart, Math.min(axis, ordinate), Math.max(1, barWidth - 1), Math.abs(axis - ordinate));
-              });
-              return;
-            }
-            context.strokeStyle = colour;
-            context.lineWidth = 2;
-            context.beginPath();
-            let connected = false;
-            values.forEach((point, i) => {
-              const value = pointValue(point);
-              if (value === null) {
-                connected = false;
-                return;
-              }
-              const px = pointX(i), py = y(value);
-              if (connected) context.lineTo(px, py);
-              else context.moveTo(px, py);
-              connected = true;
-            });
-            context.stroke();
-          });
-          context.restore();
-          context.fillStyle = '#263140';
-          context.font = '13px system-ui';
-          context.textAlign = 'center';
-          context.textBaseline = 'middle';
-          if (chart.axisTitles[0]) context.fillText(chart.axisTitles[0], 330, 249, 580);
-          if (chart.axisTitles[1]) {
-            context.save();
-            context.translate(17, 130);
-            context.rotate(-Math.PI / 2);
-            context.fillText(chart.axisTitles[1], 0, 0, 212);
-            context.restore();
-          }
           status.textContent = (columns ? 'Column' : 'Line') + ' preview of the first 500 points per series, up to 24 series.';
           return;
         }

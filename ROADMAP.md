@@ -90,9 +90,11 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   of a supported saved layout.
   Subtotal and grand averages use the source counts,
   and numeric axis labels stay numeric.
-  Column, horizontal bar and
-  line charts can be inserted into the current workbook or exported as native ODS
-  objects. Whole-number and decimal Stop
+  Column, horizontal bar and line charts can be inserted into the current workbook
+  or exported as native ODS objects. Linked column and line charts also render
+  at their saved worksheet positions, including cell and page anchors. They update
+  when source cells change. Horizontal bars are available in the Charts dialog.
+  Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Imported numeric Warning
   and Information alerts offer a choice before committing an invalid direct edit.
   Numeric rules can be created with Stop, Warning, Information or no alert,
