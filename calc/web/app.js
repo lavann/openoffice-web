@@ -1432,6 +1432,8 @@
     const multiAxis = preset?.multiAxis && {
       rows: preset.multiAxis.rows.map(name => headings.indexOf(name)),
       columns: preset.multiAxis.columns.map(name => headings.indexOf(name)),
+      rowSubtotals: preset.multiAxis.rowSubtotals,
+      columnSubtotals: preset.multiAxis.columnSubtotals,
     };
     if (indices?.includes(-1) || page?.index === -1 || multiAxis?.rows.includes(-1) || multiAxis?.columns.includes(-1)) {
       say('The pivot fields no longer match the source headings.', true);
@@ -1694,12 +1696,14 @@
     caption[0] = text(method === preset.method ? cell(captionRow, c) : method + ' - ' + preset.fields[2]);
     columnFields.forEach((field, column) => { caption[rowFieldsCount + column] = text(field); });
     const repeated = (labels, previous, level) => previous && labels.slice(0, level + 1)
-      .every((value, i) => value.text === previous[i].text && value.number === previous[i].number);
+      .every((value, i) => samePivotPart(value, previous[i]));
     const top = columnFields.map((_, level) => {
       const row = blankRow(), last = level === columnFields.length - 1;
       if (last) rowFields.forEach((field, column) => { row[column] = text(field); });
-      for (const [index, parts] of axisColumns.entries()) {
-        if (last || !repeated(parts, axisColumns[index - 1], level)) row[rowFieldsCount + index] = member(parts[level]);
+      for (const [index, entry] of axisColumns.entries()) {
+        if (last || entry.keys || !repeated(entry.parts, axisColumns[index - 1]?.parts, level)) {
+          row[rowFieldsCount + index] = member(entry.parts[level]);
+        }
       }
       if (level === 0 && preset.grandTotals.right) row[rowFieldsCount + axisColumns.length] = text(preset.grandTotals.rightLabel || 'Total Result');
       return row;
@@ -1707,9 +1711,10 @@
     const body = rows.map((parts, index) => blankRow().map((_, column) => {
       const value = parts[column] || '';
       if (column >= rowFieldsCount) return value ? 'n' + value : '';
-      const labels = axisRows[index];
-      if (!labels) return text(value);
-      return column === rowFieldsCount - 1 || !repeated(labels, axisRows[index - 1], column) ? member(labels[column]) : '';
+      const entry = axisRows[index];
+      if (!entry) return text(value);
+      return entry.keys || column === rowFieldsCount - 1 || !repeated(entry.parts, axisRows[index - 1]?.parts, column)
+        ? member(entry.parts[column]) : '';
     }));
     const report = [...prefix, caption, ...top, ...body];
     const bytes = enc.encode(preset.name + '\n' + report.map(row => row.join('\t')).join('\n'));

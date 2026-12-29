@@ -16,6 +16,7 @@ function comparePivotParts(left, right) {
 }
 
 const pivotPartsKey = parts => JSON.stringify(parts.map(({ text, number }) => [text, number]));
+const samePivotPart = (left, right) => left.text === right.text && left.number === right.number;
 
 const emptyPivotStats = () => ({ count: 0, total: 0, min: Infinity, max: -Infinity });
 
@@ -25,6 +26,41 @@ function combinePivotStats(target, source) {
   target.min = Math.min(target.min, source.min);
   target.max = Math.max(target.max, source.max);
   return target;
+}
+
+function pivotAxisEntries(keys, labels, includeSubtotals) {
+  const entries = keys.map(key => ({ key, parts: labels.get(key) }));
+  if (!includeSubtotals) return entries;
+  const expanded = [];
+  let start = 0;
+  for (const [index, entry] of entries.entries()) {
+    expanded.push(entry);
+    const next = entries[index + 1];
+    if (next && samePivotPart(entry.parts[0], next.parts[0])) continue;
+    const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' Result' : '', number: null }));
+    expanded.push({ parts, keys: keys.slice(start, index + 1) });
+    start = index + 1;
+  }
+  return expanded;
+}
+
+function pivotSubtotalRows(groups, keys) {
+  const result = new Map();
+  for (const key of keys) {
+    for (const [column, stats] of groups.get(key)) {
+      result.set(column, combinePivotStats(result.get(column) || emptyPivotStats(), stats));
+    }
+  }
+  return result;
+}
+
+function pivotSubtotalColumn(values, keys) {
+  let subtotal;
+  for (const key of keys) {
+    const stats = values.get(key);
+    if (stats) subtotal = combinePivotStats(subtotal || emptyPivotStats(), stats);
+  }
+  return subtotal;
 }
 
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter) {
@@ -291,13 +327,20 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const columns = Array.from(categories);
     if (multiAxis) columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right)));
     else if (preset) columns.sort(comparePivotLabels);
-    const width = columns.length + rowFieldCount + Number(!!totals?.right);
-    if (width > 1024 || (groups.size + Number(!!totals?.bottom)) * width > 5000000) {
+    let orderedGroups = groups;
+    if (multiAxis) orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right)));
+    else if (preset) orderedGroups = [...groups].sort(([left], [right]) => comparePivotLabels(left, right));
+    axisColumns = multiAxis ? pivotAxisEntries(columns, categoryParts, multiAxis.columnSubtotals) : null;
+    axisRows = multiAxis ? pivotAxisEntries(orderedGroups.map(([key]) => key), groupParts, multiAxis.rowSubtotals) : null;
+    const shownColumns = axisColumns || columns;
+    const width = shownColumns.length + rowFieldCount + Number(!!totals?.right);
+    const height = (axisRows?.length ?? groups.size) + Number(!!totals?.bottom);
+    if (width > 1024 || height * width > 5000000) {
       status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
       table.replaceChildren();
       return;
     }
-    const columnTotals = totals?.bottom ? columns.map(emptyPivotStats) : null;
+    const columnTotals = totals?.bottom ? shownColumns.map(emptyPivotStats) : null;
     const showAggregate = stats => {
       let result = stats.total;
       if (method === 'Count') result = stats.count;
@@ -308,20 +351,20 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;
     };
-    let orderedGroups = groups;
-    if (multiAxis) orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right)));
-    else if (preset) orderedGroups = [...groups].sort(([left], [right]) => comparePivotLabels(left, right));
-    for (const [key, values] of orderedGroups) {
-      const fields = multiAxis ? groupParts.get(key).map(part => part.text) : [key];
+    for (const row of axisRows || orderedGroups) {
+      const subtotalRow = multiAxis && row.keys;
+      const values = multiAxis ? (subtotalRow ? pivotSubtotalRows(groups, row.keys) : groups.get(row.key)) : row[1];
+      const fields = multiAxis ? row.parts.map(part => part.text) : [row[0]];
       const rowTotal = totals?.right ? emptyPivotStats() : null;
-      for (const [index, column] of columns.entries()) {
-        const stats = values.get(column);
+      for (const [index, column] of shownColumns.entries()) {
+        const subtotalColumn = multiAxis && column.keys;
+        const stats = subtotalColumn ? pivotSubtotalColumn(values, column.keys) : values.get(multiAxis ? column.key : column);
         if (!stats) {
           fields.push('');
           continue;
         }
-        if (columnTotals) combinePivotStats(columnTotals[index], stats);
-        if (rowTotal) combinePivotStats(rowTotal, stats);
+        if (columnTotals && !subtotalRow) combinePivotStats(columnTotals[index], stats);
+        if (rowTotal && !subtotalColumn) combinePivotStats(rowTotal, stats);
         fields.push(showAggregate(stats));
       }
       if (rowTotal) fields.push(showAggregate(rowTotal));
@@ -329,14 +372,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     if (columnTotals && groups.size) {
       const row = [totals.bottomLabel || 'Total Result', ...Array(rowFieldCount - 1).fill(''), ...columnTotals.map(showAggregate)];
-      if (totals.right) row.push(showAggregate(columnTotals.reduce(combinePivotStats, emptyPivotStats())));
+      if (totals.right) {
+        const grand = emptyPivotStats();
+        for (const [index, stats] of columnTotals.entries()) {
+          if (!axisColumns?.[index].keys) combinePivotStats(grand, stats);
+        }
+        row.push(showAggregate(grand));
+      }
       rows.push(row);
     }
     headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
       ? [method + ' of ' + headings[valueIndex]] : columns)] : headings;
-    axisColumns = multiAxis ? columns.map(key => categoryParts.get(key)) : null;
-    axisRows = multiAxis ? orderedGroups.map(([key]) => groupParts.get(key)) : null;
-    if (multiAxis) headers = [...multiAxis.rows.map(index => headings[index]), ...axisColumns.map(parts => parts.map(part => part.text).join(' / '))];
+    if (multiAxis) headers = [...multiAxis.rows.map(index => headings[index]),
+      ...axisColumns.map(column => column.keys ? column.parts[0].text : column.parts.map(part => part.text).join(' / '))];
     if (totals?.right) headers.push(totals.rightLabel || 'Total Result');
     output = rows;
     numericValues = numbers;
@@ -470,7 +518,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         if (row >= 0 && !grouped && numericValues.has(row * headings.length + i)) {
           return 'n' + numericValues.get(row * headings.length + i);
         }
-        const axisNumber = axisRows?.[row]?.[i]?.number;
+        const axisNumber = axisRows?.[row]?.parts[i]?.number;
         if (Number.isFinite(axisNumber)) return 'n' + axisNumber;
         if (field === '') return '';
         const type = grouped && row >= 0 && i >= rowFieldCount ? 'n' : 't';

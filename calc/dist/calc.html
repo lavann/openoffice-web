@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-8j38Qkut6TDbkHgDwi6zjiSUVZdk68BC9AxZaIBwc3s=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uBmhxZqaktfG0c5G2F9p/m8SMXY9AkyNAduOL0RaP/I=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -774,8 +774,23 @@ const CalcDisplay = (() => {
       if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || values.length !== 1 || pages.length > 1) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
-      if (multipleFields && (pages.length || [...rows, ...columns].some(field =>
-        all(field, 'table', 'data-pilot-level').some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')) || elements(level).length)))) return [];
+      function axis(fields) {
+        let outerSubtotal = false;
+        for (const [index, field] of fields.entries()) {
+          const levels = all(field, 'table', 'data-pilot-level');
+          if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
+          const children = elements(levels[0]);
+          if (!children.length) continue;
+          const [container] = children;
+          const entries = elements(container);
+          if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals') || entries.length !== 1
+            || !is(entries[0], 'table', 'data-pilot-subtotal') || attr(entries[0], 'table', 'function') !== 'auto') return null;
+          if (index === 0 && fields.length > 1) outerSubtotal = true;
+        }
+        return { fields: fields.map(name), outerSubtotal };
+      }
+      const rowAxis = multipleFields && axis(rows), columnAxis = multipleFields && axis(columns);
+      if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
       const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
         [attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
@@ -787,7 +802,8 @@ const CalcDisplay = (() => {
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(name),
         availableFields: fields.map(name).filter(Boolean),
-        multiAxis: multipleFields ? { rows: rows.map(name), columns: columns.map(name) } : null,
+        multiAxis: multipleFields ? { rows: rowAxis.fields, columns: columnAxis.fields,
+          rowSubtotals: rowAxis.outerSubtotal, columnSubtotals: columnAxis.outerSubtotal } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method,
@@ -1209,6 +1225,7 @@ function comparePivotParts(left, right) {
 }
 
 const pivotPartsKey = parts => JSON.stringify(parts.map(({ text, number }) => [text, number]));
+const samePivotPart = (left, right) => left.text === right.text && left.number === right.number;
 
 const emptyPivotStats = () => ({ count: 0, total: 0, min: Infinity, max: -Infinity });
 
@@ -1218,6 +1235,41 @@ function combinePivotStats(target, source) {
   target.min = Math.min(target.min, source.min);
   target.max = Math.max(target.max, source.max);
   return target;
+}
+
+function pivotAxisEntries(keys, labels, includeSubtotals) {
+  const entries = keys.map(key => ({ key, parts: labels.get(key) }));
+  if (!includeSubtotals) return entries;
+  const expanded = [];
+  let start = 0;
+  for (const [index, entry] of entries.entries()) {
+    expanded.push(entry);
+    const next = entries[index + 1];
+    if (next && samePivotPart(entry.parts[0], next.parts[0])) continue;
+    const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' Result' : '', number: null }));
+    expanded.push({ parts, keys: keys.slice(start, index + 1) });
+    start = index + 1;
+  }
+  return expanded;
+}
+
+function pivotSubtotalRows(groups, keys) {
+  const result = new Map();
+  for (const key of keys) {
+    for (const [column, stats] of groups.get(key)) {
+      result.set(column, combinePivotStats(result.get(column) || emptyPivotStats(), stats));
+    }
+  }
+  return result;
+}
+
+function pivotSubtotalColumn(values, keys) {
+  let subtotal;
+  for (const key of keys) {
+    const stats = values.get(key);
+    if (stats) subtotal = combinePivotStats(subtotal || emptyPivotStats(), stats);
+  }
+  return subtotal;
 }
 
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter) {
@@ -1484,13 +1536,20 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const columns = Array.from(categories);
     if (multiAxis) columns.sort((left, right) => comparePivotParts(categoryParts.get(left), categoryParts.get(right)));
     else if (preset) columns.sort(comparePivotLabels);
-    const width = columns.length + rowFieldCount + Number(!!totals?.right);
-    if (width > 1024 || (groups.size + Number(!!totals?.bottom)) * width > 5000000) {
+    let orderedGroups = groups;
+    if (multiAxis) orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right)));
+    else if (preset) orderedGroups = [...groups].sort(([left], [right]) => comparePivotLabels(left, right));
+    axisColumns = multiAxis ? pivotAxisEntries(columns, categoryParts, multiAxis.columnSubtotals) : null;
+    axisRows = multiAxis ? pivotAxisEntries(orderedGroups.map(([key]) => key), groupParts, multiAxis.rowSubtotals) : null;
+    const shownColumns = axisColumns || columns;
+    const width = shownColumns.length + rowFieldCount + Number(!!totals?.right);
+    const height = (axisRows?.length ?? groups.size) + Number(!!totals?.bottom);
+    if (width > 1024 || height * width > 5000000) {
       status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
       table.replaceChildren();
       return;
     }
-    const columnTotals = totals?.bottom ? columns.map(emptyPivotStats) : null;
+    const columnTotals = totals?.bottom ? shownColumns.map(emptyPivotStats) : null;
     const showAggregate = stats => {
       let result = stats.total;
       if (method === 'Count') result = stats.count;
@@ -1501,20 +1560,20 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;
     };
-    let orderedGroups = groups;
-    if (multiAxis) orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right)));
-    else if (preset) orderedGroups = [...groups].sort(([left], [right]) => comparePivotLabels(left, right));
-    for (const [key, values] of orderedGroups) {
-      const fields = multiAxis ? groupParts.get(key).map(part => part.text) : [key];
+    for (const row of axisRows || orderedGroups) {
+      const subtotalRow = multiAxis && row.keys;
+      const values = multiAxis ? (subtotalRow ? pivotSubtotalRows(groups, row.keys) : groups.get(row.key)) : row[1];
+      const fields = multiAxis ? row.parts.map(part => part.text) : [row[0]];
       const rowTotal = totals?.right ? emptyPivotStats() : null;
-      for (const [index, column] of columns.entries()) {
-        const stats = values.get(column);
+      for (const [index, column] of shownColumns.entries()) {
+        const subtotalColumn = multiAxis && column.keys;
+        const stats = subtotalColumn ? pivotSubtotalColumn(values, column.keys) : values.get(multiAxis ? column.key : column);
         if (!stats) {
           fields.push('');
           continue;
         }
-        if (columnTotals) combinePivotStats(columnTotals[index], stats);
-        if (rowTotal) combinePivotStats(rowTotal, stats);
+        if (columnTotals && !subtotalRow) combinePivotStats(columnTotals[index], stats);
+        if (rowTotal && !subtotalColumn) combinePivotStats(rowTotal, stats);
         fields.push(showAggregate(stats));
       }
       if (rowTotal) fields.push(showAggregate(rowTotal));
@@ -1522,14 +1581,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     if (columnTotals && groups.size) {
       const row = [totals.bottomLabel || 'Total Result', ...Array(rowFieldCount - 1).fill(''), ...columnTotals.map(showAggregate)];
-      if (totals.right) row.push(showAggregate(columnTotals.reduce(combinePivotStats, emptyPivotStats())));
+      if (totals.right) {
+        const grand = emptyPivotStats();
+        for (const [index, stats] of columnTotals.entries()) {
+          if (!axisColumns?.[index].keys) combinePivotStats(grand, stats);
+        }
+        row.push(showAggregate(grand));
+      }
       rows.push(row);
     }
     headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
       ? [method + ' of ' + headings[valueIndex]] : columns)] : headings;
-    axisColumns = multiAxis ? columns.map(key => categoryParts.get(key)) : null;
-    axisRows = multiAxis ? orderedGroups.map(([key]) => groupParts.get(key)) : null;
-    if (multiAxis) headers = [...multiAxis.rows.map(index => headings[index]), ...axisColumns.map(parts => parts.map(part => part.text).join(' / '))];
+    if (multiAxis) headers = [...multiAxis.rows.map(index => headings[index]),
+      ...axisColumns.map(column => column.keys ? column.parts[0].text : column.parts.map(part => part.text).join(' / '))];
     if (totals?.right) headers.push(totals.rightLabel || 'Total Result');
     output = rows;
     numericValues = numbers;
@@ -1663,7 +1727,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         if (row >= 0 && !grouped && numericValues.has(row * headings.length + i)) {
           return 'n' + numericValues.get(row * headings.length + i);
         }
-        const axisNumber = axisRows?.[row]?.[i]?.number;
+        const axisNumber = axisRows?.[row]?.parts[i]?.number;
         if (Number.isFinite(axisNumber)) return 'n' + axisNumber;
         if (field === '') return '';
         const type = grouped && row >= 0 && i >= rowFieldCount ? 'n' : 't';
@@ -3158,6 +3222,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const multiAxis = preset?.multiAxis && {
       rows: preset.multiAxis.rows.map(name => headings.indexOf(name)),
       columns: preset.multiAxis.columns.map(name => headings.indexOf(name)),
+      rowSubtotals: preset.multiAxis.rowSubtotals,
+      columnSubtotals: preset.multiAxis.columnSubtotals,
     };
     if (indices?.includes(-1) || page?.index === -1 || multiAxis?.rows.includes(-1) || multiAxis?.columns.includes(-1)) {
       say('The pivot fields no longer match the source headings.', true);
@@ -3420,12 +3486,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     caption[0] = text(method === preset.method ? cell(captionRow, c) : method + ' - ' + preset.fields[2]);
     columnFields.forEach((field, column) => { caption[rowFieldsCount + column] = text(field); });
     const repeated = (labels, previous, level) => previous && labels.slice(0, level + 1)
-      .every((value, i) => value.text === previous[i].text && value.number === previous[i].number);
+      .every((value, i) => samePivotPart(value, previous[i]));
     const top = columnFields.map((_, level) => {
       const row = blankRow(), last = level === columnFields.length - 1;
       if (last) rowFields.forEach((field, column) => { row[column] = text(field); });
-      for (const [index, parts] of axisColumns.entries()) {
-        if (last || !repeated(parts, axisColumns[index - 1], level)) row[rowFieldsCount + index] = member(parts[level]);
+      for (const [index, entry] of axisColumns.entries()) {
+        if (last || entry.keys || !repeated(entry.parts, axisColumns[index - 1]?.parts, level)) {
+          row[rowFieldsCount + index] = member(entry.parts[level]);
+        }
       }
       if (level === 0 && preset.grandTotals.right) row[rowFieldsCount + axisColumns.length] = text(preset.grandTotals.rightLabel || 'Total Result');
       return row;
@@ -3433,9 +3501,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const body = rows.map((parts, index) => blankRow().map((_, column) => {
       const value = parts[column] || '';
       if (column >= rowFieldsCount) return value ? 'n' + value : '';
-      const labels = axisRows[index];
-      if (!labels) return text(value);
-      return column === rowFieldsCount - 1 || !repeated(labels, axisRows[index - 1], column) ? member(labels[column]) : '';
+      const entry = axisRows[index];
+      if (!entry) return text(value);
+      return entry.keys || column === rowFieldsCount - 1 || !repeated(entry.parts, axisRows[index - 1]?.parts, column)
+        ? member(entry.parts[column]) : '';
     }));
     const report = [...prefix, caption, ...top, ...body];
     const bytes = enc.encode(preset.name + '\n' + report.map(row => row.join('\t')).join('\n'));
