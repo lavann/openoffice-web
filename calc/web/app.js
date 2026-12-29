@@ -1428,7 +1428,8 @@
     }
     if (version !== documentVersion) return;
     const indices = preset?.fields.map(name => headings.indexOf(name));
-    if (indices?.includes(-1)) {
+    const page = preset?.page && { ...preset.page, index: headings.indexOf(preset.page.name) };
+    if (indices?.includes(-1) || page?.index === -1) {
       say('The pivot fields no longer match the source headings.', true);
       return;
     }
@@ -1461,9 +1462,9 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
-      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields,
-      writePivot: preset.outputRange ? (headers, rows, method, fields, current) =>
-        refreshPivotValues(preset, headers, rows, method, fields, () => current() && version === documentVersion) : null,
+      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page,
+      writePivot: preset.outputRange ? (headers, rows, method, fields, selectedPage, current) =>
+        refreshPivotValues(preset, headers, rows, method, fields, selectedPage, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
       if (version !== documentVersion) return;
       const area = [source, range.r1 + 1, range.c1, range.c2];
@@ -1660,7 +1661,7 @@
   async function readPivotHead(range, rowField) {
     const { source, r, c, height, width } = range;
     const labels = new Map();
-    const headerRows = Math.min(4, height);
+    const headerRows = Math.min(5, height);
     await screenCells(source, r, c, headerRows, width, labels);
     const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
     const header = Array.from({ length: headerRows }, (_, index) => r + index)
@@ -1668,27 +1669,32 @@
     return { header, cell };
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, fields, current) {
+  async function refreshPivotValues(preset, headers, rows, method, fields, selectedPage, current) {
     const { source, r, c, height, width } = preset.outputRange;
     const { header, cell } = await readPivotHead(preset.outputRange, preset.fields[0]);
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
     if (!current()) return;
-    const sortLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const totals = preset.grandTotals;
-    const orderedRows = rows.slice(0, totals?.bottom ? -1 : rows.length).sort((a, b) => sortLabels.compare(a[0], b[0]));
+    const orderedRows = rows.slice(0, totals?.bottom ? -1 : rows.length).sort((a, b) => comparePivotLabels(a[0], b[0]));
     if (totals?.bottom) orderedRows.push(rows.at(-1));
-    const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers, sortLabels.compare);
+    const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers, comparePivotLabels);
     if (totals?.right) sortedColumns.push({ label: headers.at(-1), index: headers.length - 1 });
     const changedMethod = method !== preset.method;
     const changedValue = fields[2] !== preset.fields[2];
     const changedAxes = fields[0] !== preset.fields[0] || fields[1] !== preset.fields[1];
-    if (totals?.bottom || totals?.right || changedAxes || changedMethod || changedValue
+    const changedPage = preset.page && selectedPage !== preset.page.selected;
+    if (totals?.bottom || totals?.right || changedAxes || changedMethod || changedValue || changedPage
       || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;
       const measure = header > r && !changedMethod && !changedValue ? cell(captionRow, c) : method + ' - ' + fields[2];
       const axis = header > r && fields[1] === preset.fields[1] ? cell(captionRow, c + 1) : fields[1];
       const text = value => value ? 't' + value : '';
       const prefix = Array.from({ length: captionRow - r }, (_, row) => headers.map((_, col) => text(cell(r + row, c + col))));
+      if (changedPage) {
+        const pageRow = prefix.find(row => row[0] === text(preset.page.name) && row[1]);
+        if (!pageRow) throw new Error('The saved pivot page heading could not be matched.');
+        pageRow[1] = text(selectedPage ?? '- all -');
+      }
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
       const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
       const dataRows = orderedRows.map(values => [text(values[0]),
@@ -1699,7 +1705,10 @@
       const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
       const bytes = enc.encode(data);
       let result;
-      if (changedAxes || changedValue) {
+      if (changedPage) {
+        const input = enc.encode([...fields, preset.page.name, selectedPage ?? '', data].join('\0'));
+        result = await run('Changed pivot page', () => send('wb_pivot_page', input, ...coordinates, pivotMethods.indexOf(method)));
+      } else if (changedAxes || changedValue) {
         const status = changedAxes ? 'Changed pivot layout' : 'Changed pivot value field';
         result = await run(status, () => send('wb_pivot_layout', enc.encode([...fields, data].join('\0')),
           ...coordinates, pivotMethods.indexOf(method)));
@@ -2597,6 +2606,7 @@
       }
       const method = pivotMethods[edited?.[6]] || pivot.method;
       const fields = edited?.[7] || pivot.fields;
+      const page = pivot.page && { ...pivot.page, selected: edited?.[8] ? edited[8][0] : pivot.page.selected };
       const grandTotals = { ...pivot.grandTotals };
       if (outputRange && grandTotals.right) {
         const { header, cell } = await readPivotHead(outputRange, fields[0]);
@@ -2608,7 +2618,7 @@
         grandTotals.bottomLabel = labels.get(bottom * MAX_COL + outputRange.c)?.text;
       }
       if (version !== documentVersion) return;
-      await analyse({ ...pivot, method, fields, sourceSheet: source, range, outputRange, grandTotals });
+      await analyse({ ...pivot, method, fields, page, sourceSheet: source, range, outputRange, grandTotals });
     } catch (error) {
       reportError(error);
     }

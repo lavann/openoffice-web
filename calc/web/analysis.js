@@ -1,6 +1,7 @@
 'use strict';
 
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
+const comparePivotLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
 const emptyPivotStats = () => ({ count: 0, total: 0, min: Infinity, max: -Infinity });
 
@@ -22,6 +23,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
+  const pageField = preset?.page, pageSelect = $('pivotPageValue');
+  let selectedPage = pageField?.selected ?? null;
+  $('pivotPageLabel').hidden = !pageField;
+  $('pivotPageField').textContent = pageField?.name || '';
+  pageSelect.replaceChildren(new Option('All items', ''));
+  if (selectedPage !== null) pageSelect.add(new Option(selectedPage, selectedPage, false, true));
+  pageSelect.onchange = () => { selectedPage = pageSelect.value || null; update(); };
   const exportOds = $('exportOds'), exportPivot = $('exportPivot');
   const exportChart = $('exportChart');
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
@@ -180,7 +188,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       table.replaceChildren();
       return;
     }
-    const groups = new Map(), rows = [], categories = new Set(), mask = [];
+    const groups = new Map(), rows = [], categories = new Set(), pageItems = new Set(), mask = [];
     let scanned = 0, matched = 0;
     const numbers = new Map();
     for await (const row of readRows()) {
@@ -189,7 +197,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         await new Promise(requestAnimationFrame);
         if (run !== generation) return;
       }
-      const matches = matchesRow(row);
+      const member = pageField && row[pageField.index];
+      const textMember = member && member.number === null && member.text;
+      if (textMember) pageItems.add(textMember);
+      const matches = matchesRow(row) && (selectedPage === null || textMember === selectedPage);
       if (applyFilter) mask.push(matches ? '1' : '0');
       if (!matches) continue;
       matched++;
@@ -217,11 +228,17 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       }
     }
     if (run !== generation) return;
+    if (pageField) {
+      if (selectedPage !== null) pageItems.add(selectedPage);
+      pageSelect.replaceChildren(new Option('All items', ''), ...[...pageItems].sort().map(item => new Option(item, item)));
+      pageSelect.value = selectedPage ?? '';
+    }
     currentMask = mask.join('');
     filterButton.disabled = !applyFilter || !currentMask;
     copyButton.disabled = !copyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
+    if (preset) columns.sort(comparePivotLabels);
     const width = columns.length + 1 + Number(!!totals?.right);
     if (width > 1024 || (groups.size + Number(!!totals?.bottom)) * width > 5000000) {
       status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
@@ -239,7 +256,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;
     };
-    for (const [key, values] of groups) {
+    const orderedGroups = preset ? [...groups].sort(([left], [right]) => comparePivotLabels(left, right)) : groups;
+    for (const [key, values] of orderedGroups) {
       const fields = [key];
       const rowTotal = totals?.right ? emptyPivotStats() : null;
       for (const [index, column] of columns.entries()) {
@@ -321,7 +339,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot(headers, output, operation.value, pivotLayout(), () => generation === run);
+      await preset.writePivot(headers, output, operation.value, pivotLayout(), selectedPage, () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
       if (generation === run) {

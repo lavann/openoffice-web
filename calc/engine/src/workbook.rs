@@ -654,11 +654,18 @@ impl ValidationRule {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
+pub(crate) struct PivotPageEdit {
+    pub field: u64,
+    pub selected: Option<Rc<str>>,
+}
+
+#[derive(Clone)]
 pub(crate) struct PivotEdit {
     pub area: Area,
     pub method: Option<u32>,
     pub fields: Option<[u64; 3]>,
+    pub page: Option<PivotPageEdit>,
 }
 
 #[derive(Clone)]
@@ -1553,7 +1560,7 @@ impl Workbook {
     }
 
     pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str,
-        method: Option<u32>, fields: Option<[u64; 3]>,
+        method: Option<u32>, fields: Option<[u64; 3]>, page: Option<PivotPageEdit>,
     ) -> Result<usize, String> {
         if (old.sheet, old.r1, old.c1) != (new.sheet, new.r1, new.c1) {
             return Err("Refresh the pivot at its current anchor cell.".into());
@@ -1594,7 +1601,8 @@ impl Workbook {
         let current = self.resized_pivots.get(name);
         let method = method.or_else(|| current.and_then(|edit| edit.method));
         let fields = fields.or_else(|| current.and_then(|edit| edit.fields));
-        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method, fields });
+        let page = page.or_else(|| current.and_then(|edit| edit.page.clone()));
+        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method, fields, page });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
     }
 
@@ -2270,7 +2278,8 @@ impl Workbook {
             return Err(format!("There are no such {}.", what));
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
-        if self.resized_pivots.values().filter_map(|pivot| pivot.fields).flatten().any(|key| op.key(key).is_none()) {
+        if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
+            .chain(pivot.page.as_ref().map(|page| page.field))).any(|key| op.key(key).is_none()) {
             return Err("This change would remove a selected field of a pivot.".into());
         }
         if self.native_arrays.iter().any(|array| {
@@ -2411,6 +2420,9 @@ impl Workbook {
                 for key in fields {
                     *key = op.key(*key).expect("pivot header removal was checked");
                 }
+            }
+            if let Some(page) = &mut edit.page {
+                page.field = op.key(page.field).expect("pivot header removal was checked");
             }
         }
         self.subtotal_settings.retain_mut(|settings| settings.follow_lines(op).is_some());
