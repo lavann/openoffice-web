@@ -495,7 +495,7 @@
   }
 
   async function invalidCells(cells, rows, columns) {
-    const invalid = new Set(), pending = [];
+    const invalid = new Set(), pending = [], lists = new Map();
     eachVisibleCell(rows, columns, (row, column, key) => {
       const rule = cellDetails(row, column).validation;
       if (!rule) return;
@@ -503,7 +503,8 @@
       const temporal = /cell-content-is-(?:date|time)\(\)/.test(rule.rule);
       const length = textLengthCriteria(rule.rule);
       const entries = rule.entries?.length ? rule.entries : null;
-      if (!numeric && !temporal && !length && !entries) return;
+      const range = validityRange(rule, true);
+      if (!numeric && !temporal && !length && !entries && !range) return;
       const cell = cells.get(key);
       const raw = cell?.raw || (cell?.kind === 'b' ? (cell.text === 'TRUE' ? '1' : '0') : '');
       const blank = !raw && !cell?.text;
@@ -521,6 +522,14 @@
         if (candidate === null || !entries.some(entry => entry.toLowerCase() === candidate)) invalid.add(key);
         return;
       }
+      if (range) {
+        const { source, r, c, height, width } = range;
+        const area = [source, r, c, r + height - 1, c + width - 1];
+        const id = area.join(':');
+        if (!lists.has(id)) lists.set(id, { area, targets: [] });
+        lists.get(id).targets.push({ key, address: row + ',' + column });
+        return;
+      }
       if ((temporal && !raw) || (numeric && validationError({ ...rule, stop: true }, raw || 'invalid'))) {
         invalid.add(key);
         return;
@@ -532,6 +541,15 @@
           numericComparisons.indexOf(bounds.comparison)).then(({ result }) => { if (result < 0) invalid.add(key); }));
       }
     });
+    for (const { area, targets } of lists.values()) {
+      const payload = targets.map(target => target.address).join('\n');
+      pending.push(send('wb_check_range_members', enc.encode(payload), sheet, ...area)
+        .then(({ result, text }) => {
+          if (result > 0) targets.forEach((target, index) => {
+            if (text[index] === '0') invalid.add(target.key);
+          });
+        }));
+    }
     await Promise.all(pending);
     return invalid;
   }
@@ -1845,8 +1863,8 @@
     return '[' + absoluteCellAddress(source, r, c) + ']';
   }
 
-  function validityRange(validation) {
-    if (!validation?.stop) return null;
+  function validityRange(validation, diagnose = false) {
+    if (!validation || (!diagnose && !validation.stop)) return null;
     const range = validityRangeAddress(validation.rule);
     if (!range) return null;
     try {

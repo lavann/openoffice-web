@@ -141,8 +141,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Linked charts can change their data range or use a different name cell and
   values range for one series. The chart can add or remove a series and retain
   its categories and axes. Other pivot layouts and general formula criteria remain open.
-  Mark invalid data checks numeric, date, time, text-length and literal-list
-  rules. It covers recalculated values and blanks where a value is required.
+  Mark invalid data checks numeric, date, time, text-length and list rules.
+  It covers recalculated values, blanks where a value is required, and live
+  values in absolute-range lists, including lists on another sheet.
   Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Live edits refresh `RAND`, `NOW`
