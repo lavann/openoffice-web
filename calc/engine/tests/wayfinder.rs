@@ -826,6 +826,42 @@ fn aggregates_span_sheets_and_constant_arrays() {
 }
 
 #[test]
+fn quoted_hash_sheet_names_keep_references_when_lines_move() {
+    use calc_engine::workbook::LineOp;
+
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Report".into();
+    for (name, first, second) in [
+        ("Ops #1", "11", "12"), ("Plan #REF!", "21", "22"), ("Road #2's figures", "31", "32"),
+    ] {
+        let sheet = wb.add_sheet(name).unwrap();
+        wb.set_input(sheet, 1, 1, first).unwrap();
+        wb.set_input(sheet, 2, 1, second).unwrap();
+    }
+    for (address, text) in [
+        ("A1", "='Ops #1'.B2+'Plan #REF!'.B2"),
+        ("A2", "=SUM('Ops #1'.B2:B3)"),
+        ("A3", "='Road #2''s figures'.B2"),
+        ("A4", "='Ops #1'.$B$3+'Road #2''s figures'.B3"),
+    ] {
+        set(&mut wb, address, text);
+    }
+    let original = ods::Original { package: ods::save(&wb), sheets: 4 };
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    for (address, displayed) in [("A1", "32"), ("A2", "23"), ("A3", "31"), ("A4", "44")] {
+        assert_eq!(show(&loaded, address), displayed);
+    }
+    loaded.edit_lines(LineOp { sheet: 1, rows: true, at: 0, n: 1, insert: true }).unwrap();
+    loaded.edit_lines(LineOp { sheet: 3, rows: false, at: 0, n: 1, insert: true }).unwrap();
+    loaded.set_input(1, 2, 1, "15").unwrap();
+    let saved = ods::save_patched(&mut loaded, &original).unwrap();
+    let reopened = ods::load(&saved).unwrap().wb;
+    for (address, displayed) in [("A1", "36"), ("A2", "27"), ("A3", "31"), ("A4", "44")] {
+        assert_eq!(show(&reopened, address), displayed);
+    }
+}
+
+#[test]
 fn annotations_survive_edits_and_preserve_the_formula() {
     let mut wb = Workbook::new();
     set(&mut wb, "A1", "=2+3");

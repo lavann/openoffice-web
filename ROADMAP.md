@@ -48,6 +48,8 @@ encrypted files remain open.
   Wider custom number-format coverage remains open. Stage 3.
 - After rows or columns move, a file containing formulas this build cannot read is refused for
   saving (their references could not be updated). Stage 4 removes most of these.
+  Local references to quoted sheet names containing `#` or `#REF!` retain
+  their links through row and column insertion and can be saved normally.
 - Analyse filters the grid and groups tables, including two-axis summaries. Its text
   criteria or a single-column numeric comparison and resulting row visibility
   persist as a native ODS database filter and can be reopened and cleared.
