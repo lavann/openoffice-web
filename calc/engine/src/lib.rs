@@ -964,16 +964,17 @@ pub unsafe extern "C" fn wb_chart_axes(sheet: u32, ptr: *const u8, len: usize) -
 
 /// Edit the scale of the primary value axis. An empty value leaves it automatic.
 /// # Safety
-/// The buffer contains the chart path, minimum, maximum, interval and an optional
-/// direction flag on separate lines.
+/// The buffer contains the chart path, minimum, maximum, interval and optional
+/// reverse-direction and logarithmic flags on separate lines.
 #[no_mangle]
 pub unsafe extern "C" fn wb_chart_value_scale(sheet: u32, ptr: *const u8, len: usize) -> i32 {
-    let mut fields = input(ptr, len).splitn(5, '\n');
+    let mut fields = input(ptr, len).splitn(6, '\n');
     count_or_error(ORIGINAL.with(|original| {
         let (Some(path), Some(minimum), Some(maximum), Some(interval)) = (fields.next(), fields.next(), fields.next(), fields.next()) else {
             return Err("Invalid chart scale.".into());
         };
         let reversed = fields.next().map(|flag| flag.parse::<bool>().map_err(|_| "Invalid axis direction.")).transpose()?;
+        let logarithmic = fields.next().map(|flag| flag.parse::<bool>().map_err(|_| "Invalid logarithmic setting.")).transpose()?;
         let original = original.borrow();
         let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
         let parse = |text: &str| -> Result<Option<f64>, String> {
@@ -981,7 +982,7 @@ pub unsafe extern "C" fn wb_chart_value_scale(sheet: u32, ptr: *const u8, len: u
             text.parse::<f64>().ok().filter(|value| value.is_finite()).map(Some)
                 .ok_or_else(|| "Enter a finite number or leave the setting automatic.".into())
         };
-        let scale = ChartScale { minimum: parse(minimum)?, maximum: parse(maximum)?, interval: parse(interval)?, reversed };
+        let scale = ChartScale { minimum: parse(minimum)?, maximum: parse(maximum)?, interval: parse(interval)?, reversed, logarithmic };
         WB.with(|wb| ods::set_chart_value_scale(original.as_ref(), &mut wb.borrow_mut(), sheet, path, scale))
     }))
 }

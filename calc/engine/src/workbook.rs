@@ -758,6 +758,7 @@ pub(crate) struct ChartScale {
     pub maximum: Option<f64>,
     pub interval: Option<f64>,
     pub reversed: Option<bool>,
+    pub logarithmic: Option<bool>,
 }
 
 #[derive(Clone, Default)]
@@ -1641,6 +1642,9 @@ impl Workbook {
         self.edit_chart(part, |change| {
             if scale.reversed.is_none() {
                 scale.reversed = change.value_scale.and_then(|previous| previous.reversed);
+            }
+            if scale.logarithmic.is_none() {
+                scale.logarithmic = change.value_scale.and_then(|previous| previous.logarithmic);
             }
             change.value_scale = Some(scale);
         });
