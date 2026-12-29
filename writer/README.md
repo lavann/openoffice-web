@@ -63,3 +63,12 @@ OpenOffice reopened both results and found the expected text and zero pending
 changes. For the reverse test, OpenOffice identified both revisions, displayed
 the final text with changes hidden, and exported that text to PDF. The headless
 bulk acceptance command left both changes pending, so that operation is unverified.
+
+## Paragraph editing
+
+Choose **Example** to try a document with a heading and editable table. Use
+**Paragraph** for font, point size and alignment, and **Insert** for tables,
+images, page breaks and notes. In a table, Tab and Shift+Tab move between
+editable cells. Backspace joins adjacent editable paragraphs at the start of
+a paragraph. OpenOffice verified the example edit and a bold, centred
+18-point paragraph using Liberation Sans.

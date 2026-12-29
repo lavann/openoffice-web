@@ -78,3 +78,19 @@ dialog form > div { justify-content: flex-end; }
 .revision button { margin-right: .5rem; }
 #changes { width: min(30rem, 72vw); max-height: 55vh; overflow: auto; }
 #review { color: #284c83; }
+
+#insertOptions { position: fixed; padding: 5px; margin: 0; width: 12rem; border: 1px solid #d2dae3; border-radius: 10px; box-shadow: 0 8px 26px #16284220; }
+#insertOptions:popover-open { display: grid; }
+#insertOptions button { text-align: left; }
+#size { width: 7.5rem; }
+.page { cursor: text; }
+.para { scroll-margin-top: 8rem; scroll-margin-bottom: 3rem; }
+.para[aria-readonly=true] { cursor: default; }
+.page:only-child > .para:first-child:nth-last-child(2):empty::before { opacity: .85; }
+@media screen and (max-width: 38rem) {
+  #filename { order: 5; flex-basis: 100%; padding: 4px; }
+  .brand { margin-right: auto; }
+  .filebar button { padding: 6px; }
+  .tools { font-size: 13px; }
+  .tools button { padding: 6px; }
+}
