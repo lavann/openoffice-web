@@ -205,6 +205,9 @@ encrypted files remain open.
   check the live values at that name's current address.
   Validation rules can require a value. The editor preserves the saved
   allowance for empty cells and marks empty required cells as invalid.
+  The validation editor keeps the saved choice-list setting for hidden,
+  source order or ascending order. The cell editor and formula bar show
+  up to 500 suggestions from a live range and validate against the full range.
   The comment editor shows saved attribution and preserves the author, date,
   visibility and placement when the text is edited. Repeated spaces and
   paragraphs survive the ODS round trip.

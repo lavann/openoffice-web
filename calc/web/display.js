@@ -310,10 +310,12 @@ const CalcDisplay = (() => {
         ? attr(error, 'table', 'message-type') || 'stop' : '';
       const list = /^cell-content-is-in-list\((.*)\)$/.exec(rule);
       const entries = list && Array.from(list[1].matchAll(/"((?:[^"]|"")*)"/g), match => match[1].replaceAll('""', '"'));
+      const listDisplay = attr(definition, 'table', 'display-list');
       validations.set(attr(definition, 'table', 'name'), {
         rule, message, entries, mode: mode || 'none',
         baseAddress: attr(definition, 'table', 'base-cell-address'),
         allowEmpty: !['false', '0'].includes(attr(definition, 'table', 'allow-empty-cell')),
+        listDisplay: ['no', 'sorted-ascending'].includes(listDisplay) ? listDisplay : 'unsorted',
         stop: mode === 'stop',
         advice: (/cell-content-is-(?:(?:whole|decimal)-number|date|time)\(\)/.test(rule)
           || /^cell-content-(?:is-in-list\(|text-length)/.test(rule))

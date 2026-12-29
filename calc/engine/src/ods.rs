@@ -804,7 +804,8 @@ fn add_validations(xml: &mut String, wb: &Workbook) {
         }
         definitions.push_str(r#" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2""#);
         attr("table:allow-empty-cell", if rule.allow_empty { "true" } else { "false" }, &mut definitions);
-        definitions.push_str(r#" table:display-list="unsorted"><table:error-message"#);
+        attr("table:display-list", rule.list_display.symbol(), &mut definitions);
+        definitions.push_str("><table:error-message");
         let disabled = rule.alert == ValidationAlert::Disabled;
         attr("table:display", if disabled { "false" } else { "true" }, &mut definitions);
         attr("table:message-type", if disabled { "stop" } else { rule.alert.symbol() }, &mut definitions);

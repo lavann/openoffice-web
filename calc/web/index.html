@@ -54,7 +54,7 @@
 </header>
 <div id="fbar">
   <input id="name" aria-label="Cell or range address" title="Type a cell or range address and press Enter" spellcheck="false" autocomplete="off">
-  <input id="formula" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Press Ctrl+Shift+Enter to fill a matrix result from the active cell">
+  <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Press Ctrl+Shift+Enter to fill a matrix result from the active cell">
 </div>
 <main id="gridwrap">
   <canvas id="grid"></canvas>
@@ -184,6 +184,13 @@
       <input id="validationRelativeList" type="checkbox"> Adjust the range for each cell on this sheet. Use $ to fix a row or column.
     </label>
     <label><input id="validationAllowEmpty" type="checkbox" checked> Allow empty cells</label>
+    <label id="validationListDisplayLabel" hidden>List suggestions
+      <select id="validationListDisplay">
+        <option value="unsorted">Source order</option>
+        <option value="sorted-ascending">Ascending order</option>
+        <option value="no">Hidden</option>
+      </select>
+    </label>
     <fieldset id="validationAlertOptions">
       <legend>Invalid input</legend>
       <label>Alert <select id="validationAlertMode">
