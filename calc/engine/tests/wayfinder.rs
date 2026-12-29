@@ -2309,6 +2309,22 @@ fn chart_value_axis_scale_roundtrips_and_can_return_to_automatic() {
 }
 
 #[test]
+fn xlsx_validation_is_available_to_the_editor_without_imported_styles() {
+    let input = zip::write(&[
+        ("_rels/.rels", br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#, false),
+        ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#, false),
+        ("xl/workbook.xml", br#"<workbook><sheets><sheet name="Rules" sheetId="1" r:id="rId1"/></sheets></workbook>"#, false),
+        ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData/><dataValidations count="1"><dataValidation type="whole" operator="between" showErrorMessage="1" sqref="A1 A3:A4"><formula1>1</formula1><formula2>10</formula2></dataValidation></dataValidations></worksheet>"#, false),
+    ]);
+    assert_eq!(unsafe { calc_engine::wb_load_xlsx(input.as_ptr(), input.len()) }, 1);
+    assert_eq!(calc_engine::wb_display_xml(3), 1);
+    let xml = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    let xml = std::str::from_utf8(xml).unwrap();
+    assert!(xml.contains("of:cell-content-is-whole-number() and cell-content-is-between(1,10)"));
+    assert!(xml.contains("table:content-validation-name="));
+}
+
+#[test]
 fn xlsx_import_keeps_shared_formulas_and_saves_an_independent_ods() {
     let input = zip::write(&[
         ("_rels/.rels", br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#, false),
@@ -2322,7 +2338,7 @@ fn xlsx_import_keeps_shared_formulas_and_saves_an_independent_ods() {
             <xf xfId="0" fontId="1" numFmtId="0" fillId="0" applyAlignment="0"><alignment horizontal="right"/></xf></cellXfs>
             <cellStyles><cellStyle name="Normal" builtinId="0" xfId="1"/></cellStyles></styleSheet>"#, false),
         ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="12.5" customWidth="1"/><col min="2" max="2" width="12.5" customWidth="1" hidden="1"/></cols><sheetData><row r="1" ht="27"><c r="A1" s="1" t="s"><v>0</v></c></row><row r="2"><c r="A2" s="2"><v>2</v></c></row><row r="3" hidden="1"><c r="A3"><v>3</v></c></row><row r="7" ht="30"><c r="A7" t="inlineStr"><is><t>Notes</t></is></c></row><row r="9" hidden="1"/></sheetData><mergeCells count="2"><mergeCell ref="C2:D3"/><mergeCell ref="A7:B7"/></mergeCells></worksheet>"#, false),
-        ("xl/worksheets/sheet2.xml", br#"<worksheet><sheetData><row r="1"><c r="A1"><f t="shared" si="0" ref="A1:A2">'Source Data'!A2*2</f><v>4</v></c><c r="B1"><f>SUM(Prices)</f><v>5</v></c></row><row r="2"><c r="A2"><f t="shared" si="0"/><v>6</v></c><c r="B2"><f>_xlfn.UNKNOWN(A1)</f><v>17</v></c></row></sheetData></worksheet>"#, false),
+        ("xl/worksheets/sheet2.xml", br#"<worksheet><sheetData><row r="1"><c r="A1"><f t="shared" si="0" ref="A1:A2">'Source Data'!A2*2</f><v>4</v></c><c r="B1"><f>SUM(Prices)</f><v>5</v></c></row><row r="2"><c r="A2"><f t="shared" si="0"/><v>6</v></c><c r="B2"><f>_xlfn.UNKNOWN(A1)</f><v>17</v></c></row></sheetData><dataValidations count="4"><dataValidation type="whole" operator="between" allowBlank="0" showErrorMessage="1" errorTitle="Quantity" sqref="A4 A6:A7"><formula1>1</formula1><formula2>10</formula2></dataValidation><dataValidation type="decimal" operator="lessThanOrEqual" errorStyle="warning" allowBlank="1" showErrorMessage="1" sqref="B4"><formula1>2.5</formula1></dataValidation><dataValidation type="list" showErrorMessage="1" sqref="D4"><formula1>"North,South"</formula1></dataValidation><dataValidation type="list" showErrorMessage="0" showDropDown="1" sqref="E4"><formula1>$A$2:$A$3</formula1></dataValidation></dataValidations></worksheet>"#, false),
     ]);
     assert_eq!(unsafe { calc_engine::wb_load_xlsx(input.as_ptr(), input.len()) }, 1);
     let invalid = b"bad copy";
@@ -2342,6 +2358,15 @@ fn xlsx_import_keeps_shared_formulas_and_saves_an_independent_ods() {
     assert!(xml.contains("style:column-width=\"1.062500in\""));
     assert!(xml.contains("style:row-height=\"0.375000in\""));
     assert!(xml.contains("style:row-height=\"0.416667in\""));
+    assert!(xml.contains("of:cell-content-is-whole-number() and cell-content-is-between(1,10)"));
+    assert!(xml.contains("of:cell-content-is-decimal-number() and cell-content()&lt;=2.5"));
+    assert!(xml.contains("of:cell-content-is-in-list(&quot;North&quot;;&quot;South&quot;)"));
+    assert!(xml.contains("of:cell-content-is-in-list([.$A$2:.$A$3])"));
+    assert!(xml.contains("table:title=\"Quantity\""));
+    assert!(xml.contains("table:allow-empty-cell=\"false\""));
+    assert!(xml.contains("table:display-list=\"no\""));
+    assert!(xml.contains("table:message-type=\"warning\""));
+    assert!(xml.contains("table:display=\"false\" table:message-type=\"stop\""));
     assert!(xml.contains("table:number-columns-spanned=\"2\" table:number-rows-spanned=\"2\""));
     assert!(xml.contains("table:number-columns-spanned=\"2\" office:value-type=\"string\"><text:p>Notes"));
     assert!(xml.contains("<table:covered-table-cell"));

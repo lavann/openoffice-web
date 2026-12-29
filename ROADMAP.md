@@ -33,7 +33,11 @@ The tested OpenOffice XLSX import applied an explicitly disabled alignment.
 Excel notes retain text, line breaks
 and the available author, including notes on blank cells. OpenOffice confirmed
 both source authors when reopening the ODS copies. The layout, appearance and notes are saved
-in the ODS working copy. Wider Excel import coverage and opening
+in the ODS working copy. XLSX import also carries over whole-number, decimal,
+date, time and text-length rules, along with fixed and worksheet-range lists.
+It preserves the rule's alert, blank-cell and list-display settings. Offline
+Chromium checked ten cells and accepted six edits. OpenOffice reopened the ODS
+and confirmed the rules and saved values. Wider Excel import coverage and opening
 encrypted files remain open.
 
 ## Known gaps today

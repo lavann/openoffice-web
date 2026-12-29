@@ -3,7 +3,8 @@ use crate::eval::result_fmt;
 use crate::formula::{self, Expr, MAX_COL, MAX_ROW};
 use crate::ods::{self, Loaded};
 use crate::value::{self, Fmt, Value};
-use crate::workbook::{cell_key, Area, Cell, ImportedAlignment, ImportedAppearance, ImportedFont, ImportedNote, RowVisibility, Workbook};
+use crate::workbook::{cell_key, Area, Cell, ImportedAlignment, ImportedAppearance, ImportedFont, ImportedNote, RowVisibility, ValidationAlert, ValidationListDisplay, ValidationRule, Workbook};
+use std::rc::Rc;
 use crate::xml::{self, Ev, Reader};
 use crate::zip::Zip;
 use std::borrow::Cow;
@@ -566,6 +567,125 @@ fn validate_merges(areas: &[Area]) -> Result<(), String> {
     Ok(())
 }
 
+fn validation_operand(wb: &Workbook, source: &str) -> Option<String> {
+    let formula = source.trim().trim_start_matches('=');
+    if formula.is_empty() {
+        return None;
+    }
+    wb.validation_formula_text(&convert_formula(formula), false, 0, 0).ok()
+}
+
+fn validation_condition(wb: &Workbook, attrs: &str, first: &str, last: &str) -> Option<String> {
+    let kind = xml::attr(attrs, "type")?;
+    if kind == "list" {
+        let first = first.trim();
+        if let Some(list) = first.strip_prefix('"').and_then(|value| value.strip_suffix('"')) {
+            let entries = list.split(',').map(|value| {
+                format!("\"{}\"", value.replace("\"\"", "\"").replace('"', "\"\""))
+            }).collect::<Vec<_>>().join(";");
+            return Some(format!("cell-content-is-in-list({entries})"));
+        }
+        let formula = convert_formula(first.trim_start_matches('='));
+        match wb.compile(&formula, false).ok()? {
+            Expr::Ref(_) | Expr::Range(_, _) => {}
+            Expr::Name(name) if wb.named(&name).is_some() => {}
+            _ => return None,
+        }
+        let list = wb.validation_formula_text(&formula, false, 0, 0).ok()?;
+        return Some(format!("cell-content-is-in-list({list})"));
+    }
+
+    let subject = if kind == "textLength" { "cell-content-text-length" } else { "cell-content" };
+    let requirement = match kind.as_ref() {
+        "whole" => "cell-content-is-whole-number() and ",
+        "decimal" => "cell-content-is-decimal-number() and ",
+        "date" => "cell-content-is-date() and ",
+        "time" => "cell-content-is-time() and ",
+        "textLength" => "",
+        _ => return None,
+    };
+    let operand = |raw: &str| {
+        if kind == "textLength" {
+            raw.trim().parse::<u32>().ok().map(|value| value.to_string())
+        } else {
+            validation_operand(wb, raw)
+        }
+    };
+    let first = operand(first)?;
+    let comparison = xml::attr(attrs, "operator");
+    let operator = match comparison.as_deref().unwrap_or("between") {
+        interval @ ("between" | "notBetween") => {
+            let last = operand(last)?;
+            let relation = if interval == "between" { "between" } else { "not-between" };
+            return Some(format!("{requirement}{subject}-is-{relation}({first},{last})"));
+        }
+        "equal" => "=",
+        "notEqual" => "!=",
+        "lessThan" => "<",
+        "lessThanOrEqual" => "<=",
+        "greaterThan" => ">",
+        "greaterThanOrEqual" => ">=",
+        _ => return None,
+    };
+    Some(format!("{requirement}{subject}(){operator}{first}"))
+}
+
+fn read_validation(
+    reader: &mut Reader<'_>, attrs: &str, empty: bool, wb: &mut Workbook, sheet: u16,
+) -> Result<(), String> {
+    let (mut first, mut last) = (String::new(), String::new());
+    if !empty {
+        loop {
+            match reader.next()? {
+                Some(Ev::Start { name, empty, .. }) if tag(name) == "formula1" => first = read_text(reader, empty)?,
+                Some(Ev::Start { name, empty, .. }) if tag(name) == "formula2" => last = read_text(reader, empty)?,
+                Some(Ev::Start { empty: false, .. }) => reader.skip()?,
+                Some(Ev::End { name }) if tag(name) == "dataValidation" => break,
+                Some(_) => {}
+                None => return Err("An Excel validation has an incomplete element.".into()),
+            }
+        }
+    }
+    let Some(condition) = validation_condition(wb, attrs, &first, &last) else { return Ok(()); };
+    let Some(reference) = xml::attr(attrs, "sqref") else { return Ok(()); };
+    let areas = reference.split_ascii_whitespace().map(|range| {
+        let (first, last) = range.split_once(':').unwrap_or((range, range));
+        let ((r1, c1), (r2, c2)) = (position(first)?, position(last)?);
+        (r1 <= r2 && c1 <= c2 && r2 < MAX_ROW && c2 < MAX_COL).then_some(Area { sheet, r1, c1, r2, c2 })
+    }).collect::<Option<Vec<_>>>().ok_or("An Excel validation is outside Calc's supported worksheet area.")?;
+    let Some(first_area) = areas.first() else { return Ok(()); };
+    let flag = |name| matches!(xml::attr(attrs, name).as_deref(), Some("1" | "true"));
+    let alert = if flag("showErrorMessage") {
+        match xml::attr(attrs, "errorStyle").as_deref() {
+            Some("warning") => ValidationAlert::Warning,
+            Some("information") => ValidationAlert::Information,
+            _ => ValidationAlert::Stop,
+        }
+    } else {
+        ValidationAlert::Disabled
+    };
+    let rule = Rc::new(ValidationRule {
+        condition,
+        alert,
+        title: xml::attr(attrs, "errorTitle").unwrap_or_default().into_owned(),
+        message: xml::attr(attrs, "error").unwrap_or_default().into_owned(),
+        base: Some((sheet, first_area.r1, first_area.c1)),
+        allow_empty: flag("allowBlank"),
+        list_display: if flag("showDropDown") { ValidationListDisplay::Hidden } else { ValidationListDisplay::Unsorted },
+    });
+    for area in areas {
+        for row in area.r1..=area.r2 {
+            for column in area.c1..=area.c2 {
+                wb.validations.insert(cell_key(sheet, row, column), rule.clone());
+                if wb.validations.len() > MAX_CELLS {
+                    return Err("This Excel workbook validates more cells than Calc can open.".into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], styles: &SheetStyles,
     total_cells: &mut usize,
 ) -> Result<usize, String> {
@@ -612,6 +732,9 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
                     }
                 }
             }
+        }
+        if tag(name) == "dataValidation" {
+            read_validation(&mut reader, attrs, empty, wb, sheet)?;
         }
         if tag(name) == "mergeCell" {
             let reference = xml::attr(attrs, "ref").ok_or("An Excel merge has no cell address.")?;
