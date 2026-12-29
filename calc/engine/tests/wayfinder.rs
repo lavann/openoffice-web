@@ -1839,6 +1839,32 @@ fn iterative_references_follow_selectors_with_moving_acyclic_inputs() {
 }
 
 #[test]
+fn iterative_offset_cycles_update_the_graph_when_the_selector_changes() {
+    use calc_engine::workbook::IterationSettings;
+    let mut workbook = Workbook::new();
+    workbook.iteration = Some(IterationSettings { steps: 200, tolerance: 1e-9 });
+    for (cell, input) in [("A1", "=(OFFSET(A1;0;E1)+D1)/2"), ("B1", "=A1/2"), ("C1", "=A1+B1"),
+        ("D1", "10"), ("E1", "=IF(A1>5;7;1)"), ("H1", "4")]
+    {
+        let (row, col) = at(cell);
+        workbook.set_deferred(0, row, col, input).unwrap();
+    }
+    workbook.finish_edit();
+    assert_eq!(show(&workbook, "A1"), "7");
+    assert_eq!(show(&workbook, "E1"), "7");
+    set(&mut workbook, "D1", "1");
+    assert!(matches!(workbook.value_at(0, 0, 0), Value::Num(n) if (n - 2.0 / 3.0).abs() < 1e-7));
+    assert_eq!(show(&workbook, "E1"), "1");
+    let mut reopened = ods::load(&ods::save(&workbook)).unwrap().wb;
+    set(&mut reopened, "D1", "10");
+    assert_eq!(show(&reopened, "A1"), "7");
+    assert_eq!(show(&reopened, "C1"), "10.5");
+    set(&mut reopened, "D1", "8");
+    set(&mut reopened, "H1", "0");
+    assert_eq!(show(&reopened, "A1"), "Err:523");
+}
+
+#[test]
 fn formula_validation_bounds_recalculate_at_saved_coordinates_after_insertion() {
     let mut wb = Workbook::new();
     for (address, value) in [("A1", "15"), ("A2", "17"), ("F1", "10"), ("G1", "2"), ("H1", "4")] {

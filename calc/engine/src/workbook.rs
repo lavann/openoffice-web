@@ -3364,7 +3364,7 @@ impl Workbook {
         // A selector involved in a cycle needs different reference handling, so retain the ordinary fallback.
         let changing = self.recalc_ordered(&changing_selectors, true)?;
         let recalculated = if dirty_selectors.is_empty() { 0 }
-            else { self.recalc_iterative_static(&dirty_selectors, settings) };
+            else { self.recalc_iterative_static(&dirty_selectors, settings).0 };
         for id in computed {
             self.update_dynamic_refs(id);
         }
@@ -3401,8 +3401,13 @@ impl Workbook {
         let list = std::mem::take(&mut self.dirty);
         let prepared = if let Some(settings) = self.iteration {
             match self.prepare_iteration_references(&list, settings) {
-                Ok(prepared) => return prepared + self.recalc_iterative_static(&list, settings),
-                Err(prepared) => prepared,
+                Ok(prepared) => return prepared + self.recalc_iterative_static(&list, settings).0,
+                Err(prepared) => {
+                    if let Some(calculated) = self.recalc_iterative_offsets(&list, settings) {
+                        return prepared + calculated;
+                    }
+                    prepared
+                }
             }
         } else { 0 };
         prepared + self.recalc_ordered(&list, false).unwrap_or_else(|finished| finished)
@@ -3469,9 +3474,52 @@ impl Workbook {
         Ok(count)
     }
 
+    fn recalc_iterative_offsets(&mut self, dirty: &[u32], settings: IterationSettings) -> Option<usize> {
+        let mut offsets = Vec::new();
+        for &id in dirty {
+            let formula = &self.formulas[id as usize];
+            if !formula.live { continue; }
+            if formula.src.is_some() || formula.expr.has_unsupported() || formula.expr.is_volatile() {
+                return None;
+            }
+            let (mut offset, mut indirect) = (false, false);
+            formula.expr.walk(&mut |part| {
+                offset |= matches!(part, Expr::Func(formula::F::Offset, _));
+                indirect |= matches!(part, Expr::Func(formula::F::Indirect, _));
+            });
+            if indirect { return None; }
+            if offset { offsets.push(id); }
+        }
+        if offsets.is_empty() { return None; }
+        for &id in &offsets { self.update_dynamic_refs(id); }
+
+        let mut pending = dirty.to_vec();
+        let mut steps = settings.steps;
+        let mut recalculated = 0;
+        loop {
+            let (count, used) = self.recalc_iterative_static(&pending, IterationSettings { steps, ..settings });
+            recalculated += count;
+            if steps == 0 { break; }
+            steps = steps.saturating_sub(used.max(1));
+            // A newly selected cell may join or leave a cycle. Rebuild only the affected dependencies.
+            for &id in &offsets {
+                if self.update_dynamic_refs(id) {
+                    let cell = &mut self.formulas[id as usize];
+                    cell.state = DIRTY;
+                    self.dirty.push(id);
+                    self.pending.push((cell.sheet, cell.row, cell.col));
+                }
+            }
+            if self.dirty.is_empty() { break; }
+            self.propagate();
+            pending = std::mem::take(&mut self.dirty);
+        }
+        Some(recalculated)
+    }
+
     // Tarjan's walk visits dependencies first and evaluates each strongly connected
     // component on exit. Use an explicit stack so long workbook chains are safe.
-    fn recalc_iterative_static(&mut self, dirty: &[u32], settings: IterationSettings) -> usize {
+    fn recalc_iterative_static(&mut self, dirty: &[u32], settings: IterationSettings) -> (usize, u32) {
         const UNSEEN: usize = usize::MAX;
         struct Frame {
             id: u32,
@@ -3503,6 +3551,7 @@ impl Workbook {
             on_stack: vec![false; count], active: Vec::new(), frames: Vec::new(),
         };
         let mut recalculated = 0;
+        let mut steps = 0;
         let mut matrices = MatrixResults::default();
         for &id in dirty {
             let index = id as usize;
@@ -3534,7 +3583,7 @@ impl Workbook {
                         }
                     }
                     if group.len() > 1 || frame.precedents.contains(&frame.id) {
-                        self.calculate_cycle(&mut group, settings);
+                        steps = steps.max(self.calculate_cycle(&mut group, settings));
                     } else {
                         let result = self.interpret(frame.id, &mut matrices);
                         self.formulas[index].value = result;
@@ -3552,10 +3601,10 @@ impl Workbook {
                 }
             }
         }
-        recalculated
+        (recalculated, steps)
     }
 
-    fn calculate_cycle(&mut self, group: &mut [u32], settings: IterationSettings) {
+    fn calculate_cycle(&mut self, group: &mut [u32], settings: IterationSettings) -> u32 {
         if group.iter().any(|&id| {
             let f = &self.formulas[id as usize];
             self.evaluated_array_at(f.sheet, f.row, f.col).is_some()
@@ -3563,7 +3612,7 @@ impl Workbook {
             for &id in group.iter() {
                 self.formulas[id as usize].value = Value::Err(err::CIRCULAR);
             }
-            return;
+            return 0;
         }
         group.sort_unstable_by_key(|&id| {
             let f = &self.formulas[id as usize];
@@ -3579,7 +3628,7 @@ impl Workbook {
             }
         }
         let mut matrices = MatrixResults::default();
-        for _ in 0..settings.steps {
+        for step in 1..=settings.steps {
             let mut stable = true;
             for &id in group.iter() {
                 let next = self.interpret(id, &mut matrices);
@@ -3591,12 +3640,13 @@ impl Workbook {
                 f.value = next;
             }
             if stable {
-                return;
+                return step;
             }
         }
         for &id in group.iter() {
             self.formulas[id as usize].value = Value::Err(err::NO_CONVERGENCE);
         }
+        settings.steps
     }
 
     fn interpret(&self, f: u32, matrices: &mut MatrixResults) -> Value {
