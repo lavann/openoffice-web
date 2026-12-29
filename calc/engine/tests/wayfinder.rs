@@ -2857,6 +2857,34 @@ fn radar_chart_keeps_its_categories_and_series_when_saved() {
 }
 
 #[test]
+fn candlestick_chart_keeps_four_roles_after_a_column_is_inserted() {
+    use calc_engine::workbook::{Area, LineOp};
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Prices".into();
+    for (address, value) in [
+        ("A1", "Period"), ("B1", "Open"), ("C1", "Low"), ("D1", "High"), ("E1", "Close"),
+        ("A2", "Mon"), ("B2", "10"), ("C2", "8"), ("D2", "16"), ("E2", "14"),
+        ("A3", "Tue"), ("B3", "14"), ("C3", "11"), ("D3", "18"), ("E3", "12"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 4 };
+    assert!(ods::insert_chart(None, &mut wb, Area { c2: 3, ..source }, 8, "Prices").is_err());
+    ods::insert_chart(None, &mut wb, source, 8, "Prices").unwrap();
+    wb.edit_lines(LineOp { sheet: 0, rows: false, at: 2, n: 1, insert: true }).unwrap();
+    let original = ods::Original { package: ods::save(&wb), sheets: 1 };
+    let reopened = ods::load(&original.package).unwrap().wb;
+    let xml = String::from_utf8(ods::read_chart(&original, &reopened, "HartChart1").unwrap()).unwrap();
+    assert_eq!(xml.matches("<chart:series").count(), 4);
+    assert!(xml.contains("chart:class=\"chart:stock\"") && xml.contains("chart:japanese-candle-stick=\"true\""));
+    assert!(xml.contains("chart:stock-loss-marker"));
+    assert!(!xml.contains("chart:values-cell-range-address=\"Prices.C2:.C3\""));
+    for column in ["B", "D", "E", "F"] {
+        assert!(xml.contains(&format!("chart:values-cell-range-address=\"Prices.{column}2:.{column}3\"")));
+    }
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [

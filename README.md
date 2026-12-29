@@ -284,8 +284,9 @@ What it does:
   Single-series pie, radar and XY scatter charts can also be inserted directly.
   Radar uses categories and one values column. XY scatter takes a numeric X
   column and a Y column.
-  Native candlestick charts with complete open, low, high and close data also
-  render in place. **Charts**
+  **Insert chart** also creates candlesticks from a category column and open,
+  low, high and close columns. Linked candlesticks render in the worksheet.
+  **Charts**
   previews the current data, up to 500 points per series and 24 series. Select a
   sheet-linked chart and use **Apply title** to add, edit or clear its literal
   title, **Apply axis titles** to change its category and value labels, or

@@ -844,6 +844,7 @@ pub(crate) enum ChartKind {
     Pie,
     Scatter,
     Radar,
+    Candlestick,
 }
 
 #[derive(Clone, Copy)]
@@ -1998,6 +1999,15 @@ impl Workbook {
         self.edit_chart(part, |change| {
             change.source = Some(source);
             change.kind = Some(kind);
+            if matches!(kind, ChartKind::Candlestick) {
+                let categories = Area { r1: source.r1 + 1, c2: source.c1, ..source };
+                let series = (source.c1 + 1..=source.c2).enumerate().map(|(index, column)| ChartSeries {
+                    original: Some(index as u32),
+                    label: Some(Area { c1: column, c2: column, r2: source.r1, ..source }),
+                    values: Area { c1: column, c2: column, r1: source.r1 + 1, ..source },
+                }).collect();
+                change.series_layout = Some(ChartSeriesLayout { categories, series });
+            }
             if !title.is_empty() {
                 change.title = Some(title.to_owned());
             }
