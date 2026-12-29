@@ -97,6 +97,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   literal values or live cell references as operands. Numeric limits based on
   supported worksheet formulas with absolute or sheet-local relative references use the current values.
   Enter or edit these limits in the validation dialog using normal formula syntax.
+  Date and time Stop rules also support between, not between and six comparisons
+  against constant dates or times.
   Numeric limits keep their saved coordinates after inserting rows or columns,
   including when the rule itself moves with a cell.
   Absolute-range Stop lists can be opened or created in the browser and use live
