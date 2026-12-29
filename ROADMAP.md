@@ -22,8 +22,10 @@ an independent ODS working copy. It carries over explicitly saved column widths
 and row heights, including sized empty rows. Column widths use the Normal font
 and browser-pixel rounding, verified for Calibri and Arial fixtures. Unspecified
 dimensions use the Calc grid defaults. Frozen rows and columns remain pinned
-in the browser, and merged ranges retain their span and anchor value. Both are
-saved with the ODS working copy. Wider Excel import coverage and opening
+in the browser, and merged ranges retain their span and anchor value. Explicit
+cell font overrides, bold and italic, opaque RGB text colours and solid fills
+carry over with the cell's number format. The layout and appearance are saved
+in the ODS working copy. Wider Excel import coverage and opening
 encrypted files remain open.
 
 ## Known gaps today

@@ -1581,6 +1581,12 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
             cells.push((r, c, None));
         }
     }
+    for &key in wb.imported_cell_styles.keys() {
+        let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
+        if key >> 32 == sheet as u64 && sh.get(r, c).is_none() {
+            cells.push((r, c, None));
+        }
+    }
     cells.sort_by_key(|x| (x.0, x.1));
 
     let next_row = if sh.imported_merges.is_empty() {
@@ -1633,9 +1639,13 @@ fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, 
         repeat_attr("table:number-rows-spanned", area.r2 - area.r1 + 1, out);
     }
     validation_attr(wb, key, out);
+    let appearance = imported_style_key(wb, key, cell);
+    if let Some((index, format)) = appearance {
+        attr("table:style-name", &format!("ow_excel_{index}_{format}"), out);
+    }
     let start = out.len();
     if let Some(cell) = cell {
-        write_cell(wb, cell, prefix, true, true, out);
+        write_cell(wb, cell, prefix, appearance.is_none(), true, out);
     } else {
         out.push('>');
     }
@@ -1649,6 +1659,60 @@ fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, 
     out.push_str("</");
     out.push_str(tag);
     out.push('>');
+}
+
+fn imported_style_key(wb: &Workbook, key: u64, cell: Option<&Cell>) -> Option<(usize, &'static str)> {
+    let index = *wb.imported_cell_styles.get(&key)?;
+    let appearance = wb.imported_appearances.get(index)?.as_ref()?;
+    let format = match cell {
+        Some(Cell::Num(_, fmt)) => *fmt,
+        Some(Cell::Formula(id)) => wb.formulas[*id as usize].fmt,
+        _ => appearance.format,
+    };
+    Some((index, match format {
+        Fmt::General => "general",
+        Fmt::Bool => "bool",
+        Fmt::Date => "date",
+        Fmt::DateTime => "datetime",
+        Fmt::Time => "time",
+        Fmt::Percent => "percent",
+        Fmt::Currency => "currency",
+    }))
+}
+
+fn write_imported_cell_styles(wb: &Workbook, out: &mut String) {
+    let styles: std::collections::BTreeSet<_> = wb.imported_cell_styles.keys().filter_map(|&key| {
+        let sheet = (key >> 32) as u16;
+        let row = (key & 0xfffff) as u32;
+        let col = ((key >> 20) & 0xfff) as u32;
+        imported_style_key(wb, key, wb.cell(sheet, row, col))
+    }).collect();
+    for (index, format) in styles {
+        let appearance = wb.imported_appearances[index].as_ref().expect("an imported cell style");
+        out.push_str(r#"<style:style style:family="table-cell" style:parent-style-name="Default""#);
+        attr("style:name", &format!("ow_excel_{index}_{format}"), out);
+        if format != "general" {
+            attr("style:data-style-name", &format!("owN_{format}"), out);
+        }
+        out.push('>');
+        if let Some(background) = &appearance.background {
+            out.push_str("<style:table-cell-properties");
+            attr("fo:background-color", background, out);
+            out.push_str("/>");
+        }
+        if let Some(font) = &appearance.font {
+            out.push_str("<style:text-properties");
+            if !font.name.is_empty() {
+                attr("fo:font-family", &font.name, out);
+            }
+            attr("fo:font-size", &format!("{}pt", font.points), out);
+            if font.bold { attr("fo:font-weight", "bold", out); }
+            if font.italic { attr("fo:font-style", "italic", out); }
+            if let Some(foreground) = &font.foreground { attr("fo:color", foreground, out); }
+            out.push_str("/>");
+        }
+        out.push_str("</style:style>");
+    }
 }
 
 fn write_plain_cells(wb: &Workbook, sheet: u16, cells: &[SheetCell<'_>], prefix: &str, out: &mut String) {
@@ -1779,8 +1843,12 @@ fn write_cell(wb: &Workbook, cell: &Cell, prefix: &str, style: bool, with_result
 fn content_xml(wb: &Workbook) -> String {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content");
     out.push_str(NAMESPACES);
+    if !wb.imported_cell_styles.is_empty() {
+        out.push_str(" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\"");
+    }
     out.push_str("><office:automatic-styles>");
     out.push_str(STYLE_DEFS);
+    write_imported_cell_styles(wb, &mut out);
     out.push_str("</office:automatic-styles>");
     out.push_str("<office:body><office:spreadsheet><table:calculation-settings");
     if !wb.case_sensitive {

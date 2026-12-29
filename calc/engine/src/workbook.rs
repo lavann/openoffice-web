@@ -215,6 +215,21 @@ pub struct CommentEdit {
     pub(crate) preserve_metadata: bool,
 }
 
+#[derive(Clone)]
+pub(crate) struct ImportedFont {
+    pub name: String,
+    pub points: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub foreground: Option<String>,
+}
+
+pub(crate) struct ImportedAppearance {
+    pub font: Option<ImportedFont>,
+    pub background: Option<String>,
+    pub format: Fmt,
+}
+
 // What a cell held before an edit, for undo.
 #[derive(Clone)]
 enum Snap {
@@ -930,6 +945,8 @@ pub struct Workbook {
     pub comments: FxMap<u64, CommentEdit>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub(crate) resized_pivots: FxMap<String, PivotEdit>,
+    pub(crate) imported_appearances: Vec<Option<ImportedAppearance>>,
+    pub(crate) imported_cell_styles: FxMap<u64, usize>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
@@ -1015,6 +1032,8 @@ impl Workbook {
             comments: FxMap::default(),
             chart_changes: FxMap::default(),
             resized_pivots: FxMap::default(),
+            imported_appearances: Vec::new(),
+            imported_cell_styles: FxMap::default(),
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
