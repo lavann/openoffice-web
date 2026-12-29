@@ -270,8 +270,9 @@ const CalcDisplay = (() => {
       if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || values.length !== 1 || pages.length > 1) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
+      const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
       function axis(fields) {
-        let outerSubtotal = false;
+        let outerSubtotal = null;
         for (const [index, field] of fields.entries()) {
           const levels = all(field, 'table', 'data-pilot-level');
           if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
@@ -279,16 +280,17 @@ const CalcDisplay = (() => {
           if (!children.length) continue;
           const [container] = children;
           const entries = elements(container);
+          const code = attr(entries[0], 'table', 'function');
+          const subtotal = code === 'auto' ? 'Auto' : methods[code];
           if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals') || entries.length !== 1
-            || !is(entries[0], 'table', 'data-pilot-subtotal') || attr(entries[0], 'table', 'function') !== 'auto') return null;
-          if (index === 0 && fields.length > 1) outerSubtotal = true;
+            || !is(entries[0], 'table', 'data-pilot-subtotal') || !subtotal) return null;
+          if (index === 0 && fields.length > 1) outerSubtotal = subtotal;
         }
         return { fields: fields.map(name), outerSubtotal };
       }
       const rowAxis = multipleFields && axis(rows), columnAxis = multipleFields && axis(columns);
       if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
-      const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
-        [attr(values[0], 'table', 'function')];
+      const method = methods[attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{

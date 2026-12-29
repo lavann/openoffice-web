@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uBmhxZqaktfG0c5G2F9p/m8SMXY9AkyNAduOL0RaP/I=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-5+wtjHfQUSualyqb1RdAtC0OCJLMo8SbIPM6tl2LhoQ=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -774,8 +774,9 @@ const CalcDisplay = (() => {
       if (!rows.length || rows.length > 2 || !columns.length || columns.length > 2 || values.length !== 1 || pages.length > 1) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
+      const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
       function axis(fields) {
-        let outerSubtotal = false;
+        let outerSubtotal = null;
         for (const [index, field] of fields.entries()) {
           const levels = all(field, 'table', 'data-pilot-level');
           if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
@@ -783,16 +784,17 @@ const CalcDisplay = (() => {
           if (!children.length) continue;
           const [container] = children;
           const entries = elements(container);
+          const code = attr(entries[0], 'table', 'function');
+          const subtotal = code === 'auto' ? 'Auto' : methods[code];
           if (children.length !== 1 || !is(container, 'table', 'data-pilot-subtotals') || entries.length !== 1
-            || !is(entries[0], 'table', 'data-pilot-subtotal') || attr(entries[0], 'table', 'function') !== 'auto') return null;
-          if (index === 0 && fields.length > 1) outerSubtotal = true;
+            || !is(entries[0], 'table', 'data-pilot-subtotal') || !subtotal) return null;
+          if (index === 0 && fields.length > 1) outerSubtotal = subtotal;
         }
         return { fields: fields.map(name), outerSubtotal };
       }
       const rowAxis = multipleFields && axis(rows), columnAxis = multipleFields && axis(columns);
       if (multipleFields && (pages.length || !rowAxis || !columnAxis)) return [];
-      const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
-        [attr(values[0], 'table', 'function')];
+      const method = methods[attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
@@ -1237,17 +1239,19 @@ function combinePivotStats(target, source) {
   return target;
 }
 
-function pivotAxisEntries(keys, labels, includeSubtotals) {
+function pivotAxisEntries(keys, labels, subtotal, measure) {
   const entries = keys.map(key => ({ key, parts: labels.get(key) }));
-  if (!includeSubtotals) return entries;
+  if (!subtotal) return entries;
+  const method = subtotal === 'Auto' ? null : subtotal;
+  const caption = method ? `${method} - ${measure}` : 'Result';
   const expanded = [];
   let start = 0;
   for (const [index, entry] of entries.entries()) {
     expanded.push(entry);
     const next = entries[index + 1];
     if (next && samePivotPart(entry.parts[0], next.parts[0])) continue;
-    const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' Result' : '', number: null }));
-    expanded.push({ parts, keys: keys.slice(start, index + 1) });
+    const parts = entry.parts.map((part, level) => ({ text: level === 0 ? part.text + ' ' + caption : '', number: null }));
+    expanded.push({ parts, keys: keys.slice(start, index + 1), method });
     start = index + 1;
   }
   return expanded;
@@ -1539,8 +1543,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     let orderedGroups = groups;
     if (multiAxis) orderedGroups = [...groups].sort(([left], [right]) => comparePivotParts(groupParts.get(left), groupParts.get(right)));
     else if (preset) orderedGroups = [...groups].sort(([left], [right]) => comparePivotLabels(left, right));
-    axisColumns = multiAxis ? pivotAxisEntries(columns, categoryParts, multiAxis.columnSubtotals) : null;
-    axisRows = multiAxis ? pivotAxisEntries(orderedGroups.map(([key]) => key), groupParts, multiAxis.rowSubtotals) : null;
+    const measure = headings[valueIndex];
+    axisColumns = multiAxis ? pivotAxisEntries(columns, categoryParts, multiAxis.columnSubtotals, measure) : null;
+    axisRows = multiAxis ? pivotAxisEntries(orderedGroups.map(([key]) => key), groupParts, multiAxis.rowSubtotals, measure) : null;
     const shownColumns = axisColumns || columns;
     const width = shownColumns.length + rowFieldCount + Number(!!totals?.right);
     const height = (axisRows?.length ?? groups.size) + Number(!!totals?.bottom);
@@ -1550,23 +1555,29 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       return;
     }
     const columnTotals = totals?.bottom ? shownColumns.map(emptyPivotStats) : null;
-    const showAggregate = stats => {
+    const showAggregate = (stats, aggregation = method) => {
       let result = stats.total;
-      if (method === 'Count') result = stats.count;
-      if (method === 'Average') result = stats.total / stats.count;
-      if (method === 'Min') result = stats.min;
-      if (method === 'Max') result = stats.max;
+      if (aggregation === 'Count') result = stats.count;
+      if (aggregation === 'Average') result = stats.total / stats.count;
+      if (aggregation === 'Min') result = stats.min;
+      if (aggregation === 'Max') result = stats.max;
       const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
       largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;
     };
     for (const row of axisRows || orderedGroups) {
       const subtotalRow = multiAxis && row.keys;
+      const rowMethod = subtotalRow && row.method;
       const values = multiAxis ? (subtotalRow ? pivotSubtotalRows(groups, row.keys) : groups.get(row.key)) : row[1];
       const fields = multiAxis ? row.parts.map(part => part.text) : [row[0]];
       const rowTotal = totals?.right ? emptyPivotStats() : null;
       for (const [index, column] of shownColumns.entries()) {
         const subtotalColumn = multiAxis && column.keys;
+        const columnMethod = subtotalColumn && column.method;
+        if (rowMethod && columnMethod && rowMethod !== columnMethod) {
+          fields.push('');
+          continue;
+        }
         const stats = subtotalColumn ? pivotSubtotalColumn(values, column.keys) : values.get(multiAxis ? column.key : column);
         if (!stats) {
           fields.push('');
@@ -1574,13 +1585,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
         if (columnTotals && !subtotalRow) combinePivotStats(columnTotals[index], stats);
         if (rowTotal && !subtotalColumn) combinePivotStats(rowTotal, stats);
-        fields.push(showAggregate(stats));
+        fields.push(showAggregate(stats, rowMethod || columnMethod || method));
       }
-      if (rowTotal) fields.push(showAggregate(rowTotal));
+      if (rowTotal) fields.push(showAggregate(rowTotal, rowMethod || method));
       rows.push(fields);
     }
     if (columnTotals && groups.size) {
-      const row = [totals.bottomLabel || 'Total Result', ...Array(rowFieldCount - 1).fill(''), ...columnTotals.map(showAggregate)];
+      const shownTotals = columnTotals.map((stats, index) => showAggregate(stats, axisColumns?.[index].method || method));
+      const row = [totals.bottomLabel || 'Total Result', ...Array(rowFieldCount - 1).fill(''), ...shownTotals];
       if (totals.right) {
         const grand = emptyPivotStats();
         for (const [index, stats] of columnTotals.entries()) {
