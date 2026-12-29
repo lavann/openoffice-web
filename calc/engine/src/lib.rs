@@ -391,10 +391,12 @@ pub extern "C" fn wb_info() {
         }
         s.push(']');
         s.push_str(",\"rowOutlines\":[");
-        for (i, group) in wb.row_outlines.iter().enumerate() {
+        for (i, group) in wb.row_outlines.iter().filter(|group| !group.removed || (group.saved_collapsed && !group.collapsed)).enumerate() {
             if i != 0 { s.push(','); }
-            s.push_str(&format!("[{},{},{},{},{},{},{}]", group.sheet, group.index, group.start,
+            s.push_str(&format!("[{},{},{},{},{},{},{}", group.sheet, group.index, group.start,
                 group.end, group.level, group.saved_collapsed, group.collapsed));
+            if group.removed { s.push_str(",true"); }
+            s.push(']');
         }
         s.push(']');
         s.push_str(",\"insertedCharts\":[");
@@ -572,6 +574,12 @@ pub extern "C" fn wb_set_row_outline(sheet: u32, index: u32, collapsed: u32) -> 
 #[no_mangle]
 pub extern "C" fn wb_group_rows(sheet: u32, start: u32, end: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().group_rows(sheet.min(u16::MAX as u32) as u16, start, end)))
+}
+
+/// Removes an outline while keeping its current row visibility.
+#[no_mangle]
+pub extern "C" fn wb_ungroup_rows(sheet: u32, index: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().ungroup_rows(sheet.min(u16::MAX as u32) as u16, index)))
 }
 
 /// # Safety

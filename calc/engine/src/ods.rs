@@ -434,7 +434,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                         wb.row_outlines.push(RowOutline {
                             sheet: sheet.unwrap_or_default(), index: outline_index,
                             start: row.min(MAX_ROW), end: row.min(MAX_ROW), level,
-                            saved_collapsed: collapsed, collapsed, authored: false,
+                            saved_collapsed: collapsed, collapsed, authored: false, removed: false,
                         });
                     }
                     outline_index += 1;
@@ -2009,7 +2009,7 @@ fn write_outline_edge(edge: RowOutlineEdge, output: &mut String) {
 
 fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>>, String> {
     let mut edges = vec![Vec::new(); wb.sheets.len()];
-    let authored = || wb.row_outlines.iter().filter(|group| group.authored);
+    let authored = || wb.row_outlines.iter().filter(|group| group.authored && !group.removed);
     if wb.subtotal_settings.is_empty() && authored().next().is_none() {
         return Ok(edges);
     }
@@ -2020,10 +2020,12 @@ fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>
     let mut sheet = 0usize;
     let mut row = 0u32;
     let mut open_rows = Vec::new();
+    let mut group_index = 0;
     while let Some(event) = reader.next()? {
         match event {
             Ev::Start { name: "table:table", empty, .. } => {
                 row = 0;
+                group_index = 0;
                 open_rows.clear();
                 if empty { sheet += 1; }
             }
@@ -2033,11 +2035,19 @@ fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>
                 row = row.saturating_add(repeat.max(1));
                 if !empty { reader.skip()?; }
             }
-            Ev::Start { name: "table:table-row-group" | "table:table-rows" | "table:table-header-rows", empty: false, .. } => {
-                open_rows.push(row);
+            Ev::Start { name: "table:table-row-group", empty, .. } => {
+                if !empty {
+                    let removed = wb.row_outlines.iter().any(|group| !group.authored && group.removed
+                        && group.sheet as usize == sheet && group.index == group_index && group.start == row);
+                    open_rows.push((!removed).then_some(row));
+                }
+                group_index += 1;
+            }
+            Ev::Start { name: "table:table-rows" | "table:table-header-rows", empty: false, .. } => {
+                open_rows.push(Some(row));
             }
             Ev::End { name: "table:table-row-group" | "table:table-rows" | "table:table-header-rows" } => {
-                if let (Some(start), Some(containers)) = (open_rows.pop(), occupied.get_mut(sheet)) {
+                if let (Some(start), Some(containers)) = (open_rows.pop().flatten(), occupied.get_mut(sheet)) {
                     if start < row { containers.push((start, row)); }
                 }
             }
@@ -2090,8 +2100,8 @@ fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>
 }
 
 fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<String, String> {
-    let outline_changes = wb.row_outlines.iter().any(|group| group.collapsed != group.saved_collapsed);
-    let authored_outlines = wb.row_outlines.iter().any(|group| group.authored);
+    let outline_changes = wb.row_outlines.iter().any(|group| group.removed || group.collapsed != group.saved_collapsed);
+    let authored_outlines = wb.row_outlines.iter().any(|group| group.authored && !group.removed);
     if wb.row_visibility.is_empty() && wb.grid_filters.is_empty() && wb.heights.is_empty()
         && wb.subtotal_settings.is_empty() && !outline_changes && !authored_outlines
     {
@@ -2117,6 +2127,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
     let mut filter = None;
     let mut outline: &[RowOutlineEdge] = &[];
     let mut row_groups: Vec<&RowOutline> = Vec::new();
+    let mut removed_groups = Vec::new();
     let mut group_index = 0u32;
     loop {
         let start = reader.pos();
@@ -2134,10 +2145,11 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                 row_groups.clear();
                 if !empty && outline_changes {
                     row_groups.extend(wb.row_outlines.iter().filter(|group| group.sheet == sheets));
-                    if !row_groups.iter().any(|group| group.collapsed != group.saved_collapsed) {
+                    if !row_groups.iter().any(|group| group.removed || group.collapsed != group.saved_collapsed) {
                         row_groups.clear();
                     }
                 }
+                removed_groups.clear();
                 group_index = 0;
                 sheets += 1;
                 row = 0;
@@ -2149,7 +2161,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                         if edge.row > row {
                             output.push_str("<table:table-row");
                             repeat_attr("table:number-rows-repeated", edge.row - row, &mut output);
-                            if row_groups.iter().any(|group| group.collapsed && group.start <= row && row < group.end) {
+                            if row_groups.iter().any(|group| !group.removed && group.collapsed && group.start <= row && row < group.end) {
                                 attr("table:visibility", "collapse", &mut output);
                             }
                             output.push_str("><table:table-cell/></table:table-row>");
@@ -2165,9 +2177,13 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                 row_groups.clear();
             }
             Ev::Start { name: "table:table-row-group", attrs, empty } => {
-                if let Some(group) = row_groups.iter().find(|group| !group.authored && group.index == group_index && group.start == row
-                    && group.collapsed != group.saved_collapsed)
-                {
+                let group = row_groups.iter().find(|group| !group.authored && group.index == group_index && group.start == row);
+                let removed = group.is_some_and(|group| group.removed);
+                if !empty { removed_groups.push(removed); }
+                if removed {
+                    output.push_str(&xml[copied..start]);
+                    copied = reader.pos();
+                } else if let Some(group) = group.filter(|group| group.collapsed != group.saved_collapsed) {
                     output.push_str(&xml[copied..start]);
                     start_tag("table:table-row-group", attrs, &|key| key == "table:display", &mut output);
                     if group.collapsed { attr("table:display", "false", &mut output); }
@@ -2175,6 +2191,12 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                     copied = reader.pos();
                 }
                 group_index += 1;
+            }
+            Ev::End { name: "table:table-row-group" } => {
+                if removed_groups.pop().unwrap_or(false) {
+                    output.push_str(&xml[copied..start]);
+                    copied = reader.pos();
+                }
             }
             Ev::Start { name: "table:table-row", attrs, empty } => {
                 let count = xml::attr(attrs, "table:number-rows-repeated")
@@ -2251,7 +2273,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                         let covering = || row_groups.iter().filter(|group| group.start <= range[0] && range[0] < group.end);
                         let visibility = if visibility == Some("filter") || !covering().any(|group| group.collapsed != group.saved_collapsed) {
                             visibility
-                        } else if covering().any(|group| group.collapsed) || hidden == Some(true) {
+                        } else if covering().any(|group| group.collapsed && !group.removed) || hidden == Some(true) {
                             Some("collapse")
                         } else {
                             None
