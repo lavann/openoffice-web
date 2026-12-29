@@ -662,12 +662,17 @@ pub(crate) struct PivotEdit {
 }
 
 #[derive(Clone)]
+pub(crate) struct SubtotalRule {
+    pub group: u32,
+    pub columns: Vec<(u32, u8)>,
+}
+
+#[derive(Clone)]
 pub(crate) struct SubtotalSettings {
     pub database_area: Area,
     pub result_area: Area,
     pub detail_groups: Vec<(u32, u32)>,
-    pub groups: Vec<u32>,
-    pub columns: Vec<(u32, u8)>,
+    pub rules: Vec<SubtotalRule>,
     pub ascending: bool,
     pub case_sensitive: bool,
 }
@@ -690,16 +695,16 @@ impl SubtotalSettings {
             for area in [&mut self.database_area, &mut self.result_area] {
                 (area.c1, area.c2) = op.span(area.c1, area.c2)?;
             }
-            for group in &mut self.groups {
-                *group = op.index(*group)?;
+            for rule in &mut self.rules {
+                rule.group = op.index(rule.group)?;
+                rule.columns.retain_mut(|(col, _)| {
+                    let Some(new_col) = op.index(*col) else { return false };
+                    *col = new_col;
+                    true
+                });
             }
-            self.columns.retain_mut(|(col, _)| {
-                let Some(new_col) = op.index(*col) else { return false };
-                *col = new_col;
-                true
-            });
         }
-        (!self.columns.is_empty() && self.result_area.r1 < self.result_area.r2).then_some(())
+        (self.rules.iter().all(|rule| !rule.columns.is_empty()) && self.result_area.r1 < self.result_area.r2).then_some(())
     }
 }
 
@@ -2832,13 +2837,22 @@ impl Workbook {
     pub(crate) fn insert_subtotals_by(&mut self, area: Area, group_columns: &[u32], columns: &[(u32, u8)],
         ascending: bool, case_sensitive: bool,
     ) -> Result<usize, String> {
+        let rules: Vec<_> = group_columns.iter().map(|&group| SubtotalRule { group, columns: columns.to_vec() }).collect();
+        self.insert_subtotal_rules(area, &rules, ascending, case_sensitive)
+    }
+
+    pub(crate) fn insert_subtotal_rules(&mut self, area: Area, rules: &[SubtotalRule],
+        ascending: bool, case_sensitive: bool,
+    ) -> Result<usize, String> {
         self.check_editable(area.sheet, area.r2, area.c2)?;
         let in_table = |column| (area.c1..=area.c2).contains(&column);
-        if area.r1 >= area.r2 || group_columns.is_empty() || columns.is_empty()
+        let group_columns: Vec<_> = rules.iter().map(|rule| rule.group).collect();
+        if area.r1 >= area.r2 || !(1..=3).contains(&rules.len())
             || group_columns.iter().enumerate().any(|(i, &col)| !in_table(col) || group_columns[..i].contains(&col))
-            || columns.iter().any(|&(col, function)| !in_table(col) || group_columns.contains(&col) || !(1..=11).contains(&function))
+            || rules.iter().any(|rule| rule.columns.is_empty() || rule.columns.iter().any(|&(col, function)|
+                !in_table(col) || group_columns.contains(&col) || !(1..=11).contains(&function)))
         {
-            return Err("Choose a group column and at least one other column to subtotal.".into());
+            return Err("Choose distinct groups and at least one calculation for each group.".into());
         }
         let data = Area { r1: area.r1 + 1, ..area };
         let (used_rows, used_cols) = self.sheets[area.sheet as usize].extent();
@@ -2863,7 +2877,7 @@ impl Workbook {
         if self.unreadable_formulas() != 0 {
             return Err("This workbook contains formulas whose references cannot be updated when subtotal rows are inserted.".into());
         }
-        for &group in group_columns {
+        for &group in &group_columns {
             if !matches!(self.value_at(area.sheet, area.r1, group), Value::Text(text) if !text.is_empty()) {
                 return Err("Each group column needs a heading.".into());
             }
@@ -2882,7 +2896,7 @@ impl Workbook {
         struct SubtotalRow<'a> {
             start: u32,
             end: u32,
-            group: u32,
+            level: usize,
             label: &'a str,
         }
         let mut subtotals = Vec::new();
@@ -2896,7 +2910,7 @@ impl Workbook {
                 subtotals.push(SubtotalRow {
                     start: data.r1 + start as u32,
                     end: data.r1 + end as u32,
-                    group: group_columns[level],
+                    level,
                     label: keys[start][level].1.as_str(),
                 });
             }
@@ -2933,22 +2947,19 @@ impl Workbook {
         }
         let suffixes = ["", "Average", "Count", "Count", "Max", "Min", "Product",
             "StDev", "StDev", "Sum", "Var", "Var"];
-        let suffix = if columns.len() == 1 {
-            suffixes[columns[0].1 as usize]
-        } else {
-            "Result"
-        };
         let mut detail_groups = Vec::with_capacity(subtotals.len());
         for (offset, subtotal) in subtotals.iter().enumerate() {
+            let rule = &rules[subtotal.level];
+            let suffix = if rule.columns.len() == 1 { suffixes[rule.columns[0].1 as usize] } else { "Result" };
             let start = subtotal.start + subtotals.partition_point(|earlier| earlier.end <= subtotal.start) as u32;
             let end = subtotal.end + offset as u32;
             let group_label = if subtotal.label.is_empty() { "(empty)" } else { subtotal.label };
             let label = format!("{group_label} {suffix}");
-            self.write_subtotal_row(data.sheet, end, start, subtotal.group, &label, columns);
+            self.write_subtotal_row(data.sheet, end, start, rule.group, &label, &rule.columns);
             detail_groups.push((start, end));
         }
         let last = data.r2 + subtotals.len() as u32 + 1;
-        self.write_subtotal_row(data.sheet, last, data.r1, group_columns[0], "Grand Total", columns);
+        self.write_subtotal_row(data.sheet, last, data.r1, rules[0].group, "Grand Total", &rules[0].columns);
         steps.push(Step::Cells(std::mem::take(&mut self.current)));
         steps.push(Step::SubtotalSettings(self.subtotal_settings.clone()));
         self.subtotal_settings.push(SubtotalSettings {
@@ -2957,8 +2968,7 @@ impl Workbook {
             database_area: Area { r2: last - group_columns.len() as u32 - 1, ..area },
             result_area: Area { r2: last, ..area },
             detail_groups,
-            groups: group_columns.to_vec(),
-            columns: columns.to_vec(),
+            rules: rules.to_vec(),
             ascending,
             case_sensitive,
         });

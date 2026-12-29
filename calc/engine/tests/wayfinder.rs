@@ -2751,6 +2751,44 @@ fn nested_subtotals_write_two_native_levels_and_keep_a_live_grand_total() {
 }
 
 #[test]
+fn subtotal_rules_keep_calculations_separate_by_level() {
+    let mut wb = Workbook::new();
+    let table = [
+        ["Region", "Channel", "Product", "Revenue", "Units"],
+        ["South", "Direct", "Book", "5", "2"], ["North", "Partner", "Book", "7", "1"],
+        ["North", "Direct", "Paper", "2", "1"], ["South", "Partner", "Pen", "4", "2"],
+        ["North", "Direct", "Pen", "8", "3"], ["South", "Direct", "Book", "9", "1"],
+    ];
+    for (row, values) in table.iter().enumerate() {
+        for (col, value) in values.iter().enumerate() {
+            wb.set_input(0, row as u32, col as u32, value).unwrap();
+        }
+    }
+    let original = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(original.as_ptr(), original.len()) }, 1);
+    let rules = b"0\t3:9\n1\t3:1\t4:9\n2\t3:2";
+    assert!(unsafe { calc_engine::wb_subtotal_rules(0, 0, 0, 6, 4, 1, 0, rules.as_ptr(), rules.len()) } >= 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() };
+    let xml = String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("<table:subtotal-rule table:group-by-field-number=").count(), 3);
+    assert_eq!(xml.matches("<table:table-row-group").count(), 12);
+    let mut reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "C3"), "Paper Count");
+    assert_eq!(show(&reopened, "D3"), "1");
+    assert_eq!(show(&reopened, "D6"), "5");
+    assert_eq!(show(&reopened, "E6"), "4");
+    assert_eq!(show(&reopened, "D10"), "17");
+    assert_eq!(show(&reopened, "D19"), "35");
+    assert_eq!(show(&reopened, "E19"), "");
+    set(&mut reopened, "D2", "12");
+    assert_eq!(show(&reopened, "D3"), "1");
+    assert_eq!(show(&reopened, "D6"), "10");
+    assert_eq!(show(&reopened, "D10"), "27");
+    assert_eq!(show(&reopened, "D19"), "45");
+}
+
+#[test]
 fn subtotal_settings_survive_named_ranges_line_edits_and_undo() {
     use calc_engine::workbook::LineOp;
     let mut wb = Workbook::new();

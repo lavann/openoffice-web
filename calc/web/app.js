@@ -2203,7 +2203,8 @@
       return;
     }
     const cells = new Map(), dialog = $('subtotalDialog'), group = $('subtotalGroup');
-    const secondGroup = $('subtotalSecondGroup');
+    const secondGroup = $('subtotalSecondGroup'), thirdGroup = $('subtotalThirdGroup');
+    const separate = $('subtotalSeparate'), calcLevel = $('subtotalCalcLevel');
     const status = $('subtotalStatus'), fields = $('subtotalFields'), apply = $('applySubtotals');
     await screenCells(source, range.r1, range.c1, 1, range.c2 - range.c1 + 1, cells);
     if (version !== documentVersion || sheet !== source) return;
@@ -2212,49 +2213,85 @@
       'Sample variance', 'Population variance'];
     group.replaceChildren();
     secondGroup.replaceChildren(new Option('None', '-1'));
+    thirdGroup.replaceChildren(new Option('None', '-1'));
     fields.replaceChildren();
     status.textContent = '';
     $('subtotalDirection').value = '1';
     $('subtotalCase').checked = false;
+    separate.checked = false;
+    const commonMethods = new Map();
+    let levelMethods;
+    const groupSelectors = [group, secondGroup, thirdGroup];
+    const groups = () => groupSelectors.map(selector => Number(selector.value)).filter(col => col >= 0);
+    const selectedMethods = () => separate.checked ? levelMethods[Number(calcLevel.value)] : commonMethods;
     const selectors = [];
     for (let col = range.c1; col <= range.c2; col++) {
       const heading = cells.get(range.r1 * MAX_COL + col)?.text;
       const title = colName(col) + (heading ? ' · ' + heading : '');
       group.append(new Option(title, String(col)));
       secondGroup.append(new Option(title, String(col)));
+      thirdGroup.append(new Option(title, String(col)));
       const label = document.createElement('label'), select = document.createElement('select');
       select.append(...functions.map((name, index) => new Option(name, String(index))));
+      select.onchange = () => selectedMethods().set(col, Number(select.value));
       label.append(title, ' ', select);
       fields.append(label);
       selectors.push({ col, label, select });
     }
     group.value = String(clamp(sel.c, range.c1, range.c2));
-    group.onchange = secondGroup.onchange = () => {
+    function showCalculations() {
+      const selected = groups(), methods = selectedMethods();
+      for (const { col, label, select } of selectors) {
+        select.disabled = selected.includes(col);
+        label.hidden = select.disabled;
+        select.value = String(methods.get(col) || 0);
+      }
+    }
+    function updateGroups() {
       if (secondGroup.value === group.value) secondGroup.value = '-1';
       for (const option of secondGroup.options) option.disabled = option.value === group.value;
-      for (const { col, label, select } of selectors) {
-        select.disabled = col === Number(group.value) || col === Number(secondGroup.value);
-        label.hidden = select.disabled;
+      thirdGroup.disabled = secondGroup.value === '-1';
+      if (thirdGroup.disabled || thirdGroup.value === group.value || thirdGroup.value === secondGroup.value) thirdGroup.value = '-1';
+      for (const option of thirdGroup.options) {
+        option.disabled = option.value !== '-1' && (option.value === group.value || option.value === secondGroup.value);
       }
+      const count = groups().length;
+      $('subtotalSeparateLabel').hidden = count < 2;
+      if (count < 2) separate.checked = false;
+      $('subtotalCalcScope').hidden = !separate.checked;
+      const previous = Number(calcLevel.value);
+      calcLevel.replaceChildren(...groupSelectors.slice(0, count)
+        .map((selector, index) => new Option(selector.selectedOptions[0].textContent, String(index))));
+      calcLevel.value = String(Math.min(previous, count - 1));
+      showCalculations();
+    }
+    for (const selector of groupSelectors) selector.onchange = updateGroups;
+    separate.onchange = () => {
+      if (separate.checked && !levelMethods) levelMethods = groupSelectors.map(() => new Map(commonMethods));
+      updateGroups();
     };
-    group.onchange();
+    calcLevel.onchange = showCalculations;
+    updateGroups();
     dialog.querySelector('form').onsubmit = async event => {
       if (event.submitter !== apply) return;
       event.preventDefault();
       if (version !== documentVersion || source !== sheet || apply.disabled) return;
-      const columns = selectors.filter(({ select }) => !select.disabled && select.value !== '0')
-        .map(({ col, select }) => `${col}\t${select.value}`);
-      if (!columns.length) {
-        status.textContent = 'Choose at least one column to subtotal.';
+      const selected = groups();
+      const rules = selected.map((col, index) => {
+        const methods = separate.checked ? levelMethods[index] : commonMethods;
+        const entries = selectors.filter(({ col }) => !selected.includes(col) && methods.get(col))
+          .map(({ col }) => `${col}:${methods.get(col)}`);
+        return [col, ...entries];
+      });
+      if (rules.some(rule => rule.length === 1)) {
+        status.textContent = 'Choose at least one calculation for each group.';
         return;
       }
       apply.disabled = true;
       try {
-        const groups = [Number(group.value)];
-        if (secondGroup.value !== '-1') groups.push(Number(secondGroup.value));
-        const method = groups.length === 2 ? 'wb_nested_subtotals' : 'wb_group_subtotals';
-        const result = await run('Inserted subtotals', () => send(method, enc.encode(columns.join('\n')),
-          source, range.r1, range.c1, range.r2, range.c2, ...groups,
+        const input = enc.encode(rules.map(rule => rule.join('\t')).join('\n'));
+        const result = await run('Inserted subtotals', () => send('wb_subtotal_rules', input,
+          source, range.r1, range.c1, range.r2, range.c2,
           Number($('subtotalDirection').value), Number($('subtotalCase').checked)));
         if (result < 0) status.textContent = msg.textContent;
         else {

@@ -8,7 +8,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, ChartScale, FilterClause, FilterJoin, FilterOperator, NumericValidationComparison, ValidationAlert, ValidationRule, Workbook};
+use workbook::{Area, ChartScale, FilterClause, FilterJoin, FilterOperator, NumericValidationComparison, SubtotalRule, ValidationAlert, ValidationRule, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -1327,6 +1327,30 @@ fn subtotal_request(area: Area, groups: &[u32], ascending: u32, case_sensitive: 
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.insert_subtotals_by(area, groups, &fields, ascending != 0, case_sensitive != 0)
+    }))
+}
+
+/// Insert live subtotal rows using one to three independent grouping rules.
+/// # Safety
+/// The UTF-8 buffer contains a line per group, with the group column and `column:calculation` entries separated by tabs.
+#[no_mangle]
+pub unsafe extern "C" fn wb_subtotal_rules(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    ascending: u32, case_sensitive: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let rules: Option<Vec<_>> = input(ptr, len).lines().map(|line| {
+        let mut entries = line.split('\t');
+        let group = entries.next()?.parse().ok()?;
+        let columns: Option<Vec<_>> = entries.map(|entry| {
+            let (column, calculation) = entry.split_once(':')?;
+            Some((column.parse().ok()?, calculation.parse().ok()?))
+        }).collect();
+        Some(SubtotalRule { group, columns: columns? })
+    }).collect();
+    count_or_error(WB.with(|w| {
+        let rules = rules.ok_or("The subtotal calculation fields are invalid.")?;
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.insert_subtotal_rules(area(sheet, r1, c1, r2, c2), &rules, ascending != 0, case_sensitive != 0)
     }))
 }
 
