@@ -28,8 +28,31 @@
     say('This browser could not start the WebAssembly engine: ' + e.message, true);
     return;
   }
-  const call = async (name, ...args) => engine({ name, args });
-  const send = async (name, input, ...args) => engine({ name, args, input });
+  let engineQueue = Promise.resolve();
+  function dispatch(command) {
+    const next = engineQueue.then(async () => {
+      const reply = await engine(command);
+      if (reply.filterJobs) {
+        // Complete the saved outputs before releasing the source edit's undo step.
+        const masks = [];
+        for (const job of reply.filterJobs.outputs) {
+          try { masks.push(await formattedFilterMask(job, reply.filterJobs)); }
+          catch (error) {
+            console.warn('Could not refresh the saved filter output', error);
+            masks.push('');
+          }
+        }
+        const finished = await engine({ name: 'wb_finish_filter_refresh', args: [],
+          input: enc.encode(masks.join('\n')), duringFilterRefresh: true });
+        reply.result += finished.result;
+      }
+      return reply;
+    });
+    engineQueue = next.catch(() => {});
+    return next;
+  }
+  const call = (name, ...args) => dispatch({ name, args });
+  const send = (name, input, ...args) => dispatch({ name, args, input });
   let activeRequest = 0, drawRequest = 0, refreshRequest = 0, documentVersion = 0;
   let copyCache = null, inputReady = false, editRequest = 0;
   async function replaceDocument(operation) {
@@ -66,9 +89,9 @@
 
   // Read original coordinates for formatting after an insert/delete. Inserted rows inherit
   // from above, while column widths inherit from the column being pushed to the right.
-  function originalIndex(index, rows, useLeft = rows) {
-    for (let i = ops.length - 1; i >= 0; i--) {
-      const [, axis, at, count, insert] = ops[i];
+  function originalIndex(index, rows, useLeft = rows, changes = ops) {
+    for (let i = changes.length - 1; i >= 0; i--) {
+      const [, axis, at, count, insert] = changes[i];
       if (axis !== rows || index < at) continue;
       if (!insert) index += count;
       else if (index >= at + count) index -= count;
@@ -367,9 +390,9 @@
     if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); }
   }
 
-  async function screenCells(sheet, row, col, rows, cols, result, fullText = false) {
+  async function screenCells(sheet, row, col, rows, cols, result, fullText = false, request = call) {
     if (rows <= 0 || cols <= 0) return;
-    const response = await call(fullText ? 'wb_analysis_screen' : 'wb_screen', sheet, row, col, rows, cols);
+    const response = await request(fullText ? 'wb_analysis_screen' : 'wb_screen', sheet, row, col, rows, cols);
     for (const line of response.text.split('\n')) {
       if (!line) continue;
       const [r, c, kind, raw, origin, text] = line.split('\t');
@@ -377,14 +400,15 @@
     }
   }
 
-  function styleAt(r, c, cell, thresholds, matchingFormulas) {
+  function styleAt(r, c, cell, thresholds, matchingFormulas, source = sheet, changes = ops) {
     if (!display || cell?.origin === '-') return {};
     if (cell?.origin) {
       const key = Number(cell.origin);
       return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096,
         cell, thresholds, matchingFormulas);
     }
-    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell, thresholds, matchingFormulas);
+    return display.styleAt(source, originalIndex(r, true, true, changes),
+      originalIndex(c, false, true, changes), cell, thresholds, matchingFormulas);
   }
 
   function conditionalTarget(rule, row, column) {
@@ -1611,6 +1635,47 @@
     }
   }
 
+  async function* readAnalysisRows(source, range, fullText = false, request = call, context = info) {
+    const changes = (context.lineOps || []).filter(([index]) => index === source);
+    const width = range.c2 - range.c1 + 1;
+    for (let first = range.r1 + 1; first <= range.r2; first += 256) {
+      const batch = new Map();
+      const size = Math.min(256, range.r2 - first + 1);
+      await screenCells(source, first, range.c1, size, width, batch, fullText, request);
+      for (let r = first; r < first + size; r++) {
+        yield Array.from({ length: width }, (_, index) => {
+          const col = range.c1 + index;
+          const cell = batch.get(r * MAX_COL + col);
+          if (!cell) return { text: '', number: null };
+          const style = styleAt(r, col, cell, undefined, undefined, source, changes);
+          const formatted = display?.formatted(style, cell.raw, cell.kind, cell.text, context.nullDate);
+          return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw), kind: cell.kind };
+        });
+      }
+    }
+  }
+
+  async function formattedFilterMask({ sheet: source, range, clauses, groups, join, unique }, context) {
+    const matches = analysisFilter(clauses.map(([field, query, operator, caseSensitive]) => ({
+      field: field < 0 ? -1 : field - range.c1, query, operator, caseSensitive,
+    })), join, groups);
+    if (!matches || (unique && (range.r2 - range.r1) * (range.c2 - range.c1 + 1) > 5000000)) return '';
+    const probe = (name, ...args) => engine({ name, args, duringFilterRefresh: true });
+    const mask = ['1'], seen = new Set();
+    for await (const row of readAnalysisRows(source, range, true, probe, context)) {
+      if (!matches(row)) {
+        mask.push('0');
+      } else if (unique) {
+        const key = filterRowKey(row);
+        mask.push(seen.has(key) ? '0' : '1');
+        seen.add(key);
+      } else {
+        mask.push('1');
+      }
+    }
+    return mask.join('');
+  }
+
   // Analyse the selected rectangle or the contiguous table around the active cell.
   // Read in batches to avoid allocating a second workbook for a large selection.
   async function analyse(preset = null, refreshOutput = false) {
@@ -1685,22 +1750,7 @@
       say('The pivot fields no longer match the source headings.', true);
       return;
     }
-    const readRows = async function* (fullText = false) {
-      for (let first = range.r1 + 1; first <= range.r2; first += 256) {
-        const batch = new Map();
-        const size = Math.min(256, range.r2 - first + 1);
-        await screenCells(source, first, range.c1, size, headings.length, batch, fullText);
-        for (let r = first; r < first + size; r++) {
-          yield headings.map((_, index) => {
-            const col = range.c1 + index;
-            const cell = batch.get(r * MAX_COL + col);
-            if (!cell) return { text: '', number: null };
-            const formatted = display?.formatted(source === sheet ? styleAt(r, col, cell) : display.styleAt(source, r, col, cell), cell.raw, cell.kind, cell.text, info.nullDate);
-            return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw), kind: cell.kind };
-          });
-        }
-      }
-    };
+    const readRows = fullText => readAnalysisRows(source, range, fullText);
     const copySheets = info.sheets.flatMap(({ name, protected: locked }, index) => locked ? [] : [{ name, index }]);
     return openAnalysis(headings, readRows, $, async (data, method) => {
       const bytes = enc.encode(data);
