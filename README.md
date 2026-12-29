@@ -304,7 +304,7 @@ What it does:
   computed addresses with fixed inputs converge within the saved tolerance or
   return `Err:523`.
 - To place live matrix results in a blank block, type a `TRANSPOSE`, `MMULT`, `MINVERSE`
-  `FREQUENCY` or `LINEST` formula and press **Ctrl+Shift+Enter**.
+  `FREQUENCY`, `LINEST`, `TREND` or `GROWTH` formula and press **Ctrl+Shift+Enter**.
   Range-based arithmetic and
   `IF` also work in explicit arrays. Calc writes a native ODS array with live result
   cells. The full block can be cleared or undone in one step.

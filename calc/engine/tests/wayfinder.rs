@@ -2902,6 +2902,43 @@ fn authored_numeric_limits_keep_their_coordinates_after_column_insertion() {
 }
 
 #[test]
+fn trend_and_growth_predict_live_native_array_results() {
+    let mut wb = Workbook::new();
+    for (address, text) in [
+        ("A1", "1"), ("A2", "2"), ("A3", "3"), ("A4", "4"), ("A5", "5"),
+        ("B1", "5"), ("B2", "7"), ("B3", "9"), ("B4", "11"), ("B5", "13"),
+        ("C1", "2"), ("C2", "4"), ("C3", "8"), ("C4", "16"), ("C5", "32"),
+        ("D1", "12"), ("D2", "15"), ("D3", "19"), ("D4", "23"), ("D5", "27"),
+        ("E1", "1"), ("E2", "2"), ("E3", "3"), ("E4", "4"), ("E5", "5"),
+        ("F1", "1"), ("F2", "3"), ("F3", "0"), ("F4", "4"), ("F5", "2"),
+        ("G1", "7"), ("G2", "8"), ("G3", "9"), ("H1", "4"), ("H2", "1"), ("H3", "3"),
+    ] {
+        set(&mut wb, address, text);
+    }
+    wb.fill_matrix(0, 0, 9, "=TREND(B1:B5;A1:A5;G1:H2)").unwrap();
+    wb.fill_matrix(0, 3, 9, "=GROWTH(C1:C5;A1:A5;G1:G3;0)").unwrap();
+    wb.fill_matrix(0, 7, 9, "=TREND(D1:D5;E1:F5;G1:H3)").unwrap();
+    set(&mut wb, "J12", "=TREND(B1:B5;A1:A4;G1:G3)");
+    set(&mut wb, "J13", "=GROWTH({0;1})");
+    set(&mut wb, "J14", "=TREND({5;7;9};{2;2;2};4)");
+
+    for (address, expected) in [
+        ("J1", "17"), ("K1", "11"), ("J2", "19"), ("K2", "5"),
+        ("J4", "128"), ("J5", "256"), ("J6", "512"),
+        ("J12", "Err:502"), ("J13", "Err:502"), ("J14", "#VALUE!"),
+    ] {
+        assert_eq!(show(&wb, address), expected, "{address}");
+    }
+    assert!((show(&wb, "J8").parse::<f64>().unwrap() - 34.36483516483516).abs() < 1e-8);
+
+    let mut reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut reopened, "G1", "10");
+    assert_eq!(show(&reopened, "J1"), "23");
+    assert_eq!(show(&reopened, "J4"), "1024");
+    assert_eq!(show(&reopened, "K1"), "11");
+}
+
+#[test]
 fn linest_records_native_two_column_statistics() {
     let mut wb = Workbook::new();
     for (cell, value) in [
