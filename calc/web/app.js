@@ -724,10 +724,10 @@
     const step = Math.ceil((appearance.size || 13) * 1.18);
     const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
     const textHeight = lines.length * step;
-    const firstY = !wrapped ? y + ch / 2 + 1
-      : appearance.vertical === 'top' ? y + 2 + step / 2
-      : appearance.vertical === 'middle' ? y + (ch - textHeight + step) / 2
-      : y + Math.max(2, ch - textHeight - 2) + step / 2;
+    const vertical = appearance.vertical || (wrapped ? 'bottom' : 'middle');
+    const firstY = vertical === 'top' ? y + 2 + step / 2
+      : vertical === 'bottom' ? y + Math.max(2, ch - textHeight - 2) + step / 2
+      : y + (ch - textHeight + step) / 2 + Number(!wrapped && !appearance.vertical);
     for (const [i, line] of lines.entries()) {
       const ty = firstY + i * step;
       ctx.fillText(line, tx, ty);
