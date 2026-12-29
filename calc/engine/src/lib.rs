@@ -377,6 +377,20 @@ pub extern "C" fn wb_info() {
             s.push('}');
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        if !wb.names.is_empty() {
+            s.push_str(",\"namedRanges\":[");
+            let ranges = wb.names.iter().filter_map(|(name, _)| {
+                if wb.name_last_sheet.contains_key(&name.to_uppercase()) { return None; }
+                wb.named(name).map(|area| (name, area))
+            });
+            for (index, (name, area)) in ranges.enumerate() {
+                if index > 0 { s.push(','); }
+                s.push('[');
+                json_string(name, &mut s);
+                s.push_str(&format!(",{},{},{},{},{}]", area.sheet, area.r1, area.c1, area.r2, area.c2));
+            }
+            s.push(']');
+        }
         s.push_str(&format!(",\"nullDate\":{},\"lineOps\":[", wb.null_date));
         for (i, op) in wb.line_ops().iter().enumerate() {
             if i != 0 {
