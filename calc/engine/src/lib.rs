@@ -568,6 +568,12 @@ pub extern "C" fn wb_set_row_outline(sheet: u32, index: u32, collapsed: u32) -> 
     count_or_error(WB.with(|w| w.borrow_mut().set_row_outline(sheet.min(u16::MAX as u32) as u16, index, collapsed != 0)))
 }
 
+/// Adds a row outline for the half-open row interval.
+#[no_mangle]
+pub extern "C" fn wb_group_rows(sheet: u32, start: u32, end: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().group_rows(sheet.min(u16::MAX as u32) as u16, start, end)))
+}
+
 /// # Safety
 /// The input buffer must contain len readable bytes, each one ASCII 0 or 1.
 #[no_mangle]

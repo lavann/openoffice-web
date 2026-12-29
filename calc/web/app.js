@@ -306,7 +306,6 @@
     pivotMenu.hidden = !display?.pivots.length || display.pivots.length === 1;
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
-    $('rowOutlines').hidden = !info.rowOutlines?.some(([index]) => index === sheet);
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !display?.pivots.length;
     $('insertChart').disabled = info.sheets[sheet].protected;
@@ -2440,7 +2439,7 @@
     const source = sheet, version = documentVersion;
     const dialog = $('rowOutlineDialog'), list = $('rowOutlineList'), status = $('rowOutlineStatus');
     const render = () => {
-      const groups = info.rowOutlines.filter(([index]) => index === source);
+      const groups = info.rowOutlines.filter(([index]) => index === source).sort((a, b) => a[2] - b[2] || a[4] - b[4]);
       const items = groups.map(([, index, start, end, level, , collapsed]) => {
         const item = document.createElement('li'), button = document.createElement('button');
         const verb = collapsed ? 'Expand' : 'Collapse';
@@ -2471,6 +2470,19 @@
         return item;
       });
       list.replaceChildren(...items);
+    };
+    $('groupRows').onclick = async () => {
+      if (list.inert || version !== documentVersion || source !== sheet) return;
+      const { r1, r2 } = box();
+      list.inert = true;
+      try {
+        const result = await run('Grouped selected rows', () => call('wb_group_rows', source, r1, r2 + 1));
+        if (!dialog.open || version !== documentVersion || source !== sheet) return;
+        status.textContent = msg.textContent;
+        if (result >= 0) render();
+      } finally {
+        list.inert = false;
+      }
     };
     status.textContent = '';
     render();
