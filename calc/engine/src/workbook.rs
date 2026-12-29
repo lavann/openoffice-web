@@ -743,11 +743,13 @@ pub struct ValidationRule {
     pub(crate) title: String,
     pub(crate) message: String,
     pub(crate) base: Option<(u16, u32, u32)>,
+    pub(crate) allow_empty: bool,
 }
 
 impl ValidationRule {
-    pub(crate) fn is_default_alert(&self) -> bool {
+    pub(crate) fn is_default(&self) -> bool {
         self.alert == ValidationAlert::Stop && self.title.is_empty() && self.message.is_empty()
+            && self.base.is_none() && self.allow_empty
     }
 }
 
@@ -2090,7 +2092,8 @@ impl Workbook {
 
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
         self.set_validation_rule(area, ValidationRule {
-            condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(), base: None,
+            condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),
+            base: None, allow_empty: true,
         })
     }
 
