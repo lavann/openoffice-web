@@ -38,15 +38,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     uniqueCopy.checked = !!saved?.unique;
   }
   applyPivot.hidden = !preset?.writePivot;
-  function pivotAxisSwap() {
-    if (!preset?.writePivot || conditions.length > 1 || query.value) return undefined;
-    const row = Number(group.value), column = Number(pivot.value);
-    const measure = Number(value.value);
-    if (measure === row || measure === column) return undefined;
-    const [savedRow, savedColumn] = preset.indices;
-    if (row === savedRow && column === savedColumn) return false;
-    if (row === savedColumn && column === savedRow) return true;
-    return undefined;
+  function pivotLayout() {
+    if (!preset?.writePivot || conditions.length > 1 || query.value) return null;
+    const fields = [group, pivot, value].map(select => headings[Number(select.value)]);
+    return new Set(fields).size === 3 && fields.every(field => field && preset.availableFields.includes(field))
+      ? fields : null;
   }
   filterButton.hidden = !applyFilter;
   let currentMask = '';
@@ -110,7 +106,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     exportChart.hidden = $('chartExportOptions').hidden = !output.length || group.value === '-1';
     exportPivot.hidden = !output.length || group.value === '-1' || pivot.value === '-1';
     exportChart.disabled = exportPivot.disabled = false;
-    applyPivot.disabled = !output.length || pivotAxisSwap() === undefined;
+    applyPivot.disabled = !output.length || !pivotLayout();
     table.parentElement.scrollTop = 0;
   }
 
@@ -299,7 +295,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot(headers, output, operation.value, headings[Number(value.value)], pivotAxisSwap(), () => generation === run);
+      await preset.writePivot(headers, output, operation.value, pivotLayout(), () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
       if (generation === run) {
