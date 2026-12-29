@@ -3091,6 +3091,36 @@ fn trend_and_growth_predict_live_native_array_results() {
 }
 
 #[test]
+fn lookup_matches_sorted_vectors_and_native_matrix_orientation() {
+    use calc_engine::workbook::CriteriaPattern;
+    let mut wb = Workbook::new();
+    wb.criteria_pattern = CriteriaPattern::RegularExpression;
+    wb.criteria_whole_cell = true;
+    for (address, value) in [
+        ("A1", "1"), ("A2", "2"), ("A3", "2"), ("A4", "5"), ("A5", "9"),
+        ("B1", "one"), ("B2", "two-first"), ("B3", "two-last"), ("B4", "five"), ("B5", "nine"),
+        ("D1", "Amber"), ("D2", "Blue"), ("D3", "Green"), ("D4", "Red"),
+        ("E1", "1"), ("E2", "2"), ("E3", "3"), ("E4", "4"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    for (address, formula, expected) in [
+        ("G1", "=LOOKUP(4;A1:A5;B1:B5)", "two-last"),
+        ("G2", "=LOOKUP(2;A1:A5;B1:B5)", "two-last"),
+        ("G3", "=LOOKUP(4;A1:A5;B1:B2)", "two-last"),
+        ("G4", "=LOOKUP(0;A1:A5;B1:B5)", "#N/A"),
+        ("G5", "=LOOKUP(5;{1;7|4;33})", "33"),
+        ("G6", "=LOOKUP(4;{1|2|5};{10;20;50})", "20"),
+        ("G7", "=LOOKUP(4;{1;2;2;5};{10;20})", "#N/A"),
+        ("G8", r#"=LOOKUP("Bl.e";D1:D4;E1:E4)"#, "2"),
+        ("G9", r#"=LOOKUP("lu";D1:D4;E1:E4)"#, "3"),
+    ] {
+        set(&mut wb, address, formula);
+        assert_eq!(show(&wb, address), expected, "{formula}");
+    }
+}
+
+#[test]
 fn logest_returns_exponential_coefficients_and_log_scale_statistics() {
     let mut wb = Workbook::new();
     for (row, value) in [6, 11, 24, 51, 95].into_iter().enumerate() {

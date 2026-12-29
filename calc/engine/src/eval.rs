@@ -1665,6 +1665,99 @@ impl<'a> Ctx<'a> {
         }).collect()).collect()
     }
 
+    fn vector_lookup(&self, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 2, 3)?;
+        let key = self.val(&args[0]);
+        if let Value::Err(error) = key {
+            return Err(error);
+        }
+
+        enum Table {
+            Range(Area),
+            Values(Vec<Vec<Value>>),
+        }
+        let table = |expr: &Expr| -> Result<Table, u16> {
+            if let Some(values) = self.matrix(expr)? {
+                return Ok(Table::Values(values));
+            }
+            Ok(match self.eval(expr) {
+                Arg::R(area) => Table::Range(area),
+                Arg::V(value) => Table::Values(vec![vec![value]]),
+            })
+        };
+        let shape = |table: &Table| match table {
+            Table::Range(area) => ((area.r2 - area.r1 + 1) as usize, (area.c2 - area.c1 + 1) as usize),
+            Table::Values(values) => (values.len(), values[0].len()),
+        };
+        let search = table(&args[1])?;
+        let (rows, columns) = shape(&search);
+        let vertical = rows >= columns;
+        let result = match args.get(2) {
+            Some(expr) if !matches!(expr, Expr::Missing) => {
+                let result = table(expr)?;
+                let (height, width) = shape(&result);
+                if rows > 1 && columns > 1 || height > 1 && width > 1 {
+                    return Err(err::ILLEGAL_PARAMETER);
+                }
+                Some((result, if height == 1 && width == 1 { vertical } else { width == 1 }))
+            }
+            _ => None,
+        };
+
+        let items = match &search {
+            Table::Range(area) => {
+                let first = if vertical { Area { c2: area.c1, ..*area } }
+                    else { Area { r2: area.r1, ..*area } };
+                self.vector(&first)?
+            }
+            Table::Values(values) if vertical =>
+                values.iter().enumerate().map(|(i, row)| (i as u32 + 1, row[0].clone())).collect(),
+            Table::Values(values) =>
+                values[0].iter().enumerate().map(|(i, value)| (i as u32 + 1, value.clone())).collect(),
+        };
+        let mut position = None;
+        if let Value::Text(text) = &key {
+            if let Some(regex) = criterion_pattern(text, self.wb.criteria_pattern, self.wb.criteria_whole_cell) {
+                position = items.iter().rev().find_map(|(index, value)| {
+                    matches!(value, Value::Text(candidate) if regex.is_match(candidate)).then_some(*index)
+                });
+            } else if !self.wb.criteria_whole_cell && !text.is_empty() {
+                let needle = text.to_lowercase();
+                position = items.iter().rev().find_map(|(index, value)| {
+                    matches!(value, Value::Text(candidate) if candidate.to_lowercase().contains(&needle)).then_some(*index)
+                });
+            }
+        }
+        if position.is_none() {
+            for (index, value) in items {
+                if !matches!(value, Value::Err(_)) && self.compare(&value, &key, false)? == Ordering::Greater {
+                    break;
+                }
+                position = Some(index);
+            }
+        }
+        let index = position.ok_or(err::NA)? as usize - 1;
+        let (result, row, column) = if let Some((result, result_vertical)) = result {
+            let (row, column) = if result_vertical { (index, 0) } else { (0, index) };
+            (result, row, column)
+        } else {
+            let (row, column) = if vertical { (index, columns - 1) } else { (rows - 1, index) };
+            (search, row, column)
+        };
+        let value = match result {
+            Table::Range(area) => {
+                let row = area.r1 as usize + row;
+                let column = area.c1 as usize + column;
+                if row >= crate::formula::MAX_ROW as usize || column >= crate::formula::MAX_COL as usize {
+                    return Err(err::NA);
+                }
+                self.wb.value_at(area.sheet, row as u32, column as u32)
+            }
+            Table::Values(values) => values.get(row).and_then(|row| row.get(column)).cloned().ok_or(err::NA)?,
+        };
+        Ok(Arg::V(value))
+    }
+
     fn table_lookup(&self, a: &[Expr], vertical: bool) -> Result<Arg, u16> {
         argc(a, 3, 4)?;
         let key = self.val(&a[0]);
@@ -2835,6 +2928,7 @@ impl<'a> Ctx<'a> {
             }
             VLookup => self.table_lookup(a, true),
             HLookup => self.table_lookup(a, false),
+            Lookup => self.vector_lookup(a),
             Match => {
                 argc(a, 2, 3)?;
                 let key = self.val(&a[0]);

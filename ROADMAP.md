@@ -209,6 +209,10 @@ encrypted files remain open.
   factor of 1 as well as a fitted factor. A perfect two-predictor fit displays
   zero residual variance and `#N/A` for the F statistic. OpenOffice produced a
   small nonzero residual and a large finite F statistic in that fixture.
+  `LOOKUP` finds the exact or preceding value in a sorted row or column, or
+  searches the first row or column of a table and returns its opposite edge.
+  It supports fixed arrays, worksheet ranges and the saved search-pattern
+  settings. [OpenOffice LOOKUP guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_LOOKUP_function).
   `TREND` and `GROWTH` predict new values in live, saved arrays. They use
   linear and exponential fits respectively, with optional predictors and an
   optional fixed intercept or factor. [TREND guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_TREND_function), [GROWTH guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc:_GROWTH_function).
