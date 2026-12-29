@@ -345,6 +345,7 @@ const CalcDisplay = (() => {
           text: part.textContent,
           long: attr(part, 'number', 'style') === 'long',
           textual: attr(part, 'number', 'textual') === 'true',
+          calendar: attr(part, 'number', 'calendar'),
           decimals: field('decimal-places', 0, 0, 20),
           explicitDecimals: attr(part, 'number', 'decimal-places') !== '',
           minDecimals: field('min-decimal-places', undefined, 0, 20),
@@ -538,6 +539,7 @@ const CalcDisplay = (() => {
       const { locale } = fmt;
       const long = term.long ? '2-digit' : 'numeric';
       const field = (name, width) => date(timestamp, locale, { [name]: width });
+      const thaiBuddhist = term.calendar === 'buddhist' && /^th(?:-|$)/i.test(locale);
       const digits = (v, size) => number(v, locale, { minimumIntegerDigits: size, useGrouping: false });
       const time = (regular, total) => digits(fmt.elapsed ? total : regular, term.long ? 2 : 1);
       const multiplier = Number.isFinite(term.factor) ? term.factor : 1;
@@ -565,7 +567,13 @@ const CalcDisplay = (() => {
         case 'fraction': parts.push(fraction(scaled, term, locale)); break;
         case 'day': parts.push(field('day', long)); break;
         case 'month': parts.push(field('month', term.textual ? (term.long ? 'long' : 'short') : long)); break;
-        case 'year': parts.push(field('year', term.long ? 'numeric' : '2-digit')); break;
+        case 'year': {
+          if (thaiBuddhist) {
+            const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar: 'buddhist', year: 'numeric' });
+            parts.push(format.formatToParts(timestamp).find(part => part.type === 'year')?.value || '');
+          } else parts.push(field('year', term.long ? 'numeric' : '2-digit'));
+          break;
+        }
         case 'day-of-week': parts.push(field('weekday', term.long ? 'long' : 'short')); break;
         case 'week-of-year': parts.push(digits(calendarWeek(timestamp, calendarLocale), 1)); break;
         case 'quarter': {
@@ -580,7 +588,9 @@ const CalcDisplay = (() => {
           break;
         }
         case 'era': {
-          const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar: 'gregory', era: term.long ? 'long' : 'short', year: 'numeric' });
+          const calendar = thaiBuddhist ? 'buddhist' : 'gregory';
+          const era = term.long && locale.toLowerCase() !== 'en-us' ? 'long' : 'short';
+          const format = intl(dateCache, Intl.DateTimeFormat, locale, { timeZone: 'UTC', calendar, era, year: 'numeric' });
           parts.push(format.formatToParts(timestamp).find(part => part.type === 'era')?.value || '');
           break;
         }

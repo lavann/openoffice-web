@@ -27,6 +27,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Scientific formats with one, two and three mantissa digits, calendar weeks and
   English quarter formats were checked against OpenOffice's saved styles. Mixed
   and improper fractions preserve the saved digit widths and alignment spaces.
+  Thai Buddhist formats display the saved calendar year and era, including when
+  a single format combines Buddhist and Gregorian fields.
   Numeric conditional styles with literal thresholds and absolute or sheet-local
   relative references were checked before and after an edit and in the saved file.
   Default rows and columns follow the OpenOffice dimensions measured at 100% zoom
