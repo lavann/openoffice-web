@@ -307,6 +307,7 @@
     pivotMenu.value = String(Number(selectedPivot) < (display?.pivots.length || 0) ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
+    if (info.autoFilterBlocked) say('Automatic filter refresh kept the previous output. Check the saved destination.', true);
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !display?.pivots.length;
     $('insertChart').disabled = info.sheets[sheet].protected;
@@ -1491,8 +1492,9 @@
       source,
       refresh: refreshOutput,
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
-        cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique } : null,
-      copy: async (target, address, mask, clauses, join, groups, unique) => {
+        cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique,
+        automatic: savedOutput.automatic } : null,
+      copy: async (target, address, mask, clauses, join, groups, unique, automatic) => {
         if (version !== documentVersion) return;
         if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
           throw new Error('Enter a starting cell such as A1.');
@@ -1515,7 +1517,7 @@
         const result = await run(refreshOutput ? 'Refreshed saved filter output' : 'Copied matching rows', () => {
           if (clauses) {
             const rules = filterWire(clauses, groups);
-            const options = (groups.length ? 4 : Number(join === 'or')) + (unique ? 2 : 0);
+            const options = (groups.length ? 4 : Number(join === 'or')) + (unique ? 2 : 0) + (automatic ? 8 : 0);
             return send('wb_copy_saved_filter', enc.encode(rules + '\n\n1' + mask), ...area, target, r, c, options);
           }
           return send('wb_copy_masked_cells', enc.encode('1' + mask), ...area, target, r, c, lastRow, lastCol);

@@ -1026,6 +1026,7 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                 let mut parsed = None;
                 let mut destination = None;
                 let mut skip_duplicates = false;
+                let mut automatic = false;
                 while let Some(event) = children.next()? {
                     if let Ev::Start { name, attrs, empty } = event {
                         let inner = children.pos();
@@ -1039,6 +1040,7 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                             break;
                         }
                         skip_duplicates = xml::attr(attrs, "table:display-duplicates").as_deref() == Some("false");
+                        automatic = xml::attr(attrs, "hart:automatic-output").as_deref() == Some("true");
                         if let Some(target) = xml::attr(attrs, "table:target-range-address") {
                             let Some((first, last)) = formula::parse_odf_address(&target, &|name| wb.sheet_index(name)) else { break };
                             let Some(home) = wb.resolve(&first, sheet) else { break };
@@ -1053,10 +1055,11 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                     }
                 }
                 let Some((clauses, join)) = parsed else { continue };
+                let automatic = automatic && FilterOutput::supports_automatic(&clauses, skip_duplicates);
                 let criteria = FilterCriteria { name: name.unwrap_or_default(), first_col: area.c1, last_col: area.c2, clauses, join };
                 if let Some(destination) = destination {
                     wb.filter_outputs.push(FilterOutput { source: area, destination, original_destination: None,
-                        criteria, skip_duplicates, modified: false });
+                        criteria, skip_duplicates, automatic, modified: false });
                     continue;
                 }
                 let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
@@ -1086,13 +1089,17 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
     Ok(())
 }
 
-fn filter_condition_xml(criteria: &FilterCriteria, destination: Option<&str>, skip_duplicates: bool) -> String {
+fn filter_condition_xml(criteria: &FilterCriteria, destination: Option<&str>, skip_duplicates: bool, automatic: bool) -> String {
     let mut output = String::from("<table:filter");
     if let Some(destination) = destination {
         attr("table:target-range-address", destination, &mut output);
     }
     if skip_duplicates {
         attr("table:display-duplicates", "false", &mut output);
+    }
+    if automatic {
+        attr("xmlns:hart", "urn:harten:office:spreadsheet:1", &mut output);
+        attr("hart:automatic-output", "true", &mut output);
     }
     output.push('>');
     if let FilterJoin::Groups(sizes) = &criteria.join {
@@ -1191,7 +1198,7 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
         let Some(criteria) = &filter.criteria else { continue };
         let include = filter.active && filter.start != 0 && criteria.clauses.iter().all(|rule| !rule.query.is_empty()) && !filter.matches.is_empty();
         if let Some(original) = &filter.imported {
-            imported.push((original.clone(), if include { filter_condition_xml(criteria, None, false) } else { String::new() }));
+            imported.push((original.clone(), if include { filter_condition_xml(criteria, None, false, false) } else { String::new() }));
             continue;
         }
         managed.push(criteria.name.as_str());
@@ -1209,7 +1216,7 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
         attr("table:target-range-address", &target, &mut entries);
         attr("table:display-filter-buttons", "true", &mut entries);
         entries.push('>');
-        entries.push_str(&filter_condition_xml(criteria, None, false));
+        entries.push_str(&filter_condition_xml(criteria, None, false, false));
         entries.push_str("</table:database-range>");
     }
     if let Some(start) = xml.find("<table:database-ranges") {
@@ -1428,7 +1435,7 @@ fn apply_filter_output_settings(xml: String, wb: &Workbook) -> Result<String, St
         let area = output.destination;
         address(wb, &Area { r2: area.r1, c2: area.c1, ..area }, &mut destination);
         DatabaseRangeUpdate { source: output.source, range: output.source,
-            body: filter_condition_xml(&output.criteria, Some(&destination), output.skip_duplicates),
+            body: filter_condition_xml(&output.criteria, Some(&destination), output.skip_duplicates, output.automatic),
             original_name: (!output.criteria.name.is_empty()).then(|| output.criteria.name.clone()) }
     }).collect();
     let xml = apply_database_range_updates(xml, wb, &updates, "HartOffice_FilterOutput_", "table:filter", &["table:sort", "table:subtotal-rules"])?;

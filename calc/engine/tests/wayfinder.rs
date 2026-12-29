@@ -2984,6 +2984,52 @@ fn new_row_groups_roundtrip_with_nested_and_empty_rows() {
 }
 
 #[test]
+fn automatic_numeric_filter_refresh_shares_the_source_edit_undo_and_protects_other_cells() {
+    let mut workbook = Workbook::new();
+    for (cell, value) in [("A1", "Region"), ("B1", "Revenue"), ("A2", "North"), ("B2", "=$H$1"),
+        ("A3", "West"), ("B3", "10"), ("A4", "East"), ("B4", "15"), ("H1", "5")]
+    {
+        set(&mut workbook, cell, value);
+    }
+    let file = ods::save(&workbook);
+    assert_eq!(unsafe { calc_engine::wb_load(file.as_ptr(), file.len()) }, 1);
+    let rule = b"1\t>=\tfalse\t10\n\n1011";
+    assert!(unsafe { calc_engine::wb_copy_saved_filter(0, 0, 0, 3, 1, 0, 0, 4, 8, rule.as_ptr(), rule.len()) } >= 0);
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let value = |cell, input: &str| {
+        let (row, col) = at(cell);
+        assert!(unsafe { calc_engine::wb_set(0, row, col, input.as_ptr(), input.len()) } >= 0);
+    };
+    value("F4", "Keep");
+    value("H1", "13");
+    let blocked = ods::load(&save()).unwrap().wb;
+    assert_eq!(show(&blocked, "E2"), "West");
+    assert_eq!(show(&blocked, "F4"), "Keep");
+    assert!(calc_engine::wb_undo() >= 0);
+    value("F4", "");
+    value("H1", "13");
+    let updated = ods::load(&save()).unwrap().wb;
+    assert_eq!(show(&updated, "E2"), "North");
+    assert_eq!(show(&updated, "F2"), "13");
+    assert!(calc_engine::wb_undo() >= 0);
+    let undone = ods::load(&save()).unwrap().wb;
+    assert_eq!(show(&undone, "H1"), "5");
+    assert_eq!(show(&undone, "E2"), "West");
+    assert!(calc_engine::wb_redo() >= 0);
+    let saved = save();
+    let xml = zip::Zip::open(&saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    assert!(std::str::from_utf8(&xml).unwrap().contains("hart:automatic-output=\"true\""));
+    assert_eq!(unsafe { calc_engine::wb_load(saved.as_ptr(), saved.len()) }, 1);
+    value("H1", "4");
+    let shrunken = ods::load(&save()).unwrap().wb;
+    assert_eq!(show(&shrunken, "E2"), "West");
+    assert_eq!(show(&shrunken, "E4"), "");
+}
+
+#[test]
 fn ungrouping_preserves_visibility_and_promotes_nested_groups() {
     calc_engine::wb_new();
     assert_eq!(calc_engine::wb_group_rows(0, 2, 8), 0);

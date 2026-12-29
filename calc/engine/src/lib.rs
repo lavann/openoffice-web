@@ -507,6 +507,7 @@ pub extern "C" fn wb_info() {
                 src.sheet, src.r1, src.c1, src.r2, src.c2, dst.sheet, dst.r1, dst.c1));
             json_string(rule.criteria.join.symbol(), &mut s);
             s.push_str(if rule.skip_duplicates { ",\"unique\":true" } else { ",\"unique\":false" });
+            if rule.automatic { s.push_str(",\"automatic\":true"); }
             s.push_str(",\"clauses\":");
             json_filter_clauses(&rule.criteria.clauses, &mut s);
             if let FilterJoin::Groups(sizes) = &rule.criteria.join {
@@ -515,6 +516,7 @@ pub extern "C" fn wb_info() {
             s.push('}');
         }
         s.push(']');
+        s.push_str(if wb.automatic_filter_blocked { ",\"autoFilterBlocked\":true" } else { ",\"autoFilterBlocked\":false" });
         s.push_str(",\"rowHeights\":[");
         for (i, ((sheet, row), height)) in wb.heights.iter().enumerate() {
             if i > 0 {
@@ -746,9 +748,11 @@ pub unsafe extern "C" fn wb_copy_saved_filter(sheet: u32, r1: u32, c1: u32, r2: 
         let mode = if options & 4 == 0 { options & 1 } else { 2 };
         let (clauses, join) = filter_rules(rules, mode, true)?;
         let skip_duplicates = options & 2 != 0;
+        let automatic = options & 8 != 0;
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
-        wb.copy_saved_filter_output(area(sheet, r1, c1, r2, c2), area(target, row, col, row, col), mask, clauses, join, skip_duplicates)
+        wb.copy_saved_filter_output(area(sheet, r1, c1, r2, c2), area(target, row, col, row, col), mask,
+            clauses, join, skip_duplicates, automatic)
     }))
 }
 
