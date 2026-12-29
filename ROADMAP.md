@@ -4,8 +4,9 @@ Aim (Lavan, 23 Dec 2026): "a push towards full Calc. This shows what Wayfinder c
 output fed into an agent with minimal prompts from the operator: we have a quickly built
 application that runs locally on a machine even if it is served on a website."
 
-Rule for every stage: the two Wayfinder documents are the basis. The OpenOffice source and a
-running copy of OpenOffice are used only to check the result.
+The [Wayfinder specification](README.md#inputs) is the primary product reference.
+The documentation and its linked analyses supply the evidence and workflows.
+OpenOffice source and a running copy of OpenOffice check the implementation.
 
 | Stage | What the user gets | How it is checked | State | Time taken |
 | --- | --- | --- | --- | --- |
@@ -297,6 +298,11 @@ encrypted files remain open.
   The saved-wrap build opened the styled workbook in 2.49 s, reached row
   1,048,576 in 18.79 s and completed the full-height edit in 2.31 s. The edit's
   maximum frame interval was 17 ms.
+  Revision a03d7e6 repeated the workloads on the Sweden Central VM. Chromium
+  opened the styled workbook in 2.48 s with an 83 ms maximum frame interval.
+  It built 300,000 orders in 3.04 s and recalculated an edit in 405 ms.
+  The full-height sheet built in 18.78 s and the edit took 2.31 s with
+  a 17 ms maximum frame interval.
   Stage 5.
 
 Times for completed stages are explained in [CHANGELOG.md](CHANGELOG.md). No estimates are given

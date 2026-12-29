@@ -2,8 +2,8 @@
 
 Calc opens, recalculates and saves OpenOffice spreadsheets in a browser tab. The first working
 version took 51 minutes on 23 December 2026. The 28 December build adds spreadsheet formatting,
-background calculation, more formulas, comments, validation, pivots and charts. Both builds use
-the two Wayfinder documents in this repository.
+background calculation, more formulas, comments, validation, pivots and charts. The current
+build continues from Wayfinder's specification and documentation.
 
 [Open the current Hart Office Calc build](https://lavann.github.io/openoffice-web/calc/dist/calc.html).
 The [roadmap](ROADMAP.md) records the browser and OpenOffice checks for later changes.
@@ -44,8 +44,9 @@ teams and delivery partners.
 If the understanding arrives sooner, how quickly can a working, modern application follow?
 
 We took Apache OpenOffice: an office suite whose code has evolved over decades and through
-several owners. Wayfinder examined it and produced two documents, a documentation set and a
-specification. Both are in [wayfinder/](wayfinder), exactly as produced.
+several owners. Wayfinder examined it and produced a documentation set and a specification.
+The [current exports](#inputs) include the 104-page specification and the documentation's
+linked appendix of 256 detailed analyses.
 
 | Wayfinder stage (26 November to 2 December 2026) | Elapsed |
 | --- | --- |
@@ -82,10 +83,10 @@ and open it locally. The application is one self-contained file of about 1.3 MB.
 | Pivot export | OpenOffice refreshed the report after a source edit. North/Q1 changed from 15 to 105. |
 | Chart export | OpenOffice read both series, both categories and the revised values after a save. |
 
-The 28 December checks exercise the bundled WebAssembly engine, the worker and the grid's
-drawing commands. Browser screenshots, frame timing and file-picker behaviour are still open.
-One large sample accounts for most formula comparisons. See [the roadmap](ROADMAP.md) for
-the remaining work.
+The 28 December checks exercised the bundled WebAssembly engine, the worker and the grid's
+drawing commands. One large sample accounts for most formula comparisons. Later runs checked
+side-by-side rendering, browser frame timing and the operating system's file dialogs on the
+dedicated Sweden Central Ubuntu VM. [Current checks and remaining work](ROADMAP.md).
 
 ## Original build and measurements, 23 December 2026
 
@@ -348,8 +349,9 @@ Measurements from 23 December 2026 using Edge and Node 24
 
 | Source | What it supplied |
 | --- | --- |
-| Wayfinder documentation and specification | The model and the rules: cell kinds, sheet/column/row addressing, the formula-entry rule, error values, date origins, calculation stages, protection, package checks, and the hazards to design out (partial imports, success reported after failure, bad numbers read as zero). |
-| Public OpenDocument standard and general spreadsheet knowledge | The `.ods` element names and what each function computes. The two Wayfinder documents do not contain these: the specification gives spreadsheets one paragraph, and its 1,460-page evidence index is file names and checksums. |
+| Wayfinder specification | The primary product reference for calculation stages, reference updates, persistence, protection and failure boundaries. |
+| Wayfinder documentation | Cell types, addressing, formula entry and feature workflows. The chapter links lead to detailed analyses and evidence references. |
+| OpenDocument standard and official Calc documentation | File-format elements, function definitions and user-facing workflows. |
 | OpenOffice source tree | Validation only: its test spreadsheets as an oracle, and a few short passages read to settle specific behaviours (listed below). |
 
 Each Wayfinder-derived rule is a test in [calc/engine/tests/wayfinder.rs](calc/engine/tests/wayfinder.rs),
@@ -375,7 +377,8 @@ of the group cited for that paragraph.
 | `spec_reference_updates_on_copy_move_and_sort`, `spec_reference_updates_on_insert_and_delete` | Specification, "Calculation, charts, and presentation": reference updates are a distinct stage (E4015, E4658, E4846). The specification names the stage; what each update must produce was established against OpenOffice |
 | `e2981_saving_follows_inserted_and_deleted_rows_and_columns` | Documentation ch. 12 (E2981, E4389); the look of an inserted row or column was read off OpenOffice |
 
-The remaining two tests (`common_functions`, `demo_workbook_is_consistent`) are not from Wayfinder.
+The table traces the initial tests to Wayfinder. The suite also includes feature and
+interoperability regressions.
 
 ### Original validation on 23 December 2026
 
@@ -473,7 +476,7 @@ This check found more defects, all fixed and now tests:
 - A chart whose data column was deleted lost all its data ranges. In OpenOffice the range
   shrinks onto the place the cells were.
 
-### Not done
+### Current coverage and remaining gaps
 
 - The grid draws common ODS number formats, cell fonts and colours, saved column widths,
   merged cells and frozen panes. A paired Chromium and graphical OpenOffice check
@@ -488,6 +491,7 @@ This check found more defects, all fixed and now tests:
 - Saving after structural edits requires readable formula references. When a formula
   could not be parsed, undo those structural edits before saving.
 - Saved absolute range lists follow their source cells when rows or columns move.
+  Relative lists on the same sheet resolve from each validated cell and the saved base address.
   Numeric validation limits keep their saved coordinates across row and column
   insertion, as observed in Apache OpenOffice. **Mark invalid data** circles cells
   whose current values fail supported numeric, date, time, text-length or list
@@ -505,7 +509,8 @@ This check found more defects, all fixed and now tests:
   message. Enter accepts an Information alert and declines a Warning alert, as
   in OpenOffice. Page-anchored
   charts and images retain their positions.
-- Two-axis pivots with one field per axis and one value field can refresh in place or
+- Saved single-axis pivots can refresh and grow in place. Two-axis pivots
+  with one field per axis and one value field can refresh in place or
   export. The saved layout can reassign those fields and retain the grand totals.
   A text page field can be added, changed or removed. Saved layouts with two fields
   on either axis can refresh the default layout with automatic subtotals or multiple
@@ -547,14 +552,14 @@ This check found more defects, all fixed and now tests:
 | 1 Safe to show | Undo and redo; saving keeps the original's formatting; saved files verified in OpenOffice | Done |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Done |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Verified on representative files |
-| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | In progress |
+| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, arrays, references across sheets, database and financial functions | Corpus rechecked, with exclusions |
 | 5 Scale | Less memory per cell; calculation off the main thread | Verified on target workloads |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | In progress |
 
-Open an `.xlsx` file to import its worksheets, typed cell values, supported
-formulas and workbook-level range names. Basic date and percentage formats
-carry over. Save the result as a separate ODS file. Advanced Excel formatting
-and workbook objects remain open, along with encrypted files.
+Open an `.xlsx` file to import its worksheets, typed cell values, supported formulas and
+workbook-level range names. Save it as a separate ODS file. The roadmap lists the saved
+layout and formatting the import carries over. Advanced workbook objects and encrypted
+files remain open.
 
 ### Reproduce the 28 December build
 
