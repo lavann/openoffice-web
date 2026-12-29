@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-tVYLslm5YpefsKO1QcPuujmgE9CBvRt2D8xT5ZVf/XY=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-aNxb6gWBbO6jDb+tz7nhYbOIjFkU9nm4B17lB8Tn12Y=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -857,8 +857,9 @@ const CalcDisplay = (() => {
       const select = axis => fields.filter(node => attr(node, 'table', 'orientation') === axis);
       const rows = select('row'), columns = select('column'), values = select('data');
       const pages = select('page');
-      const rowOnly = rows.length === 1 && !columns.length && values.length === 1 && !pages.length;
-      if (!rows.length || rows.length > 2 || (!columns.length && !rowOnly)
+      const singleAxis = values.length === 1 && !pages.length && rows.length + columns.length === 1
+        ? (rows.length ? 'row' : 'column') : null;
+      if ((!singleAxis && (!rows.length || !columns.length)) || rows.length > 2
         || columns.length > 2 || !values.length || pages.length > 1) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
@@ -903,8 +904,8 @@ const CalcDisplay = (() => {
         source: attr(source, 'table', 'cell-range-address'),
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
-        fields: [name(rows[0]), columns.length ? name(columns[0]) : '', name(values[0])],
-        rowOnly,
+        fields: [rows.length ? name(rows[0]) : '', columns.length ? name(columns[0]) : '', name(values[0])],
+        singleAxis,
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
         fieldSubtotals, fieldSort,
@@ -4286,21 +4287,22 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       .sort((a, b) => compare(a.label, b.label));
   }
 
-  async function readPivotHead(range, rowField, allowBlankValueHeading = false) {
+  async function readPivotHead(range, field, allowBlankAdjacentHeading = false) {
     const { source, r, c, height, width } = range;
     const labels = new Map();
     const headerRows = Math.min(5, height);
     await screenCells(source, r, c, headerRows, width, labels);
     const cell = (row, col) => labels.get(row * MAX_COL + col)?.text ?? '';
     const header = Array.from({ length: headerRows }, (_, index) => r + index)
-      .find(row => cell(row, c) === rowField && (allowBlankValueHeading || width === 1 || cell(row, c + 1)));
+      .find(row => cell(row, c) === field && (allowBlankAdjacentHeading || width === 1 || cell(row, c + 1)));
     return { header, cell };
   }
 
-  async function refreshNativeRowPivot(pivot, input, output, current) {
+  async function refreshNativeSingleAxisPivot(pivot, input, output, current) {
     if (!output) throw new Error('The saved pivot needs an editable output range.');
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
-    const [field, , measure] = pivot.fields;
+    const down = pivot.singleAxis === 'row';
+    const field = pivot.fields[down ? 0 : 1], measure = pivot.fields[2];
     const { source, r, c, height, width } = input;
     const sourceHeadings = new Map();
     await screenCells(source, r, c, 1, width, sourceHeadings);
@@ -4327,14 +4329,17 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         addPivotObservation(groups.get(groupKey).stats, { number: value?.raw ? Number(value.raw) : null, kind: value?.kind });
       }
     }
-    const bottom = pivot.grandTotals.bottom;
-    const reportHeight = header - output.r + 1 + groups.size + Number(bottom);
-    if (output.r + reportHeight > MAX_ROW) {
+    const includeTotal = down ? pivot.grandTotals.bottom : pivot.grandTotals.right;
+    const count = groups.size + Number(includeTotal);
+    const headerHeight = header - output.r + 1;
+    const reportHeight = headerHeight + (down ? count : 2);
+    const reportWidth = down ? 2 : count;
+    if (output.r + reportHeight > MAX_ROW || output.c + reportWidth > MAX_COL) {
       throw new Error('The refreshed pivot would exceed the worksheet limits.');
     }
     const text = value => value ? 't' + value.replace(/[\r\n\t\f]/g, ' ') : '';
-    const report = Array.from({ length: header - output.r + 1 }, (_, offset) =>
-      [text(cell(output.r + offset, output.c)), text(cell(output.r + offset, output.c + 1))]);
+    const report = Array.from({ length: headerHeight }, (_, offset) =>
+      Array.from({ length: reportWidth }, (_, column) => text(cell(output.r + offset, output.c + column))));
     const direction = [pivot.fieldSort?.get(field) ?? 1];
     const ordered = [...groups.values()].sort((left, right) => comparePivotParts([left.label], [right.label], direction));
     const totals = emptyPivotStats();
@@ -4342,20 +4347,27 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const value = pivotResult(stats, pivot.method);
       return value === '#VALUE!' ? 'e' + value : value === '' ? '' : 'n' + value;
     };
-    for (const { label, stats } of ordered) {
-      if (bottom) combinePivotStats(totals, stats);
-      report.push([Number.isFinite(label.number) ? 'n' + label.number : text(label.text), amount(stats)]);
-    }
-    if (bottom) {
+    const entries = ordered.map(({ label, stats }) => {
+      if (includeTotal) combinePivotStats(totals, stats);
+      return [Number.isFinite(label.number) ? 'n' + label.number : text(label.text), amount(stats)];
+    });
+    if (includeTotal) {
       const oldTotal = new Map();
-      const row = output.r + output.height - 1;
-      await screenCells(output.source, row, output.c, 1, 1, oldTotal);
-      report.push([text(oldTotal.get(row * MAX_COL + output.c)?.text || 'Total Result'), amount(totals)]);
+      const row = down ? output.r + output.height - 1 : header + 1;
+      const column = down ? output.c : output.c + output.width - 1;
+      await screenCells(output.source, row, column, 1, 1, oldTotal);
+      entries.push([text(oldTotal.get(row * MAX_COL + column)?.text || 'Total Result'), amount(totals)]);
     }
     if (!current()) return;
+    if (down) {
+      for (const entry of entries) report.push(entry);
+    } else {
+      report.push(entries.map(([label]) => label), entries.map(([, value]) => value));
+    }
     const data = enc.encode(pivot.name + '\n' + report.map(row => row.join('\t')).join('\n'));
-    await run('Refreshed pivot rows', () => send('wb_resize_pivot', data, output.source, output.r, output.c,
-      output.r + output.height - 1, output.c + output.width - 1, output.r + reportHeight - 1, output.c + 1));
+    await run(down ? 'Refreshed pivot rows' : 'Refreshed pivot columns',
+      () => send('wb_resize_pivot', data, output.source, output.r, output.c, output.r + output.height - 1,
+        output.c + output.width - 1, output.r + reportHeight - 1, output.c + reportWidth - 1));
   }
 
   async function refreshNativePivotMeasures(pivot, input, output, current) {
@@ -6103,8 +6115,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           && c < outputRange.c + outputRange.width && outputRange.c < c + width))) {
         outputRange = null;
       }
-      if (pivot.rowOnly) {
-        await refreshNativeRowPivot(pivot, { source, r, c, height, width }, outputRange,
+      if (pivot.singleAxis) {
+        await refreshNativeSingleAxisPivot(pivot, { source, r, c, height, width }, outputRange,
           () => version === documentVersion && request === refreshRequest);
         return;
       }
