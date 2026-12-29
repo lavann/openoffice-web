@@ -706,6 +706,71 @@ const CalcDisplay = (() => {
     return title?.textContent || '';
   }
 
+  function chartDataReference(address) {
+    const dot = address.lastIndexOf('.');
+    const table = dot < 0 ? '' : address.slice(0, dot).replace(/^\$/, '').replace(/^'(.*)'$/, '$1').replaceAll("''", "'");
+    const match = /^\$?([a-z]+)\$?(\d+)$/i.exec(address.slice(dot + 1));
+    if (!match) return null;
+    const column = Array.from(match[1].toUpperCase()).reduce((n, current) => n * 26 + current.charCodeAt(0) - 64, 0) - 1;
+    const row = Number(match[2]) - 1;
+    return row >= 0 && row < maxRows && column >= 0 && column < maxCols ? { table, row, column } : null;
+  }
+
+  function chartDataRows(table) {
+    const rows = [];
+    let rowIndex = 0;
+    for (const row of all(table, 'table', 'table-row')) {
+      if (rowIndex >= maxRows) break;
+      const end = Math.min(maxRows, rowIndex + repeat(row, 'rows', maxRows));
+      let column = 0;
+      const cells = [];
+      for (const cell of elements(row)) {
+        if (column >= maxCols) break;
+        if (!is(cell, 'table', 'table-cell') && !is(cell, 'table', 'covered-table-cell')) continue;
+        const next = Math.min(maxCols, column + repeat(cell, 'columns', maxCols));
+        const paragraphs = all(cell, 'text', 'p').map(chartTitleText);
+        const value = attr(cell, 'office', 'value');
+        const text = paragraphs.length ? paragraphs.join('\n') : attr(cell, 'office', 'string-value');
+        const raw = value && Number.isFinite(Number(value)) ? value : '';
+        if (value !== 'NaN' && (text || raw)) cells.push({ start: column, end: next, value: { text: text || raw, raw } });
+        column = next;
+      }
+      if (cells.length) rows.push({ start: rowIndex, end, cells });
+      rowIndex = end;
+    }
+    return rows;
+  }
+
+  function embeddedChartData(chart) {
+    const tables = new Map(elements(chart).filter(node => is(node, 'table', 'table'))
+      .map(node => [attr(node, 'table', 'name'), node]).filter(([name]) => name));
+    const parsed = new Map();
+    const reference = address => {
+      const [start, end = start, extra] = address.split(':');
+      const first = chartDataReference(start);
+      if (extra !== undefined || !first || !tables.has(first.table)) return undefined;
+      const last = chartDataReference(end);
+      return last && (!last.table || last.table === first.table) ? { first, last } : null;
+    };
+    return {
+      usesEmbeddedTable: address => reference(address) !== undefined,
+      vector(address, limit) {
+        const range = reference(address);
+        if (range === undefined) return undefined;
+        if (!range) return [];
+        const { first, last } = range;
+        const height = last.row - first.row + 1, width = last.column - first.column + 1;
+        if (height < 1 || width < 1 || Math.min(height, width) > 1) return [];
+        if (!parsed.has(first.table)) parsed.set(first.table, chartDataRows(tables.get(first.table)));
+        const rows = parsed.get(first.table);
+        return Array.from({ length: Math.min(height * width, limit) }, (_, index) => {
+          const sourceRow = runAt(rows, first.row + (height > 1 ? index : 0));
+          return sourceRow && runAt(sourceRow.cells, first.column + (width > 1 ? index : 0))?.value;
+        });
+      },
+    };
+  }
+
   function readChart(text) {
     const doc = xml(text);
     const chart = all(doc, 'chart', 'chart')[0];
@@ -734,6 +799,8 @@ const CalcDisplay = (() => {
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
     })).filter(item => item.values);
+    const data = embeddedChartData(chart);
+    const categoryAddress = categories ? attr(categories, 'table', 'cell-range-address') : '';
     return {
       title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
@@ -748,7 +815,10 @@ const CalcDisplay = (() => {
       kind: columns ? 'column' : chartClass.split(':').at(-1),
       kindEditable: ['chart:bar', 'chart:line'].includes(chartClass)
         && seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass),
-      categories: categories ? attr(categories, 'table', 'cell-range-address') : '',
+      categories: categoryAddress,
+      embeddedVector: data.vector,
+      usesEmbeddedTable: [categoryAddress, ...series.flatMap(({ values, label }) => [values, label])]
+        .some(data.usesEmbeddedTable),
       series,
     };
   }

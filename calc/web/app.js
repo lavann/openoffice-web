@@ -2093,12 +2093,14 @@
     if (updated < 0) throw new Error(msg.textContent);
   }
 
-  async function chartVector(address, owner) {
+  async function chartVector(chart, address, owner) {
     if (!address) return [];
+    const limit = 500;
+    const cached = chart.embeddedVector(address, limit);
+    if (cached !== undefined) return cached;
     const { source, r, c, height, width } = localRange(address, owner);
     if (Math.min(height, width) > 1) throw new Error('This chart needs a single row or column of data.');
     const cells = new Map();
-    const limit = 500;
     await screenCells(source, r, c, Math.min(height, limit), Math.min(width, limit), cells);
     const values = Array.from({ length: Math.min(height * width, limit) }, (_, i) =>
       cells.get((r + (height > 1 ? i : 0)) * MAX_COL + c + (width > 1 ? i : 0)));
@@ -2211,16 +2213,16 @@
     const { text } = await send('wb_chart_xml', enc.encode(decodeURIComponent(object.path)));
     const chart = CalcDisplay.readChart(text);
     if (!chart || (!chart.series.length && (!chart.kindEditable || !chart.categories))) {
-      throw new Error('This object has no readable sheet-linked chart series.');
+      throw new Error('This object has no readable chart series.');
     }
     return chart;
   }
 
   async function chartVectors(chart, owner) {
-    const categories = await chartVector(chart.categories, owner);
+    const categories = await chartVector(chart, chart.categories, owner);
     const series = await Promise.all(chart.series.slice(0, 24).map(async (item, i) => ({
-      label: (await chartVector(item.label, owner))[0]?.text || 'Series ' + (i + 1),
-      values: await chartVector(item.values, owner),
+      label: (await chartVector(chart, item.label, owner))[0]?.text || 'Series ' + (i + 1),
+      values: await chartVector(chart, item.values, owner),
     })));
     return { categories, series };
   }
@@ -2454,6 +2456,22 @@
     return canvas;
   }
 
+  function chartDataTable(chart, series, categories, count) {
+    const table = document.createElement('table');
+    const header = table.insertRow();
+    for (const column of [chart.axisTitles[0] || 'Category', ...series.map(item => item.label)]) {
+      const th = document.createElement('th');
+      th.textContent = column;
+      header.append(th);
+    }
+    for (let index = 0; index < count; index++) {
+      const row = table.insertRow();
+      row.insertCell().textContent = categories[index]?.text || String(index + 1);
+      for (const item of series) row.insertCell().textContent = item.values[index]?.text || '';
+    }
+    return table;
+  }
+
   $('charts').addEventListener('click', async () => {
     await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
@@ -2491,7 +2509,7 @@
         titleTools.hidden = !chart.titleEditable || protectedSheet;
         kindTools.hidden = !chart.kindEditable || protectedSheet;
         axesTools.hidden = !chart.axesEditable || protectedSheet;
-        seriesTools.hidden = !chart.kindEditable || !chart.categories || protectedSheet;
+        seriesTools.hidden = !chart.kindEditable || !chart.categories || chart.usesEmbeddedTable || protectedSheet;
         dataTools.hidden = seriesTools.hidden || !series.length;
         scaleTools.hidden = !chart.valueScale || protectedSheet;
         editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && seriesTools.hidden && scaleTools.hidden;
@@ -2528,24 +2546,16 @@
         }
         const plot = chartPlotState(chart, series);
         const { values, x, ticks, tickText, pointValue, zero, count, columns } = plot;
+        if (!['column', 'line', 'bar'].includes(chart.kind)) {
+          bars.append(chartDataTable(chart, series, categories, count));
+          status.textContent = chart.usesEmbeddedTable ? 'Showing the chart’s stored data.' : 'Showing the chart’s worksheet data.';
+          return;
+        }
         if ((columns || chart.kind === 'line') && values.length) {
           const canvas = chartGraphic(chart, object, series, plot);
           const legend = document.createElement('p');
           legend.textContent = series.map(item => item.label).join(' \u00b7 ');
-          bars.append(canvas, legend);
-          const data = document.createElement('table');
-          const header = data.insertRow();
-          for (const column of [chart.axisTitles[0] || 'Category', ...series.map(item => item.label)]) {
-            const th = document.createElement('th');
-            th.textContent = column;
-            header.append(th);
-          }
-          for (let i = 0; i < count; i++) {
-            const row = data.insertRow();
-            row.insertCell().textContent = categories[i]?.text || String(i + 1);
-            for (const item of series) row.insertCell().textContent = item.values[i]?.text || '';
-          }
-          bars.append(data);
+          bars.append(canvas, legend, chartDataTable(chart, series, categories, count));
           status.textContent = (columns ? 'Column' : 'Line') + ' preview of the first 500 points per series, up to 24 series.';
           return;
         }
