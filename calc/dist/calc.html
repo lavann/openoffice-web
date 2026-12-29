@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-cP5vwik7X67Xg2NB0kwfAg3x9DRnXlHXOMaPYPa1Wfk=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-jGi4nVxKfWmS2fjcJge/mMBdKva2Fso5AY3bRuptJcA=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -574,11 +574,18 @@ const CalcDisplay = (() => {
       .filter(Boolean).map(name => JSON.stringify(name)).join(', ');
   }
 
-  function solidBorder(value) {
+  function cellBorder(value, lineWidths) {
     const [size, line, color] = value.trim().split(/\s+/);
     const width = measure(size || '');
     const ink = colour(color || '');
-    return line === 'solid' && width > 0 && ink ? { width, ink } : null;
+    if (!(width > 0) || !ink) return null;
+    if (line === 'solid') return { width, ink, strokes: [[width, 0]] };
+    if (line !== 'double') return null;
+    const parts = lineWidths.trim().split(/\s+/).map(measure);
+    const [inner, gap, outer] = parts.length === 3 && parts.every(part => part >= 0)
+      ? parts : [width / 3, width / 3, width / 3];
+    const total = inner + gap + outer;
+    return { width: total, ink, strokes: [[outer, (outer - total) / 2], [inner, (total - inner) / 2]] };
   }
 
   function styleProperties(node, fonts) {
@@ -596,10 +603,12 @@ const CalcDisplay = (() => {
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
         const shorthand = attr(part, 'fo', 'border');
+        const shorthandWidths = attr(part, 'style', 'border-line-width');
         for (const [property, name] of [['borderTop', 'top'], ['borderRight', 'right'],
           ['borderBottom', 'bottom'], ['borderLeft', 'left']]) {
           const value = attr(part, 'fo', 'border-' + name) || shorthand;
-          if (value) props[property] = solidBorder(value);
+          if (value) props[property] = cellBorder(value,
+            attr(part, 'style', 'border-line-width-' + name) || shorthandWidths);
         }
         const wrap = attr(part, 'fo', 'wrap-option');
         if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';
@@ -3071,8 +3080,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           if (active) activeOutline = [x, y, width, height];
           if (appearance.borderTop) borders.push([appearance.borderTop, x, y, x + width, y]);
           if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
-          if (appearance.borderBottom) borders.push([appearance.borderBottom, x, y + height, x + width, y + height]);
-          if (appearance.borderLeft) borders.push([appearance.borderLeft, x, y, x, y + height]);
+          if (appearance.borderBottom) borders.push([appearance.borderBottom, x + width, y + height, x, y + height]);
+          if (appearance.borderLeft) borders.push([appearance.borderLeft, x, y + height, x, y]);
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;
             ctx.strokeStyle = '#d93025';
@@ -3089,13 +3098,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (borders.length) {
         ctx.save();
         borders.sort((a, b) => a[0].width - b[0].width);
-        for (const [{ width, ink }, startX, startY, endX, endY] of borders) {
+        for (const [{ ink, strokes }, startX, startY, endX, endY] of borders) {
           ctx.strokeStyle = ink;
-          ctx.lineWidth = width;
-          ctx.beginPath();
-          ctx.moveTo(startX, startY);
-          ctx.lineTo(endX, endY);
-          ctx.stroke();
+          const length = Math.hypot(endX - startX, endY - startY);
+          for (const [width, offset] of strokes) {
+            if (width <= 0) continue;
+            const dx = (startY - endY) / length * offset;
+            const dy = (endX - startX) / length * offset;
+            ctx.lineWidth = width;
+            ctx.beginPath();
+            ctx.moveTo(startX + dx, startY + dy);
+            ctx.lineTo(endX + dx, endY + dy);
+            ctx.stroke();
+          }
         }
         if (activeOutline) {
           const [x, y, width, height] = activeOutline;

@@ -47,11 +47,18 @@ const CalcDisplay = (() => {
       .filter(Boolean).map(name => JSON.stringify(name)).join(', ');
   }
 
-  function solidBorder(value) {
+  function cellBorder(value, lineWidths) {
     const [size, line, color] = value.trim().split(/\s+/);
     const width = measure(size || '');
     const ink = colour(color || '');
-    return line === 'solid' && width > 0 && ink ? { width, ink } : null;
+    if (!(width > 0) || !ink) return null;
+    if (line === 'solid') return { width, ink, strokes: [[width, 0]] };
+    if (line !== 'double') return null;
+    const parts = lineWidths.trim().split(/\s+/).map(measure);
+    const [inner, gap, outer] = parts.length === 3 && parts.every(part => part >= 0)
+      ? parts : [width / 3, width / 3, width / 3];
+    const total = inner + gap + outer;
+    return { width: total, ink, strokes: [[outer, (outer - total) / 2], [inner, (total - inner) / 2]] };
   }
 
   function styleProperties(node, fonts) {
@@ -69,10 +76,12 @@ const CalcDisplay = (() => {
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
         const shorthand = attr(part, 'fo', 'border');
+        const shorthandWidths = attr(part, 'style', 'border-line-width');
         for (const [property, name] of [['borderTop', 'top'], ['borderRight', 'right'],
           ['borderBottom', 'bottom'], ['borderLeft', 'left']]) {
           const value = attr(part, 'fo', 'border-' + name) || shorthand;
-          if (value) props[property] = solidBorder(value);
+          if (value) props[property] = cellBorder(value,
+            attr(part, 'style', 'border-line-width-' + name) || shorthandWidths);
         }
         const wrap = attr(part, 'fo', 'wrap-option');
         if (wrap === 'wrap' || wrap === 'no-wrap') props.wrap = wrap === 'wrap';

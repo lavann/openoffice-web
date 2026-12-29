@@ -833,8 +833,8 @@
           if (active) activeOutline = [x, y, width, height];
           if (appearance.borderTop) borders.push([appearance.borderTop, x, y, x + width, y]);
           if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
-          if (appearance.borderBottom) borders.push([appearance.borderBottom, x, y + height, x + width, y + height]);
-          if (appearance.borderLeft) borders.push([appearance.borderLeft, x, y, x, y + height]);
+          if (appearance.borderBottom) borders.push([appearance.borderBottom, x + width, y + height, x, y + height]);
+          if (appearance.borderLeft) borders.push([appearance.borderLeft, x, y + height, x, y]);
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;
             ctx.strokeStyle = '#d93025';
@@ -851,13 +851,19 @@
       if (borders.length) {
         ctx.save();
         borders.sort((a, b) => a[0].width - b[0].width);
-        for (const [{ width, ink }, startX, startY, endX, endY] of borders) {
+        for (const [{ ink, strokes }, startX, startY, endX, endY] of borders) {
           ctx.strokeStyle = ink;
-          ctx.lineWidth = width;
-          ctx.beginPath();
-          ctx.moveTo(startX, startY);
-          ctx.lineTo(endX, endY);
-          ctx.stroke();
+          const length = Math.hypot(endX - startX, endY - startY);
+          for (const [width, offset] of strokes) {
+            if (width <= 0) continue;
+            const dx = (startY - endY) / length * offset;
+            const dy = (endX - startX) / length * offset;
+            ctx.lineWidth = width;
+            ctx.beginPath();
+            ctx.moveTo(startX + dx, startY + dy);
+            ctx.lineTo(endX + dx, endY + dy);
+            ctx.stroke();
+          }
         }
         if (activeOutline) {
           const [x, y, width, height] = activeOutline;
