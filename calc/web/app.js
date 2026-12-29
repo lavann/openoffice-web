@@ -1738,6 +1738,25 @@
     return { header, cell };
   }
 
+  function updatePivotPagePrefix(prefix, width, preset, pageName, selectedPage) {
+    const text = value => value ? 't' + value : '';
+    const pageRow = () => Array.from({ length: width }, (_, index) => index === 0 ? text(pageName)
+      : index === 1 ? text(selectedPage ?? '- all -') : '');
+    if (preset.page) {
+      const index = prefix.findIndex(fields => fields[0] === text(preset.page.name) && fields[1]);
+      if (index < 0) throw new Error('The saved pivot page heading could not be matched.');
+      if (pageName) {
+        prefix[index] = pageRow();
+      } else {
+        prefix.splice(index, 1);
+        if (!preset.showFilter && prefix.at(-1)?.every(field => !field)) prefix.pop();
+      }
+    } else if (pageName) {
+      if (!prefix.at(-1)?.every(field => !field)) prefix.push(Array(width).fill(''));
+      prefix.splice(prefix.length - 1, 0, pageRow());
+    }
+  }
+
   async function refreshMultiAxisPivot(preset, result, current) {
     const { headers, rows, method, fields, axisColumns, axisRows, extraFields, pageName, selectedPage } = result;
     const { source, r, c, height, width } = preset.outputRange;
@@ -1754,11 +1773,10 @@
     const member = part => Number.isFinite(part.number) ? 'n' + part.number : text(part.text);
     const blankRow = () => Array(reportWidth).fill('');
     const prefix = Array.from({ length: captionRow - r }, (_, row) => blankRow().map((_, col) => text(cell(r + row, c + col))));
-    const changedPage = !!preset.page && selectedPage !== preset.page.selected;
+    const changedPageField = pageName !== (preset.page?.name || '');
+    const changedPage = changedPageField || selectedPage !== (preset.page?.selected ?? null);
     if (changedPage) {
-      const pageHeader = prefix.find(fields => fields[0] === text(pageName) && fields[1]);
-      if (!pageHeader) throw new Error('The saved pivot page heading could not be matched.');
-      pageHeader[1] = text(selectedPage ?? '- all -');
+      updatePivotPagePrefix(prefix, reportWidth, preset, pageName, selectedPage);
     }
     const caption = blankRow();
     const changedValue = valueField !== preset.fields[2];
@@ -1796,7 +1814,8 @@
     let applied;
     if (changedPage) {
       const input = enc.encode([...fields, pageName, selectedPage ?? '', data].join('\0'));
-      applied = await run('Changed pivot page', () => send('wb_pivot_page', input, ...coordinates, methodIndex));
+      applied = await run(changedPageField ? 'Changed pivot page field' : 'Changed pivot page',
+        () => send('wb_pivot_page', input, ...coordinates, methodIndex));
     } else if (extraFields) {
       const input = enc.encode([...fields, ...extraFields, data].join('\0'));
       applied = await run('Changed pivot axis fields', () => send('wb_pivot_secondary_fields', input, ...coordinates, methodIndex));
@@ -1834,19 +1853,7 @@
       const text = value => value ? 't' + value : '';
       const prefix = Array.from({ length: captionRow - r }, (_, row) => headers.map((_, col) => text(cell(r + row, c + col))));
       if (changedPage) {
-        const makePage = () => headers.map((_, index) => index === 0 ? text(pageName) : index === 1 ? text(selectedPage ?? '- all -') : '');
-        if (preset.page) {
-          const row = prefix.findIndex(fields => fields[0] === text(preset.page.name) && fields[1]);
-          if (row < 0) throw new Error('The saved pivot page heading could not be matched.');
-          if (pageName) prefix[row] = makePage();
-          else {
-            prefix.splice(row, 1);
-            if (!preset.showFilter && prefix.at(-1)?.every(field => !field)) prefix.pop();
-          }
-        } else {
-          if (!prefix.at(-1)?.every(field => !field)) prefix.push(headers.map(() => ''));
-          prefix.splice(prefix.length - 1, 0, makePage());
-        }
+        updatePivotPagePrefix(prefix, headers.length, preset, pageName, selectedPage);
       }
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
       const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
