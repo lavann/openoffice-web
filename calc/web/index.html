@@ -104,6 +104,12 @@
         <label>Data range <input id="chartDataRange" maxlength="512" placeholder="A1:C10" autocomplete="off" spellcheck="false"></label>
         <button id="applyChartDataRange" type="submit" value="data">Apply range</button>
       </div>
+      <div id="chartSeriesTools" hidden>
+        <label>Series <select id="chartSeries"></select></label>
+        <label>Name cell <input id="chartSeriesName" maxlength="512" placeholder="B1" autocomplete="off" spellcheck="false"></label>
+        <label>Values <input id="chartSeriesValues" maxlength="512" placeholder="B2:B10" autocomplete="off" spellcheck="false"></label>
+        <button id="applyChartSeries" type="submit" value="series">Apply series</button>
+      </div>
     </form>
   </div>
   <p id="chartStatus" aria-live="polite"></p>

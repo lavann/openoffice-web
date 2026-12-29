@@ -1,7 +1,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, Moved, MAX_COL, MAX_ROW, SAME_SHEET};
 use crate::value::{self, err, Fmt, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
@@ -761,12 +761,19 @@ pub(crate) struct ChartScale {
     pub logarithmic: Option<bool>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ChartSeriesRange {
+    pub label: Area,
+    pub values: Area,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct ChartChanges {
     pub title: Option<String>,
     pub kind: Option<ChartKind>,
     pub source: Option<Area>,
     pub data_range: Option<Area>,
+    pub series_ranges: BTreeMap<u32, ChartSeriesRange>,
     pub axis_titles: Option<[String; 2]>,
     pub value_scale: Option<ChartScale>,
 }
@@ -1639,7 +1646,12 @@ impl Workbook {
             } else {
                 change.data_range = Some(source);
             }
+            change.series_ranges.clear();
         });
+    }
+
+    pub(crate) fn set_chart_series_range(&mut self, part: String, index: u32, range: ChartSeriesRange) {
+        self.edit_chart(part, |change| { change.series_ranges.insert(index, range); });
     }
 
     pub(crate) fn set_chart_axis_titles(&mut self, part: String, titles: [&str; 2]) {
@@ -2144,6 +2156,14 @@ impl Workbook {
         {
             return Err("This change would remove the headers or data range of a new chart.".into());
         }
+        if self.chart_changes.values().flat_map(|change| change.series_ranges.values())
+            .flat_map(|range| [range.label, range.values]).filter(|area| area.sheet == op.sheet).any(|area| {
+                let (first, last) = if op.rows { (area.r1, area.r2) } else { (area.c1, area.c2) };
+                op.span(first, last).is_none()
+            })
+        {
+            return Err("This change would remove the label or values of an edited chart series.".into());
+        }
         let (used_rows, used_cols) = self.sheets[op.sheet as usize].extent();
         let used = if op.rows { used_rows } else { used_cols };
         if op.insert && used > op.at && used + op.n > op.max() {
@@ -2256,6 +2276,10 @@ impl Workbook {
         for chart in self.chart_changes.values_mut() {
             if let Some(source) = chart.source.as_mut().or(chart.data_range.as_mut()) {
                 follow(source);
+            }
+            for range in chart.series_ranges.values_mut() {
+                follow(&mut range.label);
+                follow(&mut range.values);
             }
         }
         // The record of edited cells is kept by position, so it moves as well.
