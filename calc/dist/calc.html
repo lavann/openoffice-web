@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-O5ug1+QVeT8xlIX4OabR7y/yE3iVE/aaO0qzlz2v37M=' 'wasm-unsafe-eval'; style-src 'sha256-vY6IPuaLNHO89+yuDXa8s+bx0+o+RL/xpZkvNCGLVbU='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-cPTJZBOKaqH5BNdVwL4l44w1zvuF3egMmSkiCemH6Co=' 'wasm-unsafe-eval'; style-src 'sha256-vY6IPuaLNHO89+yuDXa8s+bx0+o+RL/xpZkvNCGLVbU='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1412,11 +1412,12 @@ const CalcDisplay = (() => {
       && (!scaleName || !!scaleStyle);
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
-    const series = seriesNodes.map(node => ({
+    const dataSeries = seriesNodes.filter(node => attr(node, 'chart', 'values-cell-range-address'));
+    const series = dataSeries.map(node => ({
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
       domain: attr(elements(node).find(child => is(child, 'chart', 'domain')), 'table', 'cell-range-address'),
-    })).filter(item => item.values);
+    }));
     const sameSeriesType = seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass);
     const area = chartClass === 'chart:area' && sameSeriesType
       && !['true', '1'].includes(attr(properties, 'chart', 'percentage')) ? {
@@ -1426,23 +1427,26 @@ const CalcDisplay = (() => {
     const data = embeddedChartData(chart);
     const categoryAddress = categories ? attr(categories, 'table', 'cell-range-address') : '';
     const xy = chartClass === 'chart:scatter' && sameSeriesType && series.length === 1 && !!series[0].domain;
-    const net = chartClass === 'chart:radar' && sameSeriesType && series.length === 1
+    const net = chartClass === 'chart:radar' && sameSeriesType && series.length > 0
       && !['true', '1'].includes(attr(properties, 'chart', 'stacked'));
-    const seriesStyleName = (xy || net) && attr(seriesNodes[0], 'chart', 'style-name');
-    const seriesStyle = seriesStyleName && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === seriesStyleName);
-    const graphic = elements(seriesStyle).find(item => is(item, 'style', 'graphic-properties'));
-    const seriesProperties = elements(seriesStyle).find(item => is(item, 'style', 'chart-properties'));
-    const seriesAppearance = xy || net ? {
-      connected: attr(graphic, 'draw', 'stroke') !== 'none',
-      marks: (attr(seriesProperties, 'chart', 'symbol-type') || attr(properties, 'chart', 'symbol-type')) !== 'none',
-      symbol: attr(seriesProperties, 'chart', 'symbol-name'),
-      width: measure(attr(seriesProperties, 'chart', 'symbol-width')),
-      height: measure(attr(seriesProperties, 'chart', 'symbol-height')),
-      lineWidth: measure(attr(graphic, 'svg', 'stroke-width')),
-      skipMissing: attr(properties, 'chart', 'treat-empty-cells') === 'ignore',
-      ink: colour(attr(graphic, 'draw', 'fill-color')),
-      line: colour(attr(graphic, 'svg', 'stroke-color')),
-    } : null;
+    const styles = xy || net ? all(doc, 'style', 'style') : [];
+    function seriesAppearance(node) {
+      const name = attr(node, 'chart', 'style-name');
+      const style = name && styles.find(item => attr(item, 'style', 'name') === name);
+      const graphic = elements(style).find(item => is(item, 'style', 'graphic-properties'));
+      const seriesProperties = elements(style).find(item => is(item, 'style', 'chart-properties'));
+      return {
+        connected: attr(graphic, 'draw', 'stroke') !== 'none',
+        marks: (attr(seriesProperties, 'chart', 'symbol-type') || attr(properties, 'chart', 'symbol-type')) !== 'none',
+        symbol: attr(seriesProperties, 'chart', 'symbol-name'),
+        width: measure(attr(seriesProperties, 'chart', 'symbol-width')),
+        height: measure(attr(seriesProperties, 'chart', 'symbol-height')),
+        lineWidth: measure(attr(graphic, 'svg', 'stroke-width')),
+        skipMissing: attr(properties, 'chart', 'treat-empty-cells') === 'ignore',
+        ink: colour(attr(graphic, 'draw', 'fill-color')),
+        line: colour(attr(graphic, 'svg', 'stroke-color')),
+      };
+    }
     const domainStyle = xy && all(doc, 'style', 'style')
       .find(item => attr(item, 'style', 'name') === attr(axes[0], 'chart', 'style-name'));
     const domainScale = xy ? axisScale(elements(domainStyle).find(item => is(item, 'style', 'chart-properties'))) : null;
@@ -1470,8 +1474,8 @@ const CalcDisplay = (() => {
       kindEditable: categoryChart && sameSeriesType,
       area,
       pie: chartClass === 'chart:circle' && sameSeriesType && series.length === 1,
-      scatter: xy ? seriesAppearance : null,
-      radar: net ? seriesAppearance : null,
+      scatter: xy ? seriesAppearance(dataSeries[0]) : null,
+      radar: net ? dataSeries.map(seriesAppearance) : null,
       domainScale,
       stock,
       categories: categoryAddress,
@@ -4896,7 +4900,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (!plot.values.length) return;
       if (chart.pie) current.image = pieChartGraphic(chart, object, series[0], categories);
       else if (chart.scatter) current.image = scatterChartGraphic(chart, object, series[0]);
-      else if (chart.radar) current.image = radarChartGraphic(chart, object, series[0], plot, categories);
+      else if (chart.radar) current.image = radarChartGraphic(chart, object, series, plot, categories);
       else if (chart.stock) current.image = stockChartGraphic(chart, object, series, plot, categories);
       else if (chart.kind === 'bar') current.image = horizontalChartGraphic(chart, object, series, plot, categories);
       else current.image = chartGraphic(chart, object, series, plot, categories);
@@ -5312,7 +5316,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', chart.title || object.name || 'Radar chart');
     const context = canvas.getContext('2d');
-    const count = series.values.length;
+    const count = plot.count;
     const centreX = 320, centreY = 139, radius = 100;
     const angles = Array.from({ length: count }, (_, index) => -Math.PI / 2 - 2 * Math.PI * index / count);
     const position = (angle, length) => [centreX + Math.cos(angle) * length, centreY + Math.sin(angle) * length];
@@ -5341,29 +5345,33 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       context.textAlign = x < centreX - 10 ? 'right' : x > centreX + 10 ? 'left' : 'center';
       context.fillText(chartCategory(categories, index), x, y, 154);
     });
-    const points = series.values.map((cell, index) => {
-      const value = plot.pointValue(cell);
-      return value === null ? null : position(angles[index], clamp(plot.unit(value), 0, 1) * radius);
+    series.forEach((item, seriesIndex) => {
+      const style = chart.radar[seriesIndex];
+      const colour = chartSeriesColours[seriesIndex % chartSeriesColours.length];
+      const points = item.values.map((cell, index) => {
+        const value = plot.pointValue(cell);
+        return value === null ? null : position(angles[index], clamp(plot.unit(value), 0, 1) * radius);
+      });
+      if (style.connected) {
+        context.strokeStyle = style.line || colour;
+        context.lineWidth = clamp(style.lineWidth || 2, 0.5, 12);
+        context.beginPath();
+        for (const [index, point] of points.entries()) {
+          if (!point) continue;
+          const next = points[(index + 1) % count];
+          if (!next) continue;
+          context.moveTo(...point);
+          context.lineTo(...next);
+        }
+        context.stroke();
+      }
+      if (style.marks) {
+        context.fillStyle = style.ink || colour;
+        for (const point of points) {
+          if (point) paintChartPoint(context, point[0], point[1], style);
+        }
+      }
     });
-    if (chart.radar.connected) {
-      context.strokeStyle = chart.radar.line || chartSeriesColours[0];
-      context.lineWidth = clamp(chart.radar.lineWidth || 2, 0.5, 12);
-      context.beginPath();
-      for (const [index, point] of points.entries()) {
-        if (!point) continue;
-        const next = points[(index + 1) % count];
-        if (!next) continue;
-        context.moveTo(...point);
-        context.lineTo(...next);
-      }
-      context.stroke();
-    }
-    context.fillStyle = chart.radar.ink || chartSeriesColours[0];
-    if (chart.radar.marks) {
-      for (const point of points) {
-        if (point) paintChartPoint(context, point[0], point[1], chart.radar);
-      }
-    }
     return canvas;
   }
 
@@ -5515,8 +5523,21 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           return;
         }
         if (chart.radar) {
-          bars.append(radarChartGraphic(chart, object, series[0], plot, categories), chartDataTable(chart, series, categories, count));
-          status.textContent = 'Radar preview of the first 500 points.';
+          bars.append(radarChartGraphic(chart, object, series, plot, categories));
+          if (series.length > 1) {
+            const legend = document.createElement('p');
+            series.forEach(({ label }, index) => {
+              const style = chart.radar[index];
+              const key = document.createElement('span');
+              key.style.color = style.line || style.ink || chartSeriesColours[index % chartSeriesColours.length];
+              key.textContent = label;
+              if (index) legend.append(' · ');
+              legend.append(key);
+            });
+            bars.append(legend);
+          }
+          bars.append(chartDataTable(chart, series, categories, count));
+          status.textContent = 'Radar preview of the first 500 points per series.';
           return;
         }
         if (chart.stock) {

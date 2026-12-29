@@ -2615,7 +2615,7 @@
       if (!plot.values.length) return;
       if (chart.pie) current.image = pieChartGraphic(chart, object, series[0], categories);
       else if (chart.scatter) current.image = scatterChartGraphic(chart, object, series[0]);
-      else if (chart.radar) current.image = radarChartGraphic(chart, object, series[0], plot, categories);
+      else if (chart.radar) current.image = radarChartGraphic(chart, object, series, plot, categories);
       else if (chart.stock) current.image = stockChartGraphic(chart, object, series, plot, categories);
       else if (chart.kind === 'bar') current.image = horizontalChartGraphic(chart, object, series, plot, categories);
       else current.image = chartGraphic(chart, object, series, plot, categories);
@@ -3031,7 +3031,7 @@
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', chart.title || object.name || 'Radar chart');
     const context = canvas.getContext('2d');
-    const count = series.values.length;
+    const count = plot.count;
     const centreX = 320, centreY = 139, radius = 100;
     const angles = Array.from({ length: count }, (_, index) => -Math.PI / 2 - 2 * Math.PI * index / count);
     const position = (angle, length) => [centreX + Math.cos(angle) * length, centreY + Math.sin(angle) * length];
@@ -3060,29 +3060,33 @@
       context.textAlign = x < centreX - 10 ? 'right' : x > centreX + 10 ? 'left' : 'center';
       context.fillText(chartCategory(categories, index), x, y, 154);
     });
-    const points = series.values.map((cell, index) => {
-      const value = plot.pointValue(cell);
-      return value === null ? null : position(angles[index], clamp(plot.unit(value), 0, 1) * radius);
+    series.forEach((item, seriesIndex) => {
+      const style = chart.radar[seriesIndex];
+      const colour = chartSeriesColours[seriesIndex % chartSeriesColours.length];
+      const points = item.values.map((cell, index) => {
+        const value = plot.pointValue(cell);
+        return value === null ? null : position(angles[index], clamp(plot.unit(value), 0, 1) * radius);
+      });
+      if (style.connected) {
+        context.strokeStyle = style.line || colour;
+        context.lineWidth = clamp(style.lineWidth || 2, 0.5, 12);
+        context.beginPath();
+        for (const [index, point] of points.entries()) {
+          if (!point) continue;
+          const next = points[(index + 1) % count];
+          if (!next) continue;
+          context.moveTo(...point);
+          context.lineTo(...next);
+        }
+        context.stroke();
+      }
+      if (style.marks) {
+        context.fillStyle = style.ink || colour;
+        for (const point of points) {
+          if (point) paintChartPoint(context, point[0], point[1], style);
+        }
+      }
     });
-    if (chart.radar.connected) {
-      context.strokeStyle = chart.radar.line || chartSeriesColours[0];
-      context.lineWidth = clamp(chart.radar.lineWidth || 2, 0.5, 12);
-      context.beginPath();
-      for (const [index, point] of points.entries()) {
-        if (!point) continue;
-        const next = points[(index + 1) % count];
-        if (!next) continue;
-        context.moveTo(...point);
-        context.lineTo(...next);
-      }
-      context.stroke();
-    }
-    context.fillStyle = chart.radar.ink || chartSeriesColours[0];
-    if (chart.radar.marks) {
-      for (const point of points) {
-        if (point) paintChartPoint(context, point[0], point[1], chart.radar);
-      }
-    }
     return canvas;
   }
 
@@ -3234,8 +3238,21 @@
           return;
         }
         if (chart.radar) {
-          bars.append(radarChartGraphic(chart, object, series[0], plot, categories), chartDataTable(chart, series, categories, count));
-          status.textContent = 'Radar preview of the first 500 points.';
+          bars.append(radarChartGraphic(chart, object, series, plot, categories));
+          if (series.length > 1) {
+            const legend = document.createElement('p');
+            series.forEach(({ label }, index) => {
+              const style = chart.radar[index];
+              const key = document.createElement('span');
+              key.style.color = style.line || style.ink || chartSeriesColours[index % chartSeriesColours.length];
+              key.textContent = label;
+              if (index) legend.append(' · ');
+              legend.append(key);
+            });
+            bars.append(legend);
+          }
+          bars.append(chartDataTable(chart, series, categories, count));
+          status.textContent = 'Radar preview of the first 500 points per series.';
           return;
         }
         if (chart.stock) {

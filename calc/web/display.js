@@ -880,11 +880,12 @@ const CalcDisplay = (() => {
       && (!scaleName || !!scaleStyle);
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
-    const series = seriesNodes.map(node => ({
+    const dataSeries = seriesNodes.filter(node => attr(node, 'chart', 'values-cell-range-address'));
+    const series = dataSeries.map(node => ({
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
       domain: attr(elements(node).find(child => is(child, 'chart', 'domain')), 'table', 'cell-range-address'),
-    })).filter(item => item.values);
+    }));
     const sameSeriesType = seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass);
     const area = chartClass === 'chart:area' && sameSeriesType
       && !['true', '1'].includes(attr(properties, 'chart', 'percentage')) ? {
@@ -894,23 +895,26 @@ const CalcDisplay = (() => {
     const data = embeddedChartData(chart);
     const categoryAddress = categories ? attr(categories, 'table', 'cell-range-address') : '';
     const xy = chartClass === 'chart:scatter' && sameSeriesType && series.length === 1 && !!series[0].domain;
-    const net = chartClass === 'chart:radar' && sameSeriesType && series.length === 1
+    const net = chartClass === 'chart:radar' && sameSeriesType && series.length > 0
       && !['true', '1'].includes(attr(properties, 'chart', 'stacked'));
-    const seriesStyleName = (xy || net) && attr(seriesNodes[0], 'chart', 'style-name');
-    const seriesStyle = seriesStyleName && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === seriesStyleName);
-    const graphic = elements(seriesStyle).find(item => is(item, 'style', 'graphic-properties'));
-    const seriesProperties = elements(seriesStyle).find(item => is(item, 'style', 'chart-properties'));
-    const seriesAppearance = xy || net ? {
-      connected: attr(graphic, 'draw', 'stroke') !== 'none',
-      marks: (attr(seriesProperties, 'chart', 'symbol-type') || attr(properties, 'chart', 'symbol-type')) !== 'none',
-      symbol: attr(seriesProperties, 'chart', 'symbol-name'),
-      width: measure(attr(seriesProperties, 'chart', 'symbol-width')),
-      height: measure(attr(seriesProperties, 'chart', 'symbol-height')),
-      lineWidth: measure(attr(graphic, 'svg', 'stroke-width')),
-      skipMissing: attr(properties, 'chart', 'treat-empty-cells') === 'ignore',
-      ink: colour(attr(graphic, 'draw', 'fill-color')),
-      line: colour(attr(graphic, 'svg', 'stroke-color')),
-    } : null;
+    const styles = xy || net ? all(doc, 'style', 'style') : [];
+    function seriesAppearance(node) {
+      const name = attr(node, 'chart', 'style-name');
+      const style = name && styles.find(item => attr(item, 'style', 'name') === name);
+      const graphic = elements(style).find(item => is(item, 'style', 'graphic-properties'));
+      const seriesProperties = elements(style).find(item => is(item, 'style', 'chart-properties'));
+      return {
+        connected: attr(graphic, 'draw', 'stroke') !== 'none',
+        marks: (attr(seriesProperties, 'chart', 'symbol-type') || attr(properties, 'chart', 'symbol-type')) !== 'none',
+        symbol: attr(seriesProperties, 'chart', 'symbol-name'),
+        width: measure(attr(seriesProperties, 'chart', 'symbol-width')),
+        height: measure(attr(seriesProperties, 'chart', 'symbol-height')),
+        lineWidth: measure(attr(graphic, 'svg', 'stroke-width')),
+        skipMissing: attr(properties, 'chart', 'treat-empty-cells') === 'ignore',
+        ink: colour(attr(graphic, 'draw', 'fill-color')),
+        line: colour(attr(graphic, 'svg', 'stroke-color')),
+      };
+    }
     const domainStyle = xy && all(doc, 'style', 'style')
       .find(item => attr(item, 'style', 'name') === attr(axes[0], 'chart', 'style-name'));
     const domainScale = xy ? axisScale(elements(domainStyle).find(item => is(item, 'style', 'chart-properties'))) : null;
@@ -938,8 +942,8 @@ const CalcDisplay = (() => {
       kindEditable: categoryChart && sameSeriesType,
       area,
       pie: chartClass === 'chart:circle' && sameSeriesType && series.length === 1,
-      scatter: xy ? seriesAppearance : null,
-      radar: net ? seriesAppearance : null,
+      scatter: xy ? seriesAppearance(dataSeries[0]) : null,
+      radar: net ? dataSeries.map(seriesAppearance) : null,
       domainScale,
       stock,
       categories: categoryAddress,

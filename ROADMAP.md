@@ -160,6 +160,8 @@ encrypted files remain open.
   Insert a single-series radar chart from categories and a value column. Radar
   charts place categories counterclockwise around the value scale and use their
   linked or stored worksheet data.
+  Saved radar charts can display several series at once, preserving each
+  series's line colour and marker.
   Insert candlestick charts from a category column followed by open, low, high
   and close columns. The four roles keep their links when a blank column is
   inserted between the inputs. Native candlesticks show wicks, candle bodies
