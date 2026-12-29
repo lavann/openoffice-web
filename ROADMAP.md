@@ -130,6 +130,9 @@ encrypted files remain open.
   refresh the measures together with Data down the rows, or across the columns
   grouped by category or by measure.
   Refresh preserves the saved name order of pivot row and column labels.
+  Single-measure reports can also refresh a saved ascending or descending order
+  by the measure result. Changes to the source values can reorder either axis,
+  and tied labels remain in name order.
   Saved single-axis pivots with one row or column field and one value field
   also refresh and grow in place.
   Change the value field while retaining the saved row and column fields.
