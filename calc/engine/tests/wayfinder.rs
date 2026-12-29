@@ -3231,6 +3231,33 @@ fn ungrouping_preserves_visibility_and_promotes_nested_groups() {
 }
 
 #[test]
+fn conditional_style_formulas_use_target_context_without_editing_cells() {
+    let mut workbook = Workbook::new();
+    set(&mut workbook, "A1", "3");
+    set(&mut workbook, "A2", "4");
+    set(&mut workbook, "F1", "Hide");
+    let source = ods::save(&workbook);
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    let payload = concat!(
+        "IF([.$F$1]=\"Hide\";1;0)\0", "0,1,0,1\n1,1,1,1\0",
+        "[.A1]>3\0", "0,2,0,2\n1,2,1,2\0",
+        "UNKNOWN_CONDITION()\0", "0,1,0,0"
+    );
+    let relative = concat!("[.A1]>3\0", "0,0,0,0\n1,0,1,0");
+    let evaluate = |input: &str| {
+        assert_eq!(unsafe { calc_engine::wb_style_formulas(0, input.as_ptr(), input.len()) }, 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    assert_eq!(evaluate(payload), b"11000");
+    assert_eq!(evaluate(relative), b"01");
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    let reopened = ods::load(saved).unwrap().wb;
+    assert_eq!(reopened.formula_count(), 0);
+    assert_eq!(show(&reopened, "F1"), "Hide");
+}
+
+#[test]
 fn conditional_style_rule_coordinates_survive_row_insertion() {
     use calc_engine::workbook::LineOp;
     let styles = r#"<office:automatic-styles><style:style style:name="ce1" style:family="table-cell"><style:map style:base-cell-address="Data.A1" style:condition="cell-content()&lt;[.$F$1]" style:apply-style-name="Alert"/></style:style></office:automatic-styles>"#;

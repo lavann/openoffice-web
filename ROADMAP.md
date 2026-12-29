@@ -37,6 +37,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   relative references were checked before and after an edit and in the saved file.
   Quoted text conditions compare case-insensitively in both native calculation
   case modes and keep text distinct from numbers.
+  Native conditional-style formulas run in the same workbook interpreter as cell
+  formulas. They use the rule’s saved base address and can style empty cells.
   Thresholds and rule origins keep their saved addresses through row insertion,
   matching the OpenOffice rule and the displayed colour changes.
   Default rows and columns follow the OpenOffice dimensions measured at 100% zoom

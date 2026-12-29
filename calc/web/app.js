@@ -373,13 +373,14 @@
     }
   }
 
-  function styleAt(r, c, cell, thresholds) {
+  function styleAt(r, c, cell, thresholds, matchingFormulas) {
     if (!display || cell?.origin === '-') return {};
     if (cell?.origin) {
       const key = Number(cell.origin);
-      return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096, cell, thresholds);
+      return display.styleAt(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096,
+        cell, thresholds, matchingFormulas);
     }
-    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell, thresholds);
+    return display.styleAt(sheet, originalIndex(r, true), originalIndex(c, false, true), cell, thresholds, matchingFormulas);
   }
 
   function conditionalTarget(rule, row, column) {
@@ -436,6 +437,54 @@
     }
     await Promise.all(pending);
     return thresholds;
+  }
+
+  async function readConditionalFormulas(cells, rows, columns) {
+    const visited = new Set(), groups = new Map(), origins = new Map();
+    function add(row, column) {
+      const key = row * MAX_COL + column;
+      if (visited.has(key)) return;
+      visited.add(key);
+      const { conditions } = styleAt(row, column, { origin: cells.get(key)?.origin });
+      for (const rule of conditions || []) {
+        if (!rule.formula) continue;
+        if (!origins.has(rule)) {
+          let base = null;
+          try {
+            if (rule.base) base = localRange(rule.base);
+          } catch {
+            // An unresolved base cannot provide relative coordinates.
+          }
+          origins.set(rule, base);
+        }
+        const base = origins.get(rule);
+        if (rule.base && !base) continue;
+        const offsets = base ? [row - base.r, column - base.c] : [0, 0];
+        if (!groups.has(rule.formula)) groups.set(rule.formula, []);
+        groups.get(rule.formula).push({ key, rule, target: [row, column, ...offsets].join(',') });
+      }
+    }
+    for (const rr of rows) for (const cc of columns) {
+      const overlapping = merges.filter(item => item.r < rr.end && item.c < cc.end
+        && item.re + item.down - 1 > rr.begin && item.ce + item.across - 1 > cc.begin);
+      for (const [begin, end] of rr.visible) for (let row = begin; row < end; row++) {
+        for (let col = cc.begin; col < cc.end; col++) {
+          const merge = mergeAt(row, col, overlapping);
+          add(merge?.r ?? row, merge?.c ?? col);
+        }
+      }
+    }
+    const selected = new Map();
+    if (!groups.size) return selected;
+    const data = Array.from(groups, ([formula, targets]) => [formula, targets.map(item => item.target).join('\n')]).flat();
+    const { text } = await send('wb_style_formulas', enc.encode(data.join('\0')), sheet);
+    let index = 0;
+    for (const targets of groups.values()) for (const { key, rule } of targets) {
+      if (text[index++] !== '1') continue;
+      if (!selected.has(key)) selected.set(key, new Set());
+      selected.get(key).add(rule);
+    }
+    return selected;
   }
 
   async function invalidNumericCells(cells) {
@@ -647,7 +696,10 @@
     }
     await Promise.all(windows);
     if (request !== drawRequest) return;
-    const thresholds = display?.hasReferencedConditions ? await readConditionalThresholds(cells) : undefined;
+    const [thresholds, activeFormulas] = await Promise.all([
+      display?.hasReferencedConditions ? readConditionalThresholds(cells) : undefined,
+      display?.hasFormulaConditions ? readConditionalFormulas(cells, rows, cols) : undefined,
+    ]);
     if (request !== drawRequest) return;
     const invalid = markInvalid ? await invalidNumericCells(cells) : undefined;
     if (request !== drawRequest) return;
@@ -680,7 +732,7 @@
           const shaded = ranged && selection.r1 < endRow && selection.r2 >= anchorRow
             && selection.c1 < endCol && selection.c2 >= anchorCol;
           const active = sel.r >= anchorRow && sel.r < endRow && sel.c >= anchorCol && sel.c < endCol;
-          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key));
+          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key), activeFormulas?.get(key));
           const x = xAt(anchorCol), y = yAt(anchorRow);
           const width = xAt(endCol) - x, height = yAt(endRow) - y;
           const paintedCell = fullText && cell?.kind === 't'
