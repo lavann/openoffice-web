@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-qBxYmIiXl+q1FPJru/O3aiUArFeAp4Z7l/3OEY+trOg=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-0pfNmYhQof37IpQc+CbD4cmElcyROf6f8bccy7XXDkg=' 'wasm-unsafe-eval'; style-src 'sha256-ZM0DvrHb18+lsIKTKy35ZodDPED8HPxYjzdIiUh8OjM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -886,10 +886,10 @@ const CalcDisplay = (() => {
       const measures = values.map(field => ({ name: name(field), method: methods[attr(field, 'table', 'function')] }));
       const dataLayout = savedFields.find(field => attr(field, 'table', 'is-data-layout-field') === 'true');
       const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
+      const dataFirst = dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0]);
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
       if (measures.length > 1 && (multipleFields || pages.length || !rowAxis || !columnAxis
-        || !['row', 'column'].includes(dataAxis)
-        || (dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0])))) return [];
+        || !['row', 'column'].includes(dataAxis))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
@@ -905,7 +905,7 @@ const CalcDisplay = (() => {
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method: measures[0].method,
         measures: measures.length > 1 ? measures : null,
-        dataAxis,
+        dataAxis, dataFirst,
       }];
     });
     const freeze = readFreeze(xml(settingsText));
@@ -4289,6 +4289,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
     const measures = pivot.measures;
     const across = pivot.dataAxis === 'column';
+    const dataFirst = pivot.dataFirst;
     const rowsPerGroup = across ? 1 : measures.length;
     const captionRows = across ? 2 : 1;
     const emptyMeasures = () => measures.map(emptyPivotStats);
@@ -4335,6 +4336,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const rows = [...rowGroups.values()].sort((left, right) => comparePivotParts([left.label], [right.label]));
     const columns = [...columnLabels].sort(([, left], [, right]) => comparePivotParts([left], [right]));
     const { right, bottom } = pivot.grandTotals;
+    const dataColumns = !across ? [] : dataFirst
+      ? measures.flatMap((_, index) => columns.map((_, column) => [column, index]))
+      : columns.flatMap((_, column) => measures.map((_, index) => [column, index]));
     const width = across ? 1 + measures.length * (columns.length + Number(right)) : 2 + columns.length + Number(right);
     const height = header - output.r + 1 + rowsPerGroup * (rows.length + Number(bottom));
     if (output.c + width > MAX_COL || output.r + height > MAX_ROW || width * height > 5000000) {
@@ -4345,18 +4349,24 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const report = Array.from({ length: header - output.r - captionRows }, (_, row) =>
       Array.from({ length: width }, (_, col) => oldCell(output.r + row, col)));
     const blank = () => Array(width).fill('');
+    const oldCategories = (output.width - 1) / measures.length - Number(right);
     const measureNames = measures.map((measure, index) => {
-      const caption = across ? cell(header, output.c + 1 + index)
-        : captions.get((header + 1 + index) * MAX_COL + output.c + 1)?.text;
+      const caption = dataFirst ? cell(header - 1, output.c + 1 + index * oldCategories)
+        : across ? cell(header, output.c + 1 + index)
+          : captions.get((header + 1 + index) * MAX_COL + output.c + 1)?.text;
       return caption || `${measure.method} - ${measure.name}`;
     });
     const caption = blank();
     if (across) {
-      caption[1] = text(pivot.fields[1]);
-      caption[2] = oldCell(header - 2, 2);
+      const dataCaption = oldCell(header - 2, dataFirst ? 1 : 2) || text('Data');
+      caption[dataFirst ? 1 : 2] = dataCaption;
+      caption[dataFirst ? 2 : 1] = text(pivot.fields[1]);
       report.push(caption);
-      const categories = ['', ...columns.flatMap(([, label]) => [member(label), ...measures.slice(1).map(() => '')])];
-      const labels = [text(pivot.fields[0]), ...columns.flatMap(() => measureNames.map(text))];
+      const categories = ['', ...dataColumns.map(([column, index]) => dataFirst
+        ? (column === 0 ? text(measureNames[index]) : '')
+        : (index === 0 ? member(columns[column][1]) : ''))];
+      const labels = [text(pivot.fields[0]), ...dataColumns.map(([column, index]) => dataFirst
+        ? member(columns[column][1]) : text(measureNames[index]))];
       if (right) {
         categories.push(...measureNames.map((name, index) => oldCell(header - 1, output.width - measures.length + index)
           || text('Total ' + name)));
@@ -4374,7 +4384,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const grandTotals = emptyMeasures();
     function writeMeasures(labels, totals, read) {
       if (across) {
-        const entries = [...labels[0], ...columns.flatMap((_, column) => measures.map((_, index) => result(read(column, index), index)))];
+        const entries = [...labels[0], ...dataColumns.map(([column, index]) => result(read(column, index), index))];
         if (right) entries.push(...totals.map(result));
         report.push(entries);
       } else {
