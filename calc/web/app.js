@@ -53,7 +53,7 @@
 
   let sheet = 0, top = 0, left = 0, info = null, fileName = 'Untitled.ods', fileHandle = null;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
-  let editing = false, editCell = null, editInitial = '', dragging = false, drawQueued = false;
+  let editing = false, editCell = null, editInitial = '', editTouched = false, dragging = false, drawQueued = false;
   let markInvalid = false;
   let headW = 46, rowScale = 1;
   // Live resize preview. Committed widths come back from the engine with undo history.
@@ -447,7 +447,7 @@
         continue;
       }
       if (!raw) continue;
-      const bounds = validityNumericBounds(rule, true);
+      const bounds = validityWorkbookBounds(rule, true);
       if (bounds) {
         pending.push(send('wb_check_numeric_comparison', enc.encode([...bounds.values, raw].join('\n')),
           sheet, row, column, Number(rule.rule.includes('cell-content-is-whole-number()')), Number(rule.allowEmpty),
@@ -853,6 +853,7 @@
 
   function startEdit(text, inBar) {
     if (editing) return;
+    editTouched = text !== null;
     const request = ++editRequest;
     editInitial = inputReady ? fbar.value : null;
     if (editInitial === null && text === null) {
@@ -892,6 +893,15 @@
   }
 
   let validationDecision = null;
+  function validityFailureMessage(validation, failure) {
+    if (validation?.message) return validation.message;
+    if (failure === 'Enter a number within the allowed bounds.') {
+      if (validation?.rule.includes('cell-content-is-date()')) return 'Enter a date within the allowed bounds.';
+      if (validation?.rule.includes('cell-content-is-time()')) return 'Enter a time within the allowed bounds.';
+    }
+    return failure;
+  }
+
   function askValidation(validation, message) {
     const dialog = $('validationAdvice');
     const warning = validation.advice === 'warning';
@@ -912,28 +922,33 @@
     const text = editor.hidden ? fbar.value : editor.value;
     const { r, c } = editCell;
     const changed = text !== editInitial && !(editInitial === null && text === '');
-    const validation = changed ? cellDetails(r, c).validation : null;
-    const error = changed ? validationError(validation, text, true) : '';
-    const adviceBounds = changed && !error && validation?.advice ? validityNumericBounds(validation) : null;
-    if ((error && validation.advice) || adviceBounds) {
+    const validate = changed || editTouched;
+    const validation = validate ? cellDetails(r, c).validation : null;
+    const error = validate ? validationError(validation, text, true) : '';
+    const checkBounds = !error && (validation?.advice || (!changed && validation?.stop))
+      ? validityWorkbookBounds(validation) : null;
+    if ((error && validation.advice) || checkBounds) {
       const target = sheet, version = documentVersion;
       const current = () => version === documentVersion && target === sheet;
       const decision = error ? askValidation(validation, error) : send('wb_check_numeric_comparison',
-        enc.encode([...adviceBounds.values, text].join('\n')), target, r, c,
+        enc.encode([...checkBounds.values, text].join('\n')), target, r, c,
         Number(validation.rule.includes('cell-content-is-whole-number()')), Number(validation.allowEmpty),
-        numericComparisons.indexOf(adviceBounds.comparison),
+        numericComparisons.indexOf(checkBounds.comparison),
       ).then(({ result, text: failure }) => {
         if (!current()) return false;
         if (result >= 0) return true;
         if (failure === 'Enter a number within the allowed bounds.') {
-          return askValidation(validation, validation.message || failure);
+          const message = validityFailureMessage(validation, failure);
+          if (validation.advice) return askValidation(validation, message);
+          say(message, true);
+          return false;
         }
         say(failure, true);
         return false;
       });
       validationDecision = decision.then(accepted => {
         if (!current()) return;
-        if (accepted) applyEdit(text, r, c, move, validation, true);
+        if (accepted) applyEdit(text, r, c, move, validation, changed);
         else endEdit();
       }).finally(() => { validationDecision = null; });
       return validationDecision;
@@ -950,7 +965,7 @@
     if (changed) {
       const t0 = performance.now();
       const source = validityRange(validation);
-      const bounds = validation?.stop ? validityNumericBounds(validation) : null;
+      const bounds = validation?.stop ? validityWorkbookBounds(validation) : null;
       let edit;
       if (source) {
         edit = send('wb_set_in_range_list', enc.encode(text), sheet, r, c, source.source,
@@ -965,7 +980,7 @@
       edit.then(({ result, text: error }) => {
         if (result < 0) {
           const refused = error === 'Enter a value from the allowed range.' || error === 'Enter a number within the allowed bounds.';
-          say(refused ? validation.message || error : error, true);
+          say(refused ? validityFailureMessage(validation, error) : error, true);
         }
         else say(result ? `Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.` : 'Ready.');
       });
@@ -1000,9 +1015,9 @@
   }
   editor.addEventListener('keydown', editKey);
   fbar.addEventListener('keydown', editKey);
-  editor.addEventListener('input', () => { fbar.value = editor.value; placeEditor(); });
+  editor.addEventListener('input', () => { editTouched = true; fbar.value = editor.value; placeEditor(); });
   fbar.addEventListener('focus', () => startEdit(null, true));
-  fbar.addEventListener('input', () => { if (!editor.hidden) editor.value = fbar.value; });
+  fbar.addEventListener('input', () => { editTouched = true; if (!editor.hidden) editor.value = fbar.value; });
 
   function cellAt(e) {
     const b = scroller.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
@@ -1652,11 +1667,17 @@
     }
   }
 
-  function validityNumericBounds(validation, diagnose = false) {
-    if (!validation || (!diagnose && !validation.stop && !validation.advice)
-      || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
+  function validityWorkbookBounds(validation, diagnose = false) {
+    if (!validation || (!diagnose && !validation.stop && !validation.advice)) return null;
+    const temporal = /cell-content-is-(date|time)\(\)/.exec(validation.rule)?.[1];
+    if (!temporal && !/cell-content-is-(?:whole|decimal)-number\(\)/.test(validation.rule)) return null;
     const criteria = numericValidationCriteria(validation.rule);
-    if (!criteria || criteria.values.every(limit => !limit || numericLiteral.test(limit))) return null;
+    if (!criteria) return null;
+    if (temporal) {
+      if (temporalValidationCriteria(validation.rule, temporal === 'date' ? calendarDate : clockTime)) return null;
+    } else if (criteria.values.every(limit => !limit || numericLiteral.test(limit))) {
+      return null;
+    }
     const values = [];
     for (const limit of criteria.values) {
       if (!limit || numericLiteral.test(limit)) {
@@ -2512,6 +2533,7 @@
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
     const comparison = $('validationComparison');
+    const formulaLimits = $('validationFormulaLimits');
     const listRange = $('validationRange');
     const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
     const numeric = () => type.value === 'decimal' || type.value === 'whole';
@@ -2539,11 +2561,12 @@
     list.value = current?.entries?.join('\n') || '';
     const liveList = validityRange(current);
     listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
-    const numericLimits = numeric() && numericValidationCriteria(current?.rule || '');
-    comparison.value = numericLimits?.comparison || dates?.comparison || times?.comparison || length?.comparison || 'between';
+    formulaLimits.checked = !!(isDate && !dates || isTime && !times);
+    const workbookLimits = (numeric() || formulaLimits.checked) && numericValidationCriteria(current?.rule || '');
+    comparison.value = workbookLimits?.comparison || dates?.comparison || times?.comparison || length?.comparison || 'between';
     const base = current ? validationBase(current) : null;
-    const [minimum, maximum] = numericLimits
-      ? await Promise.all(numericLimits.values.map(limit => validationBoundLabel(limit, base, range)))
+    const [minimum, maximum] = workbookLimits
+      ? await Promise.all(workbookLimits.values.map(limit => validationBoundLabel(limit, base, range)))
       : [limits?.[1] || '', limits?.[2] || ''];
     if (version !== documentVersion || target !== sheet) return;
     min.value = length ? (maximumLength() ? '' : length.values[0]) : minimum;
@@ -2554,23 +2577,25 @@
     lastTime.value = times?.last?.normalized || '';
     status.textContent = '';
     function updateCriteriaControls() {
-      const otherInput = ['list', 'range', 'date', 'time'].includes(type.value);
+      const formulaMode = temporal() && formulaLimits.checked;
+      const otherInput = ['list', 'range'].includes(type.value) || (temporal() && !formulaMode);
       $('validationBounds').hidden = otherInput;
       $('validationAlertOptions').hidden = !numeric();
-      $('validationBoundsHint').hidden = !numeric();
+      $('validationBoundsHint').hidden = !numeric() && !formulaMode;
+      $('validationFormulaLimitsLabel').hidden = !temporal();
       $('validationComparisonLabel').hidden = !numeric() && !temporal() && !textLength();
       comparison.disabled = !numeric() && !temporal() && !textLength();
       $('validationRangeLabel').hidden = type.value !== 'range';
       listRange.disabled = type.value !== 'range';
-      $('validationTimes').hidden = type.value !== 'time';
+      $('validationTimes').hidden = type.value !== 'time' || formulaMode;
       $('validationLastTimeLabel').hidden = !interval();
       $('validationFirstTimeText').textContent = interval() ? 'Earliest time' : 'Time';
-      firstTime.disabled = type.value !== 'time';
+      firstTime.disabled = type.value !== 'time' || formulaMode;
       lastTime.disabled = firstTime.disabled || !interval();
-      $('validationDates').hidden = type.value !== 'date';
+      $('validationDates').hidden = type.value !== 'date' || formulaMode;
       $('validationLastDateLabel').hidden = !interval();
       $('validationFirstDateText').textContent = interval() ? 'First date' : 'Date';
-      firstDate.disabled = type.value !== 'date';
+      firstDate.disabled = type.value !== 'date' || formulaMode;
       lastDate.disabled = firstDate.disabled || !interval();
       $('validationListLabel').hidden = type.value !== 'list';
       $('validationMinLabel').hidden = maximumLength();
@@ -2584,6 +2609,7 @@
       updateCriteriaControls();
     };
     comparison.onchange = updateCriteriaControls;
+    formulaLimits.onchange = updateCriteriaControls;
     updateCriteriaControls();
     dialog.returnValue = 'cancel';
     let rule = '';
@@ -2605,7 +2631,7 @@
           status.textContent = error.message;
           event.preventDefault();
         }
-      } else if (temporal()) {
+      } else if (temporal() && !formulaLimits.checked) {
         const isTime = type.value === 'time';
         const parse = isTime ? clockTime : calendarDate;
         const first = parse(isTime ? firstTime.value : firstDate.value);
@@ -2640,7 +2666,8 @@
           if (typeof first === 'number' && typeof last === 'number' && first > last) {
             throw new Error('The minimum must be at or below the maximum.');
           }
-          rule = 'cell-content-is-' + kind + '-number() and ' + validationComparisonRule(operator, first, last);
+          const subject = kind === 'date' || kind === 'time' ? kind : kind + '-number';
+          rule = 'cell-content-is-' + subject + '() and ' + validationComparisonRule(operator, first, last);
           dialog.close('apply');
         } catch (error) {
           status.textContent = error.message;
