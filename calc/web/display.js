@@ -345,8 +345,7 @@ const CalcDisplay = (() => {
       const subtotalMethods = { ...methods, auto: 'Auto', count: 'Count values', product: 'Product',
         stdev: 'StDev', stdevp: 'StDevP', var: 'Var', varp: 'VarP' };
       const isNameSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'name';
-      const isValueSort = node => !multipleFields
-        && is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'data'
+      const isValueSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'data'
         && values.some(field => name(field) === attr(node, 'table', 'data-field'));
       const sortOrder = node => attr(node, 'table', 'order') === 'descending' ? -1 : 1;
       const axes = [...rows, ...columns];
