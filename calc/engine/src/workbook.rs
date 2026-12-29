@@ -1999,9 +1999,8 @@ impl Workbook {
                 level += 1;
             } else {
                 let contains_group = start <= group.start && group.end <= end;
-                let can_wrap = group.authored || (start < group.start && group.end < end);
-                if !contains_group || !can_wrap {
-                    return Err("Group rows inside an existing outline, or select rows on both sides of it.".into());
+                if !contains_group {
+                    return Err("Select rows that contain an existing outline or sit within it.".into());
                 }
             }
         }

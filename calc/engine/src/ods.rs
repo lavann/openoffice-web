@@ -2029,7 +2029,13 @@ fn write_outline_edge(edge: RowOutlineEdge, output: &mut String) {
 
 fn outline_fits_containers(start: u32, end: u32, containers: &[(u32, u32)]) -> bool {
     containers.iter().all(|&(first, last)| end <= first || last <= start
-        || (first <= start && end <= last) || (start < first && last < end))
+        || (first <= start && end <= last) || (start <= first && last <= end))
+}
+
+fn can_close_outline(edge: RowOutlineEdge, saved: &[Option<&RowOutline>]) -> bool {
+    !edge.open && !saved.iter().flatten().any(|group| {
+        !group.removed && group.end == edge.row && edge.row - edge.span < group.start
+    })
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -2255,7 +2261,7 @@ fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>
         add_outline_edges(&mut edges[sheet], group.start, group.end, group.collapsed);
     }
     for positions in &mut edges {
-        positions.sort_unstable_by_key(|edge| (edge.row, edge.open, std::cmp::Reverse(edge.span)));
+        positions.sort_unstable_by_key(|edge| (edge.row, edge.open, if edge.open { u32::MAX - edge.span } else { edge.span }));
         let mut ends = Vec::new();
         for edge in positions {
             if edge.open {
@@ -2302,7 +2308,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
     let mut filter = None;
     let mut outline: &[RowOutlineEdge] = &[];
     let mut row_groups: Vec<&RowOutline> = Vec::new();
-    let mut removed_groups = Vec::new();
+    let mut saved_groups = Vec::<Option<&RowOutline>>::new();
     let mut group_index = 0u32;
     loop {
         let start = reader.pos();
@@ -2324,7 +2330,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                         row_groups.clear();
                     }
                 }
-                removed_groups.clear();
+                saved_groups.clear();
                 group_index = 0;
                 sheets += 1;
                 row = 0;
@@ -2352,9 +2358,21 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                 row_groups.clear();
             }
             Ev::Start { name: "table:table-row-group", attrs, empty } => {
-                let group = row_groups.iter().find(|group| !group.authored && group.index == group_index && group.start == row);
+                let group = wb.row_outlines.iter().find(|group| !group.authored && sheets.checked_sub(1) == Some(group.sheet)
+                    && group.index == group_index && group.start == row);
                 let removed = group.is_some_and(|group| group.removed);
-                if !empty { removed_groups.push(removed); }
+                if !empty {
+                    if let Some(group) = group.filter(|group| !group.removed) {
+                        let count = outline.partition_point(|edge| edge.open && edge.row == row && row + edge.span > group.end);
+                        if count != 0 {
+                            output.push_str(&xml[copied..start]);
+                            for &edge in &outline[..count] { write_outline_edge(edge, &mut output); }
+                            outline = &outline[count..];
+                            copied = start;
+                        }
+                    }
+                    saved_groups.push(group);
+                }
                 if removed {
                     output.push_str(&xml[copied..start]);
                     copied = reader.pos();
@@ -2368,8 +2386,15 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                 group_index += 1;
             }
             Ev::End { name: "table:table-row-group" } => {
-                if removed_groups.pop().unwrap_or(false) {
+                if saved_groups.pop().flatten().is_some_and(|group| group.removed) {
                     output.push_str(&xml[copied..start]);
+                    copied = reader.pos();
+                }
+                let count = outline.partition_point(|&edge| edge.row == row && can_close_outline(edge, &saved_groups));
+                if count != 0 {
+                    output.push_str(&xml[copied..reader.pos()]);
+                    for &edge in &outline[..count] { write_outline_edge(edge, &mut output); }
+                    outline = &outline[count..];
                     copied = reader.pos();
                 }
             }
@@ -2387,10 +2412,9 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
                     && row < active.start + active.matches.len() as u32);
                 let first_height = heights.partition_point(|&item| item < row);
                 let new_heights = &heights[first_height..heights.partition_point(|&item| item < end)];
-                // Close an outline before leaving this row's container. Open a
-                // new one only once its first row is inside the next container.
+                // Close inner groups inside their parent. A group ending at the same row as its saved child closes after that child.
                 let (events, remaining_outline) = outline.split_at(outline.partition_point(|edge| {
-                    edge.row < end || (edge.row == end && !edge.open)
+                    edge.row < end || (edge.row == end && can_close_outline(*edge, &saved_groups))
                 }));
                 outline = remaining_outline;
                 let overlaps_outline_change = row_groups.iter().any(|group| {
