@@ -3382,6 +3382,55 @@ fn lookup_keys_keep_their_array_shape_and_recalculate_per_cell() {
 }
 
 #[test]
+fn text_lookups_use_saved_search_settings_for_scalar_and_array_keys() {
+    use calc_engine::workbook::CriteriaPattern;
+    for (pattern, whole_cell, expected) in [
+        (CriteriaPattern::RegularExpression, true, ["2", "#N/A", "2", "2", "5", "1", "#N/A", "2"]),
+        (CriteriaPattern::RegularExpression, false, ["2", "2", "3", "3", "5", "1", "2", "2"]),
+        (CriteriaPattern::Literal, true, ["#N/A", "#N/A", "1", "2", "3", "6", "#N/A", "2"]),
+        (CriteriaPattern::Literal, false, ["#N/A", "2", "1", "3", "3", "6", "2", "2"]),
+    ] {
+        let mut wb = Workbook::new();
+        wb.criteria_pattern = pattern;
+        wb.criteria_whole_cell = whole_cell;
+        let names = ["Amber", "Blue", "Blue jay", "Green", "Red", "Red berry"];
+        for (index, name) in names.iter().enumerate() {
+            let row = index + 1;
+            let column = char::from(b'A' + index as u8);
+            set(&mut wb, &format!("A{row}"), name);
+            set(&mut wb, &format!("B{row}"), &row.to_string());
+            set(&mut wb, &format!("{column}9"), name);
+            set(&mut wb, &format!("{column}10"), &row.to_string());
+            set(&mut wb, &format!("G{row}"), names[names.len() - row]);
+        }
+        for (index, formula) in [
+            r#"=MATCH("bl.e";A1:A6;0)"#,
+            r#"=VLOOKUP("lu";A1:B6;2;0)"#,
+            r#"=VLOOKUP("Bl.e";A1:B6;2;1)"#,
+            r#"=MATCH("Blue";A1:A6;1)"#,
+            r#"=MATCH("Blue.*";G1:G6;-1)"#,
+            r#"=MATCH("Red|Amber";A1:A6;1)"#,
+            r#"=HLOOKUP("lu";A9:F10;2;0)"#,
+            r#"=HLOOKUP("blue";A9:F10;2;0)"#,
+        ].into_iter().enumerate() {
+            let address = format!("J{}", index + 1);
+            set(&mut wb, &address, formula);
+            assert_eq!(show(&wb, &address), expected[index], "{formula}");
+        }
+        set(&mut wb, "K1", "bl.e");
+        set(&mut wb, "K2", "blue");
+        let (row, col) = at("L1");
+        wb.fill_matrix(0, row, col, "=HLOOKUP(K1:K2;A9:F10;2;0)").unwrap();
+
+        let mut reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+        assert_eq!(show(&reopened, "L1"), expected[0]);
+        assert_eq!(show(&reopened, "L2"), "2");
+        set(&mut reopened, "K2", "Green");
+        assert_eq!(show(&reopened, "L2"), "4");
+    }
+}
+
+#[test]
 fn array_if_propagates_selected_computed_errors_and_keeps_reference_errors_local() {
     let mut wb = Workbook::new();
     for (address, value) in [

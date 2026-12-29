@@ -872,11 +872,43 @@ impl<'a> Ctx<'a> {
         Ok(out)
     }
 
-    // Position of `key` in a vector: exact match, or the last entry not above it when sorted.
+    // Position of a key in a vector, with the workbook's text search settings.
     fn lookup(&self, key: &Value, items: &[(u32, Value)], mode: i32) -> Result<u32, u16> {
+        let mut substring = None;
+        let contains = |value: &Value, needle: &str| {
+            matches!(value, Value::Text(candidate) if candidate.to_lowercase().contains(needle))
+        };
+        if let Value::Text(text) = key {
+            if let Some(pattern) = criterion_pattern(text, self.wb.criteria_pattern, self.wb.criteria_whole_cell) {
+                let matches = |value: &Value| {
+                    matches!(value, Value::Text(candidate) if pattern.is_match(candidate))
+                };
+                let mut group = items.iter().skip_while(|(_, value)| !matches(value));
+                let matched = if mode == 0 {
+                    group.next()
+                } else {
+                    // A sorted regex lookup uses the last entry in the first matching group.
+                    group.take_while(|(_, value)| matches(value)).last()
+                };
+                if let Some((position, _)) = matched {
+                    return Ok(*position);
+                }
+                if mode == 0 {
+                    return Err(err::NA);
+                }
+            } else if !self.wb.criteria_whole_cell && !text.is_empty() {
+                let needle = text.to_lowercase();
+                if mode == 0 {
+                    return items.iter().find(|(_, value)| contains(value, &needle))
+                        .map(|(position, _)| *position).ok_or(err::NA);
+                }
+                substring = Some(needle);
+            }
+        }
+
         let same_kind = |v: &Value| matches!(v, Value::Text(_)) == matches!(key, Value::Text(_)) && !matches!(v, Value::Err(_));
         let mut found = None;
-        for (pos, v) in items {
+        for (index, (pos, v)) in items.iter().enumerate() {
             if !same_kind(v) {
                 continue;
             }
@@ -891,17 +923,26 @@ impl<'a> Ctx<'a> {
                     if o == Ordering::Greater {
                         break;
                     }
-                    found = Some(*pos);
+                    found = Some(index);
                 }
                 _ => {
                     if o == Ordering::Less {
                         break;
                     }
-                    found = Some(*pos);
+                    found = Some(index);
                 }
             }
         }
-        found.ok_or(err::NA)
+
+        let index = found.ok_or(err::NA)?;
+        // A partial literal match extends the ordered hit only when that hit contains the key.
+        if let Some(needle) = substring {
+            let group = items[index..].iter().take_while(|(_, value)| contains(value, &needle));
+            if let Some((position, _)) = group.last() {
+                return Ok(*position);
+            }
+        }
+        Ok(items[index].0)
     }
 
     pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
