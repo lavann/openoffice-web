@@ -2201,6 +2201,26 @@ fn native_pivot_insertion_is_atomic_and_saves_its_source_and_result() {
     assert!(matches!(reopened.value_at(report, 0, 0), Value::Text(value) if value.as_ref() == "Keep"));
     assert!(matches!(reopened.value_at(report, 4, 3), Value::Num(12.0)));
     assert!(matches!(reopened.value_at(report, 5, 4), Value::Num(9.0)));
+
+    let q3 = b"Q3";
+    assert!(unsafe { calc_engine::wb_set(0, 1, 1, q3.as_ptr(), q3.len()) } >= 0);
+    let blocker = b"Occupied";
+    assert!(unsafe { calc_engine::wb_set(1, 3, 5, blocker.as_ptr(), blocker.len()) } >= 0);
+    let expanded = b"Sales report\ntSum - Revenue\ttQuarter\t\t\ntRegion\ttQ1\ttQ2\ttQ3\ntNorth\t\t\tn12\ntSouth\t\tn9\t";
+    let resize = || unsafe {
+        calc_engine::wb_resize_pivot(1, 2, 2, 5, 4, 5, 5, expanded.as_ptr(), expanded.len())
+    };
+    assert_eq!(resize(), -1);
+    let blocked = ods::load(&save()).unwrap().wb;
+    assert!(matches!(blocked.value_at(report, 3, 5), Value::Text(value) if value.as_ref() == "Occupied"));
+    assert!(matches!(blocked.value_at(report, 4, 3), Value::Num(12.0)));
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(resize() >= 0);
+    let grown = save();
+    let grown_book = ods::load(&grown).unwrap().wb;
+    assert!(xml(&grown).contains(":.$F$6"));
+    assert!(matches!(grown_book.value_at(report, 4, 5), Value::Num(12.0)));
+    assert!(matches!(grown_book.value_at(report, 4, 3), Value::Empty));
 }
 
 #[test]

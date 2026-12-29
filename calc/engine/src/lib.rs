@@ -473,6 +473,16 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"createdPivots\":[");
+        for (index, (name, source)) in wb.resized_pivots.iter().filter_map(|(name, edit)| {
+            Some((name, edit.created.as_ref()?.source))
+        }).enumerate() {
+            if index != 0 { s.push(','); }
+            s.push('[');
+            json_string(name, &mut s);
+            s.push_str(&format!(",{},{},{},{},{}]", source.sheet, source.r1, source.c1, source.r2, source.c2));
+        }
+        s.push(']');
         s.push_str(",\"gridFilters\":[");
         for (i, (sheet, filter)) in wb.grid_filters.iter().enumerate() {
             if i > 0 {
@@ -987,11 +997,10 @@ fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, 
     };
     count_or_error(ORIGINAL.with(|original| {
         let original = original.borrow();
-        let original = original.as_ref().ok_or("This workbook has no saved native pivot.")?;
         WB.with(|w| {
             let mut wb = w.borrow_mut();
             sync_now(&mut wb);
-            ods::update_pivot(original, &mut wb, name, old, new, results, method, layout)
+            ods::update_pivot(original.as_ref(), &mut wb, name, old, new, results, method, layout)
         })
     }))
 }

@@ -5146,12 +5146,30 @@ pub(crate) enum PivotLayout<'a> {
 
 const PIVOT_AXES: [&str; 3] = ["row", "column", "data"];
 
-pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
+pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Workbook, name: &str, old: Area, new: Area,
     data: &str, method: Option<u32>, layout: Option<PivotLayout<'_>>,
 ) -> Result<usize, String> {
     if method.is_some_and(|index| index as usize >= PIVOT_METHODS.len()) {
         return Err("No such pivot aggregation.".into());
     }
+    let original = original.into();
+    if let Some((area, source)) = wb.resized_pivots.get(name)
+        .and_then(|edit| Some((edit.area, edit.created.as_ref()?.source)))
+    {
+        if area != old {
+            return Err("The new pivot area no longer matches this report.".into());
+        }
+        if layout.is_some() {
+            return Err("Save and reopen the pivot before reassigning its fields.".into());
+        }
+        let footprint = Area { r2: old.r2.max(new.r2), c2: old.c2.max(new.c2), ..old };
+        if areas_overlap(source, footprint) {
+            return Err("The resized report would overlap its source range.".into());
+        }
+        check_pivot_destination(original, wb, name, footprint, false)?;
+        return wb.resize_pivot(name, old, new, data, method, None, None, None, None);
+    }
+    let original = original.ok_or("This workbook has no saved native pivot.")?;
     let package = zip::Zip::open(&original.package)?;
     let content = package.read("content.xml", MAX_XML)?.ok_or("The original workbook has no sheet content.")?;
     let xml = std::str::from_utf8(&content).map_err(|_| "The original content is not valid UTF-8.")?;
@@ -5371,23 +5389,7 @@ pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name:
     {
         return Err("Select headings, data and three fields for a native pivot.".into());
     }
-    let duplicate = "A pivot with that name already exists.";
-    if wb.resized_pivots.keys().any(|existing| existing.eq_ignore_ascii_case(name)) {
-        return Err(duplicate.into());
-    }
-    if let Some(original) = original {
-        let pkg = zip::Zip::open(&original.package)?;
-        let content = pkg.read("content.xml", MAX_XML)?.ok_or("The original workbook has no content.xml.")?;
-        let content = std::str::from_utf8(&content).map_err(|_| "The original workbook has invalid XML text.")?;
-        let mut reader = Reader::new(content);
-        while let Some(event) = reader.next()? {
-            if let Ev::Start { name: "table:data-pilot-table", attrs, .. } = event {
-                if xml::attr(attrs, "table:name").is_some_and(|existing| existing.eq_ignore_ascii_case(name)) {
-                    return Err(duplicate.into());
-                }
-            }
-        }
-    }
+    check_pivot_destination(original, wb, name, target, true)?;
     let choices: Vec<_> = (source.c1..=source.c2).filter_map(|column| {
         let key = crate::workbook::cell_key(source.sheet, source.r1, column);
         wb.pivot_field_name(key).map(|heading| Cow::Owned(heading.to_string()))
@@ -5395,6 +5397,46 @@ pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name:
     let fields = pivot_source_fields(wb, source, names, &choices)?;
     let created = crate::workbook::CreatedPivot { source, headings: names.map(Into::into) };
     wb.insert_pivot(name, target, report, method, fields, created)
+}
+
+fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &str, target: Area, inserting: bool)
+    -> Result<(), String>
+{
+    let check = |existing: &str, area: Option<Area>| -> Result<(), String> {
+        if existing.eq_ignore_ascii_case(name) {
+            return if inserting { Err("A pivot with that name already exists.".into()) } else { Ok(()) };
+        }
+        if area.is_some_and(|area| areas_overlap(area, target)) {
+            return Err("The report would overlap another pivot.".into());
+        }
+        Ok(())
+    };
+    for (existing, edit) in &wb.resized_pivots {
+        check(existing, Some(edit.area))?;
+    }
+    let Some(original) = original else { return Ok(()); };
+    let pkg = zip::Zip::open(&original.package)?;
+    let content = pkg.read("content.xml", MAX_XML)?.ok_or("The original workbook has no content.xml.")?;
+    let content = std::str::from_utf8(&content).map_err(|_| "The original workbook has invalid XML text.")?;
+    let Some(at) = content.find("<table:data-pilot-tables") else { return Ok(()); };
+    let mut reader = Reader::new(&content[at..]);
+    while let Some(event) = reader.next()? {
+        match event {
+            Ev::Start { name: "table:data-pilot-table", attrs, .. } => {
+                let Some(existing) = xml::attr(attrs, "table:name") else { continue };
+                if wb.resized_pivots.contains_key(existing.as_ref()) { continue; }
+                let area = xml::attr(attrs, "table:target-range-address").and_then(|raw| {
+                    let moved = map_address(&raw, wb, wb.line_ops(), true);
+                    let (begin, end) = formula::parse_odf_address(moved.as_deref().unwrap_or(&raw), &|sheet| wb.sheet_index(sheet))?;
+                    wb.area(&begin, &end, u16::try_from(begin.sheet).ok()?)
+                });
+                check(&existing, area)?;
+            }
+            Ev::End { name: "table:data-pilot-tables" } => break,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String> {
