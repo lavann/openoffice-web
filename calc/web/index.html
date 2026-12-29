@@ -133,9 +133,15 @@
       <option value="time">Time range</option>
     </select></label>
     <div id="validationBounds">
-      <label id="validationMinLabel">Minimum <input id="validationMin" type="text" maxlength="512" autocomplete="off"></label>
-      <label>Maximum <input id="validationMax" type="text" maxlength="512" autocomplete="off"></label>
-      <p id="validationBoundsHint" hidden>Use a number or a cell address for either limit.</p>
+      <label id="validationComparisonLabel">Condition <select id="validationComparison">
+        <option value="between">Between</option><option value="outside">Not between</option>
+        <option value="=">Equal to</option><option value="!=">Not equal to</option>
+        <option value="&lt;">Less than</option><option value="&lt;=">At most</option>
+        <option value="&gt;">Greater than</option><option value="&gt;=">At least</option>
+      </select></label>
+      <label id="validationMinLabel"><span id="validationMinText">Minimum</span> <input id="validationMin" type="text" maxlength="512" autocomplete="off"></label>
+      <label id="validationMaxLabel">Maximum <input id="validationMax" type="text" maxlength="512" autocomplete="off"></label>
+      <p id="validationBoundsHint" hidden>Use a number or a cell address for each value.</p>
     </div>
     <div id="validationDates" hidden>
       <label>First date <input type="date" id="validationFirstDate"></label>

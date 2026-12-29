@@ -570,6 +570,40 @@ pub(crate) enum ValidationAlert {
     Disabled,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum NumericValidationComparison {
+    Between, Outside, Equal, Different, Less, AtMost, Greater, AtLeast,
+}
+
+impl NumericValidationComparison {
+    pub(crate) fn from_index(index: u32) -> Option<Self> {
+        Some(match index {
+            0 => Self::Between,
+            1 => Self::Outside,
+            2 => Self::Equal,
+            3 => Self::Different,
+            4 => Self::Less,
+            5 => Self::AtMost,
+            6 => Self::Greater,
+            7 => Self::AtLeast,
+            _ => return None,
+        })
+    }
+
+    fn accepts(self, value: f64, first: f64, second: Option<f64>) -> bool {
+        match self {
+            Self::Between => second.is_some_and(|last| first <= value && value <= last),
+            Self::Outside => second.is_some_and(|last| value < first || value > last),
+            Self::Equal => value == first,
+            Self::Different => value != first,
+            Self::Less => value < first,
+            Self::AtMost => value <= first,
+            Self::Greater => value > first,
+            Self::AtLeast => value >= first,
+        }
+    }
+}
+
 impl ValidationAlert {
     pub(crate) fn from_index(index: u32) -> Option<Self> {
         Some(match index {
@@ -1397,7 +1431,7 @@ impl Workbook {
 
     pub(crate) fn check_input_in_numeric_bounds(
         &self, sheet: u16, row: u32, col: u32, text: &str, lower: &str, upper: &str,
-        whole: bool, allow_empty: bool,
+        whole: bool, allow_empty: bool, comparison: NumericValidationComparison,
     ) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
         let input = self.classify(sheet, text);
@@ -1419,8 +1453,8 @@ impl Workbook {
                 _ => None,
             }
         };
-        if let (Input::Num(value, _), Some(min), Some(max)) = (input, bound(lower), bound(upper)) {
-            if (!whole || value.fract() == 0.0) && min <= value && value <= max {
+        if let (Input::Num(value, _), Some(first)) = (input, bound(lower)) {
+            if (!whole || value.fract() == 0.0) && comparison.accepts(value, first, bound(upper)) {
                 return Ok(());
             }
         }

@@ -64,6 +64,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   and Information alerts offer a choice before committing an invalid direct edit.
   Numeric rules can be created with Stop, Warning, Information or no alert,
   including a saved title and multiline message.
+  Numeric criteria support between, not between and six comparisons, with
+  literal values or live cell references as operands.
   Absolute-range Stop lists can be opened or created in the browser and use live
   worksheet values. Numeric rules can be opened or created with absolute cell
   references for their minimum and maximum. Literal

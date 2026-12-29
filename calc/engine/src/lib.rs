@@ -8,7 +8,7 @@ pub mod xml;
 pub mod zip;
 
 use std::cell::RefCell;
-use workbook::{Area, FilterClause, FilterJoin, FilterOperator, ValidationAlert, ValidationRule, Workbook};
+use workbook::{Area, FilterClause, FilterJoin, FilterOperator, NumericValidationComparison, ValidationAlert, ValidationRule, Workbook};
 
 // Builds the demonstration workbook: `rows` order lines with dependent formulas.
 pub fn demo(rows: u32) -> Workbook {
@@ -702,7 +702,7 @@ pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
 pub unsafe extern "C" fn wb_set_in_numeric_bounds(
     sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), true)
+    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), NumericValidationComparison::Between, true)
 }
 
 /// Tests a proposed numeric edit for an advisory validation alert, without storing it.
@@ -712,17 +712,45 @@ pub unsafe extern "C" fn wb_set_in_numeric_bounds(
 pub unsafe extern "C" fn wb_check_numeric_bounds(
     sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), false)
+    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), NumericValidationComparison::Between, false)
 }
 
-fn check_numeric_edit(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, data: &str, apply: bool) -> i32 {
+/// Validates and applies a numeric entry with one or two operands.
+/// # Safety
+/// The buffer contains first operand, second operand, and the input on separate lines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_set_in_numeric_comparison(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32,
+    comparison: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let Some(comparison) = NumericValidationComparison::from_index(comparison) else {
+        return count_or_error(Err("Invalid numeric validation comparison.".into()));
+    };
+    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), comparison, true)
+}
+
+/// Checks a numeric comparison for an advisory alert without applying the entry.
+/// # Safety
+/// The buffer contains first operand, second operand, and the input on separate lines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_numeric_comparison(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32,
+    comparison: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let Some(comparison) = NumericValidationComparison::from_index(comparison) else {
+        return count_or_error(Err("Invalid numeric validation comparison.".into()));
+    };
+    check_numeric_edit(sheet, row, col, whole, allow_empty, input(ptr, len), comparison, false)
+}
+
+fn check_numeric_edit(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u32, data: &str,
+    comparison: NumericValidationComparison, apply: bool,
+) -> i32 {
     count_or_error(WB.with(|w| {
         let mut fields = data.splitn(3, '\n');
         let lower = fields.next().ok_or("The lower bound is missing.")?;
         let upper = fields.next().ok_or("The upper bound is missing.")?;
         let text = fields.next().ok_or("The edited value is missing.")?;
         let mut wb = w.borrow_mut();
-        wb.check_input_in_numeric_bounds(sheet as u16, row, col, text, lower, upper, whole != 0, allow_empty != 0)?;
+        wb.check_input_in_numeric_bounds(sheet as u16, row, col, text, lower, upper, whole != 0, allow_empty != 0, comparison)?;
         if apply {
             sync_now(&mut wb);
             wb.set_input(sheet as u16, row, col, text)
