@@ -135,6 +135,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Decimal `TEXT` masks round ties away from zero, as OpenOffice does.
   Trigonometry, logarithms, exponentials, sign, integer rounding and truncation
   follow the same matrix rules, with native domain errors and signed zero display.
+  Array information tests distinguish blank cells, empty strings, numbers,
+  unavailable values and other errors at each position.
   `FREQUENCY` follows
   OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
