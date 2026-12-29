@@ -148,6 +148,8 @@ encrypted files remain open.
   layouts after a browser refresh and ODS save.
   Single-measure reports also preserve sorting by measure on nested axes.
   Each group and its members reorder by their own measure totals after source edits.
+  Multi-measure reports keep manual row and column ordering in data-down,
+  category-first and measure-first layouts.
   Saved single-axis pivots with one row or column field and one value field
   also refresh and grow in place.
   Change the value field while retaining the saved row and column fields.

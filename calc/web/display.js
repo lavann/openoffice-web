@@ -359,7 +359,7 @@ const CalcDisplay = (() => {
       }));
       const isManualSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'manual';
       const fieldManualSort = new Map(axes.flatMap(field => {
-        if (values.length !== 1 || !all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
+        if (!all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
         const members = all(field, 'table', 'data-pilot-member');
         const concealed = member => ['false', '0'].includes(attr(member, 'table', 'display'))
           || ['false', '0'].includes(attr(member, 'table', 'show-details'));
