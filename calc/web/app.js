@@ -508,6 +508,12 @@
     return first && (!criteria.values[1] || last) ? { comparison: criteria.comparison, first, last } : null;
   }
 
+  function textLengthCriteria(rule) {
+    if (!rule.startsWith('cell-content-text-length')) return null;
+    const criteria = numericValidationCriteria(rule.replace('cell-content-text-length', 'cell-content'));
+    return criteria && criteria.values.every(value => !value || /^\d+$/.test(value)) ? criteria : null;
+  }
+
   // Check the input before the spreadsheet interprets it.
   function validationError(rule, input, directEntry = false) {
     if (!(rule?.stop || (directEntry && rule?.advice)) || (!input && rule.allowEmpty)) return '';
@@ -519,12 +525,10 @@
     if (!input) return error;
     if (rule.entries?.length) return rule.entries.includes(input) ? '' : error;
     // ODF text-length rules compare the entered text, including spaces.
-    const lengthRule = /cell-content-text-length\(\)\s*(<=|>=|!=|<>|=|<|>)\s*(\d+)\s*$/.exec(rule.rule);
+    const lengthRule = textLengthCriteria(rule.rule);
     if (lengthRule) {
-      const length = Array.from(input).length, limit = Number(lengthRule[2]);
-      const valid = { '<': length < limit, '<=': length <= limit, '>': length > limit,
-        '>=': length >= limit, '=': length === limit, '!=': length !== limit, '<>': length !== limit };
-      return valid[lengthRule[1]] ? '' : error;
+      const [first, last] = lengthRule.values.map(Number);
+      return comparisonAccepts(lengthRule.comparison, input.length, first, last) ? '' : error;
     }
     if (rule.rule.includes('cell-content-is-date()')) {
       const parsed = calendarDate(input);
@@ -1626,12 +1630,12 @@
       && comparisonAccepts(comparison, value, first, last);
   }
 
-  function validationComparisonRule(comparison, first, last) {
+  function validationComparisonRule(comparison, first, last, subject = 'cell-content') {
     if (comparison === 'between' || comparison === 'outside') {
       const name = comparison === 'between' ? 'between' : 'not-between';
-      return `cell-content-is-${name}(${first},${last})`;
+      return `${subject}-is-${name}(${first},${last})`;
     }
-    return 'cell-content()' + comparison + first;
+    return subject + '()' + comparison + first;
   }
 
   function validationBase(rule) {
@@ -2505,6 +2509,8 @@
     const alertMode = $('validationAlertMode'), alertTitle = $('validationAlertTitle'), alertText = $('validationAlertText');
     const numeric = () => type.value === 'decimal' || type.value === 'whole';
     const temporal = () => type.value === 'date' || type.value === 'time';
+    const textLength = () => type.value === 'length';
+    const maximumLength = () => textLength() && comparison.value === '<=';
     const interval = () => comparison.value === 'between' || comparison.value === 'outside';
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
@@ -2515,7 +2521,7 @@
     alertText.value = current?.message || '';
     const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
     $('validationTitle').textContent = 'Validation for ' + nameBox.value;
-    const length = /cell-content-text-length\(\)\s*<=\s*(\d+)$/.exec(current?.rule || '');
+    const length = textLengthCriteria(current?.rule || '');
     const isDate = current?.rule.includes('cell-content-is-date()');
     const isTime = current?.rule.includes('cell-content-is-time()');
     const dates = isDate && temporalValidationCriteria(current.rule, calendarDate);
@@ -2527,26 +2533,26 @@
     const liveList = validityRange(current);
     listRange.value = liveList ? absoluteRangeAddress(liveList) : listAddress;
     const numericLimits = numeric() && numericValidationCriteria(current?.rule || '');
-    comparison.value = numericLimits?.comparison || dates?.comparison || times?.comparison || 'between';
+    comparison.value = numericLimits?.comparison || dates?.comparison || times?.comparison || length?.comparison || 'between';
     const base = current ? validationBase(current) : null;
     const [minimum, maximum] = numericLimits
       ? await Promise.all(numericLimits.values.map(limit => validationBoundLabel(limit, base, range)))
-      : [limits?.[1] || '', length?.[1] || limits?.[2] || ''];
+      : [limits?.[1] || '', limits?.[2] || ''];
     if (version !== documentVersion || target !== sheet) return;
-    min.value = minimum;
-    max.value = maximum;
+    min.value = length ? (maximumLength() ? '' : length.values[0]) : minimum;
+    max.value = length ? (maximumLength() ? length.values[0] : length.values[1]) : maximum;
     firstDate.value = dates?.first.iso || '';
     lastDate.value = dates?.last?.iso || '';
     firstTime.value = times?.first.normalized || '';
     lastTime.value = times?.last?.normalized || '';
     status.textContent = '';
-    type.onchange = comparison.onchange = () => {
+    function updateCriteriaControls() {
       const otherInput = ['list', 'range', 'date', 'time'].includes(type.value);
       $('validationBounds').hidden = otherInput;
       $('validationAlertOptions').hidden = !numeric();
       $('validationBoundsHint').hidden = !numeric();
-      $('validationComparisonLabel').hidden = !numeric() && !temporal();
-      comparison.disabled = !numeric() && !temporal();
+      $('validationComparisonLabel').hidden = !numeric() && !temporal() && !textLength();
+      comparison.disabled = !numeric() && !temporal() && !textLength();
       $('validationRangeLabel').hidden = type.value !== 'range';
       listRange.disabled = type.value !== 'range';
       $('validationTimes').hidden = type.value !== 'time';
@@ -2560,13 +2566,18 @@
       firstDate.disabled = type.value !== 'date';
       lastDate.disabled = firstDate.disabled || !interval();
       $('validationListLabel').hidden = type.value !== 'list';
-      $('validationMinLabel').hidden = type.value === 'length';
-      $('validationMinText').textContent = numeric() && !interval() ? 'Value' : 'Minimum';
-      $('validationMaxLabel').hidden = numeric() && !interval();
-      max.disabled = otherInput || (numeric() && !interval());
-      min.disabled = otherInput || type.value === 'length';
+      $('validationMinLabel').hidden = maximumLength();
+      $('validationMinText').textContent = !interval() ? 'Value' : 'Minimum';
+      $('validationMaxLabel').hidden = !interval() && !maximumLength();
+      max.disabled = otherInput || (!interval() && !maximumLength());
+      min.disabled = otherInput || maximumLength();
+    }
+    type.onchange = () => {
+      if (textLength()) comparison.value = '<=';
+      updateCriteriaControls();
     };
-    type.onchange();
+    comparison.onchange = updateCriteriaControls;
+    updateCriteriaControls();
     dialog.returnValue = 'cancel';
     let rule = '';
     $('validationForm').onsubmit = async event => {
@@ -2598,14 +2609,15 @@
           return;
         }
         rule = 'cell-content-is-' + type.value + '() and ' + validationComparisonRule(comparison.value, first.formula, last?.formula);
-      } else if (type.value === 'length') {
-        const upper = Number(max.value);
-        if (max.value === '' || !Number.isSafeInteger(upper) || upper < 0 || upper > 65535) {
-          status.textContent = 'Enter a maximum length from 0 to 65,535.';
+      } else if (textLength()) {
+        const fields = interval() ? [min.value, max.value] : [maximumLength() ? max.value : min.value];
+        const [first, last] = fields.map(Number);
+        if (fields.some(value => !/^\d+$/.test(value) || Number(value) > 65535) || (last !== undefined && first > last)) {
+          status.textContent = 'Enter lengths from 0 to 65,535 in the selected order.';
           event.preventDefault();
           return;
         }
-        rule = 'cell-content-text-length()<=' + upper;
+        rule = validationComparisonRule(comparison.value, first, last, 'cell-content-text-length');
       } else {
         event.preventDefault();
         const apply = event.submitter;
