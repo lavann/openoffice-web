@@ -215,7 +215,8 @@ pub fn format_num(n: f64, fmt: Fmt, null_date: i64) -> String {
         Fmt::Time => fmt_time(n),
         Fmt::Percent => {
             if n.is_finite() {
-                format!("{:.2}%", n * 100.0)
+                let number = format!("{:.2}", n * 100.0);
+                if number == "-0.00" { "0.00%".to_string() } else { format!("{number}%") }
             } else {
                 fmt_general(n)
             }

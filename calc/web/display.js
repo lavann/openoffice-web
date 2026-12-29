@@ -711,7 +711,10 @@ const CalcDisplay = (() => {
       }
     }
     if (!parts.length) return { text: fallback };
-    const sign = value < 0 && !negativeSection && /^(number|percentage|currency)-style$/.test(fmt.type)
+    const percent = fmt.type === 'percentage-style' && fmt.terms.find(term => term.type === 'number');
+    const roundedZero = percent && magnitude * (Number.isFinite(percent.factor) ? percent.factor : 1) * 100
+      < 0.5 / 10 ** percent.decimals;
+    const sign = value < 0 && !negativeSection && !roundedZero && /^(number|percentage|currency)-style$/.test(fmt.type)
       || value < 0 && fmt.elapsed ? '-' : '';
     return { text: sign + parts.join(''), foreground: fmt.ink };
   }

@@ -13,7 +13,7 @@ running copy of OpenOffice are used only to check the result.
 | 1 Safe to show | Undo and redo. Saving keeps the original's formatting | Saved files opened and compared in OpenOffice 4.1.17 | Done | 1 h 49 min |
 | 2 Everyday editing | Fill, paste with reference adjustment, insert and delete rows and columns, sort, resizable columns | Each operation compared with OpenOffice doing the same operation | Done | about 40 min, then about 45 min for saving after row and column changes |
 | 3 Looks like the original | Number formats, fonts, colours, column widths, merged cells and frozen panes on screen | Displayed text compared with OpenOffice's; screenshots side by side | Verified on representative files | |
-| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | Recheck the 880 previously excluded formulas in OpenOffice's test files | In progress | |
+| 4 Formula coverage | `INDIRECT`, `OFFSET`, `TEXT`, array formulas, references across sheets, database and financial functions | Recheck the 880 previously excluded formulas in OpenOffice's test files | Corpus rechecked, with exclusions | |
 | 5 Scale | Reduce memory per cell and keep the interface responsive during calculation | Measured on the 300,000-line demo and a full-size sheet | Verified on target workloads | |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | In progress | |
 
@@ -145,7 +145,9 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   It covers recalculated values, blanks where a value is required, and live
   values in absolute-range lists, including lists on another sheet.
   Stage 6.
-- The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,
+- The latest 44-file check compared 199,079 results. Four saved `DGET` values
+  differed from a fresh calculation, and OpenOffice reproduced the recalculated
+  values. The check excluded 319 formulas. Of these, 41 call macros or add-ins,
   140 are volatile and 138 depend on exclusions. Live edits refresh `RAND`, `NOW`
   and `TODAY` and their dependants, and the current results are cached on save.
   Ctrl+Shift+Enter writes a native ODS
@@ -165,7 +167,11 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   `FREQUENCY` follows
   OpenOffice's bin order, including duplicate
   bins and overflow. Text aggregates respect the saved pattern and whole-cell
-  settings. Irregular cash flows support `XIRR` and `XNPV`. The legacy OpenOffice
+  settings. Irregular cash flows support `XIRR` and `XNPV`. The annuity
+  function `RATE` follows payment timing, fractional periods and the roots
+  selected by the initial guess. It matches OpenOffice’s zero-payment
+  endpoints and percentage display.
+  The legacy OpenOffice
   `WEEKNUM` calculation and its ODS compatibility name are supported, alongside
   month offsets with `EDATE` and `EOMONTH`, and working-day calculations with
   `WORKDAY` and `NETWORKDAYS`, including holiday ranges and weekends. `DAYS360`

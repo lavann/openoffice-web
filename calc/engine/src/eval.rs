@@ -24,7 +24,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Today | F::Date, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
-        Expr::Func(F::Irr | F::Mirr, _) => Fmt::Percent,
+        Expr::Func(F::Irr | F::Mirr | F::Rate, _) => Fmt::Percent,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
             (Fmt::General, f) | (f, Fmt::General) => f,
@@ -241,8 +241,7 @@ fn solve_return(flows: &[f64], period: impl Fn(usize) -> f64,
         last = last.max(t);
     }
     // In log(1 + rate), all trial rates stay above -100%.
-    let mut point = guess.ln_1p();
-    for _ in 0..100 {
+    solve_log_rate(guess.ln_1p(), f64::exp_m1, err::ILLEGAL_FP, |point| {
         let (mut sum, mut gradient, mut absolute_sum) = (0.0, 0.0, 0.0);
         // Factor out the largest exponential to keep extreme discount terms finite.
         let offset = if point < 0.0 { last } else { first };
@@ -256,8 +255,17 @@ fn solve_return(flows: &[f64], period: impl Fn(usize) -> f64,
             sum += term;
             gradient += distance * term;
         }
-        if sum.abs() <= absolute_sum * 1e-12 {
-            return num(point.exp_m1());
+        (sum, gradient, absolute_sum)
+    })
+}
+
+fn solve_log_rate(mut point: f64, rate: impl Fn(f64) -> f64, failure: u16,
+    evaluate: impl Fn(f64) -> (f64, f64, f64),
+) -> Result<Arg, u16> {
+    for _ in 0..100 {
+        let (sum, gradient, magnitude) = evaluate(point);
+        if magnitude > 0.0 && magnitude.is_finite() && sum.abs() <= magnitude * 1e-12 {
+            return num(rate(point));
         }
         if gradient == 0.0 || !gradient.is_finite() {
             break;
@@ -268,7 +276,49 @@ fn solve_return(flows: &[f64], period: impl Fn(usize) -> f64,
         }
         point = next;
     }
-    Err(err::ILLEGAL_FP)
+    Err(failure)
+}
+
+fn solve_annuity_return(initial: f64, rate: impl Fn(f64) -> f64,
+    evaluate: impl Fn(f64) -> (f64, f64, f64),
+) -> Result<Arg, u16> {
+    let converged = |sum: f64, magnitude: f64| magnitude > 0.0 && magnitude.is_finite() && sum.abs() <= magnitude * 1e-14;
+    let initial_sum = evaluate(initial).0;
+    let (mut left, mut right) = (initial, initial);
+    let (mut left_sum, mut right_sum) = (initial_sum, initial_sum);
+    let mut distance = 0.01;
+    for _ in 0..14 {
+        // Search adjoining intervals so a distant root does not steal the
+        // solution from the neighborhood of the supplied guess.
+        let next_left = initial - distance;
+        let next_right = initial + distance;
+        let (a, _, a_scale) = evaluate(next_left);
+        let (b, _, b_scale) = evaluate(next_right);
+        if converged(a, a_scale) { return num(rate(next_left)); }
+        if converged(b, b_scale) { return num(rate(next_right)); }
+        let crosses = |a: f64, b: f64| a.is_finite() && b.is_finite() && a.is_sign_negative() != b.is_sign_negative();
+        let bracket = if crosses(a, left_sum) { Some((next_left, left, a)) }
+            else if crosses(right_sum, b) { Some((right, next_right, right_sum)) }
+            else { None };
+        if let Some((mut low, mut high, mut low_sum)) = bracket {
+            let mut point = (low + high) / 2.0;
+            for _ in 0..100 {
+                let (sum, gradient, magnitude) = evaluate(point);
+                if !sum.is_finite() { break; }
+                if converged(sum, magnitude) || high - low <= 2.0 * f64::EPSILON {
+                    return num(rate(point));
+                }
+                if crosses(low_sum, sum) { high = point; }
+                else { low = point; low_sum = sum; }
+                let next = point - sum / gradient;
+                point = if next > low && next < high { next } else { (low + high) / 2.0 };
+            }
+            break;
+        }
+        (left, right, left_sum, right_sum) = (next_left, next_right, a, b);
+        distance *= 2.0;
+    }
+    solve_log_rate(initial, rate, err::NO_CONVERGENCE, evaluate)
 }
 
 // Not-a-number becomes #VALUE!, overflow becomes #NUM!.
@@ -1799,6 +1849,90 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    fn annuity_rate(&self, args: &[Expr]) -> Result<Arg, u16> {
+        argc(args, 3, 6)?;
+        let periods = self.num(&args[0])?;
+        let payment = self.num(&args[1])?;
+        let principal = self.num(&args[2])?;
+        let future = self.opt_num(args, 3, 0.0)?;
+        let advance = self.opt_num(args, 4, 0.0)?;
+        let guess = self.opt_num(args, 5, 0.1)?;
+        if periods <= 0.0 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        let scale = payment.abs().max(principal.abs()).max(future.abs());
+        if scale == 0.0 {
+            return num(guess);
+        }
+        // Integer annuities can have real roots on the other side of -100%.
+        // Keep the sign of 1 + rate selected by the guess during iteration.
+        let negative = guess <= -1.0;
+        if negative && periods.fract() != 0.0 {
+            return Err(err::NO_CONVERGENCE);
+        }
+        let factor = if negative && periods.rem_euclid(2.0) == 1.0 { -1.0 } else { 1.0 };
+        let initial = if !negative { guess.ln_1p() }
+            else if guess == -1.0 { 0.0 }
+            else { (1.0 + guess).abs().ln() };
+        let rate_at = |point: f64| if negative { -point.exp() - 1.0 } else { point.exp_m1() };
+        if payment == 0.0 {
+            if principal == 0.0 {
+                return Err(err::NO_CONVERGENCE);
+            }
+            if future == 0.0 {
+                if periods < 1.0 { return Err(err::NO_CONVERGENCE); }
+                // At this endpoint the native iteration reduces the balance
+                // below an absolute tolerance, approaching a total loss.
+                let mut growth = 1.0 + guess;
+                let step = 1.0 - 1.0 / periods;
+                let limit = 1e-14_f64.ln() - principal.abs().ln();
+                for _ in 0..=100 {
+                    if periods * growth.abs().ln() <= limit { return num(growth - 1.0); }
+                    growth *= step;
+                }
+                return Err(err::NO_CONVERGENCE);
+            }
+            if (factor > 0.0) != (principal.signum() != future.signum()) {
+                return Err(err::NO_CONVERGENCE);
+            }
+            return num(rate_at((future.abs().ln() - principal.abs().ln()) / periods));
+        }
+        let (payment, principal, future) = (payment / scale, principal / scale, future / scale);
+        let evaluate = |point| {
+            let rate = rate_at(point);
+            let growth_per_period = if negative { -point.exp() } else { point.exp() };
+            // Discount when the trial has growth above one in magnitude. This
+            // gives the same roots without forming a large power.
+            let discount = point > 0.0;
+            let exponent = if discount { -periods * point } else { periods * point };
+            let growth = factor * exponent.exp();
+            let (annuity, change) = if !negative && rate.abs() * periods.max(1.0) < 0.0001 {
+                let adjacent = if discount { -periods - 1.0 } else { periods - 1.0 };
+                let first = periods * adjacent / 2.0;
+                let second = first * (adjacent - 1.0) / 3.0;
+                (periods + rate * (first + rate * second), (first + 2.0 * rate * second) * growth_per_period)
+            } else {
+                let change = if factor == 1.0 { exponent.exp_m1() } else { growth - 1.0 };
+                let factor_change = if discount { -change } else { change };
+                let annuity = factor_change / rate;
+                (annuity, (periods * growth - annuity * growth_per_period) / rate)
+            };
+            let timing = 1.0 + rate * advance;
+            let timing_change = growth_per_period * advance;
+            let transfers = payment * timing * annuity;
+            let transfer_change = payment * (timing * change + timing_change * annuity);
+            let (first, last, endpoint_change) = if discount {
+                (principal, future * growth, -periods * future * growth)
+            } else {
+                (principal * growth, future, periods * principal * growth)
+            };
+            (first + transfers + last, endpoint_change + transfer_change, first.abs() + transfers.abs() + last.abs())
+        };
+        let (sum, _, magnitude) = evaluate(initial);
+        if magnitude > 0.0 && sum.abs() <= magnitude * 1e-14 { return num(guess); }
+        solve_annuity_return(initial, rate_at, evaluate)
+    }
+
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
         use F::*;
         // Preserve duplicate references in unions. A cell in two input areas
@@ -1952,6 +2086,7 @@ impl<'a> Ctx<'a> {
             }
             DSum | DCount | DCountA | DAverage | DMin | DMax | DProduct | DGet | DStDev | DStDevP | DVar | DVarP => self.database(f, a),
             Pv | Fv | Pmt | Nper => self.annuity(f, a),
+            Rate => self.annuity_rate(a),
             Ipmt | Ppmt => self.loan_components(f, a),
             Irr => {
                 argc(a, 1, 2)?;
