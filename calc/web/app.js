@@ -439,12 +439,29 @@
     return thresholds;
   }
 
-  async function readConditionalFormulas(cells, rows, columns) {
-    const visited = new Set(), groups = new Map(), origins = new Map();
+  function eachVisibleCell(rows, columns, visit) {
+    const visited = new Set();
     function add(row, column) {
       const key = row * MAX_COL + column;
       if (visited.has(key)) return;
       visited.add(key);
+      visit(row, column, key);
+    }
+    for (const rr of rows) for (const cc of columns) {
+      const overlapping = merges.filter(item => item.r < rr.end && item.c < cc.end
+        && item.re + item.down - 1 > rr.begin && item.ce + item.across - 1 > cc.begin);
+      for (const [begin, end] of rr.visible) for (let row = begin; row < end; row++) {
+        for (let col = cc.begin; col < cc.end; col++) {
+          const merge = mergeAt(row, col, overlapping);
+          add(merge?.r ?? row, merge?.c ?? col);
+        }
+      }
+    }
+  }
+
+  async function readConditionalFormulas(cells, rows, columns) {
+    const groups = new Map(), origins = new Map();
+    eachVisibleCell(rows, columns, (row, column, key) => {
       const { conditions } = styleAt(row, column, { origin: cells.get(key)?.origin });
       for (const rule of conditions || []) {
         if (!rule.formula) continue;
@@ -463,17 +480,7 @@
         if (!groups.has(rule.formula)) groups.set(rule.formula, []);
         groups.get(rule.formula).push({ key, rule, target: [row, column, ...offsets].join(',') });
       }
-    }
-    for (const rr of rows) for (const cc of columns) {
-      const overlapping = merges.filter(item => item.r < rr.end && item.c < cc.end
-        && item.re + item.down - 1 > rr.begin && item.ce + item.across - 1 > cc.begin);
-      for (const [begin, end] of rr.visible) for (let row = begin; row < end; row++) {
-        for (let col = cc.begin; col < cc.end; col++) {
-          const merge = mergeAt(row, col, overlapping);
-          add(merge?.r ?? row, merge?.c ?? col);
-        }
-      }
-    }
+    });
     const selected = new Map();
     if (!groups.size) return selected;
     const data = Array.from(groups, ([formula, targets]) => [formula, targets.map(item => item.target).join('\n')]).flat();
@@ -487,25 +494,44 @@
     return selected;
   }
 
-  async function invalidNumericCells(cells) {
+  async function invalidCells(cells, rows, columns) {
     const invalid = new Set(), pending = [];
-    for (const [key, cell] of cells) {
-      const row = Math.floor(key / MAX_COL), column = key % MAX_COL;
+    eachVisibleCell(rows, columns, (row, column, key) => {
       const rule = cellDetails(row, column).validation;
-      if (!rule || !/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule)) continue;
-      const raw = cell.raw || (cell.kind === 'b' ? (cell.text === 'TRUE' ? '1' : '0') : cell.text ? 'invalid' : '');
-      if (validationError({ ...rule, stop: true }, raw)) {
-        invalid.add(key);
-        continue;
+      if (!rule) return;
+      const numeric = /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule);
+      const temporal = /cell-content-is-(?:date|time)\(\)/.test(rule.rule);
+      const length = textLengthCriteria(rule.rule);
+      const entries = rule.entries?.length ? rule.entries : null;
+      if (!numeric && !temporal && !length && !entries) return;
+      const cell = cells.get(key);
+      const raw = cell?.raw || (cell?.kind === 'b' ? (cell.text === 'TRUE' ? '1' : '0') : '');
+      const blank = !raw && !cell?.text;
+      if (blank) {
+        if (!rule.allowEmpty) invalid.add(key);
+        return;
       }
-      if (!raw) continue;
+      if (length) {
+        const [first, last] = length.values.map(Number);
+        if (cell.kind !== 't' || !comparisonAccepts(length.comparison, cell.text.length, first, last)) invalid.add(key);
+        return;
+      }
+      if (entries) {
+        const candidate = cell.kind === 't' ? cell.text.toLowerCase() : null;
+        if (candidate === null || !entries.some(entry => entry.toLowerCase() === candidate)) invalid.add(key);
+        return;
+      }
+      if ((temporal && !raw) || (numeric && validationError({ ...rule, stop: true }, raw || 'invalid'))) {
+        invalid.add(key);
+        return;
+      }
       const bounds = validityWorkbookBounds(rule, true);
       if (bounds) {
         pending.push(send('wb_check_numeric_comparison', enc.encode([...bounds.values, raw].join('\n')),
           sheet, row, column, Number(rule.rule.includes('cell-content-is-whole-number()')), Number(rule.allowEmpty),
           numericComparisons.indexOf(bounds.comparison)).then(({ result }) => { if (result < 0) invalid.add(key); }));
       }
-    }
+    });
     await Promise.all(pending);
     return invalid;
   }
@@ -681,7 +707,7 @@
     const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
-    const fullText = !!display?.hasTextConditions;
+    const fullText = !!display?.hasTextConditions || markInvalid;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
         windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells, fullText));
@@ -701,7 +727,7 @@
       display?.hasFormulaConditions ? readConditionalFormulas(cells, rows, cols) : undefined,
     ]);
     if (request !== drawRequest) return;
-    const invalid = markInvalid ? await invalidNumericCells(cells) : undefined;
+    const invalid = markInvalid ? await invalidCells(cells, rows, cols) : undefined;
     if (request !== drawRequest) return;
     const chartFrames = chartObjects(sheet).filter(object => object.placement);
     ctx.fillStyle = '#fff';
@@ -1759,7 +1785,9 @@
     const criteria = numericValidationCriteria(validation.rule);
     if (!criteria) return null;
     if (temporal) {
-      if (temporalValidationCriteria(validation.rule, temporal === 'date' ? calendarDate : clockTime)) return null;
+      const literal = temporalValidationCriteria(validation.rule, temporal === 'date' ? calendarDate : clockTime);
+      if (literal) return diagnose ? { comparison: literal.comparison,
+        values: ['of:' + literal.first.formula, literal.last ? 'of:' + literal.last.formula : ''] } : null;
     } else if (criteria.values.every(limit => !limit || numericLiteral.test(limit))) {
       return null;
     }

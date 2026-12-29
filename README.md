@@ -483,7 +483,8 @@ This check found more defects, all fixed and now tests:
 - Saved absolute range lists follow their source cells when rows or columns move.
   Numeric validation limits keep their saved coordinates across row and column
   insertion, as observed in Apache OpenOffice. **Mark invalid data** circles cells
-  whose current values fail supported numeric rules, including calculated values.
+  whose current values fail supported numeric, date, time, text-length or literal-list
+  rules. This covers calculated values and blanks where a value is required.
   The marks refresh when values or their limits change.
   Conditional style thresholds keep their saved addresses through row insertion.
   Quoted text conditions match without regard to case, as in OpenOffice.
