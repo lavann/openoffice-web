@@ -1816,18 +1816,48 @@ fn formula_validation_bounds_recalculate_at_saved_coordinates_after_insertion() 
 fn validation_formula_editor_translates_absolute_references_and_closed_strings() {
     let file = ods::save(&Workbook::new());
     assert_eq!(unsafe { calc_engine::wb_load(file.as_ptr(), file.len()) }, 1);
-    let translate = |format, body: &str| {
-        let result = unsafe { calc_engine::wb_validation_formula(format, body.as_ptr(), body.len()) };
+    let translate = |format, rows, cols, body: &str| {
+        let result = unsafe { calc_engine::wb_validation_formula(format, rows, cols, body.as_ptr(), body.len()) };
         let raw = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
         (result, std::str::from_utf8(raw).unwrap().to_owned())
     };
     let native = "SUM([.$F$1:.$F$3])+LEN(\"[.$A$1]\")";
-    assert_eq!(translate(0, "SUM($F$1:$F$3)+LEN(\"[.$A$1]\")"), (1, native.into()));
-    assert_eq!(translate(0, "SUM(F1:$F$3)").0, -1);
-    assert_eq!(translate(0, "SUM(").0, -1);
-    assert_eq!(translate(0, "IMPORTEDMACRO($F$1)").0, -1);
+    assert_eq!(translate(0, 0, 0, "SUM($F$1:$F$3)+LEN(\"[.$A$1]\")"), (1, native.into()));
+    assert_eq!(translate(0, 0, 0, "SUM(F1:$F$3)"), (1, "SUM([.F1:.$F$3])".into()));
+    assert_eq!(translate(0, 0, 0, "SUM(").0, -1);
+    assert_eq!(translate(0, 0, 0, "IMPORTEDMACRO($F$1)").0, -1);
     assert!(calc_engine::wb_lines(0, 1, 0, 1, 1) >= 0);
-    assert_eq!(translate(1, native), (1, "SUM($F$1:$F$3)+LEN(\"[.$A$1]\")".into()));
+    assert_eq!(translate(1, 0, 0, native), (1, "SUM($F$1:$F$3)+LEN(\"[.$A$1]\")".into()));
+    assert_eq!(translate(1, 2, 1, "SUM([.G4];[.$H$4])"), (1, "SUM(H6;$H$4)".into()));
+}
+
+#[test]
+fn relative_validity_uses_each_targets_offset_from_a_saved_base() {
+    let mut workbook = Workbook::new();
+    for (cell, text) in [("C4", "15"), ("C5", "25"), ("C6", "35"), ("G4", "10"), ("G5", "20"), ("G6", "30"), ("H4", "2")] {
+        set(&mut workbook, cell, text);
+    }
+    let bytes = ods::save(&workbook);
+    assert_eq!(unsafe { calc_engine::wb_load(bytes.as_ptr(), bytes.len()) }, 1);
+    let check = |row, value| {
+        let payload = format!("of-relative:3,2:SUM([.G4];[.$H$4])\n\n{value}");
+        unsafe { calc_engine::wb_check_numeric_comparison(0, row, 2, 1, 0, 6, payload.as_ptr(), payload.len()) }
+    };
+    for (row, boundary) in [(3, 12), (4, 22), (5, 32)] {
+        assert_eq!(check(row, boundary), -1);
+        assert_eq!(check(row, boundary + 1), 0);
+    }
+    let condition = b"cell-content-is-whole-number() and cell-content()>SUM([.G4];[.$H$4])\n\n";
+    assert_eq!(unsafe { calc_engine::wb_numeric_validation(0, 3, 2, 5, 2, 0, condition.as_ptr(), condition.len()) }, 0);
+    assert!(calc_engine::wb_lines(0, 1, 3, 1, 1) >= 0);
+    assert_eq!(check(4, 10), -1);
+    assert_eq!(check(4, 11), 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    let xml = zip::Zip::open(saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap();
+    let content = std::str::from_utf8(&xml).unwrap();
+    assert!(content.contains("table:base-cell-address=\"$'Sheet1'.$C$4\""));
+    assert!(content.contains("SUM([.G4];[.$H$4])"));
 }
 
 #[test]

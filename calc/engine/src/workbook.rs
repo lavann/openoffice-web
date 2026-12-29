@@ -646,6 +646,7 @@ pub struct ValidationRule {
     pub(crate) alert: ValidationAlert,
     pub(crate) title: String,
     pub(crate) message: String,
+    pub(crate) base: Option<(u16, u32, u32)>,
 }
 
 impl ValidationRule {
@@ -1498,23 +1499,27 @@ impl Workbook {
         self.set_input(sheet, row, col, text)
     }
 
-    pub(crate) fn validation_formula_text(&self, source: &str, from_file: bool) -> Result<String, String> {
-        let expression = self.compile(source, from_file)
+    pub(crate) fn validation_formula_text(&self, source: &str, from_file: bool, rows: i32, cols: i32) -> Result<String, String> {
+        let mut expression = self.compile(source, from_file)
             .map_err(|_| "Enter a valid worksheet formula.")?;
-        if !from_file {
+        if from_file {
+            if rows != 0 || cols != 0 {
+                expression = formula::shifted(&expression, rows as i64, cols as i64);
+            }
+        } else {
             if expression.has_unsupported() {
                 return Err("Use worksheet functions supported by Calc.".into());
             }
             let absolute = formula::ABS_ROW | formula::ABS_COL;
-            let pinned = |address: &CRef| address.flags & absolute == absolute;
-            let mut relative = false;
-            expression.walk(&mut |term| relative |= match term {
-                Expr::Ref(cell) => !pinned(cell),
-                Expr::Range(first, last) => !pinned(first) || !pinned(last),
+            let needs_local_base = |address: &CRef| address.flags & absolute != absolute && address.sheet != SAME_SHEET;
+            let mut cross_sheet_relative = false;
+            expression.walk(&mut |term| cross_sheet_relative |= match term {
+                Expr::Ref(cell) => needs_local_base(cell),
+                Expr::Range(first, last) => needs_local_base(first) || needs_local_base(last),
                 _ => false,
             });
-            if relative {
-                return Err("Use absolute references such as $F$1 in a validation formula.".into());
+            if cross_sheet_relative {
+                return Err("Use absolute cell references for other sheets in a validation formula.".into());
             }
         }
         let mut text = String::new();
@@ -1535,8 +1540,16 @@ impl Workbook {
             if let Ok(value) = raw.parse::<f64>() {
                 return value.is_finite().then_some(value);
             }
-            if let Some(operand) = raw.strip_prefix("of:") {
-                let expression = self.compile(operand, true).ok()?;
+            let relative = raw.strip_prefix("of-relative:").and_then(|payload| {
+                let (base, operand) = payload.split_once(':')?;
+                let (r, c) = base.split_once(',')?;
+                Some((r.parse::<u32>().ok()?, c.parse::<u32>().ok()?, operand))
+            });
+            if let Some(operand) = raw.strip_prefix("of:").or_else(|| relative.map(|(_, _, body)| body)) {
+                let mut expression = self.compile(operand, true).ok()?;
+                if let Some((base_row, base_col, _)) = relative {
+                    expression = formula::shifted(&expression, row as i64 - base_row as i64, col as i64 - base_col as i64);
+                }
                 let context = Ctx { wb: self, sheet, row, col };
                 let value = match context.eval(&expression) {
                     crate::eval::Arg::V(value) => value,
@@ -1815,7 +1828,7 @@ impl Workbook {
 
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
         self.set_validation_rule(area, ValidationRule {
-            condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),
+            condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(), base: None,
         })
     }
 

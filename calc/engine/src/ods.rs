@@ -765,7 +765,7 @@ fn address(wb: &Workbook, a: &Area, out: &mut String) {
 fn validation_name(rule: &ValidationRule) -> String {
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
-    if rule.is_default_alert() {
+    if rule.is_default_alert() && rule.base.is_none() {
         rule.condition.hash(&mut hash);
     } else {
         rule.hash(&mut hash);
@@ -793,6 +793,11 @@ fn add_validations(xml: &mut String, wb: &Workbook) {
         definitions.push_str("<table:content-validation");
         attr("table:name", &name, &mut definitions);
         attr("table:condition", &format!("of:{}", rule.condition), &mut definitions);
+        if let Some((sheet, row, col)) = rule.base {
+            let mut base = String::new();
+            address(wb, &Area { sheet, r1: row, c1: col, r2: row, c2: col }, &mut base);
+            attr("table:base-cell-address", &base, &mut definitions);
+        }
         definitions.push_str(r#" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" table:allow-empty-cell="true" table:display-list="unsorted"><table:error-message"#);
         let disabled = rule.alert == ValidationAlert::Disabled;
         attr("table:display", if disabled { "false" } else { "true" }, &mut definitions);
