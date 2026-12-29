@@ -3147,6 +3147,46 @@ fn lookup_matches_sorted_vectors_and_native_matrix_orientation() {
 }
 
 #[test]
+fn lookup_keys_keep_their_array_shape_and_recalculate_per_cell() {
+    let mut wb = Workbook::new();
+    for (address, value) in [
+        ("A1", "10"), ("A2", "20"), ("A3", "30"), ("A4", "40"),
+        ("B1", "100"), ("B2", "200"), ("B3", "300"), ("B4", "400"),
+        ("D1", "10"), ("D2", "32"), ("D3", "40"), ("E1", "20"), ("E2", "30"), ("E3", "=NA()"),
+        ("A7", "10"), ("B7", "20"), ("C7", "30"), ("D7", "40"),
+        ("A8", "100"), ("B8", "200"), ("C8", "300"), ("D8", "400"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    for (anchor, formula) in [
+        ("G1", "=MATCH(D1:D3;$A$1:$A$4;0)"),
+        ("H1", "=VLOOKUP(D1:E3;$A$1:$B$4;2;0)"),
+        ("J1", "=HLOOKUP(D1:D3;$A$7:$D$8;2;0)"),
+        ("K1", "=LOOKUP(D1:D3;$A$1:$A$4;$B$1:$B$4)"),
+        ("L1", "=MATCH(D1:D3;$A$1:$A$4;1)"),
+    ] {
+        let (row, col) = at(anchor);
+        wb.fill_matrix(0, row, col, formula).unwrap();
+    }
+    for (address, expected) in [
+        ("G1", "1"), ("G2", "#N/A"), ("G3", "4"),
+        ("H1", "100"), ("H2", "#N/A"), ("H3", "400"),
+        ("I1", "200"), ("I2", "300"), ("I3", "#N/A"),
+        ("J2", "#N/A"), ("K2", "300"), ("L2", "3"),
+    ] {
+        assert_eq!(show(&wb, address), expected, "{address}");
+    }
+    set(&mut wb, "G5", "=MATCH(32;A1:A4;0)");
+    assert_eq!(show(&wb, "G5"), "#N/A");
+    set(&mut wb, "D2", "20");
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    for (address, expected) in [("G2", "2"), ("H2", "200"), ("J2", "200"), ("K2", "200"), ("L2", "2")] {
+        assert_eq!(show(&reopened.wb, address), expected, "{address}");
+    }
+}
+
+#[test]
 fn logest_returns_exponential_coefficients_and_log_scale_statistics() {
     let mut wb = Workbook::new();
     for (row, value) in [6, 11, 24, 51, 95].into_iter().enumerate() {

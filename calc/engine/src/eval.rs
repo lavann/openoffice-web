@@ -1242,7 +1242,8 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_) | Expr::Func(F::If, _) => true,
-            Expr::Func(function, _) => Self::array_cell_arity(*function).is_some(),
+            Expr::Func(function, _) => Self::array_cell_arity(*function).is_some()
+                || Self::lookup_arity(*function).is_some(),
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_native_matrix_expression(inner),
             Expr::Bin(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Concat |
@@ -1337,6 +1338,11 @@ impl<'a> Ctx<'a> {
             if let Some((minimum, maximum)) = Self::array_cell_arity(*function) {
                 argc(args, minimum, maximum)?;
                 return self.apply_array_cell_function(*function, args);
+            }
+            if let Some((minimum, maximum)) = Self::lookup_arity(*function) {
+                argc(args, minimum, maximum)?;
+                let keys = self.native_matrix(&args[0])?;
+                return self.lookup_keys(*function, args, keys);
             }
         }
         match expr {
@@ -1665,12 +1671,53 @@ impl<'a> Ctx<'a> {
         }).collect()).collect()
     }
 
-    fn vector_lookup(&self, args: &[Expr]) -> Result<Arg, u16> {
-        argc(args, 2, 3)?;
-        let key = self.val(&args[0]);
-        if let Value::Err(error) = key {
-            return Err(error);
+    fn lookup_arity(function: F) -> Option<(usize, usize)> {
+        match function {
+            F::VLookup | F::HLookup => Some((3, 4)),
+            F::Lookup | F::Match => Some((2, 3)),
+            _ => None,
         }
+    }
+
+    fn lookup_keys(&self, function: F, args: &[Expr], keys: Vec<Vec<Value>>) -> Result<Vec<Vec<Value>>, u16> {
+        match function {
+            F::VLookup | F::HLookup => self.table_lookup(args, keys, function == F::VLookup),
+            F::Lookup => self.vector_lookup(args, keys),
+            F::Match => self.match_keys(args, keys),
+            _ => Err(err::ILLEGAL_ARGUMENT),
+        }
+    }
+
+    fn map_lookup_keys(keys: Vec<Vec<Value>>, mut find: impl FnMut(&Value) -> Result<Value, u16>) -> Vec<Vec<Value>> {
+        keys.into_iter().map(|row| row.into_iter().map(|key| match key {
+            Value::Err(_) => key,
+            _ => find(&key).unwrap_or_else(Value::Err),
+        }).collect()).collect()
+    }
+
+    fn match_keys(&self, args: &[Expr], keys: Vec<Vec<Value>>) -> Result<Vec<Vec<Value>>, u16> {
+        let items = if let Some(matrix) = self.matrix(&args[1])? {
+            if matrix.len() > 1 && matrix[0].len() > 1 {
+                return Err(err::ILLEGAL_ARGUMENT);
+            }
+            matrix.into_iter().flatten().enumerate().map(|(i, value)| (i as u32 + 1, value)).collect()
+        } else {
+            self.vector(&self.range(&args[1])?)?
+        };
+        let mode = self.opt_num(args, 2, 1.0)?;
+        let mode = if mode > 0.0 {
+            1
+        } else if mode < 0.0 {
+            -1
+        } else {
+            0
+        };
+        Ok(Self::map_lookup_keys(keys, |key| {
+            self.lookup(key, &items, mode).map(|position| Value::Num(position as f64))
+        }))
+    }
+
+    fn vector_lookup(&self, args: &[Expr], keys: Vec<Vec<Value>>) -> Result<Vec<Vec<Value>>, u16> {
 
         enum Table {
             Range(Area),
@@ -1715,55 +1762,51 @@ impl<'a> Ctx<'a> {
             Table::Values(values) =>
                 values[0].iter().enumerate().map(|(i, value)| (i as u32 + 1, value.clone())).collect(),
         };
-        let mut position = None;
-        if let Value::Text(text) = &key {
-            if let Some(regex) = criterion_pattern(text, self.wb.criteria_pattern, self.wb.criteria_whole_cell) {
-                position = items.iter().rev().find_map(|(index, value)| {
-                    matches!(value, Value::Text(candidate) if regex.is_match(candidate)).then_some(*index)
-                });
-            } else if !self.wb.criteria_whole_cell && !text.is_empty() {
-                let needle = text.to_lowercase();
-                position = items.iter().rev().find_map(|(index, value)| {
-                    matches!(value, Value::Text(candidate) if candidate.to_lowercase().contains(&needle)).then_some(*index)
-                });
-            }
-        }
-        if position.is_none() {
-            for (index, value) in items {
-                if !matches!(value, Value::Err(_)) && self.compare(&value, &key, false)? == Ordering::Greater {
-                    break;
+        Ok(Self::map_lookup_keys(keys, |key| {
+            let mut position = None;
+            if let Value::Text(text) = key {
+                if let Some(regex) = criterion_pattern(text, self.wb.criteria_pattern, self.wb.criteria_whole_cell) {
+                    position = items.iter().rev().find_map(|(index, value)| {
+                        matches!(value, Value::Text(candidate) if regex.is_match(candidate)).then_some(*index)
+                    });
+                } else if !self.wb.criteria_whole_cell && !text.is_empty() {
+                    let needle = text.to_lowercase();
+                    position = items.iter().rev().find_map(|(index, value)| {
+                        matches!(value, Value::Text(candidate) if candidate.to_lowercase().contains(&needle)).then_some(*index)
+                    });
                 }
-                position = Some(index);
             }
-        }
-        let index = position.ok_or(err::NA)? as usize - 1;
-        let (result, row, column) = if let Some((result, result_vertical)) = result {
-            let (row, column) = if result_vertical { (index, 0) } else { (0, index) };
-            (result, row, column)
-        } else {
-            let (row, column) = if vertical { (index, columns - 1) } else { (rows - 1, index) };
-            (search, row, column)
-        };
-        let value = match result {
-            Table::Range(area) => {
-                let row = area.r1 as usize + row;
-                let column = area.c1 as usize + column;
-                if row >= crate::formula::MAX_ROW as usize || column >= crate::formula::MAX_COL as usize {
-                    return Err(err::NA);
+            if position.is_none() {
+                for (index, value) in &items {
+                    if !matches!(value, Value::Err(_)) && self.compare(value, key, false)? == Ordering::Greater {
+                        break;
+                    }
+                    position = Some(*index);
                 }
-                self.wb.value_at(area.sheet, row as u32, column as u32)
             }
-            Table::Values(values) => values.get(row).and_then(|row| row.get(column)).cloned().ok_or(err::NA)?,
-        };
-        Ok(Arg::V(value))
+            let index = position.ok_or(err::NA)? as usize - 1;
+            let (result, row, column) = if let Some((result, result_vertical)) = &result {
+                let (row, column) = if *result_vertical { (index, 0) } else { (0, index) };
+                (result, row, column)
+            } else {
+                let (row, column) = if vertical { (index, columns - 1) } else { (rows - 1, index) };
+                (&search, row, column)
+            };
+            match result {
+                Table::Range(area) => {
+                    let row = area.r1 as usize + row;
+                    let column = area.c1 as usize + column;
+                    if row >= crate::formula::MAX_ROW as usize || column >= crate::formula::MAX_COL as usize {
+                        return Err(err::NA);
+                    }
+                    Ok(self.wb.value_at(area.sheet, row as u32, column as u32))
+                }
+                Table::Values(values) => values.get(row).and_then(|row| row.get(column)).cloned().ok_or(err::NA),
+            }
+        }))
     }
 
-    fn table_lookup(&self, a: &[Expr], vertical: bool) -> Result<Arg, u16> {
-        argc(a, 3, 4)?;
-        let key = self.val(&a[0]);
-        if let Value::Err(e) = key {
-            return Err(e);
-        }
+    fn table_lookup(&self, a: &[Expr], keys: Vec<Vec<Value>>, vertical: bool) -> Result<Vec<Vec<Value>>, u16> {
         let idx = self.num(&a[2])?.floor();
         if let Some(table) = self.matrix(&a[1])? {
             let span = if vertical { table[0].len() } else { table.len() };
@@ -1772,10 +1815,12 @@ impl<'a> Ctx<'a> {
             }
             let count = if vertical { table.len() } else { table[0].len() };
             let item = |i: usize, j: usize| if vertical { &table[i][j] } else { &table[j][i] };
-            let keys: Vec<_> = (0..count).map(|i| (i as u32, item(i, 0).clone())).collect();
+            let first: Vec<_> = (0..count).map(|i| (i as u32, item(i, 0).clone())).collect();
             let sorted = truthy(self.opt_num(a, 3, 1.0)?);
-            let pos = self.lookup(&key, &keys, sorted as i32)?;
-            return Ok(Arg::V(item(pos as usize, idx as usize - 1).clone()));
+            return Ok(Self::map_lookup_keys(keys, |key| {
+                let pos = self.lookup(key, &first, sorted as i32)?;
+                Ok(item(pos as usize, idx as usize - 1).clone())
+            }));
         }
         let t = self.range(&a[1])?;
         let span = if vertical { t.c2 - t.c1 } else { t.r2 - t.r1 } as f64 + 1.0;
@@ -1784,12 +1829,15 @@ impl<'a> Ctx<'a> {
         }
         let sorted = truthy(self.opt_num(a, 3, 1.0)?);
         let first = if vertical { Area { c2: t.c1, ..t } } else { Area { r2: t.r1, ..t } };
-        let pos = self.lookup(&key, &self.vector(&first)?, sorted as i32)? - 1;
+        let first = self.vector(&first)?;
         let off = idx as u32 - 1;
-        Ok(Arg::V(if vertical {
-            self.wb.value_at(t.sheet, t.r1 + pos, t.c1 + off)
-        } else {
-            self.wb.value_at(t.sheet, t.r1 + off, t.c1 + pos)
+        Ok(Self::map_lookup_keys(keys, |key| {
+            let pos = self.lookup(key, &first, sorted as i32)? - 1;
+            Ok(if vertical {
+                self.wb.value_at(t.sheet, t.r1 + pos, t.c1 + off)
+            } else {
+                self.wb.value_at(t.sheet, t.r1 + off, t.c1 + pos)
+            })
         }))
     }
 
@@ -2926,32 +2974,15 @@ impl<'a> Ctx<'a> {
                 argc(a, 1, 1)?;
                 num(self.text(&a[0])?.chars().next().map(|c| c as u32 as f64).unwrap_or(0.0))
             }
-            VLookup => self.table_lookup(a, true),
-            HLookup => self.table_lookup(a, false),
-            Lookup => self.vector_lookup(a),
-            Match => {
-                argc(a, 2, 3)?;
+            VLookup | HLookup | Lookup | Match => {
+                let (minimum, maximum) = Self::lookup_arity(f).unwrap();
+                argc(a, minimum, maximum)?;
                 let key = self.val(&a[0]);
                 if let Value::Err(e) = key {
                     return Err(e);
                 }
-                let items = if let Some(matrix) = self.matrix(&a[1])? {
-                    if matrix.len() > 1 && matrix[0].len() > 1 {
-                        return Err(err::ILLEGAL_ARGUMENT);
-                    }
-                    matrix.into_iter().flatten().enumerate().map(|(i, value)| (i as u32 + 1, value)).collect()
-                } else {
-                    self.vector(&self.range(&a[1])?)?
-                };
-                let mode = self.opt_num(a, 2, 1.0)?;
-                let mode = if mode > 0.0 {
-                    1
-                } else if mode < 0.0 {
-                    -1
-                } else {
-                    0
-                };
-                num(self.lookup(&key, &items, mode)? as f64)
+                let values = self.lookup_keys(f, a, vec![vec![key]])?;
+                Ok(Arg::V(values.into_iter().flatten().next().ok_or(err::NO_VALUE)?))
             }
             MMult => Ok(Arg::V(self.multiply_matrices(a)?[0][0].clone())),
             MInverse => {
