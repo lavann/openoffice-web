@@ -87,9 +87,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
-  const multiAxis = preset?.multiAxis;
-  const axisIndices = new Set(multiAxis ? [...multiAxis.rows, ...multiAxis.columns] : []);
-  const rowFieldCount = multiAxis?.rows.length ?? 1;
+  const secondRow = $('pivotSecondRow'), secondColumn = $('pivotSecondColumn');
+  const savedAxes = preset?.multiAxis;
+  const savedSecond = [savedAxes?.rows[1] ?? -1, savedAxes?.columns[1] ?? -1];
+  let multiAxis = savedAxes, rowFieldCount = multiAxis?.rows.length ?? 1;
+  let axisIndices = new Set();
   const pageColumn = $('pivotPageColumn'), pageSelect = $('pivotPageValue');
   let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
   $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
@@ -116,7 +118,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (!preset?.writePivot || conditions.length > 1 || query.value) return null;
     if (axisIndices.has(Number(value.value))) return null;
     const fields = [group, pivot, value].map(select => headings[Number(select.value)]);
-    return new Set(fields).size === 3 && fields.every(field => field && field !== pageName && preset.availableFields.includes(field))
+    const selected = [...fields, ...[secondRow, secondColumn].map(select => headings[Number(select.value)]).filter(Boolean)];
+    return new Set(selected).size === selected.length && selected.every(field => field && field !== pageName && preset.availableFields.includes(field))
       ? fields : null;
   }
   filterButton.hidden = !applyFilter;
@@ -132,6 +135,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   columns(filter, 'All columns');
   columns(group, 'Show rows');
   columns(pivot, 'None');
+  columns(secondRow, 'None');
+  columns(secondColumn, 'None');
+  [secondRow.value, secondColumn.value] = savedSecond.map(String);
   pivot.value = '-1';
   columns(value);
   value.selectedIndex = headings.length - 1;
@@ -159,11 +165,25 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     operation.value = preset.method;
   }
   if (multiAxis) {
-    group.selectedOptions[0].textContent = multiAxis.rows.map(index => headings[index]).join(' / ');
-    pivot.selectedOptions[0].textContent = multiAxis.columns.map(index => headings[index]).join(' / ');
     group.disabled = true;
   }
   function showPageFields() {
+    const second = [Number(secondRow.value), Number(secondColumn.value)];
+    const rows = [Number(group.value), second[0]].filter(index => index >= 0);
+    const columns = [Number(pivot.value), second[1]].filter(index => index >= 0);
+    const useAxisLayout = !!savedAxes || second.some(index => index >= 0);
+    multiAxis = useAxisLayout ? {
+      rows, columns,
+      rowSubtotals: rows.length > 1 && rows[0] === preset.indices[0] ? preset.rowSubtotals : [],
+      columnSubtotals: columns.length > 1 && columns[0] === preset.indices[1] ? preset.columnSubtotals : [],
+    } : null;
+    rowFieldCount = multiAxis?.rows.length ?? 1;
+    axisIndices = new Set(multiAxis ? [...rows, ...columns] : []);
+    const allowSecondFields = !!preset?.writePivot && preset.defaultAxisLayout && !preset.page && !pageName;
+    group.disabled = useAxisLayout;
+    $('pivotSecondRowLabel').hidden = $('pivotSecondColumnLabel').hidden = !allowSecondFields;
+    secondRow.disabled = secondColumn.disabled = !allowSecondFields || !rows.length || !columns.length;
+    $('pivotPageColumnLabel').hidden = !preset?.writePivot || useAxisLayout;
     $('pivotPageLabel').hidden = !pageName;
     $('pivotPageField').textContent = pageName;
     const axes = [group, pivot, value];
@@ -171,11 +191,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const available = preset?.availableFields.filter(field => !chosen.includes(field)) || [];
     pageColumn.replaceChildren(new Option('None', ''), ...available.map(field => new Option(field, field)));
     pageColumn.value = pageName;
-    for (const axis of axes) {
+    for (const axis of [...axes, secondRow, secondColumn]) {
       for (const option of axis.options) {
         const index = Number(option.value), field = headings[index];
         option.disabled = (!!pageName && field === pageName) || (axis === value && !!multiAxis
-          && (axisIndices.has(index) || !preset.availableFields.includes(field)));
+          && (axisIndices.has(index) || !preset.availableFields.includes(field)))
+          || ((axis === secondRow || axis === secondColumn) && index >= 0 &&
+            (axes.some(select => Number(select.value) === index) || Number((axis === secondRow ? secondColumn : secondRow).value) === index
+              || !preset?.availableFields.includes(field)));
       }
     }
   }
@@ -489,7 +512,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     applyPivot.disabled = true;
     const run = generation;
     try {
-      await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage, axisColumns, axisRows },
+      const second = [Number(secondRow.value), Number(secondColumn.value)];
+      const extraFields = second.some((value, index) => value !== savedSecond[index]) ? second.map(index => headings[index] || '') : null;
+      await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage,
+        axisColumns, axisRows, extraFields },
         () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
@@ -502,7 +528,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
   for (const select of [filter, operation]) select.onchange = update;
-  for (const select of [group, pivot, value]) select.onchange = () => { showPageFields(); update(); };
+  for (const select of [group, pivot, value, secondRow, secondColumn]) select.onchange = () => { showPageFields(); update(); };
   function setFilterInput({ comparison, query, matchCase }) {
     const text = textFilter(comparison.value);
     query.type = text ? 'search' : 'number';

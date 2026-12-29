@@ -2120,6 +2120,20 @@ fn changing_pivot_fields_updates_saved_layout_and_undoes() {
     let xml = read_xml(&save());
     assert!(xml.contains(r#"table:source-field-name="Channel" table:orientation="row""#));
     assert!(xml.contains(r#"table:source-field-name="Cost" table:orientation="data" table:function="sum""#));
+
+    let second = |row: &str, column: &str| {
+        let report = "AnalysisPivot\ntSum - Cost\ttQuarter\ttChannel\t\n\ttQ1\t\ttQ2\ntRegion\ttDirect\ttPartner\ttDirect\ntNorth\tn2\t\tn7";
+        let data = format!("Region\0Quarter\0Cost\0{row}\0{column}\0{report}");
+        unsafe { calc_engine::wb_pivot_secondary_fields(0, 0, 0, 3, 3, 3, 3, 0, data.as_ptr(), data.len()) }
+    };
+    assert_eq!(second("Channel", "Channel"), -1);
+    assert!(second("", "Channel") >= 0);
+    let xml = read_xml(&save());
+    let quarter = xml.find(r#"table:source-field-name="Quarter" table:orientation="column""#).unwrap();
+    let channel = xml.find(r#"table:source-field-name="Channel" table:orientation="column""#).unwrap();
+    assert!(quarter < channel);
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(read_xml(&save()).contains(r#"table:source-field-name="Channel" table:orientation="row""#));
 }
 
 #[test]

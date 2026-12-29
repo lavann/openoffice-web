@@ -668,6 +668,7 @@ pub(crate) struct PivotEdit {
     pub fields: Option<[u64; 3]>,
     pub page: Option<PivotPageEdit>,
     pub preserve_axis_fields: bool,
+    pub secondary_fields: Option<[Option<u64>; 2]>,
 }
 
 #[derive(Clone)]
@@ -1615,6 +1616,7 @@ impl Workbook {
 
     pub(crate) fn resize_pivot(&mut self, name: &str, old: Area, new: Area, data: &str,
         method: Option<u32>, fields: Option<[u64; 3]>, page: Option<PivotPageEdit>, preserve_axis_fields: Option<bool>,
+        secondary_fields: Option<[Option<u64>; 2]>,
     ) -> Result<usize, String> {
         if (old.sheet, old.r1, old.c1) != (new.sheet, new.r1, new.c1) {
             return Err("Refresh the pivot at its current anchor cell.".into());
@@ -1659,7 +1661,10 @@ impl Workbook {
         let fields = fields.or_else(|| current.and_then(|edit| edit.fields));
         let page = page.or_else(|| current.and_then(|edit| edit.page.clone()));
         let preserve_axis_fields = preserve_axis_fields.or_else(|| current.map(|edit| edit.preserve_axis_fields)).unwrap_or(false);
-        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit { area: new, method, fields, page, preserve_axis_fields });
+        let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
+        let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
+            area: new, method, fields, page, preserve_axis_fields, secondary_fields,
+        });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
     }
 
@@ -2336,6 +2341,7 @@ impl Workbook {
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
+            .chain(pivot.secondary_fields.into_iter().flatten().flatten())
             .chain(pivot.page.as_ref().and_then(|page| page.field))).any(|key| op.key(key).is_none()) {
             return Err("This change would remove a selected field of a pivot.".into());
         }
@@ -2475,6 +2481,11 @@ impl Workbook {
             follow(&mut edit.area);
             if let Some(fields) = &mut edit.fields {
                 for key in fields {
+                    *key = op.key(*key).expect("pivot header removal was checked");
+                }
+            }
+            if let Some(fields) = &mut edit.secondary_fields {
+                for key in fields.iter_mut().flatten() {
                     *key = op.key(*key).expect("pivot header removal was checked");
                 }
             }

@@ -1459,10 +1459,11 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
+      defaultAxisLayout: preset.defaultAxisLayout, rowSubtotals: preset.rowSubtotals, columnSubtotals: preset.columnSubtotals,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
-        const { headers, rows, method, fields, pageName, selectedPage, axisColumns, axisRows } = result;
-        return multiAxis ? refreshMultiAxisPivot(preset, headers, rows, method, fields[2], axisColumns, axisRows, isCurrent)
+        const { headers, rows, method, fields, pageName, selectedPage, axisColumns, axisRows, extraFields } = result;
+        return multiAxis || extraFields ? refreshMultiAxisPivot(preset, headers, rows, method, fields, axisColumns, axisRows, extraFields, isCurrent)
           : refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, isCurrent);
       } : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
@@ -1719,11 +1720,13 @@
     return { header, cell };
   }
 
-  async function refreshMultiAxisPivot(preset, headers, rows, method, valueField, axisColumns, axisRows, current) {
+  async function refreshMultiAxisPivot(preset, headers, rows, method, fields, axisColumns, axisRows, extraFields, current) {
     const { source, r, c, height, width } = preset.outputRange;
-    const rowFields = preset.multiAxis.rows, columnFields = preset.multiAxis.columns;
-    const { header, cell } = await readPivotHead(preset.outputRange, rowFields[0]);
-    const captionRow = header - columnFields.length;
+    const [rowField, columnField, valueField] = fields;
+    const [secondRow, secondColumn] = extraFields || [preset.multiAxis?.rows[1], preset.multiAxis?.columns[1]];
+    const rowFields = [rowField, secondRow].filter(Boolean), columnFields = [columnField, secondColumn].filter(Boolean);
+    const { header, cell } = await readPivotHead(preset.outputRange, preset.fields[0]);
+    const captionRow = header - (preset.multiAxis?.columns.length ?? 1);
     if (header === undefined || captionRow < r) throw new Error('The saved pivot headings could not be matched.');
     if (!current()) return;
     const rowFieldsCount = rowFields.length;
@@ -1766,7 +1769,10 @@
     const coordinates = [source, r, c, r + height - 1, c + width - 1, r + report.length - 1, c + reportWidth - 1];
     const methodIndex = pivotMethods.indexOf(method);
     let result;
-    if (changedValue) {
+    if (extraFields) {
+      const input = enc.encode([...fields, ...extraFields, data].join('\0'));
+      result = await run('Changed pivot axis fields', () => send('wb_pivot_secondary_fields', input, ...coordinates, methodIndex));
+    } else if (changedValue) {
       result = await run('Changed pivot value field', () => send('wb_pivot_value_field',
         enc.encode(valueField + '\n' + data), ...coordinates, methodIndex, 0));
     } else if (method === preset.method) {
@@ -2740,13 +2746,19 @@
       }
       const method = pivotMethods[edited?.[6]] || pivot.method;
       const fields = edited?.[7] || pivot.fields;
+      const second = edited?.[9];
+      const multiAxis = second ? (second.some(Boolean) ? {
+        rows: [fields[0], second[0]].filter(Boolean), columns: [fields[1], second[1]].filter(Boolean),
+        rowSubtotals: fields[0] === pivot.fields[0] ? pivot.rowSubtotals : [],
+        columnSubtotals: fields[1] === pivot.fields[1] ? pivot.columnSubtotals : [],
+      } : null) : pivot.multiAxis;
       const selectedPage = edited?.[8];
       const page = selectedPage ? (selectedPage[1] ? { name: selectedPage[1], selected: selectedPage[0] } : null) : pivot.page;
       const grandTotals = { ...pivot.grandTotals };
       if (outputRange && grandTotals.right) {
         const { header, cell } = await readPivotHead(outputRange, fields[0]);
         if (header !== undefined) {
-          const firstHeading = header - (pivot.multiAxis?.columns.length ?? 1) + 1;
+          const firstHeading = header - (multiAxis?.columns.length ?? 1) + 1;
           grandTotals.rightLabel = cell(firstHeading, outputRange.c + outputRange.width - 1);
         }
       }
@@ -2756,7 +2768,7 @@
         grandTotals.bottomLabel = labels.get(bottom * MAX_COL + outputRange.c)?.text;
       }
       if (version !== documentVersion) return;
-      await analyse({ ...pivot, method, fields, page, sourceSheet: source, range, outputRange, grandTotals });
+      await analyse({ ...pivot, method, fields, page, multiAxis, sourceSheet: source, range, outputRange, grandTotals });
     } catch (error) {
       reportError(error);
     }
