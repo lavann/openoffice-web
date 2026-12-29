@@ -4623,3 +4623,38 @@ fn wizard_preview_and_insert_share_orientation_order_and_elements() {
     assert!(plain.contains("Sheet1.A1:.A3"));
     assert!(!plain.contains("chart:categories") && !plain.contains("chart:label-cell-address") && !plain.contains("chart:legend"));
 }
+
+// Input window and automatic formulas, Wayfinder documentation pp. 212 and 270.
+#[test]
+fn automatic_sum_suggests_adjacent_cells_without_mutating_the_book() {
+    let mut book = Workbook::new();
+    for (cell, text) in [("A1","Cost"),("A2","7"),("A3","=A2*2"),("B2","5")] {
+        set(&mut book, cell, text);
+    }
+    let below = Area { sheet:0, r1:3, r2:3, c1:0, c2:0 };
+    for a in [below, Area {r1:1,..below}, Area {r1:1,r2:2,..below}] {
+        assert_eq!(book.sum_proposal(a).unwrap(), (3,0,"=SUM(A2:A3)".into()));
+    }
+    let across = Area { sheet:0, r1:1, r2:1, c1:0, c2:1 };
+    assert_eq!(book.sum_proposal(across).unwrap(), (1,2,"=SUM(A2:B2)".into()));
+    assert_eq!(show(&book, "A4"), "");
+    book.undo().unwrap();
+    assert_eq!(show(&book, "B2"), "");
+    set(&mut book, "A4", "keep");
+    assert!(book.sum_proposal(Area {r1:1,r2:2,..below}).is_err());
+    assert_eq!(show(&book, "A4"), "keep");
+    book.sheets[0].protected = true;
+    assert!(book.sum_proposal(across).is_err());
+}
+
+#[test]
+fn automatic_sum_keeps_filtered_rows_out_of_the_result() {
+    let mut book = Workbook::new();
+    set(&mut book, "A1", "10");
+    set(&mut book, "A2", "20");
+    book.set_grid_filter(0, 0, vec![true, false]).unwrap();
+    let (_, _, text) = book.sum_proposal(Area { sheet:0, r1:0, r2:1, c1:0, c2:0 }).unwrap();
+    assert_eq!(text, "=SUBTOTAL(9;A1:A2)");
+    set(&mut book, "A3", &text);
+    assert_eq!(show(&book, "A3"), "10");
+}

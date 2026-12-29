@@ -1318,6 +1318,24 @@ pub extern "C" fn wb_clear(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i3
 }
 
 #[no_mangle]
+pub extern "C" fn wb_sum_proposal(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let (row, col, text) = w.borrow().sum_proposal(area(sheet, r1, c1, r2, c2))?;
+        out(format!("{row}\t{col}\t{text}").into_bytes());
+        Ok(1)
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_function_names() {
+    let mut names: Vec<_> = formula::FUNCS.iter().map(|(name, _)| *name).collect();
+    names.push("EFFECTIVE");
+    names.sort_unstable();
+    names.dedup();
+    out(names.join("\n").into_bytes());
+}
+
+#[no_mangle]
 pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
     out(WB.with(|w| w.borrow().input_text(sheet as u16, row, col)).into_bytes());
 }
