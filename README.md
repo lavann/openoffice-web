@@ -479,9 +479,11 @@ This check found more defects, all fixed and now tests:
   message. Enter accepts an Information alert and declines a Warning alert, as
   in OpenOffice. Page-anchored
   charts and images retain their positions.
-- Simple two-axis pivots can be refreshed and re-exported. Embedded chart previews use
-  current data, and literal chart titles can be edited in place. Advanced pivot layouts
-  and editing chart series, axes and layout remain open.
+- Two-axis pivots with one field per axis and one value field can refresh in place or
+  export. The saved layout can reassign those fields and retain the grand totals.
+  Embedded chart previews follow their worksheet data. Edit chart and axis titles, value
+  scales, chart types and the linked name and values of an individual series in **Charts**.
+  Multi-field pivot axes, pivot page fields and adding or removing chart series remain open.
 - Imported ODS iteration settings run circular formulas within the saved convergence
   tolerance when address selectors stay fixed during recalculation. Selectors that
   depend on recalculated formulas and wider native array expressions remain open. Native ODS array blocks of supported expressions reopen with live results. Stage 4 now covers A1 and R1C1 `INDIRECT`, `OFFSET`, database

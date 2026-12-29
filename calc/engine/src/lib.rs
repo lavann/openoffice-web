@@ -989,6 +989,22 @@ pub unsafe extern "C" fn wb_chart_data_range(sheet: u32, ptr: *const u8, len: us
     }))
 }
 
+/// Relink one chart series to a local label cell and values range.
+/// # Safety
+/// The buffer contains the object path, absolute label address and absolute values range on separate lines.
+#[no_mangle]
+pub unsafe extern "C" fn wb_chart_series_range(sheet: u32, index: u32, ptr: *const u8, len: usize) -> i32 {
+    let mut fields = input(ptr, len).splitn(3, '\n');
+    let (Some(path), Some(label), Some(values)) = (fields.next(), fields.next(), fields.next()) else {
+        return count_or_error(Err("Invalid chart series addresses.".into()));
+    };
+    count_or_error(ORIGINAL.with(|original| {
+        let original = original.borrow();
+        let sheet = u16::try_from(sheet).map_err(|_| "No such sheet.")?;
+        WB.with(|wb| ods::set_chart_series_range(original.as_ref(), &mut wb.borrow_mut(), sheet, path, index, label, values))
+    }))
+}
+
 /// Edit the literal category and value titles of a local chart.
 /// # Safety
 /// The input buffer contains the path, category title and value title on separate lines.

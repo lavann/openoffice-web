@@ -963,6 +963,39 @@ fn frequency_preserves_bin_order_and_recalculates_the_native_array() {
 }
 
 #[test]
+fn relinking_one_new_chart_series_survives_save_and_undo() {
+    calc_engine::wb_new();
+    let title = b"Revenue";
+    assert_eq!(unsafe { calc_engine::wb_insert_chart(0, 0, 0, 2, 2, 0, title.as_ptr(), title.len()) }, 0);
+    let rebind = |index, label, values| {
+        let input = format!("HartChart1\n{label}\n{values}");
+        unsafe { calc_engine::wb_chart_series_range(0, index, input.as_ptr(), input.len()) }
+    };
+    assert_eq!(rebind(1, "Sheet1.F1", "Sheet1.E2"), -1);
+    assert_eq!(rebind(2, "Sheet1.F1", "Sheet1.E2:.E3"), -1);
+    assert_eq!(rebind(1, "Sheet1.F1", "Sheet1.E2:.E3"), 0);
+    let saved_xml = |part| {
+        assert_eq!(calc_engine::wb_save(), 1);
+        let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+        let package = zip::Zip::open(saved).unwrap();
+        String::from_utf8(package.read(part, 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    let chart = saved_xml("HartChart1/content.xml");
+    assert!(chart.contains("chart:values-cell-range-address=\"Sheet1.B2:.B3\""));
+    assert!(chart.contains("chart:label-cell-address=\"Sheet1.F1\""));
+    assert!(chart.contains("chart:values-cell-range-address=\"Sheet1.E2:.E3\""));
+    assert!(saved_xml("content.xml").contains("draw:notify-on-update-of-ranges=\"Sheet1.A2:.A3 Sheet1.B1 Sheet1.B2:.B3 Sheet1.F1 Sheet1.E2:.E3\""));
+    assert_eq!(calc_engine::wb_lines(0, 0, 5, 1, 0), -1);
+    assert!(calc_engine::wb_lines(0, 0, 4, 1, 1) >= 0);
+    let chart = saved_xml("HartChart1/content.xml");
+    assert!(chart.contains("chart:label-cell-address=\"Sheet1.G1\""));
+    assert!(chart.contains("chart:values-cell-range-address=\"Sheet1.F2:.F3\""));
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(calc_engine::wb_undo() >= 0);
+    assert!(saved_xml("HartChart1/content.xml").contains("chart:values-cell-range-address=\"Sheet1.C2:.C3\""));
+}
+
+#[test]
 fn chart_title_edit_is_undoable_and_preserves_linked_series() {
     let mut wb = Workbook::new();
     wb.sheets[0].name = "Analysis".into();

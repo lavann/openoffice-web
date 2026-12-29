@@ -1774,6 +1774,15 @@
     }
   }
 
+  function seriesAddressText(address) {
+    if (!address) return '';
+    const { source, r, c, height, width } = localRange(address);
+    const first = colName(c) + (r + 1);
+    const last = colName(c + width - 1) + (r + height);
+    const prefix = source === sheet ? '' : "'" + info.sheets[source].name.replaceAll("'", "''") + "'.";
+    return prefix + first + (first === last ? '' : ':' + last);
+  }
+
   function chartObjects(index) {
     const authored = info.insertedCharts.filter(([target]) => target === index).map(([, path, title]) => ({
       path, name: title || 'Chart ' + path.slice('HartChart'.length),
@@ -1854,6 +1863,8 @@
     const kindTools = $('chartKindTools'), kindInput = $('chartKind');
     const axesTools = $('chartAxesTools'), categoryTitle = $('chartCategoryTitle'), valueTitle = $('chartValueTitle');
     const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
+    const seriesTools = $('chartSeriesTools'), seriesChoice = $('chartSeries');
+    const seriesName = $('chartSeriesName'), seriesValues = $('chartSeriesValues');
     const scaleTools = $('chartScaleTools');
     const scaleInputs = [$('chartScaleMin'), $('chartScaleMax'), $('chartScaleInterval')];
     const reverseAxis = $('chartScaleReverse');
@@ -1861,7 +1872,7 @@
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
     choice.value = '0';
-    let request = 0;
+    let request = 0, seriesObject;
     choice.onchange = async () => {
       const current = ++request;
       bars.replaceChildren();
@@ -1885,9 +1896,22 @@
         kindTools.hidden = !chart.kindEditable || protectedSheet;
         axesTools.hidden = !chart.axesEditable || protectedSheet;
         dataTools.hidden = !chart.kindEditable || !chart.categories || protectedSheet;
+        seriesTools.hidden = dataTools.hidden;
         scaleTools.hidden = !chart.valueScale || protectedSheet;
         editTools.hidden = titleTools.hidden && kindTools.hidden && axesTools.hidden && dataTools.hidden && scaleTools.hidden;
         dataInput.value = chartRangeText(chart);
+        if (!seriesTools.hidden) {
+          const index = seriesObject === object ? Number(seriesChoice.value) : 0;
+          seriesObject = object;
+          seriesChoice.replaceChildren(...series.map((item, i) => new Option(item.label, String(i))));
+          seriesChoice.value = String(Math.min(index, series.length - 1));
+          seriesChoice.onchange = () => {
+            const item = chart.series[Number(seriesChoice.value)];
+            seriesName.value = seriesAddressText(item.label);
+            seriesValues.value = seriesAddressText(item.values);
+          };
+          seriesChoice.onchange();
+        }
         titleInput.value = chart.title;
         [categoryTitle.value, valueTitle.value] = chart.axisTitles;
         const scale = chart.valueScale;
@@ -2075,7 +2099,7 @@
     $('chartEditForm').onsubmit = async event => {
       event.preventDefault();
       const button = event.submitter;
-      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools, scale: scaleTools }[button?.value];
+      const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools, scale: scaleTools, series: seriesTools }[button?.value];
       if (!tool || tool.hidden || button.disabled) return;
       const current = request;
       const object = objects[Number(choice.value)];
@@ -2094,6 +2118,11 @@
         } else if (button.value === 'data') {
           const range = absoluteRangeAddress(localRange(dataInput.value.trim()));
           result = await run('Updated chart data range', () => send('wb_chart_data_range', enc.encode(path + '\n' + range), chartSheet));
+        } else if (button.value === 'series') {
+          const label = absoluteRangeAddress(localRange(seriesName.value.trim()));
+          const values = absoluteRangeAddress(localRange(seriesValues.value.trim()));
+          const bytes = enc.encode([path, label, values].join('\n'));
+          result = await run('Updated chart series', () => send('wb_chart_series_range', bytes, chartSheet, Number(seriesChoice.value)));
         } else {
           result = await run('Updated chart title', () => send('wb_chart_title', enc.encode(path + '\n' + titleInput.value), chartSheet));
         }
