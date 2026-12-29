@@ -1795,6 +1795,63 @@ fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
 }
 
 #[test]
+fn changing_a_pivot_value_field_preserves_its_axes_and_undoes() {
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Analysis".into();
+    let source = wb.add_sheet("Source").unwrap();
+    for (cell, text) in [("A1", "Sum - Revenue"), ("B1", "Quarter"), ("A2", "Region"), ("B2", "Q1"),
+        ("C2", "Q2"), ("A3", "North"), ("B3", "5"), ("C3", "15"), ("A4", "South"), ("B4", "9"), ("C4", "11")]
+    {
+        set(&mut wb, cell, text);
+    }
+    for (r, row) in [["Region", "Quarter", "Revenue"], ["North", "Q1", "5"], ["North", "Q2", "15"],
+        ["South", "Q1", "9"], ["South", "Q2", "11"]].iter().enumerate()
+    {
+        for (c, value) in row.iter().enumerate() { wb.set_input(source, r as u32, c as u32, value).unwrap(); }
+    }
+    let read_xml = |file: &[u8]| {
+        String::from_utf8(zip::Zip::open(file).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap()
+    };
+    let pivot = read_xml(&ods::save_pivot(&wb, 0).unwrap());
+    let (start, end) = (pivot.find("<table:data-pilot-tables>").unwrap(), pivot.find("</table:data-pilot-tables>").unwrap());
+    let definitions = pivot[start..end + "</table:data-pilot-tables>".len()].replace("Source.A1:.C5", "Source.A1:.D5")
+        .replace("</table:data-pilot-table>", r#"<table:data-pilot-field table:source-field-name="Cost" table:orientation="hidden" table:function="auto"/></table:data-pilot-table>"#);
+    for (r, value) in ["Cost", "2", "7", "4", "5"].iter().enumerate() { wb.set_input(source, r as u32, 3, value).unwrap(); }
+    let xml = read_xml(&ods::save(&wb)).replace("</office:spreadsheet>", &(definitions + "</office:spreadsheet>"));
+    let original = zip::write(&[
+        ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet", true),
+        ("content.xml", xml.as_bytes(), false),
+    ]);
+    assert_eq!(unsafe { calc_engine::wb_load(original.as_ptr(), original.len()) }, 1);
+    let data = "\nAnalysisPivot\ntSum - Cost\ttQuarter\t\ntRegion\ttQ1\ttQ2\ntNorth\tn2\tn7\ntSouth\tn4\tn5";
+    let choose = |name: &str| {
+        let request = format!("{name}{data}");
+        unsafe { calc_engine::wb_pivot_value_field(0, 0, 0, 3, 2, 3, 2, 0, 0, request.as_ptr(), request.len()) }
+    };
+    assert_eq!(choose("Region"), -1);
+    assert!(choose("Cost") >= 0);
+    assert_eq!(calc_engine::wb_lines(source.into(), 0, 3, 1, 0), -1);
+    let save = || {
+        assert_eq!(calc_engine::wb_save(), 1);
+        unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
+    };
+    let saved = save();
+    let xml = read_xml(&saved);
+    let field = |name| xml.split("<table:data-pilot-field ")
+        .find(|tag| tag.split('>').next().is_some_and(|attrs| attrs.contains(&format!("table:source-field-name=\"{name}\""))))
+        .unwrap().split('>').next().unwrap();
+    assert!(field("Region").contains("table:orientation=\"row\""));
+    assert!(field("Quarter").contains("table:orientation=\"column\""));
+    assert!(field("Revenue").contains("table:orientation=\"hidden\""));
+    assert!(field("Cost").contains("table:orientation=\"data\" table:function=\"sum\""));
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "B3"), "2");
+    assert!(calc_engine::wb_undo() >= 0);
+    assert_eq!(show(&ods::load(&save()).unwrap().wb, "A1"), "Sum - Revenue");
+    assert!(calc_engine::wb_redo() >= 0);
+    assert_eq!(show(&ods::load(&save()).unwrap().wb, "A1"), "Sum - Cost");
+}
+
+#[test]
 fn criteria_use_the_workbooks_pattern_and_whole_cell_settings() {
     use calc_engine::workbook::CriteriaPattern;
     let mut wb = Workbook::new();

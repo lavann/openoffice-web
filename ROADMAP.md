@@ -56,7 +56,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   adding outlines over existing row groups and grouping by multiple fields remain open.
   Nested criteria and automatic refresh of filter outputs remain open. Supported
   two-axis pivots update values, labels and
-  aggregation in place, can exchange row and column fields, and resize when the
+  aggregation in place, can exchange row and column fields, replace a single
+  value field and resize when the
   additional report cells are clear. Column, horizontal bar and
   line charts can be inserted into the current workbook or exported as native ODS
   objects. Whole-number and decimal Stop

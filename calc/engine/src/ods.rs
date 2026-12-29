@@ -4570,14 +4570,17 @@ fn rewrite_chart_axes(bytes: &[u8], titles: [&str; 2]) -> Result<String, String>
 pub fn resize_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
     data: &str,
 ) -> Result<usize, String> {
-    update_pivot(original, wb, name, old, new, data, None, None)
+    update_pivot(original, wb, name, old, new, data, None, None, None)
 }
 
 pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, old: Area, new: Area,
-    data: &str, method: Option<u32>, swapped_axes: Option<bool>,
+    data: &str, method: Option<u32>, swapped_axes: Option<bool>, value_field: Option<&str>,
 ) -> Result<usize, String> {
     if method.is_some_and(|index| index as usize >= PIVOT_METHODS.len()) {
         return Err("No such pivot aggregation.".into());
+    }
+    if value_field.is_some() && method.is_none() {
+        return Err("Choose an aggregation for the new value field.".into());
     }
     let package = zip::Zip::open(&original.package)?;
     let content = package.read("content.xml", MAX_XML)?.ok_or("The original workbook has no sheet content.")?;
@@ -4612,17 +4615,23 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                     }
                     let contents = element_body(&xml[start..], body, reader.pos(), empty);
                     let mut children = Reader::new(contents);
-                    let (mut data_fields, mut rows, mut columns) = (0, 0, 0);
+                    let (mut data_fields, mut rows, mut columns, mut choices) = (0, 0, 0, 0);
                     while let Some(child) = children.next()? {
                         if let Ev::Start { name, attrs, empty } = child {
                             if name == "table:source-cell-range" {
                                 source_area = xml::attr(attrs, "table:cell-range-address")
                                     .and_then(|raw| resolve(&raw, false));
-                                if method.is_none() && swapped_axes.is_none() { break; }
+                                if method.is_none() && swapped_axes.is_none() && value_field.is_none() { break; }
                             } else if name == "table:data-pilot-field"
                                 && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
                             {
-                                match xml::attr(attrs, "table:orientation").as_deref() {
+                                let orientation = xml::attr(attrs, "table:orientation");
+                                if value_field.is_some() && xml::attr(attrs, "table:source-field-name").as_deref() == value_field
+                                    && matches!(orientation.as_deref(), None | Some("hidden" | "data"))
+                                {
+                                    choices += 1;
+                                }
+                                match orientation.as_deref() {
                                     Some("row") => rows += 1,
                                     Some("column") => columns += 1,
                                     Some("data") => {
@@ -4644,6 +4653,9 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
                     if swapped_axes.is_some() && (rows, columns, data_fields) != (1, 1, 1) {
                         return Err("Exchanging axes requires one pivot field on each axis and one value field.".into());
                     }
+                    if value_field.is_some() && choices != 1 {
+                        return Err("Choose an unused source field or the current value field.".into());
+                    }
                 } else if areas_overlap(target, footprint) {
                     return Err("The resized report would overlap another pivot.".into());
                 }
@@ -4659,7 +4671,16 @@ pub(crate) fn update_pivot(original: &Original, wb: &mut Workbook, name: &str, o
     if areas_overlap(source, footprint) {
         return Err("The resized report would overlap its source range.".into());
     }
-    wb.resize_pivot(name, old, new, data, method, swapped_axes)
+    let value_field = value_field.map(|name| {
+        let mut matches = (source.c1..=source.c2).filter(|&col| {
+            matches!(wb.value_at(source.sheet, source.r1, col), Value::Text(text) if text.as_ref() == name)
+        });
+        match (matches.next(), matches.next()) {
+            (Some(column), None) => Ok(crate::workbook::cell_key(source.sheet, source.r1, column)),
+            _ => Err("Choose a value field with a unique source heading."),
+        }
+    }).transpose()?;
+    wb.resize_pivot(name, old, new, data, method, swapped_axes, value_field)
 }
 
 fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
@@ -4689,7 +4710,10 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                     copied = start + reader.pos();
                 }
                 if !empty {
-                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.swapped_axes) {
+                    if let Some(edit) = edit.filter(|edit| edit.method.is_some() || edit.swapped_axes || edit.value_field.is_some()) {
+                        let selected_value = edit.value_field.map(|key| wb.pivot_value_name(key)
+                            .ok_or("The selected pivot value field no longer has a source heading.")).transpose()?;
+                        let mut value_written = selected_value.is_none();
                         loop {
                             let child = start + reader.pos();
                             match reader.next()? {
@@ -4698,12 +4722,21 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                         && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
                                     {
                                         let old_axis = xml::attr(attrs, "table:orientation");
-                                        let new_axis = match (edit.swapped_axes, old_axis.as_deref()) {
-                                            (true, Some("row")) => Some("column"),
-                                            (true, Some("column")) => Some("row"),
-                                            _ => None,
+                                        let field_name = xml::attr(attrs, "table:source-field-name");
+                                        let is_selected = selected_value.is_some() && field_name.as_deref() == selected_value.as_deref();
+                                        let new_axis = if is_selected && matches!(old_axis.as_deref(), None | Some("hidden" | "data")) {
+                                            value_written = true;
+                                            Some("data")
+                                        } else if selected_value.is_some() && old_axis.as_deref() == Some("data") {
+                                            Some("hidden")
+                                        } else {
+                                            match (edit.swapped_axes, old_axis.as_deref()) {
+                                                (true, Some("row")) => Some("column"),
+                                                (true, Some("column")) => Some("row"),
+                                                _ => None,
+                                            }
                                         };
-                                        let method = edit.method.filter(|_| old_axis.as_deref() == Some("data"));
+                                        let method = edit.method.filter(|_| new_axis.or(old_axis.as_deref()) == Some("data"));
                                         if new_axis.is_some() || method.is_some() {
                                             output.push_str(&xml[copied..child]);
                                             start_tag(name, attrs, &|key| {
@@ -4725,6 +4758,9 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                                 Some(Ev::End { name: "table:data-pilot-table" }) | None => break,
                                 _ => {}
                             }
+                        }
+                        if !value_written {
+                            return Err("The selected pivot value field no longer matches its saved source heading.".into());
                         }
                     } else {
                         reader.skip()?;

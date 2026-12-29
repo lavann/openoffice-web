@@ -421,8 +421,14 @@ pub extern "C" fn wb_info() {
             s.push('[');
             json_string(name, &mut s);
             let area = edit.area;
-            s.push_str(&format!(",{},{},{},{},{},{},{}]",
+            s.push_str(&format!(",{},{},{},{},{},{},{},",
                 area.sheet, area.r1, area.c1, area.r2, area.c2, edit.method.map_or(-1, |m| m as i32), edit.swapped_axes));
+            if let Some(field) = edit.value_field.and_then(|key| wb.pivot_value_name(key)) {
+                json_string(&field, &mut s);
+            } else {
+                s.push_str("null");
+            }
+            s.push(']');
         }
         s.push(']');
         s.push_str(",\"gridFilters\":[");
@@ -767,7 +773,7 @@ fn check_numeric_edit(sheet: u32, row: u32, col: u32, whole: u32, allow_empty: u
 pub unsafe extern "C" fn wb_resize_pivot(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
     new_r2: u32, new_c2: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), None, None)
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), None, None, None)
 }
 
 /// Change the aggregation and update the cached report of a native two-axis pivot.
@@ -777,7 +783,7 @@ pub unsafe extern "C" fn wb_resize_pivot(sheet: u32, row: u32, col: u32, old_r2:
 pub unsafe extern "C" fn wb_pivot_aggregate(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
     new_r2: u32, new_c2: u32, method: u32, ptr: *const u8, len: usize,
 ) -> i32 {
-    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), Some(method), None)
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2), input(ptr, len), Some(method), None, None)
 }
 
 /// Exchanges the axes of a saved pivot and replaces its cached report.
@@ -788,10 +794,24 @@ pub unsafe extern "C" fn wb_pivot_axes(sheet: u32, row: u32, col: u32, old_r2: u
     new_r2: u32, new_c2: u32, method: u32, swapped_axes: u32, ptr: *const u8, len: usize,
 ) -> i32 {
     update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2),
-        input(ptr, len), Some(method), Some(swapped_axes != 0))
+        input(ptr, len), Some(method), Some(swapped_axes != 0), None)
 }
 
-fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, swapped_axes: Option<bool>) -> i32 {
+/// Change the single data field and replace the results of a native two-axis pivot.
+/// # Safety
+/// The input contains the value field name, pivot name and tab-separated typed results.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_value_field(sheet: u32, row: u32, col: u32, old_r2: u32, old_c2: u32,
+    new_r2: u32, new_c2: u32, method: u32, swapped_axes: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    let Some((value_field, report)) = input(ptr, len).split_once('\n') else {
+        return count_or_error(Err("The new pivot value field is missing.".into()));
+    };
+    update_pivot_results(area(sheet, row, col, old_r2, old_c2), area(sheet, row, col, new_r2, new_c2),
+        report, Some(method), Some(swapped_axes != 0), Some(value_field))
+}
+
+fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, swapped_axes: Option<bool>, value_field: Option<&str>) -> i32 {
     let Some((name, results)) = input.split_once('\n') else {
         return count_or_error(Err("Invalid pivot results.".into()));
     };
@@ -801,7 +821,7 @@ fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, 
         WB.with(|w| {
             let mut wb = w.borrow_mut();
             sync_now(&mut wb);
-            ods::update_pivot(original, &mut wb, name, old, new, results, method, swapped_axes)
+            ods::update_pivot(original, &mut wb, name, old, new, results, method, swapped_axes, value_field)
         })
     }))
 }
