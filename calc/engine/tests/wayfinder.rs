@@ -2001,7 +2001,7 @@ fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
     let expanded = Area {r2:4,c2:3,..previous};
     let values = [
         "tSum - Revenue\ttQuarter\t\t", "tRegion\ttQ1\ttQ2\ttQ3", "tNorth\tn15\tn12\t",
-        "tSouth\tn7\t\t", "tWest\t\t\tn6",
+        "tSouth\tn7\te#VALUE!\t", "tWest\t\t\tn6",
     ].join("\n");
     set(&mut wb,"D5","Keep");
     assert!(ods::resize_pivot(&original,&mut wb,"AnalysisPivot",previous,expanded,&values).is_err());
@@ -2010,9 +2010,12 @@ fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
     set(&mut wb,"D5","");
     ods::resize_pivot(&original,&mut wb,"AnalysisPivot",previous,expanded,&values).unwrap();
     assert_eq!(show(&wb,"D5"),"6");
+    assert_eq!(show(&wb,"C4"),"#VALUE!");
     let saved = ods::save_patched(&mut wb,&original).unwrap();
     let xml = zip::Zip::open(&saved).unwrap().read("content.xml",100000).unwrap().unwrap();
     assert!(std::str::from_utf8(&xml).unwrap().contains("$'Analysis'.$A$1:.$D$5"));
+    assert!(std::str::from_utf8(&xml).unwrap().contains(r#"table:formula="of:#VALUE!""#));
+    assert_eq!(show(&ods::load(&saved).unwrap().wb,"C4"),"#VALUE!");
     wb.undo().unwrap();
     assert_eq!(show(&wb,"A1"),"Region");
     assert_eq!(show(&wb,"D5"),"");
@@ -2021,6 +2024,7 @@ fn pivot_resize_checks_collisions_and_undoes_its_cells_and_native_target() {
     assert!(std::str::from_utf8(&xml).unwrap().contains("Analysis.A1:.C3"));
     wb.redo().unwrap();
     assert_eq!(show(&wb,"D5"),"6");
+    assert_eq!(show(&wb,"C4"),"#VALUE!");
 }
 
 #[test]

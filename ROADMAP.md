@@ -68,8 +68,10 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   changed or removed. Select an individual item or All items and the report resizes to fit.
   Saved pivots with two fields on either or both axes can refresh the default
   layout with automatic subtotals or multiple saved Sum, Count, Count numbers,
-  Average, Min, Max and Product calculations on either outer field. Crossing cells follow the
-  native function rules. Subtotal and grand averages use the source counts,
+  Average, Min, Max, Product, sample or population standard deviation and variance
+  on either outer field. Crossing cells follow the native function rules. Sample
+  statistical subtotals persist native `#VALUE!` errors for a single numeric value.
+  Subtotal and grand averages use the source counts,
   and numeric axis labels stay numeric.
   Column, horizontal bar and
   line charts can be inserted into the current workbook or exported as native ODS
@@ -93,8 +95,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   can reverse their value direction.
   Linked charts can change their data range or use a different name cell and
   values range for one series. The chart can add or remove a series and retain
-  its categories and axes. Editing multi-field pivot layouts, additional subtotal
-  functions and general formula criteria remain open.
+  its categories and axes. Editing multi-field pivot layouts and general formula
+  criteria remain open.
   Mark invalid data checks and highlights current values for supported numeric
   rules, including recalculated values. Stage 6.
 - The latest 44-file check excluded 319 formulas. Of these, 41 call macros or add-ins,

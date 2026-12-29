@@ -1750,7 +1750,10 @@
     });
     const body = rows.map((parts, index) => blankRow().map((_, column) => {
       const value = parts[column] || '';
-      if (column >= rowFieldsCount) return value ? 'n' + value : '';
+      if (column >= rowFieldsCount) {
+        if (!value) return '';
+        return (value === '#VALUE!' ? 'e' : 'n') + value;
+      }
       const entry = axisRows[index];
       if (!entry) return text(value);
       return entry.keys || column === rowFieldsCount - 1 || !repeated(entry.parts, axisRows[index - 1]?.parts, column)
