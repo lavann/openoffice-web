@@ -16,7 +16,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const exportChart = $('exportChart');
   const filterButton = $('applyGridFilter'), applyPivot = $('applyPivot');
   const copyControls = $('filterCopyOutput'), copySheet = $('filterCopySheet'), copyCell = $('filterCopyCell');
-  const copyButton = $('copyFilterResults'), rememberCopy = $('rememberFilterCopy');
+  const copyButton = $('copyFilterResults'), rememberCopy = $('rememberFilterCopy'), uniqueCopy = $('uniqueFilterCopy');
   copyControls.hidden = !copyFilter;
   if (copyFilter) {
     copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
@@ -25,6 +25,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     copySheet.value = String(saved?.sheet ?? current?.index ?? copyFilter.sheets[0].index);
     copyCell.value = saved?.cell ?? '';
     rememberCopy.checked = !!saved;
+    uniqueCopy.checked = !!saved?.unique;
   }
   applyPivot.hidden = !preset?.writePivot;
   function pivotAxisSwap() {
@@ -181,6 +182,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         stats.max = Math.max(stats.max, amount);
       }
     }
+    if (run !== generation) return;
     currentMask = mask.join('');
     filterButton.disabled = !applyFilter || !currentMask;
     copyButton.disabled = !copyFilter || !currentMask;
@@ -235,10 +237,28 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   copyButton.onclick = async () => {
     if (!copyFilter || copyButton.disabled || copyControls.inert) return;
     const run = generation;
+    const target = Number(copySheet.value), address = copyCell.value.trim();
+    const clauses = rememberCopy.checked ? selectedClauses() : null;
+    const mode = join.value, unique = uniqueCopy.checked;
+    let mask = currentMask;
     copyControls.inert = true;
     try {
-      await copyFilter.copy(Number(copySheet.value), copyCell.value.trim(), currentMask,
-        rememberCopy.checked ? selectedClauses() : null, join.value);
+      if (unique) {
+        if (mask.length * headings.length > 5000000) throw new Error('Select up to five million cells to check for duplicate rows.');
+        const seen = new Set(), rows = [];
+        for await (const row of readRows(true)) {
+          if (run !== generation || !dialog.open) return;
+          if (mask[rows.length] !== '1') {
+            rows.push('0');
+            continue;
+          }
+          const key = JSON.stringify(row.map(cell => cell.text));
+          rows.push(seen.has(key) ? '0' : '1');
+          seen.add(key);
+        }
+        mask = rows.join('');
+      }
+      await copyFilter.copy(target, address, mask, clauses, mode, unique);
       if (run === generation && dialog.open) dialog.close();
     } catch (error) {
       if (run === generation && dialog.open) status.textContent = error.message;

@@ -2223,7 +2223,7 @@ fn filter_copy_and_native_destination_undo_together() {
     let info = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
     let info = std::str::from_utf8(info).unwrap();
     assert!(info.contains(concat!(r#""filterOutputs":[{"sheet":0,"range":{"r1":0,"c1":0,"r2":2,"c2":1},"#,
-        r#""target":{"sheet":1,"row":1,"col":1},"join":"and","clauses":[[1,"10",">=",false]]}]"#)));
+        r#""target":{"sheet":1,"row":1,"col":1},"join":"and","unique":false,"clauses":[[1,"10",">=",false]]}]"#)));
     let unchanged = content(&save());
     assert_eq!(unchanged.matches("<table:filter ").count(), 1);
     assert!(unchanged.contains("<table:filter table:target-range-address=\"Review.B2\">"));
@@ -2267,6 +2267,42 @@ fn remembered_filter_refresh_clears_only_the_previous_output_bounds() {
     assert_eq!(restored.input_text(review, 4, 1), "South");
     assert!(calc_engine::wb_redo() >= 0);
     assert_eq!(ods::load(&save()).unwrap().wb.input_text(review, 4, 1), "");
+}
+
+#[test]
+fn unique_filter_setting_survives_alongside_the_copied_rows() {
+    let mut wb = Workbook::new();
+    let review = wb.add_sheet("Review").unwrap();
+    for (cell, value) in [("A1", "Region"), ("B1", "Revenue"), ("C1", "Notes"),
+        ("A2", "West"), ("B2", "10"), ("C2", "X\nY"), ("A3", "West"), ("B3", "10"), ("C3", "X\nY"),
+        ("A4", "west"), ("B4", "10"), ("C4", "X\nY"), ("A5", "West"), ("B5", "10"), ("C5", "X Y"),
+        ("A6", "West"), ("B6", "11"), ("C6", "X\nY")]
+    {
+        set(&mut wb, cell, value);
+    }
+    let source = ods::save(&wb);
+    assert_eq!(unsafe { calc_engine::wb_load(source.as_ptr(), source.len()) }, 1);
+    calc_engine::wb_analysis_screen(0, 1, 2, 1, 1);
+    let screen = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    assert!(std::str::from_utf8(screen).unwrap().ends_with("\t\"X\\u000aY\"\n"));
+    let request = b"1\t>=\tfalse\t10\n\n110111";
+    assert!(unsafe {
+        calc_engine::wb_copy_saved_filter(0, 0, 0, 5, 2, 1, 1, 1, 2, request.as_ptr(), request.len())
+    } >= 0);
+    assert_eq!(calc_engine::wb_save(), 1);
+    let saved = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() };
+    let xml = String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("table:display-duplicates=\"false\""));
+    let reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(reopened.input_text(review, 2, 1), "West");
+    assert_eq!(reopened.input_text(review, 3, 1), "west");
+    assert_eq!(reopened.input_text(review, 4, 3), "X Y");
+    assert_eq!(reopened.input_text(review, 5, 2), "11");
+    assert_eq!(reopened.input_text(review, 6, 1), "");
+    assert_eq!(unsafe { calc_engine::wb_load(saved.as_ptr(), saved.len()) }, 1);
+    calc_engine::wb_info();
+    let info = unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()) };
+    assert!(std::str::from_utf8(info).unwrap().contains("\"unique\":true"));
 }
 
 #[test]

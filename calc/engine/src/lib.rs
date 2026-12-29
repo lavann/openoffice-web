@@ -464,6 +464,7 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("{{\"sheet\":{},\"range\":{{\"r1\":{},\"c1\":{},\"r2\":{},\"c2\":{}}},\"target\":{{\"sheet\":{},\"row\":{},\"col\":{}}},\"join\":",
                 src.sheet, src.r1, src.c1, src.r2, src.c2, dst.sheet, dst.r1, dst.c1));
             json_string(rule.criteria.join.symbol(), &mut s);
+            s.push_str(if rule.skip_duplicates { ",\"unique\":true" } else { ",\"unique\":false" });
             s.push_str(",\"clauses\":");
             json_filter_clauses(&rule.criteria.clauses, &mut s);
             s.push('}');
@@ -652,16 +653,17 @@ pub unsafe extern "C" fn wb_grid_filter_clauses(
 /// The buffer contains tab-separated conditions and the header-inclusive row mask.
 #[no_mangle]
 pub unsafe extern "C" fn wb_copy_saved_filter(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
-    target: u32, row: u32, col: u32, any: u32, ptr: *const u8, len: usize,
+    target: u32, row: u32, col: u32, options: u32, ptr: *const u8, len: usize,
 ) -> i32 {
     let data = input(ptr, len);
     count_or_error(WB.with(|w| {
         let (rules, mask) = data.split_once("\n\n").ok_or("Invalid filter data.")?;
         let clauses = read_filter_clauses(rules, true)?;
-        let join = if any == 0 { FilterJoin::All } else { FilterJoin::Any };
+        let join = if options & 1 == 0 { FilterJoin::All } else { FilterJoin::Any };
+        let skip_duplicates = options & 2 != 0;
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
-        wb.copy_saved_filter_output(area(sheet, r1, c1, r2, c2), area(target, row, col, row, col), mask, clauses, join)
+        wb.copy_saved_filter_output(area(sheet, r1, c1, r2, c2), area(target, row, col, row, col), mask, clauses, join, skip_duplicates)
     }))
 }
 
@@ -948,7 +950,13 @@ pub unsafe extern "C" fn wb_chart_kind(sheet: u32, kind: u32, ptr: *const u8, le
 /// Raw numeric value and source style for screen formatting, alongside the normal display text.
 #[no_mangle]
 pub extern "C" fn wb_screen(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
-    write_view(sheet, row, col, rows, cols, true);
+    write_view(sheet, row, col, rows, cols, true, false);
+}
+
+/// Screen formatting data with the complete display text encoded as a JSON string.
+#[no_mangle]
+pub extern "C" fn wb_analysis_screen(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
+    write_view(sheet, row, col, rows, cols, true, true);
 }
 
 fn one_line(s: &str, limit: usize) -> String {
@@ -958,10 +966,10 @@ fn one_line(s: &str, limit: usize) -> String {
 /// Display text for a window of cells: one `row\tcol\tkind\ttext` line per filled cell.
 #[no_mangle]
 pub extern "C" fn wb_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {
-    write_view(sheet, row, col, rows, cols, false);
+    write_view(sheet, row, col, rows, cols, false, false);
 }
 
-fn write_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32, screen: bool) {
+fn write_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32, screen: bool, full_text: bool) {
     if rows == 0 || cols == 0 {
         out(Vec::new());
         return;
@@ -988,7 +996,11 @@ fn write_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32, screen: bool
                     }
                     s.push('\t');
                 }
-                s.push_str(&one_line(&text, 256));
+                if full_text {
+                    json_string(&text, &mut s);
+                } else {
+                    s.push_str(&one_line(&text, 256));
+                }
                 s.push('\n');
             }
         }

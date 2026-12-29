@@ -428,6 +428,7 @@ pub(crate) struct FilterOutput {
     pub destination: Area,
     pub original_destination: Option<Area>,
     pub criteria: FilterCriteria,
+    pub skip_duplicates: bool,
     pub modified: bool,
 }
 
@@ -2369,20 +2370,18 @@ impl Workbook {
         Ok(self.finish_edit())
     }
 
-    pub(crate) fn copy_saved_filter_output(&mut self, source: Area, destination: Area, mask: &str,
-        clauses: Vec<FilterClause>, join: FilterJoin,
-    ) -> Result<usize, String> {
+    fn filter_copy_rows(&self, source: Area, mask: &str) -> Result<Vec<u32>, String> {
         if source.sheet as usize >= self.sheets.len() {
             return Err("The source sheet does not exist.".into());
         }
-        FilterCriteria::validate(source.c1, source.c2, &clauses)?;
-        if source.r1 == source.r2 || clauses.iter().any(|clause| clause.query.is_empty()) {
-            return Err("Add a filter condition before remembering a destination.".into());
-        }
         let rows = Self::selected_copy_rows(source, mask)?;
         if rows.first() != Some(&0) {
-            return Err("A saved filter output must include the table headings.".into());
+            return Err("A filter output must include the table headings.".into());
         }
+        Ok(rows)
+    }
+
+    fn filter_copy_area(source: Area, destination: Area, rows: &[u32]) -> Result<Area, String> {
         let output = Area { r2: destination.r1 + rows.len() as u32 - 1,
             c2: destination.c1 + source.c2 - source.c1, ..destination };
         if output.r2 >= MAX_ROW || output.c2 >= MAX_COL {
@@ -2391,6 +2390,18 @@ impl Workbook {
         if areas_overlap(source, output) {
             return Err("Choose a destination outside the original table.".into());
         }
+        Ok(output)
+    }
+
+    pub(crate) fn copy_saved_filter_output(&mut self, source: Area, destination: Area, mask: &str,
+        clauses: Vec<FilterClause>, join: FilterJoin, skip_duplicates: bool,
+    ) -> Result<usize, String> {
+        FilterCriteria::validate(source.c1, source.c2, &clauses)?;
+        if source.r1 == source.r2 || clauses.iter().any(|clause| clause.query.is_empty()) {
+            return Err("Add a filter condition before remembering a destination.".into());
+        }
+        let rows = self.filter_copy_rows(source, mask)?;
+        let output = Self::filter_copy_area(source, destination, &rows)?;
         let prior = self.filter_outputs.iter().find(|saved| saved.source == source);
         let name = prior.map(|saved| saved.criteria.name.clone()).unwrap_or_default();
         let previous = prior.filter(|saved| saved.destination.same_start(destination));
@@ -2415,7 +2426,7 @@ impl Workbook {
         for area in obsolete { self.wipe(area); }
         let before = self.filter_outputs.clone();
         self.filter_outputs.retain(|saved| saved.source != source);
-        self.filter_outputs.push(FilterOutput { source, destination: output, original_destination, modified: true, criteria: FilterCriteria {
+        self.filter_outputs.push(FilterOutput { source, destination: output, original_destination, modified: true, skip_duplicates, criteria: FilterCriteria {
             name, first_col: source.c1, last_col: source.c2, clauses, join,
         } });
         Ok(self.finish_changes(|changes| Step::FilterOutput { changes, before }))
