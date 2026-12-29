@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-G8VEF0bHa6c+Dnf48fWlTr8i9tiQ26z5El8f9tICLP4=' 'wasm-unsafe-eval'; style-src 'sha256-vY6IPuaLNHO89+yuDXa8s+bx0+o+RL/xpZkvNCGLVbU='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-GuRXO3U2HtfrF4E+5Dx/ilWQw8GhITaoODOTkV9kEms=' 'wasm-unsafe-eval'; style-src 'sha256-vY6IPuaLNHO89+yuDXa8s+bx0+o+RL/xpZkvNCGLVbU='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -898,10 +898,21 @@ const CalcDisplay = (() => {
         const sort = all(field, 'table', 'data-pilot-sort-info').find(isValueSort);
         return sort ? [[name(field), { direction: sortOrder(sort), measure: attr(sort, 'table', 'data-field') }]] : [];
       }));
+      const isManualSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'manual';
+      const fieldManualSort = new Map(axes.flatMap(field => {
+        if (multipleFields || values.length !== 1 || !all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
+        const members = all(field, 'table', 'data-pilot-member');
+        const concealed = member => ['false', '0'].includes(attr(member, 'table', 'display'))
+          || ['false', '0'].includes(attr(member, 'table', 'show-details'));
+        if (!members.length || members.some(concealed)) return [];
+        return [[name(field), new Map(members.map((member, order) => [attr(member, 'table', 'name'), order]))]];
+      }));
       function readSubtotals(field) {
         const levels = all(field, 'table', 'data-pilot-level');
         if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
-        const children = elements(levels[0]).filter(node => !isNameSort(node) && !isValueSort(node));
+        const manual = fieldManualSort.has(name(field));
+        const children = elements(levels[0]).filter(node => !isNameSort(node) && !isValueSort(node)
+          && !(manual && (isManualSort(node) || is(node, 'table', 'data-pilot-members'))));
         if (!children.length) return [];
         const [container] = children;
         const entries = elements(container);
@@ -935,7 +946,7 @@ const CalcDisplay = (() => {
         singleAxis,
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
-        fieldSubtotals, fieldSort, fieldValueSort,
+        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort,
         multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
@@ -1527,6 +1538,11 @@ const CalcDisplay = (() => {
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 const comparePivotLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
+function comparePivotMemberOrder(left, right, order) {
+  if (!order) return 0;
+  return (order.get(left) ?? order.size) - (order.get(right) ?? order.size);
+}
+
 function comparePivotParts(left, right, directions = []) {
   for (let index = 0; index < left.length; index++) {
     const a = left[index], b = right[index];
@@ -1979,6 +1995,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     } else if (preset) {
       const rowDirection = pivotValueDirection(preset, headings[groupIndex], headings[valueIndex]);
       const columnDirection = pivotValueDirection(preset, headings[pivotIndex], headings[valueIndex]);
+      const rowManual = preset.fieldManualSort?.get(headings[groupIndex]);
+      const columnManual = preset.fieldManualSort?.get(headings[pivotIndex]);
       const rowAmounts = new Map(), columnStats = new Map();
       if (rowDirection || columnDirection) {
         for (const [key, members] of groups) {
@@ -1994,9 +2012,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
       }
       const columnAmounts = new Map([...columnStats].map(([key, stats]) => [key, Number(pivotResult(stats, method, true)) || 0]));
-      columns.sort((left, right) => (columnDirection ? columnDirection * (columnAmounts.get(left) - columnAmounts.get(right)) : 0)
+      columns.sort((left, right) => comparePivotMemberOrder(left, right, columnManual)
+        || (columnDirection ? columnDirection * (columnAmounts.get(left) - columnAmounts.get(right)) : 0)
         || direction(pivotIndex) * comparePivotLabels(left, right));
-      orderedGroups = [...groups].sort(([left], [right]) => (rowDirection ? rowDirection * (rowAmounts.get(left) - rowAmounts.get(right)) : 0)
+      orderedGroups = [...groups].sort(([left], [right]) => comparePivotMemberOrder(left, right, rowManual)
+        || (rowDirection ? rowDirection * (rowAmounts.get(left) - rowAmounts.get(right)) : 0)
         || direction(groupIndex) * comparePivotLabels(left, right));
     }
     const measure = headings[valueIndex];
@@ -4060,7 +4080,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
       fixedLayout: !!preset.createdSource,
       defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals, fieldSort: preset.fieldSort,
-      fieldValueSort: preset.fieldValueSort,
+      fieldValueSort: preset.fieldValueSort, fieldManualSort: preset.fieldManualSort,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
         const { headers, rows, method, fields, pageName, selectedPage, extraFields } = result;
@@ -4472,9 +4492,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       Array.from({ length: reportWidth }, (_, column) => text(cell(output.r + offset, output.c + column))));
     const direction = [pivot.fieldSort?.get(field) ?? 1];
     const sortedByValue = pivotValueDirection(pivot, field, pivot.fields[2]);
+    const manual = pivot.fieldManualSort?.get(field);
     const sortValue = stats => Number(pivotResult(stats, pivot.method, true)) || 0;
     const ordered = [...groups.values()].sort((left, right) =>
-      (sortedByValue ? sortedByValue * (sortValue(left.stats) - sortValue(right.stats)) : 0)
+      comparePivotMemberOrder(left.label.text, right.label.text, manual)
+      || (sortedByValue ? sortedByValue * (sortValue(left.stats) - sortValue(right.stats)) : 0)
       || comparePivotParts([left.label], [right.label], direction));
     const totals = emptyPivotStats();
     const amount = stats => {
@@ -4767,18 +4789,22 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const columnDirection = preset.fieldSort?.get(fields[1]) ?? 1;
     const rowSortedByValue = pivotValueDirection(preset, fields[0], fields[2]);
     const columnSortedByValue = pivotValueDirection(preset, fields[1], fields[2]);
+    const rowManual = preset.fieldManualSort?.get(fields[0]);
+    const columnManual = preset.fieldManualSort?.get(fields[1]);
     const orderedRows = rows.slice(0, totals?.bottom ? -1 : rows.length);
-    if (!rowSortedByValue) orderedRows.sort((a, b) => rowDirection * comparePivotLabels(a[0], b[0]));
+    if (!rowSortedByValue) orderedRows.sort((a, b) => comparePivotMemberOrder(a[0], b[0], rowManual)
+      || rowDirection * comparePivotLabels(a[0], b[0]));
     if (totals?.bottom) orderedRows.push(rows.at(-1));
     const sortedColumns = pivotSortColumns(totals?.right ? headers.slice(0, -1) : headers,
-      columnSortedByValue ? null : (left, right) => columnDirection * comparePivotLabels(left, right));
+      columnSortedByValue ? null : (left, right) => comparePivotMemberOrder(left, right, columnManual)
+        || columnDirection * comparePivotLabels(left, right));
     if (totals?.right) sortedColumns.push({ label: headers.at(-1), index: headers.length - 1 });
     const changedMethod = method !== preset.method;
     const changedValue = fields[2] !== preset.fields[2];
     const changedAxes = fields[0] !== preset.fields[0] || fields[1] !== preset.fields[1];
     const changedPageField = pageName !== (preset.page?.name || '');
     const changedPage = changedPageField || selectedPage !== (preset.page?.selected ?? null);
-    if (totals?.bottom || totals?.right || rowSortedByValue || columnSortedByValue
+    if (totals?.bottom || totals?.right || rowSortedByValue || columnSortedByValue || rowManual || columnManual
       || changedAxes || changedMethod || changedValue || changedPage
       || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;

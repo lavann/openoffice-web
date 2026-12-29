@@ -358,10 +358,21 @@ const CalcDisplay = (() => {
         const sort = all(field, 'table', 'data-pilot-sort-info').find(isValueSort);
         return sort ? [[name(field), { direction: sortOrder(sort), measure: attr(sort, 'table', 'data-field') }]] : [];
       }));
+      const isManualSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'manual';
+      const fieldManualSort = new Map(axes.flatMap(field => {
+        if (multipleFields || values.length !== 1 || !all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
+        const members = all(field, 'table', 'data-pilot-member');
+        const concealed = member => ['false', '0'].includes(attr(member, 'table', 'display'))
+          || ['false', '0'].includes(attr(member, 'table', 'show-details'));
+        if (!members.length || members.some(concealed)) return [];
+        return [[name(field), new Map(members.map((member, order) => [attr(member, 'table', 'name'), order]))]];
+      }));
       function readSubtotals(field) {
         const levels = all(field, 'table', 'data-pilot-level');
         if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
-        const children = elements(levels[0]).filter(node => !isNameSort(node) && !isValueSort(node));
+        const manual = fieldManualSort.has(name(field));
+        const children = elements(levels[0]).filter(node => !isNameSort(node) && !isValueSort(node)
+          && !(manual && (isManualSort(node) || is(node, 'table', 'data-pilot-members'))));
         if (!children.length) return [];
         const [container] = children;
         const entries = elements(container);
@@ -395,7 +406,7 @@ const CalcDisplay = (() => {
         singleAxis,
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
-        fieldSubtotals, fieldSort, fieldValueSort,
+        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort,
         multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
         page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
