@@ -1247,7 +1247,7 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
-            | Expr::Func(F::If | F::Index, _) => true,
+            | Expr::Func(F::If | F::Index | F::Indirect | F::Offset, _) => true,
             Expr::Func(function, _) => Self::array_cell_arity(*function).is_some()
                 || Self::lookup_arity(*function).is_some(),
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>

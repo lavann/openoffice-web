@@ -3112,6 +3112,36 @@ fn explicit_index_arrays_keep_whole_selected_rows_and_columns() {
 }
 
 #[test]
+fn explicit_arrays_follow_indirect_and_offset_range_changes() {
+    let mut wb = Workbook::new();
+    for (row, values) in [[1, 2, 3], [4, 5, 6], [7, 8, 9]].iter().enumerate() {
+        for (column, input) in values.iter().enumerate() {
+            wb.set_input(0, row as u32, column as u32, &input.to_string()).unwrap();
+        }
+    }
+    set(&mut wb, "F1", "A1:B2");
+    set(&mut wb, "F2", "0");
+    wb.fill_matrix(0, 0, 6, "=INDIRECT(F1)").unwrap();
+    wb.fill_matrix(0, 3, 6, "=OFFSET(A1;F2;0;2;3)").unwrap();
+    assert_eq!(show(&wb, "H2"), "5");
+    assert_eq!(show(&wb, "I5"), "6");
+    set(&mut wb, "F1", "B2:C3");
+    set(&mut wb, "F2", "1");
+    assert_eq!(show(&wb, "H2"), "9");
+    assert_eq!(show(&wb, "I5"), "9");
+    set(&mut wb, "C3", "99");
+    assert_eq!(show(&wb, "H2"), "99");
+    assert_eq!(show(&wb, "I5"), "99");
+    let error = wb.fill_matrix(0, 9, 12, r#"=INDIRECT("M10:N11")"#).unwrap_err();
+    assert_eq!(error, "The result would overwrite a referenced cell.");
+    assert!(wb.cell(0, 9, 12).is_none());
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing, 0);
+    assert_eq!(show(&reopened.wb, "H2"), "99");
+    assert_eq!(show(&reopened.wb, "I5"), "99");
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [

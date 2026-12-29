@@ -1559,6 +1559,7 @@ impl Workbook {
         self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 })?;
         let mut refs = Vec::new();
         self.collect_refs(&expr, sheet, &mut refs);
+        Self::collect_computed_ranges(&expr, &ctx, &mut refs);
         if refs.iter().any(|a| a.sheet == sheet && a.r1 < row + height && a.r2 >= row
             && a.c1 < col + width && a.c2 >= col)
         {
