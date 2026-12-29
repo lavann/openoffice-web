@@ -230,6 +230,11 @@ pub(crate) struct ImportedAppearance {
     pub format: Fmt,
 }
 
+pub(crate) struct ImportedNote {
+    pub text: String,
+    pub author: String,
+}
+
 // What a cell held before an edit, for undo.
 #[derive(Clone)]
 enum Snap {
@@ -948,6 +953,7 @@ pub struct Workbook {
     pub(crate) imported_appearances: Vec<Option<ImportedAppearance>>,
     pub(crate) imported_cell_styles: FxMap<u64, usize>,
     pub(crate) imported_hidden_columns: FxMap<(u16, u32), ()>,
+    pub(crate) imported_notes: FxMap<u64, ImportedNote>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
@@ -1036,6 +1042,7 @@ impl Workbook {
             imported_appearances: Vec::new(),
             imported_cell_styles: FxMap::default(),
             imported_hidden_columns: FxMap::default(),
+            imported_notes: FxMap::default(),
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
