@@ -4,6 +4,7 @@ pub mod formula;
 pub mod ods;
 pub mod value;
 pub mod workbook;
+mod xlsx;
 pub mod xml;
 pub mod zip;
 
@@ -62,6 +63,7 @@ struct LoadNote {
     compared: usize,
     differing: usize,
     unsupported: usize,
+    replaced_formulas: usize,
 }
 
 thread_local! {
@@ -161,30 +163,45 @@ pub extern "C" fn wb_new() {
 pub unsafe extern "C" fn wb_load(ptr: *const u8, len: usize) -> i32 {
     let bytes = if ptr.is_null() { &[][..] } else { std::slice::from_raw_parts(ptr, len) };
     match ods::load(bytes) {
-        Ok(mut loaded) => {
-            sync_now(&mut loaded.wb);
-            // Refresh the clock-sensitive formulas and their dependants after loading.
-            loaded.wb.tracking = false;
-            loaded.wb.recalc();
-            loaded.wb.tracking = true;
-            ORIGINAL.with(|o| {
-                *o.borrow_mut() = Some(ods::Original { package: bytes.to_vec(), sheets: loaded.wb.sheets.len() })
-            });
-            NOTE.with(|n| {
-                *n.borrow_mut() = Some(LoadNote {
-                    compared: loaded.compared,
-                    differing: loaded.differing,
-                    unsupported: loaded.unsupported,
-                })
-            });
-            WB.with(|w| *w.borrow_mut() = loaded.wb);
-            1
+        Ok(loaded) => {
+            let original = ods::Original { package: bytes.to_vec(), sheets: loaded.wb.sheets.len() };
+            install_workbook(loaded, Some(original), 0)
         }
         Err(msg) => {
             out(msg.into_bytes());
             0
         }
     }
+}
+
+/// Imports an XLSX file into an independent ODS working copy.
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_load_xlsx(ptr: *const u8, len: usize) -> i32 {
+    let bytes = if ptr.is_null() { &[][..] } else { std::slice::from_raw_parts(ptr, len) };
+    match xlsx::load(bytes) {
+        Ok((loaded, replaced)) => install_workbook(loaded, None, replaced),
+        Err(error) => {
+            out(error.into_bytes());
+            0
+        }
+    }
+}
+
+fn install_workbook(mut loaded: ods::Loaded, original: Option<ods::Original>, replaced_formulas: usize) -> i32 {
+    sync_now(&mut loaded.wb);
+    loaded.wb.tracking = false;
+    loaded.wb.recalc();
+    loaded.wb.tracking = true;
+    ORIGINAL.with(|slot| *slot.borrow_mut() = original);
+    NOTE.with(|slot| {
+        *slot.borrow_mut() = Some(LoadNote {
+            compared: loaded.compared, differing: loaded.differing, unsupported: loaded.unsupported, replaced_formulas,
+        });
+    });
+    WB.with(|slot| *slot.borrow_mut() = loaded.wb);
+    1
 }
 
 /// Build a standalone analysis snapshot without touching the open document or its history.
@@ -551,8 +568,8 @@ pub extern "C" fn wb_info() {
     NOTE.with(|n| {
         if let Some(n) = n.borrow().as_ref() {
             s.push_str(&format!(
-                ",\"load\":{{\"compared\":{},\"differing\":{},\"unsupported\":{}}}",
-                n.compared, n.differing, n.unsupported
+                ",\"load\":{{\"compared\":{},\"differing\":{},\"unsupported\":{},\"replacedFormulas\":{}}}",
+                n.compared, n.differing, n.unsupported, n.replaced_formulas
             ));
         }
     });

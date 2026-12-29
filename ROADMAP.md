@@ -17,7 +17,9 @@ running copy of OpenOffice are used only to check the result.
 | 5 Scale | Reduce memory per cell and keep the interface responsive during calculation | Measured on the 300,000-line demo and a full-size sheet | Verified on target workloads | |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | Compared with OpenOffice on its own test files | In progress | |
 
-Can be added at any stage: opening encrypted files, and importing `.xlsx`.
+Basic `.xlsx` import opens typed worksheets and supported formulas, then saves
+an independent ODS working copy. Wider Excel import coverage and opening
+encrypted files remain open.
 
 ## Known gaps today
 

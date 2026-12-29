@@ -1412,24 +1412,27 @@
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
     const t0 = performance.now();
-    const { result: ok, text: error } = await send('wb_load', data);
+    const xlsx = /\.xlsx$/i.test(file.name);
+    const { result: ok, text: error } = await send(xlsx ? 'wb_load_xlsx' : 'wb_load', data);
     if (version !== documentVersion) return;
     const took = performance.now() - t0;
     if (!ok) {
       say(`Could not open ${file.name}. ${error} The workbook on screen is unchanged.`, true);
       return;
     }
-    const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
-    if (version !== documentVersion) return;
     let loadedDisplay = null;
-    try {
-      loadedDisplay = await CalcDisplay.load(...streams.map(stream => stream.text));
-    } catch (error) {
-      console.warn('Could not read spreadsheet display styles', error);
+    if (!xlsx) {
+      const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
+      if (version !== documentVersion) return;
+      try {
+        loadedDisplay = await CalcDisplay.load(...streams.map(stream => stream.text));
+      } catch (error) {
+        console.warn('Could not read spreadsheet display styles', error);
+      }
     }
     if (version !== documentVersion) return;
     display = loadedDisplay;
-    await reset(file.name.replace(/\.ots$/i, '.ods'));
+    await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'));
     const check = info.load || {};
     let note = '';
     if (check.compared) {
@@ -1438,6 +1441,10 @@
         : ` All ${int(check.compared)} recalculated results match the values stored in the file.`;
     }
     if (check.unsupported) note += ` ${int(check.unsupported)} formulas were not checked (unsupported features, changing values or their dependants).`;
+    if (xlsx && check.replacedFormulas) {
+      note += ` ${int(check.replacedFormulas)} unavailable Excel formulas were imported with their stored values where available.`;
+    }
+    if (xlsx) note += ' Save this working copy as ODS.';
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
 

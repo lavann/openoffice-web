@@ -546,7 +546,10 @@ This check found more defects, all fixed and now tests:
 | 5 Scale | Less memory per cell; calculation off the main thread | Verified on target workloads |
 | 6 Analysis | Filters, subtotals, charts, pivot tables, comments, validation | In progress |
 
-Encrypted files and `.xlsx` import can be added at any stage.
+Open an `.xlsx` file to import its worksheets, typed cell values, supported
+formulas and workbook-level range names. Basic date and percentage formats
+carry over. Save the result as a separate ODS file. Advanced Excel formatting
+and workbook objects remain open, along with encrypted files.
 
 ### Reproduce the 28 December build
 
