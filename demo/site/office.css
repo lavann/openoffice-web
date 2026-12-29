@@ -49,7 +49,13 @@ a:focus-visible { outline: 3px solid #006d57; outline-offset: 4px; }
 .status { color: #4a605a; font-size: .78rem; font-weight: 680; background: #edf1ed; border-radius: 10rem; padding: .2rem .62rem; }
 .calc { --icon-bg: #c8ebbb; --icon-ink: #174638; background: #e5f4df; border-color: #94c4a6; }
 .live { color: #1e573e; background: #c8ebbb; }
-.writer { --icon-bg: #e4ebfa; --icon-ink: #2f4d87; }
+.writer { --icon-bg: #d5e3fa; --icon-ink: #2f4d87; background: #edf3fe; border-color: #a6bfe4; }
+.writer .live { color: #284c83; background: #d5e3fa; }
+.writer .launch { background: #244d89; }
+.writer .launch:hover { background: #193861; }
+.tile:has(.launch) { display: flex; flex-direction: column; align-items: flex-start; }
+.tile:has(.launch) .tile-top { width: 100%; }
+.tile:has(.launch) p { flex-grow: 1; }
 .impress { --icon-bg: #ffeadc; --icon-ink: #894027; }
 .draw { --icon-bg: #f9e6ee; --icon-ink: #883b62; }
 .math { --icon-bg: #ece5fa; --icon-ink: #614393; }

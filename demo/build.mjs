@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { calcPage, calcScript, calcStyle } from '../calc/web-assets.mjs';
@@ -20,6 +22,9 @@ for (const name of ['Dockerfile', 'nginx.conf']) {
 for (const name of ['LICENSE', 'NOTICE']) {
   copyFileSync(new URL(`../${name}`, import.meta.url), join(site, name));
 }
+
+const writerBuild = fileURLToPath(new URL('../writer/build.mjs', import.meta.url));
+execFileSync(process.execPath, [writerBuild, join(site, 'apps', 'writer')], { stdio: 'inherit' });
 
 const calc = join(site, 'apps', 'calc');
 mkdirSync(calc, { recursive: true });

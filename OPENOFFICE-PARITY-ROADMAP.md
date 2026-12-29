@@ -2,6 +2,10 @@
 
 This roadmap follows the Calc milestone with an offline browser implementation of the Apache OpenOffice workflows in the Wayfinder specification. Apache OpenOffice 4.1.17 is the reference for the current parity checks. [Apache OpenOffice product description](https://www.openoffice.org/product/index.html) · [Wayfinder inputs](README.md#inputs)
 
+The [first Writer release](writer/README.md) covers the editing and review
+workflows below. Broader page layout and tracked-change compatibility remain
+part of the parity work.
+
 | Order | Workstream | What to verify |
 | --- | --- | --- |
 | 1 | Shared document foundation and Calc compatibility | Reuse local OpenDocument loading, saving, recovery, undo, printing and accessibility. Extend Calc coverage for custom formats, array and reference edge cases, advanced pivots and validations, and Excel interoperability. |
