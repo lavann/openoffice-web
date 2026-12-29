@@ -661,7 +661,7 @@ pub unsafe extern "C" fn wb_numeric_validation(
 ) -> i32 {
     let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
     let ([condition, title, message], Some(alert)) = (fields.as_slice(), ValidationAlert::from_index(alert)) else {
-        return count_or_error(Err("Invalid numeric validation.".into()));
+        return count_or_error(Err("Invalid validation alert.".into()));
     };
     let rule = ValidationRule {
         condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
@@ -858,6 +858,22 @@ pub unsafe extern "C" fn wb_set_in_range_list(sheet: u32, row: u32, col: u32,
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.set_input_in_range_list(sheet as u16, row, col, text, area(source, r1, c1, r2, c2), allow_empty != 0)
+    }))
+}
+
+/// Checks proposed input against an absolute range list without storing it.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_range_input(sheet: u32, row: u32, col: u32,
+    source: u32, r1: u32, c1: u32, r2: u32, c2: u32, allow_empty: u32, ptr: *const u8, len: usize,
+) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.check_input_in_range_list(sheet as u16, row, col, input(ptr, len), area(source, r1, c1, r2, c2),
+            allow_empty != 0)?;
+        Ok(0)
     }))
 }
 

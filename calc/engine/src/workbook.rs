@@ -1562,10 +1562,17 @@ impl Workbook {
     pub fn set_input_in_range_list(&mut self, sheet: u16, row: u32, col: u32, text: &str,
         list: Area, allow_empty: bool,
     ) -> Result<usize, String> {
+        self.check_input_in_range_list(sheet, row, col, text, list, allow_empty)?;
+        self.set_input(sheet, row, col, text)
+    }
+
+    pub(crate) fn check_input_in_range_list(&self, sheet: u16, row: u32, col: u32, text: &str,
+        list: Area, allow_empty: bool,
+    ) -> Result<(), String> {
         self.check_editable(sheet, row, col)?;
         let input = self.classify(sheet, text);
         if matches!(input, Input::Empty) && allow_empty {
-            return self.set_input(sheet, row, col, text);
+            return Ok(());
         }
         let mut values = self.range_list_values(list)?;
         let candidate = match input {
@@ -1574,11 +1581,10 @@ impl Workbook {
             _ => None,
         };
         let found = candidate.is_some_and(|candidate| values.any(|value| RangeListValue::from(value).as_ref() == Some(&candidate)));
-        drop(values);
         if !found {
             return Err("Enter a value from the allowed range.".into());
         }
-        self.set_input(sheet, row, col, text)
+        Ok(())
     }
 
     pub(crate) fn validation_formula_text(&self, source: &str, from_file: bool, rows: i32, cols: i32) -> Result<String, String> {
@@ -1987,9 +1993,10 @@ impl Workbook {
             return Err("Use a title of up to 255 characters and a message of up to 4,000 characters.".into());
         }
         if rule.alert != ValidationAlert::Stop && !(rule.condition.starts_with("cell-content-is-whole-number()")
-            || rule.condition.starts_with("cell-content-is-decimal-number()"))
+            || rule.condition.starts_with("cell-content-is-decimal-number()")
+            || rule.condition.starts_with("cell-content-is-in-list([") && rule.condition.ends_with("])"))
         {
-            return Err("Warning and Information alerts are available for numeric rules.".into());
+            return Err("Warning and Information alerts are available for numeric rules and lists from cells.".into());
         }
         let rule = Rc::new(rule);
         let mut changes = Vec::with_capacity(count as usize);

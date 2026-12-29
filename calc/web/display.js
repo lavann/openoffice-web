@@ -284,7 +284,8 @@ const CalcDisplay = (() => {
         baseAddress: attr(definition, 'table', 'base-cell-address'),
         allowEmpty: attr(definition, 'table', 'allow-empty-cell') !== 'false',
         stop: mode === 'stop',
-        advice: /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)
+        advice: (/cell-content-is-(?:whole|decimal)-number\(\)/.test(rule)
+          || /^cell-content-is-in-list\(\s*\[/.test(rule))
           && (mode === 'warning' || mode === 'information') ? mode : '',
         title: error && attr(error, 'table', 'title'),
       });
