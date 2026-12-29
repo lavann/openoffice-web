@@ -58,7 +58,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   two-axis pivots update values, labels and
   aggregation in place, can exchange row and column fields, replace a single
   value field and resize when the
-  additional report cells are clear. Column, horizontal bar and
+  additional report cells are clear. Refresh recalculates native row and column
+  grand totals and preserves any Filter header. Column, horizontal bar and
   line charts can be inserted into the current workbook or exported as native ODS
   objects. Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Imported numeric Warning

@@ -270,12 +270,12 @@ const CalcDisplay = (() => {
       const method = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' }
         [attr(values[0], 'table', 'function')];
       if (!method || all(source, 'table', 'filter').length) return [];
+      const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
         source: attr(source, 'table', 'cell-range-address'),
-        target: attr(table, 'table', 'grand-total') === 'none'
-          && attr(table, 'table', 'show-filter-button') === 'false'
-          ? attr(table, 'table', 'target-range-address') : '',
+        target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
+        grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows[0], columns[0], values[0]].map(field => attr(field, 'table', 'source-field-name')),
         method,
       }];

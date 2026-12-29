@@ -2,6 +2,16 @@
 
 const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
 
+const emptyPivotStats = () => ({ count: 0, total: 0, min: Infinity, max: -Infinity });
+
+function combinePivotStats(target, source) {
+  target.count += source.count;
+  target.total += source.total;
+  target.min = Math.min(target.min, source.min);
+  target.max = Math.max(target.max, source.max);
+  return target;
+}
+
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
@@ -139,6 +149,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const grouped = groupIndex >= 0;
     pivot.disabled = value.disabled = operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
+    const totals = pivotIndex >= 0 ? preset?.grandTotals : null;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
     if (!matchesRow) {
@@ -174,7 +185,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (!groups.has(key)) groups.set(key, new Map());
       const groupStats = groups.get(key);
       if (!groupStats.has(category)) {
-        groupStats.set(category, { count: 0, total: 0, min: Infinity, max: -Infinity });
+        groupStats.set(category, emptyPivotStats());
       }
       const stats = groupStats.get(category), amount = row[valueIndex].number;
       if (amount !== null) {
@@ -190,32 +201,47 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     copyButton.disabled = !copyFilter || !currentMask;
     largest = 0;
     const columns = Array.from(categories);
-    if (columns.length > 1024 || groups.size * columns.length > 5000000) {
+    const width = columns.length + 1 + Number(!!totals?.right);
+    if (width > 1024 || (groups.size + Number(!!totals?.bottom)) * width > 5000000) {
       status.textContent = 'Too many pivot cells. Filter the data or choose a field with fewer values.';
       table.replaceChildren();
       return;
     }
+    const columnTotals = totals?.bottom ? columns.map(emptyPivotStats) : null;
+    const showAggregate = stats => {
+      let result = stats.total;
+      if (method === 'Count') result = stats.count;
+      if (method === 'Average') result = stats.total / stats.count;
+      if (method === 'Min') result = stats.min;
+      if (method === 'Max') result = stats.max;
+      const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
+      largest = Math.max(largest, Math.abs(Number(shown)));
+      return shown;
+    };
     for (const [key, values] of groups) {
       const fields = [key];
-      for (const column of columns) {
+      const rowTotal = totals?.right ? emptyPivotStats() : null;
+      for (const [index, column] of columns.entries()) {
         const stats = values.get(column);
         if (!stats) {
           fields.push('');
           continue;
         }
-        let result = stats.total;
-        if (method === 'Count') result = stats.count;
-        if (method === 'Average') result = stats.total / stats.count;
-        if (method === 'Min') result = stats.min;
-        if (method === 'Max') result = stats.max;
-        const shown = Number.isFinite(result) ? String(Number(result.toPrecision(15))) : '';
-        largest = Math.max(largest, Math.abs(Number(shown)));
-        fields.push(shown);
+        if (columnTotals) combinePivotStats(columnTotals[index], stats);
+        if (rowTotal) combinePivotStats(rowTotal, stats);
+        fields.push(showAggregate(stats));
       }
+      if (rowTotal) fields.push(showAggregate(rowTotal));
       rows.push(fields);
+    }
+    if (columnTotals && groups.size) {
+      const row = [totals.bottomLabel || 'Total Result', ...columnTotals.map(showAggregate)];
+      if (totals.right) row.push(showAggregate(columnTotals.reduce(combinePivotStats, emptyPivotStats())));
+      rows.push(row);
     }
     headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
       ? [method + ' of ' + headings[valueIndex]] : columns)] : headings;
+    if (totals?.right) headers.push(totals.rightLabel || 'Total Result');
     output = rows;
     numericValues = numbers;
     page = 0;
@@ -339,7 +365,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         const type = grouped && row >= 0 && i > 0 ? 'n' : 't';
         return type + field.replace(/[\r\n\t\f]/g, ' ');
       }).join('\t');
-      const data = [encode(headers, -1), ...output.map(encode)].join('\n');
+      // New pivot exports use the existing layout without grand totals.
+      const trimRight = withSource && preset?.grandTotals?.right;
+      const exportHeaders = trimRight ? headers.slice(0, -1) : headers;
+      const exportRows = withSource && preset?.grandTotals?.bottom ? output.slice(0, -1) : output;
+      const data = [encode(exportHeaders, -1), ...exportRows.map((row, index) => encode(trimRight ? row.slice(0, -1) : row, index))].join('\n');
       if (!withSource) {
         await saveOds(data, chart ? { chart: Number($('chartExportType').value || '0') } : undefined);
         return;
