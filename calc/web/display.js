@@ -792,20 +792,28 @@ const CalcDisplay = (() => {
       const raw = attr(scaleProperties, 'chart', name);
       return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
     };
-    const scaleEditable = !!axes[1] && ['chart:bar', 'chart:line'].includes(chartClass) && (!scaleName || !!scaleStyle);
+    const hasValueScale = !!axes[1] && ['chart:bar', 'chart:line', 'chart:area'].includes(chartClass)
+      && (!scaleName || !!scaleStyle);
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
     const series = seriesNodes.map(node => ({
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
     })).filter(item => item.values);
+    const sameSeriesType = seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass);
+    const area = chartClass === 'chart:area' && sameSeriesType
+      && !['true', '1'].includes(attr(properties, 'chart', 'percentage')) ? {
+        stacked: ['true', '1'].includes(attr(properties, 'chart', 'stacked')),
+        useZero: attr(properties, 'chart', 'treat-empty-cells') === 'use-zero',
+      } : null;
     const data = embeddedChartData(chart);
     const categoryAddress = categories ? attr(categories, 'table', 'cell-range-address') : '';
     return {
       title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
       axisTitles: axisTitles.map(chartTitleText),
-      valueScale: scaleEditable ? {
+      scaleEditable: hasValueScale && chartClass !== 'chart:area',
+      valueScale: hasValueScale ? {
         minimum: scaleNumber('minimum'), maximum: scaleNumber('maximum'), interval: scaleNumber('interval-major'),
         reversed: ['true', '1'].includes(attr(scaleProperties, 'chart', 'reverse-direction')),
         logarithmic: ['true', '1'].includes(attr(scaleProperties, 'chart', 'logarithmic')),
@@ -813,8 +821,8 @@ const CalcDisplay = (() => {
       axesEditable: ['chart:bar', 'chart:line'].includes(chartClass) && axes.every(Boolean)
         && axisTitles.every(item => !item || !attr(item, 'table', 'cell-range')),
       kind: columns ? 'column' : chartClass.split(':').at(-1),
-      kindEditable: ['chart:bar', 'chart:line'].includes(chartClass)
-        && seriesNodes.every(node => !attr(node, 'chart', 'class') || attr(node, 'chart', 'class') === chartClass),
+      kindEditable: ['chart:bar', 'chart:line'].includes(chartClass) && sameSeriesType,
+      area,
       categories: categoryAddress,
       embeddedVector: data.vector,
       usesEmbeddedTable: [categoryAddress, ...series.flatMap(({ values, label }) => [values, label])]
