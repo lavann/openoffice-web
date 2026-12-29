@@ -816,7 +816,7 @@ const CalcDisplay = (() => {
         logarithmic: ['true', '1'].includes(attr(properties, 'chart', 'logarithmic')),
       };
     };
-    const hasValueScale = !!axes[1] && ['chart:bar', 'chart:line', 'chart:area', 'chart:scatter'].includes(chartClass)
+    const hasValueScale = !!axes[1] && ['chart:bar', 'chart:line', 'chart:area', 'chart:scatter', 'chart:radar'].includes(chartClass)
       && (!scaleName || !!scaleStyle);
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
@@ -834,24 +834,26 @@ const CalcDisplay = (() => {
     const data = embeddedChartData(chart);
     const categoryAddress = categories ? attr(categories, 'table', 'cell-range-address') : '';
     const xy = chartClass === 'chart:scatter' && sameSeriesType && series.length === 1 && !!series[0].domain;
-    const xyStyleName = xy && attr(seriesNodes[0], 'chart', 'style-name');
-    const xyStyle = xyStyleName && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === xyStyleName);
-    const xyGraphic = elements(xyStyle).find(item => is(item, 'style', 'graphic-properties'));
-    const xyProperties = elements(xyStyle).find(item => is(item, 'style', 'chart-properties'));
-    const scatter = xy ? {
-      connected: attr(xyGraphic, 'draw', 'stroke') !== 'none',
-      marks: (attr(xyProperties, 'chart', 'symbol-type') || attr(properties, 'chart', 'symbol-type')) !== 'none',
-      symbol: attr(xyProperties, 'chart', 'symbol-name'),
-      width: measure(attr(xyProperties, 'chart', 'symbol-width')),
-      height: measure(attr(xyProperties, 'chart', 'symbol-height')),
-      lineWidth: measure(attr(xyGraphic, 'svg', 'stroke-width')),
+    const net = chartClass === 'chart:radar' && sameSeriesType && series.length === 1
+      && !['true', '1'].includes(attr(properties, 'chart', 'stacked'));
+    const seriesStyleName = (xy || net) && attr(seriesNodes[0], 'chart', 'style-name');
+    const seriesStyle = seriesStyleName && all(doc, 'style', 'style').find(item => attr(item, 'style', 'name') === seriesStyleName);
+    const graphic = elements(seriesStyle).find(item => is(item, 'style', 'graphic-properties'));
+    const seriesProperties = elements(seriesStyle).find(item => is(item, 'style', 'chart-properties'));
+    const seriesAppearance = xy || net ? {
+      connected: attr(graphic, 'draw', 'stroke') !== 'none',
+      marks: (attr(seriesProperties, 'chart', 'symbol-type') || attr(properties, 'chart', 'symbol-type')) !== 'none',
+      symbol: attr(seriesProperties, 'chart', 'symbol-name'),
+      width: measure(attr(seriesProperties, 'chart', 'symbol-width')),
+      height: measure(attr(seriesProperties, 'chart', 'symbol-height')),
+      lineWidth: measure(attr(graphic, 'svg', 'stroke-width')),
       skipMissing: attr(properties, 'chart', 'treat-empty-cells') === 'ignore',
-      ink: colour(attr(xyGraphic, 'draw', 'fill-color')),
-      line: colour(attr(xyGraphic, 'svg', 'stroke-color')),
+      ink: colour(attr(graphic, 'draw', 'fill-color')),
+      line: colour(attr(graphic, 'svg', 'stroke-color')),
     } : null;
-    const domainStyle = scatter && all(doc, 'style', 'style')
+    const domainStyle = xy && all(doc, 'style', 'style')
       .find(item => attr(item, 'style', 'name') === attr(axes[0], 'chart', 'style-name'));
-    const domainScale = scatter ? axisScale(elements(domainStyle).find(item => is(item, 'style', 'chart-properties'))) : null;
+    const domainScale = xy ? axisScale(elements(domainStyle).find(item => is(item, 'style', 'chart-properties'))) : null;
     return {
       title: chartTitleText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
@@ -864,7 +866,8 @@ const CalcDisplay = (() => {
       kindEditable: ['chart:bar', 'chart:line'].includes(chartClass) && sameSeriesType,
       area,
       pie: chartClass === 'chart:circle' && sameSeriesType && series.length === 1,
-      scatter,
+      scatter: xy ? seriesAppearance : null,
+      radar: net ? seriesAppearance : null,
       domainScale,
       categories: categoryAddress,
       embeddedVector: data.vector,

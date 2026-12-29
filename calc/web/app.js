@@ -2318,7 +2318,7 @@
   async function loadSheetChart(object, owner, current) {
     try {
       const chart = await linkedChart(object);
-      if ((!chart.kindEditable && !chart.area && !chart.pie && !chart.scatter) || !chart.series.length
+      if ((!chart.kindEditable && !chart.area && !chart.pie && !chart.scatter && !chart.radar) || !chart.series.length
         || sheetChartImages.get(object.path) !== current) return;
       const { categories, series } = await chartVectors(chart, owner);
       if (sheetChartImages.get(object.path) !== current) return;
@@ -2326,6 +2326,7 @@
       if (!plot.values.length) return;
       if (chart.pie) current.image = pieChartGraphic(chart, object, series[0], categories);
       else if (chart.scatter) current.image = scatterChartGraphic(chart, object, series[0]);
+      else if (chart.radar) current.image = radarChartGraphic(chart, object, series[0], plot, categories);
       else if (chart.kind === 'bar') current.image = horizontalChartGraphic(chart, object, series, plot, categories);
       else current.image = chartGraphic(chart, object, series, plot, categories);
       current.title = chart.title || object.name || 'Chart';
@@ -2631,6 +2632,22 @@
     return { unit, ticks };
   }
 
+  function paintChartPoint(context, x, y, style) {
+    const halfWidth = clamp(style.width || 8, 2, 30) / 2;
+    const halfHeight = clamp(style.height || 8, 2, 30) / 2;
+    context.beginPath();
+    if (style.symbol === 'diamond') {
+      context.moveTo(x, y - halfHeight);
+      context.lineTo(x + halfWidth, y);
+      context.lineTo(x, y + halfHeight);
+      context.lineTo(x - halfWidth, y);
+      context.closePath();
+    } else if (style.symbol === 'square') {
+      context.rect(x - halfWidth, y - halfHeight, 2 * halfWidth, 2 * halfHeight);
+    } else context.ellipse(x, y, halfWidth, halfHeight, 0, 0, 2 * Math.PI);
+    context.fill();
+  }
+
   function scatterChartGraphic(chart, object, series) {
     const canvas = document.createElement('canvas');
     canvas.className = 'line-chart';
@@ -2697,22 +2714,10 @@
       context.restore();
     }
     context.fillStyle = chart.scatter.ink || chartSeriesColours[0];
-    const halfWidth = clamp(chart.scatter.width || 8, 2, 30) / 2;
-    const halfHeight = clamp(chart.scatter.height || 8, 2, 30) / 2;
     for (const point of chart.scatter.marks ? valid : []) {
       const px = x(point.x), py = y(point.y);
       if (px < left || px > right || py < top || py > bottom) continue;
-      context.beginPath();
-      if (chart.scatter.symbol === 'diamond') {
-        context.moveTo(px, py - halfHeight);
-        context.lineTo(px + halfWidth, py);
-        context.lineTo(px, py + halfHeight);
-        context.lineTo(px - halfWidth, py);
-        context.closePath();
-      } else if (chart.scatter.symbol === 'square') {
-        context.rect(px - halfWidth, py - halfHeight, 2 * halfWidth, 2 * halfHeight);
-      } else context.ellipse(px, py, halfWidth, halfHeight, 0, 0, 2 * Math.PI);
-      context.fill();
+      paintChartPoint(context, px, py, chart.scatter);
     }
     context.fillStyle = '#263140';
     context.font = '13px system-ui';
@@ -2721,6 +2726,69 @@
     context.translate(14, (top + bottom) / 2);
     context.rotate(-Math.PI / 2);
     context.fillText(chart.axisTitles[1] || 'Y', 0, 0, bottom - top);
+    return canvas;
+  }
+
+  function radarChartGraphic(chart, object, series, plot, categories) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'line-chart';
+    canvas.width = 640;
+    canvas.height = 278;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', chart.title || object.name || 'Radar chart');
+    const context = canvas.getContext('2d');
+    const count = series.values.length;
+    const centreX = 320, centreY = 139, radius = 100;
+    const angles = Array.from({ length: count }, (_, index) => -Math.PI / 2 - 2 * Math.PI * index / count);
+    const position = (angle, length) => [centreX + Math.cos(angle) * length, centreY + Math.sin(angle) * length];
+    const outline = length => {
+      context.beginPath();
+      angles.forEach((angle, index) => {
+        if (!index) context.moveTo(...position(angle, length));
+        else context.lineTo(...position(angle, length));
+      });
+      context.closePath();
+      context.stroke();
+    };
+    context.strokeStyle = '#e1e7ed';
+    for (const proportion of [0.25, 0.5, 0.75, 1]) outline(radius * proportion);
+    context.font = '11px system-ui';
+    context.textBaseline = 'middle';
+    context.fillStyle = '#263140';
+    const step = Math.max(1, Math.ceil(count / 12));
+    angles.forEach((angle, index) => {
+      context.beginPath();
+      context.moveTo(centreX, centreY);
+      context.lineTo(...position(angle, radius));
+      context.stroke();
+      if (index % step !== 0) return;
+      const [x, y] = position(angle, radius + 14);
+      context.textAlign = x < centreX - 10 ? 'right' : x > centreX + 10 ? 'left' : 'center';
+      context.fillText(categories[index]?.text || String(index + 1), x, y, 154);
+    });
+    const points = series.values.map((cell, index) => {
+      const value = plot.pointValue(cell);
+      return value === null ? null : position(angles[index], clamp(plot.unit(value), 0, 1) * radius);
+    });
+    if (chart.radar.connected) {
+      context.strokeStyle = chart.radar.line || chartSeriesColours[0];
+      context.lineWidth = clamp(chart.radar.lineWidth || 2, 0.5, 12);
+      context.beginPath();
+      for (const [index, point] of points.entries()) {
+        if (!point) continue;
+        const next = points[(index + 1) % count];
+        if (!next) continue;
+        context.moveTo(...point);
+        context.lineTo(...next);
+      }
+      context.stroke();
+    }
+    context.fillStyle = chart.radar.ink || chartSeriesColours[0];
+    if (chart.radar.marks) {
+      for (const point of points) {
+        if (point) paintChartPoint(context, point[0], point[1], chart.radar);
+      }
+    }
     return canvas;
   }
 
@@ -2806,6 +2874,11 @@
         if (chart.scatter) {
           bars.append(scatterChartGraphic(chart, object, series[0]), chartDataTable(chart, series, [], count));
           status.textContent = 'XY scatter preview of the first 500 points.';
+          return;
+        }
+        if (chart.radar) {
+          bars.append(radarChartGraphic(chart, object, series[0], plot, categories), chartDataTable(chart, series, categories, count));
+          status.textContent = 'Radar preview of the first 500 points.';
           return;
         }
         if ((!chart.area && !['column', 'line', 'bar'].includes(chart.kind)) || (chart.area && !values.length)) {
