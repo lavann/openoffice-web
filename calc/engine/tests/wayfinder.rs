@@ -4729,3 +4729,25 @@ fn find_and_replace_are_ordered_scoped_and_one_undo() {
     wb.sheets[0].protected=true;
     assert!(wb.replace_text(area,"blue","",0).is_err());
 }
+
+// Wayfinder specification p. 13. OpenFormula section 6.16.
+#[test]
+fn real_trigonometry_keeps_quadrants_and_array_shapes() {
+    let mut wb = Workbook::new();
+    for (expression,expected) in [
+        ("=ACOT(-1)", std::f64::consts::PI*0.75), ("=SINH(ASINH(-2))", -2.0),
+        ("=COSH(ACOSH(2))", 2.0), ("=ACOTH(COTH(-2))", -2.0),
+        ("=ATANH(TANH(1))", 1.0), ("=COT(PI()/4)",1.0),
+        ("=CSCH(1)*SINH(1)",1.0), ("=SECH(1)*COSH(1)",1.0), ("=SEC(1)*COS(1)",1.0),
+    ] {
+        set(&mut wb,"A1",expression);
+        assert!(matches!(wb.value_at(0,0,0),Value::Num(v) if (v-expected).abs()<1e-12),"{expression}");
+    }
+    set(&mut wb,"A1","=CSCH(0)");
+    assert_eq!(show(&wb,"A1"),"#NUM!");
+    set(&mut wb,"A1","0");
+    set(&mut wb,"A2","1");
+    wb.fill_matrix(0,0,1,"=COSH(A1:A2)").unwrap();
+    assert_eq!(show(&wb,"B1"),"1");
+    assert!(matches!(wb.value_at(0,1,1),Value::Num(v) if (v-1.0_f64.cosh()).abs()<1e-12));
+}
