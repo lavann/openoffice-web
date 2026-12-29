@@ -4588,3 +4588,38 @@ fn conditional_targets_are_shared_and_undoable() {
     let xml = zip::Zip::open(&bytes).unwrap().read("styles.xml", 100000).unwrap().unwrap();
     assert!(!String::from_utf8(xml).unwrap().contains("Good"));
 }
+
+// Wayfinder pp. 157–158, E0327/E0333/E0334/E0336. One preview, one insertion.
+#[test]
+fn wizard_preview_and_insert_share_orientation_order_and_elements() {
+    let mut book = Workbook::new();
+    let area = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 3 };
+    let input = ["Sales", "Quarter", "Amount", "rtlvgdf", "2,1", "1.5"].join("\0");
+    let links = ["Sheet1.B1:.D1", "Sheet1.A3", "Sheet1.B3:.D3", "", "Sheet1.B4:.D4"];
+    let linked = format!("{input}\0{}", links.join("\0"));
+    let custom = ods::preview_chart(&book, area, 1, &linked).unwrap();
+    assert!(custom.contains("Sheet1.B4:.D4"));
+    assert_eq!(custom.matches("chart:label-cell-address").count(), 1);
+    assert!(ods::preview_chart(&book, area, 1, &linked.replace(".D4", ".C4")).is_err());
+    let xml = ods::preview_chart(&book, area, 1, &input).unwrap();
+    assert!(xml.contains("chart:series-source=\"rows\""));
+    assert!(xml.find("Sheet1.B3:.D3").unwrap() < xml.find("Sheet1.B2:.D2").unwrap());
+    assert!(xml.contains("chart:label-cell-address=\"Sheet1.A3\""));
+    for tag in ["chart:legend", "chart:grid", "chart:regression-curve", "chart:error-indicator", "chart:data-label-number"] {
+        assert!(xml.contains(tag), "{tag}");
+    }
+    assert!(book.undo().is_none());
+    assert!(ods::insert_chart(None, &mut book, area, 1, &["Bad", "", "", "rtl", "1,1", "0"].join("\0")).is_err());
+    assert!(book.undo().is_none());
+    ods::insert_chart(None, &mut book, area, 1, &input).unwrap();
+    let package = ods::save(&book);
+    let saved = zip::Zip::open(&package).unwrap().read("HartChart1/content.xml", 100000).unwrap().unwrap();
+    assert_eq!(xml.as_bytes(), saved);
+    book.undo().unwrap();
+    assert!(zip::Zip::open(&ods::save(&book)).unwrap().read("HartChart1/content.xml", 100000).unwrap().is_none());
+    book.redo().unwrap();
+    let single = Area { r2: 2, c2: 0, ..area };
+    let plain = ods::preview_chart(&book, single, 0, &["", "", "", "", "0", "0"].join("\0")).unwrap();
+    assert!(plain.contains("Sheet1.A1:.A3"));
+    assert!(!plain.contains("chart:categories") && !plain.contains("chart:label-cell-address") && !plain.contains("chart:legend"));
+}
