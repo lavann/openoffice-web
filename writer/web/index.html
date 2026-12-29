@@ -33,6 +33,14 @@
       <button id="bullet">• Bullets</button>
       <button id="number">1. Numbering</button>
       <button id="table">Table</button>
+      <button id="addImage">Image</button>
+      <input type="file" id="image" accept="image/png,image/jpeg" hidden>
+      <button id="footnote">Footnote</button>
+      <button id="section">Section</button>
+      <button id="break">Page break</button>
+      <button id="header">Header</button>
+      <button id="footer">Footer</button>
+      <button id="print">Print</button>
     </div>
   </header>
   <main aria-label="Document" id="document"></main>
@@ -43,6 +51,13 @@
       <label>Rows <input type="number" id="rows" min="1" max="100" value="3" required></label>
       <label>Columns <input type="number" id="cols" min="1" max="20" value="2" required></label>
       <div><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="insert">Insert</button></div>
+    </form>
+  </dialog>
+  <dialog id="textDialog">
+    <form method="dialog">
+      <h2 id="textTitle"></h2>
+      <input id="entry" aria-labelledby="textTitle" maxlength="2048">
+      <div><button value="cancel">Cancel</button><button class="primary" value="apply">Apply</button></div>
     </form>
   </dialog>
   {{SCRIPT}}

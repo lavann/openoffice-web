@@ -27,7 +27,7 @@ main { overflow-x: auto; padding: 28px 12px 88px; }
 .para { display: block; margin: 0; min-height: 1.25em; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .para[contenteditable]:focus { outline: none; }
 .para[contenteditable]:empty::before { content: '\200b'; }
-.page:only-child > .para:only-child:empty::before { content: "Start writing…"; color: #8490a2; pointer-events: none; }
+.page:only-child > .para:first-child:nth-last-child(2):empty::before { content: "Start writing…"; color: #8490a2; pointer-events: none; }
 h1.para, h2.para, h3.para { font-family: system-ui, sans-serif; margin: .6em 0 .35em; }
 .para[aria-readonly=true] { background-color: #f3f5f7; }
 .page table { width: 100%; border-collapse: collapse; margin-block: .35em; table-layout: fixed; }
@@ -42,7 +42,7 @@ dialog h2 { font-size: 1.2rem; margin: 0; }
 dialog form { display: grid; gap: 14px; min-width: min(17rem, 76vw); }
 dialog label, dialog form > div { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 dialog form > div { justify-content: flex-end; }
-@media (max-width: 54rem) {
+@media screen and (max-width: 54rem) {
   .page { width: 100% !important; padding: 6vw !important; min-height: 80vh !important; }
   .filebar, .tools { padding-inline: 9px; gap: 2px; }
   .filebar { flex-wrap: wrap; }
@@ -51,4 +51,25 @@ dialog form > div { justify-content: flex-end; }
   .brand { font-size: 14px; }
   .brand span { display: none; }
   main { padding: 12px 7px 80px; }
+}
+.page { display: flex; flex-direction: column; }
+.page > * { flex-shrink: 0; }
+.running { white-space: pre-wrap; color: #455463; }
+.running.header { margin-bottom: .5cm; }
+.running.footer { margin-top: .5cm; }
+.notes { margin-top: auto; font-size: 10pt; }
+.notes:not(:empty) { padding-top: 4mm; }
+.notes:not(:empty)::before { content: ''; display: block; width: 28%; margin-bottom: 2mm; border-top: 1px solid; }
+.note { vertical-align: super; font-size: .7em; }
+.field img { max-width: 100%; object-fit: contain; vertical-align: bottom; }
+[data-section] { box-shadow: -4px 0 #d7e1ee; }
+@media print {
+  header, footer, dialog { display: none !important; }
+  body { min-width: 0; background: white; }
+  main { padding: 0; overflow: visible; }
+  .page { box-shadow: none; margin: 0; break-after: page; }
+  .page:last-child { break-after: auto; }
+  .page .para { background-color: transparent; box-shadow: none; }
+  .page .para[contenteditable]:empty::before, .page:only-child > .para:first-child:nth-last-child(2):empty::before { display: none; }
+  tr, img { break-inside: avoid; }
 }

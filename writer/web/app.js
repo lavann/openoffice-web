@@ -49,7 +49,15 @@
       const field = html('span', parent, 'field');
       rememberInline(field, node);
       field.contentEditable = 'false';
-      field.textContent = node.textContent || '\u200b';
+      if (is(node, 'draw', 'frame')) {
+        renderImage(node, field);
+      } else if (is(node, 'text', 'note')) {
+        field.classList.add('note');
+        field.textContent = first(node, 'text', 'note-citation')?.textContent || '*';
+        field.title = plain(node);
+      } else if (!is(node, 'text', 'soft-page-break')) {
+        field.textContent = node.textContent || '\u200b';
+      }
     }
   }
 
@@ -105,8 +113,12 @@
       if (isParagraph(node)) renderParagraph(node, parent, locked);
       if (is(node, 'table', 'table')) renderTable(node, parent, locked);
       if (is(node, 'text', 'section')) {
-        const section = html('section', parent);
+        const section = document.createDocumentFragment();
         renderBlocks(node, section, locked || ['true','1'].includes(attr(node, 'text', 'protected')));
+        for (const child of section.children) {
+          child.dataset.section ||= attr(node, 'text', 'name');
+        }
+        parent.append(section);
       }
       if (is(node, 'text', 'list')) {
         const name = attr(node, 'text', 'style-name');
@@ -117,6 +129,241 @@
       }
     }
   }
+
+
+  const images = new Map();
+  let pageStyle;
+  function masterPage() {
+    return first(model.styles, 'style', 'master-page');
+  }
+
+  function pageDimensions() {
+    const master = masterPage();
+    const layouts = all(model.styles, 'style', 'page-layout');
+    const layout = layouts.find(n => attr(n, 'style', 'name') === attr(master, 'style', 'page-layout-name')) || layouts[0];
+    const props = layout && first(layout, 'style', 'page-layout-properties');
+    const dimension = (key, fallback) => {
+      const value = attr(props, 'fo', key);
+      return /^[\d.]+(mm|cm|in|pt)$/.test(value) ? value : fallback;
+    };
+    const width = dimension('page-width', '210mm');
+    const height = dimension('page-height', '297mm');
+    const margin = dimension('margin', '20mm');
+    const edges = ['top', 'right', 'bottom', 'left'].map(side => dimension('margin-' + side, margin));
+    if (!pageStyle) pageStyle = html('style', document.head);
+    pageStyle.textContent = '@page { size: ' + width + ' ' + height + '; margin: 0 }';
+    return {width, height, edges};
+  }
+
+  function plain(node) {
+    if (!node) return '';
+    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (is(node, 'text', 's')) return ' '.repeat(Math.min(65536, Number(attr(node, 'text', 'c')) || 1));
+    if (is(node, 'text', 'tab')) return '\t';
+    if (is(node, 'text', 'line-break')) return '\n';
+    return Array.from(node.childNodes, plain).join('');
+  }
+
+  function decoratePage(page, kind) {
+    const master = masterPage();
+    const region = master && first(master, 'style', kind);
+    if (!region || attr(region, 'style', 'display') === 'false') return;
+    const area = html('div', page, 'running ' + kind);
+    area.textContent = all(region, 'text', 'p').map(plain).join('\n');
+  }
+
+  function paginate() {
+    const {width, height, edges} = pageDimensions();
+    const staging = document.createDocumentFragment();
+    renderBlocks(body(), staging);
+    let page, notes;
+    function addPage() {
+      page = html('article', canvas, 'page');
+      page.style.width = width;
+      page.style.minHeight = height;
+      page.style.padding = edges.join(' ');
+      decoratePage(page, 'header');
+      notes = html('aside', page, 'notes');
+      decoratePage(page, 'footer');
+    }
+    addPage();
+    for (const block of Array.from(staging.children)) {
+      const paragraph = block.matches('.para') ? block : block.querySelector('.para');
+      const node = source.get(paragraph);
+      if (node && properties(node)['break-before'] === 'page' && notes.previousElementSibling
+        && !notes.previousElementSibling.classList.contains('header')) addPage();
+      notes.before(block);
+      for (const anchor of block.querySelectorAll('.note')) {
+        const note = original.get(anchor.dataset.ref);
+        const entry = html('div', notes);
+        entry.textContent = anchor.textContent + '  ' + plain(first(note, 'text', 'note-body'));
+      }
+    }
+  }
+
+  function renderImage(frame, parent) {
+    const graphic = first(frame, 'draw', 'image');
+    if (!graphic) return;
+    const path = attr(graphic, 'xlink', 'href').replace(/^\.\//, '');
+    const data = model.files.get(path);
+    const types = {png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif', webp:'image/webp'};
+    const mime = types[path.split('.').pop().toLowerCase()];
+    if (!data || !mime || !mime.startsWith?.('image/')) {
+      parent.textContent = '[Image]';
+      return;
+    }
+    if (!images.has(path)) images.set(path, URL.createObjectURL(new Blob([data], {type:mime})));
+    const img = html('img', parent);
+    img.alt = first(frame, 'svg', 'title')?.textContent || attr(frame,'draw','name') || 'Document image';
+    img.src = images.get(path);
+    for (const dimension of ['width', 'height']) {
+      const size = attr(frame, 'svg', dimension);
+      if (/^[\d.]+(mm|cm|pt|in|px)$/.test(size)) img.style[dimension] = size;
+    }
+  }
+
+  function addPageBreak() {
+    change(node => {
+      if (node.parentNode !== body()) throw new Error('Insert a page break from a body paragraph.');
+      const doc = node.ownerDocument;
+      const style = ensureStyle(doc, 'HartPageBreak', 'paragraph', {paragraph:{'fo:break-before':'page'}});
+      const next = make(doc, 'text:p', {'text:style-name':style});
+      node.after(next);
+      return next;
+    });
+  }
+
+  async function insertImage(file) {
+    if (!file || !active) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 12 * 1024 * 1024) {
+      return status('Choose a PNG or JPEG up to 12 MiB.', true);
+    }
+    document.body.inert = true;
+    try {
+      const data = new Uint8Array(await file.arrayBuffer());
+      const image = await createImageBitmap(file);
+      const width = Math.min(15, image.width * 2.54 / 96);
+      const height = width * image.height / image.width;
+      image.close();
+      change(node => {
+        const doc = node.ownerDocument;
+        const id = crypto.randomUUID();
+        const path = 'Pictures/' + id + (file.type === 'image/png' ? '.png' : '.jpg');
+        model.files.set(path, data);
+        model.manifest.documentElement.append(make(model.manifest, 'manifest:file-entry',
+          {'manifest:full-path':path,'manifest:media-type':file.type}));
+        const p = make(doc,'text:p');
+        const frame = make(doc,'draw:frame', {'draw:name':'Image-' + id, 'text:anchor-type':'as-char',
+          'svg:width':width.toFixed(4)+'cm','svg:height':height.toFixed(4)+'cm'});
+        frame.append(make(doc,'draw:image', {'xlink:href':path, 'xlink:type':'simple',
+          'xlink:show':'embed','xlink:actuate':'onLoad'}));
+        p.append(frame);
+        const next = make(doc, 'text:p');
+        node.after(p, next);
+        return next;
+      });
+    } catch (error) {
+      status('Could not insert the image. ' + error.message, true);
+    } finally {
+      document.body.inert = false;
+    }
+  }
+
+  function editRunning(kind) {
+    const master = masterPage();
+    if (!master) return status('This file has no editable page style.', true);
+    const region = first(master, 'style', kind);
+    if (region && (region.childElementCount > 1 || Array.from(region.children).some(p => !isParagraph(p)
+      || Array.from(p.children).some(n => !is(n, 'text', 's'))))) {
+      return status('This page style contains rich fields. Its original content is preserved.', true);
+    }
+    askText('Page ' + kind, plain(region), value => {
+      change(node => {
+        const doc = model.styles;
+        const target = region || make(doc,'style:' + kind);
+        if (!value) {
+          target.remove();
+          return node;
+        }
+        const p = make(doc,'text:p');
+        p.append(textFragment(doc, value));
+        target.replaceChildren(p);
+        target.removeAttributeNS(ns.style,'display');
+        if (!region) {
+          if (kind === 'header') master.prepend(target);
+          else master.append(target);
+        }
+        return node;
+      });
+    });
+  }
+
+  function askText(label, value, apply) {
+    const dialog = $('textDialog');
+    $('textTitle').textContent = label;
+    $('entry').value = value;
+    dialog.returnValue = '';
+    dialog.onclose = () => {
+      if (dialog.returnValue === 'apply') apply($('entry').value);
+    };
+    dialog.showModal();
+    $('entry').focus();
+  }
+
+  function addNote() {
+    const range = currentRange()?.cloneRange();
+    if (!range || paragraph()?.ownerDocument !== model.body) return status('Select some text or place the cursor first.', true);
+    range.collapse(false);
+    askText('Footnote', '', value => {
+      if (!value) return;
+      change(node => {
+        const doc = node.ownerDocument;
+        const tail = range.cloneRange();
+        tail.setEnd(active, active.childNodes.length);
+        const after = tail.extractContents();
+        sync(active);
+        const note = make(doc, 'text:note', {'text:id':'ftn' + crypto.randomUUID(), 'text:note-class':'footnote'});
+        const citation = make(doc,'text:note-citation');
+        citation.textContent = String(all(doc, 'text', 'note').length + 1);
+        const content = make(doc,'text:note-body');
+        const p = make(doc, 'text:p', {'text:style-name':'Footnote'});
+        p.append(textFragment(doc, value));
+        content.append(p);
+        note.append(citation, content);
+        node.append(note);
+        writeInline(after, node);
+        const next = make(doc,'text:p');
+        node.after(next);
+        return next;
+      });
+    });
+  }
+
+  $('break').onclick = addPageBreak;
+  $('section').onclick = () => askText('Section name', '', name => {
+    if (!name.trim()) return;
+    change(node => {
+      if (node.parentNode !== body()) throw new Error('Choose a paragraph outside a section or table.');
+      if (all(model.body, 'text', 'section').some(section => attr(section, 'text', 'name') === name)) {
+        throw new Error('Choose a unique section name.');
+      }
+      const section = make(model.body, 'text:section', {'text:name':name});
+      node.replaceWith(section);
+      section.append(node);
+      if (!section.nextElementSibling) section.after(make(model.body, 'text:p'));
+      return node;
+    });
+  });
+  $('footnote').onclick = addNote;
+  $('header').onclick = () => editRunning('header');
+  $('footer').onclick = () => editRunning('footer');
+  $('print').onclick = () => window.print();
+  $('addImage').onclick = () => $('image').click();
+  $('image').onchange = () => {
+    const file = $('image').files[0];
+    $('image').value = '';
+    insertImage(file);
+  };
 
   function position(p, end = false) {
     if (!p) return;
@@ -135,8 +382,9 @@
     properties = stylesFor(model);
     active = selected = null;
     canvas.replaceChildren();
-    const page = html('article', canvas, 'page');
-    renderBlocks(body(), page);
+    for (const url of images.values()) URL.revokeObjectURL(url);
+    images.clear();
+    paginate();
     const blocks = Array.from(canvas.querySelectorAll('.para[contenteditable]'));
     active = blocks.find(p => source.get(p) === focus) || blocks[0];
     if (focus) position(active, end);
