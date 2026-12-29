@@ -2700,6 +2700,50 @@ fn inserted_charts_survive_save_and_follow_structural_edits() {
 }
 
 #[test]
+fn area_chart_authoring_preserves_sheet_links_and_saved_stacking() {
+    use calc_engine::workbook::Area;
+
+    let mut wb = Workbook::new();
+    wb.sheets[0].name = "Source".into();
+    for (address, value) in [
+        ("A1", "Period"), ("B1", "Income"), ("C1", "Cost"),
+        ("A2", "First"), ("B2", "12"), ("C2", "-4"),
+        ("A3", "Second"), ("B3", "8"), ("C3", "3"),
+    ] {
+        set(&mut wb, address, value);
+    }
+    let source = Area { sheet: 0, r1: 0, c1: 0, r2: 2, c2: 2 };
+    ods::insert_chart(None, &mut wb, source, 4, "Income and cost").unwrap();
+    let original = ods::Original { package: ods::save(&wb), sheets: 1 };
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    let read = |book: &Workbook| {
+        String::from_utf8(ods::read_chart(&original, book, "HartChart1").unwrap()).unwrap()
+    };
+    let stacked = read(&loaded);
+    assert_eq!(stacked.matches("chart:class=\"chart:area\"").count(), 3);
+    assert!(stacked.contains("chart:stacked=\"true\""));
+    assert!(stacked.contains("Source.C2:.C3"));
+
+    ods::set_chart_kind(&original, &mut loaded, 0, "HartChart1", 3).unwrap();
+    assert!(read(&loaded).contains("chart:stacked=\"false\""));
+    loaded.undo().unwrap();
+    assert_eq!(read(&loaded), stacked);
+
+    ods::set_chart_kind(&original, &mut loaded, 0, "HartChart1", 1).unwrap();
+    let line = read(&loaded);
+    assert_eq!(line.matches("chart:class=\"chart:line\"").count(), 3);
+    assert!(line.contains("chart:stacked=\"false\""));
+    assert!(line.contains("Source.C2:.C3"));
+
+    let exported = ods::save_chart(&wb, 3).unwrap();
+    let zip = zip::Zip::open(&exported).unwrap();
+    let chart = zip.read("Chart1/content.xml", 100_000).unwrap().unwrap();
+    let text = std::str::from_utf8(&chart).unwrap();
+    assert_eq!(text.matches("chart:class=\"chart:area\"").count(), 3);
+    assert!(!text.contains("chart:stacked=\"true\""));
+}
+
+#[test]
 fn days360_distinguishes_us_and_european_month_end_conventions() {
     let mut wb = Workbook::new();
     for (cell, formula, expected) in [

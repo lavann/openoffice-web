@@ -69,6 +69,7 @@
     <label>Title <input id="insertChartName" maxlength="255" autocomplete="off"></label>
     <label>Type <select id="insertChartKind">
       <option value="0">Column</option><option value="2">Horizontal bar</option><option value="1">Line</option>
+      <option value="3">Area</option><option value="4">Stacked area</option>
     </select></label>
     <div><button value="cancel">Cancel</button><button value="insert">Insert</button></div>
   </form>
@@ -85,6 +86,7 @@
       <div id="chartKindTools">
         <label>Chart type <select id="chartKind">
           <option value="0">Column</option><option value="2">Horizontal bar</option><option value="1">Line</option>
+          <option value="3">Area</option><option value="4">Stacked area</option>
         </select></label>
         <button id="applyChartKind" type="submit" value="kind">Apply type</button>
       </div>
@@ -287,6 +289,8 @@
       <option value="0">Column</option>
       <option value="1">Horizontal bar</option>
       <option value="2">Line</option>
+      <option value="3">Area</option>
+      <option value="4">Stacked area</option>
     </select></label>
     <button id="exportChart" type="button" hidden>Save chart as ODS</button>
     <button id="applyPivot" type="button" hidden>Update pivot in this workbook</button>

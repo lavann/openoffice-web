@@ -827,6 +827,7 @@ pub(crate) enum ChartKind {
     Column,
     Line,
     HorizontalBar,
+    Area { stacked: bool },
 }
 
 #[derive(Clone, Copy)]
