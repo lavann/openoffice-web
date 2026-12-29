@@ -63,6 +63,7 @@ funcs! {
     TextFn => "TEXT", Roman => "ROMAN",
     Indirect => "INDIRECT", Offset => "OFFSET",
     Pv => "PV", Fv => "FV", Pmt => "PMT", Ipmt => "IPMT", Ppmt => "PPMT", Nper => "NPER", Rate => "RATE", Npv => "NPV", Irr => "IRR", Mirr => "MIRR", Sln => "SLN", Syd => "SYD",
+    CumIpmt => "CUMIPMT", CumPrinc => "CUMPRINC",
     DSum => "DSUM", DCount => "DCOUNT", DCountA => "DCOUNTA", DAverage => "DAVERAGE",
     DStDev => "DSTDEV", DStDevP => "DSTDEVP", DVar => "DVAR", DVarP => "DVARP",
     DMin => "DMIN", DMax => "DMAX", DProduct => "DPRODUCT", DGet => "DGET",
