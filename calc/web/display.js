@@ -346,15 +346,17 @@ const CalcDisplay = (() => {
       definition => definition.props.conditions?.some(rule => rule.address));
     const hasTextConditions = [...definitions.values()].some(
       definition => definition.props.conditions?.some(rule => rule.text));
+    const hasFormulaConditions = [...definitions.values()].some(
+      definition => definition.props.conditions?.some(rule => rule.formula));
     return {
-      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions,
+      sheets: sheetList, pivots, hasReferencedConditions, hasTextConditions, hasFormulaConditions,
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);
         const cell = record && runAt(record.cells, col);
         return { comment: cell?.comment || '', validation: validations.get(cell?.validation) };
       },
-      styleAt(sheet, row, col, cell, thresholds) {
+      styleAt(sheet, row, col, cell, thresholds, matchingFormulas) {
         const sh = sheetList[sheet];
         if (!sh) return emptyStyle;
         const run = runAt(sh.rows, row);
@@ -365,9 +367,12 @@ const CalcDisplay = (() => {
         if (!style.conditions) return style;
         const text = cell?.kind === 't';
         const value = text ? cell.text.toLowerCase() : cell?.kind === 'n' && cell.raw !== '' ? Number(cell.raw) : NaN;
-        if (!text && !Number.isFinite(value)) return style;
-        const selected = style.conditions.find(rule => !!rule.text === text && definitions.has('table-cell:' + rule.name)
-          && rule.test(value, thresholds?.get(rule.address)));
+        const selected = style.conditions.find(rule => {
+          if (!definitions.has('table-cell:' + rule.name)) return false;
+          if (rule.formula) return matchingFormulas?.has(rule);
+          return !!rule.text === text && (text || Number.isFinite(value))
+            && rule.test(value, thresholds?.get(rule.address));
+        });
         return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
       },
       rowIsFiltered(sheet, row) {
@@ -441,10 +446,13 @@ const CalcDisplay = (() => {
   const cellBetween = new RegExp('^cell-content-is-(not-)?between\\(\\s*' + cellLiteral + '\\s*[,;]\\s*' + cellLiteral + '\\s*\\)$', 'i');
   const cellReference = /^cell-content\(\)\s*(<=|>=|!=|<>|=|<|>)\s*\[([^\[\]]+)\]\s*$/i;
   const cellTextComparison = /^cell-content\(\)\s*(!=|<>|=)\s*"((?:[^"]|"")*)"\s*$/i;
+  const formulaCondition = /^is-true-formula\(\s*([\s\S]+)\s*\)$/i;
   const referenceAxes = /(?:^|\.)(\$?)[a-z]+(\$?)\d+$/i;
 
   function cellCondition(condition, base) {
     const expression = condition.replace(/^(?:of|oooc):/, '');
+    const predicate = formulaCondition.exec(expression);
+    if (predicate) return { formula: predicate[1].trim(), base };
     const text = cellTextComparison.exec(expression);
     if (text) {
       const literal = text[2].replaceAll('""', '"').toLowerCase();

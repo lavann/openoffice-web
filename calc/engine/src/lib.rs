@@ -594,6 +594,44 @@ pub unsafe extern "C" fn wb_validation_formula(from_file: u32, rows: i32, cols: 
     }))
 }
 
+/// Evaluates the OpenFormula predicates used by conditional styles in the viewport.
+/// # Safety
+/// The UTF-8 buffer alternates NUL-separated formulas and blocks of target rows.
+/// Each target has row, column, row offset and column offset separated by commas.
+#[no_mangle]
+pub unsafe extern "C" fn wb_style_formulas(sheet: u32, ptr: *const u8, len: usize) -> i32 {
+    let data = input(ptr, len);
+    let result = WB.with(|w| {
+        let wb = w.borrow();
+        let mut groups = data.split('\0');
+        let mut result = Vec::new();
+        while let (Some(source), Some(targets)) = (groups.next(), groups.next()) {
+            let formula = wb.compile(source, true).ok().filter(|formula| !formula.has_unsupported());
+            for target in targets.lines() {
+                let mut values = target.split(',').map(|value| value.parse::<i32>().ok());
+                let coords = [values.next().flatten(), values.next().flatten(),
+                    values.next().flatten(), values.next().flatten()];
+                let matches = match (coords, formula.as_ref()) {
+                    ([Some(row), Some(col), Some(rows), Some(cols)], Some(formula))
+                        if sheet < wb.sheets.len() as u32 && (0..formula::MAX_ROW as i32).contains(&row)
+                            && (0..formula::MAX_COL as i32).contains(&col) =>
+                    {
+                        let context = eval::Ctx { wb: &wb, sheet: sheet as u16, row: row as u32, col: col as u32 };
+                        let value = if rows == 0 && cols == 0 { context.final_value(formula) }
+                            else { context.final_value(&formula::shifted(formula, rows as i64, cols as i64)) };
+                        matches!(value, value::Value::Bool(true)) || matches!(value, value::Value::Num(number) if number != 0.0)
+                    }
+                    _ => false,
+                };
+                result.push(if matches { b'1' } else { b'0' });
+            }
+        }
+        result
+    });
+    out(result);
+    1
+}
+
 /// Applies an authored numeric rule and its alert text.
 /// # Safety
 /// The buffer must contain condition-newline-title-newline-message in UTF-8.
