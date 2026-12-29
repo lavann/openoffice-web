@@ -111,6 +111,8 @@ Can be added at any stage: opening encrypted files, and importing `.xlsx`.
   Imported single-series XY charts use numeric domains for point positions.
   Linked or internal data preserves the saved line setting and the tested
   diamond and square markers.
+  Imported single-series radar charts place categories counterclockwise around
+  the value scale and use their linked or stored worksheet data.
   Whole-number and decimal Stop
   rules match OpenOffice's direct formula entry behavior. Imported numeric Warning
   and Information alerts offer a choice before committing an invalid direct edit.
