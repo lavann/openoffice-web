@@ -2035,26 +2035,33 @@ fn selecting_a_saved_pivot_page_is_undoable_and_persists() {
     let original = zip::write(&[("mimetype", b"application/vnd.oasis.opendocument.spreadsheet", true),
         ("content.xml", xml.as_bytes(), false)]);
     assert_eq!(unsafe { calc_engine::wb_load(original.as_ptr(), original.len()) }, 1);
-    let choose = |item: &str, total: u32| {
+    let choose = |old_r2, item: &str, total: u32| {
         let report = format!("AnalysisPivot\ntFilter\t\t\t\ntChannel\tt{}\t\t\n\t\t\t\ntSum - Revenue\ttQuarter\t\t\ntRegion\ttQ1\ttQ2\ttTotal Result\ntNorth\t\t\t\ntSouth\t\t\t\ntTotal Result\t\t\tn{total}",
             if item.is_empty() { "- all -" } else { item });
         let input = format!("Region\0Quarter\0Revenue\0Channel\0{item}\0{report}");
-        unsafe { calc_engine::wb_pivot_page(0, 0, 0, 7, 3, 7, 3, 0, input.as_ptr(), input.len()) }
+        unsafe { calc_engine::wb_pivot_page(0, 0, 0, old_r2, 3, 7, 3, 0, input.as_ptr(), input.len()) }
     };
     let save = || {
         assert_eq!(calc_engine::wb_save(), 1);
         unsafe { std::slice::from_raw_parts(calc_engine::out_ptr(), calc_engine::out_len()).to_vec() }
     };
-    assert_eq!(choose("Missing", 0), -1);
-    assert!(choose("Direct", 16) >= 0);
+    assert_eq!(choose(7, "Missing", 0), -1);
+    assert!(choose(7, "Direct", 16) >= 0);
     let direct = save();
     assert!(content(&direct).contains("table:selected-page=\"Direct\""));
     assert_eq!(show(&ods::load(&direct).unwrap().wb, "D8"), "16");
     assert!(calc_engine::wb_undo() >= 0);
     assert!(!content(&save()).contains("table:selected-page="));
     assert!(calc_engine::wb_redo() >= 0);
-    assert!(choose("", 40) >= 0);
+    assert!(choose(7, "", 40) >= 0);
     assert!(!content(&save()).contains("table:selected-page="));
+    let remove = b"Region\0Quarter\0Revenue\0\0\0AnalysisPivot\ntFilter\t\t\t\n\t\t\t\ntSum - Revenue\ttQuarter\t\t\ntRegion\ttQ1\ttQ2\ttTotal Result\ntNorth\t\t\t\ntSouth\t\t\t\ntTotal Result\t\t\tn40";
+    assert!(unsafe { calc_engine::wb_pivot_page(0, 0, 0, 7, 3, 6, 3, 0, remove.as_ptr(), remove.len()) } >= 0);
+    let removed = save();
+    assert!(content(&removed).contains("table:source-field-name=\"Channel\" table:orientation=\"hidden\""));
+    assert_eq!(unsafe { calc_engine::wb_load(removed.as_ptr(), removed.len()) }, 1);
+    assert!(choose(6, "Direct", 16) >= 0);
+    assert!(content(&save()).contains("table:orientation=\"page\" table:selected-page=\"Direct\""));
 }
 
 #[test]

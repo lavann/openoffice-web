@@ -1444,7 +1444,7 @@
             const cell = batch.get(r * MAX_COL + col);
             if (!cell) return { text: '', number: null };
             const formatted = display?.formatted(source === sheet ? styleAt(r, col, cell) : display.styleAt(source, r, col, cell), cell.raw, cell.kind, cell.text, info.nullDate);
-            return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw) };
+            return { text: formatted?.text ?? cell.text, number: cell.raw === '' ? null : Number(cell.raw), kind: cell.kind };
           });
         }
       }
@@ -1463,8 +1463,8 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page,
-      writePivot: preset.outputRange ? (headers, rows, method, fields, selectedPage, current) =>
-        refreshPivotValues(preset, headers, rows, method, fields, selectedPage, () => current() && version === documentVersion) : null,
+      writePivot: preset.outputRange ? (headers, rows, method, fields, pageName, selectedPage, current) =>
+        refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, () => current() && version === documentVersion) : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
       if (version !== documentVersion) return;
       const area = [source, range.r1 + 1, range.c1, range.c2];
@@ -1669,7 +1669,7 @@
     return { header, cell };
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, fields, selectedPage, current) {
+  async function refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, current) {
     const { source, r, c, height, width } = preset.outputRange;
     const { header, cell } = await readPivotHead(preset.outputRange, preset.fields[0]);
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
@@ -1682,7 +1682,8 @@
     const changedMethod = method !== preset.method;
     const changedValue = fields[2] !== preset.fields[2];
     const changedAxes = fields[0] !== preset.fields[0] || fields[1] !== preset.fields[1];
-    const changedPage = preset.page && selectedPage !== preset.page.selected;
+    const changedPageField = pageName !== (preset.page?.name || '');
+    const changedPage = changedPageField || selectedPage !== (preset.page?.selected ?? null);
     if (totals?.bottom || totals?.right || changedAxes || changedMethod || changedValue || changedPage
       || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;
@@ -1691,23 +1692,34 @@
       const text = value => value ? 't' + value : '';
       const prefix = Array.from({ length: captionRow - r }, (_, row) => headers.map((_, col) => text(cell(r + row, c + col))));
       if (changedPage) {
-        const pageRow = prefix.find(row => row[0] === text(preset.page.name) && row[1]);
-        if (!pageRow) throw new Error('The saved pivot page heading could not be matched.');
-        pageRow[1] = text(selectedPage ?? '- all -');
+        const makePage = () => headers.map((_, index) => index === 0 ? text(pageName) : index === 1 ? text(selectedPage ?? '- all -') : '');
+        if (preset.page) {
+          const row = prefix.findIndex(fields => fields[0] === text(preset.page.name) && fields[1]);
+          if (row < 0) throw new Error('The saved pivot page heading could not be matched.');
+          if (pageName) prefix[row] = makePage();
+          else {
+            prefix.splice(row, 1);
+            if (!preset.showFilter && prefix.at(-1)?.every(field => !field)) prefix.pop();
+          }
+        } else {
+          if (!prefix.at(-1)?.every(field => !field)) prefix.push(headers.map(() => ''));
+          prefix.splice(prefix.length - 1, 0, makePage());
+        }
       }
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
       const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
       const dataRows = orderedRows.map(values => [text(values[0]),
         ...sortedColumns.map(item => values[item.index] === '' ? '' : 'n' + values[item.index])]);
-      const newBottom = captionRow + dataRows.length + 1;
+      const newBottom = r + prefix.length + dataRows.length + 1;
       const newRight = c + headers.length - 1;
       const data = preset.name + '\n' + [...prefix, caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
       const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
       const bytes = enc.encode(data);
       let result;
       if (changedPage) {
-        const input = enc.encode([...fields, preset.page.name, selectedPage ?? '', data].join('\0'));
-        result = await run('Changed pivot page', () => send('wb_pivot_page', input, ...coordinates, pivotMethods.indexOf(method)));
+        const input = enc.encode([...fields, pageName, selectedPage ?? '', data].join('\0'));
+        const status = changedPageField ? 'Changed pivot page field' : 'Changed pivot page';
+        result = await run(status, () => send('wb_pivot_page', input, ...coordinates, pivotMethods.indexOf(method)));
       } else if (changedAxes || changedValue) {
         const status = changedAxes ? 'Changed pivot layout' : 'Changed pivot value field';
         result = await run(status, () => send('wb_pivot_layout', enc.encode([...fields, data].join('\0')),
@@ -2606,7 +2618,8 @@
       }
       const method = pivotMethods[edited?.[6]] || pivot.method;
       const fields = edited?.[7] || pivot.fields;
-      const page = pivot.page && { ...pivot.page, selected: edited?.[8] ? edited[8][0] : pivot.page.selected };
+      const selectedPage = edited?.[8];
+      const page = selectedPage ? (selectedPage[1] ? { name: selectedPage[1], selected: selectedPage[0] } : null) : pivot.page;
       const grandTotals = { ...pivot.grandTotals };
       if (outputRange && grandTotals.right) {
         const { header, cell } = await readPivotHead(outputRange, fields[0]);
