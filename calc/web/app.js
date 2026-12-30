@@ -4681,6 +4681,68 @@
     $('goalResult').textContent = '';
     $('goalError').textContent = '';
   }
+  // Resolve each labelled axis independently. Establish output order by the
+  // first appearance of a label, leaving the unlabelled axes positional.
+  async function consolidationPlan(sources, rowNames, colNames) {
+    const rows = new Map(), cols = new Map();
+    const top = Number(colNames), side = Number(rowNames);
+    if (sources.reduce((total,s) => total + s.width*s.height, 0) > 100000)
+      throw new Error('Use at most 100,000 source cells.');
+    const indexed = [];
+    function field(cells, r, c) {
+      const cell = cells.get(r * MAX_COL + c);
+      const label = cell?.text;
+      if (!label || !label.trim() || cell.kind === 'e' || /[\t\r\n]/.test(label) || label.length > 512)
+        throw new Error('Use non-empty, single-line labels up to 512 characters.');
+      return label;
+    }
+    function axis(count, read, order) {
+      const positions = new Map();
+      for (let i=0; i<count; i++) {
+        const name = read ? read(i) : i;
+        if (!order.has(name)) order.set(name,order.size);
+        const index = order.get(name);
+        if (positions.has(index)) throw new Error('Use unique labels on each axis within a source range.');
+        positions.set(index,i);
+      }
+      return positions;
+    }
+    for (const source of sources) {
+      const {r,c,height,width} = source;
+      if (width <= side || height <= top) throw new Error('Include data beside each label.');
+      if ((!rowNames && height !== sources[0].height) || (!colNames && width !== sources[0].width))
+        throw new Error('Use ranges of the same size on axes without labels.');
+      const cells = new Map();
+      if (rowNames) await screenCells(source.source,r,c,height,1,cells,true);
+      if (colNames) await screenCells(source.source,r,c,1,width,cells,true);
+      const y = axis(height-top,rowNames ? i => field(cells,r+top+i,c) : null,rows);
+      const x = axis(width-side,colNames ? i => field(cells,r,c+side+i) : null,cols);
+      indexed.push({source, y,x, corner: cells.get(r * MAX_COL + c)?.text || ''});
+    }
+    const rowLabels = [...rows.keys()], colLabels = [...cols.keys()];
+    const label = value => "'" + value;
+    return {
+      width: cols.size+side, height: rows.size+top,
+      entry(y,x,fn) {
+        if (y < top && x < side) {
+          const name = indexed[0].corner;
+          return name && name.length <= 512 && !/[\t\r\n]/.test(name) &&
+            indexed.every(item => item.corner === name) ? label(name) : '';
+        }
+        if (y < top) return label(colLabels[x-side]);
+        if (x < side) return label(rowLabels[y-top]);
+        const args = [];
+        for (const item of indexed) {
+          const row = item.y.get(y-top), col = item.x.get(x-side);
+          if (row === undefined || col === undefined) continue;
+          const s = item.source;
+          args.push(absoluteCellAddress(s.source,s.r+top+row,s.c+side+col));
+        }
+        return args.length ? '=' + fn + '(' + args.join(';') + ')' : '';
+      },
+    };
+  }
+
   const combineDialog = $('combineDialog');
   $('consolidate').onclick = async () => {
     await finishEdit();
@@ -4688,6 +4750,7 @@
     $('combineSources').value = b.r1 === b.r2 && b.c1 === b.c2 ? ''
       : colName(b.c1) + (b.r1 + 1) + ':' + colName(b.c2) + (b.r2 + 1) + '\n';
     $('combineTarget').value = $('combineSources').value ? '' : colName(b.c1) + (b.r1 + 1);
+    $('combineRows').checked = $('combineCols').checked = false;
     $('combineStatus').textContent = '';
     combineDialog.showModal();
     $('combineSources').focus();
@@ -4705,15 +4768,16 @@
       if (lines.length < 2 || lines.length > 32) throw new Error('Enter 2 to 32 source ranges.');
       if (lines.some(line => line.split(':').length > 2)) throw new Error('Use one range per line.');
       const sources = lines.map(line => localRange(line));
-      const { width, height } = sources[0];
-      if (sources.some(s => s.width !== width || s.height !== height)) throw new Error('Use ranges of the same size.');
+      const plan = await consolidationPlan(sources, $('combineRows').checked, $('combineCols').checked);
+      if (!combineDialog.open || version !== documentVersion || sheet !== owner) return;
+      const { width, height } = plan;
       const input = $('combineTarget').value.trim();
       if (!/^\$?[A-Za-z]+\$?\d+$/.test(input)) throw new Error('Choose one destination cell on this sheet.');
       const { r, c } = localRange(input);
-      if (width * height > 10000 || width * height * sources.length > 100000 ||
+      if (width * height > 10000 ||
           r + height > MAX_ROW || c + width > MAX_COL) throw new Error('Choose up to 10,000 results and 100,000 source cells within the sheet.');
-      if (sources.some(s => s.source === owner && s.r < r + height && r < s.r + height &&
-                             s.c < c + width && c < s.c + width)) throw new Error('Choose a destination outside the source ranges.');
+      if (sources.some(s => s.source === owner && s.r < r + height && r < s.r + s.height &&
+                             s.c < c + width && c < s.c + s.width)) throw new Error('Choose a destination outside the source ranges.');
       const fn = $('combineFunction').value;
       const current = await call('wb_screen', owner, r, c, height, width);
       if (!combineDialog.open || version !== documentVersion || sheet !== owner) return;
@@ -4725,8 +4789,7 @@
           if (mergeAt(r + y, c + x) || cellDetails(r + y, c + x).validation) {
             throw new Error('Choose a destination without merged cells or validation rules.');
           }
-          const args = sources.map(s => absoluteCellAddress(s.source, s.r + y, s.c + x));
-          row.push('=' + fn + '(' + args.join(';') + ')');
+          row.push(plan.entry(y,x,fn));
         }
         results.push(row.join('\t'));
       }

@@ -433,7 +433,7 @@
 </dialog>
 <dialog id="combineDialog" class="author" aria-labelledby="combineTitle">
   <form id="combineForm">
-    <h2 id="combineTitle">Consolidate by position</h2>
+    <h2 id="combineTitle">Consolidate ranges</h2>
     <label>Source ranges, one per line
       <textarea id="combineSources" rows="4" placeholder="A1:B5&#10;Sheet2.A1:B5" required maxlength="8192" spellcheck="false"></textarea>
     </label>
@@ -444,8 +444,12 @@
         <option value="COUNT">Count numbers</option><option value="PRODUCT">Product</option>
       </select>
     </label>
+    <div class="checks">
+      <label><input type="checkbox" id="combineRows"> Row labels in first column</label>
+      <label><input type="checkbox" id="combineCols"> Column labels in first row</label>
+    </div>
     <label>First result cell on this sheet <input id="combineTarget" placeholder="D1" required></label>
-    <p>Use equally sized ranges. Each result links to its source cells and updates when they change.</p>
+    <p>Match exact labels or leave both options off to combine by position. Use identical sizes on axes without labels. Results link to the source cells.</p>
     <p role="status" id="combineStatus"></p>
     <footer><button type="button" id="combineCancel">Cancel</button>
       <button id="combineApply" class="primary">Consolidate</button></footer>

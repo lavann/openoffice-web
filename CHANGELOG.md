@@ -28,6 +28,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Consolidate by row and column labels](calc/README.md#consolidate-ranges)
+  across reordered tables with live links to the amounts.
+
 - [Trace precedents and dependents](calc/README.md#trace-formulas) with
   worksheet arrows, a keyboard-accessible list and cross-sheet navigation.
 
