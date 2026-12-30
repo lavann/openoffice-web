@@ -463,8 +463,9 @@ Missing values keep their category positions but do not enter the fit.
 ## Highlight a data point
 
 In **Charts**, choose a linked column or bar chart, its series and a data
-point. Choose a fill and select **Apply colour**. Other bars keep their
-colours. The change is undoable and travels in the ODS chart. Save and
+point. Choose a fill and optionally set the outline colour and width.
+Use 0 mm for no outline or choose a width up to 5 mm. Select **Apply
+point**. Other bars keep their colours and outlines. The change is undoable and travels in the ODS chart. Save and
 reopen before removing a series after point edits. The editor supports
 the first 500 points of a linked series with simple data-point markup.
 

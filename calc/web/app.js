@@ -6449,6 +6449,18 @@
     return { predict, summary: kind + ' · y = ' + equation + quality + ' · n = ' + n };
   }
 
+  function paintPointBar(ctx,series,index,x,y,w,h) {
+    ctx.fillRect(x,y,w,h);
+    const border=series?.borders?.[index];
+    if (!border?.width || w<=0 || h<=0) return;
+    const pen=Math.min(w,h,border.width);
+    ctx.save();
+    ctx.strokeStyle=border.ink;
+    ctx.lineWidth=pen;
+    ctx.strokeRect(x+pen/2,y+pen/2,Math.max(0,w-pen),Math.max(0,h-pen));
+    ctx.restore();
+  }
+
   function chartGraphic(chart, object, series, plot, categories = []) {
     const { unit, pointValue, zero, ticks, tickText, count, columns, areaLayers } = plot;
     const canvas = document.createElement('canvas');
@@ -6505,7 +6517,7 @@
           const ordinate = y(value);
           context.fillStyle = chart.series[index]?.fills?.[i] || colour;
           const barStart = left + slot * (i + 0.11) + index * barWidth;
-          context.fillRect(barStart, Math.min(axis, ordinate), Math.max(1, barWidth - 1), Math.abs(axis - ordinate));
+          paintPointBar(context,chart.series[index],i,barStart, Math.min(axis, ordinate), Math.max(1, barWidth - 1), Math.abs(axis - ordinate));
         });
         return;
       }
@@ -6641,7 +6653,7 @@
         if (value === null) return;
         const endpoint = x(value);
         context.fillStyle = chart.series[seriesIndex]?.fills?.[index] || chartSeriesColours[seriesIndex % chartSeriesColours.length];
-        context.fillRect(Math.min(base, endpoint), y + slot * 0.12 + seriesIndex * thickness,
+        paintPointBar(context,chart.series[seriesIndex],index,Math.min(base, endpoint), y + slot * 0.12 + seriesIndex * thickness,
           Math.abs(endpoint - base), Math.max(0.5, thickness - 1));
       });
     }
@@ -6974,6 +6986,8 @@
     const axesTools = $('chartAxesTools'), categoryTitle = $('chartCategoryTitle'), valueTitle = $('chartValueTitle');
     const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
     const pointTools = $('pointTools'), points = $('pointIndex'), fill = $('pointColour');
+    const pointInk=$('pointInk'), pointWidth=$('pointWidth');
+    pointInk.oninput=()=>{if (!pointWidth.valueAsNumber) pointWidth.value='0.5';};
     const seriesTools = $('chartSeriesTools'), seriesChoice = $('chartSeries');
     const seriesName = $('chartSeriesName'), seriesValues = $('chartSeriesValues');
     const applySeries = $('applyChartSeries'), removeSeries = $('removeChartSeries');
@@ -7037,7 +7051,10 @@
                 new Option((i + 1) + ' · ' + chartCategory(categories, i) + ' · ' + (value?.text || ''), String(i))));
               if (previous >= 0 && previous < points.length) points.selectedIndex = previous;
               points.onchange = () => {
-                fill.value = item.fills[Number(points.value)] || chartSeriesColours[seriesIndex % chartSeriesColours.length];
+                const index=Number(points.value), border=item.borders?.[index];
+                fill.value = item.fills[index] || chartSeriesColours[seriesIndex % chartSeriesColours.length];
+                pointInk.value=border?.ink || '#000000';
+                pointWidth.value=border ? String(Math.round(border.width*100/mmToPixel)/100) : '';
               };
               points.onchange();
             }
@@ -7151,7 +7168,7 @@
             if (value !== null) {
               const end = x(value);
               ctx.fillStyle = chart.series[j]?.fills?.[i] || chartSeriesColours[j % chartSeriesColours.length];
-              ctx.fillRect(Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
+              paintPointBar(ctx,chart.series[j],i,Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
             }
             ctx.fillStyle = '#666';
             ctx.fillRect(Math.min(479, x(zero)), 0, 1, 22);
@@ -7191,7 +7208,12 @@
       try {
         let result;
         if (button.value === 'point') {
-          result = await run('Updated data point', () => send('wb_point_fill', enc.encode(path + '\n' + fill.value),
+          const options=[path,fill.value];
+          if (pointWidth.value!=='') {
+            if (!pointWidth.reportValidity()) return;
+            options.push(pointInk.value,String(Math.round(pointWidth.valueAsNumber*100)));
+          }
+          result = await run('Updated data point', () => send('wb_point_fill', enc.encode(options.join('\n')),
             chartSheet, Number(seriesChoice.value), Number(points.value)));
         } else if (button.value === 'kind') {
           result = await run('Updated chart type', () => send('wb_chart_kind', enc.encode(path), chartSheet, Number(kindInput.value)));

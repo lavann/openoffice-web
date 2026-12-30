@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Outline a single bar or column](calc/README.md#highlight-a-data-point)
+  and keep its colour and width when the chart reopens.
+
 - [Move a chart inside a repeated cell template](calc/README.md#move-pictures-with-their-cells).
   The single frame follows the anchor and keeps the source ranges linked.
 

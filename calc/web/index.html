@@ -867,7 +867,9 @@
       <div id="pointTools" hidden>
         <label>Data point <select id="pointIndex"></select></label>
         <label>Fill <input id="pointColour" type="color"></label>
-        <button id="applyPoint" type="submit" value="point">Apply colour</button>
+        <label>Outline <input id="pointInk" type="color" value="#000000"></label>
+        <label>Width (mm) <input id="pointWidth" type="number" min="0" max="5" step="0.01" placeholder="Auto" title="Zero removes the outline"></label>
+        <button id="applyPoint" type="submit" value="point">Apply point</button>
       </div>
     </form>
   </div>

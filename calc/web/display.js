@@ -973,21 +973,29 @@ const CalcDisplay = (() => {
     const dataSeries = seriesNodes.filter(node => attr(node, 'chart', 'values-cell-range-address'));
     const fills = new Map(all(doc, 'style', 'style').map(style => {
       const graphic = elements(style).find(item => is(item, 'style', 'graphic-properties'));
-      return [attr(style, 'style', 'name'), colour(attr(graphic, 'draw', 'fill-color'))];
+      const ink=colour(attr(graphic,'svg','stroke-color'));
+      const width=measure(attr(graphic,'svg','stroke-width'));
+      const stroke=attr(graphic,'draw','stroke');
+      return [attr(style,'style','name'),{
+        fill:colour(attr(graphic,'draw','fill-color')),
+        border:stroke==='none'?{width:0,ink:ink||'#000000'}:
+          ink && width>0 ? {ink,width} : undefined,
+      }];
     }));
-    function pointFills(node) {
+    function pointFills(node,property) {
       const result = [];
       for (const point of elements(node)) {
         if (!is(point, 'chart', 'data-point')) continue;
         const run = Math.max(1, Number.parseInt(attr(point, 'chart', 'repeated'), 10) || 1);
-        const fill = fills.get(attr(point, 'chart', 'style-name'));
+        const fill = fills.get(attr(point, 'chart', 'style-name'))?.[property];
         for (let i = 0; i < run && result.length < 500; i++) result.push(fill);
         if (result.length >= 500) break;
       }
       return result;
     }
     const series = dataSeries.map(node => ({
-      fills: pointFills(node),
+      fills: pointFills(node,'fill'),
+      borders: pointFills(node,'border'),
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
       domain: attr(elements(node).find(child => is(child, 'chart', 'domain')), 'table', 'cell-range-address'),
