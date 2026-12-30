@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Nest pivot rows and columns](calc/README.md#rearrange-a-pivot)
+  before saving a new report, with two fields on each axis.
+
 - [Filter a new pivot by a page field](calc/README.md#rearrange-a-pivot)
   and change or remove the filter before saving.
 

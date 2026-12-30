@@ -6197,3 +6197,31 @@ fn d212_created_pivot_can_add_or_remove_a_page_without_reloading() {
     wb_redo();
     assert!(read().contains("table:selected-page=\"Alpha\""));
 }
+
+#[test]
+fn d212_new_pivots_keep_secondary_orientations_and_refuse_duplicate_keys() {
+    use calc_engine::*;
+    wb_new();
+    let source=b"Region\tQuarter\tSales\tTeam\tChannel\nNorth\tQ1\t10\tAlpha\tStore\nSouth\tQ2\t6\tBeta\tOnline";
+    assert!(unsafe {wb_paste(0,0,0,source.as_ptr(),source.len())}>=0);
+    let first=b"SalesData\0Region\0Quarter\0Sales\0none\0tSum - Sales\ttQuarter\t\ntRegion\ttQ1\ttQ2\ntNorth\tn10\t\ntSouth\t\tn6";
+    assert!(unsafe {wb_insert_pivot(0,0,0,2,4,0,0,6,3,8,0,first.as_ptr(),first.len())}>=0);
+    let report="Region\0Quarter\0Sales\0Team\0Channel\0SalesData\ntSum - Sales\t\ttQuarter\ttChannel\n\t\ttQ1\ttQ2\ntRegion\ttTeam\ttStore\ttOnline\ntNorth\ttAlpha\tn10\t\ntSouth\ttBeta\t\tn6";
+    let invalid=report.replace("Channel","Team");
+    assert!(unsafe{wb_pivot_secondary_fields(0,0,6,3,8,4,9,0,invalid.as_ptr(),invalid.len())}<0);
+    assert!(unsafe{wb_pivot_secondary_fields(0,0,6,3,8,4,9,0,report.as_ptr(),report.len())}>=0);
+    let verify=|n| {
+        assert_eq!(wb_save(),1);
+        let package=unsafe{std::slice::from_raw_parts(out_ptr(),out_len()).to_vec()};
+        let part=zip::Zip::open(&package).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+        let xml=String::from_utf8(part).unwrap();
+        assert_eq!(xml.matches("table:orientation=\"row\"").count(),n);
+        assert_eq!(xml.matches("table:orientation=\"column\"").count(),n);
+        assert_eq!(xml.matches("<table:data-pilot-field ").count(),5);
+    };
+    verify(2);
+    wb_undo();
+    verify(1);
+    wb_redo();
+    verify(2);
+}
