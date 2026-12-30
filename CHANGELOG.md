@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Calculate conditional totals for several criteria at once](calc/README.md#summarise-a-range-for-several-criteria)
+  with COUNTIF, SUMIF, AVERAGEIF and their plural forms.
+
 - [Evaluate probability distributions across ranges](calc/README.md#evaluate-probability-distributions-as-arrays)
   and use their output in another array formula.
 

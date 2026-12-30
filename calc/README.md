@@ -271,6 +271,14 @@ FIXED or DOLLAR to convert a range in one formula. For example,
 `=CHAR(A1:A3+64)` turns 1, 2 and 3 into A, B and C. FIXED and DOLLAR
 return text. Use VALUE to obtain numbers from numeric text.
 
+## Summarise a range for several criteria
+
+Put region names in A1:A5, sales in B1:B5 and the regions to report in
+D1:D3. In an empty cell enter `=SUMIF(A1:A5;D1:D3;B1:B5)` and press
+**Ctrl+Shift+Enter**. Each region gets its own total. COUNTIF and
+AVERAGEIF work the same way. Their plural forms accept paired ranges of
+criteria, with each row using the corresponding test values.
+
 ## Compare payment schedules
 
 Enter rates in B1:B3 and type `=PMT(B1:B3;12;1000)` in an empty cell.
