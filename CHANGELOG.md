@@ -25,6 +25,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Review selection statistics](calc/README.md#selection-statistics) and
+  keep a preferred summary in the status bar.
+
 - [Drag the fill handle](calc/README.md#drag-the-fill-handle) to extend
   numeric series, numbered labels and formulas in either direction.
 

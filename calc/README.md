@@ -146,6 +146,15 @@ the selection. **Ctrl+*** selects the surrounding data block.
 **Ctrl+Space** selects whole columns, **Shift+Space** selects rows and
 **Ctrl+A** selects the sheet. **Ctrl+End** still goes to the used corner.
 
+## Selection statistics
+
+Select several cells, then choose the sum in the bottom-right corner.
+Review the sum, numeric count, average, minimum, maximum, populated count
+and number of errors. Choose any measurement to keep it in the status
+bar during the session. Results include hidden rows and columns.
+Text, logical values and errors are counted as populated but excluded
+from numeric calculations. An empty range has no average or extrema.
+
 ## Keyboard navigation
 
 Press **F6** to move between the grid, active sheet tab, workbook tools and

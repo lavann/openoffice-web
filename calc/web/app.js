@@ -1252,6 +1252,40 @@
     announceCell(label.join('. '));
   }
 
+  const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
+  let summaryIndex = 0, summaryValues = null;
+  function showSummary() {
+    const suffix = summaryIndex === 0 ? ' · ' + int(summaryValues[1]) + ' numbers' : '';
+    agg.textContent = summaryNames[summaryIndex] + ' ' + summaryValues[summaryIndex] + suffix;
+    agg.title = 'View selection statistics';
+    agg.disabled = false;
+  }
+  agg.onclick = () => {
+    if (!summaryValues) return;
+    $('summaryAddress').textContent = nameBox.value;
+    const choices = $('summaryChoices');
+    choices.replaceChildren();
+    for (const [i,name] of summaryNames.entries()) {
+      const option = document.createElement('button'), value = document.createElement('strong');
+      option.type = 'button';
+      value.textContent = summaryValues[i];
+      option.append(name,value);
+      option.setAttribute('aria-pressed',String(i === summaryIndex));
+      option.onclick = () => {
+        summaryIndex = i;
+        if (summaryValues) showSummary();
+        $('summaryDialog').close();
+      };
+      choices.append(option);
+    }
+    $('summaryDialog').showModal();
+    choices.children[summaryIndex].focus();
+  };
+  $('summaryClose').onclick = () => $('summaryDialog').close();
+  $('summaryDialog').onclose = () => {
+    if (document.activeElement === agg) scroller.focus();
+  };
+
   function showActive() {
     const merged = mergeAt(sel.r,sel.c);
     $('mergeCells').textContent = merged ? 'Unmerge' : 'Merge cells';
@@ -1286,14 +1320,17 @@
         }
       });
     }
+    summaryValues = null;
+    agg.disabled = true;
+    agg.title = '';
     if (single) {
       agg.textContent = info ? `${int(info.cells)} cells \u00b7 ${int(info.formulas)} formulas` : '';
       if (info?.sheets[sheet]?.protected) agg.textContent = (cellLocked() ? 'Locked cell' : 'Unlocked input') + ' · ' + agg.textContent;
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
-        const [sum, count] = text.split('\t');
-        agg.textContent = `Sum ${sum} \u00b7 ${int(count)} numbers`;
+        summaryValues = text.split('\t');
+        showSummary();
       });
     }
     if ((r2 - r1 + 1) * (c2 - c1 + 1) <= 4096) {

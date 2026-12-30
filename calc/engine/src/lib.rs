@@ -2138,24 +2138,12 @@ pub extern "C" fn wb_region(sheet: u32, row: u32, col: u32) {
     out(format!("{}\t{}\t{}\t{}\t{}", a.r1, a.c1, a.r2, a.c2, heading as u8).into_bytes());
 }
 
-/// Sum and count of the numbers in a range, as `sum\tcount`.
+/// Summarise a sparse selection. The original sum and count lead the reply.
 #[no_mangle]
 pub extern "C" fn wb_stat(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
-    let a = area(sheet, r1, c1, r2, c2);
-    let (mut sum, mut count) = (0.0, 0u64);
-    WB.with(|w| {
-        let wb = w.borrow();
-        let Some(sh) = wb.sheets.get(a.sheet as usize) else { return };
-        for c in a.c1..(a.c2.saturating_add(1)).min(sh.cols.len() as u32) {
-            for cell in sh.cols[c as usize].slice(a.r1, a.r2).1 {
-                if let value::Value::Num(n) = wb.cell_value(cell) {
-                    sum += n;
-                    count += 1;
-                }
-            }
-        }
-    });
-    out(format!("{}\t{}", value::fmt_general(sum), count).into_bytes());
+    let a=area(sheet,r1,c1,r2,c2);
+    let summary=WB.with(|w|w.borrow().selection_summary(a));
+    out(summary.into_bytes());
 }
 
 /// Insert one browser-decoded PNG or JPEG. Only package-local members can

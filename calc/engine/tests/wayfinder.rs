@@ -5667,3 +5667,16 @@ fn handle_series_stage_numeric_text_and_relative_formula_changes() {
     wb.autofill(Area{r1:5,r2:6,c1:3,c2:3,..block},true,-5,false).unwrap();
     assert_eq!(show(&wb,"D1"),"-3");
 }
+
+#[test]
+fn sparse_selection_summary_tracks_edits_errors_and_empty_ranges() {
+    let mut wb=Workbook::new();
+    let area=Area{sheet:0,r1:0,r2:1048575,c1:0,c2:1023};
+    assert_eq!(wb.selection_summary(area),"0\t0\t—\t—\t—\t0\t0");
+    for (a,v) in [("A1","-1"),("A2","10"),("B1","=A2+A1"),("B2","label"),("C2","=1/0")] {set(&mut wb,a,v);}
+    assert_eq!(wb.selection_summary(area),"18\t3\t6\t-1\t10\t5\t1");
+    set(&mut wb,"A1","2");
+    assert!(wb.selection_summary(area).starts_with("24\t3\t8\t2\t12"));
+    wb.undo().unwrap();
+    assert!(wb.selection_summary(area).starts_with("18\t3\t"));
+}
