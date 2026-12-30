@@ -360,7 +360,9 @@ still covers cell values and basic formatting only.
 
 Choose **Pivots → Measures** on a two-axis pivot. Select two to eight
 distinct source columns and an aggregation for each. Choose **Down rows**
-or **Across columns**, then **Update report**. This works for a newly
+or **Across columns**. Use **↑** or **↓** beside a measure to move it
+together with its aggregation. Tab to the button and press Enter to move
+it from the keyboard. Choose **Update report** to save the order. This works for a newly
 inserted report or a saved report and keeps the current category hierarchy.
 To change a source value afterwards, use **Refresh pivot**. Leave enough
 space for the additional cells.

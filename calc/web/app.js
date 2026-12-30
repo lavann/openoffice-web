@@ -7642,8 +7642,13 @@
         for (const [i,row] of Array.from(measureRows.children).entries()) {
           row.children[0].setAttribute('aria-label','Value field '+(i+1));
           row.children[1].setAttribute('aria-label','Aggregation '+(i+1));
-          row.children[2].disabled=selected.length<=2;
-          row.children[2].setAttribute('aria-label','Remove '+selected[i].name);
+          const [up,down,remove]=row.children[2].children;
+          up.disabled=i===0;
+          down.disabled=i===selected.length-1;
+          remove.disabled=selected.length<=2;
+          up.setAttribute('aria-label','Move '+selected[i].name+' up');
+          down.setAttribute('aria-label','Move '+selected[i].name+' down');
+          remove.setAttribute('aria-label','Remove '+selected[i].name);
         }
         status.classList.toggle('error',!ok);
         status.textContent=ok ? selected.length+' measures. The report will resize in place.' : 'Choose a different field for each measure.';
@@ -7655,16 +7660,40 @@
         field.value=item?.name || available.find(name=>!entries().some(m=>m.name===name));
         method.replaceChildren(...pivotMethods.map(name=>new Option(name==='Count'?'Count numbers':name,name)));
         method.value=item?.method || 'Sum';
-        remove.type='button';
-        remove.textContent='×';
-        remove.onclick=()=>{row.remove();sync();};
+        const actions=document.createElement('span');
+        const up=document.createElement('button'), down=document.createElement('button');
+        for (const [button,text,title] of [[up,'↑','Move up'],[down,'↓','Move down'],[remove,'×','Remove']]) {
+          button.type='button';
+          button.textContent=text;
+          button.title=title;
+          actions.append(button);
+        }
+        function move(direction) {
+          const other=direction<0 ? row.previousElementSibling : row.nextElementSibling;
+          if (!other) return;
+          if (direction<0) measureRows.insertBefore(row,other);
+          else measureRows.insertBefore(other,row);
+          sync();
+          const position=Array.from(measureRows.children).indexOf(row)+1;
+          status.textContent=field.value+' moved to position '+position+' of '+measureRows.childElementCount+'. '+status.textContent;
+          const button=direction<0 ? up : down;
+          (button.disabled ? field : button).focus();
+        }
+        up.onclick=()=>move(-1);
+        down.onclick=()=>move(1);
+        remove.onclick=()=>{
+          const next=row.nextElementSibling || row.previousElementSibling;
+          row.remove();
+          sync();
+          next.firstElementChild.focus();
+        };
         field.onchange=method.onchange=sync;
-        row.append(field,method,remove);
+        row.append(field,method,actions);
         measureRows.append(row);
       }
       saved.forEach(append);
       if (saved.length===1) append();
-      add.onclick=()=>{append();sync();};
+      add.onclick=()=>{append();sync();measureRows.lastElementChild.firstElementChild.focus();};
       sync();
       $('measureForm').onsubmit=async event=>{
         event.preventDefault();
