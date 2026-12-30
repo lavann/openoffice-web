@@ -200,6 +200,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const previous = $('previousPage'), next = $('nextPage'), download = $('exportSummary');
   const pivot = $('pivotColumn');
   const secondRow = $('pivotSecondRow'), secondColumn = $('pivotSecondColumn');
+  const totalRight = $('editPivotRight'), totalBottom = $('editPivotBottom');
+  $('editPivotRightLabel').hidden = $('editPivotBottomLabel').hidden = !preset?.writePivot;
+  totalRight.checked = !!preset?.grandTotals?.right;
+  totalBottom.checked = !!preset?.grandTotals?.bottom;
+  const selectedTotals = () => preset?.writePivot
+    ? { ...preset.grandTotals, right: totalRight.checked, bottom: totalBottom.checked }
+    : preset?.grandTotals;
   const savedAxes = preset?.multiAxis;
   const savedSecond = [savedAxes?.rows[1] ?? -1, savedAxes?.columns[1] ?? -1];
   let multiAxis = savedAxes, rowFieldCount = multiAxis?.rows.length ?? 1;
@@ -485,7 +492,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     value.disabled = !grouped || !!preset?.fixedLayout || (!!multiAxis && (!preset?.writePivot || !!preset.page || !!pageName));
     operation.disabled = !grouped;
     const pivotIndex = grouped ? Number(pivot.value) : -1;
-    const totals = pivotIndex >= 0 ? preset?.grandTotals : null;
+    const totals = pivotIndex >= 0 ? selectedTotals() : null;
     const pageIndex = pageName ? headings.indexOf(pageName) : -1;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
@@ -742,7 +749,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const changedSecond = second.some((value, index) => value !== savedSecond[index]);
       const extraFields = changedPrimary || changedSecond ? second.map(index => headings[index] || '') : null;
       await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage,
-        axisColumns, axisRows, extraFields },
+        axisColumns, axisRows, extraFields, grandTotals: selectedTotals() },
         () => generation === run);
       if (generation === run) dialog.close();
     } catch (error) {
@@ -754,7 +761,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   };
   previous.onclick = () => { page--; render(); };
   next.onclick = () => { page++; render(); };
-  for (const select of [filter, operation]) select.onchange = update;
+  for (const select of [filter, operation, totalRight, totalBottom]) select.onchange = update;
   for (const select of [group, pivot, value, secondRow, secondColumn]) select.onchange = () => { showPageFields(); update(); };
   function setFilterInput({ comparison, query, matchCase }) {
     const text = textFilter(comparison.value);
@@ -825,9 +832,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         return type + field.replace(/[\r\n\t\f]/g, ' ');
       }).join('\t');
       // New pivot exports use the existing layout without grand totals.
-      const trimRight = withSource && preset?.grandTotals?.right;
+      const trimRight = withSource && selectedTotals()?.right;
       const exportHeaders = trimRight ? headers.slice(0, -1) : headers;
-      const exportRows = withSource && preset?.grandTotals?.bottom ? output.slice(0, -1) : output;
+      const exportRows = withSource && selectedTotals()?.bottom ? output.slice(0, -1) : output;
       const data = [encode(exportHeaders, -1), ...exportRows.map((row, index) => encode(trimRight ? row.slice(0, -1) : row, index))].join('\n');
       if (!withSource) {
         await saveOds(data, chart ? { chart: Number($('chartExportType').value || '0') } : undefined);

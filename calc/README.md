@@ -316,6 +316,14 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Edit pivot grand totals
+
+Choose a two-axis report and **Refresh pivot**. Toggle **Total row**
+and **Total column** independently in the preview. Select **Update pivot
+in this workbook** to resize the report and save the layout. The controls
+also work before a newly inserted pivot is saved. Undo restores the cells
+and the previous settings together. Leave room for the report to grow.
+
 ## Inspect a pivot total
 
 In **Analyse**, choose a row group, pivot column and value field. Select

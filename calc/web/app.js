@@ -3170,8 +3170,12 @@
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;
         const { headers, rows, method, fields, pageName, selectedPage, extraFields } = result;
-        return multiAxis || extraFields ? refreshMultiAxisPivot(preset, result, isCurrent)
-          : refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, isCurrent);
+        const grandTotals = result.grandTotals;
+        const totalsChanged = grandTotals.bottom !== preset.grandTotals.bottom ||
+          grandTotals.right !== preset.grandTotals.right;
+        const layout = { ...preset, grandTotals, totalsChanged };
+        return multiAxis || extraFields ? refreshMultiAxisPivot(layout, result, isCurrent)
+          : refreshPivotValues(layout, headers, rows, method, fields, pageName, selectedPage, isCurrent);
       } : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
       if (version !== documentVersion) return;
@@ -3849,7 +3853,7 @@
         ? member(entry.parts[column]) : '';
     }));
     const report = [...prefix, caption, ...top, ...body];
-    const data = preset.name + '\n' + report.map(row => row.join('\t')).join('\n');
+    const data = pivotReportPrefix(preset) + report.map(row => row.join('\t')).join('\n');
     const bytes = enc.encode(data);
     const coordinates = [source, r, c, r + height - 1, c + width - 1, r + report.length - 1, c + reportWidth - 1];
     const methodIndex = pivotMethods.indexOf(method);
@@ -3870,6 +3874,14 @@
       applied = await run('Changed pivot aggregation', () => send('wb_pivot_aggregate', bytes, ...coordinates, methodIndex));
     }
     if (applied < 0) throw new Error(msg.textContent);
+  }
+
+  function pivotReportPrefix(preset) {
+    const name = preset.name + '\n';
+    if (!preset.totalsChanged) return name;
+    const { bottom, right } = preset.grandTotals;
+    const mode = bottom ? (right ? 'both' : 'row') : (right ? 'column' : 'none');
+    return name + '\0' + mode + '\0';
   }
 
   async function refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, current) {
@@ -3897,7 +3909,7 @@
     const changedAxes = fields[0] !== preset.fields[0] || fields[1] !== preset.fields[1];
     const changedPageField = pageName !== (preset.page?.name || '');
     const changedPage = changedPageField || selectedPage !== (preset.page?.selected ?? null);
-    if (totals?.bottom || totals?.right || rowSortedByValue || columnSortedByValue || rowManual || columnManual
+    if (preset.totalsChanged || totals?.bottom || totals?.right || rowSortedByValue || columnSortedByValue || rowManual || columnManual
       || changedAxes || changedMethod || changedValue || changedPage
       || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;
@@ -3914,7 +3926,7 @@
         ...sortedColumns.map(item => values[item.index] === '' ? '' : 'n' + values[item.index])]);
       const newBottom = r + prefix.length + dataRows.length + 1;
       const newRight = c + headers.length - 1;
-      const data = preset.name + '\n' + [...prefix, caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
+      const data = pivotReportPrefix(preset) + [...prefix, caption, headerFields, ...dataRows].map(row => row.join('\t')).join('\n');
       const coordinates = [source, r, c, r + height - 1, c + width - 1, newBottom, newRight];
       const bytes = enc.encode(data);
       let result;
@@ -7150,6 +7162,11 @@
       const selectedPage = edited?.[8];
       const page = selectedPage ? (selectedPage[1] ? { name: selectedPage[1], selected: selectedPage[0] } : null) : pivot.page;
       const grandTotals = { ...pivot.grandTotals };
+      const changedTotals = info.pivotTotals?.find(([name]) => name === pivot.name);
+      if (changedTotals) {
+        grandTotals.bottom = changedTotals[1];
+        grandTotals.right = changedTotals[2];
+      }
       if (outputRange && grandTotals.right) {
         const { header, cell } = await readPivotHead(outputRange, fields[0]);
         if (header !== undefined) {

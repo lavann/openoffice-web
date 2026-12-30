@@ -750,6 +750,18 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"pivotTotals\":[");
+        let mut comma = false;
+        for (name,edit) in &wb.resized_pivots {
+            if let Some(totals) = edit.totals {
+                if comma { s.push(','); }
+                comma = true;
+                s.push('[');
+                json_string(name, &mut s);
+                s.push_str(&format!(",{},{}]",totals.bottom,totals.right));
+            }
+        }
+        s.push(']');
         s.push_str(",\"createdPivots\":[");
         for (index, (name, created)) in wb.resized_pivots.iter().filter_map(|(name, edit)| {
             Some((name, edit.created.as_ref()?))
@@ -1347,12 +1359,9 @@ pub unsafe extern "C" fn wb_insert_pivot(
         return count_or_error(Err("The new pivot needs three fields and its report.".into()));
     };
     let (totals, report) = tail.split_once('\0').unwrap_or(("none", tail));
-    let totals = match totals {
-        "none" | "row" | "column" | "both" => workbook::PivotGrandTotals {
-            bottom: totals == "row" || totals == "both",
-            right: totals == "column" || totals == "both",
-        },
-        _ => return count_or_error(Err("Choose where to show pivot totals.".into())),
+    let totals = match workbook::PivotGrandTotals::parse(totals) {
+        Ok(totals) => totals,
+        Err(reason) => return count_or_error(Err(reason)),
     };
     count_or_error(ORIGINAL.with(|original| {
         let original = original.borrow();
@@ -1472,7 +1481,21 @@ fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, 
         WB.with(|w| {
             let mut wb = w.borrow_mut();
             sync_now(&mut wb);
-            ods::update_pivot(original.as_ref(), &mut wb, name, old, new, results, method, layout)
+            // A NUL-delimited optional total setting precedes the typed
+            // report. All previous callers still send just the report.
+            let (totals,results) = if let Some(payload) = results.strip_prefix('\0') {
+                let (label,rows) = payload.split_once('\0').ok_or("Incomplete pivot total setting.")?;
+                (Some(workbook::PivotGrandTotals::parse(label)?),rows)
+            } else { (None,results) };
+            let count = ods::update_pivot(original.as_ref(), &mut wb, name, old, new, results, method, layout)?;
+            // The existing pivot edit already recorded its entire previous
+            // definition. Keep totals and the changed cells in that same step.
+            if let Some(totals) = totals {
+                let edit = wb.resized_pivots.get_mut(name).expect("successful pivot update");
+                edit.totals = Some(totals);
+                if let Some(created) = &mut edit.created { created.totals = totals; }
+            }
+            Ok(count)
         })
     }))
 }
