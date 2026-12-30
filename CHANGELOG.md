@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit subtotals with one pivot measure](calc/README.md#show-multiple-measures)
+  and switch between single and multiple values without rebuilding the report.
+
 - [Select numeric pivot page items](calc/README.md#choose-pivot-page-fields)
   and keep the selected values numeric in the report.
 

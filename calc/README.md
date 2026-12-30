@@ -500,8 +500,8 @@ category axis still have restrictions.
 
 ## Show multiple measures
 
-Choose **Pivots → Measures** on a two-axis pivot. Select two to eight
-distinct source columns and an aggregation for each. Choose **Down rows**
+Choose **Pivots → Measures** on a two-axis pivot. Select one to eight
+distinct source columns and an aggregation for each. With two or more, choose **Down rows**
 or **Across columns**. Set **Measure position** to group results before
 the categories, between two category levels or inside each category.
 Use **↑** or **↓** beside a measure to move it
@@ -527,8 +527,11 @@ and choose a calculation. **Add function** lets you display several in
 order. Use the arrows to move them. **Automatic** follows the aggregation
 of each measure and is available when one function remains. Custom
 calculations include count, average, extrema, product, variance and
-standard deviation. Filter headings are still restricted. Use **Undo** to reverse a layout change. The
-multi-measure editor currently requires at least two measures.
+standard deviation. Filter headings are still restricted. Use **Undo** to reverse a layout change. To keep a
+single value, remove the extra measure with **×**. The remaining name
+appears above the report. You can still set group calculations on both
+axes, sort by the value, change totals and save the report. Choose **Add
+measure** to restore a second value and its layout controls.
 
 ## Refresh nested reports with multiple measures
 
