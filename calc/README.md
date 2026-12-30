@@ -150,6 +150,13 @@ The preview is for cell values and basic formatting, up to 25,000 cells and
 multiple print areas on one sheet, charts or drawings. Other selected sheets
 can differ in row visibility and conditional formatting.
 
+## Rename a sheet
+
+Double-click the active sheet tab, choose **Rename…** beside the tabs or
+press F2 on a focused tab. Enter a unique name. Formula references, workbook
+range names and linked charts follow the sheet through undo and ODS save.
+Quoted text such as an address inside INDIRECT stays literal.
+
 ## Named ranges
 
 Select cells, press Ctrl+F3 or choose the arrow beside the address box.

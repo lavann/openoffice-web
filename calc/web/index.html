@@ -227,6 +227,15 @@
       <button id="goalApply" type="button" disabled class="primary">Apply</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="renameDialog" aria-labelledby="renameTitle">
+  <form id="renameForm">
+    <h2 id="renameTitle">Rename sheet</h2>
+    <label>Sheet name<input id="sheetTitle" maxlength="255" autocomplete="off" required></label>
+    <p>References to this sheet follow its name. Text inside quotes stays unchanged.</p>
+    <p class="form-error" id="renameError" role="alert"></p>
+    <footer><button type="button" id="renameCancel">Cancel</button><button id="renameApply" class="primary">Rename</button></footer>
+  </form>
+</dialog>
 <dialog id="rangeDialog" class="author" aria-labelledby="rangeTitle">
   <form id="rangeForm">
     <h2 id="rangeTitle">Named ranges</h2>

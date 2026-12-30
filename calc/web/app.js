@@ -327,6 +327,28 @@
     return Math.max(1, n);
   };
 
+  async function renameSheet(index) {
+    await finishEdit();
+    const current = info.sheets[index], version = documentVersion;
+    if (!current || current.protected || $('renameDialog').open) return;
+    const dialog = $('renameDialog'), input = $('sheetTitle');
+    $('renameError').textContent = '';
+    input.value = current.name;
+    $('renameCancel').onclick = () => dialog.close();
+    dialog.onclose = () => { if (document.activeElement !== nameBox && !editing) scroller.focus(); };
+    $('renameForm').onsubmit = async e => {
+      e.preventDefault();
+      if (version !== documentVersion) { dialog.close(); return; }
+      const reply = await send('wb_rename_sheet', enc.encode(input.value), index);
+      if (reply.result < 0) { $('renameError').textContent = reply.text; return; }
+      dialog.close();
+      await refresh();
+      say('Renamed sheet to ' + info.sheets[index].name + '.');
+    };
+    dialog.showModal();
+    input.select();
+  }
+
   async function refresh() {
     const request = ++refreshRequest;
     activeRequest++;
@@ -351,9 +373,23 @@
       b.type = 'button';
       b.textContent = s.name + (s.protected ? ' (protected)' : '');
       if (i === sheet) b.className = 'active';
-      b.addEventListener('click', async () => { await finishEdit(); sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; refresh(); });
+      b.title = 'Double-click to rename ' + s.name;
+      b.addEventListener('dblclick', () => renameSheet(i));
+      b.addEventListener('keydown', event => {
+        if (event.key === 'F2') { event.preventDefault(); renameSheet(i); }
+      });
+      b.addEventListener('click', async () => { await finishEdit(); if (sheet === i) return; sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; refresh(); });
       tabs.append(b);
     });
+    const rename = document.createElement('button');
+    rename.type = 'button';
+    rename.id = 'renameSheet';
+    rename.textContent = 'Rename…';
+    rename.title = 'Rename active sheet';
+    rename.disabled = info.sheets[sheet].protected;
+    rename.onclick = () => renameSheet(sheet);
+    tabs.append(rename);
+    tabs.querySelector('.active')?.scrollIntoView({ block:'nearest', inline:'nearest' });
     const add = document.createElement('button');
     add.type = 'button';
     add.textContent = '+';
@@ -2172,8 +2208,13 @@
     const start = ref.exec(first), end = ref.exec(last);
     if (!start || !end) throw new Error('The source uses an unsupported range.');
     const name = m => m[1]?.replaceAll("''", "'") || m[2];
-    const source = name(start) ? info.sheets.findIndex(sh => sh.name === name(start)) : defaultSheet;
-    if (source < 0 || (name(end) && name(end) !== info.sheets[source].name)) {
+    // Imported range descriptors use the original titles until a save/reopen.
+    const lookup = title => {
+      const current = info.sheets.findIndex(sh => sh.name === title);
+      return current >= 0 ? current : display?.sheets.findIndex(sh => sh.name === title) ?? -1;
+    };
+    const source = name(start) ? lookup(name(start)) : defaultSheet;
+    if (source < 0 || (name(end) && lookup(name(end)) !== source)) {
       throw new Error('The source refers to a sheet outside this workbook.');
     }
     const col = m => Array.from(m[3].toUpperCase()).reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;

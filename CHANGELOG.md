@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Rename sheets](calc/README.md#rename-a-sheet) from the tab strip. The edit
+  preserves linked references and supports undo.
 - [Named ranges](calc/README.md#named-ranges) can be defined, retargeted,
   navigated and deleted in Calc. Dependent formulas update with the name.
 - [Shared cell styles](calc/README.md#shared-cell-styles) let you reuse a font

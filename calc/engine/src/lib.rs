@@ -1961,6 +1961,14 @@ pub extern "C" fn wb_stat(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
     out(format!("{}\t{}", value::fmt_general(sum), count).into_bytes());
 }
 
+/// Rename without changing the sheet's identity or position.
+/// # Safety
+/// The input must contain len readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_rename_sheet(sheet:u32,ptr:*const u8,len:usize) -> i32 {
+    count_or_error(WB.with(|w|w.borrow_mut().rename_sheet(sheet as u16,input(ptr,len))))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_add_sheet() -> i32 {
     WB.with(|w| w.borrow_mut().add_default_sheet()).map(|i| i as i32).unwrap_or(-1)
