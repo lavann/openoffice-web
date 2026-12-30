@@ -944,6 +944,7 @@ enum Step {
     Panes { sheet: u16, before: Option<(u32, u32)> },
     ColumnVisibility(Vec<((u16,u32),Option<bool>)>),
     Width { key: (u16, u32), before: Option<u32> },
+    Dimensions { rows:bool, sheet:u16, previous:Vec<(u32,Option<u32>)> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
@@ -3738,6 +3739,30 @@ impl Workbook {
         Ok(0)
     }
 
+    // Commit a measured selection as one action, after checking every
+    // width or height. Undo restores saved sizes as well as automatic ones.
+    pub fn resize_selection(&mut self,sheet:u16,rows:bool,items:&[(u32,u32)])->Result<usize,String>{
+        if items.is_empty() || items.len()>100_000 || items.windows(2).any(|p|p[1].0<=p[0].0) {
+            return Err("Choose an ordered set of up to 100,000 rows or columns.".into());
+        }
+        for &(index,size) in items {
+            self.check_editable(sheet,if rows {index}else{0},if rows {0}else{index})?;
+            if !(1..=8192).contains(&size) {return Err("Choose a size between 1 and 8,192 pixels.".into());}
+        }
+        let sizes=if rows {&mut self.heights}else{&mut self.widths};
+        let mut previous=Vec::new();
+        for &(index,size) in items {
+            let old=sizes.insert((sheet,index),size);
+            if old!=Some(size) {previous.push((index,old));}
+        }
+        if !previous.is_empty() {
+            self.undo.push(Step::Dimensions{rows,sheet,previous});
+            self.redo.clear();
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        }
+        Ok(0)
+    }
+
     pub fn resize_column(&mut self, sheet: u16, col: u32, pixels: u32) -> Result<usize, String> {
         self.check_editable(sheet, 0, col)?;
         if !(1..=8192).contains(&pixels) {
@@ -3979,6 +4004,16 @@ impl Workbook {
             Step::CalculationProfile(before) => {
                 let previous = std::mem::replace(&mut self.openoffice_417, before);
                 (Step::CalculationProfile(previous), self.recalc_all())
+            }
+            Step::Dimensions{rows,sheet,mut previous}=>{
+                let sizes=if rows {&mut self.heights}else{&mut self.widths};
+                for (index,old) in &mut previous {
+                    *old=match old {
+                        Some(size)=>sizes.insert((sheet,*index),*size),
+                        None=>sizes.remove(&(sheet,*index)),
+                    };
+                }
+                (Step::Dimensions{rows,sheet,previous},0)
             }
             Step::Width { key, before } => {
                 let previous = match before {

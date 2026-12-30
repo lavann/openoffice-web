@@ -6694,3 +6694,22 @@ fn s13_edit_one_complete_array_and_resize_without_clobbering_neighbours() {
     let loaded=ods::load(&ods::save(&wb)).unwrap();
     assert_eq!(show(&loaded.wb,"E1"),"24");
 }
+
+#[test]
+fn d452_measured_widths_are_one_atomic_and_reversible_choice() {
+    let mut wb=Workbook::new();
+    wb.resize_column(0,0,76).unwrap();
+    let before=wb.history();
+    assert!(wb.resize_selection(0,false,&[(0,160),(1,8193)]).is_err());
+    assert!(wb.resize_selection(0,false,&[(0,160),(0,80)]).is_err());
+    assert_eq!(wb.history(),before);
+    assert_eq!(wb.widths[&(0,0)],76);
+    wb.resize_selection(0,false,&[(0,240),(1,120)]).unwrap();
+    assert_eq!(wb.widths[&(0,0)],240);
+    assert_eq!(wb.widths[&(0,1)],120);
+    wb.undo().unwrap();
+    assert_eq!(wb.widths[&(0,0)],76);
+    assert!(!wb.widths.contains_key(&(0,1)));
+    wb.redo().unwrap();
+    assert_eq!(wb.widths[&(0,1)],120);
+}

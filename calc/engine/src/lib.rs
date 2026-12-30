@@ -919,6 +919,20 @@ pub extern "C" fn wb_column_visibility(sheet:u32,first:u32,last:u32,hidden:u32)-
     count_or_error(WB.with(|w| w.borrow_mut().set_column_visibility(sheet as u16,first,last,hidden!=0)))
 }
 
+/// # Safety
+/// Input is UTF-8 with a sequence of index,pixels lines, in sheet order.
+#[no_mangle]
+pub unsafe extern "C" fn wb_resize_selection(sheet:u32,rows:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| {
+        let pairs=input(ptr,len).lines().take(100001).map(|line|{
+            let (key,size)=line.split_once(',').ok_or("Invalid size entry.")?;
+            Ok((key.parse::<u32>().map_err(|_|"Invalid line index.")?,size.parse::<u32>().map_err(|_|"Invalid size.")?))
+        }).collect::<Result<Vec<_>,String>>()?;
+        let target=u16::try_from(sheet).map_err(|_|"No such sheet.")?;
+        w.borrow_mut().resize_selection(target,rows!=0,&pairs)
+    }))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_resize(sheet: u32, col: u32, pixels: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().resize_column(sheet as u16, col, pixels)))

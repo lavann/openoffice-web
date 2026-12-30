@@ -451,8 +451,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 .cell-heading { grid-column: 1 / -1; }
-#recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
+#sizeColumns, #recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#sizeColumns:hover, #recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
@@ -593,6 +593,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartGeometry input { width: 100%; padding: 5px; border: 1px solid #c4d4cc; border-radius: 4px; }
 #frameGuide { position: absolute; pointer-events: none; border: 2px solid #176344; background: #19714b12; z-index: 3; }
 
+#sizeDialog { width:min(390px,94vw); }
+#sizeDialog footer { flex-wrap:wrap; }
+#sizePixels { width:86px; }
 #pictureDialog {width: min(440px,94vw);}
 #pictureTitle, #pictureDesc { width:100%; min-width:0; box-sizing:border-box; font:inherit; }
 #pictureDesc { resize:vertical; }

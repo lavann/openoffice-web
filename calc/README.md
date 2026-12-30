@@ -264,6 +264,15 @@ Then try `=NORMSINV(C1:C3)` in D1 to recover the original values within
 numeric precision. The array path also covers several discrete and
 continuous distributions. An invalid argument affects its own result.
 
+## Fit column widths
+
+Select columns or a range and choose **Columns & panes → Width**.
+Set one width in pixels or choose **Fit contents** to measure each
+visible column separately. Double-click a divider in the column headings
+to fit just that column. The automatic calculation uses displayed values
+and fonts, skips merged cells and hidden rows, and leaves empty columns
+alone. Undo reverses the whole selection in one step.
+
 ## Select an array formula
 
 From any result cell press **Ctrl+/** or choose **Array** on the formula

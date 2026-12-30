@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Fit multiple columns to their contents](calc/README.md#fit-column-widths)
+  or choose an exact width for the selection.
+
 - [Show elapsed hours, minutes and seconds](calc/README.md#show-elapsed-time)
   without wrapping at midnight.
 
