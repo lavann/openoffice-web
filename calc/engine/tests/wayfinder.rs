@@ -5540,3 +5540,25 @@ fn portable_bessel_preserves_live_inputs_without_replacing_the_workbook(){
     set(&mut wb,"E1","=SHEETS()");
     assert!(portable::export(ods::save(&wb)).is_err());
 }
+
+#[test]
+fn portable_odd_first_coupons_reprice_after_a_yield_edit() {
+    use calc_engine::portable;
+    let mut wb=Workbook::new();
+    let dates="DATE(2024;4;15);DATE(2027;1;15);DATE(2024;1;1);DATE(2024;7;15)";
+    set(&mut wb,"A1","0.05");
+    set(&mut wb,"B1",&format!("=ODDFPRICE({dates};0.06;A1;100;2;0)"));
+    set(&mut wb,"C1",&format!("=ODDFYIELD({dates};0.06;B1;100;2;0)"));
+    let old=ods::save(&wb);
+    let data=portable::export(old).unwrap();
+    let mut copy=ods::load(&data).unwrap().wb;
+    for rate in ["0.01","0.073","0.095"] {
+        set(&mut copy,"A1",rate);
+        set(&mut wb,"A1",rate);
+        for col in 1..=2 {
+            let calc_engine::value::Value::Num(expected)=wb.value_at(0,0,col) else{panic!("input")};
+            let calc_engine::value::Value::Num(actual)=copy.value_at(0,0,col) else{panic!("copy")};
+            assert!((expected-actual).abs()<1e-9,"{rate} {col} {actual} {expected}");
+        }
+    }
+}

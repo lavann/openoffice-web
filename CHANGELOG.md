@@ -19,6 +19,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Preserve live odd-first-coupon prices and yields in OpenOffice copies,
+  including repricing after changing a rate or redemption value.
 - [Download an OpenOffice copy](calc/README.md#openoffice-copy) with
   recalculating BESSELK equivalents while retaining the original workbook.
 

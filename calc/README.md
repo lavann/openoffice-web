@@ -9,12 +9,17 @@ carries over. Encrypted documents are refused.
 
 ## OpenOffice copy
 
-When a workbook uses BESSELK, choose **Compatibility → OpenOffice copy**.
+When a workbook uses BESSELK, ODDFPRICE or ODDFYIELD, choose **Compatibility → OpenOffice copy**.
 The download contains live formulas on a separate HartCalculations sheet.
 Keep that sheet in the copy. Your editing session and ordinary Save retain
 the original functions. The copy uses a numerical integral for arguments
 from 0.000001 to 100 and integer orders 0 to 50. Other inputs fall back
 to the receiving application's BESSELK.
+
+For irregular first coupons, each copy builds a referenced payment schedule.
+The price uses present value and accrued interest. The yield uses a bounded
+search over discount factors. Both update when you edit the original input
+cells. Keep the working ODS for editing the original function expressions.
 
 Export checks the converted results before downloading. It refuses
 unstable inputs, protected or array destinations, workbooks using SHEETS()
