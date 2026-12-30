@@ -24,8 +24,8 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Today | F::Date, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time, _) => Fmt::Time,
-        Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal, _) => Fmt::Percent,
-        Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb | F::Vdb, _) => Fmt::Currency,
+        Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal | F::Rri | F::Intrate | F::Disc | F::YieldDisc | F::TBillYield | F::TBillEq, _) => Fmt::Percent,
+        Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb | F::Vdb | F::IsPmt, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
             (Fmt::General, f) | (f, Fmt::General) => f,
@@ -2720,6 +2720,76 @@ impl<'a> Ctx<'a> {
                     return Err(err::DIV_ZERO);
                 }
                 num(((future_return.ln() - present_cost.ln()) / (flows.len() - 1) as f64).exp_m1())
+            }
+            DollarDe | DollarFr => {
+                argc(a,2,2)?;
+                let amount=self.num(&a[0])?;
+                let denominator=self.num(&a[1])?.trunc();
+                if denominator<1.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let scale=10f64.powf(denominator.log10().ceil());
+                let factor=if f==DollarDe {scale/denominator} else {denominator/scale};
+                num(amount.trunc()+amount.fract()*factor)
+            }
+            IsPmt => {
+                argc(a,4,4)?;
+                let (rate,period,count,principal)=(self.num(&a[0])?,self.num(&a[1])?,self.num(&a[2])?,self.num(&a[3])?);
+                if count==0.0 {return Err(err::DIV_ZERO);}
+                num(rate*principal*(period/count-1.0))
+            }
+            Rri => {
+                argc(a,3,3)?;
+                let (periods,pv,fv)=(self.num(&a[0])?,self.num(&a[1])?,self.num(&a[2])?);
+                if periods<=0.0 || pv==0.0 || fv/pv<0.0 {return Err(err::ILLEGAL_FP);}
+                num((fv/pv).powf(1.0/periods)-1.0)
+            }
+            FvSchedule => {
+                argc(a,2,2)?;
+                let mut amount=self.num(&a[0])?;
+                for v in self.statistic_values(&a[1])?.into_iter().flatten() {
+                    match v {
+                        Value::Num(x)=>amount*=1.0+x,
+                        Value::Empty=>{},
+                        Value::Err(code)=>return Err(code),
+                        _=>return Err(err::ILLEGAL_ARGUMENT),
+                    }
+                }
+                num(amount)
+            }
+            Intrate | Disc | PriceDisc | YieldDisc | Received => {
+                argc(a,4,5)?;
+                let start=self.num(&a[0])?.floor();
+                let end=self.num(&a[1])?.floor();
+                let (x,y)=(self.num(&a[2])?,self.num(&a[3])?);
+                let basis=self.opt_num(a,4,0.0)?.trunc();
+                if start>=end || x<=0.0 || y<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let fraction=match self.call(YearFrac,&[Expr::Num(start),Expr::Num(end),Expr::Num(basis)])? {
+                    Arg::V(Value::Num(v)) if v>0.0=>v,
+                    _=>return Err(err::ILLEGAL_ARGUMENT),
+                };
+                num(match f {
+                    Intrate | YieldDisc=>(y-x)/x/fraction,
+                    Disc=>(y-x)/y/fraction,
+                    PriceDisc=>y*(1.0-x*fraction),
+                    _ if y*fraction>=1.0=>return Err(err::ILLEGAL_ARGUMENT),
+                    _=>x/(1.0-y*fraction),
+                })
+            }
+            TBillPrice | TBillYield | TBillEq => {
+                argc(a,3,3)?;
+                let start=self.serial_parts(&a[0])?;
+                let maturity=self.num(&a[1])?.floor();
+                let elapsed=maturity-self.num(&a[0])?.floor();
+                let input=self.num(&a[2])?;
+                if !(1.0..=365.0).contains(&elapsed) || input<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                // The OpenOffice analysis add-in includes the maturity day
+                // in the 30/360 interval, including at month boundaries.
+                let after=value::serial_to_ymd(maturity+1.0,self.wb.null_date).ok_or(err::ILLEGAL_ARGUMENT)?;
+                let days=days_360(start,after,false) as f64;
+                num(match f {
+                    TBillPrice=>100.0*(1.0-input*days/360.0),
+                    TBillYield=>(100.0-input)/input*360.0/days,
+                    _=>365.0*input/(360.0-input*days),
+                })
             }
             Npv => {
                 argc(a, 2, 255)?;
