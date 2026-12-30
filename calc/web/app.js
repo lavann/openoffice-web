@@ -419,6 +419,8 @@
     const pending = info.changes?.length || 0;
     $('reviewChanges').hidden = !pending;
     $('reviewChanges').textContent = 'Changes (' + pending + ')';
+    $('calculationProfile').hidden = !info.portableCopy && !info.openOffice417;
+    $('calculationProfile').textContent = info.openOffice417 ? 'OpenOffice 4.1.17…' : 'Calculation…';
     $('compatibleCopy').hidden = !info.portableCopy;
     $('scenarioPicker').hidden = !info.sheets.some(item => item.scenario?.base === sheet);
     $('scenarioPicker').disabled = info.sheets[sheet].protected;
@@ -2663,6 +2665,24 @@
     if (xlsx) note += ' Save this working copy as ODS.';
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
+
+  const profileDialog = $('profileDialog');
+  $('calculationProfile').onclick = async () => {
+    await finishEdit();
+    $('profileChoice').value = info.openOffice417 ? '417' : 'hart';
+    profileDialog.showModal();
+  };
+  $('profileCancel').onclick = () => profileDialog.close();
+  $('profileForm').onsubmit = async event => {
+    event.preventDefault();
+    const native = $('profileChoice').value === '417';
+    profileDialog.close();
+    if (native !== Boolean(info.openOffice417)) {
+      await run(native ? 'Using OpenOffice 4.1.17 calculations' : 'Using Hart Office calculations',
+        () => call('wb_use_openoffice_417', Number(native)));
+    }
+    scroller.focus();
+  };
 
   const compatibleDialog = $('compatibleDialog');
   $('compatibleCopy').onclick = async () => {

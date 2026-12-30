@@ -161,6 +161,8 @@ impl CopyBuilder<'_> {
 
 pub fn export(package:Vec<u8>)->Result<Vec<u8>,String>{
     let mut wb=ods::load(&package)?.wb;
+    // The equivalent-formula copy always targets the full-precision results.
+    wb.set_openoffice_417(false);
     let original=Original {package,sheets:wb.sheets.len()};
     let mut jobs=Vec::new();
     for f in &wb.formulas {

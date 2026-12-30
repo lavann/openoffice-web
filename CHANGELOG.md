@@ -25,6 +25,10 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Workbook calculation](calc/README.md#workbook-calculation) can match the
+  direct BESSELK, ODDFPRICE and ODDFYIELD results of OpenOffice 4.1.17.
+  Undo, redo and ODS reopen preserve the choice and original formulas.
+
 - [Find text across worksheets](calc/README.md#find-across-worksheets)
   and navigate directly to the matched sheet and address.
 

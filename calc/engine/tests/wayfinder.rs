@@ -5680,3 +5680,67 @@ fn sparse_selection_summary_tracks_edits_errors_and_empty_ranges() {
     wb.undo().unwrap();
     assert!(wb.selection_summary(area).starts_with("18\t3\t"));
 }
+
+#[test]
+fn s13_native_calculation_profile_recalculates_references_and_keeps_formulas() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "1");
+    set(&mut wb, "B1", "=BESSELK(A1;0)");
+    set(&mut wb, "C1", "=B1*2");
+    set(&mut wb, "A2", "=ODDFPRICE(DATE(2024;4;15);DATE(2027;1;15);DATE(2024;1;1);DATE(2024;7;15);0.06;0.05;100;2;0)");
+    set(&mut wb, "B2", "=ISERROR(A2)");
+    set(&mut wb, "D2", "=ODDFYIELD(DATE(2024;4;15);DATE(2027;1;15);DATE(2024;1;1);DATE(2024;7;15);0.06;102;100;2;0)");
+    let normal = wb.value_at(0,1,0);
+    assert!(matches!(normal, Value::Num(_)));
+    assert!(wb.set_openoffice_417(true)>0);
+    assert_eq!(show(&wb,"A2"),"#VALUE!");
+    assert_eq!(show(&wb,"D2"),"#VALUE!");
+    assert_eq!(show(&wb,"B2"),"TRUE");
+    assert!(matches!(wb.value_at(0,0,2),Value::Num(n) if (n-0.8420488833643824).abs()<1e-13));
+    wb.undo().unwrap();
+    assert!(!wb.openoffice_417);
+    assert_eq!(wb.value_at(0,1,0),normal);
+    wb.redo().unwrap();
+    let package=ods::save(&wb);
+    let mut reopened=ods::load(&package).unwrap().wb;
+    assert!(reopened.openoffice_417);
+    assert_eq!(reopened.input_text(0,0,1),"=BESSELK(A1;0)");
+    assert_eq!(show(&reopened,"A2"),"#VALUE!");
+    for (x,expected) in [("0.125",2.207869091140929),("1.999999",0.11389401986590304),
+        ("2",0.11389388),("2.000001",0.11389373255674057),("7.8",0.00018111394840741152)] {
+        set(&mut reopened,"A1",x);
+        assert!(matches!(reopened.value_at(0,0,1),Value::Num(n) if (n-expected).abs()<1e-12),"{x}");
+    }
+    reopened.set_openoffice_417(false);
+    let original=ods::Original { package, sheets:1 };
+    let saved=ods::save_patched(&mut reopened,&original).unwrap();
+    let back=ods::load(&saved).unwrap().wb;
+    assert!(!back.openoffice_417);
+    assert_eq!(back.value_at(0,1,0),normal);
+    assert_eq!(show(&back,"B2"),"FALSE");
+}
+
+#[test]
+fn d212_generator_detection_and_legacy_function_errors() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","=BESSELK(2;2)");
+    set(&mut wb,"A2","=BESSELK(-1;0)");
+    set(&mut wb,"A3","=ODDFPRICE(100;300;5;200;-0.1;0.05;100;2;0)");
+    let package=ods::save(&wb);
+    let archive=zip::Zip::open(&package).unwrap();
+    let source=archive.read("content.xml",1<<20).unwrap().unwrap();
+    let original=zip::write(&[
+        ("content.xml",source.as_slice(),false),
+        ("meta.xml",br#"<office:document-meta><office:meta><meta:generator>OpenOffice/4.1.17$Unix OpenOffice.org_project/4117m2$Build-9818</meta:generator><meta:user-defined meta:name="Keep">text</meta:user-defined></office:meta></office:document-meta>"#,false)
+    ]);
+    let mut imported=ods::load(&original).unwrap().wb;
+    assert!(imported.openoffice_417);
+    assert!(matches!(imported.value_at(0,0,0),Value::Num(n) if (n-0.25375976).abs()<1e-12));
+    assert_eq!(show(&imported,"A2"),"Err:502");
+    assert_eq!(show(&imported,"A3"),"Err:502");
+    imported.set_openoffice_417(false);
+    let saved=ods::save_patched(&mut imported,&ods::Original{package:original,sheets:1}).unwrap();
+    assert!(!ods::load(&saved).unwrap().wb.openoffice_417);
+    let xml=zip::Zip::open(&saved).unwrap().read("meta.xml",1<<20).unwrap().unwrap();
+    assert!(String::from_utf8(xml).unwrap().contains("Keep"));
+}

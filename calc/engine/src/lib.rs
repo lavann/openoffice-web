@@ -529,6 +529,7 @@ pub extern "C" fn wb_info() {
             s.push('}');
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        if wb.openoffice_417 { s.push_str(",\"openOffice417\":true"); }
         if portable::needs_copy(&wb) {s.push_str(",\"portableCopy\":true");}
         if !wb.tracked_edits.is_empty() {
             s.push_str(",\"changes\":[");
@@ -2221,6 +2222,15 @@ pub extern "C" fn wb_recalc() -> i32 {
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.recalc().min(i32::MAX as usize) as i32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn wb_use_openoffice_417(enabled: u32) -> i32 {
+    WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_openoffice_417(enabled != 0).min(i32::MAX as usize) as i32
     })
 }
 
