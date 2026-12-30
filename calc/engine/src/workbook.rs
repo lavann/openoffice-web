@@ -821,6 +821,7 @@ pub(crate) struct PivotEdit {
     pub page: Option<PivotPageEdit>,
     pub preserve_axis_fields: bool,
     pub secondary_fields: Option<[Option<u64>; 2]>,
+    pub totals: Option<PivotGrandTotals>,
     pub created: Option<CreatedPivot>,
 }
 
@@ -1157,6 +1158,27 @@ fn bucket_key(row: u32, col: u32) -> u64 {
 impl Default for Workbook {
     fn default() -> Self {
         Workbook::new()
+    }
+}
+
+impl PivotGrandTotals {
+    pub(crate) fn parse(value: &str) -> Result<Self,String> {
+        match value {
+            "none" | "row" | "column" | "both" => Ok(Self {
+                bottom: matches!(value,"row"|"both"),
+                right: matches!(value,"column"|"both"),
+            }),
+            _ => Err("Choose where to show pivot totals.".into()),
+        }
+    }
+
+    pub(crate) fn as_odf(self) -> &'static str {
+        match (self.bottom,self.right) {
+            (true,true) => "both",
+            (true,false) => "row",
+            (false,true) => "column",
+            (false,false) => "none",
+        }
     }
 }
 
@@ -2488,7 +2510,9 @@ impl Workbook {
         let preserve_axis_fields = preserve_axis_fields.or_else(|| current.map(|edit| edit.preserve_axis_fields)).unwrap_or(false);
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
         let created = current.and_then(|edit| edit.created.clone());
+        let totals = current.and_then(|edit| edit.totals);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
+            totals,
             area: new, method, fields, page, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))

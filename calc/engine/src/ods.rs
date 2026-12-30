@@ -7180,12 +7180,7 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
         buttons.push(' ');
         address(wb, &Area { c1: target.c1 + 1, c2: target.c1 + 1, r2: target.r1, ..target }, &mut buttons);
         definitions.push_str("<table:data-pilot-table table:show-filter-button=\"false\"");
-        let totals = match (created.totals.bottom, created.totals.right) {
-            (true, true) => "both",
-            (true, false) => "row",
-            (false, true) => "column",
-            (false, false) => "none",
-        };
+        let totals = created.totals.as_odf();
         attr("table:grand-total", totals, &mut definitions);
         attr("table:name", name, &mut definitions);
         attr("table:target-range-address", &target_address, &mut definitions);
@@ -7249,7 +7244,11 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                 let edit = name.as_deref().and_then(|name| wb.resized_pivots.get(name)).filter(|edit| edit.created.is_none());
                 if let Some(edit) = edit {
                     output.push_str(&xml[copied..at]);
-                    start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address", &mut output);
+                    start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address"
+                        || (edit.totals.is_some() && key == "table:grand-total"), &mut output);
+                    if let Some(totals) = edit.totals {
+                        attr("table:grand-total", totals.as_odf(), &mut output);
+                    }
                     let mut target = String::new();
                     address(wb, &edit.area, &mut target);
                     attr("table:target-range-address", &target, &mut output);

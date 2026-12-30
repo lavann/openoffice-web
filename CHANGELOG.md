@@ -31,6 +31,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Change grand totals in existing pivot layouts](calc/README.md#edit-pivot-grand-totals)
+  with an updated preview and native ODS settings.
+
 - [Scenario inputs](calc/README.md#saved-scenarios) follow row and column
   insertions and deletions, including across undo, redo and ODS reopen.
 

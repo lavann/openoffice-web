@@ -5969,3 +5969,29 @@ fn scenario_inputs_follow_structural_edits_and_undo_before_and_after_ods_save() 
     assert_eq!(show(&back,"E1"),"21");
     assert_eq!(back.value_at(3,0,0),Value::Num(42.0));
 }
+
+#[test]
+fn d212_pivot_total_flags_resize_and_undo_as_one_edit() {
+    use calc_engine::*;
+    let data=include_bytes!("../../validate/fixtures/sales-pivot.ods");
+    unsafe { assert_eq!(wb_load(data.as_ptr(),data.len()),1); }
+    let json=|| {
+        wb_info();
+        unsafe {String::from_utf8_lossy(std::slice::from_raw_parts(out_ptr(),out_len())).into_owned()}
+    };
+    let report="AnalysisPivot\n\0both\0tSum - Sales\ttQuarter\t\t\ntRegion\ttQ1\ttQ2\ttTotal Result\ntNorth\tn15\tn24\tn39\ntSouth\t\tn6\tn6\ntTotal Result\tn15\tn30\tn45";
+    let invalid=report.replace("both","unknown");
+    assert!(unsafe{wb_resize_pivot(0,0,0,2,2,4,3,invalid.as_ptr(),invalid.len())}<0);
+    assert!(json().contains("\"pivotTotals\":[]"));
+    assert!(unsafe{wb_resize_pivot(0,0,0,2,2,4,3,report.as_ptr(),report.len())}>=0);
+    assert!(json().contains("[\"AnalysisPivot\",true,true]"));
+    assert_eq!(wb_save(),1);
+    let bytes=unsafe {std::slice::from_raw_parts(out_ptr(),out_len()).to_vec()};
+    let xml=zip::Zip::open(&bytes).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+    assert!(String::from_utf8(xml).unwrap().contains("table:grand-total=\"both\""));
+    assert_eq!(show(&ods::load(&bytes).unwrap().wb,"D5"),"45");
+    assert!(wb_undo()>=0);
+    assert!(json().contains("\"pivotTotals\":[]"));
+    assert!(wb_redo()>=0);
+    assert!(json().contains("[\"AnalysisPivot\",true,true]"));
+}
