@@ -215,7 +215,8 @@
     <div id="spacer" aria-hidden="true"></div>
     <div class="assistive" role="row" id="activeRow"><div id="activeCell" role="gridcell" aria-selected="true"></div></div>
   </div>
-  <span class="assistive" id="cellSpeech" role="status" aria-live="polite" aria-atomic="true"></span>
+  <span class="assistive" id="gridFeedback" role="status" aria-live="polite" aria-atomic="true"></span>
+  <span class="assistive" id="cellSpeech" aria-hidden="true"></span>
   <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
   <datalist id="allowedValues"></datalist>
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
@@ -271,6 +272,8 @@
     <label><input id="showGrid" type="checkbox"> Show gridlines</label>
     <label><input id="showZeros" type="checkbox"> Show zero values</label>
     <label><input id="showFormulas" type="checkbox"> Show formulas in this session</label>
+    <label><input id="extraSpeech" type="checkbox"> Extra cell announcements</label>
+    <p>Enable extra announcements if your screen reader skips cells when you navigate. This setting lasts for this tab.</p>
     <p id="formulaViewHint">Ctrl+` switches between formulas and results on unprotected sheets.
       This view does not change calculations, printing or saved values.</p>
     <p>Gridline and zero-value settings are saved in ODS.

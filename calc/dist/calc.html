@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-IEbzygom92630kzBqPBNYWJKZgPxbM9oREICsgG4NwQ=' 'wasm-unsafe-eval'; style-src 'sha256-LBHXoDu2MXfKjccH6myGl4804oBGmvH9xdujFwfdbgk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-g/mgSXKDdPcZYQ442rw7FRuxDKAGH/aIMPCDYyhy8Zc=' 'wasm-unsafe-eval'; style-src 'sha256-LBHXoDu2MXfKjccH6myGl4804oBGmvH9xdujFwfdbgk='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -817,7 +817,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <div id="spacer" aria-hidden="true"></div>
     <div class="assistive" role="row" id="activeRow"><div id="activeCell" role="gridcell" aria-selected="true"></div></div>
   </div>
-  <span class="assistive" id="cellSpeech" role="status" aria-live="polite" aria-atomic="true"></span>
+  <span class="assistive" id="gridFeedback" role="status" aria-live="polite" aria-atomic="true"></span>
+  <span class="assistive" id="cellSpeech" aria-hidden="true"></span>
   <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
   <datalist id="allowedValues"></datalist>
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
@@ -873,6 +874,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <label><input id="showGrid" type="checkbox"> Show gridlines</label>
     <label><input id="showZeros" type="checkbox"> Show zero values</label>
     <label><input id="showFormulas" type="checkbox"> Show formulas in this session</label>
+    <label><input id="extraSpeech" type="checkbox"> Extra cell announcements</label>
+    <p>Enable extra announcements if your screen reader skips cells when you navigate. This setting lasts for this tab.</p>
     <p id="formulaViewHint">Ctrl+` switches between formulas and results on unprotected sheets.
       This view does not change calculations, printing or saved values.</p>
     <p>Gridline and zero-value settings are saved in ODS.
@@ -4528,6 +4531,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
+    $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
   $('viewCancel').onclick = () => viewDialog.close();
@@ -4535,6 +4539,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    extraSpeech = $('extraSpeech').checked;
     displayExpressions($('showFormulas').checked);
     if (grid !== info.showGrid || zeros !== info.showZeros) {
       await call('wb_display_options', Number(grid), Number(zeros));
@@ -5466,16 +5471,29 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   let speechTimer;
   let spokenSheet;
-  function announceCell(description) {
+  let extraSpeech = false, openingCell = true;
+  function speechText(parts) {
+    return parts.filter(Boolean).map(part=>String(part).trim()).filter(Boolean)
+      .reduce((text,part)=>text + (!text ? '' : /[.!?…。！？]$/.test(text) ? ' ' : '. ') + part,'');
+  }
+
+  function announceCell(description,moved,hasGuidance) {
     clearTimeout(speechTimer);
+    // Keep a stable live region for keyboard edits and range changes.
+    // The focused cell already exposes its guidance. Reading the same
+    // prompt through both channels doubles every line in Orca.
+    const live = $('cellSpeech');
+    const repeat = extraSpeech || (!openingCell && (!moved || !hasGuidance));
+    openingCell = false;
     const request = activeRequest;
     speechTimer = setTimeout(() => {
       if (request !== activeRequest || editing || document.activeElement !== scroller) return;
       const name = info.sheets[sheet].name;
-      const prefix = spokenSheet === name ? '' : name + '. ';
-      const message = prefix + description + (cellLocked() ? '. Locked' : '');
-      const live = $('cellSpeech');
+      const message = spokenSheet === name ? description : speechText([name,description]);
       if (live.textContent !== message) live.textContent = message;
+      const feedback=$('gridFeedback');
+      if (repeat && feedback.textContent!==message) feedback.textContent=message;
+      if (!repeat && feedback.textContent) feedback.textContent='';
       spokenSheet = name;
     }, 100);
   }
@@ -5491,9 +5509,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
     if (comment) label.push('Comment ' + comment);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
-      label.push([validation.helpTitle,validation.helpText].filter(Boolean).join('. '));
+      label.push(validation.helpTitle,validation.helpText);
     }
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
+    const locked=cellLocked();
+    if (locked) label.push('Locked');
+    const description=speechText(label);
     const id = 'cell-' + sheet + '-' + r + '-' + c;
     // Chromium and AT-SPI may retain the physical indices of a reused
     // accessible object. Build a new row with its final coordinates before
@@ -5502,15 +5523,21 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const moved = previous.firstElementChild.id !== id;
     const row = moved ? previous.cloneNode(true) : previous;
     const cell = row.firstElementChild;
-    scroller.setAttribute('aria-label', info.sheets[sheet].name + ' worksheet');
-    row.setAttribute('aria-rowindex', String(r + 1));
-    cell.id = id;
-    cell.setAttribute('aria-colindex', String(c + 1));
-    cell.setAttribute('aria-label', label.join('. '));
-    cell.setAttribute('aria-readonly', String(cellLocked()));
-    if (moved) previous.replaceWith(row);
-    scroller.setAttribute('aria-activedescendant', id);
-    announceCell(label.join('. '));
+    const sheetLabel=info.sheets[sheet].name + ' worksheet';
+    if (scroller.getAttribute('aria-label')!==sheetLabel) scroller.setAttribute('aria-label',sheetLabel);
+    const changed=cell.getAttribute('aria-label')!==description;
+    if (moved) {
+      row.setAttribute('aria-rowindex', String(r + 1));
+      cell.id = id;
+      cell.setAttribute('aria-colindex', String(c + 1));
+    }
+    if (changed) cell.setAttribute('aria-label',description);
+    if (cell.getAttribute('aria-readonly')!==String(locked)) cell.setAttribute('aria-readonly',String(locked));
+    if (moved) {
+      previous.replaceWith(row);
+      scroller.setAttribute('aria-activedescendant',id);
+    }
+    if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,!!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
   const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
@@ -7047,7 +7074,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     displayExpressions(false);
     if (!traceBar.hidden) traceHide();
     zoomSheet(100, false);
+    clearTimeout(speechTimer);
     spokenSheet = undefined;
+    openingCell = true;
+    $('gridFeedback').textContent = '';
+    $('cellSpeech').textContent = '';
     stopRecovery();
     fileName = name;
     fileHandle = null;

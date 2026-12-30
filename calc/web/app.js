@@ -384,6 +384,7 @@
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
+    $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
   $('viewCancel').onclick = () => viewDialog.close();
@@ -391,6 +392,7 @@
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    extraSpeech = $('extraSpeech').checked;
     displayExpressions($('showFormulas').checked);
     if (grid !== info.showGrid || zeros !== info.showZeros) {
       await call('wb_display_options', Number(grid), Number(zeros));
@@ -1322,16 +1324,29 @@
 
   let speechTimer;
   let spokenSheet;
-  function announceCell(description) {
+  let extraSpeech = false, openingCell = true;
+  function speechText(parts) {
+    return parts.filter(Boolean).map(part=>String(part).trim()).filter(Boolean)
+      .reduce((text,part)=>text + (!text ? '' : /[.!?…。！？]$/.test(text) ? ' ' : '. ') + part,'');
+  }
+
+  function announceCell(description,moved,hasGuidance) {
     clearTimeout(speechTimer);
+    // Keep a stable live region for keyboard edits and range changes.
+    // The focused cell already exposes its guidance. Reading the same
+    // prompt through both channels doubles every line in Orca.
+    const live = $('cellSpeech');
+    const repeat = extraSpeech || (!openingCell && (!moved || !hasGuidance));
+    openingCell = false;
     const request = activeRequest;
     speechTimer = setTimeout(() => {
       if (request !== activeRequest || editing || document.activeElement !== scroller) return;
       const name = info.sheets[sheet].name;
-      const prefix = spokenSheet === name ? '' : name + '. ';
-      const message = prefix + description + (cellLocked() ? '. Locked' : '');
-      const live = $('cellSpeech');
+      const message = spokenSheet === name ? description : speechText([name,description]);
       if (live.textContent !== message) live.textContent = message;
+      const feedback=$('gridFeedback');
+      if (repeat && feedback.textContent!==message) feedback.textContent=message;
+      if (!repeat && feedback.textContent) feedback.textContent='';
       spokenSheet = name;
     }, 100);
   }
@@ -1347,9 +1362,12 @@
     if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
     if (comment) label.push('Comment ' + comment);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
-      label.push([validation.helpTitle,validation.helpText].filter(Boolean).join('. '));
+      label.push(validation.helpTitle,validation.helpText);
     }
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
+    const locked=cellLocked();
+    if (locked) label.push('Locked');
+    const description=speechText(label);
     const id = 'cell-' + sheet + '-' + r + '-' + c;
     // Chromium and AT-SPI may retain the physical indices of a reused
     // accessible object. Build a new row with its final coordinates before
@@ -1358,15 +1376,21 @@
     const moved = previous.firstElementChild.id !== id;
     const row = moved ? previous.cloneNode(true) : previous;
     const cell = row.firstElementChild;
-    scroller.setAttribute('aria-label', info.sheets[sheet].name + ' worksheet');
-    row.setAttribute('aria-rowindex', String(r + 1));
-    cell.id = id;
-    cell.setAttribute('aria-colindex', String(c + 1));
-    cell.setAttribute('aria-label', label.join('. '));
-    cell.setAttribute('aria-readonly', String(cellLocked()));
-    if (moved) previous.replaceWith(row);
-    scroller.setAttribute('aria-activedescendant', id);
-    announceCell(label.join('. '));
+    const sheetLabel=info.sheets[sheet].name + ' worksheet';
+    if (scroller.getAttribute('aria-label')!==sheetLabel) scroller.setAttribute('aria-label',sheetLabel);
+    const changed=cell.getAttribute('aria-label')!==description;
+    if (moved) {
+      row.setAttribute('aria-rowindex', String(r + 1));
+      cell.id = id;
+      cell.setAttribute('aria-colindex', String(c + 1));
+    }
+    if (changed) cell.setAttribute('aria-label',description);
+    if (cell.getAttribute('aria-readonly')!==String(locked)) cell.setAttribute('aria-readonly',String(locked));
+    if (moved) {
+      previous.replaceWith(row);
+      scroller.setAttribute('aria-activedescendant',id);
+    }
+    if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,!!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
   const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
@@ -2903,7 +2927,11 @@
     displayExpressions(false);
     if (!traceBar.hidden) traceHide();
     zoomSheet(100, false);
+    clearTimeout(speechTimer);
     spokenSheet = undefined;
+    openingCell = true;
+    $('gridFeedback').textContent = '';
+    $('cellSpeech').textContent = '';
     stopRecovery();
     fileName = name;
     fileHandle = null;
