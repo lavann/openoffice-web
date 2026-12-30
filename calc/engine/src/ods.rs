@@ -75,7 +75,10 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     }
     let content = pkg.read("content.xml", MAX_XML)?.ok_or("This package has no content.xml, so it is not an OpenDocument file.")?;
     let text = std::str::from_utf8(&content).map_err(|_| "The document content is not valid UTF-8.")?;
-    parse_content(text)
+    let styles = if text.contains("table:protected") {
+        pkg.read("styles.xml",MAX_XML)?.unwrap_or_default()
+    } else {Vec::new()};
+    parse_content(text,std::str::from_utf8(&styles).unwrap_or(""))
 }
 
 fn parse_date(s: &str) -> Option<i64> {
@@ -263,7 +266,64 @@ fn read_cell_text(rd: &mut Reader) -> Result<String, String> {
     }
 }
 
-fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, target:&mut crate::workbook::Sheet) -> Result<Vec<RowCell>, String> {
+// Resolve ODF table-cell protection without expanding repeated rows. Missing
+// styles, cycles and ambiguous declarations remain locked.
+#[derive(Default)]
+struct InputStyles {
+    rules: HashMap<String,(String,Option<bool>)>,
+    columns: Vec<bool>,
+}
+
+impl InputStyles {
+    fn read(&mut self, source:&str) -> Result<(),String> {
+        let mut rd=Reader::new(source);
+        while let Some(ev)=rd.next()? {
+            match ev {
+                Ev::Start {name:"office:body",..} => break,
+                Ev::Start {name:"style:style",attrs,empty}
+                    if xml::attr(attrs,"style:family").as_deref()==Some("table-cell") => {
+                    let Some(name)=xml::attr(attrs,"style:name") else {continue};
+                    let parent=xml::attr(attrs,"style:parent-style-name").unwrap_or_default().into_owned();
+                    let mut unlocked=None;
+                    if !empty {
+                        while let Some(part)=rd.next()? {
+                            match part {
+                                Ev::End { name:"style:style" } => break,
+                                Ev::Start { name,attrs,empty } => {
+                                    if name=="style:table-cell-properties" {
+                                        if let Some(value)=xml::attr(attrs,"style:cell-protect") {
+                                            unlocked=Some(unlocked.is_none() && value=="none");
+                                        }
+                                    }
+                                    if !empty {rd.skip()?;}
+                                }
+                                _=>{}
+                            }
+                        }
+                    }
+                    let entry=if self.rules.contains_key(name.as_ref()) {(String::new(),Some(false))}
+                        else {(parent,unlocked)};
+                    self.rules.insert(name.into_owned(),entry);
+                }
+                _=>{}
+            }
+        }
+        Ok(())
+    }
+
+    fn permits(&self,name:&str)->bool {
+        let mut rule=self.rules.get(name);
+        for _ in 0..32 {
+            let Some((parent,allowed))=rule else {return false};
+            if let Some(value)=allowed {return *value;}
+            if parent.is_empty(){return false;}
+            rule=self.rules.get(parent);
+        }
+        false
+    }
+}
+
+fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, target:&mut crate::workbook::Sheet, styles:&InputStyles, row_default:Option<bool>) -> Result<Vec<RowCell>, String> {
     let mut out = Vec::new();
     let mut col: u32 = 0;
     loop {
@@ -284,6 +344,23 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
                         "table:number-matrix-rows-spanned" => matrix_rows = v.parse::<u32>().ok(),
                         "table:number-matrix-columns-spanned" => matrix_cols = v.parse::<u32>().ok(),
                         _ => {}
+                    }
+                }
+                if target.protected && name=="table:table-cell" && row<MAX_ROW && col<MAX_COL {
+                    let explicit=xml::attr(attrs,"table:style-name").map(|v| styles.permits(&v)).or(row_default);
+                    let end=col.saturating_add(a.repeat).min(MAX_COL);
+                    let mut c=col;
+                    while c<end {
+                        let allowed=explicit.unwrap_or_else(|| styles.columns.get(c as usize).copied().unwrap_or(false));
+                        let first=c;
+                        c+=1;
+                        if explicit.is_some() { c=end; }
+                        else {
+                            while c<end && styles.columns.get(c as usize).copied().unwrap_or(false)==allowed {c+=1;}
+                        }
+                        if !allowed {continue;}
+                        if target.unlocked.len()>=100_000 {return Err("Too many distinct unlocked ranges on this sheet.".into());}
+                        target.unlocked.push(Area{sheet,r1:row,r2:row.saturating_add(copies).min(MAX_ROW)-1,c1:first,c2:c-1});
                     }
                 }
                 if name == "table:table-cell" && attrs.contains("-spanned") {
@@ -325,7 +402,12 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
     }
 }
 
-fn parse_content(text: &str) -> Result<Loaded, String> {
+fn parse_content(text: &str, styles:&str) -> Result<Loaded, String> {
+    let mut inputs=InputStyles::default();
+    if text.contains("table:protected") {
+        inputs.read(styles)?;
+        inputs.read(text)?;
+    }
     let mut wb = Workbook::empty();
     let mut rd = Reader::new(text);
     let mut pending: Vec<Pending> = Vec::new();
@@ -381,7 +463,8 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                         Err(_) => wb.add_default_sheet()?,
                     };
                     let sh = &mut wb.sheets[idx as usize];
-                    sh.protected = xml::attr(attrs, "table:protected").as_deref() == Some("true");
+                    inputs.columns.clear();
+                    sh.protected = matches!(xml::attr(attrs,"table:protected").as_deref(),Some("true"|"1"));
                     sh.protection_key = xml::attr(attrs, "table:protection-key").map(|k| k.into_owned());
                     row = 0;
                     outline_index = 0;
@@ -407,6 +490,13 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                     });
                     if !empty {rd.skip()?;}
                 }
+                "table:table-column" if sheet.is_some_and(|i| wb.sheets[i as usize].protected) => {
+                    let copies=xml::attr(attrs,"table:number-columns-repeated")
+                        .and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+                    let unlocked=xml::attr(attrs,"table:default-cell-style-name").is_some_and(|v|inputs.permits(&v));
+                    inputs.columns.resize(inputs.columns.len().saturating_add(copies).min(MAX_COL as usize),unlocked);
+                    if !empty {rd.skip()?;}
+                }
                 "table:table-row" if sheet.is_some() => {
                     let repeat: u32 = xml::attr(attrs, "table:number-rows-repeated")
                         .and_then(|v| v.parse().ok())
@@ -421,7 +511,8 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                     }
                     if !empty {
                         let s = sheet.unwrap_or(0);
-                        let row_cells = read_row(&mut rd, wb.null_date, s, row, repeat, &mut wb.sheets[s as usize])?;
+                        let row_default=xml::attr(attrs,"table:default-cell-style-name").map(|v|inputs.permits(&v));
+                        let row_cells = read_row(&mut rd, wb.null_date, s, row, repeat, &mut wb.sheets[s as usize],&inputs,row_default)?;
                         let copies = if row_cells.is_empty() { 0 } else { repeat };
                         'rows: for rr in 0..copies {
                             let r = match row.checked_add(rr) {

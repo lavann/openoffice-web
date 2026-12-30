@@ -5186,3 +5186,33 @@ fn saved_scenarios_switch_recalculate_and_restore_the_active_flag() {
     saved.switch_scenario(0,2).unwrap();
     assert_eq!(show(&saved,"B1"),"21");
 }
+
+#[test]
+fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
+    let xml=r#"<office:document-content><office:automatic-styles>
+        <style:style style:name="entry" style:family="table-cell"><style:table-cell-properties style:cell-protect="none"/></style:style>
+        <style:style style:name="child" style:family="table-cell" style:parent-style-name="entry"/>
+        <style:style style:name="locked" style:family="table-cell" style:parent-style-name="entry"><style:table-cell-properties style:cell-protect="protected"/></style:style>
+        </office:automatic-styles><office:body><office:spreadsheet>
+        <table:table table:name="Sheet1" table:protected="true">
+        <table:table-column table:default-cell-style-name="entry"/>
+        <table:table-row table:number-rows-repeated="3"><table:table-cell/>
+        <table:table-cell table:style-name="child" table:number-columns-repeated="2"/>
+        <table:table-cell table:style-name="locked"/></table:table-row>
+        <table:table-row table:default-cell-style-name="locked"><table:table-cell/></table:table-row>
+        </table:table></office:spreadsheet></office:body></office:document-content>"#;
+    let data=package(xml);
+    let mut wb=ods::load(&data).unwrap().wb;
+    set(&mut wb,"A1","3");
+    set(&mut wb,"C3","=A1+2");
+    assert!(wb.set_input(0,2,3,"4").is_err());
+    assert!(wb.set_input(0,3,0,"7").is_err());
+    assert!(wb.rename_sheet(0,"Another").is_err());
+    assert!(wb.clear_range(Area{sheet:0,r1:0,c1:0,r2:2,c2:3}).is_err());
+    assert_eq!(show(&wb,"C3"),"5");
+    let out=ods::save_patched(&mut wb,&ods::Original{package:data,sheets:1}).unwrap();
+    let mut reopened=ods::load(&out).unwrap().wb;
+    assert!(reopened.set_input(0,2,3,"4").is_err());
+    set(&mut reopened,"A1","6");
+    assert_eq!(show(&reopened,"C3"),"8");
+}

@@ -1108,6 +1108,22 @@
 
   // Keep the physical focus on the scrolling grid. Expose just the active
   // cell to assistive technologies, even for a million-row worksheet.
+  function cellLocked(r = sel.r, c = sel.c) {
+    const current = info?.sheets[sheet];
+    if (!current?.protected) return false;
+    const runs = current.unlocked || [];
+    let lo = 0, hi = runs.length;
+    while (lo < hi) {
+      const m = (lo + hi) >>> 1;
+      const [r1,,r2,c2] = runs[m];
+      if (r2 < r || (r1 <= r && c2 < c)) lo = m + 1;
+      else hi = m;
+    }
+    if (lo === runs.length) return true;
+    const [r1,c1,r2,c2] = runs[lo];
+    return r < r1 || c < c1 || r > r2 || c > c2;
+  }
+
   function describeCell(input, value, selection, comment, validation) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
@@ -1124,7 +1140,7 @@
     cell.id = id;
     cell.setAttribute('aria-colindex', String(c + 1));
     cell.setAttribute('aria-label', label.join('. '));
-    cell.setAttribute('aria-readonly', String(!!info.sheets[sheet].protected));
+    cell.setAttribute('aria-readonly', String(cellLocked()));
     scroller.setAttribute('aria-activedescendant', id);
   }
 
@@ -1164,6 +1180,7 @@
     }
     if (single) {
       agg.textContent = info ? `${int(info.cells)} cells \u00b7 ${int(info.formulas)} formulas` : '';
+      if (info?.sheets[sheet]?.protected) agg.textContent = (cellLocked() ? 'Locked cell' : 'Unlocked input') + ' · ' + agg.textContent;
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;
@@ -1306,6 +1323,10 @@
 
   function startEdit(text, inBar) {
     if (editing) return;
+    if (cellLocked()) {
+      say('This cell is protected. Choose an unlocked input.', true);
+      return;
+    }
     editTouched = text !== null;
     const request = ++editRequest;
     editInitial = inputReady ? fbar.value : null;
@@ -1507,7 +1528,8 @@
   // The input line and in-cell editor share the same edit. Quick commands
   // prepare a draft. Enter and the check mark go through normal validation.
   function updateEntryTools() {
-    const locked = !info || info.sheets[sheet].protected;
+    const locked = !info || cellLocked();
+    fbar.readOnly = locked;
     $('autoSum').disabled = locked || editing;
     $('startFormula').disabled = locked || editing;
     $('functionPicker').disabled = locked;

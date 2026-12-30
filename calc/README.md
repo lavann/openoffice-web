@@ -293,6 +293,18 @@ Undo removes the result in one step. Use 2–32 same-size ranges and at most
 10,000 results from 100,000 source cells. This combines by position.
 It does not match row or column labels.
 
+## Inputs on protected sheets
+
+On a protected ODS worksheet, select an input and look for **Unlocked input**
+in the status bar. Enter text, numbers or a formula, paste tab-separated
+values, or clear an unlocked selection. A paste or deletion that includes
+a locked cell is refused before writing. Formula results still recalculate.
+Sheet protection, structure and formatting remain in place.
+
+Calc recognises explicit unlocked cell styles, including inherited styles,
+row defaults and column defaults on declared cells. Unresolved styles stay
+locked. This editor does not remove sheet protection.
+
 ## Saved scenarios
 
 Open an ODS workbook containing scenarios. On the base sheet choose

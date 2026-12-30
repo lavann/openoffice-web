@@ -462,6 +462,14 @@ pub extern "C" fn wb_info() {
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if !sh.unlocked.is_empty() {
+                s.push_str(",\"unlocked\":[");
+                for (i,a) in sh.unlocked.iter().enumerate() {
+                    if i!=0 {s.push(',');}
+                    s.push_str(&format!("[{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
+                }
+                s.push(']');
+            }
             if let Some(case) = &sh.scenario {
                 s.push_str(&format!(",\"scenario\":{{\"base\":{},\"active\":{},\"copyBack\":{},\"comment\":",
                     case.base,case.active,case.copy_back));
@@ -1409,13 +1417,14 @@ pub unsafe extern "C" fn wb_paste(sheet: u32, row: u32, col: u32, ptr: *const u8
     count_or_error(WB.with(|w| {
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
-        if !wb.native_arrays.is_empty() {
+        if !wb.native_arrays.is_empty() || wb.sheets.get(sheet as usize).is_some_and(|s|s.protected) {
             for (offset, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
                 let r = row.saturating_add(offset as u32);
                 if r >= formula::MAX_ROW || col >= formula::MAX_COL {
                     continue;
                 }
                 let end = col.saturating_add(line.matches('\t').count() as u32).min(formula::MAX_COL - 1);
+                wb.check_input_range(Area { sheet: sheet as u16, r1: r, r2: r, c1: col, c2: end })?;
                 wb.check_array_edit(Area { sheet: sheet as u16, r1: r, r2: r, c1: col, c2: end })?;
             }
         }
