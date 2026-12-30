@@ -5426,3 +5426,17 @@ fn coupon_dates_and_bond_prices_follow_the_schedule() {
         assert_eq!(show(&wb,"A1"),expected,"{expr}");
     }
 }
+
+#[test]
+fn integer_order_bessel_values_and_recurrence() {
+    let mut wb=Workbook::new();
+    for (expr,expected) in [
+        ("=BESSELJ(1;0)",0.7651976865579666),("=BESSELY(1;0)",0.08825696421567696),
+        ("=BESSELI(1;0)",1.2660658777520082),("=BESSELK(1;0)",0.4210244382407083),
+        ("=BESSELJ(12;0)+BESSELJ(12;2)-BESSELJ(12;1)/6",0.0),
+        ("=BESSELK(3;2)-BESSELK(3;0)-2*BESSELK(3;1)/3",0.0)] {
+        set(&mut wb,"A1",expr);
+        let calc_engine::value::Value::Num(v)=wb.value_at(0,0,0) else {panic!("{expr}")};
+        assert!((v-expected).abs()<1e-11,"{expr} = {v}");
+    }
+}
