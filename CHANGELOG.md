@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Read pivot subtotal groups](calc/README.md#read-group-subtotals)
+  through bold rows and columns and the active cell description.
+
 - [Create a native list from a custom OR rule](calc/README.md#share-a-list-rule-with-openoffice)
   by reviewing each proposed text choice before applying.
 
