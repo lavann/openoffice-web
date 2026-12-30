@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Enter custom format codes](calc/README.md#custom-format-codes) with
+  an active-cell preview and native number, date and time styles.
 - [Switch saved ODS scenarios](calc/README.md#saved-scenarios) with
   recalculation, copy-back, undo and active state preserved on save.
 - Add [six engineering calculations](calc/README.md#engineering-calculations)

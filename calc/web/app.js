@@ -3402,9 +3402,25 @@
     formatForm.reset();
     for (const [key, value] of Object.entries(currentFormat())) chooseField(fields[key], value);
     $('formatRange').textContent = nameBox.value;
+    const version = documentVersion, target = sheet;
+    const source = display || await CalcDisplay.load('', '', '');
+    if (version !== documentVersion || target !== sheet) return;
+    display = source;
+    const currentCode = display.catalog.formatCode(cellStyleName(sel.r, sel.c));
+    fields.code.value = currentCode || '#,##0.00';
+    if (currentCode) fields.number.value = 'custom';
+    const sampleCell = new Map();
+    await screenCells(sheet, sel.r, sel.c, 1, 1, sampleCell);
+    if (version !== documentVersion || target !== sheet) return;
+    const raw = sampleCell.get(sel.r * MAX_COL + sel.c)?.raw;
     const sample = $('formatSample');
     const preview = () => {
       const category = fields.number.value;
+      const custom = category === 'custom';
+      $('codeBox').hidden = !custom;
+      fields.code.disabled = !custom;
+      $('codeError').textContent = '';
+      $('applyFormat').disabled = false;
       fields.currency.disabled = category !== 'currency';
       fields.digits.disabled = !['number', 'grouped', 'percent', 'currency'].includes(category);
       const value = 1234.56;
@@ -3415,9 +3431,21 @@
             minimumFractionDigits: clamp(Math.round(Number(fields.digits.value)), 0, 12),
             useGrouping: ['currency', 'grouped'].includes(category),
           });
+      let codeInk;
+      if (custom) {
+        try {
+          const result = display.catalog.previewCode(fields.code.value, raw ? Number(raw) : value, info.nullDate);
+          sample.textContent = result.text;
+          codeInk = result.foreground;
+        } catch (error) {
+          sample.textContent = '';
+          $('codeError').textContent = error.message;
+          $('applyFormat').disabled = true;
+        }
+      }
       Object.assign(sample.style, {
         fontFamily: fields.font.value, fontSize: fields.size.value + 'pt', fontWeight: fields.bold.checked ? 'bold' : 'normal',
-        fontStyle: fields.italic.checked ? 'italic' : 'normal', color: fields.ink.value, backgroundColor: fields.fill.value,
+        fontStyle: fields.italic.checked ? 'italic' : 'normal', color: codeInk || fields.ink.value, backgroundColor: fields.fill.value,
         textDecoration: [fields.underline.checked ? 'underline' : '', fields.strike.checked ? 'line-through' : ''].join(' ').trim() || 'none',
         transform: 'rotate(' + (-fields.rotation.value) + 'deg)',
         border: fields.border.value === 'all' ? '1px solid ' + fields.edge.value : 'none',
@@ -3441,6 +3469,10 @@
         const el = fields[key];
         patch[key] = el.type === 'checkbox' ? el.checked : el.value;
       }
+      if ($('applyFormat').disabled) return;
+      if (fields.number.value === 'custom' && (changed.has('number') || changed.has('code'))) {
+        Object.assign(patch, { number: 'custom', code: fields.code.value });
+      }
       if (patch.number) Object.assign(patch, { digits: fields.digits.value, currency: fields.currency.value });
       if (patch.border) patch.edge = fields.edge.value;
       if (!changed.size || await applyFormat(patch, area)) formatDialog.close();
@@ -3451,7 +3483,7 @@
   }
   $('cancelFormat').onclick = () => formatDialog.close();
   $('formatCells').onclick = openFormats;
-  formatDialog.onclose = () => scroller.focus();
+  formatDialog.onclose = () => { if (!editing && document.activeElement !== nameBox) scroller.focus(); };
   scroller.addEventListener('contextmenu', e => {
     if (editing) return;
     const at = cellAt(e);

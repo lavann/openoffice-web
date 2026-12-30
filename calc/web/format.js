@@ -2,7 +2,7 @@
 
 // Author the same ODF styles that CalcDisplay reads on open. Each edit derives
 // a new automatic style, leaving other cells sharing the old style untouched.
-function createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts, computed }) {
+function createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, formatValue, fonts, computed }) {
   const serializer = new XMLSerializer();
   let serial = 0, fitted = false, conditions = false;
   const set = (node, key, value) => node.setAttributeNS(ns[key.split(':')[0]], key, String(value));
@@ -37,6 +37,106 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     }
     return node;
   }
+  // Convert the entered pattern to ODF elements. Both the preview and the
+  // saved cell go back through readFormat, including negative and zero maps.
+  function compileCode(name, source) {
+    const fail = message => { throw new Error(message); };
+    if (!source.trim() || source.length > 256 || /[\u0000-\u001f]/.test(source)) fail('Enter a format code of up to 256 characters.');
+    const sections = [[]];
+    let quoted = false;
+    const literal = text => sections.at(-1).push({ text });
+    for (let i = 0; i < source.length; i++) {
+      const char = source[i];
+      if (char === '"') quoted = !quoted;
+      else if (quoted) literal(char);
+      else if (char === '\\') {
+        if (++i === source.length) fail('Enter the escaped character.');
+        literal(source[i]);
+      } else if (char === ';') sections.push([]);
+      else sections.at(-1).push({ token: char });
+    }
+    if (quoted || sections.length > 3) fail('Close quotes and use up to three sections for positive, negative and zero.');
+    const colours = { red:'#ff0000', blue:'#0000ff', green:'#008000', black:'#000000',
+      white:'#ffffff', yellow:'#ffff00', magenta:'#ff00ff', cyan:'#00ffff' };
+    function section(parts, index) {
+      // Literal characters use a sentinel that cannot occur in a valid code.
+      const tokens = parts.map(p => p.token ?? '\0').join('');
+      const colour = /^\[([a-z]+)\]/i.exec(tokens);
+      const start = colour?.[0].length || 0;
+      const pattern = tokens.slice(start);
+      const date = /[dy]/i.test(pattern);
+      const time = /[hs]/i.test(pattern);
+      const percent = pattern.includes('%');
+      if ((date || time) && /[0#%]/.test(pattern)) fail('Use date and clock fields separately from number placeholders.');
+      const type = date ? 'date' : time ? 'time' : percent ? 'percentage' : 'number';
+      const node = make('number:' + type + '-style', { 'style:name': name + (index ? '_' + index : '') });
+      if (colour) {
+        const ink = colours[colour[1].toLowerCase()];
+        if (!ink) fail('Choose a supported colour such as [Red] or [Blue].');
+        node.append(make('style:text-properties', { 'fo:color': ink }));
+      }
+      let text = '', numeric = false, clock = false;
+      function flush() {
+        if (!text) return;
+        const item = make('number:text');
+        item.textContent = text;
+        node.append(item);
+        text = '';
+      }
+      for (let i = start; i < parts.length;) {
+        const rest = tokens.slice(i);
+        if (parts[i].text !== undefined) { text += parts[i++].text; continue; }
+        const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?/i.exec(rest);
+        if (number) {
+          if (numeric) fail('Only one number is allowed in each section.');
+          flush();
+          const digits = number[1].replace(/[^0]/g, '').length;
+          if (digits > 20) fail('Choose up to 20 integer places.');
+          const fields = { 'number:min-integer-digits': digits, 'number:decimal-places': number[2]?.length || 0 };
+          if (number[1].includes(',')) fields['number:grouping'] = true;
+          if (number[3]) fields['number:min-exponent-digits'] = number[3].length;
+          node.append(make(number[3] ? 'number:scientific-number' : 'number:number', fields));
+          numeric = true;
+          i += number[0].length;
+          continue;
+        }
+        const unit = /^(AM\/PM|YYYY|YY|MMMM|MMM|MM|M|DDDD|DDD|DD|D|HH|H|SS|S)/i.exec(rest)?.[0].toUpperCase();
+        if (unit) {
+          flush();
+          const initial = unit[0];
+          if (initial === 'H') clock = true;
+          const minute = initial === 'M' && (clock || /^M{1,2}:S/i.test(rest));
+          const field = {Y:'year', M:minute ? 'minutes' : 'month', D:unit.length >= 3 ? 'day-of-week' : 'day',
+            H:'hours', S:'seconds', A:'am-pm'}[initial];
+          const attrs = {};
+          if (initial !== 'A') attrs['number:style'] = (initial === 'Y' || unit.length > 2 ? unit.length === 4 : unit.length === 2) ? 'long' : 'short';
+          if (field === 'month' && unit.length >= 3) attrs['number:textual'] = true;
+          node.append(make('number:' + field, attrs));
+          i += unit.length;
+          continue;
+        }
+        if (!/^[ %£€$¥:+/().\-]/.test(rest)) fail('Quote literal text. Use 0 for decimals, for example #,##0.00 "kg".');
+        text += parts[i++].token;
+      }
+      flush();
+      if (!node.getElementsByTagNameNS(ns.number, '*').length) fail('Enter a value or quoted label in each section.');
+      return node;
+    }
+    const [data, ...extra] = sections.map(section);
+    set(data, 'number:title', source);
+    extra.forEach((part, i) => data.append(make('style:map', {
+      'style:condition': i ? 'value()=0' : 'value()<0',
+      'style:apply-style-name': attr(part, 'style', 'name'),
+    })));
+    return { data, extra };
+  }
+
+  function previewCode(code, value, epoch) {
+    const { data, extra } = compileCode('preview', code);
+    const map = new Map([data, ...extra].map(n => [attr(n,'style','name'),readFormat(n)]));
+    return formatValue(map, 'preview', String(value), 'n', String(value), epoch);
+  }
+
   const family = 'table-cell:';
   const created = new Map(), choices = new Map();
   const presets = [
@@ -73,7 +173,7 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       'style:family': 'table-cell', 'style:parent-style-name': patch.clear ? 'Default' : base || 'Default',
     });
     let name;
-    do { name = 'hf_' + (++serial); } while (definitions.has(family + name) || formats.has(name + '_num'));
+    do { name = 'hf_' + (++serial); } while (definitions.has(family + name) || ['', '_1', '_2'].some(s => formats.has(name + '_num' + s)));
     set(node, 'style:name', name);
     node.removeAttributeNS(ns.style, 'display-name');
     const part = type => {
@@ -125,7 +225,11 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     if ('wrap' in patch) set(cell(), 'fo:wrap-option', patch.wrap ? 'wrap' : 'no-wrap');
     if ('fit' in patch) set(cell(), 'style:shrink-to-fit', patch.fit);
     let data = direct && previous.data ? previous.data.cloneNode(true) : null;
-    if (patch.number) {
+    let extra = [];
+    if (patch.number === 'custom' || (!patch.number && data && previous.extra?.length)) {
+      const code = patch.number === 'custom' ? patch.code : attr(data, 'number', 'title');
+      ({ data, extra } = compileCode(name + '_num', code));
+    } else if (patch.number) {
       data = patch.number === 'general' ? make('number:number-style') : numberStyle(name + '_num', patch.number, patch.digits, patch.currency);
       if (patch.number === 'general') data.append(make('number:number', { 'number:min-integer-digits': 1 }));
       node.removeAttributeNS(ns.style, 'data-style-name');
@@ -141,15 +245,16 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
         'style:base-cell-address': rule.base,
       }));
     }
-    return { name, node, data };
+    return { name, node, data, extra };
   }
-  function register({ name, node, data }) {
+  function register({ name, node, data, extra }) {
+    for (const part of extra) formats.set(attr(part, 'style', 'name'), readFormat(part));
     if (data) formats.set(name + '_num', readFormat(data));
     const props = styleProperties(node, fonts);
     conditions ||= !!props.conditions;
     fitted ||= !!(props.wrap || props.shrinkToFit);
-    definitions.set(family + name, { props, parent: attr(node, 'style', 'parent-style-name'), node, automatic: true, data });
-    const xml = (data ? serializer.serializeToString(data) : '') + serializer.serializeToString(node);
+    definitions.set(family + name, { props, parent: attr(node, 'style', 'parent-style-name'), node, automatic: true, data, extra });
+    const xml = extra.map(part => serializer.serializeToString(part)).join('') + (data ? serializer.serializeToString(data) : '') + serializer.serializeToString(node);
     const named = mappings(node).map(map => created.get(attr(map, 'style', 'apply-style-name'))).filter(Boolean);
     return [name + '\n' + xml, ...new Set(named)].join('\x1f');
   }
@@ -197,5 +302,6 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
   function namedChoices() {
     return [...choices].filter(([name]) => customKey.test(name));
   }
-  return { derive, register, choices, rules, syncNamed, namedStyle, namedChoices, assigned, get conditional() { return conditions; }, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
+  const formatCode = name => formats.get(resolve('table-cell', name).format)?.title || '';
+  return { derive, register, previewCode, formatCode, choices, rules, syncNamed, namedStyle, namedChoices, assigned, get conditional() { return conditions; }, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
 }
