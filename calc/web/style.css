@@ -465,3 +465,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 #chartStatistics #trendTypeField[hidden], #wizardFitSummary[hidden] { display: none; }
 #wizardFitSummary { margin: 0; font-size: 12px; color: #215c48; overflow-wrap: anywhere; }
+
+#pasteForm .checks { margin: 14px 0; display: flex; gap: 14px; flex-wrap: wrap; }
+#pasteMode { max-width: 100%; }
+#pasteRange { font-weight: 600; overflow-wrap: anywhere; }
+#pasteIssue { color: #a2371c; }

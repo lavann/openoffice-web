@@ -29,6 +29,11 @@
         <button id="recalculate" type="button" title="Recalculate every formula (Ctrl+Shift+F9)">Recalculate all</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="pasteLabel">
+      <span class="tool-label" id="pasteLabel">Clipboard</span>
+      <div class="tool-row"><button id="pasteSpecial" type="button" hidden
+        title="Paste special from the last worksheet copy (Ctrl+Shift+V)">Paste special…</button></div>
+    </div>
     <div class="tool-card" role="group" aria-labelledby="compatibilityLabel">
       <span class="tool-label" id="compatibilityLabel">Compatibility</span>
       <div class="tool-row"><button id="compatibleCopy" type="button" hidden>OpenOffice copy…</button></div>
@@ -240,6 +245,27 @@
       <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
+  </form>
+</dialog>
+<dialog class="author" id="pasteDialog" aria-labelledby="pasteTitle">
+  <form id="pasteForm">
+    <h2 id="pasteTitle">Paste special</h2>
+    <p id="pasteRange"></p>
+    <label>Paste
+      <select id="pasteMode">
+        <option value="0">Values only</option><option value="1">Links to source cells</option>
+        <option value="2">Add</option><option value="3">Subtract</option>
+        <option value="4">Multiply</option><option value="5">Divide</option>
+      </select>
+    </label>
+    <div class="checks">
+      <label><input type="checkbox" id="pasteTranspose"> Transpose</label>
+      <label><input type="checkbox" id="pasteSkip"> Skip empty cells</label>
+    </div>
+    <p id="pasteHint"></p>
+    <p id="pasteIssue" role="alert"></p>
+    <footer><button type="button" id="pasteCancel">Cancel</button>
+      <button type="submit" id="pasteApply" class="primary">Paste</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="compatibleDialog" aria-labelledby="compatibleTitle">

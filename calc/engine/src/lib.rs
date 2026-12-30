@@ -1951,6 +1951,16 @@ pub unsafe extern "C" fn wb_copy_masked_cells(
 
 /// Copies or moves a block of cells. Relative references are adjusted as in OpenOffice.
 #[no_mangle]
+pub extern "C" fn wb_paste_special(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    target:u32,row:u32,col:u32,mode:u32,transpose:u32,skip_empty:u32)->i32 {
+    count_or_error(WB.with(|w| {
+        let from=u16::try_from(source).map_err(|_| "No such source sheet.")?;
+        let to=u16::try_from(target).map_err(|_| "No such destination sheet.")?;
+        w.borrow_mut().paste_special(Area{sheet:from,r1,c1,r2,c2},(to,row,col),mode,transpose!=0,skip_empty!=0)
+    }))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_copy_cells(
     sheet: u32,
     r1: u32,

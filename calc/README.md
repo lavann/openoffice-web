@@ -93,6 +93,19 @@ HEX2BIN, HEX2DEC, HEX2OCT, OCT2BIN, OCT2DEC and OCT2HEX. For example,
 `=HEX2DEC("FFFFFFFFFF")` returns −1. Keep leading zeros by quoting
 the digits or specifying the output width, as in `=DEC2BIN(7;6)`.
 
+## Paste special
+
+Copy an unfiltered block with **Ctrl+C**. Move to the destination and use
+**Ctrl+Shift+V** or **Clipboard → Paste special**. Choose calculated values,
+absolute links, or an arithmetic operation. Turn on **Transpose** to switch
+rows and columns or **Skip empty cells** to retain destination data.
+
+This uses the most recent copy in the same workbook. It preserves destination
+formatting. Arithmetic accepts numbers or blank destinations. The whole
+operation can be undone once. Use ordinary Paste for cut cells, filtered rows
+or external clipboard data. Paste Special is limited to 100,000 cells without
+merges or destination validation rules.
+
 ## Keyboard navigation
 
 Press **F6** to move between the grid, active sheet tab, workbook tools and
