@@ -588,6 +588,13 @@ the report, the grand total and its measure where the total specifies
 one. Page selections appear above the report frame. This presentation
 applies to supported two-axis reports without a filter button.
 
+## Read group subtotals
+
+On two-level pivot layouts, supported group subtotal captions and their
+values appear in bold. The active cell description includes the group
+on each axis, including at subtotal intersections. This uses the standard
+report captions. Renamed or translated captions may not be recognised.
+
 ## Fit a pivot report
 
 Choose a report in **Pivots** and select **Fit report**. Calc goes to

@@ -1145,6 +1145,12 @@
         }
       }
     }
+    for (const v of reportViews) {
+      if (!v?.framed || v.source!==sheet || !v.groups) continue;
+      for (const rr of rows) for (const cc of cols) {
+        windows.push(readSubtotalLabels(v,rr.begin,rr.end,cc.begin,cc.end,cells,false));
+      }
+    }
     await Promise.all(windows);
     if (request !== drawRequest) return;
     const [thresholds, activeFormulas] = await Promise.all([
@@ -1410,7 +1416,7 @@
     return invalid.has(r*MAX_COL+c) ? 'Invalid data' : 'Within rule';
   }
 
-  function describeCell(input, value, selection, comment, validation, state) {
+  function describeCell(input, value, selection, comment, validation, state, cells) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
     const address = (row, column) => colName(column) + (row + 1);
@@ -1426,6 +1432,7 @@
       const measure=total && report.measures?.[index];
       label.push('Pivot '+report.name+(total?', grand total':'')+
         (measure?', '+measure.method+' - '+measure.name:''));
+      for (const caption of subtotalLabelsAt(report,r,c,cells)) label.push('Subtotal '+caption);
     }
     if (comment) label.push('Comment ' + comment);
     const images=anchoredImageLabels(r,c);
@@ -1732,7 +1739,10 @@
           screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(async() => {
             if (request!==activeRequest || editing) return;
             const state=validation ? await validationState(sel.r,sel.c,active) : null;
-            if (request === activeRequest && !editing) describeCell(text, active.get(key)?.text, selection, comment, validation,state);
+            if (request!==activeRequest || editing) return;
+            const v=reportAt(sel.r,sel.c);
+            if (v?.groups) await readSubtotalLabels(v,sel.r,sel.r+1,sel.c,sel.c+1,active,true);
+            if (request === activeRequest && !editing) describeCell(text, active.get(key)?.text, selection, comment, validation,state,active);
           });
           inputReady = true;
         }
@@ -8660,11 +8670,60 @@
     // Data occupies one field, but each measure gets its own grand total.
     const totalRow=totals.bottom ? bottom-(down ? measures.length-1 : 0) : bottom+1;
     const totalColumn=totals.right ? right-(across ? measures.length-1 : 0) : right+1;
+    const groups=reportGroups(pivot,measures,across);
     return { name:pivot.name, source, r, c, bottom, right, top, totalRow, totalColumn,
       levels:levels+Number(down),depth:depth+Number(across),measures,across,
-      header:measures ? top+depth+Number(across) : undefined,
+      groups,header:measures || groups ? top+depth+Number(across) : undefined,
       first:edit?.[7]?.[0] || pivot.fields[0], framed:!pivot.singleAxis && (!measures || !pivot.showFilter) };
   }
+  // Match complete, saved subtotal captions only in the outer category
+  // slot. A group with a populated inner field is a category, not a total.
+  function reportGroups(pivot,measures,across) {
+    if (pivot.showFilter || !pivot.multiAxis) return null;
+    const axes=measureSubtotals(pivot).map((functions,axis)=>{
+      if (!functions.length) return null;
+      const data=!!measures && Boolean(axis)===across;
+      const offset=data && pivot.dataPosition===0 ? 1 : 0;
+      const names=data ? measures : [measures ? null : {name:pivot.fields[2],method:pivot.method}];
+      const endings=[];
+      for (const fn of functions) for (const value of names) {
+        const method=fn==='Auto' ? (data ? value.method : '') : subtotalLabels[fn] || fn;
+        endings.push(method ? ' '+method+(value?' - '+value.name:'') : ' Result');
+      }
+      return {offset,endings};
+    });
+    return axes.some(Boolean) ? axes : null;
+  }
+
+  async function readSubtotalLabels(v,start,end,left,right,cells,force) {
+    const first=Math.max(start,v.header+1), last=Math.min(end,v.bottom+1);
+    const from=Math.max(left,v.c+v.levels), to=Math.min(right,v.right+1);
+    if (start>v.bottom || end<=v.top || left>v.right || right<=v.c) return;
+    const reads=[];
+    if (v.groups[0] && first<last && (force || left>v.c || right<v.c+v.levels)) {
+      reads.push(screenCells(v.source,first,v.c,last-first,v.levels,cells,true));
+    }
+    if (v.groups[1] && from<to && (force || start>v.top+1 || end<=v.header)) {
+      reads.push(screenCells(v.source,v.top+1,from,v.depth,to-from,cells,true));
+    }
+    await Promise.all(reads);
+  }
+
+  function subtotalLabelsAt(v,row,col,cells) {
+    if (!v.groups || row<=v.top) return [];
+    const captions=[];
+    const check=(group,base,stride,length)=>{
+      if (!group) return;
+      const label=cells.get(base+group.offset*stride)?.text;
+      if (!label || !group.endings.some(ending=>label.endsWith(ending))) return;
+      for (let i=group.offset+1;i<length;i++) if (cells.get(base+i*stride)?.text) return;
+      captions.push(label);
+    };
+    if (row>v.header && row<v.totalRow) check(v.groups[0],row*MAX_COL+v.c,1,v.levels);
+    if (col>=v.c+v.levels && col<v.totalColumn) check(v.groups[1],(v.top+1)*MAX_COL+col,MAX_COL,v.depth);
+    return captions;
+  }
+
   function reportAt(row,col) {
     return reportViews.find(v => v && v.source===sheet && v.framed &&
       row>=v.r && row<=v.bottom && col>=v.c && col<=v.right);
@@ -8690,7 +8749,7 @@
       }
     }
     const out={...style}, left=col===v.c, top=row===v.top;
-    if (pivotTotalAt(v,row,col) && !out.weight) out.weight='bold';
+    if (!out.weight && (pivotTotalAt(v,row,col) || subtotalLabelsAt(v,row,col,cells).length)) out.weight='bold';
     if (left || col===v.c+v.levels || col===v.totalColumn) out.borderLeft ??= left ? reportEdge : reportLine;
     if (col===v.right) out.borderRight ??= reportEdge;
     if (top || row===v.header+1 || row===v.totalRow) out.borderTop ??= top ? reportEdge : reportLine;
