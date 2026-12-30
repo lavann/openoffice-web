@@ -895,6 +895,16 @@ Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
 same comparison on the test cells but imported the validation as **Any**.
 Do not rely on that version to enforce a custom rule.
 
+## Share a numeric comparison with OpenOffice
+
+In **Validation → Custom formula**, enter a comparison referring to
+the first selected cell, for example `=B2>A2` on B2:B20. For a numeric
+input range, choose **Use a numeric comparison**, review the Decimal rule
+and select **Apply**. A bound beginning with `=` retains its relative
+references. An inclusive pair such as `=AND(B2>=1;B2<=10)` becomes a
+Between rule. This choice restricts entries to numbers. Cancel keeps
+the original rule. Other predicates remain custom formulas.
+
 ## Paste into filtered rows
 
 Select the **entire destination** including the rows hidden by the filter,

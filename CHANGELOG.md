@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Turn a simple validation formula into a numeric rule](calc/README.md#share-a-numeric-comparison-with-openoffice)
+  for sharing with OpenOffice. Preview the comparison before applying it.
+
 - [Review invalid data](calc/README.md#review-invalid-data) in a selectable list
   with a keyboard command, the rule message and a jump to the affected cell.
 

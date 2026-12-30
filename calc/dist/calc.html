@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-x2OievcuqiIh+U39jlT5H+V0Hr8JWBjJuq6m+ux5Eko=' 'wasm-unsafe-eval'; style-src 'sha256-ChG/40+5j0kP4QGABJRYSRk7ckbDwLnMTXCsLBM77B0='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-PxEeoOSY8LbV0UFwJDs3GjFCbNdUx8O8qUzRvn52fKk=' 'wasm-unsafe-eval'; style-src 'sha256-DQYBsBkiIVuzd5Capk1+qE0UeZmQ4WljUa11XO/ihN0='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -392,6 +392,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationBoundsHint, #validationForm small { margin: 0; color: #51665b; line-height: 1.4; }
 #validationAlertOptions { min-width: 0; border-radius: 5px; border: 1px solid #c3cdd3; margin: 0; padding: 8px 10px; }
 #validationAlertOptions legend, #validationHelp summary { font-weight: 600; }
+#validationNumericOption { border-left:3px solid #287452; padding-left:10px; }
+#validationConversion { margin:6px 0; font-size:12px; overflow-wrap:anywhere; }
 #validationStatus { color: #b3261e; margin: 0; overflow-wrap: anywhere; }
 #validationStatus:empty { display: none; }
 #validationForm > div:last-child { display: flex; justify-content: flex-end; gap: 6px; }
@@ -1667,6 +1669,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <input type="text" id="validationCustom" maxlength="1024" placeholder="=B2&gt;A2" autocomplete="off">
       <small>Apache OpenOffice 4.1.17 may open this rule as Any and allow all entries.</small>
     </label>
+    <div id="validationNumericOption" hidden>
+      <button type="button" id="validationConvert">Use a numeric comparison</button>
+      <p id="validationConversion" role="status"></p>
+    </div>
     <label id="validationFormulaLimitsLabel" hidden><input id="validationFormulaLimits" type="checkbox"> Use formula or cell limits</label>
     <label id="validationComparisonLabel">Condition <select id="validationComparison">
       <option value="between">Between</option><option value="outside">Not between</option>
@@ -12220,6 +12226,36 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     scroller.focus();
   });
 
+  // OpenOffice 4.1.17 can reopen custom predicates as Any. Offer an
+  // explicit numeric rule only for a comparison against the input cell.
+  // Do not silently convert text comparisons or arbitrary expressions.
+  function numericAlternative(text,range) {
+    const anchor=cellLabel(range.r1,range.c1).toUpperCase();
+    function parse(source) {
+      const match=/^([^<>=!]+?)\s*(<>|!=|<=|>=|=|<|>)\s*([^<>=!]+)$/.exec(source.trim());
+      if (!match) return null;
+      let [,left,operator,right]=match;
+      left=left.trim().toUpperCase();
+      right=right.trim().toUpperCase();
+      if (operator==='<>') operator='!=';
+      if (right===anchor) {
+        [left,right]=[right,left];
+        operator={'<':'>','>':'<','<=':'>=','>=':'<=','=':'=','!=':'!='}[operator];
+      }
+      if (left!==anchor || right.replaceAll('$','')===anchor) return null;
+      if (numericLiteral.test(right) && Number.isFinite(Number(right))) return {operator,bound:right};
+      if (!/^\$?[A-Z]{1,3}\$?[1-9]\d*$/.test(right)) return null;
+      try { localRange(right); } catch { return null; }
+      return {operator,bound:'='+right};
+    }
+    const raw=text.trim().replace(/^=/,'');
+    const pair=/^AND\s*\(([^;,]+)[;,]([^;,]+)\)$/i.exec(raw);
+    if (!pair) return parse(raw);
+    const limits=[parse(pair[1]),parse(pair[2])];
+    const low=limits.find(v=>v?.operator==='>='),high=limits.find(v=>v?.operator==='<=');
+    return low && high ? {operator:'between',bound:low.bound,upper:high.bound} : null;
+  }
+
   $('validation').addEventListener('click', async () => {
     await finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
@@ -12316,8 +12352,30 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       max.disabled = otherInput || (!interval() && !maximumLength());
       min.disabled = otherInput || maximumLength();
     }
+    const offer=$('validationNumericOption'), convert=$('validationConvert'), note=$('validationConversion');
+    function updateOffer() {
+      const available=type.value==='predicate' && numericAlternative(customInput.value,range);
+      offer.hidden=!available;
+      convert.hidden=false;
+      note.textContent=available?'Use a Decimal rule for OpenOffice. It accepts numeric input only. Review the comparison before applying.':'';
+    }
+    customInput.oninput=updateOffer;
+    convert.onclick=()=>{
+      const choice=numericAlternative(customInput.value,range);
+      if (!choice || type.value!=='predicate') return;
+      type.value='decimal';
+      comparison.value=choice.operator;
+      min.value=choice.bound;
+      max.value=choice.upper || '';
+      updateCriteriaControls();
+      convert.hidden=true;
+      note.textContent='Review the numeric rule and choose Apply to save it. Cancel leaves the original rule unchanged.';
+      comparison.focus();
+    };
+    updateOffer();
     type.onchange = () => {
       if (textLength()) comparison.value = '<=';
+      updateOffer();
       updateCriteriaControls();
     };
     comparison.onchange = updateCriteriaControls;

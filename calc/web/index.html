@@ -1002,6 +1002,10 @@
       <input type="text" id="validationCustom" maxlength="1024" placeholder="=B2&gt;A2" autocomplete="off">
       <small>Apache OpenOffice 4.1.17 may open this rule as Any and allow all entries.</small>
     </label>
+    <div id="validationNumericOption" hidden>
+      <button type="button" id="validationConvert">Use a numeric comparison</button>
+      <p id="validationConversion" role="status"></p>
+    </div>
     <label id="validationFormulaLimitsLabel" hidden><input id="validationFormulaLimits" type="checkbox"> Use formula or cell limits</label>
     <label id="validationComparisonLabel">Condition <select id="validationComparison">
       <option value="between">Between</option><option value="outside">Not between</option>
