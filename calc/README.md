@@ -298,6 +298,9 @@ For durations longer than a day, use **Format Cells → Custom code**.
 Enter `[HH]:MM:SS` for total hours, `[MM]:SS` for total minutes or
 `[SS]` for total seconds. A value of 1.5 days displays as 36:00:00,
 2160:00 or 129600. An ordinary clock code still wraps at midnight.
+Add up to six decimal places to the seconds field. For example,
+`[HH]:MM:SS.000` shows elapsed time with milliseconds. Rounding that
+reaches 60 seconds carries through to the minutes and hours.
 
 ## Display large numbers in thousands or millions
 

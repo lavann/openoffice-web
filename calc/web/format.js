@@ -74,7 +74,8 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
             (/^S/i.test(elapsed[1]) && /[MS]/i.test(rest))) fail('Put the largest elapsed unit first.');
       }
       const percent = pattern.includes('%');
-      if ((date || time) && /[0#%]/.test(pattern)) fail('Use date and clock fields separately from number placeholders.');
+      const clockPattern=pattern.replace(/(?:\[S{1,2}\]|S{1,2})\.0{1,6}(?!0)/gi,'S');
+      if ((date || time) && /[0#%]/.test(clockPattern)) fail('Use up to six decimal places after seconds. Keep other numeric placeholders separate.');
       const type = date ? 'date' : time ? 'time' : percent ? 'percentage' : 'number';
       const node = make('number:' + type + '-style', { 'style:name': name + (index ? '_' + index : '') });
       if (elapsed) set(node,'number:truncate-on-overflow','false');
@@ -96,9 +97,12 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
         if (elapsed && i===start) {
           const unit=elapsed[1].toUpperCase();
           const field={H:'hours',M:'minutes',S:'seconds'}[unit[0]];
-          node.append(make('number:'+field,{'number:style':unit.length===2?'long':'short'}));
+          const digits=field==='seconds' && /^\.(0{1,6})/.exec(rest.slice(elapsed[0].length));
+          const properties={'number:style':unit.length===2?'long':'short'};
+          if (digits) properties['number:decimal-places']=digits[1].length;
+          node.append(make('number:'+field,properties));
           clock=true;
-          i+=elapsed[0].length;
+          i+=elapsed[0].length+(digits?digits[0].length:0);
           continue;
         }
         if (parts[i].text !== undefined) { text += parts[i++].text; continue; }
@@ -152,8 +156,10 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
           const attrs = {};
           if (initial !== 'A') attrs['number:style'] = (initial === 'Y' || unit.length > 2 ? unit.length === 4 : unit.length === 2) ? 'long' : 'short';
           if (field === 'month' && unit.length >= 3) attrs['number:textual'] = true;
+          const digits=field==='seconds' && /^\.(0{1,6})/.exec(rest.slice(unit.length));
+          if (digits) attrs['number:decimal-places']=digits[1].length;
           node.append(make('number:' + field, attrs));
-          i += unit.length;
+          i += unit.length+(digits?digits[0].length:0);
           continue;
         }
         if (!/^[ %£€$¥:+/().\-]/.test(rest)) fail('Quote literal text. Use 0 for decimals, for example #,##0.00 "kg".');
