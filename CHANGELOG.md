@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Navigate Calc with F6](calc/README.md#keyboard-navigation) and expose
+  the active cell, calculated result and selection in the accessibility tree.
 - [Preview a constrained integer solution](calc/README.md#integer-solver)
   and apply the chosen inputs in one undoable edit.
 - [Colour one bar or column](calc/README.md#highlight-a-data-point)

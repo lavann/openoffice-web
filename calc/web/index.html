@@ -158,8 +158,13 @@
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Press Ctrl+Shift+Enter to fill a matrix result from the active cell">
 </div>
 <main id="gridwrap">
-  <canvas id="grid"></canvas>
-  <div id="scroller" tabindex="0"><div id="spacer"></div></div>
+  <canvas id="grid" aria-hidden="true"></canvas>
+  <div id="scroller" tabindex="0" role="grid" aria-label="Worksheet" aria-describedby="gridHelp"
+       aria-rowcount="1048576" aria-colcount="1024" aria-multiselectable="true">
+    <div id="spacer" aria-hidden="true"></div>
+    <div class="assistive" role="row" id="activeRow"><div id="activeCell" role="gridcell" aria-selected="true"></div></div>
+  </div>
+  <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>

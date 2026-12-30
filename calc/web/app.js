@@ -1102,6 +1102,28 @@
     nameBox.value = r1 === r2 && c1 === c2 ? first : `${first}:${colName(c2)}${r2 + 1}`;
   }
 
+  // Keep the physical focus on the scrolling grid. Expose just the active
+  // cell to assistive technologies, even for a million-row worksheet.
+  function describeCell(input, value, selection, comment, validation) {
+    const { r, c } = sel;
+    const { r1, r2, c1, c2 } = selection;
+    const address = (row, column) => colName(column) + (row + 1);
+    const label = [address(r, c), value || (input ? 'Empty result' : 'Blank')];
+    if (input.startsWith('=')) label.push('Formula ' + input);
+    if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
+    if (comment) label.push('Comment ' + comment);
+    if (validation) label.push('Validation ' + (validation.message || validation.rule));
+    const cell = $('activeRow').firstElementChild;
+    const id = 'cell-' + sheet + '-' + r + '-' + c;
+    scroller.setAttribute('aria-label', info.sheets[sheet].name + ' worksheet');
+    $('activeRow').setAttribute('aria-rowindex', String(r + 1));
+    cell.id = id;
+    cell.setAttribute('aria-colindex', String(c + 1));
+    cell.setAttribute('aria-label', label.join('. '));
+    cell.setAttribute('aria-readonly', String(!!info.sheets[sheet].protected));
+    scroller.setAttribute('aria-activedescendant', id);
+  }
+
   function showActive() {
     const merged = mergeAt(sel.r,sel.c);
     $('mergeCells').textContent = merged ? 'Unmerge' : 'Merge cells';
@@ -1127,6 +1149,11 @@
       call('wb_input', sheet, sel.r, sel.c).then(({ text }) => {
         if (request === activeRequest && !editing) {
           fbar.value = text;
+          const key = sel.r * MAX_COL + sel.c;
+          const active = new Map();
+          screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(() => {
+            if (request === activeRequest && !editing) describeCell(text, active.get(key)?.text, selection, comment, validation);
+          });
           inputReady = true;
         }
       });
@@ -1686,8 +1713,15 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      const regions = [scroller, $('tabs').querySelector('.active'), $('new'), nameBox].filter(Boolean);
+      const current = el?.closest('#tabs') ? 1 : el?.closest('#toolStrip') ? 2 : regions.indexOf(el);
+      regions[(current + (e.shiftKey ? -1 : 1) + regions.length) % regions.length].focus();
+      return;
+    }
     if (ctrl && e.key.toLowerCase() === 'p') { e.preventDefault(); openPrint(); return; }
     if (ctrl && ['f', 'h'].includes(e.key.toLowerCase())) {
       e.preventDefault();
