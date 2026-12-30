@@ -136,6 +136,64 @@ fn legacy_bytes(c:char)->usize {
         0xfe30..=0xfe6f|0xff01..=0xff60|0xffe0..=0xffe6|0x20000..=0x3fffd){2}else{c.len_utf16()}
 }
 
+fn bessel(kind:F, x:f64, order:f64)->Result<f64,u16>{
+    use F::*;
+    let n=order.trunc();
+    if n<0.0 || (matches!(kind,BesselK|BesselY) && x<=0.0){return Err(err::ILLEGAL_ARGUMENT);}
+    if n>512.0 || x.abs()>4096.0 {return Err(err::NO_CONVERGENCE);}
+    if x==0.0 {return Ok(if n==0.0 {1.0}else{0.0});}
+    let odd=n as u32%2==1;
+    let sign=if x<0.0 && odd {-1.0}else{1.0};
+    let x=x.abs();
+    if kind==BesselI || kind==BesselJ && x<10.0 {
+        let mut term=(n*(x/2.0).ln()-probability::log_gamma(n+1.0)).exp();
+        let mut sum=term;
+        let ratio=if kind==BesselI {x*x/4.0}else{-x*x/4.0};
+        for i in 1..=2048 {
+            let k=i as f64;
+            term*=ratio/(k*(n+k));
+            sum+=term;
+            if !sum.is_finite(){return Err(err::ILLEGAL_FP);}
+            if term.abs()<=sum.abs()*1e-16 {return Ok(sign*sum);}
+        }
+        return Err(err::NO_CONVERGENCE);
+    }
+    // Integral representations for integer order. Stop after the decaying
+    // contribution has fallen below the precision of the worksheet result.
+    let pi=std::f64::consts::PI;
+    let integrate=|limit:f64,steps:usize,fun:&dyn Fn(f64)->f64|->Result<f64,u16>{
+        let mut count=steps.next_power_of_two().max(32);
+        let mut previous=f64::NAN;
+        while count<=65536 {
+            let h=limit/count as f64;
+            let mut sum=fun(0.0)+fun(limit);
+            for i in 1..count {sum+=fun(i as f64*h)*if i%2==0 {2.0}else{4.0};}
+            let result=sum*h/3.0;
+            if !result.is_finite(){return Err(err::ILLEGAL_FP);}
+            if (previous-result).abs()<=1e-13*result.abs().max(1.0){return Ok(result);}
+            previous=result;
+            count*=2;
+        }
+        Err(err::NO_CONVERGENCE)
+    };
+    let steps=((x+n)*2.0) as usize+32;
+    if kind==BesselJ {return Ok(sign*integrate(pi,steps,&|t|(x*t.sin()-n*t).cos())?/pi);}
+    let mut end=1.0_f64;
+    while end<710.0 && n*end-x*end.sinh()>-44.0 {end+=1.0;}
+    if kind==BesselK {
+        return integrate(end,64,&|t|{
+            let z=x*t.cosh();
+            0.5*((n*t-z).exp()+(-n*t-z).exp())
+        });
+    }
+    let waves=integrate(pi,steps,&|t|(x*t.sin()-n*t).sin())?;
+    let decay=integrate(end,64,&|t|{
+        let z=x*t.sinh();
+        (n*t-z).exp()+(if odd {-1.0}else{1.0})*(-n*t-z).exp()
+    })?;
+    Ok((waves-decay)/pi)
+}
+
 fn approx_eq(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() < a.abs().max(b.abs()) * 3.552713678800501e-15
 }
@@ -3806,6 +3864,10 @@ impl<'a> Ctx<'a> {
                 };
                 if variance==0.0{return Err(err::DIV_ZERO);}
                 num(probability::t_tail((m-n).abs()/variance.sqrt(),df)?*tails/2.0)
+            }
+            BesselI | BesselJ | BesselK | BesselY => {
+                argc(a,2,2)?;
+                num(bessel(f,self.num(&a[0])?,self.num(&a[1])?)?)
             }
             Gamma | GammaLn => {
                 argc(a,1,1)?;
