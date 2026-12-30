@@ -2625,6 +2625,28 @@
     // Check custom rules on the complete proposed rectangle. A sum or
     // neighbouring input may change during the same paste.
     let inputs=text.replace(/\r?\n$/, '').split(/\r?\n/);
+    // The user selects the full destination, including the rows skipped
+    // by its filter. Never extend past the selected visible rows by guesswork.
+    let destinationRows=null;
+    if (info.gridFilters?.some(([i,,,active])=>i===sheet && active)
+        || display?.sheets[sheet]?.rowStyles.some(run=>run.filtered)) {
+      const request=activeRequest, version=documentVersion, owner=sheet;
+      const from=clip?.text===text ? clip : null;
+      const height=from ? (from.rowMask ? from.rowMask.replaceAll('0','').length : from.r2-from.r1+1) : inputs.length;
+      const last=Math.max(b.r2,b.r1+height-1);
+      if (last>=MAX_ROW) return say('Select a destination inside the sheet.',true);
+      const mask=await call('wb_copy_row_mask',owner,b.r1,last);
+      if (request!==activeRequest || version!==documentVersion || sheet!==owner || editing) return;
+      if (mask.text) {
+        if (from?.cut) return say('Use Copy to paste into filtered rows.',true);
+        destinationRows=[];
+        for (let r=b.r1;r<=b.r2;r++) if (mask.text[r-b.r1]==='1') destinationRows.push(r);
+        if (!destinationRows.length || destinationRows.length%height) {
+          return say('Select enough visible rows for a complete copy. Filtered rows were kept.',true);
+        }
+        if (destinationRows.length>100000) return say('Choose up to 100,000 visible cells.',true);
+      }
+    }
     if (clip?.text !== text && inputs.length===1 && !inputs[0].includes('\t') && b.r1===b.r2 && b.c1===b.c2 &&
         customValidation(cellDetails(b.r1,b.c1).validation)) {
       startEdit(inputs[0],true);
@@ -2651,11 +2673,12 @@
         const sourceHeight = from.rowMask ? from.rowMask.replaceAll('0','').length : from.r2-from.r1+1;
         const sourceWidth = from.c2-from.c1+1;
         const h = b.r2-b.r1+1, w = b.c2-b.c1+1;
-        const height = from.cut || h%sourceHeight ? sourceHeight : h;
+        const height = destinationRows?.length ?? (from.cut || h%sourceHeight ? sourceHeight : h);
         const width = from.cut || w%sourceWidth ? sourceWidth : w;
         if (height*width>100000) return say('Choose a smaller range to check validation.',true);
         let checked = false;
-        for (let r=b.r1; !checked && r<b.r1+height; r++) for (let c=b.c1; c<b.c1+width; c++) {
+        for (let i=0; !checked && i<height; i++) for (let c=b.c1; c<b.c1+width; c++) {
+          const r=destinationRows ? destinationRows[i] : b.r1+i;
           const rule=cellDetails(r,c).validation;
           if (rule?.stop || rule?.advice) { checked=true; break; }
         }
@@ -2672,10 +2695,18 @@
         inputs = text.split('\n');
       }
     }
+    if (destinationRows && !commitCopy) {
+      const lines=inputs;
+      const cells=lines.reduce((sum,line)=>sum+line.split('\t').length,0);
+      const repetitions=destinationRows.length/lines.length;
+      if (!Number.isInteger(repetitions) || cells*repetitions>100000 || text.length*repetitions>16*1024*1024)
+        return say('Choose a smaller visible range with room for complete blocks.',true);
+      inputs=destinationRows.map((_,i)=>lines[i%lines.length]);
+    }
     for (let dy=0; dy<inputs.length; dy++) {
       const fields = inputs[dy].split('\t');
       for (let dx=0; dx<fields.length; dx++) {
-        const r=b.r1+dy, c=b.c1+dx, entry=fields[dx];
+        const r=destinationRows ? destinationRows[dy] : b.r1+dy, c=b.c1+dx, entry=fields[dx];
         const rule=cellDetails(r,c).validation;
         if (!rule || (!rule.stop && !rule.advice) || (!entry && rule.allowEmpty)) continue;
         const origin=validationBase(rule) || {r,c};
@@ -2715,7 +2746,7 @@
       const current = () => version === documentVersion && owner === sheet && request === activeRequest && !editing;
       const checks = rules;
       {
-        const payload = [text];
+        const payload = [destinationRows ? inputs.join('\n')+'\n' : text];
         let length = text.length;
         for (const {r,c,rule,origin,extra,args} of checks) {
           const header = [r,c,origin.r,origin.c,Number(rule.allowEmpty),...extra].join(',');
@@ -2724,7 +2755,10 @@
           payload.push(header,...args);
         }
         if (payload.some(part=>part.includes('\0'))) return say('The pasted data contains a null character.',true);
-        const reply = await send('wb_check_paste',enc.encode(payload.join('\0')),owner,b.r1,b.c1);
+        const bytes=enc.encode(payload.join('\0'));
+        const reply = destinationRows
+          ? await send('wb_check_visible_paste',bytes,owner,b.r1,b.c1,b.r2)
+          : await send('wb_check_paste',bytes,owner,b.r1,b.c1);
         if (!current()) return;
         if (reply.result<0) return say(reply.text,true);
         if (reply.text.length!==checks.length || /[^01]/.test(reply.text)) return say('The complete paste could not be validated.',true);
@@ -2742,6 +2776,8 @@
       }
     }
     if (commitCopy) return commitCopy();
+    if (destinationRows) return run('Pasted into visible rows', () =>
+      send('wb_paste_visible',enc.encode(text),sheet,b.r1,b.c1,b.r2));
     run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
   });
 

@@ -720,6 +720,18 @@ Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
 same comparison on the test cells but imported the validation as **Any**.
 Do not rely on that version to enforce a custom rule.
 
+## Paste into filtered rows
+
+Select the **entire destination** including the rows hidden by the filter,
+then paste. Only the visible rows receive entries. To paste two source
+rows when rows 3 and 5 are filtered out, select E2:E5. Rows 2 and 4
+receive the values. Rows 3 and 5 keep their original values.
+
+Plain text and worksheet copies can repeat into exact multiples of the
+visible block. Relative formulas use the actual destination rows. A
+partial block is refused, as is a cut into a filtered destination.
+Manual row hiding is separate from filtering.
+
 ## Paste into validated cells
 
 Plain-text paste checks live cell limits, formula-based bounds, range lists
