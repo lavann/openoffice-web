@@ -737,6 +737,7 @@ fn parse_content(text: &str, styles:&str) -> Result<Loaded, String> {
     } else {
         Default::default()
     };
+    if text.contains("<table:dde-links") {load_dde_values(text,&mut wb)?;}
     if text.contains("<table:data-pilot-table") {load_pivot_lookups(text,&mut wb)?;}
     for p in pending {
         let (expr, src) = match wb.compile(&p.body, p.odf) {
@@ -816,6 +817,8 @@ fn result_exclusions(wb: &mut Workbook, include_volatile: bool) -> Vec<bool> {
     let names = wb.unsupported_names.clone();
     wb.closure_of(&|f| {
         let mut lacking = f.expr.has_unsupported() || (include_volatile && f.expr.is_volatile());
+        // A successful cache read is not an independent recalculation.
+        f.expr.walk(&mut |term| lacking |= matches!(term,Expr::Func(formula::F::Dde,_)));
         if !names.is_empty() {
             f.expr.walk(&mut |e| {
                 if let Expr::Name(n) = e {
@@ -6785,6 +6788,53 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
         return Err("The resized report would overlap its source range.".into());
     }
     wb.resize_pivot(name, old, new, data, method, fields, page, preserve_axis_fields, secondary_fields)
+}
+
+// A local cache lookup only. Never contact the named server or reinterpret
+// a cached string as input. Multiple-cell DDE tables require array support.
+fn load_dde_values(text:&str,wb:&mut Workbook)->Result<(),String>{
+    let mut rd=Reader::new(text);
+    let mut links=false;
+    while let Some(event)=rd.next()? {
+        match event {
+            Ev::Start{name:"table:dde-links",empty:false,..}=>links=true,
+            Ev::End{name:"table:dde-links"}=>break,
+            Ev::Start{name:"table:dde-link",empty:false,..} if links=>{
+                let (mut key,mut stored,mut unsupported)=(None,None,false);
+                while let Some(item)=rd.next()? {
+                    match item {
+                        Ev::End{name:"table:dde-link"}=>break,
+                        Ev::Start{name:"office:dde-source",attrs,..}=>{
+                            let field=|s|xml::attr(attrs,s).unwrap_or_default().into_owned();
+                            let mode=match field("table:conversion-mode").as_str(){
+                                "into-english-number"=>1,"keep-text"=>2,_=>0
+                            };
+                            key=Some((field("office:dde-application"),field("office:dde-topic"),field("office:dde-item"),mode));
+                        }
+                        Ev::Start{name:"table:table-cell",attrs,empty}=>{
+                            if stored.is_some() || xml::attr(attrs,"table:formula").is_some() {unsupported=true;}
+                            let body=if empty {String::new()} else {read_cell_text(&mut rd)?};
+                            stored=match xml::attr(attrs,"office:value-type").as_deref() {
+                                Some("float")=>xml::attr(attrs,"office:value").and_then(|v|v.parse::<f64>().ok())
+                                    .filter(|v|v.is_finite()).map(Value::Num),
+                                Some("string")=>Some(Value::Text(xml::attr(attrs,"office:string-value")
+                                    .map(|v|v.into_owned()).unwrap_or(body).into())),
+                                _=>{unsupported=true;None},
+                            };
+                        }
+                        _=>{}
+                    }
+                }
+                if let (Some(id),Some(value))=(key,stored) {
+                    if !unsupported && !id.0.is_empty() && !id.1.is_empty() && !id.2.is_empty() {
+                        wb.dde_values.insert(id,value);
+                    }
+                }
+            }
+            _=>{}
+        }
+    }
+    Ok(())
 }
 
 // Index the layout of a saved two-axis pivot without recalculating or

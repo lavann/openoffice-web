@@ -322,6 +322,14 @@ only the reviewed values. Text beginning with an equals sign stays text.
 No embedded scripts, file access, networking, program launches, loops or
 general Basic/VBA execution are provided. Source is discarded on close.
 
+## Cached DDE values
+
+The offline engine can read a single saved number or text value from a
+matching ODS DDE cache. It never starts a service or refreshes a DDE request.
+A missing cache returns #N/A. Treat saved values as potentially stale.
+A file opened in another application is subject to that application's own
+link settings. Use the local range picker for deliberate file updates.
+
 ## Refresh a linked ODS range
 
 In a workbook with a saved area link, choose **Linked data → Refresh range**.
