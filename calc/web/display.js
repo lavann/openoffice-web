@@ -322,6 +322,7 @@ const CalcDisplay = (() => {
     }
     const validations = new Map();
     for (const definition of all(content, 'table', 'content-validation')) {
+      const help = elements(definition).find(node => is(node, 'table', 'help-message'));
       const error = elements(definition).find(node => is(node, 'table', 'error-message'));
       const rule = attr(definition, 'table', 'condition').replace(/^\w+:/, '');
       const message = all(error, 'text', 'p').map(p => p.textContent).join('\n');
@@ -331,6 +332,9 @@ const CalcDisplay = (() => {
       const entries = list && Array.from(list[1].matchAll(/"((?:[^"]|"")*)"/g), match => match[1].replaceAll('""', '"'));
       const listDisplay = attr(definition, 'table', 'display-list');
       validations.set(attr(definition, 'table', 'name'), {
+        showHelp: !!help && !['false','0'].includes(attr(help,'table','display')),
+        helpTitle: help && attr(help,'table','title'),
+        helpText: help ? all(help,'text','p').map(p=>p.textContent).join('\n') : '',
         rule, message, entries, mode: mode || 'none',
         baseAddress: attr(definition, 'table', 'base-cell-address'),
         allowEmpty: !['false', '0'].includes(attr(definition, 'table', 'allow-empty-cell')),

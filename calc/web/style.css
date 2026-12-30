@@ -284,10 +284,47 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartBars canvas { width: 100%; height: 22px; }
 #chartBars .chart-scale canvas { grid-column: 2; }
 
-#validationDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; max-width: 94vw; }
-#validationForm { display: grid; gap: 12px; }
-#validationForm input, #validationList { display: block; font: inherit; margin-top: 4px; padding: 5px; }
-#validationStatus { max-width: 340px; color: #b3261e; margin: 0; }
+#inputHelp {
+  display: flex; align-items: baseline; gap: 10px; background: #fff9df; color: #493c15;
+  padding: 6px 12px; border-bottom: 1px solid #e4d7a0; max-height: 16vh;
+  overflow: auto; overflow-wrap: anywhere;
+}
+#inputHelp[hidden], #inputHelp :empty { display: none; }
+#inputHelpText { white-space: pre-wrap; }
+#validationHelp { padding: 8px 10px; border: 1px solid #c3cdd3; border-radius: 4px; }
+#validationHelp summary { cursor: pointer; }
+#validationHelp label { display: block; margin-top: 6px; }
+#validationHelp #helpEnabled { display: inline; vertical-align: baseline; }
+#validationHelp :is(#helpTitle,#helpText) { display: block; width: 100%; box-sizing: border-box; font: inherit; }
+#validationDialog {
+  border: 1px solid #b6c5bd; border-radius: 12px; padding: 18px;
+  width: 470px; max-width: calc(100vw - 24px); box-sizing: border-box;
+  max-height: calc(100dvh - 24px); color: #23362f;
+}
+#validationForm { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
+#validationForm #validationTitle { font-size: 16px; }
+#validationForm :is(input:not([type="checkbox"]),textarea,select) {
+  display: block; box-sizing: border-box; width: 100%; margin-top: 4px;
+  font: inherit; color: #16332b; border: 1px solid #b6c5bd; padding: 6px 8px; border-radius: 5px;
+}
+#validationForm input[type="checkbox"] { margin: 0 4px 0 0; accent-color: #146446; vertical-align: middle; }
+#validationForm :is(#validationBounds,#validationTimes,#validationDates,#validationAlertOptions):not([hidden]) {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px;
+}
+#validationBoundsHint, #validationAlertOptions label:last-child { grid-column: 1 / -1; }
+#validationBoundsHint, #validationForm small { margin: 0; color: #51665b; line-height: 1.4; }
+#validationAlertOptions { min-width: 0; border-radius: 5px; border: 1px solid #c3cdd3; margin: 0; padding: 8px 10px; }
+#validationAlertOptions legend, #validationHelp summary { font-weight: 600; }
+#validationStatus { color: #b3261e; margin: 0; overflow-wrap: anywhere; }
+#validationStatus:empty { display: none; }
+#validationForm > div:last-child { display: flex; justify-content: flex-end; gap: 6px; }
+#validationForm button[value="apply"] { background: #146446; color: #fff; border-color: #146446; }
+@media (max-width: 460px) {
+  #validationForm :is(#validationBounds,#validationTimes,#validationDates,#validationAlertOptions):not([hidden]) {
+    grid-template-columns: minmax(0,1fr);
+  }
+  #validationDialog { padding: 13px; }
+}
 #validationDialog::backdrop { background: rgba(20,33,52,.3); }
 #chartExportOptions[hidden] { display: none; }
 

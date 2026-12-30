@@ -188,6 +188,10 @@
   <button type="button" id="traceStart" aria-expanded="false" aria-controls="traceBar"
       title="Trace precedents (Shift+F7) or dependents (Shift+F5)">Trace</button>
 </div>
+<aside id="inputHelp" aria-label="Input guidance" hidden>
+  <strong id="inputHelpTitle"></strong>
+  <span id="inputHelpText"></span>
+</aside>
 <section id="traceBar" aria-label="Formula tracing" hidden>
   <strong id="traceSource"></strong>
   <button id="traceInputs" type="button" aria-pressed="true" title="Shift+F7">Precedents</button>
@@ -859,6 +863,12 @@
         <option value="no">Hidden</option>
       </select>
     </label>
+    <details id="validationHelp">
+      <summary>Input help</summary>
+      <label><input type="checkbox" id="helpEnabled"> Show when a cell is selected</label>
+      <label>Title <input type="text" id="helpTitle" maxlength="255" autocomplete="off"></label>
+      <label>Guidance <textarea id="helpText" rows="3" cols="32" maxlength="4000"></textarea></label>
+    </details>
     <fieldset id="validationAlertOptions">
       <legend>Invalid input</legend>
       <label>Alert <select id="validationAlertMode">

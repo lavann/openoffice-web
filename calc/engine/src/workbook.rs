@@ -767,12 +767,16 @@ pub struct ValidationRule {
     pub(crate) message: String,
     pub(crate) base: Option<(u16, u32, u32)>,
     pub(crate) allow_empty: bool,
+    pub(crate) show_help: bool,
+    pub(crate) help_title: String,
+    pub(crate) help_text: String,
     pub(crate) list_display: ValidationListDisplay,
 }
 
 impl ValidationRule {
     pub(crate) fn is_default(&self) -> bool {
         self.alert == ValidationAlert::Stop && self.title.is_empty() && self.message.is_empty()
+            && !self.show_help && self.help_title.is_empty() && self.help_text.is_empty()
             && self.base.is_none() && self.allow_empty && self.list_display == ValidationListDisplay::Unsorted
     }
 }
@@ -3151,6 +3155,7 @@ impl Workbook {
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
         self.set_validation_rule(area, ValidationRule {
             condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),
+            show_help: false, help_title: String::new(), help_text: String::new(),
             base: None, allow_empty: true, list_display: ValidationListDisplay::Unsorted,
         })
     }
@@ -3162,11 +3167,13 @@ impl Workbook {
         if count > 100000 || rule.condition.len() > 4096 {
             return Err("Choose up to 100,000 cells and a validation rule up to 4,096 bytes.".into());
         }
-        if rule.title.chars().count() > 255 || rule.message.chars().count() > 4000
-            || rule.title.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
-            || rule.message.chars().any(|c| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{fffe}' | '\u{ffff}'))
-        {
-            return Err("Use a title of up to 255 characters and a message of up to 4,000 characters.".into());
+        for (title,text) in [(&rule.title,&rule.message),(&rule.help_title,&rule.help_text)] {
+            if title.chars().count() > 255 || text.chars().count() > 4000
+                || title.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+                || text.chars().any(|c| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{fffe}' | '\u{ffff}'))
+            {
+                return Err("Use a title of up to 255 characters and a message of up to 4,000 characters.".into());
+            }
         }
         if rule.alert != ValidationAlert::Stop && !(rule.condition.starts_with("cell-content-is-whole-number()")
             || rule.condition.starts_with("cell-content-is-decimal-number()")

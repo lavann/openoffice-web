@@ -643,6 +643,14 @@ Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
 same comparison on the test cells but imported the validation as **Any**.
 Do not rely on that version to enforce a custom rule.
 
+## Input help
+
+Select a range and open **Validation → Input help**. Enable the selection
+message and enter a title and guidance. When a cell in that range is active,
+the message appears below the formula bar and is included in the accessible
+cell description. The saved error alert is independent. Clear the checkbox
+to hide guidance without erasing it.
+
 ## Validation and comments
 
 **Validation** controls allowed values. Choose a number, date, time, text

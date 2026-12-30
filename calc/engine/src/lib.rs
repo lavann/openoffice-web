@@ -642,6 +642,12 @@ pub extern "C" fn wb_info() {
                 }
                 s.push_str(if rule.allow_empty { ",true," } else { ",false," });
                 json_string(rule.list_display.symbol(), &mut s);
+                if rule.show_help || !rule.help_title.is_empty() || !rule.help_text.is_empty() {
+                    s.push_str(if rule.show_help { ",true," } else { ",false," });
+                    json_string(&rule.help_title,&mut s);
+                    s.push(',');
+                    json_string(&rule.help_text,&mut s);
+                }
                 s.push(']');
             }
         }
@@ -1001,27 +1007,41 @@ pub unsafe extern "C" fn wb_style_formulas(sheet: u32, ptr: *const u8, len: usiz
 
 /// Applies an authored rule, its alert, and an optional requirement to enter a value.
 /// # Safety
-/// The buffer must contain condition-newline-title-newline-message in UTF-8.
+/// UTF-8 condition, title and message separated by newlines. With the
+/// HELP flag, append a NUL, input title, NUL and multiline guidance.
 #[no_mangle]
 pub unsafe extern "C" fn wb_numeric_validation(
     sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, options: u32, ptr: *const u8, len: usize,
 ) -> i32 {
     const REQUIRE_VALUE: u32 = 4;
     const LIST_MODE: u32 = 24;
+    const HELP: u32 = 32;
+    const SHOW_HELP: u32 = 64;
     let list_display = match options & LIST_MODE {
         0 => ValidationListDisplay::Unsorted,
         8 => ValidationListDisplay::Sorted,
         16 => ValidationListDisplay::Hidden,
         _ => return count_or_error(Err("Invalid validation list display.".into())),
     };
-    let fields = input(ptr, len).splitn(3, '\n').collect::<Vec<_>>();
+    let data = input(ptr,len);
+    let (alert_fields,help_title,help_text) = if options & HELP != 0 {
+        let mut values=data.split('\0');
+        match (values.next(),values.next(),values.next(),values.next()) {
+            (Some(alert),Some(title),Some(text),None) => (alert,title,text),
+            _ => return count_or_error(Err("Invalid input guidance.".into())),
+        }
+    } else { (data,"","") };
+    let fields = alert_fields.splitn(3, '\n').collect::<Vec<_>>();
     let ([condition, title, message], Some(alert)) =
-        (fields.as_slice(), ValidationAlert::from_index(options & !(REQUIRE_VALUE | LIST_MODE))) else {
+        (fields.as_slice(), ValidationAlert::from_index(options & !(REQUIRE_VALUE | LIST_MODE | HELP | SHOW_HELP))) else {
         return count_or_error(Err("Invalid validation alert.".into()));
     };
     let rule = ValidationRule {
         condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
         base: Some((sheet as u16, r1.min(r2), c1.min(c2))),
+        show_help: options & SHOW_HELP != 0,
+        help_title: help_title.into(),
+        help_text: help_text.into(),
         allow_empty: options & REQUIRE_VALUE == 0,
         list_display,
     };

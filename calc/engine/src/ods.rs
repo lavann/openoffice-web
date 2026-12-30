@@ -1128,7 +1128,20 @@ fn add_validations(xml: &mut String, wb: &Workbook) {
         definitions.push_str(r#" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2""#);
         attr("table:allow-empty-cell", if rule.allow_empty { "true" } else { "false" }, &mut definitions);
         attr("table:display-list", rule.list_display.symbol(), &mut definitions);
-        definitions.push_str("><table:error-message");
+        definitions.push('>');
+        if rule.show_help || !rule.help_title.is_empty() || !rule.help_text.is_empty() {
+            definitions.push_str("<table:help-message");
+            attr("table:display",if rule.show_help {"true"} else {"false"},&mut definitions);
+            if !rule.help_title.is_empty() { attr("table:title",&rule.help_title,&mut definitions); }
+            definitions.push('>');
+            for paragraph in rule.help_text.split('\n') {
+                definitions.push_str("<text:p>");
+                xml::escape(paragraph,&mut definitions);
+                definitions.push_str("</text:p>");
+            }
+            definitions.push_str("</table:help-message>");
+        }
+        definitions.push_str("<table:error-message");
         let disabled = rule.alert == ValidationAlert::Disabled;
         attr("table:display", if disabled { "false" } else { "true" }, &mut definitions);
         attr("table:message-type", if disabled { "stop" } else { rule.alert.symbol() }, &mut definitions);

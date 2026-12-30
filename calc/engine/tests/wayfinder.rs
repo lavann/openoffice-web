@@ -6016,3 +6016,27 @@ fn d212_custom_paste_checks_all_new_inputs_and_recalculated_dependents_together(
     assert_eq!(show(&wb,"C1"),"200");
     assert_eq!(wb.history(),history);
 }
+
+#[test]
+fn d212_selection_help_and_error_alert_are_distinct_and_undo_together() {
+    use calc_engine::*;
+    wb_new();
+    let payload = b"cell-content-is-whole-number() and cell-content-is-between(1,10)\nInvalid\nEnter 1-10\0Units & stock\0Use whole units.\nCheck <stock>.";
+    let info = || {
+        wb_info();
+        unsafe { String::from_utf8_lossy(std::slice::from_raw_parts(out_ptr(),out_len())).into_owned() }
+    };
+    assert!(unsafe { wb_numeric_validation(0,0,0,2,0,32|64,payload.as_ptr(),payload.len()) }>=0);
+    assert!(info().contains("Units & stock"));
+    assert!(wb_undo()>=0);
+    assert!(!info().contains("Units & stock"));
+    assert!(wb_redo()>=0);
+    assert_eq!(wb_save(),1);
+    let bytes=unsafe {std::slice::from_raw_parts(out_ptr(),out_len()).to_vec()};
+    let xml=zip::Zip::open(&bytes).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+    let text=String::from_utf8(xml).unwrap();
+    assert!(text.contains("table:help-message table:display=\"true\" table:title=\"Units &amp; stock\""));
+    assert!(text.contains("<text:p>Use whole units.</text:p><text:p>Check &lt;stock&gt;.</text:p>"));
+    assert!(text.contains("table:title=\"Invalid\""));
+    assert_eq!(text.matches("<table:help-message").count(),1);
+}
