@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Refresh custom subtotals in multi-measure pivots](calc/README.md#refresh-nested-reports-with-multiple-measures).
+  Each outer field can supply several calculations in the saved order.
+
 - [Start from a custom format example](calc/README.md#start-from-a-format-example)
   with an accessible live preview while editing the code.
 

@@ -4058,19 +4058,27 @@
   }
 
   function measureSubtotals(pivot) {
-    return pivot.measureSubtotals || [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map(axis=>
-      !!(axis?.length>1 && pivot.fieldSubtotals?.get(axis[0])?.[0]==='Auto'));
+    if (pivot.measureSubtotals) return pivot.measureSubtotals.map(item=>
+      Array.isArray(item) ? item : item ? ['Auto'] : []);
+    return [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map(axis=>
+      axis?.length>1 ? pivot.fieldSubtotals?.get(axis[0]) || [] : []);
   }
 
   // Append a subtotal for each outer field using its original observations.
   // Never feed the new entries back into the grand totals.
-  function expandMeasureGroups(items,subtotal) {
+  function expandMeasureGroups(items,methods,subtotal) {
     const result=[];
     let start=0;
     items.forEach((item,i)=>{
       result.push(item);
       if (i+1<items.length && samePivotPart(item.parts[0],items[i+1].parts[0])) return;
-      result.push({...subtotal(items.slice(start,i+1)),parts:item.parts,groupLabel:item.parts[0].text});
+      // All methods use the same original observations. Compute the
+      // accumulators once and choose the result function at the crossing.
+      const summary=subtotal(items.slice(start,i+1));
+      for (const method of methods) {
+        result.push({...summary,parts:item.parts,groupLabel:item.parts[0].text,
+          subtotal:method==='Auto' ? null : method});
+      }
       start=i+1;
     });
     return result;
@@ -4155,7 +4163,7 @@
     sort(xs,axes.columns,2);
     const [rowTotals,columnTotals]=measureSubtotals(pivot);
     const combine=(target,stats)=>stats.forEach((s,i)=>combinePivotStats(target[i],s));
-    if (rowTotals) ys=expandMeasureGroups(ys,members=>{
+    if (rowTotals.length) ys=expandMeasureGroups(ys,rowTotals,members=>{
       const columns=new Map(), totals=fresh();
       for (const row of members) {
         combine(totals,row.totals);
@@ -4166,11 +4174,14 @@
       }
       return {columns,totals};
     });
-    if (columnTotals) xs=expandMeasureGroups(xs,members=>{
+    if (columnTotals.length) xs=expandMeasureGroups(xs,columnTotals,members=>{
       const key=Symbol(),totals=fresh();
       for (const column of members) {
         combine(totals,column.totals);
+        const visited=new Set();
         for (const row of ys) {
+          if (visited.has(row.columns)) continue;
+          visited.add(row.columns);
           const stats=row.columns.get(column.key);
           if (!stats) continue;
           if (!row.columns.has(key)) row.columns.set(key,fresh());
@@ -4203,7 +4214,9 @@
         if (!item) {
           parts[0]=text('Total '+label);
         } else if (item.groupLabel!==undefined) {
-          parts[hasData && position===0 ? 1 : 0]=text(item.groupLabel+' '+label);
+          const method=subtotalLabels[item.subtotal] || item.subtotal;
+          const description=method ? method+(hasData?' - '+measures[index].name:'') : label;
+          parts[hasData && position===0 ? 1 : 0]=text(item.groupLabel+' '+description);
         } else {
           const full=item.parts.map(member);
           if (hasData) full.splice(position,0,text(label));
@@ -4247,16 +4260,16 @@
       columnItems.forEach(({parts},i)=>header[left.length+i]=parts[level]);
       result.push(header);
     }
-    const number=(stats,i)=>{
-      if (!stats) return '';
-      const shown=pivotResult(stats[i],measures[i].method);
+    const number=(stats,i,rowMethod,columnMethod)=>{
+      if (!stats || (rowMethod && columnMethod && rowMethod!==columnMethod)) return '';
+      const shown=pivotResult(stats[i],rowMethod || columnMethod || measures[i].method);
       return shown==='' ? '' : (shown==='#VALUE!'?'e':'n')+shown;
     };
     for (const {item:y,index:k,parts} of rowItems) {
       const line=parts.slice();
       for (const {item:x,index:j} of columnItems) {
         const stats=y ? (x ? y.columns.get(x.key) : y.totals) : (x ? x.totals : overall);
-        line.push(number(stats,across?j:k));
+        line.push(number(stats,across?j:k,y?.subtotal,x?.subtotal));
       }
       result.push(line);
     }
@@ -8156,7 +8169,7 @@
       const active=measureSubtotals(pivot);
       [axes.rows,axes.columns].forEach((fields,i)=>{
         subtotalLabels[i].hidden=fields.length<2;
-        subtotalControls[i].checked=fields.length>1 && active[i];
+        subtotalControls[i].checked=fields.length>1 && active[i].length>0;
       });
       const source=pivot.createdSource || currentLocalRange(pivot.source);
       const cells=new Map();
