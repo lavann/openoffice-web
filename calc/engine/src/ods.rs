@@ -78,7 +78,122 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     let styles = if text.contains("table:protected") {
         pkg.read("styles.xml",MAX_XML)?.unwrap_or_default()
     } else {Vec::new()};
-    parse_content(text,std::str::from_utf8(&styles).unwrap_or(""))
+    let mut loaded = parse_content(text,std::str::from_utf8(&styles).unwrap_or(""))?;
+    if text.contains("<table:tracked-changes") {
+        load_tracked_edits(text, &mut loaded.wb)?;
+    }
+    Ok(loaded)
+}
+
+// Review independent, pending value changes only. Leave protected histories,
+// multi-step edits and structural dependencies untouched in their source XML.
+fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
+    let mut reader=Reader::new(xml_text);
+    let mut found=false;
+    let mut ids=std::collections::HashSet::new();
+    let mut locations=std::collections::HashSet::new();
+    let mut records=Vec::new();
+    while let Some(event)=reader.next()? {
+        match event {
+            Ev::Start{name:"table:tracked-changes",attrs,empty:false}=>{
+                if found || xml::attr(attrs,"table:protection-key").is_some(){return Ok(());}
+                found=true;
+            }
+            Ev::End{name:"table:tracked-changes"}=>break,
+            Ev::Start{name:"table:cell-content-change",attrs,empty:false} if found=>{
+                let Some(id)=xml::attr(attrs,"table:id") else {return Ok(())};
+                if !ids.insert(id.to_string()) || records.len()>=10000 {return Ok(());}
+                if !matches!(xml::attr(attrs,"table:acceptance-state").as_deref(),None|Some("pending")) {
+                    reader.skip()?;
+                    continue;
+                }
+                let mut author=String::new();
+                let mut date=String::new();
+                let mut at=None;
+                let mut previous=None;
+                let mut value_seen=false;
+                while let Some(part)=reader.next()? {
+                    match part {
+                        Ev::End{name:"table:cell-content-change"}=>break,
+                        Ev::Start{name:"table:cell-address",attrs,..}=>{
+                            let pos=|key|xml::attr(attrs,key).and_then(|s|s.parse::<u32>().ok());
+                            let (Some(sheet),Some(row),Some(col))=(pos("table:table"),pos("table:row"),pos("table:column")) else{return Ok(())};
+                            if at.is_some() || sheet as usize>=wb.sheets.len() || row>=MAX_ROW || col>=MAX_COL {return Ok(());}
+                            at=Some((sheet as u16,row,col));
+                        }
+                        Ev::Start{name:name @ ("dc:creator"|"dc:date"),empty:false,..}=>{
+                            let value=match reader.next()? {Some(Ev::Text(text))=>xml::unescape(text).to_string(),_=>String::new()};
+                            if name=="dc:creator"{author=value;}else{date=value;}
+                        }
+                        Ev::Start{name:"table:previous",attrs,..}=>{
+                            if xml::attr(attrs,"table:id").is_some() {return Ok(());}
+                        }
+                        Ev::Start{name:"table:change-track-table-cell",attrs,empty}=>{
+                            if value_seen || xml::attr(attrs,"table:formula").is_some() {return Ok(());}
+                            value_seen=true;
+                            let mut cell=CellAttrs::default();
+                            for (k,v) in xml::attrs(attrs) {
+                                match k {
+                                    "office:value-type"=>cell.kind=Some(v),
+                                    "office:value"=>cell.value=Some(v),
+                                    "office:date-value"=>cell.date=Some(v),
+                                    "office:time-value"=>cell.time=Some(v),
+                                    "office:boolean-value"=>cell.boolean=Some(v),
+                                    "office:string-value"=>cell.string=Some(v),
+                                    _=>{}
+                                }
+                            }
+                            if !matches!(cell.kind,None|Some("float"|"percentage"|"currency"|"boolean"|"string"|"time"|"date")) {return Ok(());}
+                            let text=if empty {String::new()} else {read_cell_text(&mut reader)?};
+                            previous=match build(&cell,text,wb.null_date) {
+                                Ok(Some(Data::Value(v)))=>Some(v), Ok(None)=>None, _=>return Ok(())
+                            };
+                        }
+                        Ev::Start{name,..} if name.starts_with("table:")=>return Ok(()),
+                        _=>{}
+                    }
+                }
+                let Some((sheet,row,col))=at else{return Ok(())};
+                if !value_seen || !locations.insert((sheet,row,col)){return Ok(());}
+                records.push(crate::workbook::TrackedEdit {id:id.into_owned(),sheet,row,col,author,date,previous,
+                    original:wb.input_text(sheet,row,col),accepted:None});
+            }
+            Ev::Start{name,..} if found && name.starts_with("table:")=>return Ok(()),
+            _=>{}
+        }
+    }
+    wb.tracked_edits=records;
+    Ok(())
+}
+
+fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
+    let decisions:HashMap<_,_>=wb.tracked_edits.iter().filter_map(|e|e.accepted.map(|a|(e.id.as_str(),a))).collect();
+    if decisions.is_empty(){return Ok(xml);}
+    let mut output=String::new();
+    let mut reader=Reader::new(&xml);
+    let mut copied=0;
+    let mut updated=0;
+    loop {
+        let pos=reader.pos();
+        match reader.next()? {
+            Some(Ev::Start{name:"table:cell-content-change",attrs,empty:false})=>{
+                let id=xml::attr(attrs,"table:id").unwrap_or_default();
+                if let Some(&accept)=decisions.get(id.as_ref()) {
+                    output.push_str(&xml[copied..pos]);
+                    start_tag("table:cell-content-change",attrs,&|k|k=="table:acceptance-state",&mut output);
+                    attr("table:acceptance-state",if accept {"accepted"} else {"rejected"},&mut output);
+                    output.push('>');
+                    copied=reader.pos();
+                    updated+=1;
+                }
+            }
+            Some(Ev::End{name:"table:tracked-changes"})|None=>break,
+            _=>{}
+        }
+    }
+    if updated!=decisions.len(){return Err("Cannot match the tracked changes to their source records.".into());}
+    output.push_str(&xml[copied..]);
+    Ok(output)
 }
 
 fn parse_date(s: &str) -> Option<i64> {
@@ -6998,6 +7113,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let titles = rename_sheet_parts(xml,wb,false,false)?;
     let xml = if moved { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
+    let content = save_review(content,wb)?;
     let content = patch_names(content, wb)?;
     let content = apply_widths(content, wb)?;
     let content = apply_row_layout(content, styles, wb)?;

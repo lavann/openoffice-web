@@ -293,6 +293,18 @@ Undo removes the result in one step. Use 2–32 same-size ranges and at most
 10,000 results from 100,000 source cells. This combines by position.
 It does not match row or column labels.
 
+## Review tracked cell changes
+
+Open an ODS workbook with pending cell edits. **Review → Changes**
+shows the sheet, cell, author, date, previous value and current entry.
+**Accept** keeps the current entry. **Reject** restores the previous
+value and recalculates dependent cells. Each decision can be undone
+or redone and is saved with the original ODS change record.
+
+This reviews independent, existing cell changes. Protected histories,
+linked edits to the same cell, earlier formulas and structural changes
+are outside this editor. Recording new changes remains open.
+
 ## Inputs on protected sheets
 
 On a protected ODS worksheet, select an input and look for **Unlocked input**

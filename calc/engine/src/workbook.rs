@@ -885,6 +885,7 @@ enum Step {
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
+    Review { index: usize, before: Option<bool>, changes: Vec<Change> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
     RenameSheet { sheet: u16, name: String },
     RangeName { name: String, previous: Option<Area>, changed: bool },
@@ -1025,6 +1026,18 @@ pub struct Picture {
     pub height:u32,
 }
 
+pub(crate) struct TrackedEdit {
+    pub id: String,
+    pub sheet: u16,
+    pub row: u32,
+    pub col: u32,
+    pub author: String,
+    pub date: String,
+    pub previous: Option<Cell>,
+    pub original: String,
+    pub accepted: Option<bool>,
+}
+
 pub struct Workbook {
     pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
@@ -1050,6 +1063,7 @@ pub struct Workbook {
     pub criteria_whole_cell: bool,
     pub rng: std::cell::Cell<u64>,
     // When set, edits are recorded for undo and for saving back into the original file.
+    pub(crate) tracked_edits: Vec<TrackedEdit>,
     pub tracking: bool,
     edited: FxMap<u64, ()>,
     // Formatting travels with copied, moved and sorted cells. For a cell whose content came
@@ -1153,6 +1167,7 @@ impl Workbook {
             criteria_pattern: CriteriaPattern::RegularExpression,
             criteria_whole_cell: true,
             rng: std::cell::Cell::new(0x9e37_79b9_7f4a_7c15),
+            tracked_edits: Vec::new(),
             tracking: false,
             edited: FxMap::default(),
             style_from: FxMap::default(),
@@ -1200,6 +1215,29 @@ impl Workbook {
     pub fn sheet_index(&self, name: &str) -> Option<u16> {
         let lower = name.to_lowercase();
         self.sheets.iter().position(|s| s.name.to_lowercase() == lower).map(|i| i as u16)
+    }
+
+    pub fn review_edit(&mut self, index: usize, accept: bool) -> Result<usize,String> {
+        let record = self.tracked_edits.get(index).ok_or("No such pending change.")?;
+        let (sheet,row,col) = (record.sheet,record.row,record.col);
+        self.check_editable(sheet,row,col)?;
+        self.check_array_edit(Area{sheet,r1:row,c1:col,r2:row,c2:col})?;
+        if record.accepted.is_some() || self.line_ops.iter().any(|op| op.sheet == sheet)
+            || self.input_text(sheet,row,col) != record.original {
+            return Err("The cell has already changed. Undo later edits before reviewing it.".into());
+        }
+        let previous = record.previous.clone();
+        if !accept {
+            self.record(sheet,row,col);
+            self.store(sheet,row,col,previous);
+            self.pending.push((sheet,row,col));
+        }
+        self.tracked_edits[index].accepted = Some(accept);
+        let changes = std::mem::take(&mut self.current);
+        self.undo.push(Step::Review {index, before:None, changes});
+        self.redo.clear();
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        Ok(self.recalc())
     }
 
     // A scenario stores a rectangular set of inputs on its own adjacent sheet.
@@ -3309,6 +3347,11 @@ impl Workbook {
                     None=>self.frame_edits.remove(&key),
                 };
                 (Step::Frame {key,before:previous},0)
+            }
+            Step::Review { index, before, changes } => {
+                let old = std::mem::replace(&mut self.tracked_edits[index].accepted, before);
+                let inverse = self.apply(changes);
+                (Step::Review { index, before: old, changes: inverse }, self.recalc())
             }
             Step::Scenario { mut flags, changes } => {
                 for (index, state) in &mut flags {

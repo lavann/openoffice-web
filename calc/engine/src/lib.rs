@@ -505,6 +505,21 @@ pub extern "C" fn wb_info() {
             s.push('}');
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        if !wb.tracked_edits.is_empty() {
+            s.push_str(",\"changes\":[");
+            let mut comma=false;
+            for (i,change) in wb.tracked_edits.iter().enumerate() {
+                if change.accepted.is_some(){continue;}
+                if comma {s.push(',');}
+                comma=true;
+                s.push_str(&format!("[{i},{},{},{},",change.sheet,change.row,change.col));
+                let old=change.previous.as_ref().map(|c|wb.display_cell(c).0).unwrap_or_default();
+                for field in [&change.author,&change.date,&old] {json_string(field,&mut s);s.push(',');}
+                json_string(&change.original,&mut s);
+                s.push(']');
+            }
+            s.push(']');
+        }
         if !wb.names.is_empty() {
             s.push_str(",\"namedRanges\":[");
             let ranges = wb.names.iter().filter_map(|(name, _)| {
@@ -1487,6 +1502,11 @@ pub unsafe extern "C" fn wb_replace_text(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u
 }
 
 /// Calculate a candidate only. Applying it is a normal, validated edit.
+#[no_mangle]
+pub extern "C" fn wb_review(index:u32,accept:u32)->i32 {
+    count_or_error(WB.with(|wb|wb.borrow_mut().review_edit(index as usize,accept!=0)))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_scenario(sheet:u32, scenario:u32) -> i32 {
     count_or_error(WB.with(|wb| {
