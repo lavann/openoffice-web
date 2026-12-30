@@ -937,6 +937,30 @@ pub unsafe extern "C" fn wb_check_custom(sheet:u32,row:u32,col:u32,base_row:u32,
     }))
 }
 
+/// Check a proposed TSV edit followed by NUL-delimited coordinate and
+/// expression pairs. Each flag corresponds to one predicate in input order.
+/// # Safety
+/// The buffer must contain len readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_paste(sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| {
+        let mut chunks=input(ptr,len).split('\0');
+        let text=chunks.next().ok_or("The pasted data is missing.")?;
+        let mut checks=Vec::new();
+        while let Some(header)=chunks.next() {
+            let mut numbers=header.split(',');
+            let mut next=|| numbers.next().and_then(|s|s.parse::<u32>().ok()).ok_or("Invalid validation coordinates.");
+            let item=(next()?,next()?,next()?,next()?,next()?!=0,chunks.next().ok_or("Missing condition.")?);
+            if numbers.next().is_some() || checks.len()>=100_000 { return Err("Invalid validation range.".into()); }
+            checks.push(item);
+        }
+        let flags=w.borrow().checked_paste_preview(u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?,row,col,text,&checks)?;
+        let count=flags.len();
+        out(flags);
+        Ok(count)
+    }))
+}
+
 /// Evaluates the OpenFormula predicates used by conditional styles in the viewport.
 /// # Safety
 /// The UTF-8 buffer alternates NUL-separated formulas and blocks of target rows.

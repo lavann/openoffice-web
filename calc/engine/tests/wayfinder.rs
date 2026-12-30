@@ -5995,3 +5995,24 @@ fn d212_pivot_total_flags_resize_and_undo_as_one_edit() {
     assert!(wb_redo()>=0);
     assert!(json().contains("[\"AnalysisPivot\",true,true]"));
 }
+
+#[test]
+fn d212_custom_paste_checks_all_new_inputs_and_recalculated_dependents_together() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","100");
+    set(&mut wb,"A2","5");
+    set(&mut wb,"C1","=A1*2");
+    set(&mut wb,"C2","=A2*2");
+    let history=wb.history();
+    let checks=[(0,1,0,1,false,"[.B1]>[.C1]"),(1,1,0,1,false,"[.B1]>[.C1]")];
+    assert_eq!(wb.checked_paste_preview(0,0,0,"3\t8\n20\t15",&checks).unwrap(),b"10");
+    assert_eq!(wb.checked_paste_preview(0,0,0,"3\t8\n20\t41",&checks).unwrap(),b"11");
+    assert_eq!(wb.checked_paste_preview(0,0,0,"3\t=A1*4\n20\t41",&checks).unwrap(),b"11");
+    assert_eq!(wb.checked_paste_preview(0,0,0,"3\t\n20\t",&checks).unwrap(),b"00");
+    assert_eq!(wb.checked_paste_preview(0,0,0,"3\t",&[(0,1,0,1,true,"[.B1]>0")]).unwrap(),b"1");
+    assert!(wb.checked_paste_preview(0,0,0,"3\t8",&checks).is_err());
+    assert!(wb.checked_paste_preview(0,0,0,"3\t8",&[(0,1,0,1,false,"RAND()")]).is_err());
+    assert_eq!(show(&wb,"A1"),"100");
+    assert_eq!(show(&wb,"C1"),"200");
+    assert_eq!(wb.history(),history);
+}
