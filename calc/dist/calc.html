@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-OyRr+gK9PuN7DQyiISEaAd7B5LTWGAI8flwqiwrQb3o=' 'wasm-unsafe-eval'; style-src 'sha256-PxxMn22qfxYMHMcFKPA//fWwW3eMHDMoi1e46k48sKs='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-IJbKCk5o43XvEWeUdH3XGm1FDSFVYWjCie0BYYTxsXU=' 'wasm-unsafe-eval'; style-src 'sha256-PxxMn22qfxYMHMcFKPA//fWwW3eMHDMoi1e46k48sKs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2483,7 +2483,14 @@ const CalcDisplay = (() => {
       const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
       const dataFirst = dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0]);
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
-      if (measures.length > 1 && (multipleFields || pages.length || !rowAxis || !columnAxis
+      if (measures.length > 1 && multipleFields) {
+        const axis = dataAxis === 'row' ? rows : columns;
+        // Do not flatten subtotal, filtered or interleaved Data layouts.
+        if (savedFields.indexOf(dataLayout) < savedFields.indexOf(axis.at(-1)) ||
+            fieldValueSort.size || [...rows,...columns].some(item => fieldSubtotals.get(name(item))?.length) ||
+            !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
+      }
+      if (measures.length > 1 && (pages.length || !rowAxis || !columnAxis
         || !['row', 'column'].includes(dataAxis))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
@@ -7880,9 +7887,133 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         output.c + output.width - 1, output.r + reportHeight - 1, output.c + reportWidth - 1));
   }
 
+  // The compound keys must include every active field, even when adjacent
+  // labels are blanked in the rendered pivot. Track independent accumulators
+  // for each measure so that averages and counts are never sums of sums.
+  async function measureReport(pivot, input, current) {
+    const axes = pivot.multiAxis || { rows:[pivot.fields[0]], columns:[pivot.fields[1]] };
+    const { measures, grandTotals:{right,bottom} } = pivot;
+    const across = pivot.dataAxis === 'column';
+    const headings = new Map();
+    await screenCells(input.source,input.r,input.c,1,input.width,headings,true);
+    const names = Array.from({length:input.width},(_,i)=>headings.get(input.r*MAX_COL+input.c+i)?.text);
+    const field = name => {
+      const index = names.indexOf(name);
+      if (index<0 || index!==names.lastIndexOf(name)) throw new Error('Choose unique source headings for every pivot field.');
+      return input.c+index;
+    };
+    const rowFields=axes.rows.map(field), colFields=axes.columns.map(field);
+    const values=measures.map(m=>field(m.name));
+    const fresh=()=>measures.map(emptyPivotStats);
+    const groups=new Map(), columns=new Map();
+    const part=(cells,r,c)=>{
+      const item=cells.get(r*MAX_COL+c);
+      return {text:item?.text || '', kind:item?.kind, number:item?.raw ? Number(item.raw) : null};
+    };
+    for (let first=input.r+1; first<input.r+input.height; first+=256) {
+      const cells=new Map(), count=Math.min(256,input.r+input.height-first);
+      await screenCells(input.source,first,input.c,count,input.width,cells,true);
+      if (!current()) return;
+      for (let r=first; r<first+count; r++) {
+        const row=rowFields.map(c=>part(cells,r,c)), column=colFields.map(c=>part(cells,r,c));
+        const y=pivotPartsKey(row), x=pivotPartsKey(column);
+        if (!groups.has(y)) groups.set(y,{ parts:row, columns:new Map(), totals:fresh() });
+        if (!columns.has(x)) columns.set(x,{ key:x, parts:column, totals:fresh() });
+        if (groups.size*columns.size*measures.length>5000000)
+          throw new Error('The report would exceed five million cells.');
+        const group=groups.get(y);
+        if (!group.columns.has(x)) group.columns.set(x,fresh());
+        const stats=group.columns.get(x);
+        values.forEach((c,i)=>addPivotObservation(stats[i],part(cells,r,c)));
+      }
+    }
+    const sort = fields => {
+      const directions=fields.map(f=>pivot.fieldSort?.get(f) ?? 1);
+      const manual=fields.map(f=>pivot.fieldManualSort?.get(f));
+      return (a,b)=>comparePivotParts(a.parts,b.parts,directions,manual);
+    };
+    const ys=[...groups.values()].sort(sort(axes.rows));
+    const xs=[...columns.values()].sort(sort(axes.columns));
+    const overall=fresh();
+    for (const y of ys) for (const [x,stats] of y.columns) {
+      stats.forEach((value,i)=>{
+        combinePivotStats(y.totals[i],value);
+        combinePivotStats(columns.get(x).totals[i],value);
+        combinePivotStats(overall[i],value);
+      });
+    }
+    const width = rowFields.length+Number(!across)+(xs.length+Number(right))*(across?measures.length:1);
+    const height = 1+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
+    if (width>MAX_COL || height>MAX_ROW || width*height>5000000) throw new Error('The pivot exceeds the worksheet limits.');
+    const text = value => value ? 't'+value : '';
+    const blank = ()=>Array(width).fill('');
+    const member = item=>Number.isFinite(item.number) ? 'n'+item.number : text(item.text);
+    const repeated = (items,i,k) => i>0 && items[i].parts.slice(0,k+1)
+      .every((p,j)=>samePivotPart(p,items[i-1].parts[j]));
+    const namesOfValues=measures.map(m=>m.method+' - '+m.name);
+    const left=[...axes.rows,...(across?[]:['Data'])];
+    const above=[...axes.columns,...(across?['Data']:[])];
+    const caption=blank();
+    above.forEach((name,i)=>{if (i+left.length<width) caption[left.length+i]=text(name);});
+    const result=[caption];
+    for (let level=0;level<above.length;level++) {
+      const header=blank();
+      if (level===above.length-1) left.forEach((label,i)=>header[i]=text(label));
+      let pos=left.length;
+      xs.forEach((x,i)=>{
+        if (level===colFields.length) {
+          for (const m of namesOfValues) header[pos++]=text(m);
+        } else {
+          if (!repeated(xs,i,level)) header[pos]=member(x.parts[level]);
+          pos+=across?measures.length:1;
+        }
+      });
+      if (right && level===0) {
+        if (across) namesOfValues.forEach(name=>header[pos++]=text('Total '+name));
+        else header[pos]=text('Total Result');
+      }
+      result.push(header);
+    }
+    const number=(stats,i)=>{
+      if (!stats) return '';
+      const shown=pivotResult(stats[i],measures[i].method);
+      return shown==='' ? '' : (shown==='#VALUE!'?'e':'n')+shown;
+    };
+    for (let i=0; i<ys.length+Number(bottom); i++) {
+      const y=ys[i];
+      for (let k=0;k<(across?1:measures.length);k++) {
+        const line=Array(left.length).fill('');
+        if (y) {
+          if (!k) y.parts.forEach((item,j)=>{if (!repeated(ys,i,j)) line[j]=member(item);});
+          if (!across) line[rowFields.length]=text(namesOfValues[k]);
+        } else line[0]=text(across?'Total Result':'Total '+namesOfValues[k]);
+        const append=stats=>{
+          if (across) measures.forEach((_,j)=>line.push(number(stats,j)));
+          else line.push(number(stats,k));
+        };
+        xs.forEach(x=>append(y ? y.columns.get(x.key) : x.totals));
+        if (right) append(y ? y.totals : overall);
+        result.push(line);
+      }
+    }
+    return result;
+  }
+
+  async function refreshNestedMeasures(pivot,input,output,current) {
+    const result=await measureReport(pivot,input,current);
+    if (!result || !current()) return;
+    const {source,r,c,height,width}=output;
+    const end=r+result.length-1, last=c+result[0].length-1;
+    if (end>=MAX_ROW || last>=MAX_COL) throw new Error('The report would exceed the worksheet limits.');
+    const bytes=enc.encode(pivot.name+'\n'+result.map(row=>row.join('\t')).join('\n'));
+    const n=await run('Refreshed pivot measures',()=>send('wb_resize_pivot',bytes,source,r,c,r+height-1,c+width-1,end,last));
+    if (n<0) throw new Error(msg.textContent);
+  }
+
   async function refreshNativePivotMeasures(pivot, input, output, current) {
     if (!output) throw new Error('The saved pivot needs an editable output range.');
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
+    if (pivot.multiAxis) return refreshNestedMeasures(pivot,input,output,current);
     const measures = pivot.measures;
     const across = pivot.dataAxis === 'column';
     const dataFirst = pivot.dataFirst;

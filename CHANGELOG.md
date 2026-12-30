@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Refresh nested reports with several measures](calc/README.md#refresh-nested-reports-with-multiple-measures)
+  with Data on the inside of either axis.
+
 - [Move cell-anchored pictures](calc/README.md#move-pictures-with-their-cells)
   through partial shifts and whole-row or column edits.
 
