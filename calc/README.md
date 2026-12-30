@@ -197,6 +197,19 @@ percentage button is also available on narrow screens. Each worksheet
 remembers its zoom until the workbook is closed. Print scale and saved
 column widths stay unchanged.
 
+## Trace formulas
+
+Select a cell and choose **Trace** beside the formula bar. **Shift+F7**
+lists its direct precedents, the ranges it reads. **Shift+F5** lists
+direct dependents, the formulas that read it. Choose a range and select
+**Go to**, including on another sheet. **Back** returns to the prior
+selection. Press **Escape** in the grid to clear the arrows.
+
+The list follows the engine's current registered references, including
+resolved dynamic ranges. It reports when there are more than 128 links.
+Arrows connect visible cells on the current worksheet. Unresolved external
+references and arbitrary chains are outside this view.
+
 ## Keyboard navigation
 
 **Ctrl+O**, **Ctrl+S**, **Ctrl+P**, **Ctrl+F** and **Ctrl+H** work from

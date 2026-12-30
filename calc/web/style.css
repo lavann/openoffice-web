@@ -139,6 +139,28 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #fbar input { font: inherit; border: 0; padding: 5px 8px; min-width: 0; }
 #name { width: 110px; border-right: 1px solid #d9d9d9 !important; text-align: center; background: #fafafa; }
 #formula { flex: 1; font-family: Consolas, "Cascadia Mono", monospace !important; }
+#traceStart {
+  border: 0; background: #f5f8f6; color: #146446; font: inherit; padding: 0 11px;
+}
+#traceStart[aria-expanded="true"] { background: #dbede3; }
+#traceBar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  background: #f1f6f9; padding: 6px 10px; border-bottom: 1px solid #bad0e0;
+}
+#traceBar[hidden] { display: none; }
+#traceBar strong { color: #234d70; overflow-wrap: anywhere; }
+#traceBar :is(button,select) {
+  border: 1px solid #bdcdd7; border-radius: 4px; font: inherit;
+  background: white; padding: 4px 8px;
+}
+#traceBar button[aria-pressed="true"] { background: #235b89; color: white; border-color: #235b89; }
+#traceLinks { min-width: 95px; max-width: 320px; flex: 1; }
+#traceClose { margin-left: auto; }
+@media (max-width: 660px) {
+  #traceBar { padding: 4px; gap: 3px; font-size: 12px; }
+  #traceBar :is(button,select) { padding-inline: 4px; }
+  #traceStart { padding-inline: 5px; }
+}
 #gridwrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 #grid { position: absolute; left: 0; top: 0; }
 .assistive { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; top: 0; left: 0; }

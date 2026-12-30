@@ -28,6 +28,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Trace precedents and dependents](calc/README.md#trace-formulas) with
+  worksheet arrows, a keyboard-accessible list and cross-sheet navigation.
+
 - [Save workbook display options](calc/README.md#show-gridlines-and-zero-values)
   for gridlines and numeric zeros, with undo and redo.
 
