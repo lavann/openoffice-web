@@ -4399,7 +4399,7 @@
           parts[0]=text('Total '+label);
         } else if (item.groupLabel!==undefined) {
           const method=subtotalLabels[item.subtotal] || item.subtotal;
-          const description=method ? method+(hasData?' - '+measures[index].name:'') : label;
+          const description=method ? method+((hasData || !multiple)?' - '+measures[index].name:'') : label;
           parts[hasData && position===0 ? 1 : 0]=text(item.groupLabel+' '+description);
         } else {
           const full=item.parts.map(member);
@@ -8740,17 +8740,17 @@
       const headers=Array.from({length:source.width},(_,i)=>cells.get(source.r*MAX_COL+source.c+i)?.text);
       const available=headers.filter((name,i)=>name && !categories.includes(name) && !fixedPages.some(p=>p.name===name) &&
         headers.indexOf(name)===i && headers.lastIndexOf(name)===i && !/[\r\n\t\0]/.test(name));
-      if (available.length<2) throw new Error('The pivot source needs at least two distinct value columns.');
+      if (!available.length) throw new Error('The pivot source needs a value column.');
       const saved=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
       if (saved.length>8 || saved.some(m=>!available.includes(m.name)) ||
-          new Set(saved.map(m=>m.name)).size!==saved.length) throw new Error('Use two to eight distinct source fields.');
+          new Set(saved.map(m=>m.name)).size!==saved.length) throw new Error('Use one to eight distinct source fields.');
       const status=$('measureStatus'), apply=$('measureApply'), add=$('measureAdd');
       const pageField=$('measurePage'), pageItem=$('measureItem');
       const eligible=available.filter(name=>pivot.createdSource || pivot.availableFields?.includes(name));
       if (!multiplePages && pivot.page && !eligible.includes(pivot.page.name)) throw new Error('The page field needs a unique source heading.');
       pageField.replaceChildren(new Option('No page filter',''),...eligible.map(f=>new Option(f,f)));
       pageField.value=multiplePages?'':pivot.page?.name || '';
-      $('measurePageLabel').hidden=multiplePages || (available.length<3 && !pivot.page);
+      $('measurePageLabel').hidden=multiplePages || (available.length<2 && !pivot.page);
       let loading=false, pending=0;
       async function readPage(selected=null) {
         const request=++pending, name=pageField.value;
@@ -8829,7 +8829,9 @@
       function sync() {
         const selected=entries();
         syncSort(selected);
-        const ok=selected.length>=2 && new Set(selected.map(i=>i.name)).size===selected.length;
+        const single=selected.length===1;
+        measureAxis.disabled=placement.disabled=single;
+        const ok=selected.length>0 && new Set(selected.map(i=>i.name)).size===selected.length;
         const clash=selected.some(m=>m.name===pageField.value);
         apply.disabled=!ok || clash || loading;
         add.disabled=selected.length>=Math.min(8,available.length-Number(!!pageField.value));
@@ -8840,13 +8842,13 @@
           const [up,down,remove]=row.children[2].children;
           up.disabled=i===0;
           down.disabled=i===selected.length-1;
-          remove.disabled=selected.length<=2;
+          remove.disabled=single;
           up.setAttribute('aria-label','Move '+selected[i].name+' up');
           down.setAttribute('aria-label','Move '+selected[i].name+' down');
           remove.setAttribute('aria-label','Remove '+selected[i].name);
         }
         status.classList.toggle('error',!ok || clash);
-        status.textContent=loading ? 'Reading page items…' : clash ? 'Choose a field outside the measures for the page.' : ok ? selected.length+' measures. The report will resize in place.' : 'Choose a different field for each measure.';
+        status.textContent=loading ? 'Reading page items…' : clash ? 'Choose a field outside the measures for the page.' : ok ? (single ? 'One measure. Its name appears above the report.' : selected.length+' measures. The report will resize in place.') : 'Choose a different field for each measure.';
       }
       function append(item) {
         const row=document.createElement('div'), field=document.createElement('select');
@@ -8887,7 +8889,7 @@
         measureRows.append(row);
       }
       saved.forEach(append);
-      if (saved.length===1) append();
+      if (saved.length===1 && !pivot.editedMeasures && available.length-Number(!!pageField.value)>1) append();
       add.onclick=()=>{append();sync();measureRows.lastElementChild.firstElementChild.focus();};
       sync();
       $('measureForm').onsubmit=async event=>{
@@ -8924,12 +8926,13 @@
           await refresh();
           measureDialog.close();
           scroller.focus();
-          say('Updated '+measures.length+' pivot measures.');
+          say(measures.length===1?'Updated 1 pivot measure.':'Updated '+measures.length+' pivot measures.');
         } catch (error) {
           status.textContent=error.message;
           status.classList.add('error');
         } finally {
-          measureRows.inert=measureAxis.disabled=pageField.disabled=pageItem.disabled=false;
+          measureRows.inert=pageField.disabled=pageItem.disabled=false;
+          measureAxis.disabled=placement.disabled=entries().length===1;
           add.disabled=entries().length>=Math.min(8,available.length-Number(!!pageField.value));
           apply.disabled=false;
         }

@@ -7553,9 +7553,9 @@ pub(crate) fn set_pivot_pages(original:Option<&Original>,wb:&mut Workbook,name:&
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
     source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[Vec<&'static str>;2]>,sorting:Option<[i8;4]>,data:&str) -> Result<usize,String> {
-    if !(2..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
+    if !(1..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
-        return Err("Choose two to eight distinct data fields.".into());
+        return Err("Choose one to eight distinct data fields.".into());
     }
     let mut measures=Vec::new();
     for &(title,method) in items {
@@ -7863,13 +7863,17 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             attr("table:function",PIVOT_METHODS[*method as usize],&mut fields);
             fields.push_str(r#"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
         }
-        let mut data_field=String::from(r#"<table:data-pilot-field table:source-field-name="" table:is-data-layout-field="true""#);
-        attr("table:orientation",if *across {"column"} else {"row"},&mut data_field);
-        data_field.push_str(r#" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
-        if let Some(index)=data_slot {fields.insert_str(index,&data_field);}
-        else {fields.push_str(&data_field);}
-        rows+=u32::from(!*across);
-        cols+=u32::from(*across);
+        // A single value is the report caption. Only a repeated value
+        // dimension occupies a row or column field and needs a button.
+        if values.len()>1 {
+            let mut data_field=String::from(r#"<table:data-pilot-field table:source-field-name="" table:is-data-layout-field="true""#);
+            attr("table:orientation",if *across {"column"} else {"row"},&mut data_field);
+            data_field.push_str(r#" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+            if let Some(index)=data_slot {fields.insert_str(index,&data_field);}
+            else {fields.push_str(&data_field);}
+            rows+=u32::from(!*across);
+            cols+=u32::from(*across);
+        }
         let mut buttons=Vec::new();
         let a=edit.area;
         let header=a.r1+if page_count>0 {page_count+1}else{0};
