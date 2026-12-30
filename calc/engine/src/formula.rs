@@ -68,6 +68,7 @@ funcs! {
     HypGeomDist => "HYPGEOMDIST", NegBinomDist => "NEGBINOMDIST", Poisson => "POISSON",
     Prob => "PROB", Multinomial => "MULTINOMIAL", SeriesSum => "SERIESSUM",
     ChiTest => "CHITEST", FTest => "FTEST", TTest => "TTEST", ZTest => "ZTEST",
+    GetPivotData => "GETPIVOTDATA",
     CellInfo => "CELL", Info => "INFO", Current => "CURRENT", Style => "STYLE",
     RandBetween => "RANDBETWEEN",
     Convert => "CONVERT", ConvertAdd => "CONVERT_ADD", EuroConvert => "EUROCONVERT",

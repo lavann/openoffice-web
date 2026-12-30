@@ -4896,6 +4896,26 @@ impl<'a> Ctx<'a> {
                 if a.len()>1 {return Err(err::ILLEGAL_ARGUMENT);}
                 num(0.0)
             }
+            GetPivotData=>{
+                argc(a,6,6)?;
+                let field=self.text(&a[0])?;
+                let anchor=self.range(&a[1])?;
+                let (area,names)=self.wb.pivot_at(anchor).ok_or(err::NO_REF)?;
+                if !field.eq_ignore_ascii_case(names[2]) {return Err(err::NO_REF);}
+                let mut filters=[None,None];
+                for pair in a[2..].chunks_exact(2) {
+                    let label=self.text(&pair[0])?;
+                    let index=names[..2].iter().position(|s|s.eq_ignore_ascii_case(&label)).ok_or(err::NO_REF)?;
+                    if filters[index].is_some() {return Err(err::NO_REF);}
+                    filters[index]=Some(self.text(&pair[1])?);
+                }
+                let matches=|r,c,label:&str|self.wb.cell(area.sheet,r,c)
+                    .is_some_and(|cell|self.wb.display_cell(cell).0.eq_ignore_ascii_case(label));
+                let (Some(row),Some(column))=(&filters[0],&filters[1]) else{return Err(err::NO_REF)};
+                let r=(area.r1+1..=area.r2).find(|&r|matches(r,area.c1,row)).ok_or(err::NO_REF)?;
+                let c=(area.c1+1..=area.c2).find(|&c|matches(area.r1,c,column)).ok_or(err::NO_REF)?;
+                Ok(Arg::V(self.wb.value_at(area.sheet,r,c)))
+            }
             CellInfo=>{
                 argc(a,1,2)?;
                 let field=self.text(&a[0])?.to_ascii_uppercase();
