@@ -2568,6 +2568,91 @@
     clip = { ...data, text, rowMask, cut };
     say(cut ? 'Cut: the cells move when you paste.' : 'Copied.');
   }
+  // Validate the destination as a complete proposal, including calculations
+  // that depend on another member of the transfer.
+  async function validateTransfer(text,inputs,b,destinationRows,moving,special=null) {
+    const rules=[];
+    function reject(message) {
+      if (special) $('pasteIssue').textContent=message;
+      else say(message,true);
+      return false;
+    }
+    for (let dy=0; dy<inputs.length; dy++) {
+      const fields = inputs[dy].split('\t');
+      for (let dx=0; dx<fields.length; dx++) {
+        const r=destinationRows ? destinationRows[dy] : b.r1+dy, c=b.c1+dx, entry=fields[dx];
+        if (special && special.touched[dy*fields.length+dx]==='0') continue;
+        const rule=cellDetails(r,c).validation;
+        if (!rule || (!rule.stop && !rule.advice) || (!entry && rule.allowEmpty)) continue;
+        const origin=validationBase(rule) || {r,c};
+        let reason=validationError(rule,entry,true);
+        const predicate=customValidation(rule);
+        const source=validityRange(rule,r,c,true);
+        const bounds=validityWorkbookBounds(rule);
+        let extra=[], args=[];
+        if (reason) {
+          if (rule.stop) return reject(cellLabel(r,c)+': '+reason+' Nothing was pasted.',true);
+          args=['invalid-input'];
+        } else if (predicate) {
+          args=['predicate',predicate];
+          reason='The validation formula must return TRUE.';
+        } else if (rule.entries?.length) {
+          extra=[rule.entries.length];
+          args=['literal-list',...rule.entries];
+          reason='Enter a value from the allowed list.';
+        } else if (source) {
+          extra=[source.source,source.r,source.c,source.r+source.height-1,source.c+source.width-1];
+          args=['range-list'];
+          reason='Enter a value from the allowed range.';
+        } else if (isRelativeList(validityRangeAddress(rule.rule))) {
+          args=['invalid-input'];
+          reason='The allowed range falls outside the sheet.';
+        } else if (bounds) {
+          extra=[Number(rule.rule.includes('cell-content-is-whole-number()')),numericComparisons.indexOf(bounds.comparison)];
+          args=['bounds',bounds.values[0],bounds.values[1] || ''];
+          reason='Enter a number within the allowed bounds.';
+        } else continue;
+        rules.push({r,c,rule,origin,extra,args,reason});
+        if (rules.length>100000) return reject('Paste at most 100,000 validated cells.',true);
+      }
+    }
+    if (rules.length) {
+      const owner = sheet, version = documentVersion, request = activeRequest;
+      const current = () => version === documentVersion && owner === sheet && request === activeRequest && !editing;
+      const checks = rules;
+      {
+        const payload = [inputs.join('\n')+'\n'];
+        let length = text.length;
+        for (const {r,c,rule,origin,extra,args} of checks) {
+          const header = [r,c,origin.r,origin.c,Number(rule.allowEmpty),...extra].join(',');
+          length += header.length + args.reduce((sum,part)=>sum+part.length+1,1);
+          if (length > 16*1024*1024) return reject('Choose a smaller paste to check validation.',true);
+          payload.push(header,...args);
+        }
+        if (payload.some(part=>part.includes('\0'))) return reject('The pasted data contains a null character.',true);
+        const bytes=enc.encode(payload.join('\0'));
+        const reply = special ? await special.test(payload.join('\0')) : moving ? await send('wb_check_move',bytes,...moving) : destinationRows
+          ? await send('wb_check_visible_paste',bytes,owner,b.r1,b.c1,b.r2)
+          : await send('wb_check_paste',bytes,owner,b.r1,b.c1);
+        if (!current()) return;
+        if (reply.result<0) return reject(reply.text,true);
+        if (reply.text.length!==checks.length || /[^01]/.test(reply.text)) return reject('The complete paste could not be validated.',true);
+        const failed = checks.filter((_,i)=>reply.text[i]==='0');
+        if (failed.length) {
+          const rejected = failed.find(item=>item.rule.stop);
+          const first = rejected || failed.find(item=>item.rule.advice==='warning') || failed[0];
+          const address = cellLabel(first.r,first.c);
+          const reason = validityFailureMessage(first.rule,first.reason);
+          if (rejected) return reject(address + ': ' + reason + ' Nothing was pasted.',true);
+          const message = address + ': ' + reason + ' ' + failed.length +
+            (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. Paste the whole selection?';
+          if (!await askValidation(first.rule,message) || !current()) return;
+        }
+      }
+    }
+    return true;
+  }
+
   const pasteDialog = $('pasteDialog'), pasteMode = $('pasteMode');
   async function openPasteSpecial() {
     await finishEdit();
@@ -2629,14 +2714,35 @@
         if (version !== documentVersion || owner !== sheet || !pasteDialog.open) return;
         if (value.text !== from.engineText) throw new Error('The source changed. Copy the cells again.');
         const targets=visible || Array.from({length:r2-r1+1},(_,i)=>r1+i);
+        const coords=[from.sheet,from.r1,from.c1,from.r2,from.c2,owner,r1,c1,r2,mode,transpose,skip];
+        const mask=from.rowMask || '';
+        const proposed=(phase,payload)=>send('wb_validated_special',enc.encode(mask+'\0'+payload),phase,...coords);
+        const current=()=>version===documentVersion && owner===sheet && pasteDialog.open && from===clip;
+        let checked=false;
         for (const r of targets) for (let c = c1; c <= c2; c++) {
-          if (cellDetails(r,c).validation) throw new Error('The destination contains validation rules. Nothing changed.');
+          if (cellDetails(r,c).validation) checked=true;
+        }
+        let preview;
+        if (checked) {
+          const proposal=await proposed(0,'');
+          if (!current()) return;
+          if (proposal.result<0) throw new Error(proposal.text);
+          preview=proposal.text;
+          const [touched,...lines]=preview.split('\n');
+          const width=c2-c1+1;
+          if (lines.length!==targets.length || lines.some(line=>line.split('\t').length!==width) ||
+              touched.length!==width*targets.length || /[^01]/.test(touched)) {
+            throw new Error('The complete paste could not be checked. Nothing changed.');
+          }
+          const valid=await validateTransfer(lines.join('\n'),lines,{r1,c1,r2},visible,null,
+            {touched,test:payload=>proposed(1,payload)});
+          if (!valid || !current()) return;
         }
         // Announce completion only after restoring the final selection and
         // focus. An early success can overwrite a newly typed destination.
         const start = performance.now();
-        const { result, text } = await send('wb_paste_special_rows', enc.encode(from.rowMask || ''),
-          from.sheet,from.r1,from.c1,from.r2,from.c2,owner,r1,c1,r2,mode,transpose,skip);
+        const { result, text } = checked ? await proposed(2,preview)
+          : await send('wb_paste_special_rows',enc.encode(mask),...coords);
         if (result < 0) throw new Error(text);
         if (version !== documentVersion || owner !== sheet) return;
         await refresh();
@@ -2693,7 +2799,6 @@
       await finishEdit();
       return;
     }
-    const rules = [];
     let commitCopy = null, moving = null;
     if (clip && clip.text === text) {
       const from = clip, request = activeRequest, version = documentVersion;
@@ -2748,78 +2853,7 @@
         return say('Choose a smaller visible range with room for complete blocks.',true);
       inputs=destinationRows.map((_,i)=>lines[i%lines.length]);
     }
-    for (let dy=0; dy<inputs.length; dy++) {
-      const fields = inputs[dy].split('\t');
-      for (let dx=0; dx<fields.length; dx++) {
-        const r=destinationRows ? destinationRows[dy] : b.r1+dy, c=b.c1+dx, entry=fields[dx];
-        const rule=cellDetails(r,c).validation;
-        if (!rule || (!rule.stop && !rule.advice) || (!entry && rule.allowEmpty)) continue;
-        const origin=validationBase(rule) || {r,c};
-        let reason=validationError(rule,entry,true);
-        const predicate=customValidation(rule);
-        const source=validityRange(rule,r,c,true);
-        const bounds=validityWorkbookBounds(rule);
-        let extra=[], args=[];
-        if (reason) {
-          if (rule.stop) return say(cellLabel(r,c)+': '+reason+' Nothing was pasted.',true);
-          args=['invalid-input'];
-        } else if (predicate) {
-          args=['predicate',predicate];
-          reason='The validation formula must return TRUE.';
-        } else if (rule.entries?.length) {
-          extra=[rule.entries.length];
-          args=['literal-list',...rule.entries];
-          reason='Enter a value from the allowed list.';
-        } else if (source) {
-          extra=[source.source,source.r,source.c,source.r+source.height-1,source.c+source.width-1];
-          args=['range-list'];
-          reason='Enter a value from the allowed range.';
-        } else if (isRelativeList(validityRangeAddress(rule.rule))) {
-          args=['invalid-input'];
-          reason='The allowed range falls outside the sheet.';
-        } else if (bounds) {
-          extra=[Number(rule.rule.includes('cell-content-is-whole-number()')),numericComparisons.indexOf(bounds.comparison)];
-          args=['bounds',bounds.values[0],bounds.values[1] || ''];
-          reason='Enter a number within the allowed bounds.';
-        } else continue;
-        rules.push({r,c,rule,origin,extra,args,reason});
-        if (rules.length>100000) return say('Paste at most 100,000 validated cells.',true);
-      }
-    }
-    if (rules.length) {
-      const owner = sheet, version = documentVersion, request = activeRequest;
-      const current = () => version === documentVersion && owner === sheet && request === activeRequest && !editing;
-      const checks = rules;
-      {
-        const payload = [destinationRows ? inputs.join('\n')+'\n' : text];
-        let length = text.length;
-        for (const {r,c,rule,origin,extra,args} of checks) {
-          const header = [r,c,origin.r,origin.c,Number(rule.allowEmpty),...extra].join(',');
-          length += header.length + args.reduce((sum,part)=>sum+part.length+1,1);
-          if (length > 16*1024*1024) return say('Choose a smaller paste to check validation.',true);
-          payload.push(header,...args);
-        }
-        if (payload.some(part=>part.includes('\0'))) return say('The pasted data contains a null character.',true);
-        const bytes=enc.encode(payload.join('\0'));
-        const reply = moving ? await send('wb_check_move',bytes,...moving) : destinationRows
-          ? await send('wb_check_visible_paste',bytes,owner,b.r1,b.c1,b.r2)
-          : await send('wb_check_paste',bytes,owner,b.r1,b.c1);
-        if (!current()) return;
-        if (reply.result<0) return say(reply.text,true);
-        if (reply.text.length!==checks.length || /[^01]/.test(reply.text)) return say('The complete paste could not be validated.',true);
-        const failed = checks.filter((_,i)=>reply.text[i]==='0');
-        if (failed.length) {
-          const rejected = failed.find(item=>item.rule.stop);
-          const first = rejected || failed.find(item=>item.rule.advice==='warning') || failed[0];
-          const address = cellLabel(first.r,first.c);
-          const reason = validityFailureMessage(first.rule,first.reason);
-          if (rejected) return say(address + ': ' + reason + ' Nothing was pasted.',true);
-          const message = address + ': ' + reason + ' ' + failed.length +
-            (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. Paste the whole selection?';
-          if (!await askValidation(first.rule,message) || !current()) return;
-        }
-      }
-    }
+    if (!await validateTransfer(text,inputs,b,destinationRows,moving)) return;
     if (commitCopy) return commitCopy();
     if (destinationRows) return run('Pasted into visible rows', () =>
       send('wb_paste_visible',enc.encode(text),sheet,b.r1,b.c1,b.r2));

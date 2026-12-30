@@ -39,6 +39,10 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Validate Paste Special](calc/README.md#paste-into-validated-cells)
+  before applying values, links or arithmetic, including transposed and
+  filtered blocks. Only the destination cells being changed are checked.
+
 - [Cut into validated cells](calc/README.md#paste-into-validated-cells)
   checks the moved block and its dependants before changing either range.
 
