@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-gHNOhp3mx5zqXuUPTeOazTSYKo3IH9eJ61cqQ/L736c=' 'wasm-unsafe-eval'; style-src 'sha256-gXpNi24f3wKv556Vkp6/UwQF7tNZgKuleY9VYeXh3ng='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-GYI1I5LywRH+yG/X9NG+LR5E3XXCpq5pbbGnl4QrCjc=' 'wasm-unsafe-eval'; style-src 'sha256-gXpNi24f3wKv556Vkp6/UwQF7tNZgKuleY9VYeXh3ng='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -4922,14 +4922,21 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
     if (comment) label.push('Comment ' + comment);
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
-    const cell = $('activeRow').firstElementChild;
     const id = 'cell-' + sheet + '-' + r + '-' + c;
+    // Chromium and AT-SPI may retain the physical indices of a reused
+    // accessible object. Build a new row with its final coordinates before
+    // exposing it. Keep the same object for edits and selection extensions.
+    const previous = $('activeRow');
+    const moved = previous.firstElementChild.id !== id;
+    const row = moved ? previous.cloneNode(true) : previous;
+    const cell = row.firstElementChild;
     scroller.setAttribute('aria-label', info.sheets[sheet].name + ' worksheet');
-    $('activeRow').setAttribute('aria-rowindex', String(r + 1));
+    row.setAttribute('aria-rowindex', String(r + 1));
     cell.id = id;
     cell.setAttribute('aria-colindex', String(c + 1));
     cell.setAttribute('aria-label', label.join('. '));
     cell.setAttribute('aria-readonly', String(cellLocked()));
+    if (moved) previous.replaceWith(row);
     scroller.setAttribute('aria-activedescendant', id);
     announceCell(label.join('. '));
   }
