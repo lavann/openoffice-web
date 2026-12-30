@@ -25,6 +25,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Find text across worksheets](calc/README.md#find-across-worksheets)
+  and navigate directly to the matched sheet and address.
+
 - [Review selection statistics](calc/README.md#selection-statistics) and
   keep a preferred summary in the status bar.
 

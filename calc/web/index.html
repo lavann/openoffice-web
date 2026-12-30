@@ -239,10 +239,11 @@
     <div class="checks">
       <label><input type="checkbox" id="findCase">Match case</label>
       <label><input type="checkbox" id="findWhole">Entire cell</label>
+      <label><input type="checkbox" id="findSheets">All sheets</label>
       <label><input type="checkbox" id="findSelection">Selection only</label>
       <label><input type="checkbox" id="findTextOnly">Text cells only</label>
     </div>
-    <p>Search cell inputs on this sheet. Select Text cells only to replace literal text. Formulas and numbers stay unchanged.</p>
+    <p>Search cell inputs. To replace literal text, use Text cells only on one sheet. Formulas and numbers stay unchanged.</p>
     <output id="findStatus" aria-live="polite"></output>
     <p class="form-error" id="findProblem" role="alert"></p>
     <footer><button id="findClose" type="button">Close</button>
