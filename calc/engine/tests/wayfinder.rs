@@ -6432,3 +6432,24 @@ fn d212_paste_special_skips_filtered_sources_and_targets_without_retargeting_lin
     assert_eq!(show(&wb,"B7"),"11");
     assert_eq!(show(&wb,"C7"),"");
 }
+
+#[test]
+fn d212_cut_validation_previews_the_move_without_mutating_the_workbook() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","8");
+    set(&mut wb,"B1","=A1*3");
+    set(&mut wb,"C1","=B1+1");
+    let src=Area{sheet:0,r1:0,c1:0,r2:0,c2:1};
+    let before=wb.history();
+    assert_eq!(wb.moved_inputs(src,0,2,3).unwrap(),"8\t=D3*3");
+    assert_eq!(show(&wb,"C1"),"25");
+    assert_eq!(show(&wb,"A1"),"8");
+    assert_eq!(show(&wb,"D3"),"");
+    assert!(wb.moved_inputs(src,0,0,16383).is_err());
+    assert_eq!(wb.history(),before);
+    wb.move_range(src,2,3).unwrap();
+    assert_eq!(wb.input_text(0,0,2),"=E3+1");
+    assert_eq!(show(&wb,"E3"),"24");
+    wb.undo().unwrap();
+    assert_eq!(wb.input_text(0,0,2),"=B1+1");
+}

@@ -3012,13 +3012,21 @@ impl Workbook {
 
     pub(crate) fn check_text_block(&self, sheet:u16, row:u32, col:u32, text:&str,
         checks:&[(u32,u32,bool,PasteRule<'_>)],visible_end:Option<u32>) -> Result<Vec<u8>,String> {
+        self.check_projected_block(sheet,row,col,text,checks,visible_end,None)
+    }
+
+    // Typed transfers already have a recalculated proposal. Re-entering their
+    // text would lose type information and leave the old cut source in place.
+    pub(crate) fn check_projected_block(&self,sheet:u16,row:u32,col:u32,text:&str,
+        checks:&[(u32,u32,bool,PasteRule<'_>)],visible_end:Option<u32>,prepared:Option<Self>) -> Result<Vec<u8>,String> {
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
             return Err("Batch validation supports up to 250,000 populated cells.".into());
         }
         if text.len()>16<<20 || checks.is_empty() || checks.len()>100_000 {
             return Err("Choose a smaller paste to check the validation rules.".into());
         }
-        let mut trial=self.calculation_copy();
+        let projected=prepared.is_some();
+        let mut trial=prepared.unwrap_or_else(||self.calculation_copy());
         let mut inputs=std::collections::BTreeMap::new();
         let lines=text.strip_suffix('\n').unwrap_or(text);
         let visible=if let Some(last)=visible_end {
@@ -3034,11 +3042,17 @@ impl Workbook {
                 if r>=MAX_ROW || c>=MAX_COL || inputs.len()>=100_000 {
                     return Err("Paste up to 100,000 cells inside the worksheet.".into());
                 }
-                trial.set_deferred(sheet,r,c,value)?;
+                if projected {
+                    if trial.input_text(sheet,r,c)!=value {
+                        return Err("The transfer changed. Select the source again.".into());
+                    }
+                } else {
+                    trial.set_deferred(sheet,r,c,value)?;
+                }
                 inputs.insert((r,c),value);
             }
         }
-        trial.finish_edit();
+        if !projected {trial.finish_edit();}
         let mut flags=Vec::with_capacity(checks.len());
         let mut lists=std::collections::BTreeMap::new();
         let mut budget=1_000_000u64;
@@ -4766,9 +4780,32 @@ impl Workbook {
         // positions in the condensed clipboard text.
         trial.copy_range_rows(src,dst,selected.as_deref())?;
         trial.finish_edit();
+        self.transfer_text(&trial,dst,height,width,targets.as_deref())
+    }
+
+    pub(crate) fn moved_preview(&self,src:Area,target:u16,row:u32,col:u32)->Result<Self,String> {
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+            return Err("Batch validation supports up to 250,000 populated cells.".into());
+        }
+        if src.r1>src.r2 || src.c1>src.c2 || src.r2>=MAX_ROW || src.c2>=MAX_COL ||
+            (src.r2-src.r1+1) as u64*(src.c2-src.c1+1) as u64>100_000 {
+            return Err("Move up to 100,000 cells inside the worksheet.".into());
+        }
+        let mut trial=self.calculation_copy();
+        trial.move_to_sheet(src,target,row,col)?;
+        Ok(trial)
+    }
+
+    pub fn moved_inputs(&self,src:Area,target:u16,row:u32,col:u32)->Result<String,String> {
+        let trial=self.moved_preview(src,target,row,col)?;
+        let dst=Area{sheet:target,r1:row,c1:col,r2:row+(src.r2-src.r1),c2:col+(src.c2-src.c1)};
+        self.transfer_text(&trial,dst,src.r2-src.r1+1,src.c2-src.c1+1,None)
+    }
+
+    fn transfer_text(&self,trial:&Self,dst:Area,height:u32,width:u32,targets:Option<&[u32]>)->Result<String,String> {
         let mut text=String::new();
         for i in 0..height {
-            let r=targets.as_ref().map_or(dst.r1+i,|rows|rows[i as usize]);
+            let r=targets.map_or(dst.r1+i,|rows|rows[i as usize]);
             if i!=0 { text.push('\n'); }
             for c in dst.c1..dst.c1+width {
                 if c!=dst.c1 { text.push('\t'); }

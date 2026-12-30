@@ -39,6 +39,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Cut into validated cells](calc/README.md#paste-into-validated-cells)
+  checks the moved block and its dependants before changing either range.
+
 - [Reorder pivot measures](calc/README.md#show-multiple-measures) with
   the keyboard or pointer while keeping each field and calculation together.
 

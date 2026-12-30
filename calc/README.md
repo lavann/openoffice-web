@@ -752,10 +752,13 @@ Plain-text paste checks live cell limits, formula-based bounds, range lists
 and fixed choices against the proposed data. A list or limit changed by
 the same paste takes effect before the other inputs are checked. Stop
 rules reject the entire block. A warning or information alert asks once
-for the block. Accepted changes undo as one step. These checks do not
-cover cut or Paste Special. The editor refuses these
-operations on validated destinations. Regular validated copies support
-up to 100,000 cells. Copy text with embedded tabs or newlines individually.
+for the block. Accepted changes undo as one step.
+
+Cut with **Ctrl+X** and paste with **Ctrl+V**. Rules see the source cleared
+and the formulas that follow the move. A rejected move leaves both ends
+unchanged. Use Copy for a filtered destination. Paste Special into validated
+cells is still restricted. Validated transfers support up to 100,000 cells.
+Copy text with embedded tabs or newlines individually.
 
 ## Choose an allowed value
 

@@ -976,14 +976,14 @@ pub unsafe extern "C" fn wb_check_custom(sheet:u32,row:u32,col:u32,base_row:u32,
 /// The buffer must contain len readable UTF-8 bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_check_paste(sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
-    check_paste_inputs(sheet,row,col,None,input(ptr,len))
+    check_paste_inputs(sheet,row,col,None,input(ptr,len),None)
 }
 
 /// # Safety
 /// The buffer must contain UTF-8 paste data followed by validation rules.
 #[no_mangle]
 pub unsafe extern "C" fn wb_check_visible_paste(sheet:u32,row:u32,col:u32,last:u32,ptr:*const u8,len:usize)->i32 {
-    check_paste_inputs(sheet,row,col,Some(last),input(ptr,len))
+    check_paste_inputs(sheet,row,col,Some(last),input(ptr,len),None)
 }
 
 /// # Safety
@@ -997,7 +997,28 @@ pub unsafe extern "C" fn wb_paste_visible(sheet:u32,row:u32,col:u32,last:u32,ptr
     }))
 }
 
-fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str)->i32 {
+#[no_mangle]
+pub extern "C" fn wb_move_inputs(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,sheet:u32,row:u32,col:u32)->i32 {
+    count_or_error(WB.with(|w| {
+        let mut src=area(source,r1,c1,r2,c2);
+        src.sheet=u16::try_from(source).map_err(|_|"Invalid source sheet.")?;
+        let target=u16::try_from(sheet).map_err(|_|"Invalid destination sheet.")?;
+        let text=w.borrow().moved_inputs(src,target,row,col)?;
+        out(text.into_bytes());
+        Ok(1)
+    }))
+}
+
+/// # Safety
+/// The input contains the projected destination entries and validation criteria.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_move(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    check_paste_inputs(sheet,row,col,None,input(ptr,len),Some((source,r1,c1,r2,c2)))
+}
+
+fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str,
+    moving:Option<(u32,u32,u32,u32,u32)>)->i32 {
     count_or_error(WB.with(|w| {
         let mut chunks=data.split('\0');
         let text=chunks.next().ok_or("The pasted data is missing.")?;
@@ -1038,7 +1059,13 @@ fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str)->i32
             if numbers.next().is_some() || checks.len()>=100_000 { return Err("Invalid validation range.".into()); }
             checks.push(item);
         }
-        let flags=w.borrow().check_text_block(u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?,row,col,text,&checks,last)?;
+        let wb=w.borrow();
+        let target=u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?;
+        let preview=if let Some((source,r1,c1,r2,c2))=moving {
+            let from=u16::try_from(source).map_err(|_|"Invalid source sheet.")?;
+            Some(wb.moved_preview(Area{sheet:from,r1,c1,r2,c2},target,row,col)?)
+        } else {None};
+        let flags=wb.check_projected_block(target,row,col,text,&checks,last,preview)?;
         let count=flags.len();
         out(flags);
         Ok(count)

@@ -2694,7 +2694,7 @@
       return;
     }
     const rules = [];
-    let commitCopy = null;
+    let commitCopy = null, moving = null;
     if (clip && clip.text === text) {
       const from = clip, request = activeRequest, version = documentVersion;
       const current = () => request === activeRequest && from === clip && version === documentVersion;
@@ -2723,16 +2723,21 @@
           if (rule?.stop || rule?.advice) { checked=true; break; }
         }
         if (!checked) return commitCopy();
-        if (from.cut) return say('Use a copy instead of a cut into validated cells.',true);
+        if (from.cut) moving=coordinates.slice(0,8);
         // Project exactly the same visible source rows as the commit. The
         // row mask belongs to the original copy, even after a filter change.
-        const projection = from.rowMask
+        const projection = moving ? await call('wb_move_inputs',...moving) : from.rowMask
           ? await send('wb_masked_inputs',enc.encode(from.rowMask),...coordinates)
           : await call('wb_copy_inputs',...coordinates);
         if (!current()) return;
         if (projection.result<0) return say(projection.text,true);
         text = projection.text;
         inputs = text.split('\n');
+        if (inputs.length!==height || inputs.some(line=>line.split('\t').length!==width)) {
+          return say('The entire transfer could not be checked. Nothing was pasted.',true);
+        }
+      } else if (from.cut) {
+        return say('The source changed. Cut the cells again.',true);
       }
     }
     if (destinationRows && !commitCopy) {
@@ -2796,7 +2801,7 @@
         }
         if (payload.some(part=>part.includes('\0'))) return say('The pasted data contains a null character.',true);
         const bytes=enc.encode(payload.join('\0'));
-        const reply = destinationRows
+        const reply = moving ? await send('wb_check_move',bytes,...moving) : destinationRows
           ? await send('wb_check_visible_paste',bytes,owner,b.r1,b.c1,b.r2)
           : await send('wb_check_paste',bytes,owner,b.r1,b.c1);
         if (!current()) return;
