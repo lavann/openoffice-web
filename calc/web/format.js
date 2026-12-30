@@ -122,7 +122,7 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
           numeric=true;
           continue;
         }
-        const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?/i.exec(rest);
+        const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?(,*)/i.exec(rest);
         if (number) {
           if (numeric) fail('Only one number is allowed in each section.');
           flush();
@@ -130,6 +130,11 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
           if (digits > 20) fail('Choose up to 20 integer places.');
           const fields = { 'number:min-integer-digits': digits, 'number:decimal-places': number[2]?.length || 0 };
           if (number[1].includes(',')) fields['number:grouping'] = true;
+          const scale=number[4].length;
+          if (scale) {
+            if (scale>3 || number[3] || percent) fail('Use one to three trailing commas on a decimal number.');
+            fields['number:display-factor']=1000**scale;
+          }
           if (number[3]) fields['number:min-exponent-digits'] = number[3].length;
           node.append(make(number[3] ? 'number:scientific-number' : 'number:number', fields));
           numeric = true;
