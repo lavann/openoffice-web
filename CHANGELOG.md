@@ -12,6 +12,11 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 - Added COMBIN, COMBINA, PERMUT and PERMUTATIONA for counting selections
   with or without repetition, plus GCD and LCM for numbers and ranges.
 
+### Fixed
+
+- Cancelling a text import no longer interrupts an address typed immediately
+  afterwards.
+
 ## 2026-12-29
 
 [Compare application changes](https://github.com/lavann/openoffice-web/compare/393682f2a5af66ff7caf5670f3d6e9e3feccfb6f...c7b01f6b6e19309d1db429ae985e84df6fad602a)

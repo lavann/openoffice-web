@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Go8flKEweHolJtjiGhdBqTPzWUWTJUkdTgqhryBqeKw=' 'wasm-unsafe-eval'; style-src 'sha256-dewZOf+5pXgthF6c7DmFk8sDfh96CpHSXct5Kkjg0Cc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-s1shXvM9vf3B/ns1iq2Yf6woNu2pu+/gttlvSFtskv8=' 'wasm-unsafe-eval'; style-src 'sha256-dewZOf+5pXgthF6c7DmFk8sDfh96CpHSXct5Kkjg0Cc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -4931,11 +4931,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     separator.onchange = encoding.onchange = show;
     $('textCancel').onclick = () => dialog.close();
     dialog.onclose = () => {
+      if (dialog.open) return;
       request++;
       source = null;
       $('textForm').onsubmit = separator.onchange = encoding.onchange = null;
       preview.replaceChildren();
-      scroller.focus();
+      // Close is queued. Respect a new selection or edit made after Cancel.
+      if (!editing && (document.activeElement === document.body || document.activeElement === $('open'))) scroller.focus();
     };
     $('textForm').onsubmit = async event => {
       event.preventDefault();
