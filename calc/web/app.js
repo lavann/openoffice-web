@@ -102,6 +102,7 @@
 
   let sheet = 0, top = 0, left = 0, info = null, fileName = 'Untitled.ods', fileHandle = null;
   let sel = { r: 0, c: 0, r2: 0, c2: 0 };
+  let referencePick = null;
   let editing = false, editCell = null, editInitial = '', editTouched = false, dragging = false, drawQueued = false;
   let markInvalid = false;
   let headW = 46, rowScale = 1;
@@ -1003,8 +1004,8 @@
       begin: firstCol(), end: columnAtOffset(columnEdges[firstCol()] + w - vx) + 1, edge: vx, limit: w,
     });
     for (const pane of rows) pane.visible = visibleRanges(pane.begin, pane.end);
-    const selection = box();
-    const ranged = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
+    const selection = referencePick?.area || box();
+    const ranged = !!referencePick || selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
     const fullText = !!display?.hasTextConditions || !!display?.hasFittedCells || markInvalid;
@@ -1121,7 +1122,7 @@
         const ex = clamp(xAt(selection.c2 + 1), cc.edge - 1, cc.limit + 1);
         const ey = clamp(yAt(selection.r2 + 1), rr.edge - 1, rr.limit + 1);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = '#1a73e8';
+        ctx.strokeStyle = referencePick ? '#933ca3' : '#1a73e8';
         ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
       }
       for (const picture of pictureFrames) paintPicture(picture,rr,cc);
@@ -1490,6 +1491,7 @@
   }
 
   function endEdit() {
+    referencePick = null;
     editing = false;
     editor.readOnly = false;
     editor.removeAttribute('aria-busy');
@@ -1783,6 +1785,55 @@
 
   $('cancelFunction').onclick = () => picker.close('cancel');
 
+  function clearReferencePick() {
+    if (!referencePick) return;
+    referencePick = null;
+    requestDraw();
+  }
+  for (const input of [editor, fbar]) input.addEventListener('input', clearReferencePick);
+  window.addEventListener('blur', clearReferencePick);
+
+  // Keep the edit destination fixed while the user points to an operand.
+  // Only a formula insertion point or a selected reference enters this mode.
+  function startReferencePick(at) {
+    if (!editing || validationDecision || at.colHead || at.rowHead) return false;
+    const input = editor.hidden ? fbar : editor;
+    const text = input.value;
+    if (input.readOnly || !text.startsWith('=')) return false;
+    let start = input.selectionStart, end = input.selectionEnd;
+    if (referencePick?.input === input && referencePick.draft === text &&
+        start === end && start === referencePick.end) {
+      start = referencePick.start;
+    }
+    const before = text.slice(0,start), selected = text.slice(start,end), after = text.slice(end);
+    if (!/[=+\-*/^&<>;(,]\s*$/.test(before) || !/^\s*(?:$|[+\-*/^&=<>;),%])/.test(after)) return false;
+    if (selected && !/^\$?[a-z]{1,3}\$?[1-9]\d*(?::\$?[a-z]{1,3}\$?[1-9]\d*)?$/i.test(selected)) return false;
+    // Doubled quotes are pairs, so they never change the parity.
+    if ((before.match(/"/g) || []).length % 2 || (before.match(/'/g) || []).length % 2) return false;
+    referencePick = { input, start, before, after, anchor: at, dragging: true };
+    updateReferencePick(at);
+    return true;
+  }
+
+  function updateReferencePick(at) {
+    const pick = referencePick;
+    const { anchor, input, before, after } = pick;
+    const first = mergeAt(anchor.r,anchor.c) || anchor;
+    const last = mergeAt(at.r,at.c) || at;
+    const r1 = Math.min(first.r,last.r), c1 = Math.min(first.c,last.c);
+    const r2 = Math.max(first.r,last.r), c2 = Math.max(first.c,last.c);
+    const address = (r,c) => colName(c) + (r + 1);
+    const range = address(r1,c1) + (r1 === r2 && c1 === c2 ? '' : ':' + address(r2,c2));
+    pick.area = { r1,c1,r2,c2 };
+    pick.end = before.length + range.length;
+    pick.draft = before + range + after;
+    editTouched = true;
+    fbar.value = input.value = pick.draft;
+    input.setSelectionRange(pick.end,pick.end);
+    placeEditor();
+    requestDraw();
+  }
+
   function cellAt(e) {
     const b = scroller.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
     if (x >= scroller.clientWidth || y >= scroller.clientHeight) return null;
@@ -1800,6 +1851,10 @@
   scroller.addEventListener('mousedown', e => {
     const at = cellAt(e);
     if (!at || e.button !== 0) return;
+    if (startReferencePick(at)) {
+      e.preventDefault();
+      return;
+    }
     if (finishEdit()) {
       e.preventDefault();
       return;
@@ -1815,6 +1870,11 @@
     requestDraw();
   });
   window.addEventListener('mousemove', e => {
+    if (referencePick?.dragging) {
+      const at = cellAt(e);
+      if (at && !at.rowHead && !at.colHead) updateReferencePick(at);
+      return;
+    }
     if (frameDrag) { drawFrameGuide(e); return; }
     if (resizing) {
       const x = e.clientX - scroller.getBoundingClientRect().left;
@@ -1833,6 +1893,7 @@
     if (at && (at.r !== sel.r2 || at.c !== sel.c2)) select(at.r, at.c, true, false);
   });
   window.addEventListener('mouseup', () => {
+    if (referencePick?.dragging) { referencePick.dragging = false; return; }
     if (frameDrag) {
       const {obj,owner,version,values}=frameDrag;
       cancelFrameDrag();
