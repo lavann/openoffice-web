@@ -5904,3 +5904,24 @@ fn s13_preview_calculations_share_the_document_profile_and_scenario_positions() 
     let (input,result)=wb.goal_seek(b,a,12.0).unwrap();
     assert!((input-14.0).abs()<1e-9 && (result-12.0).abs()<1e-9);
 }
+
+#[test]
+fn d212_search_recalculated_results_without_replacing_expressions() {
+    let mut wb=Workbook::new();
+    let range=Area{sheet:0,r1:0,c1:0,r2:1048575,c2:1023};
+    set(&mut wb,"A1","7");
+    set(&mut wb,"B1","=A1*6");
+    set(&mut wb,"B2","=1/0");
+    set(&mut wb,"C1","'42");
+    assert_eq!(wb.find_cells(range,"42",2).unwrap(),vec![(0,2)]);
+    assert_eq!(wb.find_cells(range,"42",10).unwrap(),vec![(0,1),(0,2)]);
+    assert_eq!(wb.find_cells(range,"#div/0!",10).unwrap(),vec![(1,1)]);
+    assert!(wb.find_cells(range,"#div/0!",11).unwrap().is_empty());
+    assert!(wb.replace_text(range,"42","100",8).is_err());
+    set(&mut wb,"A1","8");
+    assert_eq!(wb.find_cells(range,"42",10).unwrap(),vec![(0,2)]);
+    assert_eq!(wb.find_cells(range,"48",10).unwrap(),vec![(0,1)]);
+    assert_eq!(wb.input_text(0,0,1),"=A1*6");
+    wb.undo().unwrap();
+    assert_eq!(wb.find_cells(range,"42",10).unwrap().len(),2);
+}

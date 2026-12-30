@@ -1524,7 +1524,8 @@ pub extern "C" fn wb_clear(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i3
     }))
 }
 
-/// Search the selected rectangle for literal text or cell input.
+/// Search the selected rectangle. Option bits select case, whole cell,
+/// literal text only or calculated values (1, 2, 4 and 8 respectively).
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.
 #[no_mangle]

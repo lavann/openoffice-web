@@ -2787,6 +2787,7 @@ impl Workbook {
                 let matches = match cell {
                     Cell::Text(value) => pattern.is_match(value),
                     _ if options & 4 != 0 => false,
+                    _ if options & 8 != 0 => pattern.is_match(&self.display_cell(cell).0),
                     _ => pattern.is_match(&self.input_text(area.sheet, row, c as u32)),
                 };
                 if matches {
@@ -2802,6 +2803,7 @@ impl Workbook {
     // Only literal text is replaceable. Preflight the entire batch before
     // writing. A replacement beginning with '=' must never become a formula.
     pub fn replace_text(&mut self, area: Area, needle: &str, value: &str, options: u32) -> Result<usize, String> {
+        if options & 8 != 0 { return Err("Calculated results are read-only in Find.".into()); }
         self.check_editable(area.sheet, area.r1, area.c1)?;
         self.check_editable(area.sheet, area.r2, area.c2)?;
         let pattern = Self::search_pattern(needle, options)?;
