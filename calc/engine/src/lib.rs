@@ -683,6 +683,10 @@ pub extern "C" fn wb_info() {
             if i>0 {s.push(',');}
             s.push_str(&format!("[{},{},{},{},{},",key>>32,key&0xfffff,(key>>20)&0xfff,pic.width,pic.height));
             json_string(&pic.path,&mut s);
+            s.push(',');
+            json_string(&pic.title,&mut s);
+            s.push(',');
+            json_string(&pic.description,&mut s);
             s.push(']');
         }
         s.push(']');
@@ -2530,14 +2534,31 @@ pub extern "C" fn wb_stat(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
 /// The image buffer contains len readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_insert_picture(sheet:u32,row:u32,col:u32,width:u32,height:u32,ptr:*const u8,len:usize) -> i32 {
+    insert_picture_data(sheet,row,col,width,height,std::slice::from_raw_parts(ptr,len),"","")
+}
+
+/// # Safety
+/// The buffer holds two NUL-terminated UTF-8 strings and PNG or JPEG data.
+#[no_mangle]
+pub unsafe extern "C" fn wb_insert_described_picture(sheet:u32,row:u32,col:u32,width:u32,height:u32,ptr:*const u8,len:usize)->i32 {
+    let mut fields=std::slice::from_raw_parts(ptr,len).splitn(3,|&b|b==0);
+    let title=fields.next().and_then(|s|std::str::from_utf8(s).ok());
+    let description=fields.next().and_then(|s|std::str::from_utf8(s).ok());
+    match (title,description,fields.next()) {
+        (Some(t),Some(d),Some(bytes))=>insert_picture_data(sheet,row,col,width,height,bytes,t,d),
+        _=>count_or_error(Err("Invalid image description.".into())),
+    }
+}
+
+fn insert_picture_data(sheet:u32,row:u32,col:u32,width:u32,height:u32,data:&[u8],title:&str,description:&str)->i32 {
     count_or_error(ORIGINAL.with(|slot| {
         let original=slot.borrow();
         let reserved=match original.as_ref() {
             Some(src)=>zip::Zip::open(&src.package)?.names().filter(|name|name.starts_with("Pictures/")).map(str::to_owned).collect(),
             None=>Vec::new(),
         };
-        let data=std::slice::from_raw_parts(ptr,len);
-        WB.with(|w|w.borrow_mut().insert_picture(sheet as u16,row,col,width,height,data,&reserved))
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid image worksheet.")?;
+        WB.with(|w|w.borrow_mut().insert_described_picture(sheet,row,col,width,height,data,&reserved,title,description))
     }))
 }
 

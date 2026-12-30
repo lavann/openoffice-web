@@ -6476,3 +6476,17 @@ fn d212_special_proposals_keep_the_real_inputs_skip_mask_and_undo_history() {
     wb.undo().unwrap();
     assert_eq!(show(&wb,"E2"),"3");
 }
+
+#[test]
+fn d146_picture_description_follows_the_image_through_undo() {
+    let mut book=Workbook::new();
+    let png=b"\x89PNG\r\n\x1a\n";
+    assert!(book.insert_described_picture(0,0,0,200,100,png,&[],"bad\0","").is_err());
+    book.insert_described_picture(0,0,0,200,100,png,&[],"Revenue & costs","Sales < target").unwrap();
+    book.undo().unwrap();
+    assert!(book.pictures.is_empty());
+    book.redo().unwrap();
+    let image=book.pictures.values().next().unwrap();
+    assert_eq!(image.title,"Revenue & costs");
+    assert_eq!(image.description,"Sales < target");
+}

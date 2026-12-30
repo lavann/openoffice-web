@@ -569,6 +569,9 @@
     <h2 id="pictureHeading">Insert image <small id="pictureAnchor"></small></h2>
     <canvas id="picturePreview" aria-label="Selected image"></canvas>
     <label>Width (mm) <input id="pictureWidth" type="number" min="1" max="1000" step="0.01" required></label>
+    <label>Image title <input id="pictureTitle" maxlength="256" autocomplete="off"></label>
+    <label>Description <textarea id="pictureDesc" rows="3" maxlength="4096" aria-describedby="pictureHint"></textarea></label>
+    <p id="pictureHint">Describe what the image communicates. Screen readers use this text at the anchor cell.</p>
     <p>Height follows the original proportions. The workbook embeds a copy of the file.</p>
     <p id="pictureProblem" class="form-error" role="alert"></p>
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>

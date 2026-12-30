@@ -39,6 +39,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Add an image title and description](calc/README.md#insert-an-image).
+  Screen readers can read the picture information at its anchor cell.
+
 - [Keep one picture when splitting repeated spreadsheet cells](calc/README.md#move-pictures-with-their-cells).
   Opening, editing and saving use the same anchor as native Calc.
 

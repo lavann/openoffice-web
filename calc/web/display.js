@@ -144,6 +144,12 @@ const CalcDisplay = (() => {
         if (!/^(?:\.\/)?Pictures\/[^:/\\]+$/.test(path) || all(frame,'draw','object').length) continue;
       } else if (!/^(?:\.\/)?[^:/\\]+$/.test(path)) continue;
       const object = { name, path: image ? path.replace(/^\.\//,'') : path };
+      if (image) {
+        const description=key=>elements(frame).find(n=>n.localName===key &&
+          (n.namespaceURI===ns.svg || n.namespaceURI===compatible.svg))?.textContent.trim() || '';
+        object.title=description('title');
+        object.description=description('desc');
+      }
       const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(key => measure(attr(frame, 'svg', key)));
       if (is(frame, 'draw', 'frame') && width > 0 && height > 0) {
         const placement = { x: x ?? 0, y: y ?? 0, width, height };

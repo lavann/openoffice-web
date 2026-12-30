@@ -1998,7 +1998,18 @@ fn write_picture(wb:&Workbook,key:u64,out:&mut String) {
         attr("svg:height",&format!("{}mm",pic.height as f64/100.0),out);
         out.push_str(r#"><draw:image xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#);
         attr("xlink:href",&pic.path,out);
-        out.push_str("/></draw:frame>");
+        out.push_str("/>");
+        if !pic.title.is_empty() {
+            out.push_str("<svg:title>");
+            xml::escape(&pic.title,out);
+            out.push_str("</svg:title>");
+        }
+        if !pic.description.is_empty() {
+            out.push_str("<svg:desc>");
+            xml::escape(&pic.description,out);
+            out.push_str("</svg:desc>");
+        }
+        out.push_str("</draw:frame>");
     }
 }
 
