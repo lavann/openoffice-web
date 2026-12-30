@@ -23,6 +23,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 - Keep a pending F2 edit from appending a replacement to the old value
   when the calculation worker is still loading the cell.
 
+- Workbook shortcuts now work from sheet tabs and toolbar buttons.
+  Previously pressing Ctrl+O from a sheet button could miss the workbook picker.
+
 ### Added
 
 - [Replay an example for each of the 398 catalogue functions](docs/calc-function-examples.md)
