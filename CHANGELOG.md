@@ -18,6 +18,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Convert ASCII and katakana widths, extract byte-oriented text, apply ROT13,
   and create formatted text with FIXED and US-dollar DOLLAR.
+- Calculate linear and declining asset depreciation and odd-period bond
+  cash flows. Odd first coupons remain a native interchange limitation.
 - Convert supported engineering units and fixed euro currencies using
   separate CONVERT and CONVERT_ADD paths, plus EUROCONVERT and BAHTTEXT.
 - Evaluate the four integer-order Bessel functions using bounded series and
