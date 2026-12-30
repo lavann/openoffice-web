@@ -597,8 +597,12 @@
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
-    $('goPivot').hidden = !pivots.length;
-    pivotMenu.onchange = () => { $('goPivot').disabled = !reportViews[Number(pivotMenu.value)]; };
+    $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
+    pivotMenu.onchange=()=>{
+      const view=reportViews[Number(pivotMenu.value)];
+      $('goPivot').disabled=!view;
+      $('fitPivot').disabled=!view || !!info.sheets[view.source].protected;
+    };
     pivotMenu.onchange();
     $('refreshPivot').hidden = !pivots.length;
     $('consolidate').disabled = info.sheets[sheet].protected;
@@ -8271,9 +8275,10 @@
 
   // Measure the same formatted text as the grid in bounded batches. Canvas
   // measurements are in CSS pixels, independent of the current sheet zoom.
-  async function measureCells(first,last,current,progress,rows=false) {
+  async function measureCells(first,last,current,progress,rows=false,report=null) {
     const used=info.sheets[sheet];
-    const start=rows ? first : 0, limit=rows ? Math.min(last+1,used.rows) : used.rows;
+    const start=report ? report.r : rows ? first : 0;
+    const limit=report ? report.bottom+1 : rows ? Math.min(last+1,used.rows) : used.rows;
     if (rows) {first=0;last=Math.max(0,used.cols-1);}
     const result=new Map();
     const context=document.createElement('canvas').getContext('2d');
@@ -8291,7 +8296,8 @@
         const r=Math.floor(key/MAX_COL), c=key%MAX_COL;
         if (!W(c) || !rowHeight(r) || mergeAt(r,c)) continue;
         if (!info.showZeros && cell.kind==='n' && cell.raw!=='' && Number(cell.raw)===0) continue;
-        const style=styleAt(r,c,cell,thresholds,matching);
+        const base=styleAt(r,c,cell,thresholds,matching);
+        const style=report ? reportAppearance(base,r,c,cells) : base;
         const formatted=display?.formatted(style,cell.raw,cell.kind,cell.text,info.nullDate);
         const shown=formatted?.text ?? cell.text;
         if (!shown) continue;
@@ -8319,12 +8325,12 @@
     return [...result].sort((a,b)=>a[0]-b[0]);
   }
 
-  async function sizeColumns(column,automatic=false) {
+  async function sizeColumns(column,automatic=false,report=null) {
     await finishEdit();
     if (editing || info.sheets[sheet].protected) return;
     const dialog=$('sizeDialog'), field=$('sizePixels'), fit=$('sizeFit'), apply=$('sizeApply');
     const version=documentVersion, owner=sheet, selection=box();
-    const first=column ?? selection.c1,last=column ?? selection.c2;
+    const first=report?.c ?? column ?? selection.c1,last=report?.right ?? column ?? selection.c2;
     const title=colName(first)+(last===first?'':':'+colName(last));
     const progress=$('sizeNotice');
     $('sizeTitle').textContent='Column width · '+title;
@@ -8365,7 +8371,18 @@
       if (fit.disabled) return;
       fit.disabled=apply.disabled=true;
       progress.textContent='Measuring visible cells…';
-      try {await commit(await measureCells(first,last,current,progress));}
+      try {
+        const items=await measureCells(first,last,current,progress,false,report);
+        if (!current()) return;
+        if (!report) return await commit(items);
+        const wider=items.filter(([col,pixels])=>pixels>Math.round(W(col)));
+        if (!wider.length) {
+          dialog.close();
+          say('No pivot columns need widening.');
+          return;
+        }
+        await commit(wider);
+      }
       catch (error) {
         if (current()) {progress.textContent=error.message;fit.disabled=apply.disabled=false;}
       }
@@ -8613,7 +8630,9 @@
     if (row < v.header && row >= v.header-v.depth && col >= v.c+v.levels) out.borderBottom ??= reportLine;
     return out;
   }
-  $('goPivot').onclick = async () => {
+  $('goPivot').onclick=()=>selectReport(false);
+  $('fitPivot').onclick=()=>selectReport(true);
+  async function selectReport(fit) {
     const index=Number($('pivots').value), view=reportViews[index], version=documentVersion;
     if (!view) return;
     await finishEdit();
@@ -8622,8 +8641,9 @@
     select(view.r,view.c,false,true);
     select(view.bottom,view.right,true,false);
     scroller.focus();
-    say('Selected pivot ' + view.name + '.');
-  };
+    if (fit) await sizeColumns(undefined,true,view);
+    else say('Selected pivot ' + view.name + '.');
+  }
 
   function workbookPivots() {
     const edited = new Map(info.resizedPivots.map(edit => [edit[0], edit]));

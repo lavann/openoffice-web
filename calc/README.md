@@ -588,6 +588,14 @@ the report, the grand total and its measure where the total specifies
 one. Page selections appear above the report frame. This presentation
 applies to supported two-axis reports without a filter button.
 
+## Fit a pivot report
+
+Choose a report in **Pivots** and select **Fit report**. Calc goes to
+its sheet and widens columns for the visible labels and numbers inside
+the report. It leaves wider columns alone and ignores hidden cells, merged
+cells and content outside the report. The new column widths apply to the
+whole worksheet and save with it. One **Undo** restores the previous widths.
+
 ## Inspect a pivot total
 
 In **Analyse**, choose a row group, pivot column and value field. Select
