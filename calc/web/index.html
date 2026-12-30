@@ -151,6 +151,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="columnsTools">
       <div class="format-heading cell-heading"><span class="tool-label" id="columnsTools">Columns &amp; panes</span>
+        <button id="sizeColumns" type="button" title="Column width and fit to contents" aria-haspopup="dialog">Width…</button>
         <button id="hideColumns" type="button" title="Hide selected columns" aria-label="Hide selected columns">Hide</button>
         <button id="showColumns" type="button" title="Show columns in the selection" aria-label="Show selected columns">Show</button>
       </div>
@@ -894,6 +895,19 @@
       <select id="secondDirection" aria-label="Second direction"><option value="1">Ascending</option><option value="0">Descending</option></select></div>
     <label><input type="checkbox" id="matchCase"> Case sensitive</label>
     <div><button value="cancel">Cancel</button> <button value="sort">Sort</button></div>
+  </form>
+</dialog>
+<dialog class="author" id="sizeDialog" aria-labelledby="sizeTitle">
+  <form id="sizeForm">
+    <h2 id="sizeTitle">Column width</h2>
+    <label>Set width in pixels <input id="sizePixels" type="number" min="1" max="8192" step="1" required></label>
+    <p>Fit measures each visible column separately. Merged cells and hidden rows are skipped.</p>
+    <p id="sizeNotice" role="status"></p>
+    <footer>
+      <button type="button" id="sizeCancel">Cancel</button>
+      <button type="button" id="sizeFit">Fit contents</button>
+      <button type="submit" class="primary" id="sizeApply">Apply</button>
+    </footer>
   </form>
 </dialog>
 <dialog id="resizeRowDialog" aria-labelledby="resizeRowTitle">

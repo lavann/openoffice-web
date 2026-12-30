@@ -593,7 +593,7 @@
     $('unfreeze').disabled = info.sheets[sheet].protected || !(freezeRows || freezeCols);
     $('unfreeze').title = freezeRows || freezeCols
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
-    $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
+    $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = !pivots.length;
     $('goPivot').hidden = !pivots.length;
@@ -2413,6 +2413,10 @@
   });
   scroller.addEventListener('dblclick', e => {
     const at = cellAt(e);
+    if (at?.edge>=0) {
+      if (!info.sheets[sheet].protected) sizeColumns(at.edge,true);
+      return;
+    }
     if (at && !at.colHead && !at.rowHead) startEdit(null, false);
   });
 
@@ -7729,6 +7733,114 @@
     say('Editing validation for ' + nameBox.value + '.');
     dialog.showModal();
   });
+
+  // Measure the same formatted text as the grid in bounded batches. Canvas
+  // measurements are in CSS pixels, independent of the current sheet zoom.
+  async function measureColumns(first,last,current,progress) {
+    const limit=info.sheets[sheet].rows;
+    const result=new Map();
+    const context=document.createElement('canvas').getContext('2d');
+    const width=last-first+1, batch=Math.max(1,Math.floor(8192/width));
+    for (let top=0;top<limit;top+=batch) {
+      const count=Math.min(batch,limit-top), cells=new Map();
+      await screenCells(sheet,top,first,count,width,cells,true);
+      if (!current()) return;
+      const rr=[{begin:top,end:top+count,visible:[[top,top+count]]}];
+      const cc=[{begin:first,end:last+1}];
+      const thresholds=display?.hasReferencedConditions ? await readConditionalThresholds(cells) : null;
+      const matching=display?.hasFormulaConditions ? await readConditionalFormulas(cells,rr,cc) : null;
+      if (!current()) return;
+      for (const [key,cell] of cells) {
+        const r=Math.floor(key/MAX_COL), c=key%MAX_COL;
+        if (!W(c) || !rowHeight(r) || mergeAt(r,c)) continue;
+        if (!info.showZeros && cell.kind==='n' && cell.raw!=='' && Number(cell.raw)===0) continue;
+        const style=styleAt(r,c,cell,thresholds,matching);
+        const formatted=display?.formatted(style,cell.raw,cell.kind,cell.text,info.nullDate);
+        const shown=formatted?.text ?? cell.text;
+        if (!shown) continue;
+        const fontSize=style.size || 13;
+        const family=style.family ? style.family+', system-ui, sans-serif' : 'system-ui, sans-serif';
+        context.font=style.size || style.family || style.weight || style.slant ?
+          [style.slant || 'normal',style.weight || 'normal',fontSize+'px',family].join(' ') : FONT;
+        const lines=shown.split('\n');
+        let actual=0;
+        for (const line of lines) actual=Math.max(actual,context.measureText(line).width);
+        const angle=(style.rotation || 0)*Math.PI/180;
+        const pixels=Math.ceil(actual*Math.abs(Math.cos(angle))+lines.length*fontSize*1.25*Math.abs(Math.sin(angle)))+12;
+        result.set(c,Math.max(result.get(c)||24,Math.min(pixels,8192)));
+      }
+      if (top+count<limit) {
+        progress.textContent='Measured '+int(top+count)+' of '+int(limit)+' rows.';
+        await new Promise(requestAnimationFrame);
+      }
+    }
+    return [...result].sort((a,b)=>a[0]-b[0]);
+  }
+
+  async function sizeColumns(column,automatic=false) {
+    await finishEdit();
+    if (editing || info.sheets[sheet].protected) return;
+    const dialog=$('sizeDialog'), field=$('sizePixels'), fit=$('sizeFit'), apply=$('sizeApply');
+    const version=documentVersion, owner=sheet, selection=box();
+    const first=column ?? selection.c1,last=column ?? selection.c2;
+    const title=colName(first)+(last===first?'':':'+colName(last));
+    const progress=$('sizeNotice');
+    $('sizeTitle').textContent='Column width · '+title;
+    field.value=String(Math.max(1,Math.round(W(first))));
+    progress.textContent='';
+    say('Choose a width for '+title+'.');
+    fit.disabled=apply.disabled=false;
+    $('sizeCancel').onclick=()=>dialog.close();
+    dialog.onclose=()=>{
+      if (!editing && (document.activeElement===document.body || document.activeElement===$('sizeColumns'))) scroller.focus();
+    };
+    const current=()=>dialog.open && version===documentVersion && owner===sheet && fit.onclick===measure;
+    const commit=async items=>{
+      if (!current()) return;
+      if (!items?.length) {
+        progress.textContent='Choose visible columns with content to fit.';
+        fit.disabled=apply.disabled=false;
+        return;
+      }
+      fit.disabled=apply.disabled=true;
+      $('sizeCancel').disabled=true;
+      dialog.oncancel=e=>e.preventDefault();
+      const data=items.map(item=>item.join(',')).join('\n');
+      const reply=await send('wb_resize_selection',enc.encode(data),owner,0);
+      $('sizeCancel').disabled=false;
+      dialog.oncancel=null;
+      if (!current()) return;
+      if (reply.result<0) {
+        progress.textContent=reply.text;
+        fit.disabled=apply.disabled=false;
+        return;
+      }
+      await refresh();
+      dialog.close();
+      say('Resized '+items.length+(items.length===1?' column.':' columns.'));
+    };
+    async function measure() {
+      if (fit.disabled) return;
+      fit.disabled=apply.disabled=true;
+      progress.textContent='Measuring visible cells…';
+      try {await commit(await measureColumns(first,last,current,progress));}
+      catch (error) {
+        if (current()) {progress.textContent=error.message;fit.disabled=apply.disabled=false;}
+      }
+    }
+    fit.onclick=measure;
+    $('sizeForm').onsubmit=e=>{
+      e.preventDefault();
+      if (apply.disabled || !field.reportValidity()) return;
+      const items=[];
+      for (let c=first;c<=last;c++) if (W(c)) items.push([c,field.valueAsNumber]);
+      commit(items);
+    };
+    dialog.showModal();
+    if (automatic) measure();
+    else field.select();
+  }
+  $('sizeColumns').onclick=()=>sizeColumns();
 
   $('resizeRow').addEventListener('click', async () => {
     await finishEdit();
