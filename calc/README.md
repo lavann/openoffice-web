@@ -250,6 +250,13 @@ Use a date format for the result cells to display calendar dates instead
 of serial numbers. Day-count conventions and week settings are arguments
 to the individual functions.
 
+## Round and convert numeric arrays
+
+Use **Ctrl+Shift+Enter** for a range of inputs to CEILING, FLOOR, MROUND,
+QUOTIENT, FACT, FACTDOUBLE, SQRTPI, DELTA, GESTEP, BASE or DECIMAL. For
+example, `=BASE(A1:A3;2;4)` produces four-character binary strings.
+DECIMAL can convert the resulting range back to numbers.
+
 ## Convert arrays of text and numbers
 
 Use **Ctrl+Shift+Enter** with VALUE, CODE, CHAR, CLEAN, ROMAN, ARABIC,
