@@ -3,7 +3,7 @@
 [Open Calc](https://office.harten.io/apps/calc/) · [User guide](../calc/README.md) · [Roadmap](../ROADMAP.md) · [Verification](verification.md)
 
 **All 80 selected workflows have a demonstrated example.**
-This snapshot covers [the 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/32ad90c01a3f22d3628618af0ec6b9f15e2eef4f).
+The 80th check was completed on [this 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/32ad90c01a3f22d3628618af0ec6b9f15e2eef4f).
 The [previous build](https://github.com/lavann/openoffice-web/commit/c10cf21791282144d12e67485384a9a2350e7281)
 covered 79 examples. The [earlier build](https://github.com/lavann/openoffice-web/commit/d07771e4397fa5967998125ce1f64e5bdf47c1c8)
 covered 78 of the same 80 checks.
@@ -26,11 +26,11 @@ effort or establish full compatibility with desktop Calc.
 | [#181](https://github.com/lavann/openoffice-web/pull/181) | Inspect the rows behind a pivot total | Two rows of 10 and 5 matched the source and total. The native drill-down API returned no rows in the reference test |
 | [#182](https://github.com/lavann/openoffice-web/pull/182) | Recover an unsaved workbook | Opt-in local browser storage and a simulated interruption by reloading the tab |
 | [#183](https://github.com/lavann/openoffice-web/pull/183) | Validate a proposed value with a formula | Hart Office enforced and reopened the rule. OpenOffice 4.1.17 agreed with the predicate but imported the validation as Any |
-| [#184](https://github.com/lavann/openoffice-web/pull/184) | Consolidate linked ranges | Matching positions across two sheets agreed with native consolidation before and after an edit. Label matching remains open |
+| [#184](https://github.com/lavann/openoffice-web/pull/184) | Consolidate linked ranges | Matching positions across two sheets agreed with native consolidation before and after an edit. Label matching was added in the later consolidation check below |
 | [#185](https://github.com/lavann/openoffice-web/pull/185) | Set an individual point colour | OpenOffice read the selected fill and the default neighbouring fill after a parent style was added |
 | [#186](https://github.com/lavann/openoffice-web/pull/186) | Solve a constrained integer problem | Native Solver and 25 independent evaluations both gave 21 at inputs 1 and 4. One constraint and up to two adjacent integer inputs |
 | [#187](https://github.com/lavann/openoffice-web/pull/187) | Navigate with F6 and expose cell details | Chromium exposed address, selection, result and formula. The later [Orca checks](#screen-reader-verification) cover spoken feedback |
-| [#191](https://github.com/lavann/openoffice-web/pull/191) | Switch saved scenarios | Native Calc switched the saved scenarios from 9 to 21 and back. Authoring new scenarios and converting old formula inputs remain open |
+| [#191](https://github.com/lavann/openoffice-web/pull/191) | Switch saved scenarios | Native Calc switched the saved scenarios from 9 to 21 and back. Capturing literal input sets is now supported. Converting formula inputs remains open |
 | [#192](https://github.com/lavann/openoffice-web/pull/192) | Load the existing cell before F2 replacement | A validation test initially appended text to a pending value. Four repeated edits passed after correction |
 | [#193](https://github.com/lavann/openoffice-web/pull/193) | Author a custom format code | Eight styles matched native display. The editor supports a subset of the format grammar, with up to three numeric sections |
 | [#194](https://github.com/lavann/openoffice-web/pull/194) | Edit explicit unlocked inputs | Native protection flags were unchanged. A protected result changed from 4 to 42. Mixed locked and unlocked pastes were refused |
@@ -54,6 +54,31 @@ These changes extend existing workflows. The 80-item denominator stays fixed.
 | [#232](https://github.com/lavann/openoffice-web/pull/232) | [Choose a selection statistic](../calc/README.md#selection-statistics) | Compared seven results with native formulas, including blanks, errors and mixed data |
 | [#233](https://github.com/lavann/openoffice-web/pull/233) | [Search all sheets](../calc/README.md#find-across-worksheets) | Native search found the same three cells on two sheets. Replacement remains on one worksheet |
 
+### Further checks after the 80 examples
+
+The [latest build checked here](https://github.com/lavann/openoffice-web/commit/a0519f100ac3fb2d284f04c239d58a95a7eee911)
+passed 230 Rust tests. Its 14 direct comparison workbooks matched the
+native inputs byte for byte. The same 80-item checklist stays in place.
+
+| Pull request | How to try it | Independent check and limits |
+| --- | --- | --- |
+| [#235](https://github.com/lavann/openoffice-web/pull/235) | [Choose workbook calculation](../calc/README.md#workbook-calculation) | Direct native replay matched 826/826 with OpenOffice 4.1.17 selected, including two errors. New Hart Office documents retain their existing numerical behaviour |
+| [#236](https://github.com/lavann/openoffice-web/pull/236) | [Inspect each function example](calc-function-examples.md) | 398 functions exercised. The DDE example reads only a saved value |
+| [#237](https://github.com/lavann/openoffice-web/pull/237) | Use Ctrl+O from a sheet tab | Orca reached the protected workbook. The two-sheet keyboard fixture recalculated from 42 to 50 in native Calc |
+| [#238](https://github.com/lavann/openoffice-web/pull/238) | [Zoom or fit a selection](../calc/README.md#zoom-a-worksheet) | Native Calc accepted six settings between 20% and 400% without changing the column width or formula. Zoom is local to the session |
+| [#239](https://github.com/lavann/openoffice-web/pull/239) | [Hide zeros and gridlines](../calc/README.md#show-gridlines-and-zero-values) | Both settings survived native resave and reopen. A dependent result changed from 42 to 63 |
+| [#240](https://github.com/lavann/openoffice-web/pull/240) | [Trace formula links](../calc/README.md#trace-formulas) | Native queries confirmed two inputs and two local dependents. The query omitted a cross-sheet link. Reading the formula and editing its input verified the change from 18 to 28 |
+| [#241](https://github.com/lavann/openoffice-web/pull/241) | [Consolidate by label](../calc/README.md#consolidate-ranges) | Matched native row, column and two-axis results, then a linked edit from 11 to 101. Rebuild after renaming categories |
+| [#242](https://github.com/lavann/openoffice-web/pull/242) | [Capture scenarios](../calc/README.md#saved-scenarios) | Three native scenarios yielded 9, 21 and 27. The linked report returned 18, 42 and 54. An extra case changed the sheet count and report position from 4 to 5 |
+| [#243](https://github.com/lavann/openoffice-web/pull/243) | [Show formulas](../calc/README.md#show-formulas) | Native view switching preserved a result of 54 and a division error. Protected sheets stay on the value display |
+| [#244](https://github.com/lavann/openoffice-web/pull/244) | [Preview a Goal Seek result](../calc/README.md#goal-seek) | An isolated preview had lost the calculation setting and scenario sheet count. The corrected preview and native Goal Seek both proposed 10 to reach 12 |
+| [#245](https://github.com/lavann/openoffice-web/pull/245) | [Find calculated values](../calc/README.md#find-and-replace) | Native value search found the same two cells for 48, then 42 after an edit. Both located the division error. Replacement stays disabled for calculated matches |
+
+The [Apache OpenOffice Calc Guide](https://wiki.openoffice.org/w/images/3/31/AOO41CG.pdf#page=214)
+describes the Detective shortcuts. The guide also covers
+[worksheet zoom](https://wiki.openoffice.org/wiki/Documentation/AOO4_User_Guides/Calc_Guide/Introducing_Calc/Viewing_Calc/Using_Zoom)
+and [consolidation by label](https://wiki.openoffice.org/wiki/Documentation/AOO4_User_Guides/Calc_Guide/Data_Analysis/Consolidating_Data).
+
 ## Formula evidence
 
 The browser engine recognises **398 of 398** names in the Apache
@@ -76,7 +101,7 @@ function catalogue. A recognised name earns no checklist point on its own.
 - [#201](https://github.com/lavann/openoffice-web/pull/201) added twelve distribution and error functions. Seven cases
   initially failed on the two standard-normal function names. Both require
   the OpenFormula `LEGACY.` prefix in ODS. All 38 final cases agreed.
-- The latest build passed 209 Rust integration tests and four library tests. A separate run over 44
+- The earlier catalogue build passed 209 Rust integration tests and four library tests. A separate run over 44
   workbooks compared 199,079 results with stored values. Four DGET
   differences and 319 exclusions remain visible. Cached values and
   freshly calculated comparisons answer different questions.
@@ -235,7 +260,11 @@ above, Orca reported “row 1 column 2” at B1 and “row 4 column 4” at D4
 after leaving and returning to the grid. One replay remained on Sheet2
 instead of opening the protected workbook. A separate run opened it,
 announced the locked formula and reported “row 1 column 3” at C1.
-These are speech log checks on Linux with Chromium. Other assistive
+[#237](https://github.com/lavann/openoffice-web/pull/237) fixed the shortcut
+guard that ignored Ctrl+O on the sheet buttons. Repeating the original
+Orca sequence on the corrected build reached Sheet2 and then the locked C1
+formula in the protected workbook. These are speech log checks on Linux
+with Chromium. Other assistive
 technologies and listening tests with users remain open.
 
 ## Checklist
