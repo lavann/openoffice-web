@@ -417,6 +417,8 @@ const CalcDisplay = (() => {
       const measures = values.map(field => ({ name: name(field), method: methods[attr(field, 'table', 'function')] }));
       const dataLayout = savedFields.find(field => attr(field, 'table', 'is-data-layout-field') === 'true');
       const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
+      const dataFields=dataAxis==='row'?rows:columns;
+      const dataPosition=dataLayout ? dataFields.filter(f=>savedFields.indexOf(f)<savedFields.indexOf(dataLayout)).length : dataFields.length;
       const dataFirst = dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0]);
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
       const unsupportedSubtotal=[rows,columns].some(fields=>fields.some((field,i)=>{
@@ -424,17 +426,14 @@ const CalcDisplay = (() => {
         return levels?.length && (fields.length!==2 || i!==0 || levels.length!==1 || levels[0]!=='Auto');
       }));
       if (measures.length > 1 && multipleFields) {
-        const axis = dataAxis === 'row' ? rows : columns;
-        // Do not flatten custom subtotals, filtered or interleaved Data layouts.
-        if (savedFields.indexOf(dataLayout) < savedFields.indexOf(axis.at(-1)) ||
-            unsupportedSubtotal ||
+        // Keep the exact position of Data within the category fields.
+        if (!dataLayout || unsupportedSubtotal ||
             !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
       }
-      if (measures.length > 1 && (pages.length && (dataFirst ||
-        unsupportedSubtotal ||
+      if (measures.length > 1 && (pages.length && (unsupportedSubtotal ||
         !['false','0'].includes(attr(table,'table','show-filter-button'))) || !rowAxis || !columnAxis
         || !['row', 'column'].includes(dataAxis))) return [];
-      if (measures.length>1 && fieldValueSort.size && (dataFirst || !['false','0'].includes(attr(table,'table','show-filter-button')))) return [];
+      if (measures.length>1 && fieldValueSort.size && !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
@@ -451,7 +450,7 @@ const CalcDisplay = (() => {
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method: measures[0].method,
         measures: measures.length > 1 ? measures : null,
-        dataAxis, dataFirst,
+        dataAxis, dataFirst, dataPosition,
       }];
     });
     const freeze = readFreeze(xml(settingsText));

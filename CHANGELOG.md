@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Place measures before, between or inside pivot categories](calc/README.md#show-multiple-measures).
+  The layout is retained when reopening a native report.
+
 - [Change multi-measure grand totals](calc/README.md#show-multiple-measures)
   without removing page selections or category subtotals.
 

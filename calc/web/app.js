@@ -4130,11 +4130,51 @@
     const text = value => value ? 't'+value : '';
     const blank = ()=>Array(width).fill('');
     const member = item=>Number.isFinite(item.number) ? 'n'+item.number : text(item.text);
-    const repeated = (items,i,k) => i>0 && items[i].parts.slice(0,k+1)
-      .every((p,j)=>samePivotPart(p,items[i-1].parts[j]));
     const namesOfValues=measures.map(m=>m.method+' - '+m.name);
-    const left=[...axes.rows,...(across?[]:['Data'])];
-    const above=[...axes.columns,...(across?['Data']:[])];
+    const left=axes.rows.slice(), above=axes.columns.slice();
+    const dimension=across ? above : left;
+    const position=Math.min(pivot.dataPosition ?? dimension.length,dimension.length);
+    dimension.splice(position,0,'Data');
+
+    // A Data field splits the category hierarchy into prefix groups.
+    // Within a prefix each measure visits all remaining categories.
+    function arrange(items,hasData,depth,showTotal) {
+      const list=[], count=hasData ? measures.length : 1;
+      let previous=[];
+      function append(item,index) {
+        const label=hasData ? namesOfValues[index] : 'Result';
+        const parts=Array(depth).fill('');
+        if (!item) {
+          parts[0]=text('Total '+label);
+        } else if (item.groupLabel!==undefined) {
+          parts[hasData && position===0 ? 1 : 0]=text(item.groupLabel+' '+label);
+        } else {
+          const full=item.parts.map(member);
+          if (hasData) full.splice(position,0,text(label));
+          let repeated=true;
+          for (let j=0;j<depth;j++) {
+            repeated=repeated && full[j]===previous[j];
+            if (!repeated) parts[j]=full[j];
+          }
+          previous=full;
+        }
+        list.push({item,index,parts});
+      }
+      for (let start=0;start<items.length;) {
+        let end=start+1;
+        if (hasData && position===0) end=items.length;
+        else if (hasData && position===1 && depth===3 && items[start].groupLabel===undefined) {
+          while (end<items.length && items[end].groupLabel===undefined &&
+                 samePivotPart(items[start].parts[0],items[end].parts[0])) end++;
+        }
+        for (let n=0;n<count;n++) for (let j=start;j<end;j++) append(items[j],n);
+        start=end;
+      }
+      if (showTotal) for (let n=0;n<count;n++) append(null,n);
+      return list;
+    }
+    const rowItems=arrange(ys,!across,left.length,bottom);
+    const columnItems=arrange(xs,across,above.length,right);
     const caption=blank();
     above.forEach((name,i)=>{if (i+left.length<width) caption[left.length+i]=text(name);});
     const result=[];
@@ -4148,22 +4188,7 @@
     for (let level=0;level<above.length;level++) {
       const header=blank();
       if (level===above.length-1) left.forEach((label,i)=>header[i]=text(label));
-      let pos=left.length;
-      xs.forEach((x,i)=>{
-        if (x.groupLabel!==undefined) {
-          const names=across?namesOfValues:['Result'];
-          for (const name of names) header[pos++]=level ? '' : text(x.groupLabel+' '+name);
-        } else if (level===colFields.length) {
-          for (const m of namesOfValues) header[pos++]=text(m);
-        } else {
-          if (!repeated(xs,i,level)) header[pos]=member(x.parts[level]);
-          pos+=across?measures.length:1;
-        }
-      });
-      if (right && level===0) {
-        if (across) namesOfValues.forEach(name=>header[pos++]=text('Total '+name));
-        else header[pos]=text('Total Result');
-      }
+      columnItems.forEach(({parts},i)=>header[left.length+i]=parts[level]);
       result.push(header);
     }
     const number=(stats,i)=>{
@@ -4171,24 +4196,13 @@
       const shown=pivotResult(stats[i],measures[i].method);
       return shown==='' ? '' : (shown==='#VALUE!'?'e':'n')+shown;
     };
-    for (let i=0; i<ys.length+Number(bottom); i++) {
-      const y=ys[i];
-      for (let k=0;k<(across?1:measures.length);k++) {
-        const line=Array(left.length).fill('');
-        if (y?.groupLabel!==undefined) {
-          line[0]=text(y.groupLabel+' '+(across?'Result':namesOfValues[k]));
-        } else if (y) {
-          if (!k) y.parts.forEach((item,j)=>{if (!repeated(ys,i,j)) line[j]=member(item);});
-          if (!across) line[rowFields.length]=text(namesOfValues[k]);
-        } else line[0]=text(across?'Total Result':'Total '+namesOfValues[k]);
-        const append=stats=>{
-          if (across) measures.forEach((_,j)=>line.push(number(stats,j)));
-          else line.push(number(stats,k));
-        };
-        xs.forEach(x=>append(y ? y.columns.get(x.key) : x.totals));
-        if (right) append(y ? y.totals : overall);
-        result.push(line);
+    for (const {item:y,index:k,parts} of rowItems) {
+      const line=parts.slice();
+      for (const {item:x,index:j} of columnItems) {
+        const stats=y ? (x ? y.columns.get(x.key) : y.totals) : (x ? x.totals : overall);
+        line.push(number(stats,across?j:k));
       }
+      result.push(line);
     }
     return result;
   }
@@ -4207,7 +4221,7 @@
   async function refreshNativePivotMeasures(pivot, input, output, current) {
     if (!output) throw new Error('The saved pivot needs an editable output range.');
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
-    if (pivot.multiAxis || pivot.editedMeasures || pivot.page || pivot.fieldValueSort?.size) return refreshNestedMeasures(pivot,input,output,current);
+    if (pivot.multiAxis || pivot.editedMeasures || pivot.page || pivot.fieldValueSort?.size || (pivot.dataPosition===0 && !pivot.showFilter)) return refreshNestedMeasures(pivot,input,output,current);
     const measures = pivot.measures;
     const across = pivot.dataAxis === 'column';
     const dataFirst = pivot.dataFirst;
@@ -7823,7 +7837,7 @@
       const layout = effectiveAxes(pivot);
       return { ...layout, measures:selection[2].map(([name,index])=>({name,method:pivotMethods[index]})),
         dataAxis:selection[1]?'column':'row',dataFirst:false, editedMeasures:true,
-        measureSubtotals:selection[3],measureOrder:selection[4] };
+        measureSubtotals:selection[3],measureOrder:selection[4],dataPosition:selection[5] };
     });
   }
 
@@ -7920,6 +7934,14 @@
       pageField.onchange=()=>readPage();
       $('measureSource').textContent=pivot.name+' · '+axes.rows.join(' / ')+' × '+axes.columns.join(' / ');
       measureAxis.value=pivot.dataAxis==='column'?'column':'row';
+      const placement=$('measurePosition');
+      const depth=()=>measureAxis.value==='column'?axes.columns.length:axes.rows.length;
+      placement.value=pivot.dataPosition===0?'first':pivot.dataPosition===1 && depth()>1?'middle':'last';
+      measureAxis.onchange=()=>{
+        placement.options[2].disabled=depth()<2;
+        if (depth()<2 && placement.value==='middle') placement.value='last';
+      };
+      measureAxis.onchange();
       measureRows.replaceChildren();
       const entries=()=>Array.from(measureRows.children, row=>({
         name:row.children[0].value, method:row.children[1].value,
@@ -8032,16 +8054,17 @@
             const index=measures.findIndex(m=>m.name===choice.slice(1));
             return (choice[0]==='+'?1:-1)*(index+1);
           });
+          const dataPosition=placement.value==='first'?0:placement.value==='middle'?1:depth();
           const grandTotals={bottom:$('measureBottom').checked,right:$('measureRight').checked};
           const totalMode=grandTotals.bottom ? (grandTotals.right?'both':'row') : (grandTotals.right?'column':'none');
-          const result=await measureReport({...pivot,measures,dataAxis,page,grandTotals,measureSubtotals:subtotals,measureOrder:sorting},source,current);
+          const result=await measureReport({...pivot,measures,dataAxis,dataPosition,page,grandTotals,measureSubtotals:subtotals,measureOrder:sorting},source,current);
           if (!result || !current()) return;
           const {source:target,r,c,bottom,right}=output;
           const end=r+result.length-1,last=c+result[0].length-1;
           if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
           const filter=page || pivot.page ? ['page',page?.name || '',page?.selected || ''] : [];
-          const data=enc.encode([pivot.name,...filter,'totals',totalMode,'sorting',...sorting.map(String),'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+          const data=enc.encode([pivot.name,...filter,'position',String(dataPosition),'totals',totalMode,'sorting',...sorting.map(String),'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
           const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
           if (reply.result<0) throw new Error(reply.text);

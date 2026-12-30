@@ -374,7 +374,9 @@ still covers cell values and basic formatting only.
 
 Choose **Pivots → Measures** on a two-axis pivot. Select two to eight
 distinct source columns and an aggregation for each. Choose **Down rows**
-or **Across columns**. Use **↑** or **↓** beside a measure to move it
+or **Across columns**. Set **Measure position** to group results before
+the categories, between two category levels or inside each category.
+Use **↑** or **↓** beside a measure to move it
 together with its aggregation. Tab to the button and press Enter to move
 it from the keyboard. Choose **Update report** to save the order. This works for a newly
 inserted report or a saved report and keeps the current category hierarchy.
@@ -399,10 +401,10 @@ multi-measure editor currently requires at least two measures.
 
 Choose **Refresh pivot** to recalculate saved reports containing more
 than one value field and up to two fields on each category axis. The Data
-field can be innermost on rows or columns. Each measure uses its own
+field can appear at any of these levels on rows or columns. Each measure uses its own
 aggregation and totals. The existing report must have enough clear space
 to grow. This path supports one text page field. It excludes custom
-subtotals, visible filter headers and interleaved Data fields.
+subtotals and visible filter headers.
 
 ## Locate a pivot report
 
