@@ -1702,6 +1702,9 @@ impl<'a> Ctx<'a> {
             | F::Fisher | F::FisherInv | F::Phi
             | F::Even | F::Odd => Some((1, 1)),
             F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
+            F::ValueFn | F::Code | F::Char | F::Arabic | F::Clean => Some((1, 1)),
+            F::Roman | F::Dollar => Some((1, 2)),
+            F::Fixed => Some((1, 3)),
             F::Pv | F::Fv | F::Pmt | F::Nper => Some((3, 5)),
             F::Rate => Some((3, 6)),
             F::Ipmt | F::Ppmt => Some((4, 6)),

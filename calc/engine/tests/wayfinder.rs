@@ -6558,3 +6558,25 @@ fn s13_rate_can_cross_the_negative_unit_boundary_with_integer_periods() {
             "{formula} {}",show(&wb,"B1"));
     }
 }
+
+#[test]
+fn s13_array_conversions_keep_text_distinct_from_values_and_errors_local() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","1"),("A2","2"),("A3","3"),("B1","'17"),("B2","word"),("B3","'39")] {
+        set(&mut wb,a,v);
+    }
+    for (i,f) in ["=VALUE(B1:B3)","=CHAR(A1:A3+64)","=CODE(D1:D3)","=ROMAN(A1:A3)",
+        "=ARABIC(F1:F3)","=CLEAN(CHAR(9)&D1:D3)","=FIXED(A1:A3;2)","=DOLLAR(A1:A3;1)"].iter().enumerate(){
+        wb.fill_matrix(0,0,2+i as u32,f).unwrap();
+    }
+    assert!(matches!(wb.value_at(0,1,2),Value::Err(_)));
+    for (a,t) in [("C1","17"),("C3","39"),("E2","66"),("F3","III"),("G3","3"),("H2","B"),("I2","2.00"),("J3","$3.0")] {
+        assert_eq!(show(&wb,a),t,"{a}");
+    }
+    set(&mut wb,"A2","4");
+    assert_eq!(show(&wb,"H2"),"D");
+    let mut loaded=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut loaded,"A2","5");
+    assert_eq!(show(&loaded,"G2"),"5");
+    assert_eq!(show(&loaded,"H2"),"E");
+}

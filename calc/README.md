@@ -242,6 +242,13 @@ resolved dynamic ranges. It reports when there are more than 128 links.
 Arrows connect visible cells on the current worksheet. Unresolved external
 references and arbitrary chains are outside this view.
 
+## Convert arrays of text and numbers
+
+Use **Ctrl+Shift+Enter** with VALUE, CODE, CHAR, CLEAN, ROMAN, ARABIC,
+FIXED or DOLLAR to convert a range in one formula. For example,
+`=CHAR(A1:A3+64)` turns 1, 2 and 3 into A, B and C. FIXED and DOLLAR
+return text. Use VALUE to obtain numbers from numeric text.
+
 ## Compare payment schedules
 
 Enter rates in B1:B3 and type `=PMT(B1:B3;12;1000)` in an empty cell.
