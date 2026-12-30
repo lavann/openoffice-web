@@ -82,6 +82,11 @@ saved normally.
 
 ## Formulas and arrays
 
+The [function comparison](calc-workflows.md#the-101-name-follow-up) separates
+results from original formulas and the optional [OpenOffice copy](../calc/README.md#openoffice-copy).
+Choose the copy for supported BESSELK, ODDFPRICE or ODDFYIELD inputs when
+sharing a workbook with OpenOffice 4.1.17.
+
 The 29 December 2026 check of 44 workbooks compared 199,079 results. Four saved `DGET` values differed
 from a fresh calculation, and OpenOffice reproduced the recalculated values. The check
 excluded 319 formulas. Of these, 41 call macros or add-ins, 140 are volatile and 138 depend
@@ -313,8 +318,10 @@ and fixed error amounts. It also read a later source edit and a chart without he
 legend or grid.
 
 The wizard accepts up to 24 series with 500 points each on one sheet. Trendlines and fixed
-error bars are creation options for line and column charts. More regression types
-and arbitrary per-point changes remain open.
+error bars are creation options for line and column charts. The
+[30 December checks](calc-workflows.md#editing-and-chart-follow-up) added
+logarithmic, exponential and power curves to linear regression. Individual
+point fill colours are editable. Broader per-point changes remain open.
 
 ### Chart types
 

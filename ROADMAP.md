@@ -11,10 +11,11 @@ reference. The documentation supplies the workflows and supporting evidence.
 
 [79 of 80 selected workflows](docs/calc-workflows.md) have demonstrated
 examples as of 30 December 2026. The [screen-reader check](docs/calc-workflows.md#screen-reader-verification)
-used Orca 46.1. All 398 function names in the OpenOffice reference installation
+confirmed the corrected column announcements in Orca 46.1. All 398 function names in the OpenOffice reference installation
 resolve, including aliases and an offline-only DDE cache reader.
 [Function behaviour and known differences](docs/calc-workflows.md#the-101-name-follow-up)
-remain under review. This checklist uses equally weighted examples and
+include six direct differences. The separate [OpenOffice copy](calc/README.md#openoffice-copy)
+matched all 50 rows in the two affected test workbooks. This checklist uses equally weighted examples and
 does not measure full desktop parity.
 
 ## Stages
@@ -60,7 +61,7 @@ stored values, recalculation differences and exclusions for each dated build.
 | Editing | Saving after structural edits when formulas cannot be parsed | [Structural edits](docs/calc-compatibility.md#structural-edits) |
 | Calculation | More array expressions, computed addresses and iteration cases | [Formulas](docs/calc-compatibility.md#formulas-and-arrays) · [Iteration](docs/calc-compatibility.md#iteration) |
 | Data | Additional pivot layouts and general formula-based validation | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
-| Charts | Further regression types and editing individual data points | [Linked charts](docs/calc-compatibility.md#charts) |
+| Charts | Broader per-point editing beyond fill colour and further trendline options | [Linked charts](docs/calc-compatibility.md#charts) |
 | Files | Wider Excel workbook support and encrypted documents | [Excel import](#excel-import) |
 | Performance | Synchronous XML parsing and broader browser coverage | [Browser measurements](docs/calc-compatibility.md#browser-performance) |
 

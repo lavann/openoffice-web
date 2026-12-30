@@ -3,7 +3,7 @@
 [Open Calc](https://office.harten.io/apps/calc/) · [User guide](../calc/README.md) · [Roadmap](../ROADMAP.md) · [Verification](verification.md)
 
 **79 of 80 selected workflows have a demonstrated example (98.75%).**
-This snapshot covers [the 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/c46eae7fccf8c6974f0526668dbb16578d4ba380).
+This snapshot covers [the 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/c10cf21791282144d12e67485384a9a2350e7281).
 The [earlier build](https://github.com/lavann/openoffice-web/commit/d07771e4397fa5967998125ce1f64e5bdf47c1c8)
 covered 78 of the same 80 checks.
 
@@ -28,7 +28,7 @@ effort or establish full compatibility with desktop Calc.
 | [#184](https://github.com/lavann/openoffice-web/pull/184) | Consolidate linked ranges | Matching positions across two sheets agreed with native consolidation before and after an edit. Label matching remains open |
 | [#185](https://github.com/lavann/openoffice-web/pull/185) | Set an individual point colour | OpenOffice read the selected fill and the default neighbouring fill after a parent style was added |
 | [#186](https://github.com/lavann/openoffice-web/pull/186) | Solve a constrained integer problem | Native Solver and 25 independent evaluations both gave 21 at inputs 1 and 4. One constraint and up to two adjacent integer inputs |
-| [#187](https://github.com/lavann/openoffice-web/pull/187) | Navigate with F6 and expose cell details | Chromium exposed address, selection, result and formula. Spoken screen-reader behaviour remains unchecked, so the combined check stays open |
+| [#187](https://github.com/lavann/openoffice-web/pull/187) | Navigate with F6 and expose cell details | Chromium exposed address, selection, result and formula. The later [Orca checks](#screen-reader-verification) cover spoken feedback |
 | [#191](https://github.com/lavann/openoffice-web/pull/191) | Switch saved scenarios | Native Calc switched the saved scenarios from 9 to 21 and back. Authoring new scenarios and converting old formula inputs remain open |
 | [#192](https://github.com/lavann/openoffice-web/pull/192) | Load the existing cell before F2 replacement | A validation test initially appended text to a pending value. Four repeated edits passed after correction |
 | [#193](https://github.com/lavann/openoffice-web/pull/193) | Author a custom format code | Eight styles matched native display. The editor supports a subset of the format grammar, with up to three numeric sections |
@@ -37,6 +37,21 @@ effort or establish full compatibility with desktop Calc.
 | [#196](https://github.com/lavann/openoffice-web/pull/196) | Download a separate Excel copy | All five test formulas recalculated on browser reopen. OpenOffice loaded the XLSX, recalculated a cross-sheet edit from 24 to 28 and saved it to ODS. Microsoft Excel itself was not tested |
 | [#197](https://github.com/lavann/openoffice-web/pull/197) | Refresh an existing linked range | A deliberately selected local file supplied four values. The first test used an incorrect relative path. With the native path, a fresh OpenOffice refresh kept the dependent result at 42 |
 | [#198](https://github.com/lavann/openoffice-web/pull/198) | Review and run an isolated Basic subset | Pasted literal assignments only. An isolated worker parsed the example, a separate approval applied it, and native UNO assignments reproduced the results. General Basic, VBA and embedded execution remain unsupported |
+
+### Editing and chart follow-up
+
+These changes extend existing workflows. The 80-item denominator stays fixed.
+
+| Pull requests | What changed | Verification |
+| --- | --- | --- |
+| [#222](https://github.com/lavann/openoffice-web/pull/222) | Logarithmic, exponential and power trendlines | Native Calc read all three curve types and agreed on the fitted values at x = 2.5 |
+| [#223](https://github.com/lavann/openoffice-web/pull/223), [#224](https://github.com/lavann/openoffice-web/pull/224) | Paste Special and completion feedback | Checked transposition, arithmetic, skipped blanks and absolute links. A timing failure led to waiting for the final selection before announcing success |
+| [#225](https://github.com/lavann/openoffice-web/pull/225), [#226](https://github.com/lavann/openoffice-web/pull/226) | Hidden columns and block navigation | Reopened saved widths and visibility. Compared 21 data-edge movements with OpenOffice |
+| [#227](https://github.com/lavann/openoffice-web/pull/227), [#228](https://github.com/lavann/openoffice-web/pull/228) | Remember worksheet views and fit the toolbar | Checked sheet selections, scrolling, quoted names and toolbar overflow in the browser |
+| [#229](https://github.com/lavann/openoffice-web/pull/229), [#230](https://github.com/lavann/openoffice-web/pull/230) | Cycle reference anchors and pick operands in a formula | Edited formulas by keyboard and mouse and checked the saved references and values |
+| [#231](https://github.com/lavann/openoffice-web/pull/231) | [Drag the fill handle](../calc/README.md#drag-the-fill-handle) | Compared series in both directions, numbered text and relative references with native fill |
+| [#232](https://github.com/lavann/openoffice-web/pull/232) | [Choose a selection statistic](../calc/README.md#selection-statistics) | Compared seven results with native formulas, including blanks, errors and mixed data |
+| [#233](https://github.com/lavann/openoffice-web/pull/233) | [Search all sheets](../calc/README.md#find-across-worksheets) | Native search found the same three cells on two sheets. Replacement remains on one worksheet |
 
 ## Formula evidence
 
@@ -81,9 +96,21 @@ standalone WASM build against the fixture before and after an ODS save.
 node calc/validate/formula-cases.mjs
 ```
 
-Pass a new file path such as `comparison.ods` as the last argument to keep
-the workbook for a separate native recalculation. The local test alone
-does not launch OpenOffice or verify new behaviour against it.
+Pass a new file path such as `comparison.ods` to keep the original 230-row
+workbook. To keep every comparison workbook, use a new directory.
+
+```sh
+node calc/validate/formula-cases.mjs --workbooks calc-comparisons
+```
+
+This produces 14 original ODS files and two compatibility copies. Open
+each in Apache OpenOffice and force a full recalculation with **Ctrl+Shift+F9**.
+Compare column A in the first sheet with the rows in
+[formula-cases.json](../calc/validate/formula-cases.json) for `baseline.ods`
+and the corresponding group in [catalogue-cases.json](../calc/validate/catalogue-cases.json)
+for the others. Compare `eng-copy` and `odd-copy` with `eng` and `odd`
+respectively. The local command alone checks the browser engine and ODS
+round trip. Native recalculation is a separate check.
 
 ## The 101-name follow-up
 
@@ -117,6 +144,22 @@ all seven K examples. OpenOffice returned `#VALUE!` for the ODDFPRICE
 and ODDFYIELD examples. Discounting the individual payments in native
 Calc independently produced the same price of 102.5276965138333 and
 confirmed the yield by recovering the requested price of 102.
+
+**To share a recalculating workbook**, choose
+[Compatibility → OpenOffice copy](../calc/README.md#openoffice-copy).
+[#220](https://github.com/lavann/openoffice-web/pull/220) and
+[#221](https://github.com/lavann/openoffice-web/pull/221) add a visible
+`HartCalculations` worksheet to this separate ODS. Keep that sheet.
+Ordinary Save preserves the original functions. The copy uses numerical
+integration for supported BESSELK inputs and discounts individual payments
+for first-coupon prices and yields. Changing referenced inputs still
+changes the answers.
+
+With the same numeric tolerance, native recalculation of the copies matched
+**28/28** engineering rows and **22/22** bond rows. Native edits also checked
+the Bessel argument and order and discount rates of 1%, 7.3% and 9.5%.
+These 50 rows are a second check on two of the original groups. They do
+not change the direct comparison count.
 
 Three special cases have separate evidence.
 
@@ -154,10 +197,15 @@ focus mode read the address and value of A1, the result 42 and formula
 formula in a protected workbook. Native OpenOffice independently confirmed
 the calculated values.
 
-Orca can announce the correct address followed by the physical column
-number of the one-cell virtual grid on re-entry. For example it can say B1
-and then column 1. This still needs correction. Testing other assistive
-technologies and assessing speech quality with users remain open.
+The first test also caught Orca announcing column 1 after B1 on re-entry.
+[#219](https://github.com/lavann/openoffice-web/pull/219) refreshes the
+accessible row and cell when the address changes. On the build linked
+above, Orca reported “row 1 column 2” at B1 and “row 4 column 4” at D4
+after leaving and returning to the grid. One replay remained on Sheet2
+instead of opening the protected workbook. A separate run opened it,
+announced the locked formula and reported “row 1 column 3” at C1.
+These are speech log checks on Linux with Chromium. Other assistive
+technologies and listening tests with users remain open.
 
 ## Checklist
 
