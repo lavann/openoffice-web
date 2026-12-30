@@ -181,6 +181,13 @@ bar during the session. Results include hidden rows and columns.
 Text, logical values and errors are counted as populated but excluded
 from numeric calculations. An empty range has no average or extrema.
 
+## Show gridlines and zero values
+
+Choose **View** in the status bar. Turn gridlines or numeric zero values
+on or off for the workbook. The options are saved in ODS. Hiding numeric
+zeros leaves text, arithmetic, cell borders and the formula bar unchanged.
+Undo and redo restore both options together.
+
 ## Zoom a worksheet
 
 Use the status bar slider or the plus and minus buttons, or click the

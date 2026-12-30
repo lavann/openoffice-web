@@ -28,6 +28,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Save workbook display options](calc/README.md#show-gridlines-and-zero-values)
+  for gridlines and numeric zeros, with undo and redo.
+
 - [Worksheet zoom](calc/README.md#zoom-a-worksheet) with a status bar slider,
   a percentage editor, fit to selection and independent sheet views.
 

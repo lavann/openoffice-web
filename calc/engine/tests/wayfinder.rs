@@ -5744,3 +5744,54 @@ fn d212_generator_detection_and_legacy_function_errors() {
     let xml=zip::Zip::open(&saved).unwrap().read("meta.xml",1<<20).unwrap().unwrap();
     assert!(String::from_utf8(xml).unwrap().contains("Keep"));
 }
+
+#[test]
+fn d212_grid_and_zero_display_round_trip_with_panes_and_undo() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","0");
+    set(&mut wb,"B1","=A1*12");
+    wb.set_display_options(false,false);
+    assert_eq!(show(&wb,"B1"),"0");
+    wb.undo().unwrap();
+    assert_eq!(wb.display_edit,None);
+    wb.redo().unwrap();
+    let bytes=ods::save(&wb);
+    let mut loaded=ods::load(&bytes).unwrap().wb;
+    assert_eq!(loaded.display_options,(false,false));
+    loaded.freeze_panes(0,1,1).unwrap();
+    loaded.set_display_options(true,false);
+    let saved=ods::save_patched(&mut loaded,&ods::Original{package:bytes,sheets:1}).unwrap();
+    let settings=zip::Zip::open(&saved).unwrap().read("settings.xml",1<<20).unwrap().unwrap();
+    let settings=String::from_utf8(settings).unwrap();
+    assert_eq!(settings.matches("ShowZeroValues").count(),1);
+    assert!(settings.contains("VerticalSplitMode"));
+    let mut reopened=ods::load(&saved).unwrap().wb;
+    assert_eq!(reopened.display_options,(true,false));
+    assert_eq!(show(&reopened,"B1"),"0");
+    set(&mut reopened,"A1","2");
+    assert_eq!(show(&reopened,"B1"),"24");
+}
+
+#[test]
+fn d212_preserve_unrelated_configuration_when_hiding_grid() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","8");
+    let template=ods::save(&wb);
+    let archive=zip::Zip::open(&template).unwrap();
+    let content=archive.read("content.xml",1<<20).unwrap().unwrap();
+    let source=zip::write(&[
+        ("content.xml",content.as_slice(),false),
+        ("settings.xml",br#"<office:document-settings><office:settings>
+        <config:config-item-set config:name="other"><config:config-item config:name="ShowGrid">true</config:config-item></config:config-item-set>
+        <config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="PrintNotes">true</config:config-item></config:config-item-set>
+        </office:settings></office:document-settings>"#,false)
+    ]);
+    let mut opened=ods::load(&source).unwrap().wb;
+    opened.set_display_options(false,true);
+    let output=ods::save_patched(&mut opened,&ods::Original{package:source,sheets:1}).unwrap();
+    let settings=zip::Zip::open(&output).unwrap().read("settings.xml",1<<20).unwrap().unwrap();
+    let settings=String::from_utf8(settings).unwrap();
+    assert!(settings.contains("PrintNotes"));
+    assert_eq!(settings.matches("ShowGrid").count(),2);
+    assert_eq!(ods::load(&output).unwrap().wb.display_options,(false,true));
+}
