@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Save an ODS validation report](calc/README.md#review-invalid-data)
+  with visible invalid cells, values, rules and check counts.
+
 - [Fit a pivot report](calc/README.md#fit-a-pivot-report) without
   shrinking wider columns or measuring unrelated rows.
 
