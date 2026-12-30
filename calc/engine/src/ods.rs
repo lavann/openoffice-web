@@ -6820,18 +6820,34 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
         if area != old {
             return Err("The new pivot area no longer matches this report.".into());
         }
+        let mut page = None;
         let fields = match layout {
             None => None,
             Some(PivotLayout::Assigned(names)) => Some(pivot_source_fields(
                 wb,source,names,&pivot_headings(wb,source))?),
-            _ => return Err("Save and reopen before adding a page or secondary field.".into()),
+            Some(PivotLayout::Page { fields, name, selected }) => {
+                page = Some(if let Some(key)=name {
+                    if fields.contains(&key) { return Err("Choose a separate source field for the pivot page.".into()); }
+                    pivot_page_selection(wb,source,key,selected)?
+                } else {
+                    if selected.is_some() { return Err("Choose a page field before selecting an item.".into()); }
+                    PivotPageEdit { field:None, selected:None }
+                });
+                Some(pivot_source_fields(wb,source,fields,&pivot_headings(wb,source))?)
+            }
+            _ => return Err("Save and reopen before adding a secondary field.".into()),
         };
+        if let Some(active) = page.as_ref().or_else(|| wb.resized_pivots.get(name)?.page.as_ref()).and_then(|p|p.field) {
+            if fields.is_some_and(|f| f.contains(&active)) {
+                return Err("Choose separate page, row, column and value fields.".into());
+            }
+        }
         let footprint = Area { r2: old.r2.max(new.r2), c2: old.c2.max(new.c2), ..old };
         if areas_overlap(source, footprint) {
             return Err("The resized report would overlap its source range.".into());
         }
         check_pivot_destination(original, wb, name, footprint, false)?;
-        return wb.resize_pivot(name, old, new, data, method, fields, None, None, None);
+        return wb.resize_pivot(name, old, new, data, method, fields, page, None, None);
     }
     let original = original.ok_or("This workbook has no saved native pivot.")?;
     let package = zip::Zip::open(&original.package)?;
@@ -7197,10 +7213,16 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
         address(wb, &target, &mut target_address);
         let mut source_address = String::new();
         address(wb, &created.source, &mut source_address);
+        let page = edit.page.as_ref().filter(|item|item.field.is_some());
+        let header = target.r1 + if page.is_some() {2} else {0};
         let mut buttons = String::new();
-        address(wb, &Area { r1: target.r1 + 1, r2: target.r1 + 1, c2: target.c1, ..target }, &mut buttons);
+        if page.is_some() {
+            address(wb,&Area{r2:target.r1,c2:target.c1,..target},&mut buttons);
+            buttons.push(' ');
+        }
+        address(wb,&Area { r1:header+1,r2:header+1,c2:target.c1,..target },&mut buttons);
         buttons.push(' ');
-        address(wb, &Area { c1: target.c1 + 1, c2: target.c1 + 1, r2: target.r1, ..target }, &mut buttons);
+        address(wb,&Area { c1:target.c1+1,c2:target.c1+1,r1:header,r2:header,..target },&mut buttons);
         definitions.push_str("<table:data-pilot-table table:show-filter-button=\"false\"");
         let totals = created.totals.as_odf();
         attr("table:grand-total", totals, &mut definitions);
@@ -7211,6 +7233,17 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
         attr("table:cell-range-address", &source_address, &mut definitions);
         definitions.push_str("/>");
         let mut used = std::collections::HashSet::new();
+        if let Some(item) = page {
+            let label = item.field.and_then(|key|wb.pivot_field_name(key))
+                .ok_or("The pivot page no longer has a heading.")?;
+            used.insert(label.to_string());
+            definitions.push_str("<table:data-pilot-field");
+            attr("table:source-field-name",&label,&mut definitions);
+            attr("table:orientation","page",&mut definitions);
+            attr("table:function","auto",&mut definitions);
+            if let Some(choice)=&item.selected { attr("table:selected-page",choice,&mut definitions); }
+            definitions.push_str("><table:data-pilot-level table:show-empty=\"false\"/></table:data-pilot-field>");
+        }
         for (index, orientation) in ["row", "column", "data"].into_iter().enumerate() {
             let heading = edit.fields.and_then(|keys| wb.pivot_field_name(keys[index]))
                 .unwrap_or_else(|| created.headings[index].clone());

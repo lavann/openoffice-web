@@ -328,7 +328,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     secondRow.disabled = secondColumn.disabled = !allowSecondFields || !rows.length || !columns.length;
     const changedAxisFields = useAxisLayout && (Number(group.value) !== preset.indices[0]
       || Number(pivot.value) !== preset.indices[1] || second.some((index, axis) => index !== savedSecond[axis]));
-    $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!preset.deferPage || changedAxisFields;
+    $('pivotPageColumnLabel').hidden = !preset?.writePivot || changedAxisFields;
     $('pivotPageLabel').hidden = !pageName;
     $('pivotPageField').textContent = pageName;
     const axes = [group, pivot, value];
