@@ -5341,3 +5341,20 @@ fn roman_text_dates_and_sheet_queries_are_typed() {
         assert_eq!(show(&wb,"A1"),expected,"{expr}");
     }
 }
+
+#[test]
+fn continuous_distribution_quantiles_reverse_their_probabilities() {
+    let mut wb=Workbook::new();
+    for (expr,expected) in [
+        ("=GAMMAINV(GAMMADIST(6;3;2;1);3;2)",6.0),
+        ("=CHIINV(CHIDIST(5;7);7)",5.0),
+        ("=CHISQINV(CHISQDIST(4;6;1);6)",4.0),
+        ("=BETAINV(BETADIST(0.8;2;3);2;3)",0.8),
+        ("=TINV(TDIST(1.2;20;2);20)",1.2),
+        ("=FINV(FDIST(2;7;5);7;5)",2.0),
+    ] {
+        set(&mut wb,"A1",expr);
+        let calc_engine::value::Value::Num(v)=wb.value_at(0,0,0) else {panic!("{expr}")};
+        assert!((v-expected).abs()<1e-9,"{expr} = {v}");
+    }
+}

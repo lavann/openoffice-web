@@ -62,6 +62,10 @@ funcs! {
     ImSinh => "IMSINH", ImSqrt => "IMSQRT", ImSub => "IMSUB", ImSum => "IMSUM", ImTan => "IMTAN",
     Arabic => "ARABIC", Clean => "CLEAN", DateValue => "DATEVALUE", TimeValue => "TIMEVALUE",
     SheetNo => "SHEET", Sheets => "SHEETS", IsRef => "ISREF", Areas => "AREAS",
+    Gamma => "GAMMA", GammaLn => "GAMMALN", GammaDist => "GAMMADIST", GammaInv => "GAMMAINV",
+    ChiDist => "CHIDIST", ChiInv => "CHIINV", ChiSqDist => "CHISQDIST", ChiSqInv => "CHISQINV",
+    BetaDist => "BETADIST", BetaInv => "BETAINV", FDist => "FDIST", FInv => "FINV",
+    TDist => "TDIST", TInv => "TINV",
     Erf => "ERF", Erfc => "ERFC", Gauss => "GAUSS", Confidence => "CONFIDENCE",
     NormDist => "NORMDIST", NormSDist => "NORMSDIST", NormInv => "NORMINV", NormSInv => "NORMSINV",
     LogNormDist => "LOGNORMDIST", LogInv => "LOGINV", ExponDist => "EXPONDIST", Weibull => "WEIBULL",
@@ -137,6 +141,10 @@ thread_local! {
 
 pub fn func_by_name(upper: &str) -> Option<F> {
     match upper {
+        "LEGACY.CHIDIST" => Some(F::ChiDist),
+        "LEGACY.CHIINV" => Some(F::ChiInv),
+        "LEGACY.FDIST" => Some(F::FDist),
+        "LEGACY.FINV" => Some(F::FInv),
         "LEGACY.NORMSDIST" => Some(F::NormSDist),
         "LEGACY.NORMSINV" => Some(F::NormSInv),
         "ZGZ" => Some(F::Rri),
@@ -1162,6 +1170,10 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
             out.push(':');
             print(b, odf, names, out);
         }
+        Expr::Func(F::ChiDist, args) if odf => print_call("LEGACY.CHIDIST", args, odf, names, out),
+        Expr::Func(F::ChiInv, args) if odf => print_call("LEGACY.CHIINV", args, odf, names, out),
+        Expr::Func(F::FDist, args) if odf => print_call("LEGACY.FDIST", args, odf, names, out),
+        Expr::Func(F::FInv, args) if odf => print_call("LEGACY.FINV", args, odf, names, out),
         Expr::Func(F::NormSDist, args) if odf => print_call("LEGACY.NORMSDIST", args, odf, names, out),
         Expr::Func(F::NormSInv, args) if odf => print_call("LEGACY.NORMSINV", args, odf, names, out),
         Expr::Func(F::Rri, args) if odf => print_call("ZGZ", args, odf, names, out),

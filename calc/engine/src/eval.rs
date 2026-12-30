@@ -1,3 +1,4 @@
+use crate::probability;
 use crate::formula::{CRef, Expr, Op, F};
 use crate::value::{self, err, Fmt, Value};
 use crate::workbook::{Area, Cell, Workbook};
@@ -3390,6 +3391,71 @@ impl<'a> Ctx<'a> {
                 let pos = p * last as f64;
                 let i = pos.floor() as usize;
                 num(data[i] + pos.fract() * (data[pos.ceil() as usize] - data[i]))
+            }
+            Gamma | GammaLn => {
+                argc(a,1,1)?;
+                let x=self.num(&a[0])?;
+                if f==Gamma {return num(probability::gamma(x)?);}
+                if x<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                num(probability::log_gamma(x))
+            }
+            GammaDist | GammaInv | ChiSqDist | ChiSqInv | ChiDist | ChiInv => {
+                let chi=!matches!(f,GammaDist|GammaInv);
+                let inverse=matches!(f,GammaInv|ChiSqInv|ChiInv);
+                let upper=matches!(f,ChiDist|ChiInv);
+                let required=if chi {2}else{3};
+                argc(a,required,required+usize::from(!inverse && !upper))?;
+                let x=self.num(&a[0])?;
+                let shape=self.num(&a[1])?;
+                let (shape,scale)=if chi {(shape.trunc()/2.0,2.0)}else{(shape,self.num(&a[2])?)};
+                if shape<=0.0 || scale<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                if inverse {
+                    let root=probability::quantile(x,upper,shape.max(1.0),|z|{
+                        let (p,q)=probability::gamma_tails(shape,z)?;
+                        Ok(if upper {q}else{p})
+                    })?;
+                    return num(root*scale);
+                }
+                if x<0.0 {return if upper {Err(err::ILLEGAL_ARGUMENT)}else{num(0.0)};}
+                let z=x/scale;
+                if !upper && !truthy(self.opt_num(a,required,1.0)?) {
+                    if z==0.0 {return if shape<1.0 {Err(err::DIV_ZERO)}else{num(if shape==1.0 {1.0/scale}else{0.0})};}
+                    return num(((shape-1.0)*z.ln()-z-probability::log_gamma(shape)).exp()/scale);
+                }
+                let (p,q)=probability::gamma_tails(shape,z)?;
+                num(if upper {q}else{p})
+            }
+            BetaDist | BetaInv => {
+                argc(a,3,if f==BetaInv {5}else{6})?;
+                let (x,p,q)=(self.num(&a[0])?,self.num(&a[1])?,self.num(&a[2])?);
+                let (lo,hi)=(self.opt_num(a,3,0.0)?,self.opt_num(a,4,1.0)?);
+                if p<=0.0 || q<=0.0 || hi<=lo {return Err(err::ILLEGAL_ARGUMENT);}
+                if f==BetaInv {
+                    if x==1.0 {return num(hi);}
+                    return num(lo+(hi-lo)*probability::quantile(x,false,1.0,|z|probability::beta(z,p,q))?);
+                }
+                let z=(x-lo)/(hi-lo);
+                if truthy(self.opt_num(a,5,1.0)?) {return num(probability::beta(z,p,q)?);}
+                if !(0.0..=1.0).contains(&z){return num(0.0);}
+                if z==0.0 {return if p<1.0 {Err(err::DIV_ZERO)} else {num(if p==1.0 {q/(hi-lo)}else{0.0})};}
+                if z==1.0 {return if q<1.0 {Err(err::DIV_ZERO)} else {num(if q==1.0 {p/(hi-lo)}else{0.0})};}
+                num(((p-1.0)*z.ln()+(q-1.0)*(-z).ln_1p()-probability::log_beta(p,q)).exp()/(hi-lo))
+            }
+            FDist | FInv => {
+                argc(a,3,3)?;
+                let (x,u,v)=(self.num(&a[0])?,self.num(&a[1])?.trunc(),self.num(&a[2])?.trunc());
+                if f==FDist {return num(probability::f_tail(x,u,v)?);}
+                if u<1.0 || v<1.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                num(probability::quantile(x,true,1.0,|z|probability::f_tail(z,u,v))?)
+            }
+            TDist | TInv => {
+                argc(a,if f==TDist {3}else{2},if f==TDist {3}else{2})?;
+                let (x,dof)=(self.num(&a[0])?,self.num(&a[1])?.trunc());
+                if dof<1.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                if f==TInv {return num(probability::quantile(x,true,1.0,|z|probability::t_tail(z,dof))?);}
+                let tails=self.num(&a[2])?.trunc();
+                if tails!=1.0 && tails!=2.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                num(probability::t_tail(x,dof)?*tails/2.0)
             }
             Erf | Erfc | Gauss | NormSDist | NormSInv => {
                 argc(a,1,if f==Erf {2} else {1})?;
