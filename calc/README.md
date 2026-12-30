@@ -280,6 +280,18 @@ Undo removes the result in one step. Use 2–32 same-size ranges and at most
 10,000 results from 100,000 source cells. This combines by position.
 It does not match row or column labels.
 
+## Saved scenarios
+
+Open an ODS workbook containing scenarios. On the base sheet choose
+**Scenarios → Switch scenario**, select a saved set and check its changing
+cells. **Apply scenario** loads the inputs and recalculates the sheet.
+Undo and redo include the active scenario. When a departing scenario uses
+copy-back, changes to its input cells are saved into that set.
+
+This handles existing worksheet scenarios with up to 100,000 transferred
+cells. Use ranges without merges, array formulas or structural moves.
+Creating new sets and converting formula inputs to values remain open.
+
 ## Integer solver
 
 With A1 and B1 both set to 1, enter `=A1*5+B1*4` in C1 and

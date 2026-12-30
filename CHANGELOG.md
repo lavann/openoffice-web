@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Switch saved ODS scenarios](calc/README.md#saved-scenarios) with
+  recalculation, copy-back, undo and active state preserved on save.
 - Add [six engineering calculations](calc/README.md#engineering-calculations)
   for multiple rounding, quotients, thresholds, double factorials and SQRTPI.
 - [Convert numbers between bases](calc/README.md#convert-number-bases)

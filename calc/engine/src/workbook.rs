@@ -138,12 +138,24 @@ struct Listener {
 }
 
 #[derive(Clone)]
+pub(crate) struct Scenario {
+    pub base: u16,
+    pub ranges: Vec<Area>,
+    pub active: bool,
+    pub copy_back: bool,
+    pub copy_styles: bool,
+    pub copy_formulas: bool,
+    pub comment: String,
+}
+
+#[derive(Clone)]
 pub struct Sheet {
     // Original half-open row intervals, with true for filter-hidden rows.
     pub(crate) hidden: Vec<(u32, u32, bool)>,
     pub name: String,
     pub cols: Vec<Column>,
     pub protected: bool,
+    pub(crate) scenario: Option<Scenario>,
     pub protection_key: Option<String>,
     pub(crate) frozen_rows: u32,
     pub(crate) frozen_columns: u32,
@@ -161,6 +173,7 @@ impl Sheet {
             cols: Vec::new(),
             hidden: Vec::new(),
             protected: false,
+            scenario: None,
             protection_key: None,
             frozen_rows: 0,
             frozen_columns: 0,
@@ -870,6 +883,7 @@ enum Step {
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
+    Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
     RenameSheet { sheet: u16, name: String },
     RangeName { name: String, previous: Option<Area>, changed: bool },
     StyleDefinition { name: String, before: Option<String> },
@@ -1184,6 +1198,78 @@ impl Workbook {
     pub fn sheet_index(&self, name: &str) -> Option<u16> {
         let lower = name.to_lowercase();
         self.sheets.iter().position(|s| s.name.to_lowercase() == lower).map(|i| i as u16)
+    }
+
+    // A scenario stores a rectangular set of inputs on its own adjacent sheet.
+    // Check all ranges before touching either the departing or the arriving set.
+    pub fn switch_scenario(&mut self, base: u16, index: u16) -> Result<usize, String> {
+        let selected = self.sheets.get(index as usize).and_then(|s| s.scenario.clone())
+            .filter(|s| s.base == base).ok_or("Choose a saved scenario on this sheet.")?;
+        self.check_editable(base, 0, 0)?;
+        if selected.ranges.is_empty() { return Err("Cannot resolve this scenario's source ranges.".into()); }
+        let mut flags = Vec::new();
+        let mut transfers = Vec::new();
+        for (i, sh) in self.sheets.iter().enumerate() {
+            let Some(case) = &sh.scenario else { continue };
+            if case.base != base || !case.active { continue; }
+            if case.ranges.is_empty() { return Err("Cannot resolve the active scenario.".into()); }
+            if !case.ranges.iter().any(|a| selected.ranges.iter().any(|b| areas_overlap(*a,*b))) { continue; }
+            if i == index as usize { return Ok(0); }
+            flags.push((i as u16, false));
+            if case.copy_back {
+                for &area in &case.ranges {
+                    transfers.push((area, i as u16, case.copy_styles, case.copy_formulas));
+                }
+            }
+        }
+        flags.push((index, true));
+        for &area in &selected.ranges {
+            transfers.push((Area { sheet:index, ..area }, base, selected.copy_styles, selected.copy_formulas));
+        }
+        let mut count = 0u64;
+        for &(source, target, _, _) in &transfers {
+            count += (source.r2 - source.r1 + 1) as u64 * (source.c2 - source.c1 + 1) as u64;
+            if count > 100_000 { return Err("Switch up to 100,000 scenario cells at a time.".into()); }
+            let dest = Area {sheet:target, ..source};
+            self.check_editable(target, dest.r2, dest.c2)?;
+            for area in [source, dest] {
+                self.check_array_edit(area)?;
+                if self.line_ops.iter().any(|op| op.sheet == area.sheet)
+                    || self.merged_ranges(area.sheet).iter().any(|range| areas_overlap(*range,area)) {
+                    return Err("Switch scenarios on unmerged ranges before moving rows or columns.".into());
+                }
+            }
+        }
+        let mut writes = Vec::with_capacity(count as usize);
+        for (source, target, styles, formulas) in transfers {
+            for r in source.r1..=source.r2 {
+                for c in source.c1..=source.c2 {
+                    let content = self.snapshot(source.sheet, r, c);
+                    if let Snap::Formula { src, .. } = &content {
+                        if !formulas || src.is_some() {
+                            return Err("This scenario needs a formula conversion that is unavailable.".into());
+                        }
+                    }
+                    let style = styles.then(|| self.origin(source.sheet, r, c));
+                    writes.push((target, r, c, content, style));
+                }
+            }
+        }
+        for (target, row, col, content, style) in writes {
+            self.record(target, row, col);
+            match content {
+                Snap::Empty => self.store(target, row, col, None),
+                Snap::Value(v) => self.store(target, row, col, Some(v)),
+                Snap::Formula { expr, src, fmt } => self.put_formula(target, row, col, expr, src, fmt, None),
+            }
+            if let Some(origin) = style { self.restyle(target, row, col, origin); }
+            self.pending.push((target, row, col));
+        }
+        for (sheet, flag) in &mut flags {
+            let case = self.sheets[*sheet as usize].scenario.as_mut().unwrap();
+            std::mem::swap(&mut case.active, flag);
+        }
+        Ok(self.finish_changes(|changes| Step::Scenario { flags, changes }))
     }
 
     pub fn rename_sheet(&mut self, sheet:u16, name:&str) -> Result<usize,String> {
@@ -3196,6 +3282,14 @@ impl Workbook {
                     None=>self.frame_edits.remove(&key),
                 };
                 (Step::Frame {key,before:previous},0)
+            }
+            Step::Scenario { mut flags, changes } => {
+                for (index, state) in &mut flags {
+                    let scenario = self.sheets[*index as usize].scenario.as_mut().unwrap();
+                    std::mem::swap(&mut scenario.active, state);
+                }
+                let changes = self.apply(changes);
+                (Step::Scenario { flags, changes }, self.recalc())
             }
             Step::RenameSheet { sheet,name } => {
                 let old=self.sheets[sheet as usize].name.clone();
