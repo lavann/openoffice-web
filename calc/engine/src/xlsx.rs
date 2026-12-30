@@ -667,6 +667,9 @@ fn read_validation(
     let rule = Rc::new(ValidationRule {
         condition,
         alert,
+        show_help: flag("showInputMessage"),
+        help_title: xml::attr(attrs, "promptTitle").unwrap_or_default().into_owned(),
+        help_text: xml::attr(attrs, "prompt").unwrap_or_default().into_owned(),
         title: xml::attr(attrs, "errorTitle").unwrap_or_default().into_owned(),
         message: xml::attr(attrs, "error").unwrap_or_default().into_owned(),
         base: Some((sheet, first_area.r1, first_area.c1)),

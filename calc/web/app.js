@@ -875,11 +875,12 @@
     const authored = info.validations?.[key];
     let validation = details?.validation;
     if (authored !== undefined) {
-      const [rule, mode = 'stop', title, message, base, allowEmpty = true, listDisplay = 'unsorted'] =
+      const [rule, mode = 'stop', title, message, base, allowEmpty = true, listDisplay = 'unsorted',
+        showHelp = false, helpTitle = '', helpText = ''] =
         Array.isArray(authored) ? authored : [authored];
       validation = rule ? {
         rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
-        allowEmpty, listDisplay, stop: mode === 'stop', authored: true, base,
+        showHelp, helpTitle, helpText, allowEmpty, listDisplay, stop: mode === 'stop', authored: true, base,
         advice: mode === 'information' || mode === 'warning' ? mode : '',
         entries: rule.startsWith('cell-content-is-in-list(')
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
@@ -1337,6 +1338,9 @@
     if (input.startsWith('=')) label.push('Formula ' + input);
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
     if (comment) label.push('Comment ' + comment);
+    if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
+      label.push([validation.helpTitle,validation.helpText].filter(Boolean).join('. '));
+    }
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
     const id = 'cell-' + sheet + '-' + r + '-' + c;
     // Chromium and AT-SPI may retain the physical indices of a reused
@@ -1528,6 +1532,10 @@
     const { comment, validation } = cellDetails(sel.r, sel.c);
     $('comment').textContent = comment ? 'Edit comment' : 'Comment';
     $('comment').title = comment || 'Add a comment to this cell';
+    const showHelp = validation?.showHelp && (validation.helpTitle || validation.helpText);
+    $('inputHelpTitle').textContent = showHelp ? validation.helpTitle || '' : '';
+    $('inputHelpText').textContent = showHelp ? validation.helpText || '' : '';
+    $('inputHelp').hidden = !showHelp;
     editor.title = validation?.message || validation?.rule || '';
     fbar.title = editor.title;
     const request = ++activeRequest;
@@ -6843,6 +6851,10 @@
     listDisplay.value = current?.listDisplay || 'unsorted';
     alertMode.value = current?.mode || 'stop';
     alertTitle.value = current?.title || '';
+    $('validationHelp').open = !!current?.showHelp;
+    $('helpEnabled').checked = !!current?.showHelp;
+    $('helpTitle').value = current?.helpTitle || '';
+    $('helpText').value = current?.helpText || '';
     alertText.value = current?.message || '';
     const limits = /cell-content-is-between\(([^;,]+)[;,]([^)]+)\)/.exec(current?.rule || '');
     $('validationTitle').textContent = 'Validation for ' + nameBox.value;
@@ -7014,8 +7026,13 @@
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
         if (!rule) return send('wb_validation', enc.encode(''), ...bounds);
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
-        const options = mode | (allowEmpty.checked ? 0 : 4) | (listDisplay.selectedIndex << 3);
-        const bytes = enc.encode([rule, alertTitle.value, alertText.value].join('\n'));
+        const enabled = $('helpEnabled').checked;
+        const help = $('helpTitle').value, guidance = $('helpText').value;
+        const hasHelp = !!(enabled || help || guidance);
+        const options = mode | (allowEmpty.checked ? 0 : 4) | (listDisplay.selectedIndex << 3)
+          | (hasHelp ? 32 : 0) | (enabled ? 64 : 0);
+        const error = [rule, alertTitle.value, alertText.value].join('\n');
+        const bytes = enc.encode(hasHelp ? [error,help,guidance].join('\0') : error);
         return send('wb_numeric_validation', bytes, ...bounds, options);
       });
       scroller.focus();

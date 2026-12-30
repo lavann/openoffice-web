@@ -31,6 +31,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show input guidance](calc/README.md#input-help) on selecting validated
+  cells. Keep prompts separate from error alerts in ODS.
+
 - [Validate a multi-cell text paste](calc/README.md#custom-validation)
   against the proposed inputs and their recalculated results.
 
