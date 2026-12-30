@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Expose invalid data in the focused cell and Cell details](calc/README.md#review-invalid-data)
+  without requiring a visual marker.
+
 - [Copy a validation rule from another cell](calc/README.md#copy-a-validation-rule)
   without replacing the contents of the destination.
 

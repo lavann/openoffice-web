@@ -194,6 +194,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #cellInfo { width:min(480px,94vw); }
 #cellInfoBody { display:grid; grid-template-columns:minmax(80px,30%) minmax(0,1fr); gap:0 12px; }
 #cellInfoBody dt, #cellInfoBody dd { margin:0; padding:9px 0; border-bottom:1px solid #dce6e0; overflow-wrap:anywhere; white-space:pre-wrap; }
+#cellInfoBody dd.outsideRule { font-weight:600; color:#a3261d; }
 #cellInfoBody dt { color:#215c48; font-weight:600; }
 #cellInfoBody .expression { font-family:Consolas,monospace; }
 #inspectCell { border:0; padding:0 8px; color:#146446; background:#f5f8f6; font:inherit; }

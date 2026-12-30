@@ -1397,7 +1397,15 @@
     return labels;
   }
 
-  function describeCell(input, value, selection, comment, validation) {
+  async function validationState(r,c,cells) {
+    const rows=[{begin:r,end:r+1,visible:[[r,r+1]]}];
+    const audit={checked:0,skipped:0};
+    const invalid=await invalidCells(cells,rows,[{begin:c,end:c+1}],audit);
+    if (!audit.checked || audit.skipped) return 'Not checked';
+    return invalid.has(r*MAX_COL+c) ? 'Invalid data' : 'Within rule';
+  }
+
+  function describeCell(input, value, selection, comment, validation, state) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
     const address = (row, column) => colName(column) + (row + 1);
@@ -1414,6 +1422,8 @@
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
       label.push(validation.helpTitle,validation.helpText);
     }
+    if (state==='Invalid data') label.push(state);
+    if (state==='Not checked') label.push('Validation not checked');
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
     const locked=cellLocked();
     if (locked) label.push('Locked');
@@ -1435,13 +1445,17 @@
       cell.setAttribute('aria-colindex', String(c + 1));
     }
     if (changed) cell.setAttribute('aria-label',description);
+    if (state==='Invalid data') {
+      if (cell.getAttribute('aria-invalid')!=='true') cell.setAttribute('aria-invalid','true');
+    }
+    else cell.removeAttribute('aria-invalid');
     if (cell.getAttribute('aria-readonly')!==String(locked)) cell.setAttribute('aria-readonly',String(locked));
     if (moved) {
       previous.replaceWith(row);
       scroller.setAttribute('aria-activedescendant',id);
     }
     if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,
-      images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
+      state==='Invalid data' || images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
   // Give users a stable, selectable reading surface independently of
@@ -1488,6 +1502,12 @@
     const report=reportViews.find(v=>v && v.source===sheet && r>=v.r && r<=v.bottom && c>=v.c && c<=v.right);
     if (report) add('Pivot table',report.name);
     const {comment,validation}=cellDetails(r,c);
+    if (validation) {
+      const state=await validationState(r,c,cells);
+      if (version!==documentVersion || owner!==sheet || request!==activeRequest ||
+          editing || document.querySelector('dialog[open]')) return;
+      add('Rule check',state,state==='Invalid data'?'outsideRule':'');
+    }
     if (comment) add('Comment',comment);
     for (const image of anchoredImageLabels(r,c)) add('Picture',image);
     if (validation) {
@@ -1695,8 +1715,10 @@
           fbar.value = text;
           const key = sel.r * MAX_COL + sel.c;
           const active = new Map();
-          screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(() => {
-            if (request === activeRequest && !editing) describeCell(text, active.get(key)?.text, selection, comment, validation);
+          screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(async() => {
+            if (request!==activeRequest || editing) return;
+            const state=validation ? await validationState(sel.r,sel.c,active) : null;
+            if (request === activeRequest && !editing) describeCell(text, active.get(key)?.text, selection, comment, validation,state);
           });
           inputReady = true;
         }
