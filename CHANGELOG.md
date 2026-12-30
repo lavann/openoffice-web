@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Goal Seek, Solver and validation previews now use the selected calculation
+  setting and account for the sheet positions of newly captured scenarios.
+
 - Keep all eight main tool groups in view at 1,910 pixels after adding
   column controls, while retaining the scroll arrows on narrower screens.
 

@@ -5882,3 +5882,25 @@ fn d212_capture_inputs_before_and_after_reopening_two_worksheets() {
     assert_eq!(show(&back,"C1"),"9");
     assert!(back.capture_scenario(Area{c2:2,..area},"Computed","").is_err());
 }
+
+#[test]
+fn s13_preview_calculations_share_the_document_profile_and_scenario_positions() {
+    let mut wb=Workbook::new();
+    let a=Area { sheet:0,r1:0,r2:0,c1:0,c2:0 };
+    let b=Area { c1:1,c2:1,..a };
+    set(&mut wb,"A1","5");
+    set(&mut wb,"B1","=A1+SHEETS()+(ROUND(BESSELK(1;0)*1000000000;0)-421024442)");
+    wb.set_openoffice_417(true);
+    wb.capture_scenario(a,"Initial","").unwrap();
+    let history=wb.history();
+    assert_eq!(show(&wb,"B1"),"7");
+    assert!(wb.validate_formula(a,"[.B1]=12",(0,0),"10",false).is_ok());
+    assert!(wb.validate_formula(a,"[.B1]=12",(0,0),"15",false).is_err());
+    let (input,result)=wb.goal_seek(b,a,12.0).unwrap();
+    assert!((input-10.0).abs()<1e-9 && (result-12.0).abs()<1e-9);
+    assert_eq!(show(&wb,"A1"),"5");
+    assert_eq!(wb.history(),history);
+    wb.set_openoffice_417(false);
+    let (input,result)=wb.goal_seek(b,a,12.0).unwrap();
+    assert!((input-14.0).abs()<1e-9 && (result-12.0).abs()<1e-9);
+}
