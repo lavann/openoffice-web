@@ -1936,6 +1936,7 @@
     const where = (s,r,c,y,x) => info.sheets[s].name + '.' + address(r,c) +
       (r === y && c === x ? '' : ':' + address(y,x));
     $('pasteForm').reset();
+    say('Choose how to paste the copied selection.');
     const target = () => $('pasteTranspose').checked
       ? [r1 + cols - 1, c1 + rows - 1] : [r1 + rows - 1, c1 + cols - 1];
     const update = () => {
@@ -1970,13 +1971,20 @@
         for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
           if (cellDetails(r,c).validation) throw new Error('The destination contains validation rules. Nothing changed.');
         }
-        const n = await run('Pasted special', () => call('wb_paste_special',
-          from.sheet,from.r1,from.c1,from.r2,from.c2,owner,r1,c1,mode,transpose,skip));
-        if (n < 0) throw new Error(msg.textContent);
+        // Announce completion only after restoring the final selection and
+        // focus. An early success can overwrite a newly typed destination.
+        const start = performance.now();
+        const { result, text } = await call('wb_paste_special',
+          from.sheet,from.r1,from.c1,from.r2,from.c2,owner,r1,c1,mode,transpose,skip);
+        if (result < 0) throw new Error(text);
+        if (version !== documentVersion || owner !== sheet) return;
+        await refresh();
+        if (version !== documentVersion || owner !== sheet || !pasteDialog.open) return;
         pasteDialog.close();
         select(r1,c1,false,true);
         if (r2 !== r1 || c2 !== c1) select(r2,c2,true,true);
         scroller.focus();
+        say('Pasted special and recalculated ' + int(result) + ' formulas in ' + ms(performance.now() - start) + '.');
       } catch (error) { $('pasteIssue').textContent = error.message; }
       finally { apply.disabled = false; }
     };
