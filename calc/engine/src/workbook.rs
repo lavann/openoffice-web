@@ -2512,6 +2512,66 @@ impl Workbook {
         else {Err("The validation formula must return TRUE.".into())}
     }
 
+    /// Exhaustive bounded search on an isolated copy. Return no partial optimum.
+    pub fn solve_integers(&self, objective:Area, variables:Area, constraint:Area, lo:i32, hi:i32,
+        limit:f64, comparison:u32, minimize:bool) -> Result<(Vec<i32>,f64,f64),String> {
+        let sheet=variables.sheet;
+        if objective.sheet!=sheet || constraint.sheet!=sheet || !objective.is_cell() || !constraint.is_cell()
+            || variables.r1>variables.r2 || variables.c1>variables.c2
+            || (variables.r2-variables.r1) as u64+(variables.c2-variables.c1) as u64>1
+            || hi<lo || !limit.is_finite() || comparison>2 {
+            return Err("Use one or two adjacent inputs, ordered integer bounds and a numeric constraint.".into());
+        }
+        let span=hi as i64-lo as i64+1;
+        if span>10000 || !variables.is_cell() && span*span>10000 {
+            return Err("Reduce the bounds to at most 10,000 combinations.".into());
+        }
+        let trials=if variables.is_cell() {span} else {span*span};
+        if self.cell_count()>250_000 || self.formulas.len() as i64*trials>2_000_000 {
+            return Err("Reduce the bounds or workbook size for this search.".into());
+        }
+        let Some(Cell::Formula(_))=self.cell(sheet,objective.r1,objective.c1) else {
+            return Err("Choose a formula for the objective.".into());
+        };
+        let mut inputs=Vec::new();
+        self.check_array_edit(variables)?;
+        for row in variables.r1..=variables.r2 {
+            for col in variables.c1..=variables.c2 {
+                self.check_editable(sheet,row,col)?;
+                let fmt=match self.cell(sheet,row,col) {
+                    Some(Cell::Num(_,f)) if *f!=Fmt::Bool=>*f,
+                    None=>Fmt::General,
+                    _=>return Err("Changing cells must contain numbers or be empty.".into()),
+                };
+                inputs.push((row,col,fmt));
+            }
+        }
+        let mut trial=self.calculation_copy();
+        let unstable=trial.closure_of(&|f| f.expr.is_volatile() || f.expr.has_unsupported() || f.src.is_some());
+        for at in [objective,constraint] {
+            if let Some(Cell::Formula(id))=trial.cell(sheet,at.r1,at.c1) {
+                if unstable[*id as usize] {return Err("Solver needs stable, supported formulas.".into());}
+            }
+        }
+        let mut best:Option<(Vec<i32>,f64,f64)>=None;
+        for i in 0..trials {
+            let choice=[lo+(i%span) as i32,lo+(i/span) as i32];
+            for (&(row,col,fmt),x) in inputs.iter().zip(choice) {
+                trial.store(sheet,row,col,Some(Cell::Num(x as f64,fmt)));
+                trial.pending.push((sheet,row,col));
+            }
+            trial.recalculate(false);
+            let (Value::Num(y),Value::Num(value))=(trial.value_at(sheet,objective.r1,objective.c1),trial.value_at(sheet,constraint.r1,constraint.c1))
+                else {return Err("The objective and constraint must stay numeric throughout the search.".into());};
+            if !y.is_finite() || !value.is_finite(){return Err("Non-finite result. Check the search bounds.".into());}
+            let allowed=match comparison {0=>value<=limit,1=>value>=limit,_=>value==limit};
+            if allowed && best.as_ref().is_none_or(|b| if minimize {y<b.1} else {y>b.1}) {
+                best=Some((choice[..inputs.len()].to_vec(),y,value));
+            }
+        }
+        best.ok_or_else(||"No feasible combination. Nothing changed.".into())
+    }
+
     // Goal Seek works on calculation state only. Trials must not consume an undo
     // step, disturb the random stream, or change a workbook that the user cancels.
     pub fn goal_seek(&self, formula: Area, variable: Area, target: f64) -> Result<(f64, f64), String> {

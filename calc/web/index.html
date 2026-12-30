@@ -82,6 +82,7 @@
       </div>
       <div class="tool-row">
         <button id="insertChart" type="button">Insert chart</button>
+        <button id="solver" type="button">Solver</button>
         <button id="goalSeek" type="button" title="Find an input for a target result">Goal Seek</button>
         <button id="charts" type="button" hidden>Charts</button>
       </div>
@@ -215,6 +216,25 @@
       <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
+  </form>
+</dialog>
+<dialog id="solverDialog" class="author" aria-labelledby="solverTitle">
+  <form id="solverForm">
+    <h2 id="solverTitle">Integer solver</h2>
+    <div class="solverFields">
+      <label>Objective cell <input id="solveObjective" required placeholder="C1"></label>
+      <label>Goal <select id="solveMode"><option value="0">Maximise</option><option value="1">Minimise</option></select></label>
+      <label class="solverWide">Changing cells <input id="solveInputs" required placeholder="A1:B1"></label>
+      <label>Lowest integer <input id="solveLow" type="number" value="0" required step="1" min="-2147483648" max="2147483647"></label>
+      <label>Highest integer <input id="solveHigh" type="number" value="10" required step="1" min="-2147483648" max="2147483647"></label>
+      <label>Constraint cell <input required id="solveConstraint" placeholder="D1"></label>
+      <label>Condition <select id="solveComparison"><option value="0">At most</option><option value="1">At least</option><option value="2">Equal to</option></select></label>
+      <label>Limit <input required id="solveLimit" type="number" step="any"></label>
+    </div>
+    <p>Choose one or two adjacent inputs. Test up to 10,000 integer combinations within the same bounds.</p>
+    <p id="solveResult" role="status"></p>
+    <footer><button type="button" id="solveCancel">Cancel</button><button id="solvePreview">Preview</button>
+      <button type="button" class="primary" id="solveApply" disabled>Apply</button></footer>
   </form>
 </dialog>
 <dialog id="combineDialog" class="author" aria-labelledby="combineTitle">
