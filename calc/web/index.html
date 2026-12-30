@@ -87,6 +87,10 @@
         <button id="charts" type="button" hidden>Charts</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="scenarioLabel">
+      <span class="tool-label" id="scenarioLabel">Scenarios</span>
+      <div class="tool-row"><button type="button" id="scenarioPicker" hidden>Switch scenario…</button></div>
+    </div>
     <div class="tool-card" role="group" aria-labelledby="filtersTools">
       <span class="tool-label" id="filtersTools">Filters</span>
       <div class="tool-row">
@@ -221,6 +225,18 @@
       <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
+  </form>
+</dialog>
+<dialog class="author" id="scenarioDialog" aria-labelledby="scenarioTitle">
+  <form id="scenarioForm">
+    <h2 id="scenarioTitle">Saved scenarios</h2>
+    <label>Scenario <select id="scenarioChoice"></select></label>
+    <p id="scenarioComment"></p>
+    <p id="scenarioRanges"></p>
+    <p id="scenarioNotice"></p>
+    <p role="status" id="scenarioStatus"></p>
+    <footer><button id="scenarioCancel" type="button">Cancel</button>
+      <button id="scenarioApply" class="primary">Apply scenario</button></footer>
   </form>
 </dialog>
 <dialog id="solverDialog" class="author" aria-labelledby="solverTitle">

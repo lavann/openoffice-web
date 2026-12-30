@@ -5157,3 +5157,32 @@ fn engineering_scalars_keep_sign_and_boundary_values() {
         assert_eq!(show(&wb,"A1"),expected,"{formula}");
     }
 }
+
+#[test]
+fn saved_scenarios_switch_recalculate_and_restore_the_active_flag() {
+    let xml=r#"<office:document-content><office:body><office:spreadsheet>
+        <table:table table:name="Budget"><table:table-row>
+        <table:table-cell office:value-type="float" office:value="2"/>
+        <table:table-cell table:formula="of:=[.A1]*3" office:value-type="float" office:value="6"/>
+        </table:table-row></table:table>
+        <table:table table:name="Low"><table:scenario table:is-active="true" table:scenario-ranges="Low.A1" table:copy-back="true"/>
+        <table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row></table:table>
+        <table:table table:name="High"><table:scenario table:is-active="false" table:scenario-ranges="High.A1" table:copy-back="false"/>
+        <table:table-row><table:table-cell office:value-type="float" office:value="7"/></table:table-row></table:table>
+        </office:spreadsheet></office:body></office:document-content>"#;
+    let data=package(xml);
+    let mut wb=ods::load(&data).unwrap().wb;
+    set(&mut wb,"A1","4");
+    assert!(wb.switch_scenario(1,2).is_err());
+    wb.switch_scenario(0,2).unwrap();
+    assert_eq!(show(&wb,"B1"),"21");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"B1"),"12");
+    wb.redo().unwrap();
+    let out=ods::save_patched(&mut wb,&ods::Original{package:data,sheets:3}).unwrap();
+    let mut saved=ods::load(&out).unwrap().wb;
+    saved.switch_scenario(0,1).unwrap();
+    assert_eq!(show(&saved,"B1"),"12");
+    saved.switch_scenario(0,2).unwrap();
+    assert_eq!(show(&saved,"B1"),"21");
+}

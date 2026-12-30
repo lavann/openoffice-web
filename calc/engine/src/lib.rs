@@ -462,6 +462,17 @@ pub extern "C" fn wb_info() {
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if let Some(case) = &sh.scenario {
+                s.push_str(&format!(",\"scenario\":{{\"base\":{},\"active\":{},\"copyBack\":{},\"comment\":",
+                    case.base,case.active,case.copy_back));
+                json_string(&case.comment,&mut s);
+                s.push_str(",\"ranges\":[");
+                for (j,a) in case.ranges.iter().enumerate() {
+                    if j>0 {s.push(',');}
+                    s.push_str(&format!("[{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
+                }
+                s.push_str("]}");
+            }
             if wb.merge_edits.iter().any(|(a,_)| a.sheet==i as u16) {
                 s.push_str(",\"mergedRanges\":[");
                 for (j,a) in wb.merged_ranges(i as u16).iter().enumerate() {
@@ -1467,6 +1478,15 @@ pub unsafe extern "C" fn wb_replace_text(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u
 }
 
 /// Calculate a candidate only. Applying it is a normal, validated edit.
+#[no_mangle]
+pub extern "C" fn wb_scenario(sheet:u32, scenario:u32) -> i32 {
+    count_or_error(WB.with(|wb| {
+        let base=u16::try_from(sheet).map_err(|_| "Invalid sheet.")?;
+        let index=u16::try_from(scenario).map_err(|_| "Invalid scenario.")?;
+        wb.borrow_mut().switch_scenario(base,index)
+    }))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_solve(sheet:u32,r:u32,c:u32,r1:u32,c1:u32,r2:u32,c2:u32,cr:u32,cc:u32,
     lo:i32,hi:i32,limit:f64,comparison:u32,minimize:u32)->i32 {

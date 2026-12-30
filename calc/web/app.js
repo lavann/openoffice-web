@@ -365,6 +365,9 @@
     pictureCache.clear();
     sheetChartImages.clear();
     if (sheet >= info.sheets.length) sheet = 0;
+    if (info.sheets[sheet].scenario) sheet = info.sheets[sheet].scenario.base;
+    $('scenarioPicker').hidden = !info.sheets.some(item => item.scenario?.base === sheet);
+    $('scenarioPicker').disabled = info.sheets[sheet].protected;
     if (!resizing) {
       widths.clear();
       for (const [index, column, width] of info.widths) widths.set(index + ':' + column, width);
@@ -373,6 +376,7 @@
     updateDisplay();
     tabs.replaceChildren();
     info.sheets.forEach((s, i) => {
+      if (s.scenario) return;
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = s.name + (s.protected ? ' (protected)' : '');
@@ -3675,6 +3679,7 @@
     const list = $('printSheets');
     list.replaceChildren();
     info.sheets.forEach((current,i) => {
+      if (current.scenario) return;
       const label = document.createElement('label'), input = document.createElement('input');
       input.type = 'checkbox';
       input.value = i;
@@ -3871,6 +3876,48 @@
       status.textContent = error.message;
     } finally {
       apply.disabled = false;
+    }
+  };
+
+  const scenarioDialog = $('scenarioDialog'), scenarioChoice = $('scenarioChoice');
+  $('scenarioPicker').onclick = async () => {
+    await finishEdit();
+    const entries = info.sheets.flatMap((item, index) => item.scenario?.base === sheet
+      ? [new Option(item.name + (item.scenario.active ? ' (active)' : ''), String(index))] : []);
+    if (!entries.length) return;
+    scenarioChoice.replaceChildren(...entries);
+    const active = entries.find(entry => info.sheets[Number(entry.value)].scenario.active);
+    if (active) scenarioChoice.value = active.value;
+    scenarioChoice.onchange();
+    scenarioDialog.showModal();
+    scenarioChoice.focus();
+  };
+  scenarioChoice.onchange = () => {
+    const data = info.sheets[Number(scenarioChoice.value)].scenario;
+    const address = (r,c) => colName(c) + (r + 1);
+    $('scenarioComment').textContent = data.comment;
+    $('scenarioRanges').textContent = 'Changing cells: ' + data.ranges.map(([r,c,y,x]) =>
+      address(r,c) + (r === y && c === x ? '' : ':' + address(y,x))).join(', ');
+    const copyBack = info.sheets.filter(item => item.scenario?.base === sheet &&
+      item.scenario.active && item.scenario.copyBack).map(item => item.name);
+    $('scenarioNotice').textContent = copyBack.length
+      ? 'Switching overlapping ranges saves current inputs back to ' + copyBack.join(', ') + '.'
+      : 'Switching replaces the inputs in these cells. Undo restores them.';
+    $('scenarioStatus').textContent = !data.ranges.length ? 'This scenario has no readable ranges.' : '';
+    $('scenarioApply').disabled = data.active || !data.ranges.length;
+  };
+  $('scenarioCancel').onclick = () => scenarioDialog.close();
+  $('scenarioForm').onsubmit = async event => {
+    event.preventDefault();
+    if ($('scenarioApply').disabled) return;
+    const index = Number(scenarioChoice.value), owner = sheet;
+    const title = info.sheets[index].name;
+    $('scenarioApply').disabled = true;
+    const count = await run('Applied scenario ' + title, () => call('wb_scenario', owner, index));
+    if (count >= 0) scenarioDialog.close();
+    else {
+      $('scenarioStatus').textContent = msg.textContent;
+      $('scenarioApply').disabled = false;
     }
   };
 

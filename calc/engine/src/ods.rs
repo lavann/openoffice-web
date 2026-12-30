@@ -390,6 +390,23 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                         sheet = Some(idx);
                     }
                 }
+                "table:scenario" if sheet.is_some_and(|i| i > 0) => {
+                    let index = sheet.unwrap();
+                    let base = wb.sheets[index as usize - 1].scenario.as_ref().map_or(index - 1, |s| s.base);
+                    let source = xml::attr(attrs,"table:scenario-ranges").unwrap_or_default();
+                    let ranges = split_outside_quotes(&source,' ').into_iter().filter(|s| !s.is_empty())
+                        .map(|value| chart_local_area(&wb,value).filter(|a| a.sheet == index)
+                            .map(|a| Area {sheet:base,..a})).collect::<Option<Vec<_>>>().unwrap_or_default();
+                    let flag = |name:&str, default:bool| xml::attr(attrs,name).map_or(default, |v| matches!(&*v,"1"|"true"));
+                    wb.sheets[index as usize].scenario = Some(crate::workbook::Scenario {
+                        base, ranges, active:flag("table:is-active",false),
+                        copy_back:flag("table:copy-back",true),
+                        copy_styles:flag("table:copy-styles",true),
+                        copy_formulas:flag("table:copy-formulas",true),
+                        comment:xml::attr(attrs,"table:comment").unwrap_or_default().into_owned(),
+                    });
+                    if !empty {rd.skip()?;}
+                }
                 "table:table-row" if sheet.is_some() => {
                     let repeat: u32 = xml::attr(attrs, "table:number-rows-repeated")
                         .and_then(|v| v.parse().ok())
@@ -4989,6 +5006,18 @@ fn patch_content(
                         copied = rd.pos();
                     }
                     table_done = true;
+                }
+            }
+            Ev::Start { name: "table:scenario", attrs, empty } if sheet.is_some() => {
+                if let Some(case) = wb.sheets.get(sheet.unwrap()).and_then(|sh| sh.scenario.as_ref()) {
+                    let active = matches!(xml::attr(attrs,"table:is-active").as_deref(),Some("true"|"1"));
+                    if active != case.active {
+                        out.push_str(&xml[copied..at]);
+                        start_tag("table:scenario",attrs,&|k| k=="table:is-active",&mut out);
+                        attr("table:is-active",if case.active {"true"} else {"false"},&mut out);
+                        out.push_str(if empty {"/>" } else {">"});
+                        copied = rd.pos();
+                    }
                 }
             }
             Ev::Start { name: "table:table-column", attrs, empty } if sheet.is_some() => {
