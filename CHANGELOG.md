@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Added [local workbook recovery](calc/README.md#recover-an-interrupted-workbook)
+  with opt-in copies, restore after reopening and deliberate deletion.
 - Select a [pivot amount](calc/README.md#inspect-a-pivot-total) to inspect
   and export the contributing records from the Analyse view.
 - Insert local [PNG and JPEG images](calc/README.md#insert-an-image) at a cell

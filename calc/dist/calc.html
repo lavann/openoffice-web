@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-3ywk1LwRlR86oIz9rwD0Y8kiK2o6zZRmuNPXMhg0fyc=' 'wasm-unsafe-eval'; style-src 'sha256-JkAPlgoPJjM9K3PEboaaZk05uf3N2+SmiVWeTfK/cNg='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-fCSJ5cDmX/TtOygauoFxLKWCXAAdBcoLMCDrPRnEOZw=' 'wasm-unsafe-eval'; style-src 'sha256-XZPrYXF6ZMMSppqaR/OMwmugyhV/5vrFovS91Uy8QxI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -275,8 +275,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 .cell-heading { grid-column: 1 / -1; }
-#picture, #cellStyles, #printCells, #editRules, #mergeCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover { text-decoration: underline; }
+#recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
@@ -429,6 +429,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #detailRows { width:100%; border-collapse:collapse; }
 #detailRows :is(td,th) { border:1px solid #d6e0d9; padding:6px 9px; text-align:left; }
 #detailRows th { background:#e5f1eb; position:sticky; top:0; }
+
+#recoveryList { padding: 0; list-style: none; }
+#recoveryList li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block: 8px; border-top: 1px solid #dce6e0; }
+#recoveryList li span { flex: 1 1 200px; overflow-wrap: anywhere; }
+#recoveryStatus { color: #18553e; font-weight: 600; }
+@media(max-width: 400px) { .tool-card #recover { font-size: 11px; padding: 0 2px; } }
 </style>
 </head>
 <body>
@@ -438,6 +444,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <strong id="brand">Calc</strong>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
+        <button type="button" id="recover" title="Browse local recovery copies">Recovery…</button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
         <button id="new" type="button">New</button>
@@ -653,6 +660,18 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   </form>
 </dialog>
 <input type="file" id="pictureInput" accept="image/png,image/jpeg" hidden>
+<dialog class="author" id="recoveryDialog" aria-labelledby="recoveryTitle">
+  <h2 id="recoveryTitle">Workbook recovery</h2>
+  <p>Keep a local copy of this workbook in this browser profile. Anyone with access to this profile can read it. Changes are copied after a short pause. Uncommitted typing and undo history are excluded.</p>
+  <p>Copies stay here until deleted or browser storage is cleared. Keep saving your own ODS file.</p>
+  <p id="recoveryStatus" role="status"></p>
+  <div class="checks">
+    <button type="button" id="enableRecovery" class="primary">Enable for this workbook</button>
+    <button type="button" id="stopRecovery" hidden>Stop automatic copies</button>
+  </div>
+  <ul id="recoveryList"></ul>
+  <footer><button type="button" id="recoveryClose">Close</button></footer>
+</dialog>
 <dialog class="author" id="pictureDialog" aria-labelledby="pictureHeading">
   <form id="pictureForm">
     <h2 id="pictureHeading">Insert image <small id="pictureAnchor"></small></h2>
@@ -3861,6 +3880,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     $('redo').disabled = !info.redo;
     layout();
     showActive();
+    if (recoveryKey) recoverySnapshot();
   }
 
   // Sizes the scroll area to the used range plus some room, scaling when it would be too tall.
@@ -5257,7 +5277,125 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
   });
 
+  // Recovery is explicitly enabled per document. Each session owns a distinct
+  // key so a second tab cannot replace a previous workbook's snapshot.
+  const recoveryDialog = $('recoveryDialog');
+  let recoveryKey=null, recoveryTimer=0, savedAt='', recoveryRevision=0, pendingSnapshot=Promise.resolve();
+  function recoveryStore(mode, op) {
+    return new Promise((resolve,reject)=>{
+      const open=indexedDB.open('HartOfficeCalcRecovery',1);
+      open.onupgradeneeded=()=>open.result.createObjectStore('copies',{keyPath:'key'});
+      open.onerror=()=>reject(open.error);
+      open.onblocked=()=>reject(new Error('Local storage is busy. Close other recovery windows.'));
+      open.onsuccess=()=>{
+        const db=open.result;
+        try {
+          const tx=db.transaction('copies',mode);
+          const request=op(tx.objectStore('copies'));
+          tx.oncomplete=()=>{ db.close();resolve(request.result); };
+          tx.onabort=()=>{ db.close();reject(tx.error || new Error('Recovery storage failed.')); };
+        } catch(error) { db.close();reject(error); }
+      };
+    });
+  }
+  function stopRecovery() {
+    recoveryKey=null;
+    savedAt='';
+    recoveryRevision++;
+    clearTimeout(recoveryTimer);
+    $('recover').textContent='Recovery…';
+    $('recover').title='Browse local recovery copies';
+  }
+  function recoverySnapshot(now=false) {
+    if (!recoveryKey) return;
+    const key=recoveryKey, rev=++recoveryRevision, version=documentVersion;
+    clearTimeout(recoveryTimer);
+    $('recover').textContent='Saving…';
+    function snapshot() {
+      const current=()=>key===recoveryKey && version===documentVersion && rev===recoveryRevision;
+      pendingSnapshot=pendingSnapshot.then(async()=>{
+        if (!current()) return;
+        const {result,text,bytes}=await call('wb_save');
+        if (!current()) return;
+        if (!result || !bytes) throw new Error(text || 'Unable to create a recovery copy.');
+        const when=Date.now();
+        await recoveryStore('readwrite',store=>store.put({key,when,name:fileName,bytes}));
+        if (!current()) return;
+        savedAt=new Date(when).toLocaleTimeString();
+        $('recover').textContent='Copy saved';
+        $('recover').title='Local recovery copy at '+savedAt;
+        if (recoveryDialog.open) await showCopies();
+      }).catch(error=>{
+        if (!current()) return;
+        $('recover').textContent='Retry…';
+        $('recoveryStatus').textContent=error.message;
+        say('Could not save a local recovery copy. Save your workbook. '+error.message,true);
+      });
+      return pendingSnapshot;
+    }
+    if (now) return snapshot();
+    recoveryTimer=setTimeout(snapshot,1100);
+  }
+  function recoveryButtons() {
+    $('enableRecovery').textContent=recoveryKey?'Update copy now':'Enable for this workbook';
+    $('stopRecovery').hidden=!recoveryKey;
+    $('recoveryStatus').textContent=recoveryKey ? savedAt ? 'Last copy at '+savedAt+'.' : 'Preparing the first copy…'
+      : 'Automatic recovery is off for this workbook.';
+  }
+  async function showCopies() {
+    recoveryButtons();
+    const list=$('recoveryList');
+    const keys=await recoveryStore('readonly',store=>store.getAllKeys());
+    if (!recoveryDialog.open) return;
+    list.replaceChildren();
+    if (!keys.length) list.textContent='No recovery copies in this browser.';
+    for (const key of keys.reverse()) {
+      const record=await recoveryStore('readonly',store=>store.get(key));
+      if (!record || !recoveryDialog.open) continue;
+      const row=document.createElement('li'), title=document.createElement('span');
+      title.textContent=record.name+' · '+new Date(record.when).toLocaleString()+(key===recoveryKey?' · current':'');
+      const restore=document.createElement('button'), remove=document.createElement('button');
+      restore.textContent='Restore';
+      remove.textContent='Delete';
+      restore.onclick=async()=>{
+        if (restore.textContent==='Restore') {
+          restore.textContent='Confirm restore';
+          $('recoveryStatus').textContent='Restore replaces the current view. Save any other work first.';
+          return;
+        }
+        const copy=await recoveryStore('readonly',store=>store.get(key));
+        if (!copy) { await showCopies();return; }
+        recoveryDialog.close();
+        const name=copy.name.replace(/\.ods$/i,'')+' recovered.ods';
+        await openFile(new File([copy.bytes],name,{type:MIME}));
+      };
+      remove.onclick=async()=>{
+        if (remove.textContent==='Delete') { remove.textContent='Confirm delete';return; }
+        if (key===recoveryKey) stopRecovery();
+        await pendingSnapshot;
+        await recoveryStore('readwrite',store=>store.delete(key));
+        await showCopies();
+      };
+      row.append(title,restore,remove);
+      list.append(row);
+    }
+  }
+  $('recover').onclick=async()=>{
+    await finishEdit();
+    recoveryDialog.showModal();
+    try { await showCopies(); } catch(error) { $('recoveryStatus').textContent='Local storage unavailable. '+error.message; }
+  };
+  $('enableRecovery').onclick=async()=>{
+    if (!recoveryKey) recoveryKey=Date.now()+'-'+Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-');
+    recoveryButtons();
+    await recoverySnapshot(true);
+  };
+  $('stopRecovery').onclick=()=>{ stopRecovery();showCopies(); };
+  $('recoveryClose').onclick=()=>recoveryDialog.close();
+  recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
+
   async function reset(name) {
+    stopRecovery();
     fileName = name;
     fileHandle = null;
     clip = null;

@@ -268,8 +268,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 .cell-heading { grid-column: 1 / -1; }
-#picture, #cellStyles, #printCells, #editRules, #mergeCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover { text-decoration: underline; }
+#recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
@@ -422,3 +422,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #detailRows { width:100%; border-collapse:collapse; }
 #detailRows :is(td,th) { border:1px solid #d6e0d9; padding:6px 9px; text-align:left; }
 #detailRows th { background:#e5f1eb; position:sticky; top:0; }
+
+#recoveryList { padding: 0; list-style: none; }
+#recoveryList li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block: 8px; border-top: 1px solid #dce6e0; }
+#recoveryList li span { flex: 1 1 200px; overflow-wrap: anywhere; }
+#recoveryStatus { color: #18553e; font-weight: 600; }
+@media(max-width: 400px) { .tool-card #recover { font-size: 11px; padding: 0 2px; } }
