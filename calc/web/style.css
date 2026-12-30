@@ -473,8 +473,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 .cell-heading { grid-column: 1 / -1; }
-#sizeColumns, #recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#sizeColumns:hover, #recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
+#reviewInvalid, #sizeColumns, #recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#reviewInvalid:hover, #sizeColumns:hover, #recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
@@ -615,6 +615,16 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartGeometry input { width: 100%; padding: 5px; border: 1px solid #c4d4cc; border-radius: 4px; }
 #frameGuide { position: absolute; pointer-events: none; border: 2px solid #176344; background: #19714b12; z-index: 3; }
 
+#reviewInvalid svg { display:block; }
+#reviewInvalid:hover { background:#dbede3; }
+#invalidReview { width:min(490px,94vw); }
+#invalidReview .review-range { display:flex; align-items:end; flex-wrap:wrap; gap:9px; }
+#invalidReview .review-range label { display:grid; flex:1; gap:4px; min-width:110px; }
+#invalidRange, #invalidResults { width:100%; min-width:0; box-sizing:border-box; }
+#invalidResults { height:auto; margin-top:6px; }
+#invalidResults option { padding:4px; }
+#invalidReason { overflow-wrap:anywhere; }
+#invalidStatus.error { color:#922018; }
 #sizeDialog { width:min(390px,94vw); }
 #sizeDialog footer { flex-wrap:wrap; }
 #sizePixels { width:86px; }
