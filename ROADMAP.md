@@ -21,6 +21,15 @@ The [full results](docs/calc-workflows.md#reproduce-the-openoffice-4117-comparis
 explain the two modes. The checklist measures equally weighted examples.
 It cannot establish full desktop parity.
 
+## Beyond the 80 examples
+
+[Further checks](docs/calc-workflows.md#further-checks-after-the-80-examples)
+cover formula tracing, zoom, display options, label-based consolidation,
+scenario authoring, formula view and calculation previews. The next
+compatibility checks should cover more combinations of commands, file
+round trips, accessibility and larger workbooks. Keep direct numerical
+agreement separate from command coverage and visual fidelity.
+
 ## Stages
 
 | Stage | What the user gets | How it is checked | State | Time taken |
