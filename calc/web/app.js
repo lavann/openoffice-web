@@ -1409,6 +1409,61 @@
     if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,!!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
+  // Give users a stable, selectable reading surface independently of
+  // how their assistive technology handles live region announcements.
+  const cellInfo=$('cellInfo');
+  async function inspectCell() {
+    if (!info || editing || document.querySelector('dialog[open]')) return;
+    const request=activeRequest, version=documentVersion, owner=sheet;
+    const {r,c}=sel, {r1,c1,r2,c2}=box();
+    const range=r1!==r2 || c1!==c2;
+    const cells=new Map();
+    const [entry,stats]=await Promise.all([
+      call('wb_input',owner,r,c),
+      range ? call('wb_stat',owner,r1,c1,r2,c2) : null,
+      screenCells(owner,r,c,1,1,cells,true),
+    ]);
+    if (request!==activeRequest || version!==documentVersion || owner!==sheet ||
+        editing || document.querySelector('dialog[open]')) return;
+    const address=(y,x)=>colName(x)+(y+1);
+    const body=$('cellInfoBody');
+    body.replaceChildren();
+    const add=(name,value,style='')=>{
+      const term=document.createElement('dt'), detail=document.createElement('dd');
+      term.textContent=name;
+      detail.textContent=value;
+      detail.className=style;
+      body.append(term,detail);
+    };
+    $('cellInfoTitle').textContent='Cell details · '+info.sheets[owner].name+' · '+address(r,c);
+    const cell=cells.get(r*MAX_COL+c);
+    add('Value',cell?.text || (entry.text?'Empty result':'Blank'));
+    if (entry.text.startsWith('=')) add('Formula',entry.text,'expression');
+    else if (entry.text && entry.text!==cell?.text) add('Input',entry.text);
+    const merged=mergeAt(r,c);
+    if (merged) add('Merged cells',address(merged.r,merged.c)+':'+address(merged.r+merged.down-1,merged.c+merged.across-1));
+    if (range) {
+      add('Selection',address(r1,c1)+':'+address(r2,c2));
+      const numbers=stats.text.split('\t');
+      add('Selection totals',summaryNames.map((name,i)=>name+' '+numbers[i]).join(' · '));
+    }
+    const report=reportViews.find(v=>v && v.source===sheet && r>=v.r && r<=v.bottom && c>=v.c && c<=v.right);
+    if (report) add('Pivot table',report.name);
+    const {comment,validation}=cellDetails(r,c);
+    if (comment) add('Comment',comment);
+    for (const image of anchoredImageLabels(r,c)) add('Picture',image);
+    if (validation) {
+      if (validation.showHelp && (validation.helpTitle || validation.helpText)) add('Guidance',speechText([validation.helpTitle,validation.helpText]));
+      add('Validation',validation.message || validation.rule);
+    }
+    if (info.sheets[owner].protected) add('Protection',cellLocked()?'Locked':'Unlocked');
+    clearTimeout(speechTimer);
+    cellInfo.showModal();
+  }
+  $('inspectCell').onclick=inspectCell;
+  $('cellInfoClose').onclick=()=>cellInfo.close();
+  cellInfo.onclose=()=>scroller.focus();
+
   const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
   let summaryIndex = 0, summaryValues = null;
   function showSummary() {
@@ -2402,6 +2457,11 @@
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='i') {
+      e.preventDefault();
+      inspectCell();
+      return;
+    }
     if (ctrl && !e.altKey && !e.shiftKey && (e.key === '\x60' || e.code === 'Backquote')) {
       e.preventDefault();
       displayExpressions(!formulaView);

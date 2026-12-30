@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uGsP5BcoRxUoFsZuNm0jTp2Gy4mdndfP5KN9UJtw87k=' 'wasm-unsafe-eval'; style-src 'sha256-bizMWFu7HFQtKdDeysrgekbUpiPPJZyfXgi2a554cxU='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-IDjR6O3IZoNhyx1pskSe46NK3d7FW3l/u+gbX2DnSvo=' 'wasm-unsafe-eval'; style-src 'sha256-1V8eTD8yLIK/1e53s2ZKouXbDA2/m9ptYTcQT6QLRB0='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -172,6 +172,18 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #allowedChoices, #allowedFilter { width: 100%; margin-top: 7px; font: inherit; }
 #allowedChoices option { padding: 5px; }
 #allowedCount { font-size: 12px; color: #466050; }
+#cellInfo { width:min(480px,94vw); }
+#cellInfoBody { display:grid; grid-template-columns:minmax(80px,30%) minmax(0,1fr); gap:0 12px; }
+#cellInfoBody dt, #cellInfoBody dd { margin:0; padding:9px 0; border-bottom:1px solid #dce6e0; overflow-wrap:anywhere; white-space:pre-wrap; }
+#cellInfoBody dt { color:#215c48; font-weight:600; }
+#cellInfoBody .expression { font-family:Consolas,monospace; }
+#inspectCell { border:0; padding:0 8px; color:#146446; background:#f5f8f6; font:inherit; }
+#inspectCell b {display:none;}
+@media (max-width:600px) {
+  #inspectCell span {display:none;}
+  #inspectCell b {display:block;}
+  #inspectCell {padding-inline:4px;}
+}
 #traceStart {
   border: 0; background: #f5f8f6; color: #146446; font: inherit; padding: 0 11px;
 }
@@ -802,6 +814,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   </div>
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
   <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
+  <button type="button" id="inspectCell" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+I" aria-label="Cell details" title="Cell details (Ctrl+Alt+I)"><span>Details</span><b aria-hidden="true">ⓘ</b></button>
   <button type="button" id="traceStart" aria-expanded="false" aria-controls="traceBar"
       title="Trace precedents (Shift+F7) or dependents (Shift+F5)">Trace</button>
 </div>
@@ -828,7 +841,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   </div>
   <span class="assistive" id="gridFeedback" role="status" aria-live="polite" aria-atomic="true"></span>
   <span class="assistive" id="cellSpeech" aria-hidden="true"></span>
-  <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
+  <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. Ctrl+Alt+I opens cell details. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
   <datalist id="allowedValues"></datalist>
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
@@ -884,6 +897,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <footer><button type="button" id="shiftClose">Cancel</button>
       <button type="submit" id="shiftApply" class="primary">Insert cells</button></footer>
   </form>
+</dialog>
+<dialog class="author" id="cellInfo" aria-labelledby="cellInfoTitle" aria-describedby="cellInfoBody">
+  <h2 id="cellInfoTitle">Cell details</h2>
+  <dl id="cellInfoBody"></dl>
+  <footer><button type="button" class="primary" id="cellInfoClose" autofocus>Close</button></footer>
 </dialog>
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">
   <form id="viewForm">
@@ -5589,6 +5607,61 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,!!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
+  // Give users a stable, selectable reading surface independently of
+  // how their assistive technology handles live region announcements.
+  const cellInfo=$('cellInfo');
+  async function inspectCell() {
+    if (!info || editing || document.querySelector('dialog[open]')) return;
+    const request=activeRequest, version=documentVersion, owner=sheet;
+    const {r,c}=sel, {r1,c1,r2,c2}=box();
+    const range=r1!==r2 || c1!==c2;
+    const cells=new Map();
+    const [entry,stats]=await Promise.all([
+      call('wb_input',owner,r,c),
+      range ? call('wb_stat',owner,r1,c1,r2,c2) : null,
+      screenCells(owner,r,c,1,1,cells,true),
+    ]);
+    if (request!==activeRequest || version!==documentVersion || owner!==sheet ||
+        editing || document.querySelector('dialog[open]')) return;
+    const address=(y,x)=>colName(x)+(y+1);
+    const body=$('cellInfoBody');
+    body.replaceChildren();
+    const add=(name,value,style='')=>{
+      const term=document.createElement('dt'), detail=document.createElement('dd');
+      term.textContent=name;
+      detail.textContent=value;
+      detail.className=style;
+      body.append(term,detail);
+    };
+    $('cellInfoTitle').textContent='Cell details · '+info.sheets[owner].name+' · '+address(r,c);
+    const cell=cells.get(r*MAX_COL+c);
+    add('Value',cell?.text || (entry.text?'Empty result':'Blank'));
+    if (entry.text.startsWith('=')) add('Formula',entry.text,'expression');
+    else if (entry.text && entry.text!==cell?.text) add('Input',entry.text);
+    const merged=mergeAt(r,c);
+    if (merged) add('Merged cells',address(merged.r,merged.c)+':'+address(merged.r+merged.down-1,merged.c+merged.across-1));
+    if (range) {
+      add('Selection',address(r1,c1)+':'+address(r2,c2));
+      const numbers=stats.text.split('\t');
+      add('Selection totals',summaryNames.map((name,i)=>name+' '+numbers[i]).join(' · '));
+    }
+    const report=reportViews.find(v=>v && v.source===sheet && r>=v.r && r<=v.bottom && c>=v.c && c<=v.right);
+    if (report) add('Pivot table',report.name);
+    const {comment,validation}=cellDetails(r,c);
+    if (comment) add('Comment',comment);
+    for (const image of anchoredImageLabels(r,c)) add('Picture',image);
+    if (validation) {
+      if (validation.showHelp && (validation.helpTitle || validation.helpText)) add('Guidance',speechText([validation.helpTitle,validation.helpText]));
+      add('Validation',validation.message || validation.rule);
+    }
+    if (info.sheets[owner].protected) add('Protection',cellLocked()?'Locked':'Unlocked');
+    clearTimeout(speechTimer);
+    cellInfo.showModal();
+  }
+  $('inspectCell').onclick=inspectCell;
+  $('cellInfoClose').onclick=()=>cellInfo.close();
+  cellInfo.onclose=()=>scroller.focus();
+
   const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
   let summaryIndex = 0, summaryValues = null;
   function showSummary() {
@@ -6582,6 +6655,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='i') {
+      e.preventDefault();
+      inspectCell();
+      return;
+    }
     if (ctrl && !e.altKey && !e.shiftKey && (e.key === '\x60' || e.code === 'Backquote')) {
       e.preventDefault();
       displayExpressions(!formulaView);

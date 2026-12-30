@@ -39,6 +39,10 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Read cell details](calc/README.md#read-cell-details) with **Ctrl+Alt+I**.
+  Inspect the selection, formulas, comments and image descriptions in a
+  dialog that returns focus to the worksheet.
+
 - [Add an image title and description](calc/README.md#insert-an-image).
   Screen readers can read the picture information at its anchor cell.
 
