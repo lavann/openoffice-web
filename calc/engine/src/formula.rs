@@ -68,6 +68,8 @@ funcs! {
     HypGeomDist => "HYPGEOMDIST", NegBinomDist => "NEGBINOMDIST", Poisson => "POISSON",
     Prob => "PROB", Multinomial => "MULTINOMIAL", SeriesSum => "SERIESSUM",
     ChiTest => "CHITEST", FTest => "FTEST", TTest => "TTEST", ZTest => "ZTEST",
+    CellInfo => "CELL", Info => "INFO", Current => "CURRENT", Style => "STYLE",
+    RandBetween => "RANDBETWEEN",
     Convert => "CONVERT", ConvertAdd => "CONVERT_ADD", EuroConvert => "EUROCONVERT",
     BahtText => "BAHTTEXT",
     BesselI => "BESSELI", BesselJ => "BESSELJ", BesselK => "BESSELK", BesselY => "BESSELY",
@@ -205,6 +207,9 @@ pub fn func_by_name(upper: &str) -> Option<F> {
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETODDLYIELD" => Some(F::OddLYield),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETODDFPRICE" => Some(F::OddFPrice),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETODDFYIELD" => Some(F::OddFYield),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETRANDBETWEEN" => Some(F::RandBetween),
+        "ORG.OPENOFFICE.STYLE" => Some(F::Style),
+        "ORG.OPENOFFICE.CURRENT" => Some(F::Current),
         "LEGACY.NORMSDIST" => Some(F::NormSDist),
         "LEGACY.NORMSINV" => Some(F::NormSInv),
         "ZGZ" => Some(F::Rri),
@@ -310,7 +315,7 @@ impl Expr {
     // True when the result legitimately changes between recalculations.
     pub fn is_volatile(&self) -> bool {
         let mut found = false;
-        self.walk(&mut |e| found |= matches!(e, Expr::Func(F::Today | F::Now | F::Rand, _)));
+        self.walk(&mut |e| found |= matches!(e, Expr::Func(F::Today | F::Now | F::Rand | F::RandBetween, _)));
         found
     }
 }
@@ -1260,6 +1265,8 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
         Expr::Func(F::Rot13, args) if odf => print_call("ORG.OPENOFFICE.ROT13", args, odf, names, out),
         Expr::Func(F::Convert, args) if odf => print_call("ORG.OPENOFFICE.CONVERT", args, odf, names, out),
         Expr::Func(F::BahtText, args) if odf => print_call("COM.MICROSOFT.BAHTTEXT", args, odf, names, out),
+        Expr::Func(F::Style, args) if odf => print_call("ORG.OPENOFFICE.STYLE", args, odf, names, out),
+        Expr::Func(F::Current, args) if odf => print_call("ORG.OPENOFFICE.CURRENT", args, odf, names, out),
         Expr::Func(F::NormSDist, args) if odf => print_call("LEGACY.NORMSDIST", args, odf, names, out),
         Expr::Func(F::NormSInv, args) if odf => print_call("LEGACY.NORMSINV", args, odf, names, out),
         Expr::Func(F::Rri, args) if odf => print_call("ZGZ", args, odf, names, out),

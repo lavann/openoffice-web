@@ -1857,11 +1857,14 @@ fn write_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32, screen: bool
                         s.push_str(&n.to_string());
                     }
                     s.push('\t');
-                    match wb.style_origin(sheet as u16, *r, c) {
+                    if let Some(name)=wb.formula_style(cell) {
+                        s.push('@');
+                        s.push_str(name);
+                    } else { match wb.style_origin(sheet as u16, *r, c) {
                         None => {}
                         Some(None) => s.push('-'),
                         Some(Some(key)) => s.push_str(&key.to_string()),
-                    }
+                    }}
                     s.push('\t');
                 }
                 if full_text {

@@ -5462,3 +5462,30 @@ fn irregular_coupons_price_and_yield_are_inverse_and_assets_stop_depreciating(){
     set(&mut wb,"A3","=AMORLINC(1000;DATE(2024;4;1);DATE(2025;1;1);100;5;0.2;0)");
     assert_eq!(show(&wb,"A3"),"0");
 }
+
+#[test]
+fn worksheet_queries_random_bounds_and_running_operand() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","9");
+    set(&mut wb,"B1",r#"=CELL("address";A1)"#);
+    set(&mut wb,"B2","=5+CURRENT()");
+    set(&mut wb,"B3","=RANDBETWEEN(-3;3)");
+    assert_eq!(show(&wb,"B1"),"$A$1");
+    assert_eq!(show(&wb,"B2"),"10");
+    for _ in 0..50 {
+        wb.recalc_all();
+        let n=show(&wb,"B3").parse::<i32>().unwrap();
+        assert!((-3..=3).contains(&n));
+    }
+}
+
+#[test]
+fn formula_style_and_current_roundtrip_as_native_extensions() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1",r#"=5+STYLE("Default")"#);
+    set(&mut wb,"A2","=2+CURRENT()");
+    let data=ods::save(&wb);
+    let xml=String::from_utf8(zip::Zip::open(&data).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("ORG.OPENOFFICE.CURRENT(") && xml.contains("ORG.OPENOFFICE.STYLE("));
+    assert_eq!(show(&ods::load(&data).unwrap().wb,"A2"),"4");
+}

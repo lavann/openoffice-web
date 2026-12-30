@@ -18,6 +18,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Convert ASCII and katakana widths, extract byte-oriented text, apply ROT13,
   and create formatted text with FIXED and US-dollar DOLLAR.
+- Query cell addresses, values and recalculation mode, apply a named cell
+  style from a literal STYLE expression, refer to the preceding arithmetic
+  operand with CURRENT and generate bounded integers with RANDBETWEEN.
 - Calculate linear and declining asset depreciation and odd-period bond
   cash flows. Odd first coupons remain a native interchange limitation.
 - Convert supported engineering units and fixed euro currencies using
