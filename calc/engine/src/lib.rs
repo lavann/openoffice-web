@@ -1512,6 +1512,26 @@ pub unsafe extern "C" fn wb_replace_text(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u
 }
 
 /// Calculate a candidate only. Applying it is a normal, validated edit.
+/// Refresh one explicit, user-selected local range. No URL resolver.
+/// # Safety
+/// The input buffer contains a UTF-8 range name, a zero byte and an ODS package.
+#[no_mangle]
+pub unsafe extern "C" fn wb_refresh_link(sheet:u32,r:u32,c:u32,height:u32,width:u32,ptr:*const u8,len:usize)->i32 {
+    let bytes=if ptr.is_null(){&[][..]}else{std::slice::from_raw_parts(ptr,len)};
+    count_or_error(WB.with(|wb|{
+        let cut=bytes.iter().position(|b|*b==0).ok_or("Missing source range.")?;
+        let name=std::str::from_utf8(&bytes[..cut]).map_err(|_|"Invalid range name.")?;
+        if height==0 || width==0 || sheet>u16::MAX as u32 ||
+            r.saturating_add(height)>formula::MAX_ROW || c.saturating_add(width)>formula::MAX_COL {
+            return Err("Invalid area link.".into());
+        }
+        let source=ods::load(&bytes[cut+1..])?;
+        if source.unsupported > 0 { return Err("The source contains unverified formulas. Nothing changed.".into()); }
+        let area=ods::linked_source(&source.wb,name)?;
+        wb.borrow_mut().refresh_link(Area {sheet:sheet as u16,r1:r,c1:c,r2:r+height-1,c2:c+width-1},&source.wb,area)
+    }))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_review(index:u32,accept:u32)->i32 {
     count_or_error(WB.with(|wb|wb.borrow_mut().review_edit(index as usize,accept!=0)))

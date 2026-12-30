@@ -5240,3 +5240,23 @@ fn tracked_edits_restore_typed_values_and_retain_the_decision() {
     let mut wb=ods::load(&package(&protected)).unwrap().wb;
     assert!(wb.review_edit(0,false).is_err());
 }
+
+#[test]
+fn local_area_refresh_copies_results_and_never_interprets_external_text() {
+    let mut wb=Workbook::new();
+    let mut source=Workbook::new();
+    set(&mut source,"A1","'=2+3");
+    set(&mut source,"B1","=3*7");
+    set(&mut wb,"A1","old");
+    set(&mut wb,"B1","4");
+    set(&mut wb,"C1","=B1*2");
+    let a=Area{sheet:0,r1:0,r2:0,c1:0,c2:1};
+    wb.refresh_link(a,&source,a).unwrap();
+    assert_eq!(show(&wb,"A1"),"=2+3");
+    assert_eq!(show(&wb,"C1"),"42");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"8");
+    set(&mut source,"B1","=1/0");
+    assert!(wb.refresh_link(a,&source,a).is_err());
+    assert_eq!(show(&wb,"A1"),"old");
+}

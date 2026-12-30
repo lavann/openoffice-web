@@ -5672,6 +5672,20 @@ pub(crate) fn set_chart_data_range(
     Ok(0)
 }
 
+pub(crate) fn linked_source(wb:&Workbook,name:&str)->Result<Area,String>{
+    wb.names.iter().find(|(label,_)|label.eq_ignore_ascii_case(name)).map(|(_,area)|*area)
+        .or_else(||chart_local_area(wb,name))
+        .or_else(|| {
+            // Area-link names use Calc A1 grammar, e.g. Sheet1.A1:D1.
+            // A range in an ODF formula uses a dot before the second cell.
+            let parts=split_outside_quotes(name,':');
+            match parts.as_slice() {
+                [first,last] if !last.contains('.')=>chart_local_area(wb,&format!("{first}:.{last}")),
+                _=>None,
+            }
+        }).ok_or_else(||"Choose an ODS with the requested sheet range or workbook name.".into())
+}
+
 fn chart_local_area(wb: &Workbook, range: &str) -> Option<Area> {
     let (first, last) = formula::parse_odf_address(range, &|name| wb.sheet_index(name))?;
     if first.sheet < 0 || (last.sheet >= 0 && first.sheet != last.sheet) {
@@ -7195,4 +7209,17 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     refs.extend(wb.pictures.values().map(|p|(p.path.as_str(),p.bytes.as_ref(),false)));
     refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     Ok(zip::write(&refs))
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+    #[test]
+    fn local_sheet_links_accept_native_range_names() {
+        let mut wb=Workbook::new();
+        assert_eq!(linked_source(&wb,"Sheet1.A1:D1").unwrap().c2,3);
+        wb.rename_sheet(0,"Order history").unwrap();
+        assert_eq!(linked_source(&wb,"'Order history'.A1:D1").unwrap().c2,3);
+        assert!(linked_source(&wb,"Missing.A1:D1").is_err());
+    }
 }

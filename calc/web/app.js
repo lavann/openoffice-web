@@ -366,6 +366,8 @@
     sheetChartImages.clear();
     if (sheet >= info.sheets.length) sheet = 0;
     if (info.sheets[sheet].scenario) sheet = info.sheets[sheet].scenario.base;
+    $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
+    $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
     $('reviewChanges').hidden = !pending;
     $('reviewChanges').textContent = 'Changes (' + pending + ')';
@@ -3973,6 +3975,55 @@
       status.textContent = error.message;
     } finally {
       apply.disabled = false;
+    }
+  };
+
+  const areaDialog = $('areaDialog'), areaFile = $('areaFile'), areaChoice = $('areaChoice');
+  let linkRequest = 0;
+  $('areaRefresh').onclick = async () => {
+    await finishEdit();
+    const links = display?.sheets[sheet]?.links || [];
+    if (!links.length) return;
+    const address = (row,col) => colName(col) + (row + 1);
+    areaChoice.replaceChildren(...links.map(({ name,r,c,height,width },i) =>
+      new Option(name + ' → ' + address(r,c) + ':' + address(r + height - 1,c + width - 1), String(i))));
+    areaFile.value = '';
+    $('areaApply').disabled = true;
+    $('areaStatus').textContent = '';
+    areaDialog.showModal();
+  };
+  areaFile.onchange = () => {
+    $('areaApply').disabled = !areaFile.files.length;
+    $('areaStatus').textContent = '';
+  };
+  $('areaCancel').onclick = () => areaDialog.close();
+  areaDialog.onclose = () => { linkRequest++; areaFile.value = ''; };
+  $('areaForm').onsubmit = async event => {
+    event.preventDefault();
+    const version = documentVersion, target = sheet, request = ++linkRequest;
+    const file = areaFile.files[0], status = $('areaStatus');
+    if (!file || $('areaApply').disabled) return;
+    const { name,r,c,height,width } = display.sheets[sheet].links[Number(areaChoice.value)];
+    $('areaApply').disabled = areaChoice.disabled = areaFile.disabled = true;
+    try {
+      if (!/\.ods$/i.test(file.name) || file.size > 32 * 1024 * 1024) throw new Error('Choose an ODS file up to 32 MiB.');
+      for (let y = r; y < r + height; y++) for (let x = c; x < c + width; x++) {
+        if (cellDetails(y,x).validation) throw new Error('The destination contains validation rules.');
+      }
+      const header = enc.encode(name + '\0');
+      const payload = new Uint8Array(header.length + file.size);
+      payload.set(header);
+      payload.set(new Uint8Array(await file.arrayBuffer()), header.length);
+      if (!areaDialog.open || request !== linkRequest || version !== documentVersion || target !== sheet) return;
+      const count = await run('Refreshed linked range', () =>
+        send('wb_refresh_link', payload, target, r, c, height, width));
+      if (count >= 0) areaDialog.close();
+      else status.textContent = msg.textContent;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      areaChoice.disabled = areaFile.disabled = false;
+      $('areaApply').disabled = !areaFile.files.length;
     }
   };
 

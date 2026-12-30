@@ -88,6 +88,10 @@
         <button id="charts" type="button" hidden>Charts</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="linkLabel">
+      <span class="tool-label" id="linkLabel">Linked data</span>
+      <div class="tool-row"><button type="button" id="areaRefresh" hidden>Refresh range…</button></div>
+    </div>
     <div class="tool-card" role="group" aria-labelledby="reviewLabel">
       <span class="tool-label" id="reviewLabel">Review</span>
       <div class="tool-row"><button type="button" id="reviewChanges" hidden>Changes…</button></div>
@@ -243,6 +247,18 @@
     <p id="excelStatus" role="status"></p>
     <footer><button id="excelCancel" type="button">Cancel</button>
       <button id="excelDownload" class="primary">Download .xlsx</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="areaDialog" aria-labelledby="areaTitle">
+  <form id="areaForm">
+    <h2 id="areaTitle">Refresh a linked range</h2>
+    <label>Source range and destination <select id="areaChoice"></select></label>
+    <p>Choose the local ODS workbook to read. Only its calculated values will
+      replace these cells. No address in this document is fetched.</p>
+    <label>Source workbook <input type="file" id="areaFile" accept=".ods" required></label>
+    <p role="status" id="areaStatus"></p>
+    <footer><button type="button" id="areaCancel">Cancel</button>
+      <button id="areaApply" class="primary" disabled>Read file and refresh</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="reviewDialog" aria-labelledby="reviewTitle">
