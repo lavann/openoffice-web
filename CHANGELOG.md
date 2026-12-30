@@ -18,6 +18,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Convert ASCII and katakana widths, extract byte-oriented text, apply ROT13,
   and create formatted text with FIXED and US-dollar DOLLAR.
+- Calculate coupon schedules, bond prices and yields, duration, accrued
+  interest and interest paid at maturity using the workbook date epoch.
 - Add worksheet type and error queries, XOR and identity matrices.
   Resolve eight add-in names to their corresponding calculation functions.
 - Query calendar lengths, elapsed or calendar intervals, Easter Sunday and

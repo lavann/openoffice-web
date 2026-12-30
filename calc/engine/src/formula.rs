@@ -75,6 +75,11 @@ funcs! {
     Erf => "ERF", Erfc => "ERFC", Gauss => "GAUSS", Confidence => "CONFIDENCE",
     NormDist => "NORMDIST", NormSDist => "NORMSDIST", NormInv => "NORMINV", NormSInv => "NORMSINV",
     LogNormDist => "LOGNORMDIST", LogInv => "LOGINV", ExponDist => "EXPONDIST", Weibull => "WEIBULL",
+    CoupDayBs => "COUPDAYBS", CoupDays => "COUPDAYS", CoupDaysNc => "COUPDAYSNC",
+    CoupNcd => "COUPNCD", CoupPcd => "COUPPCD", CoupNum => "COUPNUM",
+    Price => "PRICE", Yield => "YIELD", PriceMat => "PRICEMAT", YieldMat => "YIELDMAT",
+    Duration => "DURATION", BondDuration => "DURATION_ADD", MDuration => "MDURATION",
+    AccrIntM => "ACCRINTM", AccrInt => "ACCRINT",
     DollarDe => "DOLLARDE", DollarFr => "DOLLARFR", IsPmt => "ISPMT", Rri => "RRI",
     Intrate => "INTRATE", Disc => "DISC", PriceDisc => "PRICEDISC", YieldDisc => "YIELDDISC",
     Received => "RECEIVED", TBillEq => "TBILLEQ", TBillPrice => "TBILLPRICE", TBillYield => "TBILLYIELD",
@@ -167,6 +172,21 @@ pub fn func_by_name(upper: &str) -> Option<F> {
         "ORG.OPENOFFICE.YEARS" => Some(F::Years),
         "ORG.OPENOFFICE.ERRORTYPE" => Some(F::ErrorType),
         "ORG.OPENOFFICE.ROT13" => Some(F::Rot13),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETCOUPDAYBS" => Some(F::CoupDayBs),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETCOUPDAYS" => Some(F::CoupDays),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETCOUPDAYSNC" => Some(F::CoupDaysNc),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETCOUPNCD" => Some(F::CoupNcd),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETCOUPPCD" => Some(F::CoupPcd),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETCOUPNUM" => Some(F::CoupNum),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETPRICE" => Some(F::Price),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETYIELD" => Some(F::Yield),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETPRICEMAT" => Some(F::PriceMat),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETYIELDMAT" => Some(F::YieldMat),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETMDURATION" => Some(F::MDuration),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETACCRINTM" => Some(F::AccrIntM),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETACCRINT" => Some(F::AccrInt),
+        "PDURATION" => Some(F::Duration),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETDURATION" => Some(F::BondDuration),
         "LEGACY.NORMSDIST" => Some(F::NormSDist),
         "LEGACY.NORMSINV" => Some(F::NormSInv),
         "ZGZ" => Some(F::Rri),
@@ -965,6 +985,8 @@ impl<'a> Parser<'a> {
             let upper = word.to_ascii_uppercase();
             let function = if self.odf && upper == "ISOWEEKNUM" {
                 Some(F::WeekNum)
+            } else if self.odf && upper == "DURATION" {
+                Some(F::BondDuration)
             } else if self.odf && upper == "WEEKNUM" {
                 Some(F::WeekNumAdd)
             } else {
@@ -1219,6 +1241,8 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
         Expr::Func(F::NormSDist, args) if odf => print_call("LEGACY.NORMSDIST", args, odf, names, out),
         Expr::Func(F::NormSInv, args) if odf => print_call("LEGACY.NORMSINV", args, odf, names, out),
         Expr::Func(F::Rri, args) if odf => print_call("ZGZ", args, odf, names, out),
+        Expr::Func(F::Duration, args) if odf => print_call("PDURATION", args, odf, names, out),
+        Expr::Func(F::BondDuration, args) if odf => print_call("DURATION", args, odf, names, out),
         Expr::Func(F::WeekNumAdd, args) if odf => print_call("WEEKNUM", args, odf, names, out),
         Expr::Func(F::WeekNum, args) if odf => print_call("ISOWEEKNUM", args, odf, names, out),
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
