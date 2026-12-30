@@ -590,6 +590,10 @@ applies to supported two-axis reports.
 
 ## Keep the Filter heading
 
+In **Pivots → Page fields**, turn **Show the OpenOffice Filter heading**
+on or off. Choose **Update report** to save the layout change with any
+page selections. Use **Undo** to restore both together.
+
 For supported saved layouts, **Page fields** and **Measures** keep the
 OpenOffice **Filter** heading above the page selections and leave a
 blank line before the data. The heading is a label in the browser.

@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show or hide the OpenOffice Filter heading](calc/README.md#keep-the-filter-heading)
+  in the pivot page editor and save the choice in ODS.
+
 - [Keep visible pivot Filter headings](calc/README.md#keep-the-filter-heading)
   while refreshing nested measures or editing multiple page fields.
 

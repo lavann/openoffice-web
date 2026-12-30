@@ -776,6 +776,18 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"pivotFilterHeadings\":[");
+        let mut comma = false;
+        for (name, edit) in &wb.resized_pivots {
+            if let Some(visible) = edit.show_filter {
+                if comma { s.push(','); }
+                comma = true;
+                s.push('[');
+                json_string(name, &mut s);
+                s.push_str(if visible { ",true]" } else { ",false]" });
+            }
+        }
+        s.push(']');
         s.push_str(",\"pivotPages\":[");
         let mut comma=false;
         for (name,edit) in &wb.resized_pivots {
@@ -1716,15 +1728,30 @@ pub unsafe extern "C" fn wb_pivot_pages(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,s
         let name=parts.next().ok_or("Missing pivot name.")?;
         let data=parts.next_back().ok_or("Missing pivot results.")?;
         let mut filters=Vec::new();
+        let mut heading = None;
         while let Some(field)=parts.next() {
             let item=parts.next().ok_or("Missing page selection.")?;
+            // A heading has no source field. Only allow this optional
+            // setting once, before any page field/value pairs.
+            if field.is_empty() && filters.is_empty() && heading.is_none() {
+                heading = Some(match item {
+                    "show" => true,
+                    "hide" => false,
+                    _ => return Err("Invalid pivot filter heading.".into()),
+                });
+                continue;
+            }
             if filters.len()>=formula::MAX_COL as usize {return Err("Too many page fields.".into());}
             filters.push((field,(!item.is_empty()).then_some(item)));
         }
         let mut wb=w.borrow_mut();
         sync_now(&mut wb);
-        ods::set_pivot_pages(original.borrow().as_ref(),&mut wb,name,area(source,r1,c1,r2,c2),
-            area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),&filters,data)
+        let changed=ods::set_pivot_pages(original.borrow().as_ref(),&mut wb,name,area(source,r1,c1,r2,c2),
+            area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),&filters,data)?;
+        if heading.is_some() {
+            wb.resized_pivots.get_mut(name).expect("successful pivot update").show_filter=heading;
+        }
+        Ok(changed)
     })))
 }
 
