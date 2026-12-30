@@ -82,6 +82,8 @@ funcs! {
     Mode => "MODE", Kurt => "KURT", Skew => "SKEW", TrimMean => "TRIMMEAN",
     Percentile => "PERCENTILE", PercentRank => "PERCENTRANK", Quartile => "QUARTILE",
     Standardize => "STANDARDIZE", Fisher => "FISHER", FisherInv => "FISHERINV", Phi => "PHI",
+    Combin => "COMBIN", Combina => "COMBINA", Permut => "PERMUT", PermutationA => "PERMUTATIONA",
+    Gcd => "GCD", Lcm => "LCM",
     Median => "MEDIAN", StDev => "STDEV", StDevP => "STDEVP", Var => "VAR", VarP => "VARP",
     Slope => "SLOPE", Intercept => "INTERCEPT", Forecast => "FORECAST", Steyx => "STEYX", Linest => "LINEST",
     Trend => "TREND", Growth => "GROWTH", Logest => "LOGEST",

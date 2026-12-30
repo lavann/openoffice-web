@@ -4865,3 +4865,18 @@ fn print_area_tracks_rows_and_can_be_cleared_after_reopen() {
     opened.undo().unwrap();
     assert!(read(&ods::save_patched(&mut opened,&original).unwrap()).contains(":.$C$3"));
 }
+
+#[test]
+fn combinations_and_permutations_observe_repetition_and_input_order() {
+    let mut wb = Workbook::new();
+    for (expr,expected) in [
+        ("=COMBIN(52;5)","2598960"),("=COMBINA(5;2)","15"),
+        ("=PERMUT(5;2)","20"),("=PERMUTATIONA(5;2)","25"),
+        ("=COMBIN(2;4)","Err:502"),("=PERMUT(2;0)","1"),
+        ("=COMBINA(2;3)","Err:502"),("=PERMUTATIONA(2;3)","Err:502"),
+        ("=GCD(0;24;18)","6"),("=LCM(4;6;9)","36"),("=LCM(0;0)","0")
+    ] {
+        set(&mut wb,"A1",expr);
+        assert_eq!(show(&wb,"A1"),expected,"{expr}");
+    }
+}

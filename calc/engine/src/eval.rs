@@ -1384,6 +1384,7 @@ impl<'a> Ctx<'a> {
             | F::Fisher | F::FisherInv | F::Phi
             | F::Even | F::Odd => Some((1, 1)),
             F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
+            F::Combin | F::Combina | F::Permut | F::PermutationA => Some((2, 2)),
             F::Mod | F::Power | F::Rept | F::Exact | F::TextFn | F::Atan2 => Some((2, 2)),
             F::Find | F::Search => Some((2, 3)),
             F::Mid | F::Date | F::Time | F::Standardize => Some((3, 3)),
@@ -2440,7 +2441,7 @@ impl<'a> Ctx<'a> {
             }
         }
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP
-            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew)
+            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew | Gcd | Lcm)
             && a.iter().any(|e| matches!(unwrapped(e), Expr::Bin(Op::Union, _, _)))
         {
             let mut references = Vec::new();
@@ -2452,7 +2453,7 @@ impl<'a> Ctx<'a> {
         // Scalar aggregates consume each sheet of a 3D range and every entry of
         // a constant array. Other functions retain their own argument semantics.
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP
-            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew)
+            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew | Gcd | Lcm)
             && a.iter().any(|e| Self::is_matrix_expression(e)
                 || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
                 || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
@@ -2880,6 +2881,40 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 num(total)
+            }
+            // OpenFormula 6.16 and 6.18. Use a multiplicative recurrence
+            // to avoid overflowing the factorial before division.
+            Combin | Combina | Permut | PermutationA => {
+                argc(a,2,2)?;
+                let mut n = self.num(&a[0])?.floor();
+                let k = self.num(&a[1])?.floor();
+                // OpenOffice 4.1.17 applies k <= n even for repeated selections.
+                if n < 0.0 || k < 0.0 || k > n { return Err(err::ILLEGAL_ARGUMENT); }
+                if f == PermutationA { return num(n.powf(k)); }
+                if f == Combina {
+                    if n == 0.0 && k == 0.0 { return num(0.0); }
+                    n += k - 1.0;
+                }
+                let steps = if f == Permut { k } else { k.min(n-k) };
+                let mut answer = 1.0;
+                for i in 0..steps as u64 {
+                    let denominator = if f == Permut { 1.0 } else { i as f64 + 1.0 };
+                    answer = finite(answer * ((n - i as f64) / denominator))?;
+                }
+                num(answer.round())
+            }
+            Gcd | Lcm => {
+                argc(a,1,usize::MAX)?;
+                let mut result = if f == Gcd { 0_u64 } else { 1_u64 };
+                for v in self.nums(a)? {
+                    if !(0.0..=9_007_199_254_740_991.0).contains(&v) { return Err(err::ILLEGAL_ARGUMENT); }
+                    let item = v.floor() as u64;
+                    let (mut x,mut y) = (result,item);
+                    while y != 0 { (x,y) = (y,x%y); }
+                    result = if f == Gcd { x } else if x == 0 { 0 }
+                        else { (result/x).checked_mul(item).ok_or(err::ILLEGAL_FP)? };
+                }
+                num(result as f64)
             }
             SumSq => {
                 let mut s = 0.0;
