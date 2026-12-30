@@ -763,8 +763,11 @@ receive the values. Rows 3 and 5 keep their original values.
 
 Plain text and worksheet copies can repeat into exact multiples of the
 visible block. Relative formulas use the actual destination rows. A
-partial block is refused, as is a cut into a filtered destination.
-Manual row hiding is separate from filtering.
+partial block is refused. For a **cut**, select exactly one block of
+visible destination rows outside the source. Each reference to a moved
+cell follows its actual destination row. A formula range that would split
+across filtered rows prevents the move. Use Copy when the source itself
+contains filtered rows. Manual row hiding is separate from filtering.
 
 ## Paste into validated cells
 
@@ -776,7 +779,7 @@ for the block. Accepted changes undo as one step.
 
 Cut with **Ctrl+X** and paste with **Ctrl+V**. Rules see the source cleared
 and the formulas that follow the move. A rejected move leaves both ends
-unchanged. Use Copy for a filtered destination. Paste Special
+unchanged. Filtered destinations need a complete visible block. Paste Special
 checks the calculated proposal before committing. Skipped empty inputs
 leave existing values alone, including those outside the current rule.
 Validated transfers support up to 100,000 cells.

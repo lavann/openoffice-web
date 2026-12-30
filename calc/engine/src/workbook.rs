@@ -4829,7 +4829,7 @@ impl Workbook {
         self.transfer_text(&trial,dst,height,width,targets.as_deref())
     }
 
-    pub(crate) fn moved_preview(&self,src:Area,target:u16,row:u32,col:u32)->Result<Self,String> {
+    pub(crate) fn moved_preview(&self,src:Area,target:u16,row:u32,col:u32,last:Option<u32>)->Result<Self,String> {
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
             return Err("Batch validation supports up to 250,000 populated cells.".into());
         }
@@ -4838,14 +4838,20 @@ impl Workbook {
             return Err("Move up to 100,000 cells inside the worksheet.".into());
         }
         let mut trial=self.calculation_copy();
-        trial.move_to_sheet(src,target,row,col)?;
+        if let Some(end)=last {trial.move_visible(src,target,row,col,end)?;}
+        else {trial.move_to_sheet(src,target,row,col)?;}
         Ok(trial)
     }
 
     pub fn moved_inputs(&self,src:Area,target:u16,row:u32,col:u32)->Result<String,String> {
-        let trial=self.moved_preview(src,target,row,col)?;
-        let dst=Area{sheet:target,r1:row,c1:col,r2:row+(src.r2-src.r1),c2:col+(src.c2-src.c1)};
-        self.transfer_text(&trial,dst,src.r2-src.r1+1,src.c2-src.c1+1,None)
+        self.move_inputs_for_rows(src,target,row,col,None)
+    }
+
+    pub(crate) fn move_inputs_for_rows(&self,src:Area,target:u16,row:u32,col:u32,last:Option<u32>)->Result<String,String> {
+        let trial=self.moved_preview(src,target,row,col,last)?;
+        let indices=last.map(|end|self.visible_move_rows(src,target,row,end)).transpose()?;
+        let dst=Area{sheet:target,r1:row,c1:col,r2:last.unwrap_or(row+(src.r2-src.r1)),c2:col+(src.c2-src.c1)};
+        self.transfer_text(&trial,dst,src.r2-src.r1+1,src.c2-src.c1+1,indices.as_deref())
     }
 
     fn transfer_text(&self,trial:&Self,dst:Area,height:u32,width:u32,targets:Option<&[u32]>)->Result<String,String> {
@@ -5289,6 +5295,26 @@ impl Workbook {
     }
 
     pub fn move_to_sheet(&mut self, src: Area, target: u16, row: u32, col: u32) -> Result<usize, String> {
+        self.move_rows_to_sheet(src,target,row,col,None)
+    }
+
+    pub fn move_visible(&mut self,src:Area,target:u16,row:u32,col:u32,last:u32)->Result<usize,String>{
+        let rows=self.visible_move_rows(src,target,row,last)?;
+        self.move_rows_to_sheet(src,target,row,col,Some(&rows))
+    }
+
+    fn visible_move_rows(&self,src:Area,target:u16,row:u32,last:u32)->Result<Vec<u32>,String>{
+        if src.r2<src.r1 || src.c2<src.c1 || src.r2>=MAX_ROW || src.c2>=MAX_COL ||
+           (src.r2-src.r1+1) as u64*(src.c2-src.c1+1) as u64>100_000 {
+            return Err("Move up to 100,000 cells within the worksheet.".into());
+        }
+        let height=src.r2-src.r1+1;
+        let rows=self.paste_rows(target,row,last,height)?.ok_or("The destination filter changed.")?;
+        if rows.len()!=height as usize {return Err("Select exactly one visible destination block for a cut.".into());}
+        Ok(rows)
+    }
+
+    fn move_rows_to_sheet(&mut self,src:Area,target:u16,row:u32,col:u32,visible:Option<&[u32]>) -> Result<usize,String>{
         self.check_editable(src.sheet, src.r1, src.c1)?;
         self.check_editable(target, row, col)?;
         if src.r2 - src.r1 >= MAX_ROW - row || src.c2 - src.c1 >= MAX_COL - col {
@@ -5298,7 +5324,7 @@ impl Workbook {
             return Err("The selection exceeds five million cells.".into());
         }
         let (rows, cols) = (row as i64 - src.r1 as i64, col as i64 - src.c1 as i64);
-        if target == src.sheet && (rows, cols) == (0, 0) {
+        if visible.is_none() && target == src.sheet && (rows, cols) == (0, 0) {
             return Ok(0);
         }
         let follow = |home: u16, a: &CRef, b: &CRef| -> Moved {
@@ -5308,7 +5334,11 @@ impl Workbook {
                 return Moved::Same;
             }
             let destination = if target == src.sheet { a.sheet } else { target as i32 };
-            let to = |r: &CRef| CRef { sheet: destination, row: (r.row as i64 + rows) as u32, col: (r.col as i64 + cols) as u32, ..*r };
+            let to = |r: &CRef| CRef {
+                sheet: destination,
+                row: visible.map_or((r.row as i64+rows) as u32,|indices|indices[(r.row-src.r1) as usize]),
+                col: (r.col as i64 + cols) as u32, ..*r
+            };
             Moved::To(to(a), to(b))
         };
         let dst = Area {
@@ -5319,15 +5349,45 @@ impl Workbook {
             c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
         };
         self.check_array_edit(src)?;
-        self.check_array_edit(dst)?;
-        let cells = self.lift(src);
+        if let Some(indices)=visible {
+            if (src.r1..=src.r2).any(|r|self.filtered_row(src.sheet,r)) {
+                return Err("Copy instead of cutting a filtered source.".into());
+            }
+            // A reference to a rectangle cannot be spread across hidden
+            // rows without also including their values. Refuse that move
+            // before changing either end, including dependants on other sheets.
+            if indices.windows(2).any(|p|p[1]!=p[0]+1) {
+                for fc in self.formulas.iter().filter(|fc|fc.live && fc.src.is_none()) {
+                    let mut split=false;
+                    let _=formula::rewrite(&fc.expr,&mut |a,b|{
+                        if let Moved::To(first,last)=follow(fc.sheet,a,b) {
+                            if first.row.abs_diff(last.row)!=a.row.abs_diff(b.row) {split=true;}
+                        }
+                        Moved::Same
+                    });
+                    if split {return Err("A formula range would span filtered rows. Choose a contiguous destination.".into());}
+                }
+            }
+            for &r in indices {
+                let line=Area{r1:r,r2:r,..dst};
+                if areas_overlap(src,line) {return Err("Move outside the source when pasting into filtered rows.".into());}
+                self.check_input_range(line)?;
+                self.check_array_edit(line)?;
+            }
+        } else {self.check_array_edit(dst)?;}
+        let mut cells = self.lift(src);
+        if let Some(indices)=visible {
+            for (y,_,_) in &mut cells {*y=indices[*y as usize]-row;}
+        }
         let origins = self.origins(src);
         let width = src.c2 - src.c1 + 1;
         self.rewrite_formulas(Some(src), &follow);
         self.wipe(src);
         // The cells left behind lose their format, as in OpenOffice.
         self.restyle_block(src.sheet, src.r1, src.c1, width, &vec![None; origins.len()]);
-        self.wipe(dst);
+        if let Some(indices)=visible {
+            for &r in indices {self.wipe(Area{r1:r,r2:r,..dst});}
+        } else {self.wipe(dst);}
         self.drop_at(target, row, col, &cells, &|e, _, _| {
             formula::rewrite(e, &mut |a, b| {
                 let moved = follow(src.sheet, a, b);
@@ -5346,7 +5406,11 @@ impl Workbook {
                 }
             }).unwrap_or_else(|| e.clone())
         });
-        self.restyle_block(target, row, col, width, &origins);
+        if let Some(indices)=visible {
+            for (&r,styles) in indices.iter().zip(origins.chunks(width as usize)) {
+                self.restyle_block(target,r,col,width,styles);
+            }
+        } else {self.restyle_block(target, row, col, width, &origins);}
         Ok(self.finish_edit())
     }
 

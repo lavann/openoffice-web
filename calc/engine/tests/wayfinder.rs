@@ -6490,3 +6490,29 @@ fn d146_picture_description_follows_the_image_through_undo() {
     assert_eq!(image.title,"Revenue & costs");
     assert_eq!(image.description,"Sales < target");
 }
+
+#[test]
+fn d212_filtered_cut_rewrites_links_to_visible_cells_but_refuses_split_ranges() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","Flag"),("A2","Y"),("A3","N"),("A4","Y"),("A5","N"),
+        ("B7","3"),("B8","7"),("C7","=B7*2"),("C8","=B8*2"),("E3","999"),
+        ("A10","=B7+B8"),("A11","=SUM(B7:B8)"),("A12","=C8")] {set(&mut wb,a,v);}
+    wb.set_grid_filter_criteria(0,1,vec![true,false,true,false],(0,0),Some(0),"Y").unwrap();
+    let src=Area{sheet:0,r1:6,c1:1,r2:7,c2:2};
+    let before=wb.history();
+    assert!(wb.move_visible(src,0,1,4,4).unwrap_err().contains("formula range"));
+    assert_eq!(wb.history(),before);
+    assert_eq!(show(&wb,"B7"),"3");
+    set(&mut wb,"A11","");
+    assert!(wb.move_visible(src,0,1,4,2).is_err());
+    wb.move_visible(src,0,1,4,4).unwrap();
+    assert_eq!(show(&wb,"E3"),"999");
+    assert_eq!(wb.input_text(0,3,5),"=E4*2");
+    assert_eq!(wb.input_text(0,9,0),"=E2+E4");
+    assert_eq!(wb.input_text(0,11,0),"=F4");
+    assert_eq!(show(&wb,"A12"),"14");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"B8"),"7");
+    assert_eq!(wb.input_text(0,11,0),"=C8");
+    assert_eq!(show(&wb,"E4"),"");
+}

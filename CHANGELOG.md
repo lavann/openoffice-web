@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Cut into filtered rows](calc/README.md#paste-into-filtered-rows).
+  Move one complete block, check destination rules and keep hidden cells.
+
 - [Read cell details](calc/README.md#read-cell-details) with **Ctrl+Alt+I**.
   Inspect the selection, formulas, comments and image descriptions in a
   dialog that returns focus to the worksheet.
