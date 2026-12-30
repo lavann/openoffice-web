@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Keep named ranges and their formulas linked during cell shifts](calc/README.md#insert-and-delete-individual-cells),
+  including edits that grow or shrink the named input range.
+
 - [Filter a cell's allowed values](calc/README.md#choose-an-allowed-value)
   by keyboard or with the Values button at the formula bar.
 

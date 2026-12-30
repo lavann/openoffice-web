@@ -298,6 +298,30 @@ pub struct LineOp {
     pub insert: bool,
 }
 
+/// A shift affects references whose perpendicular extent lies entirely
+/// inside the moved strip. Wider rectangles retain their original address.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CellShift {
+    pub op: LineOp,
+    pub first: u32,
+    pub last: u32,
+}
+
+impl CellShift {
+    pub fn includes(self, a: Area) -> bool {
+        let (start,end) = if self.op.rows {(a.c1,a.c2)} else {(a.r1,a.r2)};
+        a.sheet == self.op.sheet && start >= self.first && end <= self.last
+    }
+
+    pub fn map(self, mut a: Area) -> Option<Area> {
+        if self.includes(a) {
+            if self.op.rows { (a.r1,a.r2) = self.op.span(a.r1,a.r2)?; }
+            else { (a.c1,a.c2) = self.op.span(a.c1,a.c2)?; }
+        }
+        Some(a)
+    }
+}
+
 impl LineOp {
     fn inverse(self) -> LineOp {
         LineOp { insert: !self.insert, ..self }
@@ -901,6 +925,7 @@ enum Step {
     Review { index: usize, before: Option<bool>, changes: Vec<Change> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
     RenameSheet { sheet: u16, name: String },
+    ShiftNames(Vec<(String,Area,bool)>),
     RangeName { name: String, previous: Option<Area>, changed: bool },
     StyleDefinition { name: String, before: Option<String> },
     Formats(Vec<(u64, Option<Option<u64>>)>),
@@ -1126,6 +1151,9 @@ pub struct Workbook {
     pub(crate) user_styles: BTreeMap<String,String>,
     cell_formats: Vec<(String, String)>,
     pub validations: FxMap<u64, Rc<ValidationRule>>,
+    // Additional undo actions belonging to the same cell transaction, even
+    // when automatic filter refresh finishes it on a later worker call.
+    shift_history: Vec<Step>,
     current: Vec<Change>,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -1257,6 +1285,7 @@ impl Workbook {
             cell_formats: Vec::new(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
+            shift_history: Vec::new(),
             current: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -2439,12 +2468,20 @@ impl Workbook {
 
     fn record_cell_changes(&mut self, step: impl FnOnce(Vec<Change>) -> Step) {
         if self.current.len() > MAX_UNDO_CELLS {
+            self.shift_history.clear();
             self.current.clear();
             self.undo.clear();
             self.redo.clear();
         } else if !self.current.is_empty() {
             let changes = std::mem::take(&mut self.current);
-            self.undo.push(step(changes));
+            let action = step(changes);
+            if self.shift_history.is_empty() {
+                self.undo.push(action);
+            } else {
+                let mut steps=std::mem::take(&mut self.shift_history);
+                steps.push(action);
+                self.undo.push(Step::Group(steps));
+            }
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
                 self.undo.remove(0);
@@ -3746,6 +3783,11 @@ impl Workbook {
                 let n=self.change_sheet_title(sheet,name);
                 (Step::RenameSheet { sheet,name:old },n)
             }
+            Step::ShiftNames(mut saved) => {
+                self.swap_shifted_names(&mut saved);
+                self.rebuild_deps();
+                (Step::ShiftNames(saved),self.recalc_moved())
+            }
             Step::RangeName { name,previous,changed } => {
                 let current=self.named(&name);
                 let edited=self.edited_names.contains(&name.to_uppercase());
@@ -4861,6 +4903,21 @@ impl Workbook {
         }
     }
 
+    fn swap_shifted_names(&mut self, changes:&mut [(String,Area,bool)]) {
+        for (key,area,edited) in changes {
+            let previous = self.edited_names.contains(key);
+            if *edited { self.edited_names.insert(key.clone()); }
+            else { self.edited_names.remove(key); }
+            *edited=previous;
+            if let Some(current) = self.name_index.get_mut(key) {
+                std::mem::swap(current,area);
+            }
+        }
+        for (label,area) in &mut self.names {
+            if let Some(current)=self.name_index.get(&label.to_uppercase()) { *area=*current; }
+        }
+    }
+
     /// Insert or remove a rectangular group of cells. Only references fully
     /// inside the perpendicular band follow the shift, unlike whole-line edits.
     pub fn shift_cells(&mut self, selection: Area, vertical: bool, insert: bool) -> Result<usize,String> {
@@ -4887,10 +4944,21 @@ impl Workbook {
             return Err("Some formulas cannot be updated safely. Nothing was shifted.".into());
         }
         let hits=|a:&Area| areas_overlap(*a,band);
-        if self.merged_ranges(sheet).iter().any(hits) || self.names.iter().any(|(_,a)| hits(a))
+        let shift=CellShift {op, first:if vertical {c1} else {r1}, last:if vertical {c2} else {r2}};
+        let mut names=Vec::new();
+        for (label,area) in &self.names {
+            let next=shift.map(*area).ok_or_else(||format!("The shift would remove named range {label}."))?;
+            if next==*area {continue;}
+            let key=label.to_uppercase();
+            if self.name_last_sheet.contains_key(&key) || self.scoped_names.contains(&key) {
+                return Err(format!("The shift crosses a scoped or multi-sheet name: {label}."));
+            }
+            names.push((key,next,true));
+        }
+        if self.merged_ranges(sheet).iter().any(hits)
             || self.resized_pivots.values().any(|p|hits(&p.area) || p.created.as_ref().is_some_and(|v|hits(&v.source)))
             || self.sheets.iter().chain(&self.captures).filter_map(|sh|sh.scenario.as_ref()).any(|s|s.ranges.iter().any(hits)) {
-            return Err("The shift crosses a merge, named range, pivot or scenario. Use a whole row or column instead.".into());
+            return Err("The shift crosses a merge, pivot or scenario. Use a whole row or column instead.".into());
         }
         for c in c1..=band.c2 {
             for r in r1..=band.r2 {
@@ -4927,6 +4995,16 @@ impl Workbook {
             formula::rewrite(expr,&mut |a,b|follow(sheet,a,b)).unwrap_or_else(||expr.clone())
         });
         self.restyle_block(sheet,r1,c1,width,&styles);
+        if !names.is_empty() {
+            self.swap_shifted_names(&mut names);
+            if self.tracking { self.shift_history.push(Step::ShiftNames(names)); }
+            self.rebuild_deps();
+            // A moved or resized name can change a result even when no
+            // previously populated cell in the shifted strip was read.
+            for (id,fc) in self.formulas.iter_mut().enumerate() {
+                if fc.live && fc.state==CLEAN { fc.state=DIRTY; self.dirty.push(id as u32); }
+            }
+        }
         Ok(self.finish_edit())
     }
 
