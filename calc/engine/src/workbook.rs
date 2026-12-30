@@ -1217,6 +1217,44 @@ impl Workbook {
         self.sheets.iter().position(|s| s.name.to_lowercase() == lower).map(|i| i as u16)
     }
 
+    /// Commit only the reviewed literal writes from a local macro preview.
+    /// Text is never reparsed as a formula and no script reaches this method.
+    pub fn apply_literals(&mut self, sheet:u16, plan:&str) -> Result<usize,String> {
+        let invalid="Invalid macro write plan.";
+        if plan.len()>65536 {return Err(invalid.into());}
+        let mut writes=Vec::new();
+        let mut seen=std::collections::HashSet::new();
+        let merges=self.merged_ranges(sheet);
+        for line in plan.lines() {
+            let mut fields=line.splitn(4,'\t');
+            let row=fields.next().and_then(|v|v.parse::<u32>().ok()).ok_or(invalid)?;
+            let col=fields.next().and_then(|v|v.parse::<u32>().ok()).ok_or(invalid)?;
+            let kind=fields.next().ok_or(invalid)?;
+            let value=fields.next().ok_or(invalid)?;
+            if writes.len()>=100 || !seen.insert((row,col)) {return Err("Choose up to 100 unique cells.".into());}
+            self.check_editable(sheet,row,col)?;
+            self.check_array_edit(Area{sheet,r1:row,c1:col,r2:row,c2:col})?;
+            if merges.iter().any(|a|a.contains(row,col)) || self.validations.contains_key(&cell_key(sheet,row,col))
+                || matches!(self.cell(sheet,row,col),Some(Cell::Formula(_))) {
+                return Err("Macro writes require unmerged, unvalidated cells without formulas.".into());
+            }
+            let cell=match kind {
+                "number"=>Some(Cell::Num(value.parse::<f64>().ok().filter(|v|v.is_finite()).ok_or(invalid)?,Fmt::General)),
+                "text" if value.is_empty()=>None,
+                "text" if !value.chars().any(char::is_control)=>Some(Cell::Text(value.into())),
+                _=>return Err(invalid.into()),
+            };
+            writes.push((row,col,cell));
+        }
+        if writes.is_empty(){return Err(invalid.into());}
+        for (row,col,value) in writes {
+            self.record(sheet,row,col);
+            self.store(sheet,row,col,value);
+            self.pending.push((sheet,row,col));
+        }
+        Ok(self.finish_changes(Step::Cells))
+    }
+
     // Explicitly selected local workbook. Snapshot results only, never formula
     // text or a new link. Stage the complete transfer before the first write.
     pub fn refresh_link(&mut self, dest:Area, from:&Workbook, source:Area) -> Result<usize,String> {

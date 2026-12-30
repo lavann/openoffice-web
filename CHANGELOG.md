@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Preview a local Basic macro](calc/README.md#preview-a-local-macro)
+  and approve one isolated set of literal cell assignments.
 - [Refresh a saved linked range](calc/README.md#refresh-a-linked-ods-range)
   using a local workbook chosen for that one update.
 - [Download an Excel copy](calc/README.md#download-an-excel-copy) with

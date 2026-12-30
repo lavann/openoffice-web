@@ -307,6 +307,19 @@ Undo removes the result in one step. Use 2–32 same-size ranges and at most
 10,000 results from 100,000 source cells. This combines by position.
 It does not match row or column labels.
 
+## Preview a local macro
+
+Choose **Analysis → Macro**, paste one Basic Sub or load the example,
+and select **Preview**. Review each old and new value, then choose
+**Allow and run once**. Undo reverses the entire operation.
+
+The restricted interpreter recognises up to 100 distinct literal assignments
+to `ThisComponent.CurrentController.ActiveSheet.getCellRangeByName("B1").Value`
+or `.String`. It parses the source in an isolated worker. The engine accepts
+only the reviewed values. Text beginning with an equals sign stays text.
+No embedded scripts, file access, networking, program launches, loops or
+general Basic/VBA execution are provided. Source is discarded on close.
+
 ## Refresh a linked ODS range
 
 In a workbook with a saved area link, choose **Linked data → Refresh range**.

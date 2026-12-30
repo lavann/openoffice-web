@@ -5260,3 +5260,17 @@ fn local_area_refresh_copies_results_and_never_interprets_external_text() {
     assert!(wb.refresh_link(a,&source,a).is_err());
     assert_eq!(show(&wb,"A1"),"old");
 }
+
+#[test]
+fn approved_literal_writes_are_atomic_and_never_execute_text() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"B2","=A1*3");
+    assert!(wb.apply_literals(0,"0\t0\tnumber\t5\n1\t1\tnumber\t6").is_err());
+    assert_eq!(show(&wb,"A1"),"");
+    wb.apply_literals(0,"0\t0\tnumber\t8\n1\t0\ttext\t=2+2").unwrap();
+    assert_eq!(show(&wb,"B2"),"24");
+    assert_eq!(show(&wb,"A2"),"=2+2");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A2"),"");
+    assert_eq!(show(&wb,"B2"),"0");
+}

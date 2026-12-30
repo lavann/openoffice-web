@@ -1512,6 +1512,17 @@ pub unsafe extern "C" fn wb_replace_text(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u
 }
 
 /// Calculate a candidate only. Applying it is a normal, validated edit.
+/// Apply the approved literal changes from the restricted macro preview.
+/// # Safety
+/// The buffer is a UTF-8 sequence of tab-delimited literal changes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_literals(sheet:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|wb|{
+        let index=u16::try_from(sheet).map_err(|_|"Invalid sheet.")?;
+        wb.borrow_mut().apply_literals(index,input(ptr,len))
+    }))
+}
+
 /// Refresh one explicit, user-selected local range. No URL resolver.
 /// # Safety
 /// The input buffer contains a UTF-8 range name, a zero byte and an ODS package.

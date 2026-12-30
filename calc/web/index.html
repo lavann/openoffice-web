@@ -75,7 +75,8 @@
       </div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="analysisTools">
-      <span class="tool-label" id="analysisTools">Analysis</span>
+      <div class="format-heading"><span class="tool-label" id="analysisTools">Analysis</span>
+        <button type="button" id="macroEditor" title="Preview a local Basic macro">Macro…</button></div>
       <div class="tool-row">
         <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
         <button id="consolidate" type="button" title="Combine matching cells across ranges">Consolidate</button>
@@ -248,6 +249,19 @@
     <footer><button id="excelCancel" type="button">Cancel</button>
       <button id="excelDownload" class="primary">Download .xlsx</button></footer>
   </form>
+</dialog>
+<dialog class="author" id="macroDialog" aria-labelledby="macroTitle">
+  <h2 id="macroTitle">Local Basic macro</h2>
+  <p>Paste a single Sub with literal <strong>Value</strong> or <strong>String</strong>
+    assignments on this sheet. The isolated preview has no workbook access.
+    Embedded scripts never run.</p>
+  <label>Basic source<textarea id="macroSource" spellcheck="false" rows="7" maxlength="16384"></textarea></label>
+  <button type="button" id="macroExample">Load example</button>
+  <p id="macroStatus" role="status"></p>
+  <ol id="macroWrites"></ol>
+  <footer><button id="macroClose" type="button">Cancel</button>
+    <button type="button" id="macroPreview">Preview</button>
+    <button type="button" id="macroRun" class="primary" disabled>Allow and run once</button></footer>
 </dialog>
 <dialog class="author" id="areaDialog" aria-labelledby="areaTitle">
   <form id="areaForm">
