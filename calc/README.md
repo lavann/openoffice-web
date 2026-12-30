@@ -316,6 +316,15 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Rearrange a pivot
+
+In **Analyse** or **Refresh pivot**, choose **Swap axes** to exchange
+the row and column fields of a two-axis report. Change **Value** to
+select another measure. A new pivot can use any distinct, uniquely
+named source column immediately. Unused headings remain available
+after reopening. Save and reopen a new pivot before adding a page
+field or a secondary axis field.
+
 ## Edit pivot grand totals
 
 Choose a two-axis report and **Refresh pivot**. Toggle **Total row**

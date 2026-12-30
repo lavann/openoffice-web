@@ -6820,15 +6820,18 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
         if area != old {
             return Err("The new pivot area no longer matches this report.".into());
         }
-        if layout.is_some() {
-            return Err("Save and reopen the pivot before reassigning its fields.".into());
-        }
+        let fields = match layout {
+            None => None,
+            Some(PivotLayout::Assigned(names)) => Some(pivot_source_fields(
+                wb,source,names,&pivot_headings(wb,source))?),
+            _ => return Err("Save and reopen before adding a page or secondary field.".into()),
+        };
         let footprint = Area { r2: old.r2.max(new.r2), c2: old.c2.max(new.c2), ..old };
         if areas_overlap(source, footprint) {
             return Err("The resized report would overlap its source range.".into());
         }
         check_pivot_destination(original, wb, name, footprint, false)?;
-        return wb.resize_pivot(name, old, new, data, method, None, None, None, None);
+        return wb.resize_pivot(name, old, new, data, method, fields, None, None, None);
     }
     let original = original.ok_or("This workbook has no saved native pivot.")?;
     let package = zip::Zip::open(&original.package)?;
@@ -7104,6 +7107,15 @@ fn pivot_page_selection(wb: &Workbook, source: Area, name: &str, selected: Optio
     Ok(PivotPageEdit { field: Some(crate::workbook::cell_key(source.sheet, source.r1, column)), selected: selected.map(Into::into) })
 }
 
+// Retain every unique text heading as a potential field. Inactive fields
+// are native hidden fields, available for reassignment after ODS reopen.
+fn pivot_headings(wb: &Workbook, source: Area) -> Vec<Cow<'static,str>> {
+    (source.c1..=source.c2).filter_map(|column| {
+        let key = crate::workbook::cell_key(source.sheet,source.r1,column);
+        wb.pivot_field_name(key).map(|text| Cow::Owned(text.to_string()))
+    }).collect()
+}
+
 fn pivot_source_fields(wb: &Workbook, source: Area, names: [&str; 3], choices: &[Cow<'_, str>]) -> Result<[u64; 3], String> {
     let mut fields = [0; 3];
     for (index, name) in names.into_iter().enumerate() {
@@ -7129,10 +7141,7 @@ pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name:
         return Err("Select headings, data and three fields for a native pivot.".into());
     }
     check_pivot_destination(original, wb, name, target, true)?;
-    let choices: Vec<_> = (source.c1..=source.c2).filter_map(|column| {
-        let key = crate::workbook::cell_key(source.sheet, source.r1, column);
-        wb.pivot_field_name(key).map(|heading| Cow::Owned(heading.to_string()))
-    }).collect();
+    let choices = pivot_headings(wb,source);
     let fields = pivot_source_fields(wb, source, names, &choices)?;
     let created = crate::workbook::CreatedPivot { source, headings: names.map(Into::into), totals };
     wb.insert_pivot(name, target, report, method, fields, created)
@@ -7201,15 +7210,25 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
         definitions.push_str("><table:source-cell-range");
         attr("table:cell-range-address", &source_address, &mut definitions);
         definitions.push_str("/>");
+        let mut used = std::collections::HashSet::new();
         for (index, orientation) in ["row", "column", "data"].into_iter().enumerate() {
             let heading = edit.fields.and_then(|keys| wb.pivot_field_name(keys[index]))
                 .unwrap_or_else(|| created.headings[index].clone());
+            used.insert(heading.to_string());
             let method = if index == 2 { PIVOT_METHODS[edit.method.unwrap_or(0) as usize] } else { "auto" };
             definitions.push_str("<table:data-pilot-field");
             attr("table:source-field-name", &heading, &mut definitions);
             attr("table:orientation", orientation, &mut definitions);
             attr("table:function", method, &mut definitions);
             definitions.push_str("><table:data-pilot-level table:show-empty=\"false\"/></table:data-pilot-field>");
+        }
+        let choices = pivot_headings(wb,created.source);
+        for heading in &choices {
+            if heading.trim().is_empty() || used.contains(heading.as_ref()) ||
+                choices.iter().filter(|candidate| *candidate==heading).count()!=1 { continue; }
+            definitions.push_str("<table:data-pilot-field");
+            attr("table:source-field-name",heading,&mut definitions);
+            definitions.push_str(r#" table:orientation="hidden" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
         }
         definitions.push_str("</table:data-pilot-table>");
     }

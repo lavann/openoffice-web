@@ -6040,3 +6040,33 @@ fn d212_selection_help_and_error_alert_are_distinct_and_undo_together() {
     assert!(text.contains("table:title=\"Invalid\""));
     assert_eq!(text.matches("<table:help-message").count(),1);
 }
+
+#[test]
+fn d212_new_pivot_reassigns_fields_and_preserves_hidden_headings() {
+    use calc_engine::*;
+    wb_new();
+    let source = b"Region\tQuarter\tSales\tUnits\nEast\tQ1\t15\t3\nWest\tQ1\t20\t5";
+    assert!(unsafe{wb_paste(0,0,0,source.as_ptr(),source.len())}>=0);
+    let data = b"Review\0Region\0Quarter\0Sales\0none\0tSum - Sales\ttQuarter\ntRegion\ttQ1\ntEast\tn15\ntWest\tn20";
+    assert!(unsafe{wb_insert_pivot(0,0,0,2,3,0,0,5,3,6,0,data.as_ptr(),data.len())}>=0);
+    let change=b"Quarter\0Region\0Units\0Review\ntSum - Units\ttRegion\t\ntQuarter\ttEast\ttWest\ntQ1\tn3\tn5";
+    let invalid=b"Quarter\0Region\0Bad\0Review\ntSum - Bad\ttRegion\t\ntQuarter\ttEast\ttWest\ntQ1\tn3\tn5";
+    assert!(unsafe{wb_pivot_layout(0,0,5,3,6,2,7,0,invalid.as_ptr(),invalid.len())}<0);
+    assert!(unsafe{wb_pivot_layout(0,0,5,3,6,2,7,0,change.as_ptr(),change.len())}>=0);
+    let verify=|title:&str,number:&str| {
+        assert_eq!(wb_save(),1);
+        let pkg=unsafe{std::slice::from_raw_parts(out_ptr(),out_len()).to_vec()};
+        let wb=ods::load(&pkg).unwrap().wb;
+        assert_eq!(show(&wb,"F1"),title);
+        assert_eq!(show(&wb,"G3"),number);
+        let part=zip::Zip::open(&pkg).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+        let xml=String::from_utf8(part).unwrap();
+        assert_eq!(xml.matches("<table:data-pilot-field ").count(),4);
+        assert_eq!(xml.matches("table:orientation=\"hidden\"").count(),1);
+    };
+    verify("Sum - Units","3");
+    wb_undo();
+    verify("Sum - Sales","15");
+    wb_redo();
+    verify("Sum - Units","3");
+}
