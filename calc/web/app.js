@@ -3211,8 +3211,11 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }, preset && {
-      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, availableFields: preset.availableFields, page, multiAxis,
-      fixedLayout: !!preset.createdSource,
+      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, page, multiAxis,
+      availableFields: preset.createdSource
+        ? headings.filter((name,index) => name && headings.indexOf(name) === index && headings.lastIndexOf(name) === index)
+        : preset.availableFields,
+      deferPage: !!preset.createdSource,
       defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals, fieldSort: preset.fieldSort,
       fieldValueSort: preset.fieldValueSort, fieldManualSort: preset.fieldManualSort,
       writePivot: preset.outputRange ? (result, current) => {

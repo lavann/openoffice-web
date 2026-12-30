@@ -31,6 +31,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Swap pivot axes and reassign fields](calc/README.md#rearrange-a-pivot)
+  before saving a newly created report. Keep unused headings in ODS.
+
 - [Show input guidance](calc/README.md#input-help) on selecting validated
   cells. Keep prompts separate from error alerts in ODS.
 
