@@ -7859,6 +7859,8 @@
       if (unsupported) {
         throw new Error('Use a report without custom subtotals.');
       }
+      $('measureBottom').checked=pivot.grandTotals.bottom;
+      $('measureRight').checked=pivot.grandTotals.right;
       const subtotalControls=[$('measureRowTotals'),$('measureColTotals')];
       const subtotalLabels=[$('measureRowLabel'),$('measureColLabel')];
       const active=measureSubtotals(pivot);
@@ -8030,14 +8032,16 @@
             const index=measures.findIndex(m=>m.name===choice.slice(1));
             return (choice[0]==='+'?1:-1)*(index+1);
           });
-          const result=await measureReport({...pivot,measures,dataAxis,page,measureSubtotals:subtotals,measureOrder:sorting},source,current);
+          const grandTotals={bottom:$('measureBottom').checked,right:$('measureRight').checked};
+          const totalMode=grandTotals.bottom ? (grandTotals.right?'both':'row') : (grandTotals.right?'column':'none');
+          const result=await measureReport({...pivot,measures,dataAxis,page,grandTotals,measureSubtotals:subtotals,measureOrder:sorting},source,current);
           if (!result || !current()) return;
           const {source:target,r,c,bottom,right}=output;
           const end=r+result.length-1,last=c+result[0].length-1;
           if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
           const filter=page || pivot.page ? ['page',page?.name || '',page?.selected || ''] : [];
-          const data=enc.encode([pivot.name,...filter,'sorting',...sorting.map(String),'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+          const data=enc.encode([pivot.name,...filter,'totals',totalMode,'sorting',...sorting.map(String),'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
           const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
           if (reply.result<0) throw new Error(reply.text);
