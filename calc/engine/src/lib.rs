@@ -766,6 +766,15 @@ pub unsafe extern "C" fn wb_validation(
     count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
 }
 
+/// Set, retarget or delete a workbook-scoped range.
+/// # Safety
+/// The UTF-8 name occupies len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_range_name(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,remove:u32,ptr:*const u8,len:usize) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().set_range_name(input(ptr,len),
+        (remove==0).then(||area(sheet,r1,c1,r2,c2)))))
+}
+
 /// Store a named cell style independently of its worksheet uses.
 /// # Safety
 /// The input is a UTF-8 name and XML separated by a NUL byte.

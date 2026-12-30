@@ -463,6 +463,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                 }
                 "table:named-range" => {
                     if let (Some(n), Some(a)) = (xml::attr(attrs, "table:name"), xml::attr(attrs, "table:cell-range-address")) {
+                        if sheet.is_some() { wb.scoped_names.insert(n.to_uppercase()); }
                         names.push((n.into_owned(), a.into_owned()));
                     }
                 }
@@ -1605,6 +1606,75 @@ fn update_comment(inner: &str, edit: &crate::workbook::CommentEdit, annotation: 
 
 // Writes one sheet from the model alone (no formatting beyond this writer's own styles).
 type SheetCell<'a> = (u32, u32, Option<&'a Cell>);
+
+// A name edit must leave unrelated expressions, named print ranges and
+// sheet-level names in place. Structural address rewriting runs first.
+fn patch_names(content:String, wb:&Workbook) -> Result<String,String> {
+    if wb.edited_names.is_empty() { return Ok(content); }
+    let mut reader=Reader::new(&content);
+    let mut out=String::new();
+    let mut copied=0;
+    let mut block=false;
+    let mut insert=None;
+    let mut remaining=wb.edited_names.clone();
+    loop {
+        let start=reader.pos();
+        let Some(event)=reader.next()? else {break};
+        match event {
+            Ev::Start {name:"table:table",empty:false,..} => reader.skip()?,
+            Ev::Start {name:"table:named-expressions",empty,..} => {
+                block=!empty;
+                if empty {
+                    out.push_str(&content[copied..start]);
+                    copied=reader.pos();
+                }
+            }
+            Ev::Start {name:"table:named-range",attrs,empty} if block => {
+                let Some(label)=xml::attr(attrs,"table:name") else {continue};
+                let key=label.to_uppercase();
+                if !remaining.remove(&key) {continue;}
+                if !empty { reader.skip()?; }
+                out.push_str(&content[copied..start]);
+                if let Some(area)=wb.named(&label) {
+                    let mut target=String::new();
+                    address(wb,&area,&mut target);
+                    start_tag("table:named-range",attrs,&|k| k=="table:cell-range-address",&mut out);
+                    attr("table:cell-range-address",&target,&mut out);
+                    out.push_str("/>");
+                }
+                copied=reader.pos();
+            }
+            Ev::End {name:"table:named-expressions"} if block => {
+                block=false;
+                out.push_str(&content[copied..start]);
+                insert=Some(out.len());
+                copied=start;
+            }
+            _ => {}
+        }
+    }
+    out.push_str(&content[copied..]);
+    let mut added=String::new();
+    for (name,a) in &wb.names {
+        if !remaining.contains(&name.to_uppercase()) {continue;}
+        let (mut base,mut target)=(String::new(),String::new());
+        address(wb,&Area {r2:a.r1,c2:a.c1,..*a},&mut base);
+        address(wb,a,&mut target);
+        added.push_str("<table:named-range");
+        attr("table:name",name,&mut added);
+        attr("table:base-cell-address",&base,&mut added);
+        attr("table:cell-range-address",&target,&mut added);
+        added.push_str("/>");
+    }
+    if !added.is_empty() {
+        if let Some(at)=insert { out.insert_str(at,&added); }
+        else {
+            let at=out.rfind("</office:spreadsheet>").ok_or("Missing spreadsheet body for named ranges.")?;
+            out.insert_str(at,&format!("<table:named-expressions>{added}</table:named-expressions>"));
+        }
+    }
+    Ok(out)
+}
 
 fn print_range_attr(wb: &Workbook, sheet: usize, out: &mut String) {
     if let Some(Some(range)) = wb.print_areas.get(&(sheet as u16)) {
@@ -6504,6 +6574,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
+    let content = patch_names(content, wb)?;
     let content = apply_widths(content, wb)?;
     let content = apply_row_layout(content, styles, wb)?;
     let content = apply_pivot_targets(content, wb)?;

@@ -150,6 +150,15 @@ The preview is for cell values and basic formatting, up to 25,000 cells and
 multiple print areas on one sheet, charts or drawings. Other selected sheets
 can differ in row visibility and conditional formatting.
 
+## Named ranges
+
+Select cells, press Ctrl+F3 or choose the arrow beside the address box.
+Define a name such as **Sales** and use it in a formula such as
+`=SUM(Sales)`. Type a name in the address box to navigate to its cells.
+Choose an existing name to update its worksheet and bounds or confirm
+deletion. Undo and redo include dependent formulas. The editor handles
+workbook-scoped rectangular ranges on one sheet.
+
 ## Merge cells
 
 Select a rectangle and choose **Cells → Merge cells**. Only the top-left

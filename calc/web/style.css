@@ -389,3 +389,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #stylesForm footer { flex-wrap: wrap; }
 #styleHint { color: #486054; }
 @media(max-width: 400px) { #formatCard .format-heading button { font-size: 10px; padding-inline: 2px; } }
+
+#rangeNames { flex: 0 0 21px; background: #f2f7f4; color: #245541; padding: 0; border: 0; border-radius: 0; }
+#rangeNames:hover { background: #deebe4; }
+#rangeDialog { width: min(480px,96vw); }
+#rangeForm label { display: grid; grid-template-columns: 36% minmax(0,1fr); align-items: center; margin: 10px 0; }
+#rangeForm footer { flex-wrap: wrap; }
+#rangeClose { margin-right: auto; }
+@media(max-width: 400px) { #name { width: 64px; } }

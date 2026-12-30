@@ -143,6 +143,7 @@
 </header>
 <div id="fbar">
   <input id="name" aria-label="Cell or range address" title="Type a cell or range address and press Enter" spellcheck="false" autocomplete="off">
+  <button type="button" id="rangeNames" title="Manage named ranges (Ctrl+F3)" aria-label="Manage named ranges">▾</button>
   <div id="entryTools" role="group" aria-label="Formula tools">
     <button type="button" id="functionPicker" title="Insert function (Ctrl+F2)" aria-label="Insert function"><i>ƒx</i></button>
     <button type="button" id="autoSum" title="AutoSum (Alt+=)" aria-label="AutoSum">Σ</button>
@@ -224,6 +225,19 @@
     <p class="form-error" role="alert" id="goalError"></p>
     <footer><button type="button" id="goalCancel">Cancel</button><button id="goalSolve">Preview</button>
       <button id="goalApply" type="button" disabled class="primary">Apply</button></footer>
+  </form>
+</dialog>
+<dialog id="rangeDialog" class="author" aria-labelledby="rangeTitle">
+  <form id="rangeForm">
+    <h2 id="rangeTitle">Named ranges</h2>
+    <label>Workbook names<select id="rangeChoice"></select></label>
+    <label>Name<input id="rangeLabel" maxlength="255" placeholder="Sales" required autocomplete="off"></label>
+    <label>Worksheet<select id="rangeSheet"></select></label>
+    <label>Cells<input id="rangeCells" placeholder="A2:A12" autocomplete="off" required></label>
+    <p>Use the name in a formula or type it in the address box to select its cells.</p>
+    <p class="form-error" id="rangeProblem" role="alert"></p>
+    <footer><button type="button" id="rangeClose">Close</button><button type="button" id="rangeRemove">Delete</button>
+      <button type="button" id="rangeJump">Go to</button><button class="primary" id="rangeSave">Define</button></footer>
   </form>
 </dialog>
 <dialog id="functionDialog" class="author" aria-labelledby="functionTitle">
