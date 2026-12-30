@@ -3978,6 +3978,120 @@
     }
   };
 
+  // Only this fixed parser is compiled into the worker. User input crosses
+  // the boundary as a message, never as JavaScript or a document script.
+  function literalMacroWorker() {
+    self.onmessage = ({ data: source }) => {
+      try {
+        if (source.length > 16384) throw new Error('Choose a shorter macro.');
+        const sourceLines = source.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith("'"));
+        if (!/^Sub\s+[a-z_]\w*\s*(?:\(\s*\))?$/i.test(sourceLines.shift() || '') ||
+            !/^End\s+Sub$/i.test(sourceLines.pop() || '')) throw new Error('Use one Sub ending with End Sub.');
+        if (!sourceLines.length || sourceLines.length > 100) throw new Error('Use 1 to 100 assignments.');
+        const plan = [], addresses = new Set();
+        for (const line of sourceLines) {
+          const match = /^ThisComponent\.CurrentController\.ActiveSheet\.getCellRangeByName\(\s*"([A-Z]{1,3})([1-9]\d{0,6})"\s*\)\.(Value|String)\s*=\s*(.+)$/i.exec(line);
+          if (!match) throw new Error('Only literal Value and String assignments are supported.');
+          const [, letters, row, type, rhs] = match;
+          const address = letters.toUpperCase() + row;
+          if (addresses.has(address)) throw new Error('Use each cell once.');
+          addresses.add(address);
+          if (type.toLowerCase() === 'value') {
+            if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/.test(rhs) || !Number.isFinite(Number(rhs))) {
+              throw new Error('Use a finite numeric literal for Value.');
+            }
+            plan.push([address, 'number', String(Number(rhs))]);
+          } else {
+            if (!/^"(?:[^"\x00-\x1f]|"")*"$/.test(rhs)) throw new Error('Use a double-quoted text literal for String.');
+            plan.push([address, 'text', rhs.slice(1,-1).replaceAll('""','"')]);
+          }
+        }
+        self.postMessage({plan});
+      } catch (error) { self.postMessage({error:error.message}); }
+    };
+  }
+
+  const macroDialog = $('macroDialog'), macroSource = $('macroSource'), macroStatus = $('macroStatus');
+  let pendingMacro, macroWorker, macroRequest = 0, macroTimeout;
+  function resetMacro() {
+    macroRequest++;
+    pendingMacro = null;
+    macroWorker?.terminate();
+    macroWorker = null;
+    clearTimeout(macroTimeout);
+    $('macroRun').disabled = true;
+    $('macroWrites').replaceChildren();
+    macroStatus.textContent = '';
+  }
+  $('macroEditor').onclick = async () => {
+    await finishEdit();
+    resetMacro();
+    macroSource.value = '';
+    macroDialog.showModal();
+    macroSource.focus();
+  };
+  macroSource.oninput = resetMacro;
+  macroDialog.onclose = () => { resetMacro(); macroSource.value = ''; };
+  $('macroClose').onclick = () => macroDialog.close();
+  $('macroExample').onclick = () => {
+    resetMacro();
+    macroSource.value = 'Sub Example\n  ThisComponent.CurrentController.ActiveSheet.getCellRangeByName("A1").String = "Units"\n' +
+      '  ThisComponent.CurrentController.ActiveSheet.getCellRangeByName("B1").Value = 8\nEnd Sub';
+  };
+  $('macroPreview').onclick = () => {
+    resetMacro();
+    if (info.sheets[sheet].protected) { macroStatus.textContent = 'This sheet is protected.'; return; }
+    const version = documentVersion, owner = sheet, request = macroRequest, source = macroSource.value;
+    const url = URL.createObjectURL(new Blob(['(' + literalMacroWorker.toString() + ')();'], { type:'text/javascript' }));
+    try {
+      const worker = macroWorker = new Worker(url);
+      const fail = reason => {
+        if (request === macroRequest) { resetMacro(); macroStatus.textContent = reason; }
+      };
+      macroTimeout = setTimeout(() => fail('The preview took too long.'), 3000);
+      worker.onerror = () => fail('The isolated preview is unavailable.');
+      worker.onmessage = async ({ data }) => {
+        worker.terminate();
+        clearTimeout(macroTimeout);
+        if (request !== macroRequest) return;
+        if (data.error) return fail(data.error);
+        try {
+          const lines = [], labels = [];
+          for (const [address, kind, value] of data.plan) {
+            const {r,c} = localRange(address);
+            if (cellDetails(r,c).validation || mergeAt(r,c)) throw new Error('Choose unmerged cells without validation.');
+            const old = await call('wb_input', owner, r, c);
+            if (request !== macroRequest || owner !== sheet || version !== documentVersion) return;
+            if (old.text.startsWith('=')) throw new Error('A formula in ' + address + ' would be replaced.');
+            labels.push(address + ' · ' + (old.text || '(blank)') + ' → ' + (value || '(blank)'));
+            lines.push([r,c,kind,value].join('\t'));
+          }
+          for (const label of labels) {
+            const item = document.createElement('li');
+            item.textContent = label;
+            $('macroWrites').append(item);
+          }
+          macroStatus.textContent = 'Proposed changes on ' + info.sheets[owner].name + '. Review each cell before running.';
+          pendingMacro = { source, owner, version, lines };
+          $('macroRun').disabled = false;
+        } catch (error) { fail(error.message); }
+      };
+      worker.postMessage(source);
+    } catch {
+      resetMacro();
+      macroStatus.textContent = 'The isolated preview is unavailable.';
+    } finally { URL.revokeObjectURL(url); }
+  };
+  $('macroRun').onclick = async () => {
+    const plan = pendingMacro;
+    resetMacro();
+    if (!plan || plan.source !== macroSource.value || plan.owner !== sheet || plan.version !== documentVersion) return;
+    const count = await run('Applied local macro', () =>
+      send('wb_literals', enc.encode(plan.lines.join('\n')), plan.owner));
+    if (count >= 0) macroDialog.close();
+    else macroStatus.textContent = msg.textContent;
+  };
+
   const areaDialog = $('areaDialog'), areaFile = $('areaFile'), areaChoice = $('areaChoice');
   let linkRequest = 0;
   $('areaRefresh').onclick = async () => {
