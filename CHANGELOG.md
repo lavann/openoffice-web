@@ -25,6 +25,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Replay an example for each of the 398 catalogue functions](docs/calc-function-examples.md)
+  and save the native comparison workbooks. All 80 selected workflows now have examples.
+
 - [Workbook calculation](calc/README.md#workbook-calculation) can match the
   direct BESSELK, ODDFPRICE and ODDFYIELD results of OpenOffice 4.1.17.
   Undo, redo and ODS reopen preserve the choice and original formulas.

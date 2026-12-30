@@ -9,14 +9,17 @@ reference. The documentation supplies the workflows and supporting evidence.
 
 ## Workflow coverage
 
-[79 of 80 selected workflows](docs/calc-workflows.md) have demonstrated
+[80 of 80 selected workflows](docs/calc-workflows.md) have demonstrated
 examples as of 30 December 2026. The [screen-reader check](docs/calc-workflows.md#screen-reader-verification)
 confirmed the corrected column announcements in Orca 46.1. All 398 function names in the OpenOffice reference installation
 resolve, including aliases and an offline-only DDE cache reader.
-[Function behaviour and known differences](docs/calc-workflows.md#the-101-name-follow-up)
-include six direct differences. The separate [OpenOffice copy](calc/README.md#openoffice-copy)
-matched all 50 rows in the two affected test workbooks. This checklist uses equally weighted examples and
-does not measure full desktop parity.
+The [function map](docs/calc-function-examples.md) links a tested example to
+every catalogue name. With the [4.1.17 setting](calc/README.md#workbook-calculation),
+all 826 deterministic rows agreed with fresh native recalculation. Two are
+native first-coupon errors. With Hart Office calculation, six results differ.
+The [full results](docs/calc-workflows.md#reproduce-the-openoffice-4117-comparison)
+explain the two modes. The checklist measures equally weighted examples.
+It cannot establish full desktop parity.
 
 ## Stages
 

@@ -83,7 +83,13 @@ saved normally.
 ## Formulas and arrays
 
 The [function comparison](calc-workflows.md#the-101-name-follow-up) separates
-results from original formulas and the optional [OpenOffice copy](../calc/README.md#openoffice-copy).
+results for both [calculation settings](../calc/README.md#workbook-calculation)
+and the optional [OpenOffice copy](../calc/README.md#openoffice-copy).
+The OpenOffice 4.1.17 setting follows the polynomial approximations for
+BESSELK in [Abramowitz and Stegun, §9.8.5–9.8.8](https://personal.math.ubc.ca/~cbm/aands/abramowitz_and_stegun.pdf#page=131)
+with the integer recurrence. The [Calc guide](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc%3A_BESSELK_function)
+describes the arguments. The two native first-coupon error results were
+established by direct recalculation.
 Choose the copy for supported BESSELK, ODDFPRICE or ODDFYIELD inputs when
 sharing a workbook with OpenOffice 4.1.17.
 
