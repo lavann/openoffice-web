@@ -4845,6 +4845,39 @@ impl Workbook {
     }
 
     // The block of filled cells around a cell: grown until a blank row and column surround it.
+    /// Count populated cells and summarise only numeric observations.
+    /// Scan the occupied slices, including hidden cells, rather than expand
+    /// a selection such as the entire sheet into individual coordinates.
+    pub fn selection_summary(&self, area:Area)->String {
+        let (mut count,mut populated,mut errors)=(0u64,0u64,0u64);
+        let (mut total,mut correction)=(0.0_f64,0.0_f64);
+        let (mut min,mut max)=(f64::INFINITY,f64::NEG_INFINITY);
+        if let Some(sh)=self.sheets.get(area.sheet as usize){
+            for col in area.c1..area.c2.saturating_add(1).min(sh.cols.len() as u32) {
+                for cell in sh.cols[col as usize].slice(area.r1,area.r2).1 {
+                    populated+=1;
+                    match self.cell_value(cell) {
+                        Value::Num(n)=>{
+                            let next=total+n;
+                            correction+=if total.abs()>=n.abs(){(total-next)+n}else{(n-next)+total};
+                            total=next;
+                            min=min.min(n);
+                            max=max.max(n);
+                            count+=1;
+                        }
+                        Value::Err(_)=>errors+=1,
+                        _=>{}
+                    }
+                }
+            }
+        }
+        let total=total+correction;
+        let display=|n:f64|if n.is_finite(){value::fmt_general(n)}else{"—".into()};
+        let (average,smallest,largest)=if count==0 {("—".into(),"—".into(),"—".into())}
+            else {(display(total/count as f64),display(min),display(max))};
+        format!("{}\t{count}\t{average}\t{smallest}\t{largest}\t{populated}\t{errors}",display(total))
+    }
+
     /// Ctrl+Arrow walks to the edge of a populated run, or the first
     /// populated cell across a gap. Use the sparse column index vertically.
     pub fn data_edge(&self,sheet:u16,row:u32,col:u32,vertical:bool,forward:bool)->u32 {

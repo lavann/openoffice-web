@@ -251,6 +251,13 @@
     </footer>
   </form>
 </dialog>
+<dialog class="author" id="summaryDialog" aria-labelledby="summaryTitle">
+  <h2 id="summaryTitle">Selection statistics <small id="summaryAddress"></small></h2>
+  <p>Choose a number to show in the status bar. Calculations include hidden
+    cells. Text, logical values and errors are excluded from numeric totals.</p>
+  <div id="summaryChoices"></div>
+  <footer><button type="button" id="summaryClose">Close</button></footer>
+</dialog>
 <dialog class="author" id="pasteDialog" aria-labelledby="pasteTitle">
   <form id="pasteForm">
     <h2 id="pasteTitle">Paste special</h2>
@@ -928,7 +935,7 @@
 <footer id="status">
   <span id="msg">Loading&hellip;</span>
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
-  <span id="agg"></span>
+  <button id="agg" type="button" aria-haspopup="dialog" disabled></button>
 </footer>
 <input type="file" id="file" accept=".ods,.ots,.xlsx,.csv,.tsv,.txt,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 {{SCRIPT}}
