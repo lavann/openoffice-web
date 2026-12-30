@@ -5086,3 +5086,28 @@ fn a_boolean_validation_formula_sees_the_candidate_and_relative_dependants() {
     assert_eq!(show(&wb,"C2"),"24");
     assert!(wb.validate_formula(target,"RAND()",(0,1),"22",false).is_err());
 }
+
+#[test]
+fn point_colours_keep_neighbouring_bars_and_survive_reopen() {
+    let mut wb=Workbook::new();
+    for (k,v) in [("A1","Region"),("B1","Value"),("A2","North"),("B2","8"),("A3","South"),("B3","7"),("A4","West"),("B4","14")] { set(&mut wb,k,v); }
+    ods::insert_chart(None,&mut wb,Area{sheet:0,r1:0,c1:0,r2:3,c2:1},0,"Sales").unwrap();
+    let read=|bytes:&[u8]|String::from_utf8(zip::Zip::open(bytes).unwrap().read("HartChart1/content.xml",100000).unwrap().unwrap()).unwrap();
+    let original=read(&ods::save(&wb));
+    assert!(ods::set_point_fill(None,&mut wb,0,"HartChart1",0,3,"#661122").is_err());
+    assert!(ods::set_point_fill(None,&mut wb,0,"HartChart1",0,1,"<style>").is_err());
+    ods::set_point_fill(None,&mut wb,0,"HartChart1",0,2,"#cc1122").unwrap();
+    let data=ods::save(&wb);
+    assert!(read(&data).contains("chart:style-name=\"HartSeries0\""));
+    assert!(read(&data).contains("chart:repeated=\"2\""));
+    wb.undo().unwrap();
+    assert_eq!(read(&ods::save(&wb)),original);
+    wb.redo().unwrap();
+    assert_eq!(read(&ods::save(&wb)),read(&data));
+    let mut wb=ods::load(&data).unwrap().wb;
+    let source=ods::Original{package:data,sheets:1};
+    ods::set_point_fill(Some(&source),&mut wb,0,"HartChart1",0,1,"#11aa33").unwrap();
+    let update=read(&ods::save_patched(&mut wb,&source).unwrap());
+    assert!(update.contains("HartFillcc1122") && update.contains("HartFill11aa33"));
+    assert_eq!(update.matches("<chart:data-point").count(),3);
+}

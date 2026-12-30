@@ -199,6 +199,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartDialog form { display: flex; justify-content: space-between; margin-bottom: 12px; }
 #chartDialog #chartEditForm { flex-wrap: wrap; gap: 8px; }
 #chartScaleTools input[type=number] { width: 7em; }
+#pointTools:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#pointIndex { max-width: 16em; }
+#pointColour { width: 56px; height: 30px; padding: 2px; vertical-align: middle; }
 #chartSeriesTools:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
 #chartSeriesTools input, #chartSeriesTools select { width: 10em; }
 #chartDialog::backdrop { background: rgba(20,33,52,.3); }

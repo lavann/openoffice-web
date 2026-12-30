@@ -992,6 +992,7 @@ pub(crate) struct ChartChanges {
     pub kind: Option<ChartKind>,
     pub source: Option<Area>,
     pub data_range: Option<Area>,
+    pub point_fills: BTreeMap<(u32,u32), String>,
     pub series_ranges: BTreeMap<u32, ChartSeriesRange>,
     pub options: Option<ChartOptions>,
     pub series_layout: Option<ChartSeriesLayout>,
@@ -2201,6 +2202,12 @@ impl Workbook {
             self.pending.push((sheet, row, col));
         }
         inverse
+    }
+
+    pub(crate) fn set_point_fill(&mut self, part: String, series:u32, point:u32, fill:&str) {
+        self.edit_chart(part, |change| {
+            change.point_fills.insert((series,point), fill.to_owned());
+        });
     }
 
     pub(crate) fn set_chart_title(&mut self, part: String, title: &str) {

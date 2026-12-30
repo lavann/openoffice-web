@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Colour one bar or column](calc/README.md#highlight-a-data-point)
+  in a linked chart and retain the fill in the ODS document.
 - [Consolidate ranges](calc/README.md#consolidate-ranges) by position
   into a live block of formulas, including ranges on different sheets.
 - Require a [custom formula](calc/README.md#custom-validation) to return true

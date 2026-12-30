@@ -936,7 +936,23 @@ const CalcDisplay = (() => {
     const columns = chartClass === 'chart:bar' && (!properties || attr(properties, 'chart', 'vertical') !== 'true');
     const seriesNodes = all(chart, 'chart', 'series');
     const dataSeries = seriesNodes.filter(node => attr(node, 'chart', 'values-cell-range-address'));
+    const fills = new Map(all(doc, 'style', 'style').map(style => {
+      const graphic = elements(style).find(item => is(item, 'style', 'graphic-properties'));
+      return [attr(style, 'style', 'name'), colour(attr(graphic, 'draw', 'fill-color'))];
+    }));
+    function pointFills(node) {
+      const result = [];
+      for (const point of elements(node)) {
+        if (!is(point, 'chart', 'data-point')) continue;
+        const run = Math.max(1, Number.parseInt(attr(point, 'chart', 'repeated'), 10) || 1);
+        const fill = fills.get(attr(point, 'chart', 'style-name'));
+        for (let i = 0; i < run && result.length < 500; i++) result.push(fill);
+        if (result.length >= 500) break;
+      }
+      return result;
+    }
     const series = dataSeries.map(node => ({
+      fills: pointFills(node),
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
       domain: attr(elements(node).find(child => is(child, 'chart', 'domain')), 'table', 'cell-range-address'),
