@@ -1630,7 +1630,41 @@
     if (editing) endEdit();
   }
 
+  // Work on the draft, even while its parentheses are incomplete. Skip
+  // string literals, quoted sheet names and names such as LOG10(...).
+  function cycleReference(input) {
+    if (input.readOnly || !input.value.startsWith('=')) return;
+    const source = input.value, start = input.selectionStart, end = input.selectionEnd;
+    const tokens = /"(?:[^"]|"")*(?:"|$)|'(?:[^']|'')*(?:'|$)|(\$?)([a-z]{1,3})(\$?)([1-9]\d{0,6})/gi;
+    let first = -1, last = -1, result = '', copied = 0;
+    for (const hit of source.matchAll(tokens)) {
+      if (!hit[2]) continue;
+      const left = hit.index, right = left + hit[0].length;
+      if (start === end ? (start < left || start > right) : (end <= left || start >= right)) continue;
+      if (/[\p{L}\p{N}_$]/u.test(source[left - 1]) || /^[\p{L}\p{N}_$.!]/u.test(source.slice(right)) ||
+          /^\s*\(/.test(source.slice(right))) continue;
+      const col = Array.from(hit[2].toUpperCase()).reduce((v,ch) => v*26 + ch.charCodeAt(0)-64, 0);
+      if (col > MAX_COL || Number(hit[4]) > MAX_ROW) continue;
+      const mode = (hit[1] ? 2 : 0) + (hit[3] ? 1 : 0);
+      const next = [3,2,0,1][mode];
+      if (first < 0) first = left;
+      result += source.slice(copied,left) + (next & 2 ? '$' : '') + hit[2] + (next & 1 ? '$' : '') + hit[4];
+      copied = right;
+      last = result.length;
+    }
+    if (first < 0) { say('Place the cursor in a reference or select a range in the formula.', true); return; }
+    input.value = result + source.slice(copied);
+    input.dispatchEvent(new Event('input', { bubbles:true }));
+    input.setSelectionRange(first,last);
+  }
+
   function editKey(e) {
+    if (e.key === 'F4' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      cycleReference(e.currentTarget);
+      return;
+    }
     if (e.key !== 'Enter' && e.key !== 'Tab' && e.key !== 'Escape') return;
     // The grid's own key handler must not see the key that ended the edit.
     e.preventDefault();
