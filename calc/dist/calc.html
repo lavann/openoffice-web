@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Xs0dUDShXND/t2uRW0b7GXl03S6x6RuLIkGtQR6lfrk=' 'wasm-unsafe-eval'; style-src 'sha256-5jsTtkImcOULH2gGMlfSm2VPc2OZsVG5q6Ddf3PThJc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-x8iAU8+l4mEhuCDjoTjlro37D18K2cGxdDYZR8IxRug=' 'wasm-unsafe-eval'; style-src 'sha256-bdrmokWe255sK3MIZKV4OyryJsNrOxb/V7SRKyflPXw='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -398,8 +398,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationBoundsHint, #validationForm small { margin: 0; color: #51665b; line-height: 1.4; }
 #validationAlertOptions { min-width: 0; border-radius: 5px; border: 1px solid #c3cdd3; margin: 0; padding: 8px 10px; }
 #validationAlertOptions legend, #validationHelp summary { font-weight: 600; }
-#validationNumericOption, #validationLengthOption { border-left:3px solid #287452; padding-left:10px; }
-#validationConversion, #validationLengthNote { margin:6px 0; font-size:12px; overflow-wrap:anywhere; }
+#validationNumericOption, #validationLengthOption, #validationListOption { border-left:3px solid #287452; padding-left:10px; }
+#validationConversion, #validationLengthNote, #validationListNote { margin:6px 0; font-size:12px; overflow-wrap:anywhere; }
 #validationStatus { color: #b3261e; margin: 0; overflow-wrap: anywhere; }
 #validationStatus:empty { display: none; }
 #validationForm > div:last-child { display: flex; justify-content: flex-end; gap: 6px; }
@@ -1696,6 +1696,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <div id="validationLengthOption" hidden>
       <button type="button" id="validationUseLength">Use a text length rule</button>
       <p id="validationLengthNote" role="status"></p>
+    </div>
+    <div id="validationListOption" hidden>
+      <button type="button" id="validationUseList">Use a list rule</button>
+      <p id="validationListNote" role="status"></p>
     </div>
     <label id="validationFormulaLimitsLabel" hidden><input id="validationFormulaLimits" type="checkbox"> Use formula or cell limits</label>
     <label id="validationComparisonLabel">Condition <select id="validationComparison">
@@ -12433,6 +12437,28 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   // OpenOffice 4.1.17 can reopen custom predicates as Any. Offer an
   // explicit numeric rule only for a comparison against the input cell.
   // Do not silently convert text comparisons or arbitrary expressions.
+  // Read every term, including escaped quotes and separators within
+  // strings. A partial OR expression must never become a shorter list.
+  function listAlternative(text,range) {
+    const expression=/^=?OR\s*\((.*)\)$/i.exec(text.trim());
+    if (!expression) return null;
+    const anchor=cellLabel(range.r1,range.c1).toUpperCase(), entries=[];
+    const term=/\s*(?:([A-Z]+\d+)\s*=\s*"((?:""|[^"])*)"|"((?:""|[^"])*)"\s*=\s*([A-Z]+\d+))\s*([;,]|$)/iy;
+    const body=expression[1];
+    let separator='';
+    while (term.lastIndex<body.length) {
+      const part=term.exec(body);
+      if (!part || (part[1] || part[4]).toUpperCase()!==anchor) return null;
+      const label=(part[2] ?? part[3]).replaceAll('""','"');
+      if (!label || /[\r\n\t]/.test(label)) return null;
+      entries.push(label);
+      if (!part[5]) return entries.length>1 ? entries : null;
+      if (separator && separator!==part[5]) return null;
+      separator=part[5];
+    }
+    return null;
+  }
+
   function comparisonAlternative(text,range,length=false) {
     const cell=cellLabel(range.r1,range.c1).toUpperCase();
     const anchor=length?'LEN('+cell+')':cell;
@@ -12583,9 +12609,14 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       min.disabled = otherInput || maximumLength();
     }
     const offer=$('validationNumericOption'), convert=$('validationConvert'), note=$('validationConversion');
+    const listOffer=$('validationListOption'), listButton=$('validationUseList'), listNote=$('validationListNote');
     const lengthOffer=$('validationLengthOption'), lengthButton=$('validationUseLength'), lengthNote=$('validationLengthNote');
     function updateOffer() {
       const available=type.value==='predicate' && comparisonAlternative(customInput.value,range);
+      const labels=type.value==='predicate' && listAlternative(customInput.value,range);
+      listOffer.hidden=!labels;
+      listButton.hidden=false;
+      listNote.textContent=labels?'Review '+labels.length+' choices in a native OpenOffice list. Check numeric-looking entries before applying.':'';
       const lengthRule=type.value==='predicate' && comparisonAlternative(customInput.value,range,true);
       lengthOffer.hidden=!lengthRule;
       lengthButton.hidden=false;
@@ -12606,6 +12637,17 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       convert.hidden=true;
       note.textContent='Review the numeric rule and choose Apply to save it. Cancel leaves the original rule unchanged.';
       comparison.focus();
+    };
+    listButton.onclick=()=>{
+      const labels=listAlternative(customInput.value,range);
+      if (!labels || type.value!=='predicate') return;
+      type.value='list';
+      list.value=labels.join('\n');
+      listDisplay.value='unsorted';
+      updateCriteriaControls();
+      listButton.hidden=true;
+      listNote.textContent='Review the allowed values and choose Apply to save the list. Cancel keeps the original rule.';
+      list.focus();
     };
     lengthButton.onclick=()=>{
       const choice=comparisonAlternative(customInput.value,range,true);

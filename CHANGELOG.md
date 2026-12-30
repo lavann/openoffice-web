@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Create a native list from a custom OR rule](calc/README.md#share-a-list-rule-with-openoffice)
+  by reviewing each proposed text choice before applying.
+
 - [Save an ODS validation report](calc/README.md#review-invalid-data)
   with visible invalid cells, values, rules and check counts.
 

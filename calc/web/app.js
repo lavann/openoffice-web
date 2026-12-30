@@ -7973,6 +7973,28 @@
   // OpenOffice 4.1.17 can reopen custom predicates as Any. Offer an
   // explicit numeric rule only for a comparison against the input cell.
   // Do not silently convert text comparisons or arbitrary expressions.
+  // Read every term, including escaped quotes and separators within
+  // strings. A partial OR expression must never become a shorter list.
+  function listAlternative(text,range) {
+    const expression=/^=?OR\s*\((.*)\)$/i.exec(text.trim());
+    if (!expression) return null;
+    const anchor=cellLabel(range.r1,range.c1).toUpperCase(), entries=[];
+    const term=/\s*(?:([A-Z]+\d+)\s*=\s*"((?:""|[^"])*)"|"((?:""|[^"])*)"\s*=\s*([A-Z]+\d+))\s*([;,]|$)/iy;
+    const body=expression[1];
+    let separator='';
+    while (term.lastIndex<body.length) {
+      const part=term.exec(body);
+      if (!part || (part[1] || part[4]).toUpperCase()!==anchor) return null;
+      const label=(part[2] ?? part[3]).replaceAll('""','"');
+      if (!label || /[\r\n\t]/.test(label)) return null;
+      entries.push(label);
+      if (!part[5]) return entries.length>1 ? entries : null;
+      if (separator && separator!==part[5]) return null;
+      separator=part[5];
+    }
+    return null;
+  }
+
   function comparisonAlternative(text,range,length=false) {
     const cell=cellLabel(range.r1,range.c1).toUpperCase();
     const anchor=length?'LEN('+cell+')':cell;
@@ -8123,9 +8145,14 @@
       min.disabled = otherInput || maximumLength();
     }
     const offer=$('validationNumericOption'), convert=$('validationConvert'), note=$('validationConversion');
+    const listOffer=$('validationListOption'), listButton=$('validationUseList'), listNote=$('validationListNote');
     const lengthOffer=$('validationLengthOption'), lengthButton=$('validationUseLength'), lengthNote=$('validationLengthNote');
     function updateOffer() {
       const available=type.value==='predicate' && comparisonAlternative(customInput.value,range);
+      const labels=type.value==='predicate' && listAlternative(customInput.value,range);
+      listOffer.hidden=!labels;
+      listButton.hidden=false;
+      listNote.textContent=labels?'Review '+labels.length+' choices in a native OpenOffice list. Check numeric-looking entries before applying.':'';
       const lengthRule=type.value==='predicate' && comparisonAlternative(customInput.value,range,true);
       lengthOffer.hidden=!lengthRule;
       lengthButton.hidden=false;
@@ -8146,6 +8173,17 @@
       convert.hidden=true;
       note.textContent='Review the numeric rule and choose Apply to save it. Cancel leaves the original rule unchanged.';
       comparison.focus();
+    };
+    listButton.onclick=()=>{
+      const labels=listAlternative(customInput.value,range);
+      if (!labels || type.value!=='predicate') return;
+      type.value='list';
+      list.value=labels.join('\n');
+      listDisplay.value='unsorted';
+      updateCriteriaControls();
+      listButton.hidden=true;
+      listNote.textContent='Review the allowed values and choose Apply to save the list. Cancel keeps the original rule.';
+      list.focus();
     };
     lengthButton.onclick=()=>{
       const choice=comparisonAlternative(customInput.value,range,true);

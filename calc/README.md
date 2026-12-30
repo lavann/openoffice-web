@@ -940,6 +940,14 @@ length rule**, check the limits and apply. This saves a native character
 limit. Cancel leaves the original formula alone. Only comparisons on the
 first cell with integer limits from 0 to 65,535 are offered.
 
+## Share a list rule with OpenOffice
+
+For a range beginning at A1, enter `=OR(A1="Red";A1="Green";A1="Blue")`
+in **Validation → Custom formula**. Choose **Use a list rule**. Review
+the items and the list display option, then choose **Apply**. Every term
+must compare the first cell to a nonempty quoted value. A native list
+can interpret numeric text as a number, so check the choices first.
+
 ## Paste into filtered rows
 
 Select the **entire destination** including the rows hidden by the filter,
