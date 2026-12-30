@@ -1351,6 +1351,21 @@
     }, 100);
   }
 
+  function anchoredImageLabels(r,c) {
+    const labels=[];
+    const add=(title,description)=>labels.push(speechText([title ? 'Image '+title : 'Image',description]));
+    for (const image of display?.sheets[sheet]?.pictures || []) {
+      const frame=image.placement;
+      if (frame?.row===undefined || frame.column===undefined) continue;
+      const [row,column]=drawingAnchor(frame);
+      if (row===r && column===c) add(image.title,image.description);
+    }
+    for (const [owner,row,column,,,,title,description] of info.pictures) {
+      if (sheet===owner && row===r && column===c) add(title,description);
+    }
+    return labels;
+  }
+
   function describeCell(input, value, selection, comment, validation) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
@@ -1361,6 +1376,7 @@
     const report=reportViews.length && reportAt(r,c);
     if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
     if (comment) label.push('Comment ' + comment);
+    for (const image of anchoredImageLabels(r,c)) label.push(image);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
       label.push(validation.helpTitle,validation.helpText);
     }
@@ -6117,6 +6133,7 @@
     if (owner!==sheet || version!==documentVersion) {bitmap.close();return;}
     width.value=Math.max(1,Math.min(120,bitmap.width/mmToPixel)).toFixed(2);
     $('pictureAnchor').textContent=colName(c)+(r+1);
+    $('pictureTitle').value=$('pictureDesc').value='';
     const scale=Math.min(1,380/bitmap.width,220/bitmap.height);
     const preview=$('picturePreview');
     preview.width=Math.max(1,Math.round(bitmap.width*scale));
@@ -6131,7 +6148,16 @@
       const bytes=new Uint8Array(await file.arrayBuffer());
       if (!dialog.open || version!==documentVersion || owner!==sheet) return;
       const w=Math.round(width.valueAsNumber*100);
-      const result=await send('wb_insert_picture',bytes,sheet,r,c,w,Math.round(w*ratio));
+      const title=$('pictureTitle').value.trim(), description=$('pictureDesc').value.trim();
+      if (title.includes('\0') || description.includes('\0')) {
+        $('pictureProblem').textContent='Remove the null character in the image description.';
+        return;
+      }
+      const header=enc.encode(title+'\0'+description+'\0');
+      const payload=new Uint8Array(header.length+bytes.length);
+      payload.set(header);
+      payload.set(bytes,header.length);
+      const result=await send('wb_insert_described_picture',payload,sheet,r,c,w,Math.round(w*ratio));
       if (result.result<0) { $('pictureProblem').textContent=result.text; return; }
       dialog.close();
       await refresh();

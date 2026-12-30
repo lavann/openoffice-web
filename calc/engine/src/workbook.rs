@@ -1062,6 +1062,8 @@ pub(crate) struct ChartChanges {
 #[derive(Clone)]
 pub struct Picture {
     pub path: String,
+    pub title: String,
+    pub description: String,
     pub media: &'static str,
     pub bytes: Rc<[u8]>,
     pub width:u32,
@@ -3604,6 +3606,15 @@ impl Workbook {
 
     pub fn insert_picture(&mut self, sheet:u16, row:u32, col:u32, width:u32, height:u32, bytes:&[u8],
         reserved:&[String]) -> Result<usize,String> {
+        self.insert_described_picture(sheet,row,col,width,height,bytes,reserved,"","")
+    }
+
+    pub fn insert_described_picture(&mut self,sheet:u16,row:u32,col:u32,width:u32,height:u32,
+        bytes:&[u8],reserved:&[String],title:&str,description:&str)->Result<usize,String> {
+        if title.chars().count()>256 || description.chars().count()>4096 ||
+            title.chars().chain(description.chars()).any(|c|c<' ' && !matches!(c,'\n'|'\t'|'\r') || matches!(c,'\u{fffe}'|'\u{ffff}')) {
+            return Err("Use up to 256 title characters and 4,096 description characters without control codes.".into());
+        }
         self.check_editable(sheet,row,col)?;
         let key=cell_key(sheet,row,col);
         if self.pictures.contains_key(&key) {return Err("Choose another anchor cell for this image.".into());}
@@ -3616,7 +3627,7 @@ impl Workbook {
         let path=(1..=4096).map(|i|format!("Pictures/HartImage{i}.{suffix}"))
             .find(|name|!reserved.contains(name) && !self.pictures.values().any(|p| p.path==*name))
             .ok_or("No free image slot.")?;
-        self.pictures.insert(key,Picture {path,media,bytes:Rc::from(bytes),width,height});
+        self.pictures.insert(key,Picture {path,media,bytes:Rc::from(bytes),width,height,title:title.to_owned(),description:description.to_owned()});
         self.undo.push(Step::Picture {key,previous:None});
         if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
         self.redo.clear();

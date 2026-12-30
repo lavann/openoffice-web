@@ -354,7 +354,10 @@ Repeated embedded objects, including charts, still have restrictions.
 ## Insert an image
 
 Select a cell and choose **Cells → Image…** to preview a local PNG or JPEG
-up to 8 MiB. Choose the width in millimetres. The image keeps its proportions,
+up to 8 MiB. Choose the width in millimetres. Add a title and describe
+the information a reader needs from the picture. The anchor cell exposes
+this alternative text to screen readers, including after saving and
+reopening the ODS. The image keeps its proportions,
 is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
