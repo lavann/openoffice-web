@@ -151,7 +151,7 @@ const CalcDisplay = (() => {
         if (is(parent, 'table', 'shapes')) object.placement = placement;
         else if (is(parent, 'table', 'table-cell')) {
           const positions = cellCharts.get(parent) || [];
-          positions.push({ object, placement });
+          positions.push({ object, placement, image });
           cellCharts.set(parent, positions);
         }
       }
@@ -188,8 +188,9 @@ const CalcDisplay = (() => {
             if (!is(cell, 'table', 'table-cell') && !is(cell, 'table', 'covered-table-cell')) continue;
             const anchoredCharts = cellCharts.size ? cellCharts.get(cell) : undefined;
             if (anchoredCharts) {
-              for (const { object, placement } of anchoredCharts) {
-                object.placement = { ...placement, row: rowIndex, column: c };
+              for (const { object, placement, image } of anchoredCharts) {
+                // The row run shares a single picture on its final row.
+                object.placement = { ...placement, row: image ? end-1 : rowIndex, column: c };
               }
             }
             const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));

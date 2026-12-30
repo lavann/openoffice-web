@@ -346,8 +346,10 @@ The wizard handles 24 series with up to 500 points each on one sheet.
 An image anchored to a cell follows insertions and deletions in the
 affected strip. The worksheet view and saved ODS use the same edit order,
 including whole rows and columns. Undo and redo restore the anchor. A
-new picture must keep its anchor cell until saved. Repeated drawing
-templates may need a simpler layout before moving cells.
+new picture must keep its anchor cell until saved. A repeated ODS cell
+template carries a single picture at the first column of its final row.
+Editing inside the run and shifting that picture preserve its image file.
+Repeated embedded objects, including charts, still have restrictions.
 
 ## Insert an image
 

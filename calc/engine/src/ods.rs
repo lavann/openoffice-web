@@ -4655,11 +4655,12 @@ fn inject(out: &mut String, start: usize, extra: &str) {
     }
 }
 
-// Detach original cell frames only when a partial edit affects their sheet.
-// Page drawings, nested annotations and repeated-cell templates stay intact.
+// A repeated cell describes one frame, not one per expanded cell. Native
+// Calc uses the first column and last row of the run. Detach these frames
+// before a cell edit splits the run, then move each anchor exactly once.
 fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMap<u64,String>),String> {
     let mut anchors=BTreeMap::<u64,String>::new();
-    if wb.cell_shifts.is_empty() || !xml.contains("<draw:frame") {
+    if !xml.contains("<draw:frame") {
         return Ok((Cow::Borrowed(xml),anchors));
     }
     let mut rd=Reader::new(xml);
@@ -4693,9 +4694,11 @@ fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMa
                 let content=element_body(xml,body,rd.pos(),false);
                 if !content.contains("<draw:frame") {continue;}
                 let s=sheet.unwrap();
-                if !wb.cell_shifts.iter().any(|(_,m)|m.op.sheet==s) {continue;}
-                if repeated || n!=1 || row==0 || row>MAX_ROW || c>=MAX_COL {
-                    return Err("Cannot safely shift a repeated drawing anchor.".into());
+                let shifted=wb.cell_shifts.iter().any(|(_,m)|m.op.sheet==s);
+                let template=repeated || n!=1;
+                if !shifted && !template {continue;}
+                if row==0 || row>MAX_ROW || c>=MAX_COL || n==0 || col>MAX_COL {
+                    return Err("The drawing anchor is outside this worksheet.".into());
                 }
                 let (r,c)=wb.drawing_anchor(s,row-1,c);
                 let mut inner=Reader::new(content);
@@ -4705,6 +4708,10 @@ fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMa
                         if !empty {inner.skip()?;}
                         if name=="draw:frame" {
                             let raw=&content[start..inner.pos()];
+                            if template && (!raw.contains("<draw:image") || raw.contains("<draw:object")) {
+                                if shifted {return Err("Cannot safely shift a repeated embedded object.".into());}
+                                continue;
+                            }
                             anchors.entry(crate::workbook::cell_key(s,r,c)).or_default().push_str(raw);
                             removed.push((body+start,body+inner.pos()));
                         }
@@ -7949,5 +7956,21 @@ mod measure_subtotal_tests {
             assert!(expanded.contains("table:data-pilot-subtotal "));
             assert!(expanded.ends_with("</table:data-pilot-level></table:data-pilot-field>"));
         }
+    }
+}
+
+#[cfg(test)]
+mod repeated_picture_tests {
+    use super::{shifted_drawings,Workbook};
+    use crate::workbook::cell_key;
+
+    #[test]
+    fn repeated_cell_has_one_picture_at_the_last_row_and_first_column() {
+        let xml=r#"<table:table><table:table-row table:number-rows-repeated="3"><table:table-cell/><table:table-cell table:number-columns-repeated="4"><text:p>Text</text:p><draw:frame><draw:image xlink:href="Pictures/p.png"/></draw:frame></table:table-cell></table:table-row></table:table>"#;
+        let (remaining,pictures)=shifted_drawings(xml,&Workbook::new()).unwrap();
+        assert_eq!(pictures.len(),1);
+        assert!(pictures[&cell_key(0,2,1)].contains("Pictures/p.png"));
+        assert!(!remaining.contains("draw:frame"));
+        assert!(remaining.contains("<text:p>Text</text:p>"));
     }
 }
