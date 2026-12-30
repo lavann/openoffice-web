@@ -2606,42 +2606,54 @@
   document.addEventListener('paste', async e => {
     if (document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
-    const text = e.clipboardData.getData('text/plain');
+    let text = e.clipboardData.getData('text/plain');
     if (!text) return;
     const b = box();
     // Check custom rules on the complete proposed rectangle. A sum or
     // neighbouring input may change during the same paste.
-    const inputs=text.replace(/\r?\n$/, '').split(/\r?\n/);
-    if (inputs.length===1 && !inputs[0].includes('\t') && b.r1===b.r2 && b.c1===b.c2 &&
+    let inputs=text.replace(/\r?\n$/, '').split(/\r?\n/);
+    if (clip?.text !== text && inputs.length===1 && !inputs[0].includes('\t') && b.r1===b.r2 && b.c1===b.c2 &&
         customValidation(cellDetails(b.r1,b.c1).validation)) {
       startEdit(inputs[0],true);
       await finishEdit();
       return;
     }
-    const inputWidth=inputs.reduce((width,line)=>Math.max(width,line.split('\t').length),0);
-    const bottom=Math.max(b.r2,b.r1+inputs.length-1), right=Math.max(b.c2,b.c1+inputWidth-1);
     const rules = [];
-    if (clip && clip.text === text && (display?.hasCustomValidation || info.hasCustomValidation)) {
-      if ((bottom-b.r1+1)*(right-b.c1+1)>100000) return say('Choose a smaller paste range to verify custom rules.',true);
-      for (let r=b.r1;r<=bottom;r++) for (let c=b.c1;c<=right;c++) {
-        const rule = cellDetails(r,c).validation;
-        if (customValidation(rule) && (rule.stop || rule.advice))
-          return say('Use plain text when pasting into cells with custom validation.',true);
-      }
-    }
+    let commitCopy = null;
     if (clip && clip.text === text) {
-      // Still the cells we copied, and unchanged since? Then paste the cells themselves.
-      const source = clip, request = activeRequest;
-      const current = await call('wb_copy', clip.sheet, clip.r1, clip.c1, clip.r2, clip.c2);
-      if (request !== activeRequest || source !== clip) return;
-      if (copiedRows(current.text, source.rowMask) === copiedRows(source.engineText, source.rowMask)) {
-        const from = clip;
-        const coordinates = [from.sheet, from.r1, from.c1, from.r2, from.c2, sheet, b.r1, b.c1, b.r2, b.c2];
-        const result = await run(from.cut ? 'Moved' : 'Pasted', () => from.rowMask
-          ? send('wb_copy_masked_cells', enc.encode(from.rowMask), ...coordinates)
-          : call('wb_copy_cells', ...coordinates, from.cut ? 1 : 0));
-        if (result >= 0 && from.cut && clip === from) clip = null;
-        return;
+      const from = clip, request = activeRequest, version = documentVersion;
+      const current = () => request === activeRequest && from === clip && version === documentVersion;
+      const original = await call('wb_copy',from.sheet,from.r1,from.c1,from.r2,from.c2);
+      if (!current()) return;
+      if (copiedRows(original.text,from.rowMask) === copiedRows(from.engineText,from.rowMask)) {
+        const coordinates = [from.sheet,from.r1,from.c1,from.r2,from.c2,sheet,b.r1,b.c1,b.r2,b.c2];
+        commitCopy = async () => {
+          if (!current()) return;
+          const result = await run(from.cut ? 'Moved' : 'Pasted', () => from.rowMask
+            ? send('wb_copy_masked_cells', enc.encode(from.rowMask), ...coordinates)
+            : call('wb_copy_cells', ...coordinates, from.cut ? 1 : 0));
+          if (result >= 0 && from.cut && clip === from) clip = null;
+        };
+        if (!display?.hasValidation && !Object.keys(info.validations || {}).length) return commitCopy();
+        const sourceHeight = from.rowMask ? from.rowMask.replaceAll('0','').length : from.r2-from.r1+1;
+        const sourceWidth = from.c2-from.c1+1;
+        const h = b.r2-b.r1+1, w = b.c2-b.c1+1;
+        const height = from.cut || h%sourceHeight ? sourceHeight : h;
+        const width = from.cut || w%sourceWidth ? sourceWidth : w;
+        if (height*width>100000) return say('Choose a smaller range to check validation.',true);
+        let checked = false;
+        for (let r=b.r1; !checked && r<b.r1+height; r++) for (let c=b.c1; c<b.c1+width; c++) {
+          const rule=cellDetails(r,c).validation;
+          if (rule?.stop || rule?.advice) { checked=true; break; }
+        }
+        if (!checked) return commitCopy();
+        if (from.cut || from.rowMask?.includes('0'))
+          return say('Use a regular copy instead of a cut or filtered transfer into validated cells.',true);
+        const projection = await call('wb_copy_inputs',...coordinates);
+        if (!current()) return;
+        if (projection.result<0) return say(projection.text,true);
+        text = projection.text;
+        inputs = text.split('\n');
       }
     }
     for (let dy=0; dy<inputs.length; dy++) {
@@ -2713,6 +2725,7 @@
         }
       }
     }
+    if (commitCopy) return commitCopy();
     run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
   });
 

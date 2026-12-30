@@ -4591,6 +4591,47 @@ impl Workbook {
         Ok(self.finish_changes(Step::Cells))
     }
 
+    /// Project a regular worksheet copy through the same reference translator
+    /// as a real paste, without changing the source, destination or history.
+    pub fn copy_inputs(&self, src: Area, dst: Area) -> Result<String,String> {
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+            return Err("Batch validation supports up to 250,000 populated cells.".into());
+        }
+        self.check_editable(dst.sheet,dst.r2,dst.c2)?;
+        if src.sheet as usize>=self.sheets.len() || src.r2>=MAX_ROW || src.c2>=MAX_COL ||
+           src.r1>src.r2 || src.c1>src.c2 || dst.r1>dst.r2 || dst.c1>dst.c2 {
+            return Err("Choose valid copy ranges.".into());
+        }
+        let (h,w)=(src.r2-src.r1+1,src.c2-src.c1+1);
+        let (dh,dw)=(dst.r2-dst.r1+1,dst.c2-dst.c1+1);
+        let height=if dh%h==0 {dh} else {h};
+        let width=if dw%w==0 {dw} else {w};
+        if height as u64 * width as u64>100_000 || dst.r1+height>MAX_ROW || dst.c1+width>MAX_COL {
+            return Err("Copy up to 100,000 cells inside the worksheet.".into());
+        }
+        let mut trial=self.calculation_copy();
+        trial.copy_range(src,dst)?;
+        let mut text=String::new();
+        for r in dst.r1..dst.r1+height {
+            if r!=dst.r1 { text.push('\n'); }
+            for c in dst.c1..dst.c1+width {
+                if c!=dst.c1 { text.push('\t'); }
+                let input=trial.input_text(dst.sheet,r,c);
+                if input.contains(['\0','\r','\n','\t']) {
+                    return Err("Copy multiline or tabbed content individually into validated cells.".into());
+                }
+                if let Some(Cell::Num(value,_))=trial.cell(dst.sheet,r,c) {
+                    if !matches!(self.classify(dst.sheet,&input),Input::Num(n,_) if n==*value) {
+                        return Err("A numeric input would lose precision in this validation preview.".into());
+                    }
+                }
+                if text.len()+input.len()>16<<20 {return Err("Choose a smaller validated copy.".into());}
+                text.push_str(&input);
+            }
+        }
+        Ok(text)
+    }
+
     pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
         self.copy_range_rows(src, dst, None)?;
         Ok(self.finish_edit())

@@ -6148,3 +6148,25 @@ fn d212_paste_validates_dynamic_numeric_limits_and_choices_in_one_preview() {
     wb_input(0,0,0);
     assert_eq!(out_len(),0);
 }
+
+#[test]
+fn d212_validation_copy_preview_preserves_relatives_and_undo() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","5");
+    set(&mut wb,"B1","=A1*2");
+    set(&mut wb,"D2","30");
+    let src=Area{sheet:0,r1:0,r2:0,c1:0,c2:1};
+    let dst=Area{sheet:0,r1:1,r2:2,c1:3,c2:4};
+    let old=wb.history();
+    let text=wb.copy_inputs(src,dst).unwrap();
+    assert_eq!(text,"5\t=D2*2\n5\t=D3*2");
+    assert_eq!(wb.checked_paste_preview(0,1,3,&text,&[(1,4,1,4,false,"[.E2]>[.D2]"),(2,4,1,4,false,"[.E2]>[.D2]")]).unwrap(),b"11");
+    assert_eq!(show(&wb,"D2"),"30");
+    assert_eq!(wb.history(),old);
+    wb.copy_range(src,dst).unwrap();
+    assert_eq!(show(&wb,"E3"),"10");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"D2"),"30");
+    set(&mut wb,"A1","multi\nline");
+    assert!(wb.copy_inputs(src,dst).is_err());
+}
