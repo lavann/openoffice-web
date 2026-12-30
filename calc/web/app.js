@@ -982,12 +982,12 @@
     ctx.clip();
   }
 
-  function wrapCellLines(text, width, limit) {
+  function wrapCellLines(text, width, limit, painter=ctx) {
     const lines = [];
     for (const paragraph of text.replace(/\r\n?/g, '\n').split('\n')) {
       let line = '';
       for (const token of paragraph.match(/[ \t]+|[^ \t]+/gu) || []) {
-        if (ctx.measureText(line + token).width <= width) {
+        if (painter.measureText(line + token).width <= width) {
           line += token;
           continue;
         }
@@ -997,12 +997,12 @@
         }
         line = '';
         const word = token.trimStart();
-        if (ctx.measureText(word).width <= width) {
+        if (painter.measureText(word).width <= width) {
           line = word;
           continue;
         }
         for (const letter of word) {
-          if (line && ctx.measureText(line + letter).width > width) {
+          if (line && painter.measureText(line + letter).width > width) {
             lines.push(line);
             if (lines.length >= limit) return lines;
             line = '';
@@ -2415,6 +2415,12 @@
     const at = cellAt(e);
     if (at?.edge>=0) {
       if (!info.sheets[sheet].protected) sizeColumns(at.edge,true);
+      return;
+    }
+    if (at?.rowHead && !at.colHead && !info.sheets[sheet].protected) {
+      const y=(e.clientY-scroller.getBoundingClientRect().top)/magnification;
+      const r=Math.abs(y-rowY(at.r))<=4 ? at.r-1 : at.r;
+      if (r>=0 && rowHeight(r)>0 && Math.abs(rowY(r)+rowHeight(r)-y)<=4) sizeRows(r,true);
       return;
     }
     if (at && !at.colHead && !at.rowHead) startEdit(null, false);
@@ -7736,12 +7742,14 @@
 
   // Measure the same formatted text as the grid in bounded batches. Canvas
   // measurements are in CSS pixels, independent of the current sheet zoom.
-  async function measureColumns(first,last,current,progress) {
-    const limit=info.sheets[sheet].rows;
+  async function measureCells(first,last,current,progress,rows=false) {
+    const used=info.sheets[sheet];
+    const start=rows ? first : 0, limit=rows ? Math.min(last+1,used.rows) : used.rows;
+    if (rows) {first=0;last=Math.max(0,used.cols-1);}
     const result=new Map();
     const context=document.createElement('canvas').getContext('2d');
     const width=last-first+1, batch=Math.max(1,Math.floor(8192/width));
-    for (let top=0;top<limit;top+=batch) {
+    for (let top=start;top<limit;top+=batch) {
       const count=Math.min(batch,limit-top), cells=new Map();
       await screenCells(sheet,top,first,count,width,cells,true);
       if (!current()) return;
@@ -7762,15 +7770,20 @@
         const family=style.family ? style.family+', system-ui, sans-serif' : 'system-ui, sans-serif';
         context.font=style.size || style.family || style.weight || style.slant ?
           [style.slant || 'normal',style.weight || 'normal',fontSize+'px',family].join(' ') : FONT;
-        const lines=shown.split('\n');
+        const step=Math.ceil(fontSize*1.18);
+        const lines=rows && style.wrap && cell.kind==='t'
+          ? wrapCellLines(shown,Math.max(1,W(c)-4),Math.ceil(8192/step),context)
+          : shown.split('\n');
         let actual=0;
         for (const line of lines) actual=Math.max(actual,context.measureText(line).width);
         const angle=(style.rotation || 0)*Math.PI/180;
-        const pixels=Math.ceil(actual*Math.abs(Math.cos(angle))+lines.length*fontSize*1.25*Math.abs(Math.sin(angle)))+12;
-        result.set(c,Math.max(result.get(c)||24,Math.min(pixels,8192)));
+        const pixels=rows ? Math.ceil(actual*Math.abs(Math.sin(angle))+lines.length*step*Math.abs(Math.cos(angle)))+4
+          : Math.ceil(actual*Math.abs(Math.cos(angle))+lines.length*fontSize*1.25*Math.abs(Math.sin(angle)))+12;
+        const index=rows?r:c;
+        result.set(index,Math.max(result.get(index)||(rows?16:24),Math.min(pixels,8192)));
       }
       if (top+count<limit) {
-        progress.textContent='Measured '+int(top+count)+' of '+int(limit)+' rows.';
+        progress.textContent='Measured '+int(top+count-start)+' of '+int(limit-start)+' rows.';
         await new Promise(requestAnimationFrame);
       }
     }
@@ -7823,7 +7836,7 @@
       if (fit.disabled) return;
       fit.disabled=apply.disabled=true;
       progress.textContent='Measuring visible cells…';
-      try {await commit(await measureColumns(first,last,current,progress));}
+      try {await commit(await measureCells(first,last,current,progress));}
       catch (error) {
         if (current()) {progress.textContent=error.message;fit.disabled=apply.disabled=false;}
       }
@@ -7842,22 +7855,57 @@
   }
   $('sizeColumns').onclick=()=>sizeColumns();
 
-  $('resizeRow').addEventListener('click', async () => {
+  $('resizeRow').addEventListener('click', () => sizeRows());
+  async function sizeRows(index,automatic=false) {
     await finishEdit();
+    if (editing || info.sheets[sheet].protected) return;
     const dialog = $('resizeRowDialog'), field = $('rowHeightPixels');
-    const row = sel.r, target = sheet, version = documentVersion;
-    $('resizeRowTitle').textContent = 'Height of row ' + (row + 1);
+    const row=index ?? box().r1, end=index ?? box().r2, target = sheet, version = documentVersion;
+    const fit=$('rowFit'), apply=$('rowSizeApply'), notice=$('rowSizeNote');
+    const current=()=>dialog.open && version===documentVersion && target===sheet && fit.onclick===measure;
+    const many=end-row>=100000;
+    apply.disabled=fit.disabled=many;
+    notice.textContent=many?'Choose up to 100,000 rows.':'Fit contents measures visible cells and wrapped text.';
+    $('resizeRowTitle').textContent=row===end?'Height of row '+(row+1):'Height of rows '+(row+1)+'–'+(end+1);
+    say('Choose the height of the selected rows.');
+    let sizes;
+    async function measure() {
+      if (fit.disabled) return;
+      apply.disabled=fit.disabled=true;
+      notice.textContent='Measuring visible cells…';
+      try {
+        const measured=await measureCells(row,end,current,notice,true);
+        if (!current()) return;
+        if (!measured?.length) { notice.textContent='No visible cells to fit.';return; }
+        sizes=measured;
+        dialog.close('apply');
+      } catch(error) { if (current()) notice.textContent=error.message; }
+      finally { if (current()) apply.disabled=fit.disabled=false; }
+    }
+    fit.onclick=measure;
     field.value = String(Math.max(1, Math.round(rowHeight(row))));
     dialog.returnValue = 'cancel';
     dialog.onclose = async () => {
       if (dialog.returnValue !== 'apply' || version !== documentVersion) return;
-      const pixels = Number(field.value);
-      if (!Number.isInteger(pixels) || pixels < 1 || pixels > 8192) return;
-      await run('Resized row', () => call('wb_resize_row', target, row, pixels));
-      scroller.focus();
+      if (target!==sheet || many) return;
+      if (!sizes) {
+        const pixels = Number(field.value);
+        if (!Number.isInteger(pixels) || pixels<1 || pixels>8192) return;
+        sizes=[];
+        for (let r=row;r<=end;r++) if (rowHeight(r)>0) sizes.push([r,pixels]);
+      }
+      if (!sizes.length) return say('Select a visible row.',true);
+      const payload=enc.encode(sizes.map(item=>item.join(',')).join('\n'));
+      const reply=await send('wb_resize_selection',payload,target,1);
+      if (version!==documentVersion || target!==sheet) return;
+      if (reply.result<0) {say(reply.text,true);return;}
+      await refresh();
+      if (document.activeElement===document.body || document.activeElement===$('resizeRow')) scroller.focus();
+      say(sizes.length===1?'Resized row.':'Resized '+sizes.length+' rows.');
     };
     dialog.showModal();
-  });
+    if (automatic) measure();
+  }
 
   for (const [button, hidden] of [['hideColumns', true], ['showColumns', false]]) {
     $(button).onclick = async () => {

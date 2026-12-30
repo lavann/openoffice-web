@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Fit the height of selected rows](calc/README.md#fit-row-heights)
+  to wrapped lines and formatted values in one undoable action.
+
 - [Fit multiple columns to their contents](calc/README.md#fit-column-widths)
   or choose an exact width for the selection.
 
