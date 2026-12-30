@@ -31,6 +31,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Insert or delete cells](calc/README.md#insert-and-delete-individual-cells)
+  without shifting the entire worksheet, with reference updates and undo.
+
 - [Swap pivot axes and reassign fields](calc/README.md#rearrange-a-pivot)
   before saving a newly created report. Keep unused headings in ODS.
 

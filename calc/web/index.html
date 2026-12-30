@@ -132,7 +132,9 @@
       </div>
     </div>
     <div class="tool-card three-up" role="group" aria-labelledby="rowsTools">
-      <span class="tool-label" id="rowsTools">Rows</span>
+      <div class="format-heading"><span class="tool-label" id="rowsTools">Rows</span>
+        <button id="shiftCells" type="button" title="Insert or delete selected cells">Shift cells…</button>
+      </div>
       <div class="tool-row">
         <button id="insRow" type="button" title="Insert as many rows as are selected, above the selection">+ Row</button>
         <button id="delRow" type="button" title="Delete the selected rows">&minus; Row</button>
@@ -215,6 +217,24 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="shiftDialog" aria-labelledby="shiftTitle">
+  <form id="shiftForm">
+    <h2 id="shiftTitle">Insert or delete cells</h2>
+    <p id="shiftRange"></p>
+    <label>Action
+      <select id="shiftDirection">
+        <option value="down">Insert cells and shift down</option>
+        <option value="right">Insert cells and shift right</option>
+        <option value="up">Delete cells and shift up</option>
+        <option value="left">Delete cells and shift left</option>
+      </select>
+    </label>
+    <p id="shiftPreview"></p>
+    <p id="shiftIssue" role="alert"></p>
+    <footer><button type="button" id="shiftClose">Cancel</button>
+      <button type="submit" id="shiftApply" class="primary">Insert cells</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">
   <form id="viewForm">
     <h2 id="viewTitle">Worksheet display</h2>
