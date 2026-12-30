@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SXvYbz+eShnClNLwnGFXB0YF1K5sr7Yrfp3zkJCBddc=' 'wasm-unsafe-eval'; style-src 'sha256-fVimXyjKwcgtdnPO1ITLWGnVC4/68BC5YL9vYPOZA0o='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-cwRpWRRa4iYaclX7+wPywZJdA4bd2JgGjRyPl91tG2U=' 'wasm-unsafe-eval'; style-src 'sha256-fVimXyjKwcgtdnPO1ITLWGnVC4/68BC5YL9vYPOZA0o='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -6841,9 +6841,47 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });
 
-  function fill(right) {
-    const b = box();
-    run(right ? 'Filled right' : 'Filled down', () => call('wb_fill', sheet, b.r1, b.c1, b.r2, b.c2, right ? 1 : 0));
+  async function fill(right) {
+    await finishEdit();
+    if (editing) return;
+    const b=box(), owner=sheet, version=documentVersion, request=activeRequest;
+    const current=()=>sheet===owner && version===documentVersion && request===activeRequest && !editing;
+    const commit=()=>run(right?'Filled right':'Filled down',
+      ()=>call('wb_fill',owner,b.r1,b.c1,b.r2,b.c2,Number(right)));
+    if (!display?.hasValidation && !Object.keys(info.validations || {}).length) return commit();
+    // Mirror wb_fill: a one-row or one-column selection borrows its
+    // neighbour. A larger selection uses its first row or column.
+    const start=right ? b.c1-Number(b.c1===b.c2) : b.r1-Number(b.r1===b.r2);
+    if (start<0) return;
+    const src=right ? [b.r1,start,b.r2,start] : [start,b.c1,start,b.c2];
+    const dst={...b,[right?'c1':'r1']:start+1};
+    const width=dst.c2-dst.c1+1;
+    let rows=null;
+    if (info.gridFilters?.some(([index,,,active])=>index===owner && active) ||
+        display?.sheets[owner]?.rowStyles.some(run=>run.filtered)) {
+      const mask=await call('wb_copy_row_mask',owner,dst.r1,dst.r2);
+      if (!current()) return;
+      if (mask.text.includes('0')) {
+        rows=[];
+        for (let r=dst.r1;r<=dst.r2;r++) if (mask.text[r-dst.r1]==='1') rows.push(r);
+        if (!rows.length || right) return say('Choose an unfiltered source and a complete visible fill range.',true);
+      }
+    }
+    const height=rows?.length ?? dst.r2-dst.r1+1;
+    if (height*width>100000) return say('Select up to 100,000 cells to check fill validation.',true);
+    let needsCheck=false;
+    for (let i=0;i<height && !needsCheck;i++) for (let c=dst.c1;c<=dst.c2;c++) {
+      const rule=cellDetails(rows ? rows[i] : dst.r1+i,c).validation;
+      if (rule?.stop || rule?.advice) {needsCheck=true;break;}
+    }
+    if (!needsCheck) return commit();
+    const result=await call('wb_copy_inputs',owner,...src,owner,dst.r1,dst.c1,dst.r2,dst.c2);
+    if (!current()) return;
+    if (result.result<0) return say(result.text,true);
+    const inputs=result.text.split('\n');
+    if (inputs.length!==height || inputs.some(line=>line.split('\t').length!==width))
+      return say('The complete fill could not be checked. Nothing changed.',true);
+    if (await validateTransfer(result.text,inputs,dst,rows,null,null,'Fill') && current()) return commit();
   }
 
   async function sort(ascending) {
@@ -7094,9 +7132,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   // Validate the destination as a complete proposal, including calculations
   // that depend on another member of the transfer.
-  async function validateTransfer(text,inputs,b,destinationRows,moving,special=null) {
+  async function validateTransfer(text,inputs,b,destinationRows,moving,special=null,action='Paste') {
     const rules=[];
     function reject(message) {
+      if (action!=='Paste') message=message.replace('Nothing was pasted.','Nothing changed.');
       if (special) $('pasteIssue').textContent=message;
       else say(message,true);
       return false;
@@ -7171,7 +7210,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           const reason = validityFailureMessage(first.rule,first.reason);
           if (rejected) return reject(address + ': ' + reason + ' Nothing was pasted.',true);
           const message = address + ': ' + reason + ' ' + failed.length +
-            (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. Paste the whole selection?';
+            (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. '+action+' the whole selection?';
           if (!await askValidation(first.rule,message) || !current()) return;
         }
       }
