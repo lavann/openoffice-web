@@ -1071,6 +1071,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, CommentEdit>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
+    pub(crate) pivot_lookups: Vec<(String,Area,[String;3])>,
     pub(crate) resized_pivots: FxMap<String, PivotEdit>,
     pub(crate) imported_appearances: Vec<Option<ImportedAppearance>>,
     pub(crate) imported_cell_styles: FxMap<u64, usize>,
@@ -1173,6 +1174,7 @@ impl Workbook {
             style_from: FxMap::default(),
             comments: FxMap::default(),
             chart_changes: FxMap::default(),
+            pivot_lookups: Vec::new(),
             resized_pivots: FxMap::default(),
             imported_appearances: Vec::new(),
             imported_cell_styles: FxMap::default(),
@@ -1688,6 +1690,24 @@ impl Workbook {
         })
     }
 
+    pub(crate) fn pivot_at(&self, anchor:Area)->Option<(Area,[&str;3])>{
+        let contains=|area:Area|area.sheet==anchor.sheet && area.contains(anchor.r1,anchor.c1);
+        for edit in self.resized_pivots.values() {
+            if let Some(p)=&edit.created {
+                if contains(edit.area) {
+                    return Some((edit.area,[&p.headings[0],&p.headings[1],&p.headings[2]]));
+                }
+            }
+        }
+        for (name,area,headings) in &self.pivot_lookups {
+            let current=self.resized_pivots.get(name).map_or(*area,|p|p.area);
+            if contains(current) && !self.line_ops.iter().any(|op|op.sheet==current.sheet) {
+                return Some((current,[&headings[0],&headings[1],&headings[2]]));
+            }
+        }
+        None
+    }
+
     fn collect_refs(&self, e: &Expr, home: u16, out: &mut Vec<Area>) {
         match e {
             Expr::Ref(r) => out.extend(self.area(r, r, home)),
@@ -1728,6 +1748,12 @@ impl Workbook {
                         out.truncate(start);
                         out.push(span);
                     }
+                }
+            }
+            Expr::Func(formula::F::GetPivotData,args)=>{
+                for arg in args {self.collect_refs(arg,home,out);}
+                if let Some(Expr::Ref(r)|Expr::Range(r,_))=args.get(1) {
+                    if let Some((area,_))=self.area(r,r,home).and_then(|a|self.pivot_at(a)){out.push(area);}
                 }
             }
             Expr::Func(_, args) | Expr::Unknown(_, args) => {
@@ -2718,6 +2744,8 @@ impl Workbook {
 
     fn calculation_copy(&self) -> Workbook {
         let mut trial = Workbook::empty();
+        trial.pivot_lookups = self.pivot_lookups.clone();
+        trial.resized_pivots = self.resized_pivots.clone();
         trial.sheets = self.sheets.clone();
         trial.formulas = self.formulas.clone();
         trial.cell_deps = self.cell_deps.clone();

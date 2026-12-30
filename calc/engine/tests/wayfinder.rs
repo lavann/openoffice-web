@@ -5489,3 +5489,14 @@ fn formula_style_and_current_roundtrip_as_native_extensions() {
     assert!(xml.contains("ORG.OPENOFFICE.CURRENT(") && xml.contains("ORG.OPENOFFICE.STYLE("));
     assert_eq!(show(&ods::load(&data).unwrap().wb,"A2"),"4");
 }
+
+#[test]
+fn pivot_lookup_uses_the_saved_axis_names_and_tracks_result_edits() {
+    let source=sheet_xml(r#"<table:table-row><table:table-cell/><table:table-cell office:value-type="string"><text:p>Q1</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>West</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="14"/></table:table-row>"#);
+    let content=source.replace("</office:spreadsheet>",r#"<table:data-pilot-tables><table:data-pilot-table table:name="Summary" table:target-range-address="Data.A1:.B2"><table:data-pilot-field table:source-field-name="Region" table:orientation="row"/><table:data-pilot-field table:source-field-name="Quarter" table:orientation="column"/><table:data-pilot-field table:source-field-name="Sales" table:orientation="data"/></table:data-pilot-table></table:data-pilot-tables></office:spreadsheet>"#);
+    let mut wb=ods::load(&package(&content)).unwrap().wb;
+    set(&mut wb,"E1",r#"=GETPIVOTDATA("Sales";A1;"Region";"West";"Quarter";"Q1")"#);
+    assert_eq!(show(&wb,"E1"),"14");
+    set(&mut wb,"B2","27");
+    assert_eq!(show(&wb,"E1"),"27");
+}

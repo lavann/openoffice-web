@@ -737,6 +737,7 @@ fn parse_content(text: &str, styles:&str) -> Result<Loaded, String> {
     } else {
         Default::default()
     };
+    if text.contains("<table:data-pilot-table") {load_pivot_lookups(text,&mut wb)?;}
     for p in pending {
         let (expr, src) = match wb.compile(&p.body, p.odf) {
             Ok(e) => (e, None),
@@ -6784,6 +6785,37 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
         return Err("The resized report would overlap its source range.".into());
     }
     wb.resize_pivot(name, old, new, data, method, fields, page, preserve_axis_fields, secondary_fields)
+}
+
+// Index the layout of a saved two-axis pivot without recalculating or
+// rewriting the original report. Unknown or nested axes stay unsupported.
+fn load_pivot_lookups(text:&str,wb:&mut Workbook)->Result<(),String>{
+    let mut reader=Reader::new(text);
+    while let Some(event)=reader.next()? {
+        let Ev::Start{name:"table:data-pilot-table",attrs,empty:false}=event else {continue};
+        let title=xml::attr(attrs,"table:name").unwrap_or_default().into_owned();
+        let target=xml::attr(attrs,"table:target-range-address").and_then(|s|chart_local_area(wb,&s));
+        let mut fields=[String::new(),String::new(),String::new()];
+        let mut supported=true;
+        while let Some(item)=reader.next()? {
+            match item {
+                Ev::End{name:"table:data-pilot-table"}=>break,
+                Ev::Start{name:"table:data-pilot-field",attrs,..}=>{
+                    if xml::attr(attrs,"table:is-data-layout-field").as_deref()==Some("true") {continue;}
+                    let index=match xml::attr(attrs,"table:orientation").as_deref(){
+                        Some("row")=>0,Some("column")=>1,Some("data")=>2,_=>continue,
+                    };
+                    if !fields[index].is_empty(){supported=false;}
+                    fields[index]=xml::attr(attrs,"table:source-field-name").unwrap_or_default().into_owned();
+                }
+                _=>{}
+            }
+        }
+        if let Some(area)=target.filter(|_|supported && fields.iter().all(|s|!s.is_empty())){
+            wb.pivot_lookups.push((title,area,fields));
+        }
+    }
+    Ok(())
 }
 
 fn pivot_heading_column(wb: &Workbook, source: Area, name: &str) -> Option<u32> {
