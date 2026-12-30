@@ -2840,6 +2840,15 @@ impl Workbook {
 
     fn calculation_copy(&self) -> Workbook {
         let mut trial = Workbook::empty();
+        trial.openoffice_417 = self.openoffice_417;
+        // SHEET/SHEETS use the number and placement of captured input sets.
+        // A calculation preview cannot switch scenarios, so it only needs
+        // their metadata, not a second copy of all captured cell values.
+        trial.captures = self.captures.iter().map(|saved| {
+            let mut descriptor = Sheet::new(&saved.name);
+            descriptor.scenario = saved.scenario.clone();
+            descriptor
+        }).collect();
         trial.dde_values = self.dde_values.clone();
         trial.pivot_lookups = self.pivot_lookups.clone();
         trial.resized_pivots = self.resized_pivots.clone();
