@@ -7374,7 +7374,7 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
 }
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
-    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,data:&str) -> Result<usize,String> {
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,data:&str) -> Result<usize,String> {
     if !(2..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
         return Err("Choose two to eight distinct data fields.".into());
@@ -7388,8 +7388,20 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
         }
         measures.push((key,method));
     }
+    let filter=match page {
+        Some(("",None))=>Some(PivotPageEdit{field:None,selected:None}),
+        Some((field,choice))=>{
+            if items.iter().any(|&(title,_)|title==field) {
+                return Err("Choose a page field separate from the measures.".into());
+            }
+            Some(pivot_page_selection(wb,source,field,choice)?)
+        }
+        None=>None,
+    };
     let count=update_pivot(original,wb,name,old,new,data,None,None)?;
-    wb.resized_pivots.get_mut(name).expect("successful pivot update").measures=Some((across,measures));
+    let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
+    edit.measures=Some((across,measures));
+    if filter.is_some() {edit.page=filter;}
     Ok(count)
 }
 
@@ -7415,6 +7427,7 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         let mut rd=Reader::new(content);
         let mut saved=0;
         let (mut rows,mut cols)=(0u32,0u32);
+        let mut page=false;
         while let Some(ev)=rd.next()? {
             let Ev::Start{name:"table:data-pilot-field",attrs,empty}=ev else {continue};
             let from=content[..rd.pos()].rfind('<').ok_or("Missing pivot field.")?;
@@ -7422,6 +7435,7 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             let layout=xml::attr(attrs,"table:is-data-layout-field").as_deref()==Some("true");
             let role=xml::attr(attrs,"table:orientation").unwrap_or_default();
             let title=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
+            if !layout && role=="page" {page=true;continue;}
             if !layout && (role=="row" || role=="column") {
                 if role=="row" {rows+=1;} else {cols+=1;}
                 continue;
@@ -7450,9 +7464,15 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         rows+=u32::from(!*across);
         cols+=u32::from(*across);
         let mut buttons=Vec::new();
+        let a=edit.area;
+        let header=a.r1+if page {2}else{0};
+        if page {
+            let mut cell=String::new();
+            address(wb,&Area{r2:a.r1,c2:a.c1,..a},&mut cell);
+            buttons.push(cell);
+        }
         for i in 0..rows+cols {
-            let a=edit.area;
-            let (r,c)=if i<rows {(a.r1+cols,a.c1+i)}else{(a.r1,a.c1+i)};
+            let (r,c)=if i<rows {(header+cols,a.c1+i)}else{(header,a.c1+i)};
             let mut cell=String::new();
             address(wb,&Area{r1:r,r2:r,c1:c,c2:c,..a},&mut cell);
             buttons.push(cell);

@@ -39,6 +39,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Filter a multi-measure pivot](calc/README.md#show-multiple-measures)
+  by a text page field across both category levels.
+
 - [Validate Paste Special](calc/README.md#paste-into-validated-cells)
   before applying values, links or arithmetic, including transposed and
   filtered blocks. Only the destination cells being changed are checked.

@@ -368,8 +368,10 @@ inserted report or a saved report and keeps the current category hierarchy.
 To change a source value afterwards, use **Refresh pivot**. Leave enough
 space for the additional cells.
 
-Use reports without page filters, field subtotals, filter headings or
-value-based sorting. Use **Undo** to reverse a layout change. The
+With a spare text column, choose **Page field** and **Show items** to
+filter the entire report before calculating its measures. Select **All
+items** to retain the heading or **No page filter** to remove it. Use
+reports without field subtotals, filter headings or value-based sorting. Use **Undo** to reverse a layout change. The
 multi-measure editor currently requires at least two measures.
 
 ## Refresh nested reports with multiple measures
@@ -378,8 +380,8 @@ Choose **Refresh pivot** to recalculate saved reports containing more
 than one value field and up to two fields on each category axis. The Data
 field can be innermost on rows or columns. Each measure uses its own
 aggregation and totals. The existing report must have enough clear space
-to grow. This path excludes custom subtotals, page filters, visible filter
-headers, measure-based sorting and interleaved Data fields.
+to grow. This path supports one text page field. It excludes custom
+subtotals, visible filter headers, measure-based sorting and interleaved Data fields.
 
 ## Locate a pivot report
 

@@ -1546,7 +1546,15 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let name=parts.next().ok_or("Missing pivot name.")?;
         let data=parts.next_back().ok_or("Missing pivot results.")?;
         let mut measures=Vec::new();
+        let mut page=None;
         while let Some(method)=parts.next() {
+            if method=="page" {
+                if page.is_some() {return Err("Choose one page field.".into());}
+                let label=parts.next().ok_or("Missing page field.")?;
+                let choice=parts.next().ok_or("Missing page item.")?;
+                page=Some((label,(!choice.is_empty()).then_some(choice)));
+                continue;
+            }
             let function=method.parse::<u32>().map_err(|_|"Invalid aggregation.")?;
             let field=parts.next().ok_or("Missing measure heading.")?;
             measures.push((field,function));
@@ -1554,7 +1562,7 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         sync_now(&mut wb);
         ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
             area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
-            &measures,across!=0,data)
+            &measures,across!=0,page,data)
     })))
 }
 
