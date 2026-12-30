@@ -7,7 +7,7 @@ use crate::workbook::{Cell, Workbook};
 
 const MAX_CALLS: u32 = 200;
 fn convertible(f: F) -> bool {
-    matches!(f, F::BesselK)
+    matches!(f, F::BesselK | F::OddFPrice | F::OddFYield)
 }
 
 pub(crate) fn needs_copy(wb: &Workbook) -> bool {
@@ -86,6 +86,52 @@ impl CopyBuilder<'_> {
         Ok(6)
     }
 
+    // A single column per call. Rows 2..10 contain the user arguments;
+    // rows 11..16 describe the coupon schedule. PV evaluates the ordinary
+    // payments after the first coupon, then we discount to settlement.
+    fn odd_first(&mut self, col:u32, args:&[Expr], home:u16, inverse:bool) -> Result<u32,String> {
+        if !(8..=9).contains(&args.len()) {return Err("Invalid first-coupon arguments.".into());}
+        for (i,arg) in args.iter().enumerate() {
+            self.input(col,i as u32+2,arg,home)?;
+        }
+        if args.len()==8 {self.write(col,10,"0")?;}
+        let c=formula::col_name(col);
+        let units=|start:u32| {
+            let args=format!("{c}{start};{c}5;{c}9;{c}10");
+            format!("=COUPNUM({args})-1+COUPDAYSNC({args})/COUPDAYS({args})")
+        };
+        self.write(col,11,&format!("=COUPNUM({c}5;{c}3;{c}9;{c}10)"))?;
+        self.write(col,12,&units(4))?;
+        self.write(col,13,&units(2))?;
+        self.write(col,14,&format!("=100*{c}6/{c}9"))?;
+        self.write(col,15,&format!("=({c}12-{c}13)*{c}14"))?;
+        let valid_quote=if inverse {">0"} else {">=0"};
+        self.write(col,16,&format!("=AND({c}4<{c}2;{c}2<{c}5;{c}5<{c}3;{c}6>=0;{c}7{valid_quote};{c}8>0;COUPPCD({c}5;{c}3;{c}9;{c}10)={c}5)"))?;
+        let price=|v:&str|format!("({c}12*{c}14+PV(1/{v}-1;{c}11;-{c}14;-{c}8))*{v}^{c}13-{c}15");
+        if !inverse {
+            self.write(col,18,&format!("=1/(1+{c}7/{c}9)"))?;
+            self.write(col,17,&format!("=IF({c}16;{};NA())",price(&format!("{c}18"))))?;
+        } else {
+            // Solve for the per-period discount factor. Prices increase
+            // monotonically. Redemption alone bounds the upper endpoint.
+            self.write(col,20,&format!("=MAX(1;(({c}7+{c}15)/{c}8)^(1/({c}11+{c}13)))"))?;
+            self.write(col,21,"0")?;
+            for i in 0..56 {
+                let row=20+4*i;
+                let (hi,lo,mid,value)=(row,row+1,row+2,row+3);
+                self.write(col,mid,&format!("=({c}{hi}+{c}{lo})/2"))?;
+                self.write(col,value,&format!("={}",price(&format!("{c}{mid}"))))?;
+                if i==55 {
+                    self.write(col,17,&format!("=IF({c}16;{c}9*(1/{c}{mid}-1);NA())"))?;
+                } else {
+                    self.write(col,row+4,&format!("=IF({c}{value}>{c}7;{c}{mid};{c}{hi})"))?;
+                    self.write(col,row+5,&format!("=IF({c}{value}>{c}7;{c}{lo};{c}{mid})"))?;
+                }
+            }
+        }
+        Ok(17)
+    }
+
     fn convert(&mut self, expr:&mut Expr, home:u16, address:&str) -> Result<(),String> {
         match expr {
             Expr::Neg(e) | Expr::Plus(e) | Expr::Percent(e) | Expr::Paren(e) => self.convert(e,home,address)?,
@@ -102,6 +148,7 @@ impl CopyBuilder<'_> {
                 self.write(col,1,&format!("'{} · {}",address,formula::func_name(*kind)))?;
                 let line=match kind {
                     F::BesselK=>self.bessel_k(col,args,home)?,
+                    F::OddFPrice | F::OddFYield=>self.odd_first(col,args,home,*kind==F::OddFYield)?,
                     _=>unreachable!(),
                 };
                 *expr=Expr::Ref(CRef {sheet:self.helper as i32, col, row:line-1, flags:ABS_SHEET|ABS_ROW|ABS_COL});

@@ -64,6 +64,14 @@ function exercise(label, cases, path) {
   assert.equal(load.unsupported, 0);
   assert.equal(load.differing, 0);
   assert.equal(load.compared, cases.length);
+  if (label === 'eng' || label === 'odd') {
+    assert.equal(engine.wb_compatible_copy(), 1, 'OpenOffice copy of ' + label);
+    const copy = bytes();
+    compare(cases);
+    assert.equal(send('wb_load', [], copy), 1);
+    compare(cases);
+    console.log(label, cases.length, 'OpenOffice-copy rows matched after reopen.');
+  }
   if (path) writeFileSync(path, workbook, { flag: 'wx' });
   console.log(label, cases.length + ' formula rows matched before and after ODS reopen.');
 }
