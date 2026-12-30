@@ -191,9 +191,6 @@ pub unsafe extern "C" fn wb_load_xlsx(ptr: *const u8, len: usize) -> i32 {
                 || loaded.wb.sheets.iter().any(|sheet| !sheet.imported_merges.is_empty()) {
                 let package = ods::save(&loaded.wb);
                 let sheets = loaded.wb.sheets.len();
-                for sheet in &mut loaded.wb.sheets {
-                    sheet.imported_merges.clear();
-                }
                 loaded.wb.imported_cell_styles.clear();
                 loaded.wb.imported_appearances.clear();
                 loaded.wb.imported_hidden_columns.clear();
@@ -465,6 +462,14 @@ pub extern "C" fn wb_info() {
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if wb.merge_edits.iter().any(|(a,_)| a.sheet==i as u16) {
+                s.push_str(",\"mergedRanges\":[");
+                for (j,a) in wb.merged_ranges(i as u16).iter().enumerate() {
+                    if j>0 { s.push(','); }
+                    s.push_str(&format!("[{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
+                }
+                s.push(']');
+            }
             if let Some(area) = wb.print_areas.get(&(i as u16)) {
                 if let Some(a) = area {
                     s.push_str(&format!(",\"printArea\":[{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
@@ -720,6 +725,11 @@ pub extern "C" fn wb_info() {
 #[no_mangle]
 pub unsafe extern "C" fn wb_comment(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().comment(sheet as u16, row, col, input(ptr, len))))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_merge(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,add:u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().merge_cells(area(sheet,r1,c1,r2,c2),add!=0)))
 }
 
 #[no_mangle]

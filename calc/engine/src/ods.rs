@@ -263,7 +263,7 @@ fn read_cell_text(rd: &mut Reader) -> Result<String, String> {
     }
 }
 
-fn read_row(rd: &mut Reader, null_date: i64) -> Result<Vec<RowCell>, String> {
+fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, target:&mut crate::workbook::Sheet) -> Result<Vec<RowCell>, String> {
     let mut out = Vec::new();
     let mut col: u32 = 0;
     loop {
@@ -284,6 +284,24 @@ fn read_row(rd: &mut Reader, null_date: i64) -> Result<Vec<RowCell>, String> {
                         "table:number-matrix-rows-spanned" => matrix_rows = v.parse::<u32>().ok(),
                         "table:number-matrix-columns-spanned" => matrix_cols = v.parse::<u32>().ok(),
                         _ => {}
+                    }
+                }
+                if name == "table:table-cell" && attrs.contains("-spanned") {
+                    let span = |key| xml::attr(attrs,key).and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).max(1);
+                    let (down,across) = (span("table:number-rows-spanned"),span("table:number-columns-spanned"));
+                    if down>1 || across>1 {
+                        // Repeated spans remain compact in the display model. Do not
+                        // expand unbounded runs from an untrusted package.
+                        if u64::from(copies)*u64::from(a.repeat) + target.imported_merges.len() as u64 > 100_000 {
+                            target.compact_merges = true;
+                        } else {
+                            for r in row..row.saturating_add(copies).min(MAX_ROW) {
+                                for c in col..col.saturating_add(a.repeat).min(MAX_COL) {
+                                    target.imported_merges.push(Area {sheet,r1:r,c1:c,r2:r.saturating_add(down-1).min(MAX_ROW-1),
+                                        c2:c.saturating_add(across-1).min(MAX_COL-1)});
+                                }
+                            }
+                        }
                     }
                 }
                 let text = if empty { String::new() } else { read_cell_text(rd)? };
@@ -386,7 +404,7 @@ fn parse_content(text: &str) -> Result<Loaded, String> {
                     }
                     if !empty {
                         let s = sheet.unwrap_or(0);
-                        let row_cells = read_row(&mut rd, wb.null_date)?;
+                        let row_cells = read_row(&mut rd, wb.null_date, s, row, repeat, &mut wb.sheets[s as usize])?;
                         let copies = if row_cells.is_empty() { 0 } else { repeat };
                         'rows: for rr in 0..copies {
                             let r = match row.checked_add(rr) {
@@ -1645,7 +1663,8 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
     cells.sort_by_key(|x| (x.0, x.1));
     cells.dedup_by_key(|x| (x.0, x.1));
 
-    let next_row = if sh.imported_merges.is_empty() {
+    let ranges = wb.merged_ranges(sheet as u16);
+    let next_row = if ranges.is_empty() {
         let mut next = 0;
         let mut offset = 0;
         while offset < cells.len() {
@@ -1662,7 +1681,7 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
         }
         next
     } else {
-        write_merged_rows(wb, sheet as u16, &cells, &sh.imported_merges, prefix, out)
+        write_merged_rows(wb, sheet as u16, &cells, &ranges, prefix, out)
     };
     let last_sized_row = wb.heights.keys().filter(|(index, _)| *index as usize == sheet)
         .map(|(_, row)| row + 1).max().unwrap_or(0);
@@ -4059,6 +4078,12 @@ impl<'a> Patch<'a> {
             let (sheet, r, c) = ((key >> 32) as usize, (key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
             plan[sheet].entry(r).or_default().entry(c).or_insert(Mode::Metadata);
         }
+        for &(a,_) in &wb.merge_edits {
+            for r in a.r1..=a.r2 {
+                let cells = plan[a.sheet as usize].entry(r).or_default();
+                for c in a.c1..=a.c2 { cells.entry(c).or_insert(Mode::Metadata); }
+            }
+        }
         // Formulas are written in whichever formula namespace the document already declares.
         let prefix = if xml.contains("xmlns:of=") {
             "of:="
@@ -4524,6 +4549,19 @@ impl<'a> Patch<'a> {
         out: &mut String,
     ) -> Result<(), String> {
         let key = crate::workbook::cell_key(sheet as u16, r, c);
+        let edited_span = self.wb.merge_edits.iter().rev()
+            .find(|(a,_)| a.sheet as usize == sheet && a.contains(r,c));
+        let mut replacement = String::new();
+        let (name,attrs) = if let Some((a,add)) = edited_span {
+            start_tag("",attrs,&|k| matches!(k,"table:number-columns-spanned"|"table:number-rows-spanned"),&mut replacement);
+            replacement.remove(0);
+            let anchor = r==a.r1 && c==a.c1;
+            if *add && anchor {
+                repeat_attr("table:number-columns-spanned",a.c2-a.c1+1,&mut replacement);
+                repeat_attr("table:number-rows-spanned",a.r2-a.r1+1,&mut replacement);
+            }
+            (if *add && !anchor { "table:covered-table-cell" } else { "table:table-cell" },replacement.as_str())
+        } else { (name,attrs) };
         let mut annotation = String::new();
         let filtered;
         let inner = if let Some(comment) = self.wb.comments.get(&key) {

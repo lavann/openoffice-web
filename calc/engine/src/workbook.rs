@@ -147,6 +147,7 @@ pub struct Sheet {
     pub protection_key: Option<String>,
     pub(crate) frozen_rows: u32,
     pub(crate) frozen_columns: u32,
+    pub(crate) compact_merges: bool,
     pub(crate) imported_merges: Vec<Area>,
     listeners: Vec<Listener>,
     buckets: FxMap<u64, Vec<u32>>,
@@ -163,6 +164,7 @@ impl Sheet {
             protection_key: None,
             frozen_rows: 0,
             frozen_columns: 0,
+            compact_merges: false,
             imported_merges: Vec::new(),
             listeners: Vec::new(),
             buckets: FxMap::default(),
@@ -871,13 +873,14 @@ enum Step {
     Comment { key: u64, before: Option<CommentEdit> },
     Chart { part: String, before: Option<ChartChanges> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
+    Merge { redo: Option<(Area, bool)> },
     PrintArea { sheet: u16, before: Option<Option<Area>> },
     Panes { sheet: u16, before: Option<(u32, u32)> },
     Width { key: (u16, u32), before: Option<u32> },
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, print_areas: BTreeMap<u16, Option<Area>> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -1025,6 +1028,7 @@ pub struct Workbook {
     pub(crate) imported_cell_styles: FxMap<u64, usize>,
     pub(crate) imported_hidden_columns: FxMap<(u16, u32), ()>,
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
+    pub merge_edits: Vec<(Area, bool)>,
     pub print_areas: BTreeMap<u16, Option<Area>>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub widths: FxMap<(u16, u32), u32>,
@@ -1119,6 +1123,7 @@ impl Workbook {
             imported_cell_styles: FxMap::default(),
             imported_hidden_columns: FxMap::default(),
             imported_notes: FxMap::default(),
+            merge_edits: Vec::new(),
             print_areas: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
             widths: FxMap::default(),
@@ -2701,6 +2706,62 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn merged_ranges(&self, sheet: u16) -> Vec<Area> {
+        let mut result: Vec<_> = self.sheets[sheet as usize].imported_merges.iter().filter_map(|src| {
+            let mut a = *src;
+            for op in self.line_ops.iter().filter(|op| op.sheet == sheet) {
+                if op.rows { (a.r1,a.r2) = op.span(a.r1,a.r2)?; }
+                else { (a.c1,a.c2) = op.span(a.c1,a.c2)?; }
+            }
+            (!a.is_cell()).then_some(a)
+        }).collect();
+        for &(a,add) in &self.merge_edits {
+            if a.sheet != sheet { continue; }
+            if add && !a.is_cell() { result.push(a); } else { result.retain(|v| *v != a); }
+        }
+        result
+    }
+
+    // No cell is moved or discarded by a merge. Native array fragments and
+    // occupied non-anchor cells must be resolved before changing the view.
+    pub fn merge_cells(&mut self, mut area: Area, add: bool) -> Result<usize, String> {
+        self.check_editable(area.sheet,area.r1,area.c1)?;
+        self.check_editable(area.sheet,area.r2,area.c2)?;
+        if area.r1 > area.r2 || area.c1 > area.c2 { return Err("Select a rectangle.".into()); }
+        if self.sheets[area.sheet as usize].compact_merges {
+            return Err("This sheet uses a large repeated merge. Its original layout has been kept.".into());
+        }
+        let ranges = self.merged_ranges(area.sheet);
+        if !add {
+            area = *ranges.iter().find(|a| a.contains(area.r1,area.c1))
+                .ok_or("Select a merged cell first.")?;
+        } else {
+            if area.is_cell() { return Err("Select two or more cells to merge.".into()); }
+            if ranges.iter().any(|a| areas_overlap(*a,area)) {
+                return Err("Unmerge the overlapping cells first.".into());
+            }
+            self.check_array_edit(area)?;
+        }
+        if u64::from(area.r2-area.r1+1) * u64::from(area.c2-area.c1+1) > 100_000 {
+            return Err("Choose up to 100,000 cells for a merge.".into());
+        }
+        if add {
+            for c in area.c1..=area.c2 {
+                if let Some(col) = self.sheets[area.sheet as usize].cols.get(c as usize) {
+                    let begin = area.r1 + u32::from(c == area.c1);
+                    if begin <= area.r2 && !col.slice(begin,area.r2).0.is_empty() {
+                        return Err("Move other values or formulas before merging. Only the top-left cell may contain data.".into());
+                    }
+                }
+            }
+        }
+        self.merge_edits.push((area,add));
+        self.undo.push(Step::Merge {redo:None});
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        Ok(0)
+    }
+
     pub fn set_print_area(&mut self, sheet: u16, area: Option<Area>) -> Result<usize, String> {
         self.check_editable(sheet, 0, 0)?;
         if let Some(a) = area {
@@ -2857,6 +2918,11 @@ impl Workbook {
                 };
                 (Step::Height { key, before: previous }, 0)
             }
+            Step::Merge { redo } => {
+                let redo = if let Some(edit) = redo { self.merge_edits.push(edit); None }
+                    else { self.merge_edits.pop() };
+                (Step::Merge {redo},0)
+            }
             Step::PrintArea { sheet, before } => {
                 let previous = match before {
                     Some(range) => self.print_areas.insert(sheet, range),
@@ -2900,7 +2966,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, print_areas } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, merge_edits, print_areas } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
@@ -2911,6 +2977,7 @@ impl Workbook {
                 let current_charts = self.chart_changes.clone();
                 let current_subtotals = self.subtotal_settings.clone();
                 let current_outlines = self.row_outlines.clone();
+                let current_merges = self.merge_edits.clone();
                 let current_print_areas = self.print_areas.clone();
                 let current_outputs = self.filter_outputs.clone();
                 let back = op.inverse();
@@ -2929,6 +2996,7 @@ impl Workbook {
                 self.chart_changes = charts;
                 self.subtotal_settings = subtotals;
                 self.row_outlines = outlines;
+                self.merge_edits = merge_edits;
                 self.print_areas = print_areas;
                 self.filter_outputs = outputs;
                 if direction < 0 {
@@ -2936,7 +3004,7 @@ impl Workbook {
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, print_areas: current_print_areas }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, merge_edits: current_merges, print_areas: current_print_areas }, self.recalc_moved())
             }
         }
     }
@@ -3009,6 +3077,17 @@ impl Workbook {
 
     fn edit_lines_step(&mut self, op: LineOp) -> Result<Step, String> {
         self.check_editable(op.sheet, 0, 0)?;
+        // The ODS patcher materialises edited rectangles, including inserted
+        // cells. Never turn a bounded merge into an unbounded patch.
+        if op.insert && op.n <= op.max() && op.at < op.max() {
+            for (area,_) in self.merge_edits.iter().filter(|(a,_)| a.sheet == op.sheet) {
+                let (first,last,other) = if op.rows { (area.r1,area.r2,area.c2-area.c1+1) }
+                    else { (area.c1,area.c2,area.r2-area.r1+1) };
+                if op.at > first && op.at <= last && (u64::from(last-first+1)+u64::from(op.n))*u64::from(other)>100_000 {
+                    return Err("Inserting here would expand an edited merge beyond 100,000 cells.".into());
+                }
+            }
+        }
         let what = if op.rows { "rows" } else { "columns" };
         if op.n == 0 || op.at >= op.max() {
             return Err(format!("There are no such {}.", what));
@@ -3069,12 +3148,13 @@ impl Workbook {
         let subtotals = self.subtotal_settings.clone();
         let outlines = self.row_outlines.clone();
         let outputs = self.filter_outputs.clone();
+        let merge_edits = self.merge_edits.clone();
         let print_areas = self.print_areas.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
         }
-        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, print_areas })
+        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, merge_edits, print_areas })
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -3149,6 +3229,13 @@ impl Workbook {
                 (a.c1, a.c2) = (lo, hi);
             }
         };
+        self.merge_edits.retain_mut(|(a,_)| {
+            if a.sheet != op.sheet { return true; }
+            let span = if op.rows { op.span(a.r1,a.r2) } else { op.span(a.c1,a.c2) };
+            if span.is_none() { return false; }
+            follow(a);
+            true
+        });
         if let Some(range) = self.print_areas.get_mut(&op.sheet) {
             *range = range.and_then(|mut a| {
                 if op.rows { op.span(a.r1, a.r2)?; } else { op.span(a.c1, a.c2)?; }

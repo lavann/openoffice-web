@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Added [Merge cells and Unmerge](calc/README.md#merge-cells) with undo,
+  overlap checks and ODS save for new and existing workbooks.
 - Added COMBIN, COMBINA, PERMUT and PERMUTATIONA for counting selections
   with or without repetition, plus GCD and LCM for numbers and ranges.
 

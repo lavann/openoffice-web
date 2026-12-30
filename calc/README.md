@@ -141,6 +141,14 @@ The preview is for cell values and basic formatting, up to 25,000 cells and
 multiple print areas on one sheet, charts or drawings. Other selected sheets
 can differ in row visibility and conditional formatting.
 
+## Merge cells
+
+Select a rectangle and choose **Cells → Merge cells**. Only the top-left
+cell can contain data. Move other entries first. Select the merged cell
+and choose **Unmerge** to restore the individual cells. Both commands
+support undo, redo and ODS save. Merges are limited to 100,000 cells and
+cannot overlap another merged range or a native array.
+
 ## Freeze panes
 
 Select B2 and choose **Columns & panes → Freeze panes** to keep row 1
