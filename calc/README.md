@@ -44,6 +44,16 @@ variance should turn positive at £100 and the year’s variance should rise to
 
 ![Quarterly sales with a negative second quarter and a £600 annual variance](../docs/screenshots/calc.png)
 
+## Keyboard navigation
+
+Press **F6** to move between the grid, active sheet tab, workbook tools and
+address box. **Shift+F6** moves backwards. In the grid, arrow keys move,
+Shift with arrows extends a selection and **F2** edits the active cell.
+The browser accessibility tree exposes the active cell's address, value,
+formula, selection, comment and validation when present. This is a virtual
+grid. Browser accessibility checks do not establish how every screen reader
+will announce changes.
+
 ## Format cells
 
 1. Select B2:D6. Use **Format → Cells…**, right-click or press **Ctrl+1**.
