@@ -417,6 +417,7 @@
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !pivots.length;
+    $('consolidate').disabled = info.sheets[sheet].protected;
     $('goalSeek').disabled = info.sheets[sheet].protected;
     $('insertChart').disabled = info.sheets[sheet].protected;
     $('charts').hidden = !chartObjects(sheet).length;
@@ -3778,6 +3779,66 @@
     $('goalResult').textContent = '';
     $('goalError').textContent = '';
   }
+  const combineDialog = $('combineDialog');
+  $('consolidate').onclick = async () => {
+    await finishEdit();
+    const b = box();
+    $('combineSources').value = b.r1 === b.r2 && b.c1 === b.c2 ? ''
+      : colName(b.c1) + (b.r1 + 1) + ':' + colName(b.c2) + (b.r2 + 1) + '\n';
+    $('combineTarget').value = $('combineSources').value ? '' : colName(b.c1) + (b.r1 + 1);
+    $('combineStatus').textContent = '';
+    combineDialog.showModal();
+    $('combineSources').focus();
+  };
+  $('combineCancel').onclick = () => combineDialog.close();
+  $('combineForm').onsubmit = async event => {
+    event.preventDefault();
+    const owner = sheet, version = documentVersion;
+    const status = $('combineStatus');
+    const apply = $('combineApply');
+    if (apply.disabled) return;
+    apply.disabled = true;
+    try {
+      const lines = $('combineSources').value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (lines.length < 2 || lines.length > 32) throw new Error('Enter 2 to 32 source ranges.');
+      if (lines.some(line => line.split(':').length > 2)) throw new Error('Use one range per line.');
+      const sources = lines.map(line => localRange(line));
+      const { width, height } = sources[0];
+      if (sources.some(s => s.width !== width || s.height !== height)) throw new Error('Use ranges of the same size.');
+      const input = $('combineTarget').value.trim();
+      if (!/^\$?[A-Za-z]+\$?\d+$/.test(input)) throw new Error('Choose one destination cell on this sheet.');
+      const { r, c } = localRange(input);
+      if (width * height > 10000 || width * height * sources.length > 100000 ||
+          r + height > MAX_ROW || c + width > MAX_COL) throw new Error('Choose up to 10,000 results and 100,000 source cells within the sheet.');
+      if (sources.some(s => s.source === owner && s.r < r + height && r < s.r + height &&
+                             s.c < c + width && c < s.c + width)) throw new Error('Choose a destination outside the source ranges.');
+      const fn = $('combineFunction').value;
+      const current = await call('wb_screen', owner, r, c, height, width);
+      if (!combineDialog.open || version !== documentVersion || sheet !== owner) return;
+      if (current.text) throw new Error('Choose an empty destination. No values were replaced.');
+      const results = [];
+      for (let y = 0; y < height; y++) {
+        const row = [];
+        for (let x = 0; x < width; x++) {
+          if (mergeAt(r + y, c + x) || cellDetails(r + y, c + x).validation) {
+            throw new Error('Choose a destination without merged cells or validation rules.');
+          }
+          const args = sources.map(s => absoluteCellAddress(s.source, s.r + y, s.c + x));
+          row.push('=' + fn + '(' + args.join(';') + ')');
+        }
+        results.push(row.join('\t'));
+      }
+      const count = await run('Consolidated ' + sources.length + ' ranges', () =>
+        send('wb_paste', enc.encode(results.join('\n')), owner, r, c));
+      if (count >= 0) combineDialog.close();
+      else status.textContent = $('msg').textContent;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      apply.disabled = false;
+    }
+  };
+
   $('goalSeek').onclick = async () => {
     await finishEdit();
     if (info.sheets[sheet].protected) return say('This sheet is protected.', true);

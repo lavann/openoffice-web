@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-WvJ/RUTMWyxKSOB6SIcUI8OJaT2SoW+qmvynNkDgWjw=' 'wasm-unsafe-eval'; style-src 'sha256-XZPrYXF6ZMMSppqaR/OMwmugyhV/5vrFovS91Uy8QxI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-2MnW6zKR3uk/mKEPOWr9h77Oiz1Am+ttr0qsLei6S/4=' 'wasm-unsafe-eval'; style-src 'sha256-EIuIF/jXy6rvDZETYwjIev7QZwO8O4g+dc59hgCJt3M='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -241,6 +241,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .swatch input::-webkit-color-swatch-wrapper { padding: 0; }
 .swatch input::-webkit-color-swatch { border: 1px solid #0002; }
 .author { padding: 20px; border: 1px solid #c4d4cc; border-radius: 14px; color: #20362c; width: min(610px, 95vw); max-height: 94dvh; box-shadow: 0 12px 50px #122b2130; }
+#combineForm label { display: grid; gap: 5px; margin-top: 12px; }
+#combineSources { resize: vertical; font: inherit; border: 1px solid #c7d5cf; border-radius: 5px; padding: 8px; }
+#combineStatus { color: #9b2d18; }
 .author::backdrop { background: #152e274d; }
 .author h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; margin: 0 0 14px; }
 .author small { font-size: 12px; color: #26674d; border-radius: 5px; background: #e8f4ed; padding: 3px 8px; }
@@ -507,6 +510,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <span class="tool-label" id="analysisTools">Analysis</span>
       <div class="tool-row">
         <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
+        <button id="consolidate" type="button" title="Combine matching cells across ranges">Consolidate</button>
         <button id="subtotals" type="button" title="Insert live subtotals in the selected table">Subtotals</button>
       </div>
       <div class="tool-row">
@@ -644,6 +648,26 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
+  </form>
+</dialog>
+<dialog id="combineDialog" class="author" aria-labelledby="combineTitle">
+  <form id="combineForm">
+    <h2 id="combineTitle">Consolidate by position</h2>
+    <label>Source ranges, one per line
+      <textarea id="combineSources" rows="4" placeholder="A1:B5&#10;Sheet2.A1:B5" required maxlength="8192" spellcheck="false"></textarea>
+    </label>
+    <label>Function
+      <select id="combineFunction">
+        <option value="SUM">Sum</option><option value="AVERAGE">Average</option>
+        <option value="MIN">Minimum</option><option value="MAX">Maximum</option>
+        <option value="COUNT">Count numbers</option><option value="PRODUCT">Product</option>
+      </select>
+    </label>
+    <label>First result cell on this sheet <input id="combineTarget" placeholder="D1" required></label>
+    <p>Use equally sized ranges. Each result links to its source cells and updates when they change.</p>
+    <p role="status" id="combineStatus"></p>
+    <footer><button type="button" id="combineCancel">Cancel</button>
+      <button id="combineApply" class="primary">Consolidate</button></footer>
   </form>
 </dialog>
 <dialog id="goalDialog" class="author" aria-labelledby="goalTitle">
@@ -3880,6 +3904,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !pivots.length;
+    $('consolidate').disabled = info.sheets[sheet].protected;
     $('goalSeek').disabled = info.sheets[sheet].protected;
     $('insertChart').disabled = info.sheets[sheet].protected;
     $('charts').hidden = !chartObjects(sheet).length;
@@ -7241,6 +7266,66 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     $('goalResult').textContent = '';
     $('goalError').textContent = '';
   }
+  const combineDialog = $('combineDialog');
+  $('consolidate').onclick = async () => {
+    await finishEdit();
+    const b = box();
+    $('combineSources').value = b.r1 === b.r2 && b.c1 === b.c2 ? ''
+      : colName(b.c1) + (b.r1 + 1) + ':' + colName(b.c2) + (b.r2 + 1) + '\n';
+    $('combineTarget').value = $('combineSources').value ? '' : colName(b.c1) + (b.r1 + 1);
+    $('combineStatus').textContent = '';
+    combineDialog.showModal();
+    $('combineSources').focus();
+  };
+  $('combineCancel').onclick = () => combineDialog.close();
+  $('combineForm').onsubmit = async event => {
+    event.preventDefault();
+    const owner = sheet, version = documentVersion;
+    const status = $('combineStatus');
+    const apply = $('combineApply');
+    if (apply.disabled) return;
+    apply.disabled = true;
+    try {
+      const lines = $('combineSources').value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (lines.length < 2 || lines.length > 32) throw new Error('Enter 2 to 32 source ranges.');
+      if (lines.some(line => line.split(':').length > 2)) throw new Error('Use one range per line.');
+      const sources = lines.map(line => localRange(line));
+      const { width, height } = sources[0];
+      if (sources.some(s => s.width !== width || s.height !== height)) throw new Error('Use ranges of the same size.');
+      const input = $('combineTarget').value.trim();
+      if (!/^\$?[A-Za-z]+\$?\d+$/.test(input)) throw new Error('Choose one destination cell on this sheet.');
+      const { r, c } = localRange(input);
+      if (width * height > 10000 || width * height * sources.length > 100000 ||
+          r + height > MAX_ROW || c + width > MAX_COL) throw new Error('Choose up to 10,000 results and 100,000 source cells within the sheet.');
+      if (sources.some(s => s.source === owner && s.r < r + height && r < s.r + height &&
+                             s.c < c + width && c < s.c + width)) throw new Error('Choose a destination outside the source ranges.');
+      const fn = $('combineFunction').value;
+      const current = await call('wb_screen', owner, r, c, height, width);
+      if (!combineDialog.open || version !== documentVersion || sheet !== owner) return;
+      if (current.text) throw new Error('Choose an empty destination. No values were replaced.');
+      const results = [];
+      for (let y = 0; y < height; y++) {
+        const row = [];
+        for (let x = 0; x < width; x++) {
+          if (mergeAt(r + y, c + x) || cellDetails(r + y, c + x).validation) {
+            throw new Error('Choose a destination without merged cells or validation rules.');
+          }
+          const args = sources.map(s => absoluteCellAddress(s.source, s.r + y, s.c + x));
+          row.push('=' + fn + '(' + args.join(';') + ')');
+        }
+        results.push(row.join('\t'));
+      }
+      const count = await run('Consolidated ' + sources.length + ' ranges', () =>
+        send('wb_paste', enc.encode(results.join('\n')), owner, r, c));
+      if (count >= 0) combineDialog.close();
+      else status.textContent = $('msg').textContent;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      apply.disabled = false;
+    }
+  };
+
   $('goalSeek').onclick = async () => {
     await finishEdit();
     if (info.sheets[sheet].protected) return say('This sheet is protected.', true);

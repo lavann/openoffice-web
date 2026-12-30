@@ -235,6 +235,16 @@ one undoable edit. A replacement starting with an equals sign stays text.
 Numbers, formulas and validated cells need individual edits. Narrow the
 range if there are more than 100,000 matches.
 
+## Consolidate ranges
+
+Select an empty destination such as E1. Choose **Analysis → Consolidate**.
+Enter one range per line, for example A1:B3 and Sheet2.A1:B3. Choose Sum,
+Average, Minimum, Maximum, Count numbers or Product. For each position,
+Calc inserts a formula linked to the matching cells in all source ranges.
+Undo removes the result in one step. Use 2–32 same-size ranges and at most
+10,000 results from 100,000 source cells. This combines by position.
+It does not match row or column labels.
+
 ## Goal Seek
 
 Enter a number in A1 and `=A1*2+5` in B1. Select B1, then choose
