@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-MjguLsd+6XSPHKvNd6Zkt3wJOz9hxcXHp++x7CgDTD0=' 'wasm-unsafe-eval'; style-src 'sha256-hACt5Q8zJMNZB6nZt2V3ux8YkT+DZ1xguXPcc43iglM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-aC2CcxFurBt0GZuR1Ccsjq+P/OtVqf0DUvvo3OUVnJg=' 'wasm-unsafe-eval'; style-src 'sha256-PxxMn22qfxYMHMcFKPA//fWwW3eMHDMoi1e46k48sKs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -150,6 +150,14 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #fbar input { font: inherit; border: 0; padding: 5px 8px; min-width: 0; }
 #name { width: 110px; border-right: 1px solid #d9d9d9 !important; text-align: center; background: #fafafa; }
 #formula { flex: 1; font-family: Consolas, "Cascadia Mono", monospace !important; }
+#pickAllowed {
+  flex: none; color: #14573d; background: #ecf5ef; font: inherit;
+  border: 0; border-left: 1px solid #bbd7c7; padding-inline: 7px;
+}
+#allowedDialog { width: min(350px,94vw); }
+#allowedChoices, #allowedFilter { width: 100%; margin-top: 7px; font: inherit; }
+#allowedChoices option { padding: 5px; }
+#allowedCount { font-size: 12px; color: #466050; }
 #traceStart {
   border: 0; background: #f5f8f6; color: #146446; font: inherit; padding: 0 11px;
 }
@@ -774,6 +782,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <button type="button" id="acceptEntry" disabled title="Accept entry (Enter)" aria-label="Accept entry">✓</button>
   </div>
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
+  <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
   <button type="button" id="traceStart" aria-expanded="false" aria-controls="traceBar"
       title="Trace precedents (Shift+F7) or dependents (Shift+F5)">Trace</button>
 </div>
@@ -804,6 +813,16 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="allowedDialog" aria-labelledby="allowedTitle">
+  <form id="allowedForm">
+    <h2 id="allowedTitle">Choose a value</h2>
+    <label>Filter choices <input type="search" id="allowedFilter" autocomplete="off"></label>
+    <select id="allowedChoices" size="8" aria-label="Allowed values"></select>
+    <p id="allowedCount" role="status"></p>
+    <footer><button id="allowedClose" type="button">Cancel</button>
+      <button id="allowedApply" class="primary" type="submit">Use value</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="shiftDialog" aria-labelledby="shiftTitle">
   <form id="shiftForm">
     <h2 id="shiftTitle">Insert or delete cells</h2>
@@ -6504,6 +6523,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       adjacentSheet(sheet,e.key === 'PageDown' ? 1 : -1);
       return;
     }
+    if (e.altKey && !ctrl && e.key==='ArrowDown' && !$('pickAllowed').hidden) {
+      e.preventDefault();
+      chooseAllowed();
+      return;
+    }
     if (ctrl && !e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       e.preventDefault();
       jumpData(e.key, e.shiftKey);
@@ -7687,9 +7711,57 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
   }
 
+  const allowedDialog = $('allowedDialog'), choices = $('allowedChoices');
+  function chooseAllowed() {
+    if (!info || editing || $('pickAllowed').hidden || cellLocked() || allowedDialog.open) return;
+    const version=documentVersion, owner=sheet, {r,c}=sel, request=activeRequest;
+    const fixed = !!cellDetails(r,c).validation?.entries?.length;
+    const source = Array.from($('allowedValues').options);
+    if (!source.length) return;
+    $('allowedTitle').textContent = 'Choose a value for ' + cellLabel(r,c);
+    const filter = $('allowedFilter');
+    filter.value = '';
+    filter.oninput = () => {
+      const needle = filter.value.toLocaleLowerCase();
+      const found = source.filter(item => item.label.toLocaleLowerCase().includes(needle));
+      choices.replaceChildren(...found.map(item => new Option(item.label,item.value)));
+      const current = found.findIndex(o => o.value===fbar.value);
+      choices.selectedIndex = current >= 0 ? current : found.length ? 0 : -1;
+      $('allowedApply').disabled = !found.length;
+      $('allowedCount').textContent = found.length + ' of ' + source.length +
+        (source.length===500 && !fixed ? ' suggestions. Type other entries directly.' : ' choices');
+    };
+    filter.oninput();
+    filter.onkeydown = e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); choices.focus(); }
+    };
+    $('allowedForm').onsubmit = async e => {
+      e.preventDefault();
+      if (choices.selectedIndex<0) return;
+      const selected = choices.value;
+      allowedDialog.close();
+      if (version!==documentVersion || owner!==sheet || request!==activeRequest || r!==sel.r || c!==sel.c) return;
+      // A list label resembling a formula is text. Range suggestions already
+      // carry a typed input from the workbook engine.
+      const literal = fixed && (/^[='@]/.test(selected) || (/^[+-]/.test(selected) && !Number.isFinite(Number(selected))));
+      scroller.focus();
+      startEdit(literal ? "'" + selected : selected,true);
+      await finishEdit();
+    };
+    allowedDialog.showModal();
+    filter.focus();
+  }
+  $('pickAllowed').onclick = chooseAllowed;
+  $('allowedClose').onclick = () => allowedDialog.close();
+  choices.ondblclick = () => $('allowedForm').requestSubmit();
+  choices.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); $('allowedForm').requestSubmit(); }
+  };
+
   function showValidationChoices(validation, row, column, request) {
     const list = $('allowedValues');
     list.replaceChildren();
+    $('pickAllowed').hidden = true;
     if (!validation || validation.listDisplay === 'no') return;
     const populate = options => {
       if (request !== activeRequest) return;
@@ -7698,6 +7770,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         options.sort((a, b) => collator.compare(a[1], b[1]));
       }
       list.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+      $('pickAllowed').hidden = !options.length || cellLocked();
+
     };
     if (validation.entries?.length) {
       populate(validation.entries.map(entry => [entry, entry]));
