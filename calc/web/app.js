@@ -7836,8 +7836,11 @@
     return low && high ? {operator:'between',bound:low.bound,upper:high.bound} : null;
   }
 
-  $('validation').addEventListener('click', async () => {
-    await finishEdit();
+  let validationLoadId=0;
+  $('validation').addEventListener('click',()=>editValidation());
+  async function editValidation(source=null) {
+    const loadId=++validationLoadId;
+    if (!source) await finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
     const comparison = $('validationComparison');
@@ -7855,7 +7858,27 @@
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
     const range = box(), target = sheet, version = documentVersion;
-    const current = cellDetails(sel.r, sel.c).validation;
+    const current = source ? cellDetails(source.r,source.c).validation : cellDetails(sel.r, sel.c).validation;
+    const copyBox=$('validationCopyBox'),copyCell=$('validationCopySource');
+    const load=$('validationLoad'),copyNote=$('validationCopyNote');
+    if (!source) {
+      copyBox.open=false;
+      copyCell.value='';
+      copyNote.textContent='';
+      load.disabled=false;
+    }
+    if (source) {
+      if (!current) throw new Error('This cell has no validation rule.');
+      if (!customValidation(current) && !numericValidationCriteria(current.rule) &&
+          !textLengthCriteria(current.rule) && !current.entries?.length &&
+          !validityRangeAddress(current.rule) && !validityListName(current.rule)) {
+        throw new Error('This rule cannot be edited here.');
+      }
+      const listSource=validityRangeAddress(current.rule);
+      if (isRelativeList(listSource) && !validityRange(current,range.r1,range.c1,true)) {
+        throw new Error('The copied list would refer outside the worksheet.');
+      }
+    }
     allowEmpty.checked = current?.allowEmpty ?? true;
     listDisplay.value = current?.listDisplay || 'unsorted';
     alertMode.value = current?.mode || 'stop';
@@ -7893,7 +7916,7 @@
     const [minimum, maximum] = workbookLimits
       ? await Promise.all(workbookLimits.values.map(limit => validationBoundLabel(limit, base, range)))
       : [limits?.[1] || '', limits?.[2] || ''];
-    if (version !== documentVersion || target !== sheet) return;
+    if (version !== documentVersion || target !== sheet || loadId!==validationLoadId || (source && !dialog.open)) return;
     min.value = length ? (maximumLength() ? '' : length.values[0]) : minimum;
     max.value = length ? (maximumLength() ? length.values[0] : length.values[1]) : maximum;
     firstDate.value = dates?.first.iso || '';
@@ -8075,9 +8098,30 @@
       await refresh();
       if (target === sheet && version === documentVersion) say(rule ? 'Applied validation.' : 'Removed validation.');
     };
+    load.onclick=async()=>{
+      if (load.disabled) return;
+      const addr=copyCell.value.trim();
+      try {
+        if (!/^\$?[a-z]{1,3}\$?[1-9]\d*$/i.test(addr)) throw new Error('Enter one cell on this sheet, such as B2.');
+        const cell=localRange(addr,target);
+        load.disabled=true;
+        $('validationForm').inert=true;
+        await editValidation(cell);
+        if (!dialog.open || target!==sheet || version!==documentVersion) return;
+        copyNote.textContent='Loaded '+addr.toUpperCase()+'. Relative references follow the destination. Review the settings and choose Apply.';
+      } catch(error) {copyNote.textContent=error.message;}
+      finally {
+        $('validationForm').inert=false;
+        load.disabled=false;
+        if (dialog.open) copyCell.focus();
+      }
+    };
+    copyCell.onkeydown=e=>{
+      if (e.key==='Enter') {e.preventDefault();e.stopPropagation();load.click();}
+    };
     say('Editing validation for ' + nameBox.value + '.');
-    dialog.showModal();
-  });
+    if (!dialog.open) dialog.showModal();
+  }
 
   // Measure the same formatted text as the grid in bounded batches. Canvas
   // measurements are in CSS pixels, independent of the current sheet zoom.

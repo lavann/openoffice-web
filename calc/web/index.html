@@ -988,6 +988,12 @@
 <dialog id="validationDialog" aria-labelledby="validationTitle">
   <form method="dialog" id="validationForm">
     <strong id="validationTitle">Data validation</strong>
+    <details id="validationCopyBox">
+      <summary>Copy a rule from another cell</summary>
+      <label>Source cell <input id="validationCopySource" maxlength="12" autocomplete="off" spellcheck="false" placeholder="B2"></label>
+      <button id="validationLoad" type="button">Load rule</button>
+      <p id="validationCopyNote" role="status"></p>
+    </details>
     <label>Allow <select id="validationType">
       <option value="whole">Whole numbers</option>
       <option value="decimal">Decimal numbers</option>
