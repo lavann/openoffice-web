@@ -1,7 +1,20 @@
 // Exercise the published single-file Calc build. No server, browser or network is needed.
 // Expected values are Hart Office results. See docs/calc-workflows.md for native differences.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const exportAll = process.argv[2] === '--workbooks';
+const directory = exportAll ? process.argv[3] : undefined;
+if (exportAll) {
+  assert(directory && process.argv.length === 4, 'Use --workbooks with a new directory');
+  mkdirSync(directory);
+}
+function keep(label, data) {
+  if (!exportAll) return;
+  assert(/^[a-zA-Z0-9_-]+$/.test(label), 'Invalid fixture name');
+  writeFileSync(join(directory, label + '.ods'), data, { flag: 'wx' });
+}
 
 const baseline = JSON.parse(readFileSync(new URL('formula-cases.json', import.meta.url), 'utf8'));
 const groups = JSON.parse(readFileSync(new URL('catalogue-cases.json', import.meta.url), 'utf8'));
@@ -70,15 +83,17 @@ function exercise(label, cases, path) {
     compare(cases);
     assert.equal(send('wb_load', [], copy), 1);
     compare(cases);
+    keep(label + '-copy', copy);
     console.log(label, cases.length, 'OpenOffice-copy rows matched after reopen.');
   }
+  keep(label, workbook);
   if (path) writeFileSync(path, workbook, { flag: 'wx' });
   console.log(label, cases.length + ' formula rows matched before and after ODS reopen.');
 }
 
 // Each group preserves its original row numbers, including references to
-// input cells. Only the original combined workbook is written on request.
-exercise('baseline', baseline, process.argv[2]);
+// input cells. A positional path keeps the original combined workbook.
+exercise('baseline', baseline, exportAll ? undefined : process.argv[2]);
 for (const [label, rows] of Object.entries(groups)) exercise(label, rows);
 
 // A volatile sample must test bounds and the relationship between dates,
