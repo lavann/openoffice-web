@@ -1310,11 +1310,18 @@
     const request = ++editRequest;
     editInitial = inputReady ? fbar.value : null;
     if (editInitial === null && text === null) {
-      // F2 or a double-click may arrive before the selection's value.
+      // An F2 edit can start while the worker is still loading the original.
+      // Do not offer an empty editable field that can change under a selection.
+      if (!inBar) {
+        editor.readOnly = true;
+        editor.setAttribute('aria-busy', 'true');
+      }
       call('wb_input', sheet, sel.r, sel.c).then(({ text: original }) => {
         if (!editing || request !== editRequest) return;
         editInitial = original;
-        if (fbar.value === '' && (inBar || editor.value === '')) {
+        editor.readOnly = false;
+        editor.removeAttribute('aria-busy');
+        if (!editTouched && fbar.value === '' && (inBar || editor.value === '')) {
           fbar.value = original;
           if (!inBar) {
             editor.value = original;
@@ -1340,6 +1347,8 @@
 
   function endEdit() {
     editing = false;
+    editor.readOnly = false;
+    editor.removeAttribute('aria-busy');
     editor.hidden = true;
     if (document.activeElement === editor || document.activeElement === fbar) scroller.focus();
     showActive();

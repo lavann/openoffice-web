@@ -7,6 +7,11 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ## 2026-12-30
 
+### Fixed
+
+- Keep a pending F2 edit from appending a replacement to the old value
+  when the calculation worker is still loading the cell.
+
 ### Added
 
 - [Switch saved ODS scenarios](calc/README.md#saved-scenarios) with

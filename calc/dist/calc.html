@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-P9wR8QBn7ifem/l6uXeR2+OjTu9kri3OM1ZnvlACcEA=' 'wasm-unsafe-eval'; style-src 'sha256-L+g10nKs7BcFZf2Es9GpenFF8NriS1aEeCpHpNiClIM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-wrxALJ+nmXPHdpAnr7ujufAPUZSZ7CuJNIFpUML2aWQ=' 'wasm-unsafe-eval'; style-src 'sha256-L+g10nKs7BcFZf2Es9GpenFF8NriS1aEeCpHpNiClIM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -4871,11 +4871,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const request = ++editRequest;
     editInitial = inputReady ? fbar.value : null;
     if (editInitial === null && text === null) {
-      // F2 or a double-click may arrive before the selection's value.
+      // An F2 edit can start while the worker is still loading the original.
+      // Do not offer an empty editable field that can change under a selection.
+      if (!inBar) {
+        editor.readOnly = true;
+        editor.setAttribute('aria-busy', 'true');
+      }
       call('wb_input', sheet, sel.r, sel.c).then(({ text: original }) => {
         if (!editing || request !== editRequest) return;
         editInitial = original;
-        if (fbar.value === '' && (inBar || editor.value === '')) {
+        editor.readOnly = false;
+        editor.removeAttribute('aria-busy');
+        if (!editTouched && fbar.value === '' && (inBar || editor.value === '')) {
           fbar.value = original;
           if (!inBar) {
             editor.value = original;
@@ -4901,6 +4908,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   function endEdit() {
     editing = false;
+    editor.readOnly = false;
+    editor.removeAttribute('aria-busy');
     editor.hidden = true;
     if (document.activeElement === editor || document.activeElement === fbar) scroller.focus();
     showActive();
