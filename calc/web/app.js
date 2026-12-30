@@ -105,6 +105,7 @@
   let referencePick = null;
   let editing = false, editCell = null, editInitial = '', editTouched = false, dragging = false, drawQueued = false;
   let markInvalid = false;
+  const invalidRanges=new Map();
   let headW = 46, rowScale = 1;
   // Live resize preview. Committed widths come back from the engine with undo history.
   const widths = new Map();
@@ -803,11 +804,12 @@
       sheet,r,c,base.r,base.c,Number(rule.allowEmpty));
   }
 
-  async function invalidCells(cells, rows, columns) {
+  async function invalidCells(cells, rows, columns, audit=null) {
     const invalid = new Set(), pending = [], lists = new Map();
     eachVisibleCell(rows, columns, (row, column, key) => {
       const rule = cellDetails(row, column).validation;
       if (!rule) return;
+      if (audit) audit.checked++;
       const predicate=customValidation(rule);
       if (predicate) {
         if (!cells.has(key)) {
@@ -826,7 +828,10 @@
       const entries = rule.entries?.length ? rule.entries : null;
       const range = validityRange(rule, row, column, true);
       const relativeList = isRelativeList(validityRangeAddress(rule.rule));
-      if (!numeric && !temporal && !length && !entries && !range && !relativeList) return;
+      if (!numeric && !temporal && !length && !entries && !range && !relativeList) {
+        if (audit) {audit.checked--;audit.skipped++;}
+        return;
+      }
       const cell = cells.get(key);
       const raw = cell?.raw || (cell?.kind === 'b' ? (cell.text === 'TRUE' ? '1' : '0') : '');
       const blank = !raw && !cell?.text;
@@ -867,9 +872,13 @@
       const payload = entries ? coordinates + '\0\0' + entries.join('\0') : coordinates;
       pending.push(send(entries ? 'wb_check_literal_members' : 'wb_check_range_members', enc.encode(payload), sheet, ...area)
         .then(({ result, text }) => {
-          if (result > 0) targets.forEach((target, index) => {
+          if (result > 0 && text.length===targets.length) targets.forEach((target, index) => {
             if (text[index] === '0') invalid.add(target.key);
           });
+          else if (audit) {
+            audit.checked-=targets.length;
+            audit.skipped+=targets.length;
+          }
         }));
     }
     await Promise.all(pending);
@@ -2579,6 +2588,11 @@
       selectMatrix();
       return;
     }
+    if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='v') {
+      e.preventDefault();
+      reviewInvalid();
+      return;
+    }
     if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='i') {
       e.preventDefault();
       inspectCell();
@@ -3203,6 +3217,7 @@
     clip = null;
     $('pasteSpecial').hidden = true;
     markInvalid = false;
+    invalidRanges.clear();
     $('markInvalid').setAttribute('aria-pressed', 'false');
     widths.clear();
     widthSheet = -1;
@@ -7679,6 +7694,109 @@
     };
     dialog.showModal();
   });
+
+  async function reviewInvalid() {
+    await finishEdit();
+    if (!info || editing || document.querySelector('dialog[open]')) return;
+    const owner=sheet,version=documentVersion,selection=box(),tab=info.sheets[owner];
+    const dialog=$('invalidReview'),range=$('invalidRange'),status=$('invalidStatus');
+    const list=$('invalidResults'),reason=$('invalidReason'),go=$('invalidGo');
+    const scan=$('invalidScan'),label=$('invalidResultsLabel');
+    const {r1,c1,r2,c2}=selection;
+    const chosen=r1!==r2 || c1!==c2;
+    const initial=chosen ? cellLabel(r1,c1)+':'+cellLabel(r2,c2)
+      : invalidRanges.get(owner) || 'A1:'+cellLabel(Math.max(r1,tab.rows-1),Math.max(c1,tab.cols-1));
+    range.value=initial;
+    $('invalidSheet').textContent=tab.name+' · Review visible cells, including required blanks.';
+    let request=0,results=[];
+    const current=id=>request===id && version===documentVersion && owner===sheet && dialog.open && range.oninput===reset;
+    function reset() {
+      request++;
+      results=[];
+      scan.disabled=go.disabled=true;
+      label.hidden=true;
+      list.replaceChildren();
+      reason.textContent=status.textContent='';
+      status.classList.remove('error');
+      scan.disabled=false;
+    }
+    function selectResult() {
+      const hit=results[list.selectedIndex];
+      reason.textContent=hit?.reason || '';
+      go.disabled=!hit;
+    }
+    async function runCheck() {
+      reset();
+      const id=request;
+      try {
+        const address=range.value.trim();
+        if (!/^\$?[A-Z]{1,3}\$?[1-9]\d*(?::\$?[A-Z]{1,3}\$?[1-9]\d*)?$/i.test(address)) {
+          throw new Error('Enter a cell or range on this sheet, such as B2:D20.');
+        }
+        const {r,c,height,width}=localRange(address,owner);
+        if (height*width>100000) throw new Error('Choose a range of up to 100,000 cells.');
+        scan.disabled=true;
+        status.textContent='Checking validation rules…';
+        const audit={checked:0,skipped:0}, hits=[];
+        const batch=Math.max(1,Math.floor(512/width));
+        for (let start=r;start<r+height;start+=batch) {
+          const end=Math.min(start+batch,r+height);
+          const cells=new Map();
+          await screenCells(owner,start,c,end-start,width,cells,true);
+          if (!current(id)) return;
+          const rr=[{begin:start,end,visible:[]}],cc=[];
+          for (let y=start;y<end;y++) if (rowHeight(y)) rr[0].visible.push([y,y+1]);
+          for (let x=c;x<c+width;x++) if (W(x)) {
+            if (cc.length && cc.at(-1).end===x) cc.at(-1).end++;
+            else cc.push({begin:x,end:x+1});
+          }
+          const invalid=await invalidCells(cells,rr,cc,audit);
+          if (!current(id)) return;
+          for (const key of invalid) {
+            const row=Math.floor(key/MAX_COL),col=key%MAX_COL;
+            const rule=cellDetails(row,col).validation;
+            const value=cells.get(key)?.text || 'Blank';
+            hits.push({key,row,col,value,reason:rule.message || rule.rule});
+          }
+        }
+        if (!current(id)) return;
+        invalidRanges.set(owner,address);
+        results=hits.sort((a,b)=>a.key-b.key);
+        status.textContent=results.length+' invalid · '+audit.checked+' cells with rules checked'+
+          (audit.skipped?' · '+audit.skipped+' checks unavailable':'');
+        label.hidden=!results.length;
+        const options=document.createDocumentFragment();
+        for (const hit of results) {
+          options.append(new Option(cellLabel(hit.row,hit.col)+' · '+hit.value.slice(0,160),String(hit.key)));
+        }
+        list.replaceChildren(options);
+        if (results.length) list.selectedIndex=0;
+        selectResult();
+      } catch(error) {
+        if (current(id)) {status.textContent=error.message;status.classList.add('error');}
+      } finally {if (current(id)) scan.disabled=false;}
+    }
+    function jump() {
+      const hit=results[list.selectedIndex];
+      if (!hit || !current(request)) return;
+      dialog.close();
+      select(hit.row,hit.col,false,true);
+      scroller.focus();
+      say(cellLabel(hit.row,hit.col)+' · '+hit.reason);
+    }
+    $('invalidForm').onsubmit=e=>{e.preventDefault();runCheck();};
+    range.oninput=reset;
+    list.onchange=selectResult;
+    list.ondblclick=jump;
+    list.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();jump();}};
+    go.onclick=jump;
+    $('invalidClose').onclick=()=>dialog.close();
+    dialog.onclose=()=>{request++;if (document.activeElement===$('reviewInvalid')) scroller.focus();};
+    reset();
+    dialog.showModal();
+    runCheck();
+  }
+  $('reviewInvalid').onclick=reviewInvalid;
 
   $('markInvalid').addEventListener('click', async () => {
     await finishEdit();

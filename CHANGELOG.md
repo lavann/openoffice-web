@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Review invalid data](calc/README.md#review-invalid-data) in a selectable list
+  with a keyboard command, the rule message and a jump to the affected cell.
+
 - [Extend series through validated cells](calc/README.md#fill-validated-cells)
   with the fill handle. The preview checks all proposed values together.
 
