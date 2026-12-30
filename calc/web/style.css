@@ -385,6 +385,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationBoundsHint, #validationForm small { margin: 0; color: #51665b; line-height: 1.4; }
 #validationAlertOptions { min-width: 0; border-radius: 5px; border: 1px solid #c3cdd3; margin: 0; padding: 8px 10px; }
 #validationAlertOptions legend, #validationHelp summary { font-weight: 600; }
+#validationNumericOption { border-left:3px solid #287452; padding-left:10px; }
+#validationConversion { margin:6px 0; font-size:12px; overflow-wrap:anywhere; }
 #validationStatus { color: #b3261e; margin: 0; overflow-wrap: anywhere; }
 #validationStatus:empty { display: none; }
 #validationForm > div:last-child { display: flex; justify-content: flex-end; gap: 6px; }

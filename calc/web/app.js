@@ -7806,6 +7806,36 @@
     scroller.focus();
   });
 
+  // OpenOffice 4.1.17 can reopen custom predicates as Any. Offer an
+  // explicit numeric rule only for a comparison against the input cell.
+  // Do not silently convert text comparisons or arbitrary expressions.
+  function numericAlternative(text,range) {
+    const anchor=cellLabel(range.r1,range.c1).toUpperCase();
+    function parse(source) {
+      const match=/^([^<>=!]+?)\s*(<>|!=|<=|>=|=|<|>)\s*([^<>=!]+)$/.exec(source.trim());
+      if (!match) return null;
+      let [,left,operator,right]=match;
+      left=left.trim().toUpperCase();
+      right=right.trim().toUpperCase();
+      if (operator==='<>') operator='!=';
+      if (right===anchor) {
+        [left,right]=[right,left];
+        operator={'<':'>','>':'<','<=':'>=','>=':'<=','=':'=','!=':'!='}[operator];
+      }
+      if (left!==anchor || right.replaceAll('$','')===anchor) return null;
+      if (numericLiteral.test(right) && Number.isFinite(Number(right))) return {operator,bound:right};
+      if (!/^\$?[A-Z]{1,3}\$?[1-9]\d*$/.test(right)) return null;
+      try { localRange(right); } catch { return null; }
+      return {operator,bound:'='+right};
+    }
+    const raw=text.trim().replace(/^=/,'');
+    const pair=/^AND\s*\(([^;,]+)[;,]([^;,]+)\)$/i.exec(raw);
+    if (!pair) return parse(raw);
+    const limits=[parse(pair[1]),parse(pair[2])];
+    const low=limits.find(v=>v?.operator==='>='),high=limits.find(v=>v?.operator==='<=');
+    return low && high ? {operator:'between',bound:low.bound,upper:high.bound} : null;
+  }
+
   $('validation').addEventListener('click', async () => {
     await finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
@@ -7902,8 +7932,30 @@
       max.disabled = otherInput || (!interval() && !maximumLength());
       min.disabled = otherInput || maximumLength();
     }
+    const offer=$('validationNumericOption'), convert=$('validationConvert'), note=$('validationConversion');
+    function updateOffer() {
+      const available=type.value==='predicate' && numericAlternative(customInput.value,range);
+      offer.hidden=!available;
+      convert.hidden=false;
+      note.textContent=available?'Use a Decimal rule for OpenOffice. It accepts numeric input only. Review the comparison before applying.':'';
+    }
+    customInput.oninput=updateOffer;
+    convert.onclick=()=>{
+      const choice=numericAlternative(customInput.value,range);
+      if (!choice || type.value!=='predicate') return;
+      type.value='decimal';
+      comparison.value=choice.operator;
+      min.value=choice.bound;
+      max.value=choice.upper || '';
+      updateCriteriaControls();
+      convert.hidden=true;
+      note.textContent='Review the numeric rule and choose Apply to save it. Cancel leaves the original rule unchanged.';
+      comparison.focus();
+    };
+    updateOffer();
     type.onchange = () => {
       if (textLength()) comparison.value = '<=';
+      updateOffer();
       updateCriteriaControls();
     };
     comparison.onchange = updateCriteriaControls;
