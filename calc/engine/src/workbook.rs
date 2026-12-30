@@ -868,6 +868,7 @@ enum Step {
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
+    RenameSheet { sheet: u16, name: String },
     RangeName { name: String, previous: Option<Area>, changed: bool },
     StyleDefinition { name: String, before: Option<String> },
     Formats(Vec<(u64, Option<Option<u64>>)>),
@@ -997,6 +998,7 @@ pub(crate) struct ChartChanges {
 }
 
 pub struct Workbook {
+    pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
     pub formulas: Vec<FCell>,
     free: Vec<u32>,
@@ -1100,6 +1102,7 @@ impl Default for Workbook {
 impl Workbook {
     pub fn empty() -> Workbook {
         Workbook {
+            original_titles: BTreeMap::new(),
             sheets: Vec::new(),
             formulas: Vec::new(),
             free: Vec::new(),
@@ -1165,6 +1168,54 @@ impl Workbook {
     pub fn sheet_index(&self, name: &str) -> Option<u16> {
         let lower = name.to_lowercase();
         self.sheets.iter().position(|s| s.name.to_lowercase() == lower).map(|i| i as u16)
+    }
+
+    pub fn rename_sheet(&mut self, sheet:u16, name:&str) -> Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let name = name.trim();
+        if name.is_empty() || name.chars().count()>255 || name.starts_with('\'') || name.ends_with('\'')
+            || name.chars().any(|ch| ch.is_control() || "[]:*?/\\".contains(ch) || matches!(ch,'\u{fffe}'|'\u{ffff}')) {
+            return Err("Enter a valid sheet name without brackets, slashes, colon, star or question mark.".into());
+        }
+        if self.sheet_index(name).is_some_and(|at|at!=sheet) {
+            return Err("Another sheet already has this name.".into());
+        }
+        let old=self.sheets[sheet as usize].name.clone();
+        if name==old {return Ok(0);}
+        self.undo.push(Step::RenameSheet {sheet,name:old});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(self.change_sheet_title(sheet,name.to_string()))
+    }
+
+    fn change_sheet_title(&mut self,sheet:u16,name:String) -> usize {
+        let previous = std::mem::replace(&mut self.sheets[sheet as usize].name,name.clone());
+        if self.original_titles.entry(sheet).or_insert_with(||previous.clone())==&name {
+            self.original_titles.remove(&sheet);
+        }
+        // Newly authored rules are added after the original XML is patched.
+        // They therefore follow this one transition, including undo and redo.
+        let mut authorship = Workbook::new();
+        authorship.sheets[0].name = name;
+        authorship.original_titles.insert(0, previous);
+        let mut remapped = FxMap::<Rc<ValidationRule>,Rc<ValidationRule>>::default();
+        for rule in self.validations.values_mut() {
+            let next=remapped.entry(rule.clone()).or_insert_with(|| {
+                let condition=crate::ods::renamed_formula(&rule.condition,&authorship);
+                Rc::new(ValidationRule {condition,..(**rule).clone()})
+            });
+            *rule=next.clone();
+        }
+        for (_,xml) in &mut self.cell_formats {
+            if xml.contains("style:map") {
+                *xml=xml.split('\x1f').map(|fragment| {
+                    crate::ods::rename_sheet_parts(fragment,&authorship,false,false)
+                        .map(|v|v.into_owned()).unwrap_or_else(|_|fragment.to_owned())
+                }).collect::<Vec<_>>().join("\x1f");
+            }
+        }
+        self.rebuild_deps();
+        self.recalc_moved()
     }
 
     pub fn add_sheet(&mut self, name: &str) -> Result<u16, String> {
@@ -2980,6 +3031,11 @@ impl Workbook {
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::RenameSheet { sheet,name } => {
+                let old=self.sheets[sheet as usize].name.clone();
+                let n=self.change_sheet_title(sheet,name);
+                (Step::RenameSheet { sheet,name:old },n)
             }
             Step::RangeName { name,previous,changed } => {
                 let current=self.named(&name);

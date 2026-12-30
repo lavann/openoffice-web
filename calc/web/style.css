@@ -397,3 +397,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #rangeForm footer { flex-wrap: wrap; }
 #rangeClose { margin-right: auto; }
 @media(max-width: 400px) { #name { width: 64px; } }
+
+#renameDialog { width: min(420px,94vw); }
+#renameForm label { display: grid; gap: 6px; }
+#tabs #renameSheet { color: #18513d; background: transparent; border-color: transparent; }
+#tabs #renameSheet:hover { background: #deede4; }

@@ -4982,3 +4982,45 @@ fn editing_a_named_range_updates_formulas_history_and_ods() {
     assert!(wb.set_range_name("B2",Some(second)).is_err());
     assert!(wb.set_range_name("SUM",Some(second)).is_err());
 }
+
+// The ODS tokens are sheet-qualified, while compiled references use stable indices.
+#[test]
+fn sheet_rename_keeps_ranges_literals_and_cross_sheet_formulas() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Totals").unwrap();
+    set(&mut wb,"A1","17");
+    wb.set_input(1,0,0,"=Sheet1.A1*3").unwrap();
+    wb.set_input(1,1,0,"=\"[Sheet1.A1]\"").unwrap();
+    let area=Area {sheet:0,r1:0,c1:0,r2:0,c2:0};
+    wb.set_range_name("Revenue",Some(area)).unwrap();
+    let original=ods::Original {package:ods::save(&wb), sheets:2};
+    let mut loaded=ods::load(&original.package).unwrap().wb;
+    assert!(loaded.rename_sheet(0,"totals").is_err());
+    assert!(loaded.rename_sheet(0,"Bad/Name").is_err());
+    loaded.rename_sheet(0,"O'Brien sales").unwrap();
+    loaded.undo().unwrap();
+    assert_eq!(loaded.sheets[0].name,"Sheet1");
+    loaded.redo().unwrap();
+    let copy=ods::save_patched(&mut loaded,&original).unwrap();
+    let mut book=ods::load(&copy).unwrap().wb;
+    assert_eq!(book.sheets[0].name,"O'Brien sales");
+    assert_eq!(book.named("Revenue"),Some(area));
+    assert_eq!(book.input_text(1,1,0),"=\"[Sheet1.A1]\"");
+    set(&mut book,"A1","19");
+    assert!(matches!(book.value_at(1,0,0),Value::Num(x) if x==57.0));
+}
+
+#[test]
+fn newly_authored_range_validation_tracks_rename_and_undo() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Entry").unwrap();
+    let target=Area {sheet:1,r1:0,c1:0,r2:0,c2:0};
+    wb.set_validation(target,"cell-content-is-in-list([$Sheet1.$A$1:.$A$3])").unwrap();
+    wb.rename_sheet(0,"Inputs 2").unwrap();
+    let condition=|wb:&Workbook|wb.validations.values().next().unwrap().condition.clone();
+    assert_eq!(condition(&wb),"cell-content-is-in-list([$'Inputs 2'.$A$1:.$A$3])");
+    wb.undo().unwrap();
+    assert!(condition(&wb).contains("Sheet1"));
+    wb.redo().unwrap();
+    assert!(condition(&wb).contains("Inputs 2"));
+}

@@ -5067,7 +5067,98 @@ fn chart_part(path: &str) -> Option<String> {
     Some(format!("{path}/content.xml"))
 }
 
+// ODF uses sheet names in qualified addresses. Keep literal strings, file
+// references, chart caches and text untouched. Resolve each original name
+// once, so a sequence of renames can also exchange two sheets.
+fn renamed_range(value:&str, wb:&Workbook) -> String {
+    if value.contains('#') && value.contains("'#") { return value.to_string(); }
+    split_outside_quotes(value,' ').iter().map(|range| {
+        split_outside_quotes(range,':').iter().map(|component| {
+            let parts=split_outside_quotes(component,'.');
+            if parts.len()!=2 {return component.to_string();}
+            let key=parts[0].trim_start_matches('$');
+            let key=key.strip_prefix('\'').and_then(|n|n.strip_suffix('\'')).unwrap_or(key).replace("''","'");
+            if let Some((&index,_))=wb.original_titles.iter().find(|(_,old)| old.to_lowercase()==key.to_lowercase()) {
+                let label=wb.sheets[index as usize].name.replace('\'',"''");
+                return format!("{}'{label}'.{}",if component.starts_with('$') {"$"} else {""},parts[1]);
+            }
+            component.to_string()
+        }).collect::<Vec<_>>().join(":")
+    }).collect::<Vec<_>>().join(" ")
+}
+
+pub(crate) fn renamed_formula(value:&str,wb:&Workbook) -> String {
+    let mut out=String::new();
+    let (mut literal,mut start,mut copied)=(false,None,0);
+    for (i,ch) in value.char_indices() {
+        match ch {
+            '"' if start.is_none()=>literal=!literal,
+            '[' if !literal && start.is_none()=>start=Some(i+1),
+            ']' if !literal=>{
+                if let Some(at)=start.take() {
+                    out.push_str(&value[copied..at]);
+                    out.push_str(&renamed_range(&value[at..i],wb));
+                    copied=i;
+                }
+            }
+            _=>{}
+        }
+    }
+    out.push_str(&value[copied..]);
+    out
+}
+
+pub(crate) fn rename_sheet_parts<'a>(xml:&'a str,wb:&Workbook,settings:bool,chart:bool) -> Result<Cow<'a,str>,String> {
+    if wb.original_titles.is_empty() {return Ok(Cow::Borrowed(xml));}
+    let mut rd=Reader::new(xml);
+    let mut out=String::new();
+    let mut copied=0;
+    let rename=|name:&str| wb.original_titles.iter().find(|(_,old)|old.as_str()==name)
+        .map(|(&i,_)|wb.sheets[i as usize].name.clone());
+    while let Some(event)=rd.next()? {
+        let Ev::Start { name,attrs,empty }=event else {continue};
+        if settings && name=="config:config-item" && xml::attr(attrs,"config:name").as_deref()==Some("ActiveTable") && !empty {
+            let start=rd.pos();
+            if let Some(Ev::Text(text))=rd.next()? {
+                if let Some(new)=rename(&xml::unescape(text)) {
+                    out.push_str(&xml[copied..start]);
+                    xml::escape(&new,&mut out);
+                    copied=rd.pos();
+                }
+            }
+            continue;
+        }
+        if !attrs.contains('.') && name!="table:table" && name!="config:config-item-map-entry" {continue;}
+        for (key,raw) in xml::attrs(attrs) {
+            let value=xml::unescape(raw);
+            let mapped = if (!chart && name=="table:table" && key=="table:name")
+                || (settings && name=="config:config-item-map-entry" && key=="config:name") {
+                rename(&value)
+            } else if ADDRESS_ATTRS.contains(&key) || key=="table:cell-range" {
+                Some(renamed_range(&value,wb))
+            } else if matches!(key,"table:formula"|"table:expression"|"table:condition"|"style:condition") {
+                Some(renamed_formula(&value,wb))
+            } else {None};
+            if let Some(new)=mapped.filter(|s|s.as_str()!=value.as_ref()) {
+                let start=raw.as_ptr() as usize - xml.as_ptr() as usize;
+                out.push_str(&xml[copied..start]);
+                let mut encoded=String::new();
+                xml::escape(&new,&mut encoded);
+                out.push_str(&encoded.replace('\'',"&apos;"));
+                copied=start+raw.len();
+            }
+        }
+    }
+    out.push_str(&xml[copied..]);
+    Ok(Cow::Owned(out))
+}
+
 fn chart_after_line_changes(wb: &Workbook, data: Vec<u8>) -> Vec<u8> {
+    let data = if wb.original_titles.is_empty() {data} else {
+        let renamed=std::str::from_utf8(&data).ok().and_then(|xml|rename_sheet_parts(xml,wb,false,true).ok())
+            .map(|s|s.into_owned().into_bytes());
+        renamed.unwrap_or(data)
+    };
     if wb.structure_changed() {
         if let Ok(Cow::Owned(text)) = std::str::from_utf8(&data).map(|xml| rewrite_addresses(xml, wb, true)) {
             return text.into_bytes();
@@ -6572,7 +6663,8 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     // Supported volatile formulas may differ from the input cache. Save the current results.
     let excluded = result_exclusions(wb, false);
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
-    let xml = if moved { rewrite_addresses(xml, wb, false) } else { Cow::Borrowed(xml) };
+    let titles = rename_sheet_parts(xml,wb,false,false)?;
+    let xml = if moved { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
     let content = patch_names(content, wb)?;
     let content = apply_widths(content, wb)?;
@@ -6603,13 +6695,16 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {
         let data = match name {
-            "settings.xml" if !wb.pane_edits.is_empty() => {
+            "settings.xml" if !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let xml = std::str::from_utf8(&bytes).map_err(|_| "The saved view is not UTF-8.")?;
-                patch_pane_settings(xml, wb)?.into_bytes()
+                let xml=rename_sheet_parts(xml,wb,true,false)?;
+                if wb.pane_edits.is_empty() { xml.into_owned().into_bytes() }
+                else { patch_pane_settings(&xml, wb)?.into_bytes() }
             }
-            "styles.xml" if !named.is_empty() => {
-                let styles=keep_other_styles(styles,wb)?;
+            "styles.xml" if !named.is_empty() || !wb.original_titles.is_empty() => {
+                let titles=rename_sheet_parts(styles,wb,false,false)?;
+                let styles=keep_other_styles(&titles,wb)?;
                 if styles.contains("</office:styles>") {
                     styles.replacen("</office:styles>", &format!("{named}</office:styles>"), 1).into_bytes()
                 } else {
@@ -6628,7 +6723,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 xml.into_bytes()
             }
             // Embedded charts keep the addresses of their data in their own content.
-            _ if name.ends_with("/content.xml") && (moved || wb.chart_changes.contains_key(name)) => {
+            _ if name.ends_with("/content.xml") && (moved || !wb.original_titles.is_empty() || wb.chart_changes.contains_key(name)) => {
                 let data = chart_after_line_changes(wb, pkg.read(name, MAX_XML)?.unwrap_or_default());
                 if let Some(change) = wb.chart_changes.get(name) {
                     apply_chart_changes(data, change, wb)?
