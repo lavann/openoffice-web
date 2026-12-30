@@ -165,6 +165,10 @@
         down: rows[1] - rows[0], across: cols[1] - cols[0],
       } : null;
     }).filter(Boolean);
+    const edits = info.sheets[sheet]?.mergedRanges;
+    if (edits) merges = edits.map(([r,c,r2,c2]) => ({
+      r,c,re:r+1,ce:c+1,down:r2-r+1,across:c2-c+1,
+    }));
     updateWidths();
     const rowOps = ops.filter(op => op[1]);
     const visibility = (info.rowVisibility || []).filter(edit => edit[0] === sheet);
@@ -1028,6 +1032,10 @@
   }
 
   function showActive() {
+    const merged = mergeAt(sel.r,sel.c);
+    $('mergeCells').textContent = merged ? 'Unmerge' : 'Merge cells';
+    $('mergeCells').title = merged ? 'Restore the individual cells' : 'Merge the selected cells';
+    $('mergeCells').disabled = info.sheets[sheet].protected;
     syncFormat();
     updateEntryTools();
     const selection = box();
@@ -5139,6 +5147,18 @@
       reportError(error);
     }
   });
+  $('mergeCells').onclick = async () => {
+    await finishEdit();
+    const current = mergeAt(sel.r,sel.c);
+    const { r1,c1,r2,c2 } = box();
+    const row = current?.r ?? r1, col = current?.c ?? c1;
+    const result = await call('wb_merge',sheet,row,col,current ? row : r2,current ? col : c2,Number(!current));
+    if (result.result < 0) { say(result.text,true); scroller.focus(); return; }
+    sel = { r:row, c:col, r2:row, c2:col };
+    await refresh();
+    say(current ? 'Unmerged cells.' : 'Merged cells.');
+    scroller.focus();
+  };
   $('freeze').onclick = async () => {
     await finishEdit();
     const { r, c } = sel;

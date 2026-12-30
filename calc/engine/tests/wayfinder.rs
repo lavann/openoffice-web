@@ -4880,3 +4880,52 @@ fn combinations_and_permutations_observe_repetition_and_input_order() {
         assert_eq!(show(&wb,"A1"),expected,"{expr}");
     }
 }
+
+// Wayfinder pages 212 and 392. The edited ODS must contain a single anchor
+// and covered cells, with no lost input when a request is rejected.
+#[test]
+fn merging_unmerging_and_reopening_keep_the_anchor_and_undo() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"B2","=3*4");
+    let region=Area {sheet:0,r1:1,c1:1,r2:2,c2:3};
+    let before=ods::save(&wb);
+    wb.merge_cells(region,true).unwrap();
+    assert!(wb.merge_cells(region,true).is_err());
+    wb.undo().unwrap();
+    assert!(wb.merged_ranges(0).is_empty());
+    wb.redo().unwrap();
+    let original=ods::Original {package:before,sheets:1};
+    for bytes in [ods::save(&wb),ods::save_patched(&mut wb,&original).unwrap()] {
+        let xml=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+        assert!(xml.contains("table:covered-table-cell"));
+        let mut loaded=ods::load(&bytes).unwrap().wb;
+        assert_eq!(loaded.merged_ranges(0),[region]);
+        loaded.merge_cells(region,false).unwrap();
+        let clear=ods::save_patched(&mut loaded,&ods::Original {package:bytes,sheets:1}).unwrap();
+        let book=ods::load(&clear).unwrap().wb;
+        assert!(book.merged_ranges(0).is_empty());
+        assert!(is_formula(&book,"B2"));
+    }
+    wb.merge_cells(region,false).unwrap();
+    set(&mut wb,"D3","Keep");
+    assert!(wb.merge_cells(region,true).is_err());
+    assert_eq!(show(&wb,"D3"),"Keep");
+    wb.sheets[0].protected=true;
+    assert!(wb.merge_cells(region,true).is_err());
+}
+
+#[test]
+fn insertion_follows_a_merge_without_unbounded_expansion() {
+    use calc_engine::workbook::LineOp;
+    let mut wb = Workbook::new();
+    let a=Area {sheet:0,r1:0,c1:0,r2:1,c2:2};
+    wb.merge_cells(a,true).unwrap();
+    let insert=LineOp {sheet:0,rows:true,at:1,n:2,insert:true};
+    wb.edit_lines(insert).unwrap();
+    assert_eq!(wb.merged_ranges(0),[Area {r2:3,..a}]);
+    assert!(wb.edit_lines(LineOp {n:50_000,..insert}).is_err());
+    wb.undo().unwrap();
+    assert_eq!(wb.merged_ranges(0),[a]);
+    wb.undo().unwrap();
+    assert!(wb.merged_ranges(0).is_empty());
+}
