@@ -6323,3 +6323,35 @@ fn d212_partial_and_whole_line_edits_relocate_existing_cell_drawings_once() {
     wb.redo().unwrap();
     assert_eq!(ods::save_patched(&mut wb,&base).unwrap(),out);
 }
+
+#[test]
+fn d212_two_measure_layout_rejects_duplicates_and_restores_the_report_and_roles_on_undo() {
+    use calc_engine::*;
+    wb_new();
+    let src=b"Region\tQuarter\tSales\tUnits\nWest\tQ1\t10\t4";
+    assert!(unsafe{wb_paste(0,0,0,src.as_ptr(),src.len())}>=0);
+    let first=b"Review\0Region\0Quarter\0Sales\0none\0tSum - Sales\ttQuarter\ntRegion\ttQ1\ntWest\tn10";
+    assert!(unsafe{wb_insert_pivot(0,0,0,1,3,0,0,5,2,6,0,first.as_ptr(),first.len())}>=0);
+    let block="Review\0\x30\0Sales\0\x30\0Units\0\t\ttQuarter\ntRegion\ttData\ttQ1\ntWest\ttSum - Sales\tn10\n\ttSum - Units\tn4";
+    let write=|data:&str| unsafe{wb_pivot_measures(0,0,0,1,3,0,0,5,2,6,3,7,0,data.as_ptr(),data.len())};
+    assert!(write(&block.replace("Units","Sales"))<0);
+    assert!(write(block)>=0);
+    let read=||{
+        assert_eq!(wb_save(),1);
+        let pkg=unsafe{std::slice::from_raw_parts(out_ptr(),out_len()).to_vec()};
+        let xml=zip::Zip::open(&pkg).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+        String::from_utf8(xml).unwrap()
+    };
+    let xml=read();
+    assert_eq!(xml.matches("table:orientation=\"data\"").count(),2);
+    assert_eq!(xml.matches("table:is-data-layout-field=\"true\"").count(),1);
+    wb_undo();
+    assert_eq!(read().matches("table:orientation=\"data\"").count(),1);
+    wb_redo();
+    assert_eq!(read(),xml);
+    let empty=b"";
+    assert!(unsafe{wb_set(0,0,3,empty.as_ptr(),0)}>=0);
+    assert_eq!(wb_save(),0);
+    wb_undo();
+    assert_eq!(wb_save(),1);
+}

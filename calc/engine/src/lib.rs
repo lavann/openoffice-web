@@ -345,7 +345,7 @@ fn ods_bytes() -> Result<Vec<u8>, String> {
     WB.with(|w| {
         ORIGINAL.with(|o| match o.borrow().as_ref() {
             Some(original) => ods::save_patched(&mut w.borrow_mut(), original),
-            None => Ok(ods::save(&w.borrow())),
+            None => ods::try_save(&w.borrow()),
         })
     })
 }
@@ -763,6 +763,24 @@ pub extern "C" fn wb_info() {
                 s.push(']');
             }
             s.push(']');
+        }
+        s.push(']');
+        s.push_str(",\"pivotMeasures\":[");
+        let mut comma=false;
+        for (name,edit) in &wb.resized_pivots {
+            let Some((across,values))=&edit.measures else {continue};
+            if comma {s.push(',');}
+            comma=true;
+            s.push('[');
+            json_string(name,&mut s);
+            s.push_str(&format!(",{across},["));
+            for (i,&(key,method)) in values.iter().enumerate() {
+                if i!=0 {s.push(',');}
+                s.push('[');
+                json_string(&wb.pivot_field_name(key).unwrap_or_default(),&mut s);
+                s.push_str(&format!(",{method}]"));
+            }
+            s.push_str("]]");
         }
         s.push(']');
         s.push_str(",\"pivotTotals\":[");
@@ -1455,6 +1473,31 @@ pub unsafe extern "C" fn wb_insert_pivot(
             ods::insert_pivot(original.as_ref(), &mut wb, name, source, destination, [row, column, value], method, totals, report)
         })
     }))
+}
+
+/// Change all measure fields and their orientation as a single pivot edit.
+/// # Safety
+/// The input is a NUL-separated name, method/field pairs, and typed report.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    sheet:u32,row:u32,col:u32,old_r2:u32,old_c2:u32,new_r2:u32,new_c2:u32,across:u32,
+    ptr:*const u8,len:usize) -> i32 {
+    count_or_error(ORIGINAL.with(|original| WB.with(|w| {
+        let mut wb=w.borrow_mut();
+        let mut parts=input(ptr,len).split('\0');
+        let name=parts.next().ok_or("Missing pivot name.")?;
+        let data=parts.next_back().ok_or("Missing pivot results.")?;
+        let mut measures=Vec::new();
+        while let Some(method)=parts.next() {
+            let function=method.parse::<u32>().map_err(|_|"Invalid aggregation.")?;
+            let field=parts.next().ok_or("Missing measure heading.")?;
+            measures.push((field,function));
+        }
+        sync_now(&mut wb);
+        ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
+            area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
+            &measures,across!=0,data)
+    })))
 }
 
 /// Resize and refresh an existing native pivot from tab-separated typed results.
