@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Finish validation updates before announcing success. Preserve the next
+  address when the user moves directly to another rule.
+
 - Fit the eight standard toolbar groups on desktop with the new Shift cells command.
 
 - Goal Seek, Solver and validation previews now use the selected calculation
