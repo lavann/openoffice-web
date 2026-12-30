@@ -3254,6 +3254,50 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
     restore_row_containers(output, &containers)
 }
 
+// New scenario storage must immediately follow its base sheet. Insert it
+// after the ordinary sheet, style and chart patches have used stable indexes.
+fn insert_captures(xml: String, wb: &Workbook) -> Result<String,String> {
+    if wb.captures.is_empty() { return Ok(xml); }
+    let mut reader = Reader::new(&xml);
+    let mut out = String::new();
+    let mut copied=0;
+    let mut sheet=0;
+    let mut included=0;
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name,empty,.. }=event else { continue };
+        if SKIPPED.contains(&name) {
+            if !empty { reader.skip()?; }
+            continue;
+        }
+        if name!="table:table" { continue; }
+        if !empty { reader.skip()?; }
+        for saved in &wb.captures {
+            let case=saved.scenario.as_ref().ok_or("Missing captured input set.")?;
+            if case.base!=sheet { continue; }
+            let mut temp=Workbook::empty();
+            temp.sheets.push(saved.clone());
+            let mut table=String::new();
+            write_table(&temp,0,"of:=",&mut table);
+            let mut start=Reader::new(&table);
+            start.next()?;
+            let mut descriptor=String::from(r##"<table:scenario table:border-color="#c0c0c0" table:copy-back="false" table:copy-styles="false" table:copy-formulas="false" table:protected="true""##);
+            attr("table:is-active",if case.active {"true"} else {"false"},&mut descriptor);
+            attr("table:scenario-ranges",&chart_address(&temp,Area {sheet:0,..case.ranges[0]},false),&mut descriptor);
+            attr("table:comment",&case.comment,&mut descriptor);
+            descriptor.push_str("/>");
+            table.insert_str(start.pos(),&descriptor);
+            out.push_str(&xml[copied..reader.pos()]);
+            copied=reader.pos();
+            out.push_str(&table);
+            included+=1;
+        }
+        sheet+=1;
+    }
+    if included!=wb.captures.len() { return Err("A captured scenario lost its worksheet.".into()); }
+    out.push_str(&xml[copied..]);
+    Ok(out)
+}
+
 pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
     let content = apply_row_layout(content, "", wb).expect("generated ODS XML");
@@ -3264,6 +3308,7 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let charts = inserted_charts(wb).expect("validated chart ranges in generated charts");
     let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
+    let content = insert_captures(content,wb).expect("generated scenario sheets");
     let settings = frozen_view_settings(wb);
     package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb))
 }
@@ -7382,6 +7427,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
         return Err("No manifest for adding the saved view.".into());
     }
     let new_meta = wb.openoffice_417 && !pkg.names().any(|n| n == "meta.xml");
+    let content = insert_captures(content,wb)?;
     let mut patched = Some(content.into_bytes());
     if (!charts.is_empty() || !wb.pictures.is_empty()) && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
         return Err("The workbook has no manifest for new embedded charts.".into());

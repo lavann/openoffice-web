@@ -497,7 +497,8 @@
     $('calculationProfile').hidden = !info.portableCopy && !info.openOffice417;
     $('calculationProfile').textContent = info.openOffice417 ? 'OpenOffice 4.1.17…' : 'Calculation…';
     $('compatibleCopy').hidden = !info.portableCopy;
-    $('scenarioPicker').hidden = !info.sheets.some(item => item.scenario?.base === sheet);
+    $('captureScenario').disabled = info.sheets[sheet].protected;
+    $('scenarioPicker').hidden = !scenarioItems().some(item => item.scenario.base === sheet);
     $('scenarioPicker').disabled = info.sheets[sheet].protected;
     if (!resizing) {
       widths.clear();
@@ -5010,21 +5011,57 @@
   $('reviewReject').onclick = () => decideChange(false);
   $('reviewClose').onclick = () => reviewDialog.close();
 
+  function scenarioItems() {
+    return info.sheets.flatMap((item,index) => item.scenario ? [{...item,index}] : [])
+      .concat(info.captures || []);
+  }
+  function scenarioByIndex(id) {
+    return scenarioItems().find(item => item.index === Number(id));
+  }
+  const captureDialog = $('captureDialog');
+  $('captureScenario').onclick = async () => {
+    await finishEdit();
+    const { r1,c1,r2,c2 } = box();
+    const owner = sheet, version = documentVersion;
+    $('captureRange').textContent = 'Inputs: ' + traceAddress([sheet,r1,c1,r2,c2]);
+    $('captureName').value = '';
+    $('captureComment').value = '';
+    $('captureError').textContent = '';
+    $('captureForm').onsubmit = async event => {
+      event.preventDefault();
+      if (version !== documentVersion || owner !== sheet || $('captureApply').disabled) return;
+      $('captureApply').disabled = true;
+      try {
+        const name = $('captureName').value.trim();
+        const content = enc.encode(name + '\0' + $('captureComment').value);
+        const reply = await send('wb_capture_scenario', content, owner, r1,c1,r2,c2);
+        if (reply.result < 0) { $('captureError').textContent = reply.text; return; }
+        captureDialog.close();
+        await refresh();
+        say('Captured ' + name + '. Use Switch scenario to restore these inputs.');
+        scroller.focus();
+      } finally { $('captureApply').disabled = false; }
+    };
+    captureDialog.showModal();
+    $('captureName').focus();
+  };
+  $('captureCancel').onclick = () => captureDialog.close();
+
   const scenarioDialog = $('scenarioDialog'), scenarioChoice = $('scenarioChoice');
   $('scenarioPicker').onclick = async () => {
     await finishEdit();
-    const entries = info.sheets.flatMap((item, index) => item.scenario?.base === sheet
-      ? [new Option(item.name + (item.scenario.active ? ' (active)' : ''), String(index))] : []);
+    const entries = scenarioItems().filter(item => item.scenario.base === sheet)
+      .map(item => new Option(item.name + (item.scenario.active ? ' (active)' : ''), String(item.index)));
     if (!entries.length) return;
     scenarioChoice.replaceChildren(...entries);
-    const active = entries.find(entry => info.sheets[Number(entry.value)].scenario.active);
+    const active = entries.find(entry => scenarioByIndex(entry.value).scenario.active);
     if (active) scenarioChoice.value = active.value;
     scenarioChoice.onchange();
     scenarioDialog.showModal();
     scenarioChoice.focus();
   };
   scenarioChoice.onchange = () => {
-    const data = info.sheets[Number(scenarioChoice.value)].scenario;
+    const data = scenarioByIndex(scenarioChoice.value).scenario;
     const address = (r,c) => colName(c) + (r + 1);
     $('scenarioComment').textContent = data.comment;
     $('scenarioRanges').textContent = 'Changing cells: ' + data.ranges.map(([r,c,y,x]) =>
@@ -5042,7 +5079,7 @@
     event.preventDefault();
     if ($('scenarioApply').disabled) return;
     const index = Number(scenarioChoice.value), owner = sheet;
-    const title = info.sheets[index].name;
+    const title = scenarioByIndex(index).name;
     $('scenarioApply').disabled = true;
     const count = await run('Applied scenario ' + title, () => call('wb_scenario', owner, index));
     if (count >= 0) scenarioDialog.close();

@@ -537,6 +537,12 @@ locked. This editor does not remove sheet protection.
 
 ## Saved scenarios
 
+Select a rectangular range of inputs, then **Analysis → Scenario**.
+Choose a unique name and optionally add a description. **Capture** keeps
+the current values, including blanks, as a fixed set. Change the inputs
+and capture another set to compare outcomes. Each capture can be undone
+and redone. Save to ODS to share the scenarios.
+
 Open an ODS workbook containing scenarios. On the base sheet choose
 **Scenarios → Switch scenario**, select a saved set and check its changing
 cells. **Apply scenario** loads the inputs and recalculates the sheet.
@@ -545,7 +551,9 @@ copy-back, changes to its input cells are saved into that set.
 
 This handles existing worksheet scenarios with up to 100,000 transferred
 cells. Use ranges without merges, array formulas or structural moves.
-Creating new sets and converting formula inputs to values remain open.
+Use literal inputs for capture. Keep the formulas that depend on them
+outside the selection. Save and reopen before moving rows or columns.
+New sets leave styles in place and do not copy later edits back automatically.
 
 ## Integer solver
 

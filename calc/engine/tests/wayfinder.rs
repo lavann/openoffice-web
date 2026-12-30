@@ -5835,3 +5835,50 @@ fn s13_link_list_reports_truncation_without_losing_calculation() {
     set(&mut wb,"A1","8");
     assert_eq!(show(&wb,"B140"),"10");
 }
+
+#[test]
+fn d212_capture_inputs_before_and_after_reopening_two_worksheets() {
+    use calc_engine::workbook::MAX_SHEETS;
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","2");
+    set(&mut wb,"B1","7");
+    set(&mut wb,"C1","=A1+B1");
+    let second=wb.add_sheet("Report").unwrap();
+    wb.set_input(second,0,0,"=Sheet1.C1*2").unwrap();
+    let area=Area{sheet:0,r1:0,c1:0,r2:0,c2:1};
+    set(&mut wb,"D1","=SHEETS()");
+    set(&mut wb,"E1","=SHEET(Report.A1)");
+    assert_eq!(show(&wb,"D1"),"2");
+    wb.capture_scenario(area,"Base case","Before & after").unwrap();
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"D1"),"2");
+    assert_eq!(show(&wb,"E1"),"2");
+    assert_eq!(ods::load(&ods::save(&wb)).unwrap().wb.sheets.len(),2);
+    wb.redo().unwrap();
+    assert!(wb.capture_scenario(area,"Base case","").is_err());
+    set(&mut wb,"A1","14");
+    wb.capture_scenario(area,"Higher","New").unwrap();
+    assert_eq!(show(&wb,"D1"),"4");
+    assert_eq!(show(&wb,"E1"),"4");
+    wb.switch_scenario(0,MAX_SHEETS as u16).unwrap();
+    assert_eq!(show(&wb,"C1"),"9");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"21");
+    wb.redo().unwrap();
+    let bytes=ods::save(&wb);
+    let mut saved=ods::load(&bytes).unwrap().wb;
+    assert_eq!(saved.sheets.len(),4);
+    assert_eq!(saved.sheets[3].name,"Report");
+    assert_eq!(saved.value_at(3,0,0),Value::Num(18.0));
+    saved.switch_scenario(0,2).unwrap();
+    assert_eq!(saved.value_at(3,0,0),Value::Num(42.0));
+    set(&mut saved,"A1","20");
+    saved.capture_scenario(area,"Third","").unwrap();
+    let updated=ods::save_patched(&mut saved,&ods::Original{package:bytes,sheets:4}).unwrap();
+    let mut back=ods::load(&updated).unwrap().wb;
+    back.switch_scenario(0,1).unwrap();
+    assert_eq!(show(&back,"C1"),"27");
+    back.switch_scenario(0,2).unwrap();
+    assert_eq!(show(&back,"C1"),"9");
+    assert!(back.capture_scenario(Area{c2:2,..area},"Computed","").is_err());
+}

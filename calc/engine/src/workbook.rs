@@ -876,6 +876,7 @@ impl SubtotalSettings {
 enum Step {
     CalculationProfile(bool),
     DisplayOptions(Option<(bool, bool)>),
+    Capture(Option<Box<Sheet>>),
     Cells(Vec<Change>),
     Group(Vec<Step>),
     SubtotalSettings(Vec<SubtotalSettings>),
@@ -1046,6 +1047,7 @@ pub struct Workbook {
     // (grid lines, zero values). Retain imported defaults separately for undo.
     pub display_options: (bool, bool),
     pub display_edit: Option<(bool, bool)>,
+    pub(crate) captures: Vec<Sheet>,
     pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
     pub formulas: Vec<FCell>,
@@ -1176,6 +1178,7 @@ impl Workbook {
             openoffice_417: false,
             display_options: (true, true),
             display_edit: None,
+            captures: Vec::new(),
             case_sensitive: true,
             criteria_pattern: CriteriaPattern::RegularExpression,
             criteria_whole_cell: true,
@@ -1335,16 +1338,83 @@ impl Workbook {
         Ok(self.recalc())
     }
 
+    // Keep new input snapshots separate from the live sheets until ODS
+    // serialization. This keeps formula sheet indexes stable during undo.
+    pub fn capture_scenario(&mut self, area: Area, name: &str, comment: &str) -> Result<usize,String> {
+        self.check_editable(area.sheet, area.r2, area.c2)?;
+        if self.sheets.len() + self.captures.len() >= MAX_SHEETS ||
+           self.sheets[area.sheet as usize].scenario.is_some() {
+            return Err("Choose a normal worksheet with space for another scenario.".into());
+        }
+        if area.r1>area.r2 || area.c1>area.c2 || (area.r2-area.r1+1) as u64 * (area.c2-area.c1+1) as u64 > 100_000 {
+            return Err("Select up to 100,000 input cells.".into());
+        }
+        let name=name.trim();
+        if name.is_empty() || name.chars().count()>31 || name.starts_with('\'') || name.ends_with('\'')
+            || name.chars().any(|ch| ch.is_control() || "[]:*?/\\".contains(ch) || matches!(ch,'\u{fffe}'|'\u{ffff}'))
+            || self.sheet_index(name).is_some() || self.captures.iter().any(|s|s.name.to_lowercase()==name.to_lowercase()) {
+            return Err("Use a unique valid scenario name of up to 31 characters.".into());
+        }
+        if comment.chars().count()>512 || comment.chars().any(char::is_control) {
+            return Err("Keep the description to one line of at most 512 characters.".into());
+        }
+        if self.line_ops.iter().any(|op| op.sheet==area.sheet)
+            || self.merged_ranges(area.sheet).iter().any(|m|areas_overlap(*m,area)) {
+            return Err("Use an unmerged range. Reopen after structural edits.".into());
+        }
+        let mut snapshot = Sheet::new(name);
+        snapshot.cols.resize_with(area.c2 as usize+1, || Column { rows:Vec::new(), cells:Vec::new() });
+        let mut count=0;
+        for c in area.c1..=area.c2 {
+            for r in area.r1..=area.r2 {
+                if let Some(value)=self.cell(area.sheet,r,c) {
+                    if matches!(value, Cell::Formula(_)) {
+                        return Err("Select input values only. Leave calculated cells outside the scenario.".into());
+                    }
+                    snapshot.cols[c as usize].set(r,value.clone());
+                    count+=1;
+                }
+            }
+        }
+        if count==0 { return Err("Select at least one populated input.".into()); }
+        snapshot.scenario=Some(Scenario { base:area.sheet, ranges:vec![area], active:false,
+            copy_back:false, copy_styles:false, copy_formulas:false, comment:comment.to_string() });
+        self.captures.push(snapshot);
+        self.undo.push(Step::Capture(None));
+        if self.undo.len()>MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        Ok(self.recalc_all())
+    }
+
+    pub(crate) fn sheet_number(&self, index:u16) -> usize {
+        // ODS stores captured sheets immediately after their base. Keep SHEET
+        // and SHEETS consistent before and after the first save.
+        index as usize + 1 + self.captures.iter()
+            .filter(|s|s.scenario.as_ref().is_some_and(|case|case.base<index)).count()
+    }
+
+    fn scenario_mut(&mut self, index:u16) -> &mut Scenario {
+        let i=index as usize;
+        let sheet = if i>=MAX_SHEETS { &mut self.captures[i-MAX_SHEETS] } else { &mut self.sheets[i] };
+        sheet.scenario.as_mut().unwrap()
+    }
+
     // A scenario stores a rectangular set of inputs on its own adjacent sheet.
     // Check all ranges before touching either the departing or the arriving set.
     pub fn switch_scenario(&mut self, base: u16, index: u16) -> Result<usize, String> {
-        let selected = self.sheets.get(index as usize).and_then(|s| s.scenario.clone())
+        let captured = (index as usize).checked_sub(MAX_SHEETS);
+        let source = match captured {
+            Some(i) => self.captures.get(i),
+            None => self.sheets.get(index as usize),
+        };
+        let selected = source.and_then(|s| s.scenario.clone())
             .filter(|s| s.base == base).ok_or("Choose a saved scenario on this sheet.")?;
         self.check_editable(base, 0, 0)?;
         if selected.ranges.is_empty() { return Err("Cannot resolve this scenario's source ranges.".into()); }
         let mut flags = Vec::new();
         let mut transfers = Vec::new();
-        for (i, sh) in self.sheets.iter().enumerate() {
+        for (i, sh) in self.sheets.iter().enumerate().chain(
+            self.captures.iter().enumerate().map(|(i,s)| (MAX_SHEETS+i,s))) {
             let Some(case) = &sh.scenario else { continue };
             if case.base != base || !case.active { continue; }
             if case.ranges.is_empty() { return Err("Cannot resolve the active scenario.".into()); }
@@ -1368,6 +1438,7 @@ impl Workbook {
             let dest = Area {sheet:target, ..source};
             self.check_editable(target, dest.r2, dest.c2)?;
             for area in [source, dest] {
+                if area.sheet as usize >= MAX_SHEETS { continue; }
                 self.check_array_edit(area)?;
                 if self.line_ops.iter().any(|op| op.sheet == area.sheet)
                     || self.merged_ranges(area.sheet).iter().any(|range| areas_overlap(*range,area)) {
@@ -1379,7 +1450,9 @@ impl Workbook {
         for (source, target, styles, formulas) in transfers {
             for r in source.r1..=source.r2 {
                 for c in source.c1..=source.c2 {
-                    let content = self.snapshot(source.sheet, r, c);
+                    let content = if let Some(i) = (source.sheet as usize).checked_sub(MAX_SHEETS) {
+                        self.captures[i].get(r,c).cloned().map_or(Snap::Empty, Snap::Value)
+                    } else { self.snapshot(source.sheet, r, c) };
                     if let Snap::Formula { src, .. } = &content {
                         if !formulas || src.is_some() {
                             return Err("This scenario needs a formula conversion that is unavailable.".into());
@@ -1401,7 +1474,7 @@ impl Workbook {
             self.pending.push((target, row, col));
         }
         for (sheet, flag) in &mut flags {
-            let case = self.sheets[*sheet as usize].scenario.as_mut().unwrap();
+            let case = self.scenario_mut(*sheet);
             std::mem::swap(&mut case.active, flag);
         }
         Ok(self.finish_changes(|changes| Step::Scenario { flags, changes }))
@@ -1414,7 +1487,7 @@ impl Workbook {
             || name.chars().any(|ch| ch.is_control() || "[]:*?/\\".contains(ch) || matches!(ch,'\u{fffe}'|'\u{ffff}')) {
             return Err("Enter a valid sheet name without brackets, slashes, colon, star or question mark.".into());
         }
-        if self.sheet_index(name).is_some_and(|at|at!=sheet) {
+        if self.sheet_index(name).is_some_and(|at|at!=sheet) || self.captures.iter().any(|s|s.name.to_lowercase()==name.to_lowercase()) {
             return Err("Another sheet already has this name.".into());
         }
         let old=self.sheets[sheet as usize].name.clone();
@@ -1456,11 +1529,11 @@ impl Workbook {
     }
 
     pub fn add_sheet(&mut self, name: &str) -> Result<u16, String> {
-        if self.sheets.len() >= MAX_SHEETS {
+        if self.sheets.len() + self.captures.len() >= MAX_SHEETS {
             return Err(format!("A document can hold at most {} sheets.", MAX_SHEETS));
         }
         let name = name.trim();
-        if name.is_empty() || self.sheet_index(name).is_some() {
+        if name.is_empty() || self.sheet_index(name).is_some() || self.captures.iter().any(|s|s.name.to_lowercase()==name.to_lowercase()) {
             return Err("Sheet names must be unique and not empty.".to_string());
         }
         self.sheets.push(Sheet::new(name));
@@ -1471,7 +1544,7 @@ impl Workbook {
         let mut n = self.sheets.len() + 1;
         loop {
             let name = format!("Sheet{}", n);
-            if self.sheet_index(&name).is_none() {
+            if self.sheet_index(&name).is_none() && !self.captures.iter().any(|s|s.name.eq_ignore_ascii_case(&name)) {
                 return self.add_sheet(&name);
             }
             n += 1;
@@ -3543,7 +3616,7 @@ impl Workbook {
             }
             Step::Scenario { mut flags, changes } => {
                 for (index, state) in &mut flags {
-                    let scenario = self.sheets[*index as usize].scenario.as_mut().unwrap();
+                    let scenario = self.scenario_mut(*index);
                     std::mem::swap(&mut scenario.active, state);
                 }
                 let changes = self.apply(changes);
@@ -3619,6 +3692,13 @@ impl Workbook {
                     };
                 }
                 (Step::ColumnVisibility(changes),0)
+            }
+            Step::Capture(before) => {
+                let redo = if let Some(saved) = before {
+                    self.captures.push(*saved);
+                    None
+                } else { self.captures.pop().map(Box::new) };
+                (Step::Capture(redo), self.recalc_all())
             }
             Step::DisplayOptions(before) => {
                 (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before)), 0)
@@ -3758,6 +3838,9 @@ impl Workbook {
 
     // Inserts or deletes whole rows or columns. References everywhere follow the cells.
     pub fn edit_lines(&mut self, op: LineOp) -> Result<usize, String> {
+        if self.captures.iter().any(|s|s.scenario.as_ref().is_some_and(|case|case.base==op.sheet)) {
+            return Err("Save and reopen captured scenarios before moving rows or columns.".into());
+        }
         let step = self.edit_lines_step(op)?;
         if self.tracking {
             self.undo.push(step);
