@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const exportAll = process.argv[2] === '--workbooks';
+const profile = process.argv[2] === '--openoffice';
+const exportAll = process.argv[2] === '--workbooks' || (profile && process.argv[3] !== undefined);
+const native = profile ? await import('./native-coverage.mjs') : null;
 const directory = exportAll ? process.argv[3] : undefined;
 if (exportAll) {
   assert(directory && process.argv.length === 4, 'Use --workbooks with a new directory');
@@ -66,6 +68,10 @@ function compare(cases) {
 
 function exercise(label, cases, path) {
   engine.wb_new();
+  if (profile) {
+    engine.wb_use_openoffice_417(1);
+    cases = native.nativeCases(cases);
+  }
   send('wb_paste', [0, 0, 0], Buffer.from(cases.map(([expr]) => '=' + expr).join('\n')));
   compare(cases);
   assert.equal(engine.wb_save(), 1);
@@ -74,10 +80,15 @@ function exercise(label, cases, path) {
   compare(cases);
   engine.wb_info();
   const { load } = JSON.parse(bytes().toString());
+  if (profile) {
+    assert.equal(JSON.parse(bytes().toString()).openOffice417, true);
+    engine.wb_recalc_all();
+    compare(cases);
+  }
   assert.equal(load.unsupported, 0);
   assert.equal(load.differing, 0);
   assert.equal(load.compared, cases.length);
-  if (label === 'eng' || label === 'odd') {
+  if (!profile && (label === 'eng' || label === 'odd')) {
     assert.equal(engine.wb_compatible_copy(), 1, 'OpenOffice copy of ' + label);
     const copy = bytes();
     compare(cases);
@@ -93,7 +104,7 @@ function exercise(label, cases, path) {
 
 // Each group preserves its original row numbers, including references to
 // input cells. A positional path keeps the original combined workbook.
-exercise('baseline', baseline, exportAll ? undefined : process.argv[2]);
+exercise('baseline', baseline, exportAll || profile ? undefined : process.argv[2]);
 for (const [label, rows] of Object.entries(groups)) exercise(label, rows);
 
 // A volatile sample must test bounds and the relationship between dates,
@@ -111,3 +122,11 @@ for (let i=0; i<10; i++) {
   assert(Number.isInteger(between) && between>=3 && between<=7);
 }
 console.log('Ten clock and random range checks passed.');
+
+if (profile) {
+  const report = native.checkCatalogue({
+    engine, catalogue, groups:{baseline, ...groups}, send, bytes, keep, compare,
+  });
+  if (directory) writeFileSync(join(directory, 'calc-function-examples.md'), report, {flag:'wx'});
+  else assert.equal(report, readFileSync(new URL('../../docs/calc-function-examples.md', import.meta.url), 'utf8').replaceAll('\r\n','\n'));
+}

@@ -2,9 +2,10 @@
 
 [Open Calc](https://office.harten.io/apps/calc/) · [User guide](../calc/README.md) · [Roadmap](../ROADMAP.md) · [Verification](verification.md)
 
-**79 of 80 selected workflows have a demonstrated example (98.75%).**
-This snapshot covers [the 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/c10cf21791282144d12e67485384a9a2350e7281).
-The [earlier build](https://github.com/lavann/openoffice-web/commit/d07771e4397fa5967998125ce1f64e5bdf47c1c8)
+**All 80 selected workflows have a demonstrated example.**
+This snapshot covers [the 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/32ad90c01a3f22d3628618af0ec6b9f15e2eef4f).
+The [previous build](https://github.com/lavann/openoffice-web/commit/c10cf21791282144d12e67485384a9a2350e7281)
+covered 79 examples. The [earlier build](https://github.com/lavann/openoffice-web/commit/d07771e4397fa5967998125ce1f64e5bdf47c1c8)
 covered 78 of the same 80 checks.
 
 The checklist gives equal weight to four tasks in each of 20 areas.
@@ -112,6 +113,36 @@ for the others. Compare `eng-copy` and `odd-copy` with `eng` and `odd`
 respectively. The local command alone checks the browser engine and ODS
 round trip. Native recalculation is a separate check.
 
+### Reproduce the OpenOffice 4.1.17 comparison
+
+Run the following from the repository root. Use a new destination name.
+
+```sh
+node calc/validate/formula-cases.mjs --openoffice native-checks
+```
+
+The first 14 files contain the same 826 rows with the
+[4.1.17 setting](../calc/README.md#workbook-calculation) active. Each uses
+the original formulas. The three additional files check direct examples,
+a saved pivot table and a synthetic DDE cache. Keep macros and external
+updates disabled. Run without the destination to check the committed
+[398-function example map](calc-function-examples.md) without writing files.
+
+On 30 December 2026, a fresh Apache OpenOffice 4.1.17 recalculation on
+the Sweden Central VM matched **826 of 826** deterministic rows in this
+setting. The replay used the same numeric tolerance and included the two
+native first-coupon errors. The 14 replay files matched the native inputs
+byte for byte. Those rows include inputs and repeat calls. They cover
+390 distinct functions as outer calls. Supplementary tests cover standalone
+CURRENT and MUNIT, four volatile functions, GETPIVOTDATA and cached DDE.
+
+The supplement checked positive DGET and HLOOKUP results of 7 and 12.
+CURRENT alone returned Err:518, while `2+CURRENT()` returned 4. MUNIT(1)
+returned 1. Each application checked dates, times and random bounds across
+32 recalculations. Refreshing a native pivot changed 15 to 21 and retained
+6. With updates disabled, OpenOffice read a DDE cache of 17 and a dependent
+result of 34. A live external DDE connection is outside this test.
+
 ## The 101-name follow-up
 
 The previous inventory identified 101 names absent from this build's
@@ -137,7 +168,7 @@ calls. Each row counts once.
 | [#214](https://github.com/lavann/openoffice-web/pull/214) | Depreciation and irregular coupon periods | 20/22 |
 | [#215](https://github.com/lavann/openoffice-web/pull/215) | Selected CELL and INFO fields, arithmetic CURRENT and a direct named STYLE | 14/14 |
 
-**Six direct differences remain.** Four BESSELK comparisons differed by
+**With Hart Office calculation selected, six results differ from OpenOffice.** Four BESSELK comparisons differed by
 up to 5.44 × 10⁻⁹. An independent 70-digit series for K₀, its derivative
 and the integer recurrence agreed with Hart Office to within 10⁻¹³ for
 all seven K examples. OpenOffice returned `#VALUE!` for the ODDFPRICE
@@ -184,8 +215,8 @@ picker interface against the [398-name reference list](../calc/validate/openoffi
 It checks 826 deterministic rows in separate workbooks, including helper
 inputs and repeated calls. The local replay compares Hart Office with its
 recorded output before and after ODS reopen. Native OpenOffice matched
-820 of these 826 rows across the reference runs. The six differences are
-described above. The volatile, pivot and DDE checks are separate.
+820 of these 826 rows across the reference runs. This is the original Hart Office setting. The
+4.1.17 setting reproduced all 826 results in the later direct run. The volatile, pivot and DDE checks are separate.
 
 ## Screen-reader verification
 
@@ -366,14 +397,14 @@ S78, S96
 - [x] Import delimited files with a field preview
 - [x] Save an Excel workbook with a native round trip
 
-### 18. Calculation · 3/4
+### 18. Calculation · 4/4
 
 S13, S33
 
 - [x] Recalculate dependants
 - [x] Force a full recalculation
 - [x] Reopen a native matrix result
-- [ ] Verify each native function with arguments and results
+- [x] [Verify each native function with arguments and results](calc-function-examples.md)
 
 ### 19. References and copying · 4/4
 
@@ -395,9 +426,9 @@ D11, D212, S12
 
 ## Remaining checks
 
-The open workflow is native function behaviour across the whole catalogue.
-Build a per-function map of supported signatures, errors, data types,
-recalculation rules and file round trips. The reference installation
+The [per-function map](calc-function-examples.md) records the tested calls,
+types, results and observed errors. Broader signatures, recalculation rules
+and file round trips remain open. The reference installation
 contains add-in names that share implementations. Recognition alone does
 not determine how many variants behave equivalently. Current limits
 include ISO-only date parsing, US English currency strings, selected unit
