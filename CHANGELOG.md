@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Calculate AVERAGEA, MINA, MAXA, STDEVA, STDEVPA, VARA, VARPA and
+  paired square sums SUMX2MY2, SUMX2PY2 and SUMXMY2.
 - [Preview a local Basic macro](calc/README.md#preview-a-local-macro)
   and approve one isolated set of literal cell assignments.
 - [Refresh a saved linked range](calc/README.md#refresh-a-linked-ods-range)
