@@ -143,6 +143,14 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #fbar input { font: inherit; border: 0; padding: 5px 8px; min-width: 0; }
 #name { width: 110px; border-right: 1px solid #d9d9d9 !important; text-align: center; background: #fafafa; }
 #formula { flex: 1; font-family: Consolas, "Cascadia Mono", monospace !important; }
+#pickAllowed {
+  flex: none; color: #14573d; background: #ecf5ef; font: inherit;
+  border: 0; border-left: 1px solid #bbd7c7; padding-inline: 7px;
+}
+#allowedDialog { width: min(350px,94vw); }
+#allowedChoices, #allowedFilter { width: 100%; margin-top: 7px; font: inherit; }
+#allowedChoices option { padding: 5px; }
+#allowedCount { font-size: 12px; color: #466050; }
 #traceStart {
   border: 0; background: #f5f8f6; color: #146446; font: inherit; padding: 0 11px;
 }

@@ -692,6 +692,15 @@ cover cut, filtered transfers or Paste Special. The editor refuses these
 operations on validated destinations. Regular validated copies support
 up to 100,000 cells. Copy text with embedded tabs or newlines individually.
 
+## Choose an allowed value
+
+On a cell with a visible validation list, select **Values** beside the
+formula bar or press **Alt+Down**. Type part of a label to filter, use
+the arrow keys and press **Enter** to accept. **Escape** cancels. Fixed
+list entries that look like formulas stay text. For live range lists the
+picker uses the existing 500 suggestions. Other valid values can be
+entered directly.
+
 ## Input help
 
 Select a range and open **Validation → Input help**. Enable the selection

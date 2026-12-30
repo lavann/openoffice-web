@@ -2412,6 +2412,11 @@
       adjacentSheet(sheet,e.key === 'PageDown' ? 1 : -1);
       return;
     }
+    if (e.altKey && !ctrl && e.key==='ArrowDown' && !$('pickAllowed').hidden) {
+      e.preventDefault();
+      chooseAllowed();
+      return;
+    }
     if (ctrl && !e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       e.preventDefault();
       jumpData(e.key, e.shiftKey);
@@ -3595,9 +3600,57 @@
     }
   }
 
+  const allowedDialog = $('allowedDialog'), choices = $('allowedChoices');
+  function chooseAllowed() {
+    if (!info || editing || $('pickAllowed').hidden || cellLocked() || allowedDialog.open) return;
+    const version=documentVersion, owner=sheet, {r,c}=sel, request=activeRequest;
+    const fixed = !!cellDetails(r,c).validation?.entries?.length;
+    const source = Array.from($('allowedValues').options);
+    if (!source.length) return;
+    $('allowedTitle').textContent = 'Choose a value for ' + cellLabel(r,c);
+    const filter = $('allowedFilter');
+    filter.value = '';
+    filter.oninput = () => {
+      const needle = filter.value.toLocaleLowerCase();
+      const found = source.filter(item => item.label.toLocaleLowerCase().includes(needle));
+      choices.replaceChildren(...found.map(item => new Option(item.label,item.value)));
+      const current = found.findIndex(o => o.value===fbar.value);
+      choices.selectedIndex = current >= 0 ? current : found.length ? 0 : -1;
+      $('allowedApply').disabled = !found.length;
+      $('allowedCount').textContent = found.length + ' of ' + source.length +
+        (source.length===500 && !fixed ? ' suggestions. Type other entries directly.' : ' choices');
+    };
+    filter.oninput();
+    filter.onkeydown = e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); choices.focus(); }
+    };
+    $('allowedForm').onsubmit = async e => {
+      e.preventDefault();
+      if (choices.selectedIndex<0) return;
+      const selected = choices.value;
+      allowedDialog.close();
+      if (version!==documentVersion || owner!==sheet || request!==activeRequest || r!==sel.r || c!==sel.c) return;
+      // A list label resembling a formula is text. Range suggestions already
+      // carry a typed input from the workbook engine.
+      const literal = fixed && (/^[='@]/.test(selected) || (/^[+-]/.test(selected) && !Number.isFinite(Number(selected))));
+      scroller.focus();
+      startEdit(literal ? "'" + selected : selected,true);
+      await finishEdit();
+    };
+    allowedDialog.showModal();
+    filter.focus();
+  }
+  $('pickAllowed').onclick = chooseAllowed;
+  $('allowedClose').onclick = () => allowedDialog.close();
+  choices.ondblclick = () => $('allowedForm').requestSubmit();
+  choices.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); $('allowedForm').requestSubmit(); }
+  };
+
   function showValidationChoices(validation, row, column, request) {
     const list = $('allowedValues');
     list.replaceChildren();
+    $('pickAllowed').hidden = true;
     if (!validation || validation.listDisplay === 'no') return;
     const populate = options => {
       if (request !== activeRequest) return;
@@ -3606,6 +3659,8 @@
         options.sort((a, b) => collator.compare(a[1], b[1]));
       }
       list.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+      $('pickAllowed').hidden = !options.length || cellLocked();
+
     };
     if (validation.entries?.length) {
       populate(validation.entries.map(entry => [entry, entry]));

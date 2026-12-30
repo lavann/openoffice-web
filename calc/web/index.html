@@ -188,6 +188,7 @@
     <button type="button" id="acceptEntry" disabled title="Accept entry (Enter)" aria-label="Accept entry">✓</button>
   </div>
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
+  <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
   <button type="button" id="traceStart" aria-expanded="false" aria-controls="traceBar"
       title="Trace precedents (Shift+F7) or dependents (Shift+F5)">Trace</button>
 </div>
@@ -218,6 +219,16 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="allowedDialog" aria-labelledby="allowedTitle">
+  <form id="allowedForm">
+    <h2 id="allowedTitle">Choose a value</h2>
+    <label>Filter choices <input type="search" id="allowedFilter" autocomplete="off"></label>
+    <select id="allowedChoices" size="8" aria-label="Allowed values"></select>
+    <p id="allowedCount" role="status"></p>
+    <footer><button id="allowedClose" type="button">Cancel</button>
+      <button id="allowedApply" class="primary" type="submit">Use value</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="shiftDialog" aria-labelledby="shiftTitle">
   <form id="shiftForm">
     <h2 id="shiftTitle">Insert or delete cells</h2>
