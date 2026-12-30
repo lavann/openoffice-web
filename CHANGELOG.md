@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Named ranges](calc/README.md#named-ranges) can be defined, retargeted,
+  navigated and deleted in Calc. Dependent formulas update with the name.
 - [Shared cell styles](calc/README.md#shared-cell-styles) let you reuse a font
   and colours and update all linked cells from a single definition.
 - Added [Merge cells and Unmerge](calc/README.md#merge-cells) with undo,

@@ -1098,6 +1098,8 @@
       return;
     }
     const address = nameBox.value.trim().toUpperCase();
+    const named = info.namedRangeIndex.get(address);
+    if (named) { await jumpToName(named); return; }
     const match = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/.exec(address);
     const parseColumn = value => Array.from(value).reduce((column, letter) => column * 26 + letter.charCodeAt(0) - 64, 0) - 1;
     if (match) {
@@ -1116,6 +1118,75 @@
     say('Enter a cell or range address within this sheet.', true);
     nameBox.select();
   });
+
+  const rangeDialog = $('rangeDialog'), rangeChoice = $('rangeChoice');
+  async function jumpToName({ source, r, c, height, width }) {
+    await finishEdit();
+    if (sheet !== source) {
+      sheet = source;
+      top = left = 0;
+      await refresh();
+    }
+    sel = { r, c, r2: r + height - 1, c2: c + width - 1 };
+    ensureVisible(r,c);
+    scroller.focus();
+    showActive();
+    requestDraw();
+  }
+  function selectRangeName() {
+    const value = rangeChoice.value;
+    const range = info.namedRangeIndex.get(value.toUpperCase());
+    const area = box();
+    $('rangeLabel').value = value;
+    $('rangeLabel').disabled = !!range;
+    $('rangeSheet').value = range?.source ?? sheet;
+    const r = range?.r ?? area.r1, c = range?.c ?? area.c1;
+    const end = range ? [range.r+range.height-1,range.c+range.width-1] : [area.r2,area.c2];
+    const first = colName(c)+(r+1), last = colName(end[1])+(end[0]+1);
+    $('rangeCells').value = first === last ? first : first+':'+last;
+    $('rangeSave').textContent = range ? 'Update' : 'Define';
+    $('rangeRemove').disabled = $('rangeJump').disabled = !range;
+    $('rangeRemove').textContent = 'Delete';
+    $('rangeProblem').textContent = '';
+  }
+  async function openNames() {
+    await finishEdit();
+    rangeChoice.replaceChildren(new Option('New name…',''));
+    for (const [name] of info.namedRanges || []) rangeChoice.add(new Option(name,name));
+    $('rangeSheet').replaceChildren(...info.sheets.map((item,i) => new Option(item.name,String(i))));
+    selectRangeName();
+    rangeDialog.showModal();
+    $('rangeLabel').focus();
+  }
+  $('rangeNames').onclick = openNames;
+  rangeChoice.onchange = selectRangeName;
+  $('rangeClose').onclick = () => rangeDialog.close();
+  rangeDialog.onclose = () => { if (!editing && document.activeElement !== nameBox) scroller.focus(); };
+  $('rangeJump').onclick = () => {
+    const area = info.namedRangeIndex.get(rangeChoice.value.toUpperCase());
+    rangeDialog.close();
+    if (area) jumpToName(area);
+  };
+  async function saveRangeName(remove) {
+    const name = $('rangeLabel').value.trim();
+    try {
+      if (!rangeChoice.value && info.namedRangeIndex.has(name.toUpperCase())) throw new Error('Choose the existing name to change it.');
+      const value = remove ? 'A1' : $('rangeCells').value.trim();
+      if (!/^\$?[a-z]+\$?\d+(?::\$?[a-z]+\$?\d+)?$/i.test(value)) throw new Error('Use a range such as B2:B12.');
+      const {source,r,c,width,height} = localRange(value, Number($('rangeSheet').value));
+      const reply = await send('wb_range_name',enc.encode(name),source,r,c,r+height-1,c+width-1,Number(remove));
+      if (reply.result < 0) throw new Error(reply.text);
+      rangeDialog.close();
+      await refresh();
+      say((remove ? 'Deleted ' : 'Defined ') + name + '. Recalculated ' + int(reply.result) + ' formulas.');
+    } catch (error) { $('rangeProblem').textContent = error.message; }
+  }
+  $('rangeForm').onsubmit = e => { e.preventDefault(); saveRangeName(false); };
+  $('rangeRemove').onclick = () => {
+    if ($('rangeRemove').textContent === 'Confirm delete') return saveRangeName(true);
+    $('rangeRemove').textContent = 'Confirm delete';
+    $('rangeProblem').textContent = 'Formulas and validation lists using this name may stop working. You can undo the deletion.';
+  };
 
   function placeEditor() {
     if (!editing || editor.hidden) return;
@@ -1542,6 +1613,7 @@
       return;
     }
     if (e.altKey && !ctrl && e.key === '=') { e.preventDefault(); $('autoSum').click(); return; }
+    if (ctrl && e.key === 'F3') { e.preventDefault(); openNames(); return; }
     if (ctrl && e.key === 'F2') { e.preventDefault(); $('functionPicker').click(); return; }
     if (ctrl && !e.shiftKey && !e.altKey) {
       const command = ({ '1': 'formatCells', b: 'quickBold', i: 'quickItalic', u: 'quickUnderline' })[e.key.toLowerCase()];

@@ -868,6 +868,7 @@ enum Step {
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
+    RangeName { name: String, previous: Option<Area>, changed: bool },
     StyleDefinition { name: String, before: Option<String> },
     Formats(Vec<(u64, Option<Option<u64>>)>),
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
@@ -1001,6 +1002,8 @@ pub struct Workbook {
     free: Vec<u32>,
     pub null_date: i64,
     pub iteration: Option<IterationSettings>,
+    pub(crate) edited_names: BTreeSet<String>,
+    pub(crate) scoped_names: BTreeSet<String>,
     pub names: Vec<(String, Area)>,
     // Names defined in a loaded file that this build cannot evaluate (upper case).
     pub unsupported_names: Vec<String>,
@@ -1102,6 +1105,8 @@ impl Workbook {
             free: Vec::new(),
             null_date: value::NULL_DATE_1899,
             iteration: None,
+            edited_names: BTreeSet::new(),
+            scoped_names: BTreeSet::new(),
             names: Vec::new(),
             unsupported_names: Vec::new(),
             name_index: FxMap::default(),
@@ -1190,6 +1195,51 @@ impl Workbook {
         if self.name_index.insert(key, area).is_none() {
             self.names.push((name.to_string(), area));
         }
+    }
+
+    // Change a workbook-scoped rectangle. Expressions and sheet-local names
+    // remain in their original package and cannot be mistaken for these.
+    pub fn set_range_name(&mut self, name: &str, next: Option<Area>) -> Result<usize,String> {
+        let key = name.to_uppercase();
+        if name.is_empty() || name.len()>255 || !name.chars().next().is_some_and(|c| c=='_' || c.is_alphabetic())
+            || !name.chars().all(|c| c=='_' || c.is_alphanumeric()) || formula::parse_cell(name).is_some()
+            || matches!(key.as_str(),"TRUE" | "FALSE") || formula::func_by_name(&key).is_some() {
+            return Err("Start with a letter or underscore. Avoid cell addresses and function names.".into());
+        }
+        if self.name_last_sheet.contains_key(&key) || self.unsupported_names.contains(&key) || self.scoped_names.contains(&key) {
+            return Err("This name is reserved by a local, multi-sheet or formula definition.".into());
+        }
+        let before = self.named(name);
+        if before.is_none() && next.is_none() { return Err("Choose an existing range name.".into()); }
+        for area in before.into_iter().chain(next) {
+            self.check_editable(area.sheet,area.r1,area.c1)?;
+            self.check_editable(area.sheet,area.r2,area.c2)?;
+            if area.r1>area.r2 || area.c1>area.c2 { return Err("Choose a rectangle.".into()); }
+        }
+        if before==next { return Ok(0); }
+        let label = self.names.iter().find(|(n,_)| n.to_uppercase()==key)
+            .map_or_else(||name.to_string(),|(n,_)|n.clone());
+        let changed=self.edited_names.contains(&key);
+        self.undo.push(Step::RangeName {name:label.clone(),previous:before,changed});
+        if self.undo.len()>MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        Ok(self.install_name(&label,next,true))
+    }
+
+    fn install_name(&mut self, name:&str, next:Option<Area>, changed:bool) -> usize {
+        let key=name.to_uppercase();
+        if changed { self.edited_names.insert(key.clone()); } else { self.edited_names.remove(&key); }
+        self.names.retain(|(n,_)| n.to_uppercase()!=key);
+        self.name_index.remove(&key);
+        if let Some(range)=next { self.define_name(name,range); }
+        for i in 0..self.formulas.len() {
+            if self.formulas[i].live {
+                let missing = self.has_undefined_name(&self.formulas[i].expr);
+                self.formulas[i].fixed_error = if missing { err::NO_NAME } else { 0 };
+            }
+        }
+        self.rebuild_deps();
+        self.recalc_all()
     }
 
     pub fn named(&self, name: &str) -> Option<Area> {
@@ -2930,6 +2980,12 @@ impl Workbook {
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::RangeName { name,previous,changed } => {
+                let current=self.named(&name);
+                let edited=self.edited_names.contains(&name.to_uppercase());
+                let n=self.install_name(&name,previous,changed);
+                (Step::RangeName {name,previous:current,changed:edited},n)
             }
             Step::StyleDefinition { name,before } => {
                 let previous=match before {

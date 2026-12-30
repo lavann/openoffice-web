@@ -4954,3 +4954,31 @@ fn cell_styles_update_once_and_survive_an_ods_patch() {
     let restored=ods::save_patched(&mut loaded,&original).unwrap();
     assert!(String::from_utf8(zip::Zip::open(&restored).unwrap().read("styles.xml",100000).unwrap().unwrap()).unwrap().contains("226644"));
 }
+
+// Wayfinder pp. 212 and 452. Rebinding updates live dependencies and the package.
+#[test]
+fn editing_a_named_range_updates_formulas_history_and_ods() {
+    let mut wb=Workbook::new();
+    let first=Area {sheet:0,r1:0,c1:0,r2:1,c2:0};
+    let second=Area {r2:2,..first};
+    set(&mut wb,"A1","5"); set(&mut wb,"A2","7"); set(&mut wb,"A3","10");
+    set(&mut wb,"B1","=SUM(Orders)");
+    assert_eq!(show(&wb,"B1"),"#NAME?");
+    wb.set_range_name("Orders",Some(first)).unwrap();
+    assert_eq!(show(&wb,"B1"),"12");
+    let original=ods::Original { package:ods::save(&wb),sheets:1 };
+    wb.set_range_name("ORDERS",Some(second)).unwrap();
+    assert_eq!(show(&wb,"B1"),"22");
+    set(&mut wb,"A3","16");
+    assert_eq!(show(&wb,"B1"),"28");
+    let saved=ods::save_patched(&mut wb,&original).unwrap();
+    assert_eq!(ods::load(&saved).unwrap().wb.named("orders"),Some(second));
+    wb.set_range_name("Orders",None).unwrap();
+    assert_eq!(show(&wb,"B1"),"#NAME?");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"B1"),"28");
+    wb.redo().unwrap();
+    assert!(wb.named("Orders").is_none());
+    assert!(wb.set_range_name("B2",Some(second)).is_err());
+    assert!(wb.set_range_name("SUM",Some(second)).is_err());
+}
