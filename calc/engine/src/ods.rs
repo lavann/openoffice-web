@@ -4461,6 +4461,10 @@ fn split_outside_quotes(text: &str, sep: char) -> Vec<&str> {
 // With `collapse`, an area whose cells are all deleted shrinks onto the place they were,
 // as OpenOffice does for chart data and print ranges; otherwise it becomes #REF!.
 fn map_address(entry: &str, wb: &Workbook, moves: &[LineOp], collapse: bool) -> Option<String> {
+    map_address_ordered(entry,wb,moves,collapse,false)
+}
+
+fn map_address_ordered(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool, linked:bool) -> Option<String> {
     let parts = split_outside_quotes(entry, ':');
     if parts.len() > 2 {
         return None;
@@ -4488,7 +4492,20 @@ fn map_address(entry: &str, wb: &Workbook, moves: &[LineOp], collapse: bool) -> 
     let mut b = second.map_or(a, |(_, b)| b);
     (a.sheet, b.sheet) = (sheet as i32, sheet as i32);
     let mut changed = false;
-    for op in moves.iter().filter(|op| op.sheet == sheet) {
+    let mut shifts=wb.chart_shifts.iter().peekable();
+    for index in 0..=moves.len() {
+        if linked {
+            while let Some(&&(position,shift))=shifts.peek() {
+                if position!=index {break;}
+                shifts.next();
+                let range=Area{sheet,r1:a.row.min(b.row),r2:a.row.max(b.row),c1:a.col.min(b.col),c2:a.col.max(b.col)};
+                if !shift.includes(range) {continue;}
+                if let formula::Moved::To(x,y)=shift.op.moved(sheet,&a,&b) {
+                    (a,b,changed)=(x,y,true);
+                }
+            }
+        }
+        let Some(op)=moves.get(index).filter(|op|op.sheet==sheet) else {continue};
         if collapse {
             let (lo, hi) = if op.rows { (a.row.min(b.row), a.row.max(b.row)) } else { (a.col.min(b.col), a.col.max(b.col)) };
             let (new_lo, new_hi) = op.span(lo, hi).unwrap_or((op.at, op.at));
@@ -4536,7 +4553,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         from = end;
     }
     enum Mapping {
-        Addresses { collapse: bool },
+        Addresses { collapse: bool, linked:bool },
         ValidationCondition,
     }
     let mut spots = Vec::new();
@@ -4558,7 +4575,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
                 matches!(Reader::new(&xml[tag..]).next(), Ok(Some(Ev::Start { name, .. })) if name == rule)
             }));
             if !rule_base && !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
-                let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse } };
+                let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse, linked:chart || name=="draw:notify-on-update-of-ranges" } };
                 spots.push((start, start + len, mapping));
             }
             from = start + len;
@@ -4570,9 +4587,9 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
     for (start, end, mapping) in spots {
         let value = xml::unescape(&xml[start..end]);
         let replacement = match mapping {
-            Mapping::Addresses { collapse } => {
+            Mapping::Addresses { collapse, linked } => {
                 let entries = split_outside_quotes(&value, ' ');
-                let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address(e, wb, wb.line_ops(), collapse)).collect();
+                let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address_ordered(e, wb, wb.line_ops(), collapse, linked)).collect();
                 if mapped.iter().all(|m| m.is_none()) {
                     continue;
                 }
@@ -5695,13 +5712,45 @@ pub(crate) fn rename_sheet_parts<'a>(xml:&'a str,wb:&Workbook,settings:bool,char
     Ok(Cow::Owned(out))
 }
 
+/// A partial deletion cannot leave a series with no data. Resolve each
+/// saved local link through earlier edits before touching worksheet cells.
+pub(crate) fn check_chart_shift(wb:&Workbook, original:&Original, selection:Area, rows:bool, insert:bool) -> Result<(),String> {
+    let a=selection;
+    let op=LineOp{sheet:a.sheet,rows,insert,at:if rows {a.r1} else {a.c1},
+        n:if rows {a.r2-a.r1+1} else {a.c2-a.c1+1}};
+    let shift=crate::workbook::CellShift { op,first:if rows {a.c1}else{a.r1},last:if rows {a.c2}else{a.r2} };
+    let pkg=zip::Zip::open(&original.package)?;
+    for part in pkg.names().filter(|name| name.ends_with("/content.xml")) {
+        let Some(path)=part.strip_suffix("/content.xml") else {continue};
+        let Some(data)=pkg.read(part,16<<20)? else {continue};
+        if !data.windows(12).any(|b|b==b"<chart:chart") {continue;}
+        let data=read_chart(original,wb,path)?;
+        let xml=std::str::from_utf8(&data).map_err(|_|"Cannot read the linked chart.")?;
+        let mut rd=Reader::new(xml);
+        while let Some(ev)=rd.next()? {
+            let Ev::Start{name,attrs,..}=ev else {continue};
+            if !name.starts_with("chart:") {continue;}
+            for key in ["chart:values-cell-range-address","chart:label-cell-address","table:cell-range-address"] {
+                if let Some(raw)=xml::attr(attrs,key) {
+                    for entry in split_outside_quotes(&raw,' ') {
+                        if let Some(range)=chart_local_area(wb,entry) {
+                            if shift.map(range).is_none() {return Err("The shift would remove a linked chart range.".into());}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn chart_after_line_changes(wb: &Workbook, data: Vec<u8>) -> Vec<u8> {
     let data = if wb.original_titles.is_empty() {data} else {
         let renamed=std::str::from_utf8(&data).ok().and_then(|xml|rename_sheet_parts(xml,wb,false,true).ok())
             .map(|s|s.into_owned().into_bytes());
         renamed.unwrap_or(data)
     };
-    if wb.structure_changed() {
+    if wb.structure_changed() || !wb.chart_shifts.is_empty() {
         if let Ok(Cow::Owned(text)) = std::str::from_utf8(&data).map(|xml| rewrite_addresses(xml, wb, true)) {
             return text.into_bytes();
         }
@@ -7521,7 +7570,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let excluded = result_exclusions(wb, false);
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let titles = rename_sheet_parts(xml,wb,false,false)?;
-    let xml = if moved { rewrite_addresses(&titles, wb, false) } else { titles };
+    let xml = if moved || !wb.chart_shifts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
     let content = save_review(content,wb)?;
     let content = patch_names(content, wb)?;
@@ -7594,7 +7643,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 xml.into_bytes()
             }
             // Embedded charts keep the addresses of their data in their own content.
-            _ if name.ends_with("/content.xml") && (moved || !wb.original_titles.is_empty() || wb.chart_changes.contains_key(name)) => {
+            _ if name.ends_with("/content.xml") && (moved || !wb.chart_shifts.is_empty() || !wb.original_titles.is_empty() || wb.chart_changes.contains_key(name)) => {
                 let data = chart_after_line_changes(wb, pkg.read(name, MAX_XML)?.unwrap_or_default());
                 if let Some(change) = wb.chart_changes.get(name) {
                     apply_chart_changes(data, change, wb)?

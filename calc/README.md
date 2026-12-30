@@ -126,7 +126,10 @@ across sheets, including after undo, redo and ODS reopen.
 Use up to 100,000 affected cells. The editor refuses moves across merged
 cells, native arrays, input rules and comments, or where a formula cannot
 be read safely. Prefer whole-row or whole-column edits for structured data
-and embedded objects. A partial shift does not reposition chart sources.
+and embedded objects. For linked charts, category, label and value ranges
+that fit inside the shifted strip follow their cells independently. A shift
+of a single series can leave it longer than its category range. Inspect
+the series in **Charts** to review the links.
 
 ## Hide or show columns
 

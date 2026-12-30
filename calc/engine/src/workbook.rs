@@ -931,6 +931,7 @@ enum Step {
     Formats(Vec<(u64, Option<Option<u64>>)>),
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<CommentEdit> },
+    ShiftCharts { change:CellShift, charts:FxMap<String,ChartChanges> },
     Chart { part: String, before: Option<ChartChanges> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
     Merge { redo: Option<(Area, bool)> },
@@ -1122,6 +1123,8 @@ pub struct Workbook {
     // from elsewhere: the cell of the opened file whose format it now has (None: no format).
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, CommentEdit>,
+    // Position in the whole-line edit log at which the partial edit occurred.
+    pub(crate) chart_shifts: Vec<(usize,CellShift)>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub(crate) dde_values: BTreeMap<(String,String,String,u8), Value>,
     pub(crate) pivot_lookups: Vec<(String,Area,[String;3])>,
@@ -1255,6 +1258,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
+            chart_shifts: Vec::new(),
             chart_changes: FxMap::default(),
             dde_values: BTreeMap::new(),
             pivot_lookups: Vec::new(),
@@ -3878,6 +3882,12 @@ impl Workbook {
                 };
                 (Step::Width { key, before: previous }, 0)
             }
+            Step::ShiftCharts {change, charts} => {
+                if direction<0 {self.chart_shifts.pop();}
+                else {self.chart_shifts.push((self.line_ops.len(),change));}
+                let charts=std::mem::replace(&mut self.chart_changes,charts);
+                (Step::ShiftCharts {change,charts},0)
+            }
             Step::Chart { part, before } => {
                 let previous = match before {
                     Some(change) => self.chart_changes.insert(part.clone(), change),
@@ -4968,6 +4978,30 @@ impl Workbook {
                 }
             }
         }
+        let mut charts=self.chart_changes.clone();
+        for chart in charts.values_mut() {
+            let follow=|area:&mut Area| -> Result<(),String> {
+                *area=shift.map(*area).ok_or("The shift would remove a linked chart range.")?;
+                Ok(())
+            };
+            for a in chart.source.iter_mut().chain(chart.data_range.iter_mut()) {
+                follow(a)?;
+                if a.r1==a.r2 || a.c1==a.c2 {
+                    return Err("Keep the headings and data of the chart source.".into());
+                }
+            }
+            if let Some(layout)=chart.series_layout.as_mut() {
+                follow(&mut layout.categories)?;
+                for series in &mut layout.series {
+                    if let Some(label)=series.label.as_mut() {follow(label)?;}
+                    follow(&mut series.values)?;
+                }
+            }
+            for series in chart.series_ranges.values_mut() {
+                follow(&mut series.label)?;
+                follow(&mut series.values)?;
+            }
+        }
         let within=|p:&CRef| if vertical {(c1..=c2).contains(&p.col)} else {(r1..=r2).contains(&p.row)};
         let follow=|home:u16,a:&CRef,b:&CRef| {
             if within(a) && within(b) {op.moved(home,a,b)} else {Moved::Same}
@@ -4989,6 +5023,9 @@ impl Workbook {
                 }
             }
         }
+        let before=std::mem::replace(&mut self.chart_changes,charts);
+        self.chart_shifts.push((self.line_ops.len(),shift));
+        if self.tracking {self.shift_history.push(Step::ShiftCharts {change:shift,charts:before});}
         self.rewrite_formulas(Some(band),&follow);
         self.wipe(band);
         self.drop_at(sheet,r1,c1,&moved,&|expr,_,_| {

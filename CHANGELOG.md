@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Keep [linked chart ranges](calc/README.md#insert-and-delete-individual-cells)
+  in step with individual cell shifts and whole-row and column changes.
+
 - [Keep named ranges and their formulas linked during cell shifts](calc/README.md#insert-and-delete-individual-cells),
   including edits that grow or shrink the named input range.
 
