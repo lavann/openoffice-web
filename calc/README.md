@@ -492,6 +492,11 @@ remove one. **Update report** applies the whole change as one undo step.
 With several page fields active, **Measures** shows their current values
 and keeps them separate from the measures. Change filters in **Page fields**.
 
+Double-click a page field or its item in the grid, or select it and press
+**Alt+Down**. The page editor focuses the corresponding item. On the
+Filter heading the same shortcut focuses the visibility checkbox. Use
+**Escape** to cancel. **F2** remains available for ordinary cell editing.
+
 Numeric choices use the underlying number. For example, a year stored as
 2025 stays numeric in the report heading. Use plain numbers or text labels
 for the closest match with OpenOffice.

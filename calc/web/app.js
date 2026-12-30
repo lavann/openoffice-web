@@ -1432,6 +1432,9 @@
       const measure=total && report.measures?.[index];
       label.push('Pivot '+report.name+(total?', grand total':'')+
         (measure?', '+measure.method+' - '+measure.name:''));
+      const filter=pivotPageAt(report,r,c);
+      if (filter!==null && !info.sheets[sheet].protected)
+        label.push((filter<0?'Filter heading':'Page field '+(filter+1))+'. Alt+Down to change pivot filters');
       for (const caption of subtotalLabelsAt(report,r,c,cells)) label.push('Subtotal '+caption);
     }
     if (comment) label.push('Comment ' + comment);
@@ -2502,7 +2505,7 @@
       if (r>=0 && rowHeight(r)>0 && Math.abs(rowY(r)+rowHeight(r)-y)<=4) sizeRows(r,true);
       return;
     }
-    if (at && !at.colHead && !at.rowHead) startEdit(null, false);
+    if (at && !at.colHead && !at.rowHead && !openPageAt(at.r,at.c)) startEdit(null, false);
   });
 
   function clearSelection() {
@@ -2698,6 +2701,10 @@
     if (e.altKey && !ctrl && e.key==='ArrowDown' && !$('pickAllowed').hidden) {
       e.preventDefault();
       chooseAllowed();
+      return;
+    }
+    if (e.altKey && !ctrl && e.key==='ArrowDown' && openPageAt(sel.r,sel.c)) {
+      e.preventDefault();
       return;
     }
     if (ctrl && !e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
@@ -8833,7 +8840,26 @@
   const pagesDialog=$('pagesDialog');
   $('pagesCancel').onclick=()=>pagesDialog.close();
   pagesDialog.onclose=()=>{if (document.activeElement===$('editPages')) scroller.focus();};
-  $('editPages').onclick=async()=>{
+  // Page fields belong to the report under the pointer. The toolbar
+  // may still be pointing to another pivot on this worksheet.
+  function pivotPageAt(view,row,col) {
+    if (!view || !view.framed || row<view.r || row>=view.top-1 || col<view.c || col>view.c+1) return null;
+    if (view.showFilter && row===view.r) return col===view.c ? -1 : null;
+    return row-view.r-Number(!!view.showFilter);
+  }
+
+  function openPageAt(row,col) {
+    if (editing || info.sheets[sheet].protected) return false;
+    const view=reportAt(row,col);
+    const field=pivotPageAt(view,row,col);
+    if (field===null) return false;
+    $('pivots').value=String(reportViews.indexOf(view));
+    $('pivots').onchange();
+    editPivotPages(field);
+    return true;
+  }
+  $('editPages').onclick=()=>editPivotPages();
+  async function editPivotPages(focusField) {
     try {
       await finishEdit();
       const version=documentVersion,index=Number($('pivots').value);
@@ -9008,9 +9034,14 @@
         }
       };
       pagesDialog.showModal();
-      render();
+      const expected=generation+1;
+      await render();
+      if (current() && expected===generation && focusField!==undefined) {
+        const control=focusField<0 ? heading : list.children[focusField]?.querySelectorAll('select')[1];
+        if (control && !control.disabled) control.focus();
+      }
     } catch(error) {reportError(error);}
-  };
+  }
 
   const measureDialog=$('measureDialog'), measureRows=$('measureRows'), measureAxis=$('measureOrientation');
   $('measureCancel').onclick=()=>measureDialog.close();
