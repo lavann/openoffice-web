@@ -564,10 +564,15 @@ Undo and redo include the active scenario. When a departing scenario uses
 copy-back, changes to its input cells are saved into that set.
 
 This handles existing worksheet scenarios with up to 100,000 transferred
-cells. Use ranges without merges, array formulas or structural moves.
+cells. Use ranges without merges or array formulas.
 Use literal inputs for capture. Keep the formulas that depend on them
-outside the selection. Save and reopen before moving rows or columns.
-New sets leave styles in place and do not copy later edits back automatically.
+outside the selection. New sets leave styles in place and do not copy later
+edits back automatically.
+
+Insert or delete whole rows and columns before or within the inputs.
+The saved ranges and their alternate values follow the cells, including
+before the first save. One Undo restores the whole change. The editor
+refuses to remove a complete scenario range or push it off the sheet.
 
 ## Integer solver
 

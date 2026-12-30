@@ -5925,3 +5925,47 @@ fn d212_search_recalculated_results_without_replacing_expressions() {
     wb.undo().unwrap();
     assert_eq!(wb.find_cells(range,"42",10).unwrap().len(),2);
 }
+
+#[test]
+fn scenario_inputs_follow_structural_edits_and_undo_before_and_after_ods_save() {
+    use calc_engine::workbook::{LineOp,MAX_SHEETS};
+    let mut wb=Workbook::new();
+    let a=Area{sheet:0,r1:0,c1:0,r2:0,c2:1};
+    set(&mut wb,"A1","2");
+    set(&mut wb,"B1","7");
+    set(&mut wb,"C1","=A1+B1");
+    let report=wb.add_sheet("Report").unwrap();
+    wb.set_input(report,0,0,"=Sheet1.C1*2").unwrap();
+    wb.capture_scenario(a,"Base case","").unwrap();
+    set(&mut wb,"A1","14");
+    wb.capture_scenario(a,"Higher","").unwrap();
+    let row=LineOp{sheet:0,rows:true,insert:true,at:0,n:1};
+    let col=LineOp{rows:false,..row};
+    wb.edit_lines(row).unwrap();
+    wb.edit_lines(col).unwrap();
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C2"),"21");
+    wb.redo().unwrap();
+    wb.switch_scenario(0,MAX_SHEETS as u16).unwrap();
+    assert_eq!(show(&wb,"D2"),"9");
+    assert_eq!(wb.value_at(report,0,0),Value::Num(18.0));
+    wb.edit_lines(LineOp{insert:false,at:1,..col}).unwrap();
+    wb.undo().unwrap();
+    wb.switch_scenario(0,MAX_SHEETS as u16+1).unwrap();
+    assert_eq!(show(&wb,"D2"),"21");
+    let bytes=ods::save(&wb);
+    let mut loaded=ods::load(&bytes).unwrap().wb;
+    let before=loaded.history();
+    assert!(loaded.edit_lines(LineOp{at:1,insert:false,..row}).is_err());
+    assert_eq!(loaded.history(),before);
+    loaded.edit_lines(LineOp{insert:false,..row}).unwrap();
+    loaded.edit_lines(LineOp{at:2,..col}).unwrap();
+    loaded.switch_scenario(0,1).unwrap();
+    assert_eq!(show(&loaded,"E1"),"9");
+    assert_eq!(show(&loaded,"C1"),"");
+    let saved=ods::save_patched(&mut loaded,&ods::Original{package:bytes,sheets:4}).unwrap();
+    let mut back=ods::load(&saved).unwrap().wb;
+    back.switch_scenario(0,2).unwrap();
+    assert_eq!(show(&back,"E1"),"21");
+    assert_eq!(back.value_at(3,0,0),Value::Num(42.0));
+}
