@@ -39,6 +39,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Reorder pivot measures](calc/README.md#show-multiple-measures) with
+  the keyboard or pointer while keeping each field and calculation together.
+
 - [Paste Special with filtered selections](calc/README.md#paste-special)
   supports calculated values, arithmetic, links and transposition.
 
