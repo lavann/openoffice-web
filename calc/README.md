@@ -344,6 +344,15 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Refresh nested reports with multiple measures
+
+Choose **Refresh pivot** to recalculate saved reports containing more
+than one value field and up to two fields on each category axis. The Data
+field can be innermost on rows or columns. Each measure uses its own
+aggregation and totals. The existing report must have enough clear space
+to grow. This path excludes custom subtotals, page filters, visible filter
+headers, measure-based sorting and interleaved Data fields.
+
 ## Locate a pivot report
 
 Choose the report in **Pivots** and select **Go to** to jump to its

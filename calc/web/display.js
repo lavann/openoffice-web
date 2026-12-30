@@ -412,7 +412,14 @@ const CalcDisplay = (() => {
       const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
       const dataFirst = dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0]);
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
-      if (measures.length > 1 && (multipleFields || pages.length || !rowAxis || !columnAxis
+      if (measures.length > 1 && multipleFields) {
+        const axis = dataAxis === 'row' ? rows : columns;
+        // Do not flatten subtotal, filtered or interleaved Data layouts.
+        if (savedFields.indexOf(dataLayout) < savedFields.indexOf(axis.at(-1)) ||
+            fieldValueSort.size || [...rows,...columns].some(item => fieldSubtotals.get(name(item))?.length) ||
+            !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
+      }
+      if (measures.length > 1 && (pages.length || !rowAxis || !columnAxis
         || !['row', 'column'].includes(dataAxis))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
