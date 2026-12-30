@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Compare loan and annuity calculations as arrays](calc/README.md#compare-payment-schedules)
+  using rates or periods from a worksheet range.
+
 - [Label an individual bar or column](calc/README.md#highlight-a-data-point)
   with its category, value or both without changing the rest of the series.
 

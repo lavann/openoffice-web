@@ -1702,6 +1702,10 @@ impl<'a> Ctx<'a> {
             | F::Fisher | F::FisherInv | F::Phi
             | F::Even | F::Odd => Some((1, 1)),
             F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
+            F::Pv | F::Fv | F::Pmt | F::Nper => Some((3, 5)),
+            F::Rate => Some((3, 6)),
+            F::Ipmt | F::Ppmt => Some((4, 6)),
+            F::IsPmt => Some((4, 4)),
             F::Combin | F::Combina | F::Permut | F::PermutationA => Some((2, 2)),
             F::Mod | F::Power | F::Rept | F::Exact | F::TextFn | F::Atan2 => Some((2, 2)),
             F::Find | F::Search => Some((2, 3)),
@@ -2677,8 +2681,41 @@ impl<'a> Ctx<'a> {
         if scale == 0.0 {
             return num(guess);
         }
-        // Integer annuities can have real roots on the other side of -100%.
-        // Keep the sign of 1 + rate selected by the guess during iteration.
+        // An integral period count permits the rate iteration to pass
+        // through -100%. A log-domain step alone cannot reach that root.
+        // Use the direct balance for branch selection and keep the scaled
+        // solver for the ordinary branch and ill-conditioned iterations.
+        if periods.fract()==0.0 && periods>=2.0 && payment!=0.0 && guess> -1.0 {
+            let mut rate=guess;
+            for _ in 0..100 {
+                let base=1.0+rate;
+                let growth=base.powf(periods);
+                let derivative=periods*base.powf(periods-1.0);
+                let (factor,change)=if rate.abs()*periods<1e-5 {
+                    let linear=periods*(periods-1.0)*0.5;
+                    let quadratic=linear*(periods-2.0)/3.0;
+                    (periods+rate*(linear+rate*quadratic),linear+2.0*rate*quadratic)
+                } else {
+                    let factor=(growth-1.0)/rate;
+                    (factor,(derivative-factor)/rate)
+                };
+                let timing=1.0+advance*rate;
+                let balance=principal*growth+payment*timing*factor+future;
+                let slope=principal*derivative+payment*(advance*factor+timing*change);
+                let magnitude=(principal*growth).abs()+(payment*timing*factor).abs()+future.abs();
+                if !balance.is_finite() || !magnitude.is_finite() {break;}
+                if balance==0.0 || balance.abs()<=1e-13*magnitude {
+                    if rate<= -1.0 {return num(rate);}
+                    break;
+                }
+                if slope==0.0 || !slope.is_finite() {break;}
+                let next=rate-balance/slope;
+                if !next.is_finite() || next==rate {break;}
+                rate=next;
+            }
+        }
+        // Explicit starting guesses at or below -100% already select
+        // the other real branch of an integral annuity.
         let negative = guess <= -1.0;
         if negative && periods.fract() != 0.0 {
             return Err(err::NO_CONVERGENCE);
