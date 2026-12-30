@@ -254,9 +254,9 @@ changing the active cell or selection.
 
 Grid navigation exposes the active cell, including its address, formula,
 selection, validation guidance and lock state. A stable live region
-announces navigation, edits and selection changes. Input guidance is
-normally spoken through the active cell once. If your reader skips
-guidance, turn on **View → Extra cell announcements**. This preference
+announces navigation, edits and selection changes. Input guidance and
+picture descriptions normally use the active cell alone during navigation.
+If your reader skips these details, turn on **View → Extra cell announcements**. This preference
 lasts for the current tab. Switching it on can cause repeated speech on
 readers that already follow the grid focus.
 

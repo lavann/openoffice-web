@@ -9,6 +9,10 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Reduce duplicate image descriptions when navigating with a screen reader.
+  [Extra announcements](calc/README.md#screen-reader-announcements)
+  are still available for readers that need them.
+
 - [Reduce repeated screen-reader feedback](calc/README.md#screen-reader-announcements)
   and avoid doubling punctuation in comments or validation guidance.
 

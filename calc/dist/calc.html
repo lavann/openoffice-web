@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-IDjR6O3IZoNhyx1pskSe46NK3d7FW3l/u+gbX2DnSvo=' 'wasm-unsafe-eval'; style-src 'sha256-1V8eTD8yLIK/1e53s2ZKouXbDA2/m9ptYTcQT6QLRB0='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-fPPN/rEsXM+jULxf4YZtHFz5lXpuAVAbGD1lcKJViO4=' 'wasm-unsafe-eval'; style-src 'sha256-1V8eTD8yLIK/1e53s2ZKouXbDA2/m9ptYTcQT6QLRB0='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -5531,7 +5531,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   function announceCell(description,moved,hasGuidance) {
     clearTimeout(speechTimer);
     // Keep a stable live region for keyboard edits and range changes.
-    // The focused cell already exposes its guidance. Reading the same
+    // The focused cell already exposes its guidance and image descriptions. Reading the same
     // prompt through both channels doubles every line in Orca.
     const live = $('cellSpeech');
     const repeat = extraSpeech || (!openingCell && (!moved || !hasGuidance));
@@ -5574,7 +5574,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const report=reportViews.length && reportAt(r,c);
     if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
     if (comment) label.push('Comment ' + comment);
-    for (const image of anchoredImageLabels(r,c)) label.push(image);
+    const images=anchoredImageLabels(r,c);
+    for (const image of images) label.push(image);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
       label.push(validation.helpTitle,validation.helpText);
     }
@@ -5604,7 +5605,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       previous.replaceWith(row);
       scroller.setAttribute('aria-activedescendant',id);
     }
-    if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,!!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
+    if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,
+      images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
   // Give users a stable, selectable reading surface independently of
@@ -5660,7 +5662,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   $('inspectCell').onclick=inspectCell;
   $('cellInfoClose').onclick=()=>cellInfo.close();
-  cellInfo.onclose=()=>scroller.focus();
+  cellInfo.onclose=()=>{
+    if (document.activeElement!==scroller) scroller.focus();
+  };
 
   const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
   let summaryIndex = 0, summaryValues = null;
