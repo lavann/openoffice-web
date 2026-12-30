@@ -381,7 +381,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #chartBars table { border-collapse: collapse; width: 100%; }
 #chartBars th, #chartBars td { text-align: left; border-bottom: 1px solid #d9d9d9; padding: 4px 8px; }
 
-#resizeRowDialog { border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; }
+#resizeRowDialog { max-width:94vw; border: 1px solid #aab4c2; border-radius: 8px; padding: 20px; }
 #resizeRowDialog form { display: grid; gap: 12px; }
 #rowHeightPixels { width: 100px; }
 #resizeRowDialog::backdrop { background: rgba(20,33,52,.3); }

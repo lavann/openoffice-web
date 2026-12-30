@@ -914,7 +914,10 @@
   <form method="dialog">
     <strong id="resizeRowTitle">Row height</strong>
     <label>Height in pixels <input id="rowHeightPixels" type="number" min="1" max="8192" step="1" required></label>
-    <div><button value="cancel" formnovalidate>Cancel</button> <button value="apply">Apply</button></div>
+    <p id="rowSizeNote" role="status">Fit contents measures visible cells and wrapped text.</p>
+    <div><button value="cancel" formnovalidate>Cancel</button>
+      <button type="button" id="rowFit">Fit contents</button>
+      <button value="apply" id="rowSizeApply">Apply</button></div>
   </form>
 </dialog>
 <dialog id="validationDialog" aria-labelledby="validationTitle">

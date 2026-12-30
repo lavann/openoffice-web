@@ -264,6 +264,13 @@ Then try `=NORMSINV(C1:C3)` in D1 to recover the original values within
 numeric precision. The array path also covers several discrete and
 continuous distributions. An invalid argument affects its own result.
 
+## Fit row heights
+
+Select a range and choose **Rows → Row height → Fit contents** to size
+each visible row separately, including wrapped text. Double-click a row
+divider to fit one row. To use a fixed height, enter the number of pixels
+and choose **Apply**. Empty and merged cells do not determine the fit.
+
 ## Fit column widths
 
 Select columns or a range and choose **Columns & panes → Width**.
