@@ -123,7 +123,9 @@
       </div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="pivotsTools">
-      <span class="tool-label" id="pivotsTools">Pivots</span>
+      <div class="format-heading"><span class="tool-label" id="pivotsTools">Pivots</span>
+        <button id="editMeasures" type="button" hidden>Measures…</button>
+      </div>
       <div class="tool-row">
         <select id="pivots" aria-label="Workbook pivots" hidden></select>
       </div>
@@ -219,6 +221,22 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="measureDialog" aria-labelledby="measureTitle">
+  <form id="measureForm">
+    <h2 id="measureTitle">Pivot measures</h2>
+    <p id="measureSource"></p>
+    <label>Show measures
+      <select id="measureOrientation">
+        <option value="row">Down rows</option><option value="column">Across columns</option>
+      </select>
+    </label>
+    <div id="measureRows"></div>
+    <button type="button" id="measureAdd">Add measure</button>
+    <p id="measureStatus" role="status"></p>
+    <footer><button type="button" id="measureCancel">Cancel</button>
+      <button type="submit" id="measureApply" class="primary">Update report</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="allowedDialog" aria-labelledby="allowedTitle">
   <form id="allowedForm">
     <h2 id="allowedTitle">Choose a value</h2>

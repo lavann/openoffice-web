@@ -344,6 +344,19 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Show multiple measures
+
+Choose **Pivots → Measures** on a two-axis pivot. Select two to eight
+distinct source columns and an aggregation for each. Choose **Down rows**
+or **Across columns**, then **Update report**. This works for a newly
+inserted report or a saved report and keeps the current category hierarchy.
+To change a source value afterwards, use **Refresh pivot**. Leave enough
+space for the additional cells.
+
+Use reports without page filters, field subtotals, filter headings or
+value-based sorting. Use **Undo** to reverse a layout change. The
+multi-measure editor currently requires at least two measures.
+
 ## Refresh nested reports with multiple measures
 
 Choose **Refresh pivot** to recalculate saved reports containing more

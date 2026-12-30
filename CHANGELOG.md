@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose multiple measures](calc/README.md#show-multiple-measures) and
+  their aggregation functions and direction in a two-axis pivot.
+
 - [Refresh nested reports with several measures](calc/README.md#refresh-nested-reports-with-multiple-measures)
   with Data on the inside of either axis.
 

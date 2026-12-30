@@ -849,6 +849,7 @@ pub(crate) struct PivotEdit {
     pub page: Option<PivotPageEdit>,
     pub preserve_axis_fields: bool,
     pub secondary_fields: Option<[Option<u64>; 2]>,
+    pub measures: Option<(bool,Vec<(u64,u32)>)>,
     pub totals: Option<PivotGrandTotals>,
     pub created: Option<CreatedPivot>,
 }
@@ -2583,9 +2584,10 @@ impl Workbook {
         let preserve_axis_fields = preserve_axis_fields.or_else(|| current.map(|edit| edit.preserve_axis_fields)).unwrap_or(false);
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
         let created = current.and_then(|edit| edit.created.clone());
+        let measures = current.and_then(|edit| edit.measures.clone());
         let totals = current.and_then(|edit| edit.totals);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals,
+            totals, measures,
             area: new, method, fields, page, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
@@ -4132,6 +4134,7 @@ impl Workbook {
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
             .chain(pivot.secondary_fields.into_iter().flatten().flatten())
+            .chain(pivot.measures.iter().flat_map(|(_,items)|items.iter().map(|&(key,_)|key)))
             .chain(pivot.page.as_ref().and_then(|page| page.field))).any(|key| op.key(key).is_none()) {
             return Err("This change would remove a selected field of a pivot.".into());
         }
@@ -4304,6 +4307,11 @@ impl Workbook {
             if let Some(fields) = &mut edit.secondary_fields {
                 for key in fields.iter_mut().flatten() {
                     *key = op.key(*key).expect("pivot header removal was checked");
+                }
+            }
+            if let Some((_,items)) = &mut edit.measures {
+                for (key,_) in items {
+                    *key=op.key(*key).expect("pivot header removal was checked");
                 }
             }
             if let Some(page) = &mut edit.page {

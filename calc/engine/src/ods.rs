@@ -3312,18 +3312,25 @@ fn insert_captures(xml: String, wb: &Workbook) -> Result<String,String> {
 }
 
 pub fn save(wb: &Workbook) -> Vec<u8> {
-    let content = apply_widths(content_xml(wb), wb).expect("generated ODS XML");
-    let content = apply_row_layout(content, "", wb).expect("generated ODS XML");
-    let content = apply_filter_definitions(content, wb).expect("generated ODS XML");
-    let content = apply_subtotal_settings(content, wb).expect("generated ODS XML");
-    let content = apply_filter_output_settings(content, wb).expect("generated ODS XML");
-    let content = apply_created_pivots(content, wb).expect("generated ODS pivot definitions");
-    let charts = inserted_charts(wb).expect("validated chart ranges in generated charts");
-    let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
+    try_save(wb).expect("valid workbook for generated ODS")
+}
+
+// Interactive saves must report a missing source heading to the editor
+// instead of failing the worker when a referenced cell has been cleared.
+pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
+    let content = apply_widths(content_xml(wb), wb)?;
+    let content = apply_row_layout(content, "", wb)?;
+    let content = apply_filter_definitions(content, wb)?;
+    let content = apply_subtotal_settings(content, wb)?;
+    let content = apply_filter_output_settings(content, wb)?;
+    let content = apply_created_pivots(content, wb)?;
+    let content = save_measure_fields(content,wb)?;
+    let charts = inserted_charts(wb)?;
+    let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
-    let content = insert_captures(content,wb).expect("generated scenario sheets");
+    let content = insert_captures(content,wb)?;
     let settings = frozen_view_settings(wb);
-    package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb))
+    Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb)))
 }
 
 const PIVOT_METHODS: [&str; 5] = ["sum", "countnums", "average", "min", "max"];
@@ -7366,6 +7373,102 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
     Ok(())
 }
 
+pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,data:&str) -> Result<usize,String> {
+    if !(2..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
+        || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
+        return Err("Choose two to eight distinct data fields.".into());
+    }
+    let mut measures=Vec::new();
+    for &(title,method) in items {
+        let col=pivot_heading_column(wb,source,title).ok_or("Choose a unique source heading for each measure.")?;
+        let key=crate::workbook::cell_key(source.sheet,source.r1,col);
+        if method as usize>=PIVOT_METHODS.len() || measures.iter().any(|&(k,_)|k==key) {
+            return Err("Choose distinct data fields and a supported aggregation.".into());
+        }
+        measures.push((key,method));
+    }
+    let count=update_pivot(original,wb,name,old,new,data,None,None)?;
+    wb.resized_pivots.get_mut(name).expect("successful pivot update").measures=Some((across,measures));
+    Ok(count)
+}
+
+// Preserve the source and categorical fields. Replace only the measure roles,
+// the Data dimension and the addresses of the field buttons in this report.
+fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
+    if !wb.resized_pivots.values().any(|e|e.measures.is_some()) {return Ok(xml);}
+    let mut reader=Reader::new(&xml);
+    let mut out=String::with_capacity(xml.len());
+    let mut copied=0;
+    while let Some(event)=reader.next()? {
+        let Ev::Start{name:"table:data-pilot-table",attrs,empty:false}=event else {continue};
+        let key=xml::attr(attrs,"table:name").unwrap_or_default();
+        let Some(edit)=wb.resized_pivots.get(key.as_ref()) else {continue};
+        let Some((across,values))=&edit.measures else {continue};
+        let body=reader.pos();
+        let start=xml[..body].rfind('<').ok_or("Unreadable pivot definition.")?;
+        reader.skip()?;
+        let content=element_body(&xml,body,reader.pos(),false);
+        let names=values.iter().map(|&(k,_)|wb.pivot_field_name(k).ok_or("A measure lost its source heading."))
+            .collect::<Result<Vec<_>,_>>()?;
+        let mut fields=String::new();
+        let mut rd=Reader::new(content);
+        let mut saved=0;
+        let (mut rows,mut cols)=(0u32,0u32);
+        while let Some(ev)=rd.next()? {
+            let Ev::Start{name:"table:data-pilot-field",attrs,empty}=ev else {continue};
+            let from=content[..rd.pos()].rfind('<').ok_or("Missing pivot field.")?;
+            if !empty {rd.skip()?;}
+            let layout=xml::attr(attrs,"table:is-data-layout-field").as_deref()==Some("true");
+            let role=xml::attr(attrs,"table:orientation").unwrap_or_default();
+            let title=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
+            if !layout && (role=="row" || role=="column") {
+                if role=="row" {rows+=1;} else {cols+=1;}
+                continue;
+            }
+            let selected=names.iter().any(|v|v.as_ref()==title.as_ref());
+            if !layout && !selected && role!="data" {continue;}
+            fields.push_str(&content[saved..from]);
+            if !layout && !selected {
+                fields.push_str("<table:data-pilot-field");
+                attr("table:source-field-name",&title,&mut fields);
+                fields.push_str(r#" table:orientation="hidden" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+            }
+            saved=rd.pos();
+        }
+        fields.push_str(&content[saved..]);
+        for (heading,(_,method)) in names.iter().zip(values) {
+            fields.push_str("<table:data-pilot-field");
+            attr("table:source-field-name",heading,&mut fields);
+            attr("table:orientation","data",&mut fields);
+            attr("table:function",PIVOT_METHODS[*method as usize],&mut fields);
+            fields.push_str(r#"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+        }
+        fields.push_str(r#"<table:data-pilot-field table:source-field-name="" table:is-data-layout-field="true""#);
+        attr("table:orientation",if *across {"column"} else {"row"},&mut fields);
+        fields.push_str(r#" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+        rows+=u32::from(!*across);
+        cols+=u32::from(*across);
+        let mut buttons=Vec::new();
+        for i in 0..rows+cols {
+            let a=edit.area;
+            let (r,c)=if i<rows {(a.r1+cols,a.c1+i)}else{(a.r1,a.c1+i)};
+            let mut cell=String::new();
+            address(wb,&Area{r1:r,r2:r,c1:c,c2:c,..a},&mut cell);
+            buttons.push(cell);
+        }
+        out.push_str(&xml[copied..start]);
+        start_tag("table:data-pilot-table",attrs,&|k|k=="table:buttons",&mut out);
+        attr("table:buttons",&buttons.join(" "),&mut out);
+        out.push('>');
+        out.push_str(&fields);
+        out.push_str("</table:data-pilot-table>");
+        copied=reader.pos();
+    }
+    out.push_str(&xml[copied..]);
+    Ok(out)
+}
+
 fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String> {
     let mut definitions = String::new();
     let mut pivots: Vec<_> = wb.resized_pivots.iter().filter_map(|(name, edit)| Some((name, edit, edit.created.as_ref()?))).collect();
@@ -7660,6 +7763,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_row_layout(content, styles, wb)?;
     let content = apply_pivot_targets(content, wb)?;
     let content = apply_created_pivots(content, wb)?;
+    let content = save_measure_fields(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;

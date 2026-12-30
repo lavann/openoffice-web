@@ -593,6 +593,7 @@
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
     $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
+    $('editMeasures').hidden = !pivots.length;
     $('goPivot').hidden = !pivots.length;
     pivotMenu.onchange = () => { $('goPivot').disabled = !reportViews[Number(pivotMenu.value)]; };
     pivotMenu.onchange();
@@ -3895,7 +3896,7 @@
   async function refreshNativePivotMeasures(pivot, input, output, current) {
     if (!output) throw new Error('The saved pivot needs an editable output range.');
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
-    if (pivot.multiAxis) return refreshNestedMeasures(pivot,input,output,current);
+    if (pivot.multiAxis || pivot.editedMeasures) return refreshNestedMeasures(pivot,input,output,current);
     const measures = pivot.measures;
     const across = pivot.dataAxis === 'column';
     const dataFirst = pivot.dataFirst;
@@ -7495,8 +7496,128 @@
       }];
     });
     authored.sort((left, right) => comparePivotLabels(left.name, right.name));
-    return [...(display?.pivots || []), ...authored];
+    return [...(display?.pivots || []), ...authored].map(pivot => {
+      const selection = info.pivotMeasures?.find(([name])=>name===pivot.name);
+      if (!selection) return pivot;
+      const layout = effectiveAxes(pivot);
+      return { ...layout, measures:selection[2].map(([name,index])=>({name,method:pivotMethods[index]})),
+        dataAxis:selection[1]?'column':'row',dataFirst:false, editedMeasures:true };
+    });
   }
+
+  function effectiveAxes(pivot) {
+    const edit=info.resizedPivots.find(([name])=>name===pivot.name);
+    const fields=edit?.[7] || pivot.fields;
+    const extra=edit?.[9];
+    const multiAxis=extra ? (extra.some(Boolean) ? {
+      rows:[fields[0],extra[0]].filter(Boolean), columns:[fields[1],extra[1]].filter(Boolean),
+    } : null) : pivot.multiAxis;
+    const changed=info.pivotTotals?.find(([name])=>name===pivot.name);
+    const grandTotals=changed ? {bottom:changed[1],right:changed[2]} : pivot.grandTotals;
+    const page=edit?.[8] ? edit[8][1] : pivot.page;
+    return {...pivot,fields,multiAxis,grandTotals,page,method:pivotMethods[edit?.[6]] || pivot.method};
+  }
+
+  const measureDialog=$('measureDialog'), measureRows=$('measureRows'), measureAxis=$('measureOrientation');
+  $('measureCancel').onclick=()=>measureDialog.close();
+  $('editMeasures').onclick=async()=>{
+    try {
+      await finishEdit();
+      const index=Number($('pivots').value), version=documentVersion;
+      const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
+      if (!output || pivot.singleAxis || pivot.page || pivot.showFilter || info.sheets[output.source].protected) {
+        throw new Error('Choose an editable two-axis report without a page filter or filter heading.');
+      }
+      const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
+      const categories=[...axes.rows,...axes.columns];
+      if (pivot.fieldValueSort?.size || categories.some(name=>pivot.fieldSubtotals?.get(name)?.length)) {
+        throw new Error('Use a report without field subtotals or sorting by measure.');
+      }
+      const source=pivot.createdSource || currentLocalRange(pivot.source);
+      const cells=new Map();
+      await screenCells(source.source,source.r,source.c,1,source.width,cells,true);
+      if (version!==documentVersion) return;
+      const headers=Array.from({length:source.width},(_,i)=>cells.get(source.r*MAX_COL+source.c+i)?.text);
+      const available=headers.filter((name,i)=>name && !categories.includes(name) &&
+        headers.indexOf(name)===i && headers.lastIndexOf(name)===i && !/[\r\n\t\0]/.test(name));
+      if (available.length<2) throw new Error('The pivot source needs at least two distinct value columns.');
+      const saved=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+      if (saved.length>8 || saved.some(m=>!available.includes(m.name)) ||
+          new Set(saved.map(m=>m.name)).size!==saved.length) throw new Error('Use two to eight distinct source fields.');
+      const status=$('measureStatus'), apply=$('measureApply'), add=$('measureAdd');
+      $('measureSource').textContent=pivot.name+' · '+axes.rows.join(' / ')+' × '+axes.columns.join(' / ');
+      measureAxis.value=pivot.dataAxis==='column'?'column':'row';
+      measureRows.replaceChildren();
+      const entries=()=>Array.from(measureRows.children, row=>({
+        name:row.children[0].value, method:row.children[1].value,
+      }));
+      function sync() {
+        const selected=entries();
+        const ok=selected.length>=2 && new Set(selected.map(i=>i.name)).size===selected.length;
+        apply.disabled=!ok;
+        add.disabled=selected.length>=Math.min(8,available.length);
+        for (const [i,row] of Array.from(measureRows.children).entries()) {
+          row.children[0].setAttribute('aria-label','Value field '+(i+1));
+          row.children[1].setAttribute('aria-label','Aggregation '+(i+1));
+          row.children[2].disabled=selected.length<=2;
+          row.children[2].setAttribute('aria-label','Remove '+selected[i].name);
+        }
+        status.classList.toggle('error',!ok);
+        status.textContent=ok ? selected.length+' measures. The report will resize in place.' : 'Choose a different field for each measure.';
+      }
+      function append(item) {
+        const row=document.createElement('div'), field=document.createElement('select');
+        const method=document.createElement('select'), remove=document.createElement('button');
+        field.replaceChildren(...available.map(name=>new Option(name,name)));
+        field.value=item?.name || available.find(name=>!entries().some(m=>m.name===name));
+        method.replaceChildren(...pivotMethods.map(name=>new Option(name==='Count'?'Count numbers':name,name)));
+        method.value=item?.method || 'Sum';
+        remove.type='button';
+        remove.textContent='×';
+        remove.onclick=()=>{row.remove();sync();};
+        field.onchange=method.onchange=sync;
+        row.append(field,method,remove);
+        measureRows.append(row);
+      }
+      saved.forEach(append);
+      if (saved.length===1) append();
+      add.onclick=()=>{append();sync();};
+      sync();
+      $('measureForm').onsubmit=async event=>{
+        event.preventDefault();
+        if (apply.disabled || version!==documentVersion) return;
+        const measures=entries(), dataAxis=measureAxis.value;
+        const current=()=>version===documentVersion && measureDialog.open;
+        apply.disabled=true;
+        measureRows.inert=measureAxis.disabled=add.disabled=true;
+        try {
+          const result=await measureReport({...pivot,measures,dataAxis},source,current);
+          if (!result || !current()) return;
+          const {source:target,r,c,bottom,right}=output;
+          const end=r+result.length-1,last=c+result[0].length-1;
+          if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
+          const report=result.map(row=>row.join('\t')).join('\n');
+          const data=enc.encode([pivot.name,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+          const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
+            source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
+          if (reply.result<0) throw new Error(reply.text);
+          await refresh();
+          measureDialog.close();
+          scroller.focus();
+          say('Updated '+measures.length+' pivot measures.');
+        } catch (error) {
+          status.textContent=error.message;
+          status.classList.add('error');
+        } finally {
+          measureRows.inert=measureAxis.disabled=false;
+          add.disabled=entries().length>=Math.min(8,available.length);
+          apply.disabled=false;
+        }
+      };
+      measureDialog.showModal();
+      measureAxis.focus();
+    } catch (error) { reportError(error); }
+  };
 
   $('refreshPivot').addEventListener('click', async () => {
     try {
