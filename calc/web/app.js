@@ -4943,8 +4943,22 @@
       });
       if (fields.border.value === 'bottom') sample.style.borderBottom = '1px solid ' + fields.edge.value;
     };
+    const examples=$('codeExample');
+    const syncExample=()=>{
+      examples.value=fields.code.value;
+      if (examples.selectedIndex<0) examples.value='';
+    };
+    syncExample();
+    examples.onchange=()=>{
+      if (!examples.value) return;
+      fields.code.value=examples.value;
+      changed.add('code');
+      preview();
+    };
     formatForm.oninput = e => {
+      if (e.target===examples) return;
       const key = e.target.name;
+      if (key==='code') syncExample();
       changed.add(key);
       if ((key === 'wrap' || key === 'fit') && e.target.checked) {
         const other = key === 'wrap' ? 'fit' : 'wrap';

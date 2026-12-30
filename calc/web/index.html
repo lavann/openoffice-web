@@ -698,12 +698,36 @@
   <form id="formatForm">
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
     <div id="codeBox" hidden>
+      <label>Start from an example
+        <select id="codeExample" aria-describedby="codeInstructions">
+          <option value="">Choose a format…</option>
+          <optgroup label="Numbers">
+            <option value="00000">Leading zeros</option>
+            <option value="#,##0.00;[Red](#,##0.00);&quot;–&quot;">Accounting with a dash for zero</option>
+            <option value="0.0%">Percentage</option>
+            <option value="# ?/?">Mixed fraction</option>
+            <option value="0.00E+00">Scientific</option>
+          </optgroup>
+          <optgroup label="Large numbers">
+            <option value="0.0, &quot;k&quot;">Thousands</option>
+            <option value="0.00,, &quot;M&quot;">Millions</option>
+            <option value="0.00,,, &quot;B&quot;">Billions</option>
+          </optgroup>
+          <optgroup label="Date and time">
+            <option value="YYYY-MM-DD">Year, month, day</option>
+            <option value="DD MMM YYYY">Day and short month</option>
+            <option value="HH:MM:SS">Time of day</option>
+            <option value="[HH]:MM:SS">Elapsed hours</option>
+            <option value="[HH]:MM:SS.000">Elapsed milliseconds</option>
+          </optgroup>
+        </select>
+      </label>
       <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
-      <p>Try 00000, 0.0%, 0.0,, "M", # ?/?, DD/MM/YYYY, HH:MM, [HH]:MM:SS.000 or 0.00E+00. Put literal text in quotes.</p>
+      <p id="codeInstructions">Edit the code to adapt the example. Put literal text in quotes. Apply saves the previewed format.</p>
       <p id="fractionNote" role="status" hidden>OpenOffice 4.1.17 may replace the fixed denominator with a variable one. The stored number stays the same.</p>
       <p role="status" id="codeError"></p>
     </div>
-    <div class="format-sample"><span id="formatSample"></span></div>
+    <div class="format-sample"><span id="formatSample" role="status" aria-label="Format preview" aria-atomic="true"></span></div>
     <div class="format-grid">
       <fieldset><legend>Numbers</legend>
         <label>Category<select name="number">

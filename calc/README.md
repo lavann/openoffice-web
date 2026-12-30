@@ -292,6 +292,14 @@ neighbouring value or another array. Undo restores the previous formula
 and its whole range. Delete clears the full selection in one undoable
 step. Clearing only part of a native array is blocked.
 
+## Start from a format example
+
+Select a range, press **Ctrl+1** and choose **Custom code**. Pick an
+example, check the preview against the first cell and edit the code if
+needed. **Apply** formats the range. **Cancel** keeps the existing styles.
+The examples include dates, elapsed time, fractions, large numbers and
+an accounting format that shows zero as a dash.
+
 ## Show elapsed time
 
 For durations longer than a day, use **Format Cells → Custom code**.

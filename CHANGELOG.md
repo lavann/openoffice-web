@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Start from a custom format example](calc/README.md#start-from-a-format-example)
+  with an accessible live preview while editing the code.
+
 - [Display fractional seconds](calc/README.md#show-elapsed-time)
   in custom clock and elapsed-time codes.
 

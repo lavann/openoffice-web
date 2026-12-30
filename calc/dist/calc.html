@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-B032VOkIqxEtH+5uUSeOrtOoBPOiP+MuqnAQ8iaiK7k=' 'wasm-unsafe-eval'; style-src 'sha256-DpnSIBKCjP7Ge9Eh4S7pgCLFl2UBpa4sqG/5hEyiooc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-RQ78eNN/hlXTM58BaNcfpHF+M8z5fdNz/pAVyUeMq6w=' 'wasm-unsafe-eval'; style-src 'sha256-aBxpusX+myA/bKYrMUQtZvZ8uVCzW1jm0Op8RONxtfI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -433,6 +433,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .author .primary:disabled { opacity: .45; }
 .author fieldset { border: 1px solid #d9e3dd; border-radius: 9px; min-width: 0; margin: 0; padding: 10px 12px; }
 .author legend { color: #196247; font-weight: 650; }
+#codeBox select { width:100%; min-width:0; box-sizing:border-box; }
 #codeBox input { width: 100%; font-family: monospace; }
 #codeBox p { margin: 4px 0 8px; font-size: 12px; }
 #codeError { color: #9b2d18; }
@@ -1331,12 +1332,36 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <form id="formatForm">
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
     <div id="codeBox" hidden>
+      <label>Start from an example
+        <select id="codeExample" aria-describedby="codeInstructions">
+          <option value="">Choose a format…</option>
+          <optgroup label="Numbers">
+            <option value="00000">Leading zeros</option>
+            <option value="#,##0.00;[Red](#,##0.00);&quot;–&quot;">Accounting with a dash for zero</option>
+            <option value="0.0%">Percentage</option>
+            <option value="# ?/?">Mixed fraction</option>
+            <option value="0.00E+00">Scientific</option>
+          </optgroup>
+          <optgroup label="Large numbers">
+            <option value="0.0, &quot;k&quot;">Thousands</option>
+            <option value="0.00,, &quot;M&quot;">Millions</option>
+            <option value="0.00,,, &quot;B&quot;">Billions</option>
+          </optgroup>
+          <optgroup label="Date and time">
+            <option value="YYYY-MM-DD">Year, month, day</option>
+            <option value="DD MMM YYYY">Day and short month</option>
+            <option value="HH:MM:SS">Time of day</option>
+            <option value="[HH]:MM:SS">Elapsed hours</option>
+            <option value="[HH]:MM:SS.000">Elapsed milliseconds</option>
+          </optgroup>
+        </select>
+      </label>
       <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
-      <p>Try 00000, 0.0%, 0.0,, "M", # ?/?, DD/MM/YYYY, HH:MM, [HH]:MM:SS.000 or 0.00E+00. Put literal text in quotes.</p>
+      <p id="codeInstructions">Edit the code to adapt the example. Put literal text in quotes. Apply saves the previewed format.</p>
       <p id="fractionNote" role="status" hidden>OpenOffice 4.1.17 may replace the fixed denominator with a variable one. The stored number stays the same.</p>
       <p role="status" id="codeError"></p>
     </div>
-    <div class="format-sample"><span id="formatSample"></span></div>
+    <div class="format-sample"><span id="formatSample" role="status" aria-label="Format preview" aria-atomic="true"></span></div>
     <div class="format-grid">
       <fieldset><legend>Numbers</legend>
         <label>Category<select name="number">
@@ -9255,8 +9280,22 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       });
       if (fields.border.value === 'bottom') sample.style.borderBottom = '1px solid ' + fields.edge.value;
     };
+    const examples=$('codeExample');
+    const syncExample=()=>{
+      examples.value=fields.code.value;
+      if (examples.selectedIndex<0) examples.value='';
+    };
+    syncExample();
+    examples.onchange=()=>{
+      if (!examples.value) return;
+      fields.code.value=examples.value;
+      changed.add('code');
+      preview();
+    };
     formatForm.oninput = e => {
+      if (e.target===examples) return;
       const key = e.target.name;
+      if (key==='code') syncExample();
       changed.add(key);
       if ((key === 'wrap' || key === 'fit') && e.target.checked) {
         const other = key === 'wrap' ? 'fit' : 'wrap';
