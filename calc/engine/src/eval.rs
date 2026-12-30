@@ -460,6 +460,17 @@ fn boolean(b: bool) -> Result<Arg, u16> {
     Ok(Arg::V(Value::Bool(b)))
 }
 
+fn radix_text(mut n:u64, base:u32, width:usize)->String {
+    let mut reversed=Vec::new();
+    loop {
+        reversed.push(b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[(n%base as u64) as usize] as char);
+        n/=base as u64;
+        if n==0 {break;}
+    }
+    reversed.resize(width.max(reversed.len()),'0');
+    reversed.into_iter().rev().collect()
+}
+
 fn text(s: String) -> Result<Arg, u16> {
     if s.len() > MAX_STRING {
         Err(err::STRING_OVERFLOW)
@@ -2503,6 +2514,53 @@ impl<'a> Ctx<'a> {
                 argc(a, 2, 2)?;
                 let pattern = self.text(&a[1])?;
                 text(value::format_pattern(self.num(&a[0])?, &pattern, self.wb.null_date)?)
+            }
+            Base | Decimal => {
+                argc(a,2,if f==Base {3} else {2})?;
+                let base=self.num(&a[1])?.floor() as u32;
+                if !(2..=36).contains(&base) {return Err(err::ILLEGAL_ARGUMENT);}
+                if f==Base {
+                    let n=self.num(&a[0])?.floor();
+                    let width=self.opt_num(a,2,0.0)?.floor();
+                    if !(0.0..=32767.0).contains(&width) || !(0.0..18446744073709551616.0).contains(&n) {
+                        return Err(err::ILLEGAL_ARGUMENT);
+                    }
+                    return text(radix_text(n as u64,base,width as usize));
+                }
+                let raw=self.text(&a[0])?;
+                let mut digits=raw.trim_start_matches([' ','\t']);
+                if base==16 {
+                    digits=digits.strip_prefix("0x").or_else(||digits.strip_prefix("0X"))
+                        .or_else(||digits.strip_prefix(['x','X'])).unwrap_or(digits);
+                    digits=digits.strip_suffix(['h','H']).unwrap_or(digits);
+                } else if base==2 {digits=digits.strip_suffix(['b','B']).unwrap_or(digits);}
+                let mut value=0.0;
+                for c in digits.chars() {value=value*base as f64+c.to_digit(base).ok_or(err::ILLEGAL_ARGUMENT)? as f64;}
+                num(value)
+            }
+            Bin2Dec | Bin2Oct | Bin2Hex | Oct2Bin | Oct2Dec | Oct2Hex |
+            Hex2Bin | Hex2Dec | Hex2Oct | Dec2Bin | Dec2Oct | Dec2Hex => {
+                let from=match f {Bin2Dec|Bin2Oct|Bin2Hex=>2,Oct2Bin|Oct2Dec|Oct2Hex=>8,Hex2Bin|Hex2Dec|Hex2Oct=>16,_=>10};
+                let to=match f {Dec2Bin|Oct2Bin|Hex2Bin=>2,Dec2Oct|Bin2Oct|Hex2Oct=>8,Dec2Hex|Bin2Hex|Oct2Hex=>16,_=>10};
+                argc(a,1,if to==10 {1} else {2})?;
+                // The sign bit is the highest bit in ten digits of the source base.
+                let value=if from==10 {
+                    self.num(&a[0])?.trunc() as i64
+                } else {
+                    let digits=self.text(&a[0])?;
+                    if digits.len()>10 || !digits.chars().all(|c|c.is_digit(from)) {return Err(err::ILLEGAL_ARGUMENT);}
+                    let n=if digits.is_empty(){0}else{i64::from_str_radix(&digits,from).map_err(|_|err::ILLEGAL_ARGUMENT)?};
+                    let modulus=(from as i64).pow(10);
+                    if n>=modulus/2 {n-modulus} else {n}
+                };
+                if to==10 {return num(value as f64);}
+                let modulus=(to as i64).pow(10);
+                if !(-modulus/2..modulus/2).contains(&value){return Err(err::ILLEGAL_ARGUMENT);}
+                let places=self.opt_num(a,1,1.0)?.trunc() as i32;
+                if !(1..=10).contains(&places) {return Err(err::ILLEGAL_ARGUMENT);}
+                let digits=radix_text(value.rem_euclid(modulus) as u64,to,places as usize);
+                if a.len()>1 && value>=0 && digits.len()>places as usize {return Err(err::ILLEGAL_ARGUMENT);}
+                text(digits)
             }
             Roman => {
                 argc(a, 1, 2)?;
