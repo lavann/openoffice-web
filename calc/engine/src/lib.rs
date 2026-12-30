@@ -787,6 +787,9 @@ pub extern "C" fn wb_info() {
             s.push(']');
             if let Some([r,c])=edit.measure_subtotals {
                 s.push_str(&format!(",[{r},{c}]"));
+            } else if edit.measure_sorts.is_some() {s.push_str(",null");}
+            if let Some([a,b,c,d])=edit.measure_sorts {
+                s.push_str(&format!(",[{a},{b},{c},{d}]"));
             }
             s.push(']');
         }
@@ -1583,7 +1586,16 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let mut measures=Vec::new();
         let mut page=None;
         let mut subtotals=None;
+        let mut sorting=None;
         while let Some(method)=parts.next() {
+            if method=="sorting" {
+                let mut order=[0i8;4];
+                for field in &mut order {
+                    *field=parts.next().and_then(|v|v.parse::<i8>().ok()).ok_or("Invalid pivot sort choice.")?;
+                }
+                sorting=Some(order);
+                continue;
+            }
             if method=="subtotals" {
                 let mut flag=||match parts.next() {
                     Some("1")=>Ok(true),Some("0")=>Ok(false),_=>Err("Invalid subtotal choice."),
@@ -1605,7 +1617,7 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         sync_now(&mut wb);
         ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
             area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
-            &measures,across!=0,page,subtotals,data)
+            &measures,across!=0,page,subtotals,sorting,data)
     })))
 }
 

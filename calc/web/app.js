@@ -3986,6 +3986,21 @@
   // The compound keys must include every active field, even when adjacent
   // labels are blanked in the rendered pivot. Track independent accumulators
   // for each measure so that averages and counts are never sums of sums.
+  function measureSortFields(pivot) {
+    const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
+    return [axes.rows[0],axes.rows[1],axes.columns[0],axes.columns[1]];
+  }
+
+  function measureOrder(pivot) {
+    if (pivot.measureOrder) return pivot.measureOrder;
+    return measureSortFields(pivot).map(name=>{
+      const sort=pivot.fieldValueSort?.get(name);
+      if (!sort) return 0;
+      const index=(pivot.measures || [{name:pivot.fields[2]}]).findIndex(m=>m.name===sort.measure);
+      return index<0 ? 0 : (index+1)*sort.direction;
+    });
+  }
+
   function measureSubtotals(pivot) {
     return pivot.measureSubtotals || [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map(axis=>
       !!(axis?.length>1 && pivot.fieldSubtotals?.get(axis[0])?.[0]==='Auto'));
@@ -4039,7 +4054,7 @@
         }
         const row=rowFields.map(c=>part(cells,r,c)), column=colFields.map(c=>part(cells,r,c));
         const y=pivotPartsKey(row), x=pivotPartsKey(column);
-        if (!groups.has(y)) groups.set(y,{ parts:row, columns:new Map(), totals:fresh() });
+        if (!groups.has(y)) groups.set(y,{ key:y, parts:row, columns:new Map(), totals:fresh() });
         if (!columns.has(x)) columns.set(x,{ key:x, parts:column, totals:fresh() });
         if (groups.size*columns.size*measures.length>5000000)
           throw new Error('The report would exceed five million cells.');
@@ -4049,13 +4064,7 @@
         values.forEach((c,i)=>addPivotObservation(stats[i],part(cells,r,c)));
       }
     }
-    const sort = fields => {
-      const directions=fields.map(f=>pivot.fieldSort?.get(f) ?? 1);
-      const manual=fields.map(f=>pivot.fieldManualSort?.get(f));
-      return (a,b)=>comparePivotParts(a.parts,b.parts,directions,manual);
-    };
-    let ys=[...groups.values()].sort(sort(axes.rows));
-    let xs=[...columns.values()].sort(sort(axes.columns));
+    let ys=[...groups.values()], xs=[...columns.values()];
     const overall=fresh();
     for (const y of ys) for (const [x,stats] of y.columns) {
       stats.forEach((value,i)=>{
@@ -4064,6 +4073,30 @@
         combinePivotStats(overall[i],value);
       });
     }
+    // A sort on an outer field compares the whole group, not the first
+    // child. Every level can use its own measure and direction.
+    const order=measureOrder(pivot);
+    function sort(items,fields,base) {
+      const directions=fields.map((f,i)=>order[base+i] ? 1 : pivot.fieldSort?.get(f) ?? 1);
+      const manual=fields.map((f,i)=>order[base+i]?null:pivot.fieldManualSort?.get(f));
+      const ranks=new Map();
+      for (let i=0;i<fields.length;i++) {
+        const key=order[base+i];
+        if (!key) continue;
+        const index=Math.abs(key)-1;
+        if (!measures[index]) throw new Error('Choose a measure from this report to sort by.');
+        const labels=new Map(items.map(item=>[item.key,item.parts]));
+        const totals=new Map(items.map(item=>[item.key,item.totals[index]]));
+        const weights=pivotAxisValueWeights(labels,totals,fields.map((_,j)=>i===j?Math.sign(key):0),measures[index].method);
+        for (const [group,values] of weights) {
+          if (!ranks.has(group)) ranks.set(group,[]);
+          ranks.get(group)[i]=values[i];
+        }
+      }
+      items.sort((a,b)=>comparePivotParts(a.parts,b.parts,directions,manual,ranks.get(a.key),ranks.get(b.key)));
+    }
+    sort(ys,axes.rows,0);
+    sort(xs,axes.columns,2);
     const [rowTotals,columnTotals]=measureSubtotals(pivot);
     const combine=(target,stats)=>stats.forEach((s,i)=>combinePivotStats(target[i],s));
     if (rowTotals) ys=expandMeasureGroups(ys,members=>{
@@ -4174,7 +4207,7 @@
   async function refreshNativePivotMeasures(pivot, input, output, current) {
     if (!output) throw new Error('The saved pivot needs an editable output range.');
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
-    if (pivot.multiAxis || pivot.editedMeasures || pivot.page) return refreshNestedMeasures(pivot,input,output,current);
+    if (pivot.multiAxis || pivot.editedMeasures || pivot.page || pivot.fieldValueSort?.size) return refreshNestedMeasures(pivot,input,output,current);
     const measures = pivot.measures;
     const across = pivot.dataAxis === 'column';
     const dataFirst = pivot.dataFirst;
@@ -7790,7 +7823,7 @@
       const layout = effectiveAxes(pivot);
       return { ...layout, measures:selection[2].map(([name,index])=>({name,method:pivotMethods[index]})),
         dataAxis:selection[1]?'column':'row',dataFirst:false, editedMeasures:true,
-        measureSubtotals:selection[3] };
+        measureSubtotals:selection[3],measureOrder:selection[4] };
     });
   }
 
@@ -7823,8 +7856,8 @@
         const levels=pivot.fieldSubtotals?.get(name);
         return levels?.length && (fields.length!==2 || i!==0 || levels.length!==1 || levels[0]!=='Auto');
       }));
-      if (pivot.fieldValueSort?.size || unsupported) {
-        throw new Error('Use a report without custom subtotals or sorting by measure.');
+      if (unsupported) {
+        throw new Error('Use a report without custom subtotals.');
       }
       const subtotalControls=[$('measureRowTotals'),$('measureColTotals')];
       const subtotalLabels=[$('measureRowLabel'),$('measureColLabel')];
@@ -7889,8 +7922,37 @@
       const entries=()=>Array.from(measureRows.children, row=>({
         name:row.children[0].value, method:row.children[1].value,
       }));
+      const sortBox=$('measureSortFields'), order=measureOrder(pivot);
+      $('measureSorting').open=order.some(Boolean);
+      sortBox.replaceChildren();
+      const sorts=measureSortFields(pivot).map((name,i)=>{
+        if (!name) return null;
+        const label=document.createElement('label'), select=document.createElement('select');
+        label.append((i<2?'Rows · ':'Columns · ')+name,select);
+        sortBox.append(label);
+        select.id='measureSort'+i;
+        const choice=order[i];
+        if (choice && saved[Math.abs(choice)-1])
+          select.dataset.choice=(choice>0?'+':'-')+saved[Math.abs(choice)-1].name;
+        return select;
+      });
+      function syncSort(selected) {
+        for (const select of sorts) {
+          if (!select) continue;
+          const value=select.dataset.choice ?? select.value;
+          delete select.dataset.choice;
+          select.replaceChildren(new Option('Field order',''));
+          for (const m of selected) {
+            select.add(new Option(m.name+' · low to high','+'+m.name));
+            select.add(new Option(m.name+' · high to low','-'+m.name));
+          }
+          select.value=value;
+          if (select.selectedIndex<0) select.value='';
+        }
+      }
       function sync() {
         const selected=entries();
+        syncSort(selected);
         const ok=selected.length>=2 && new Set(selected.map(i=>i.name)).size===selected.length;
         const clash=selected.some(m=>m.name===pageField.value);
         apply.disabled=!ok || clash || loading;
@@ -7962,14 +8024,20 @@
         measureRows.inert=measureAxis.disabled=add.disabled=pageField.disabled=pageItem.disabled=true;
         try {
           const subtotals=subtotalControls.map(control=>control.checked);
-          const result=await measureReport({...pivot,measures,dataAxis,page,measureSubtotals:subtotals},source,current);
+          const sorting=sorts.map(control=>{
+            const choice=control?.value;
+            if (!choice) return 0;
+            const index=measures.findIndex(m=>m.name===choice.slice(1));
+            return (choice[0]==='+'?1:-1)*(index+1);
+          });
+          const result=await measureReport({...pivot,measures,dataAxis,page,measureSubtotals:subtotals,measureOrder:sorting},source,current);
           if (!result || !current()) return;
           const {source:target,r,c,bottom,right}=output;
           const end=r+result.length-1,last=c+result[0].length-1;
           if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
           const filter=page || pivot.page ? ['page',page?.name || '',page?.selected || ''] : [];
-          const data=enc.encode([pivot.name,...filter,'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+          const data=enc.encode([pivot.name,...filter,'sorting',...sorting.map(String),'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
           const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
           if (reply.result<0) throw new Error(reply.text);
