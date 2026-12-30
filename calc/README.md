@@ -197,6 +197,15 @@ percentage button is also available on narrow screens. Each worksheet
 remembers its zoom until the workbook is closed. Print scale and saved
 column widths stay unchanged.
 
+## Show formulas
+
+Choose **View → Show formulas** or press **Ctrl+grave accent** to see
+formula text instead of results on unprotected sheets. Press the shortcut
+again to return to values. This is a session view. Printing, charts,
+calculations and saved formula results still use the values. Long formulas
+are clipped to the column. Select a cell to read its full expression in
+the formula bar.
+
 ## Trace formulas
 
 Select a cell and choose **Trace** beside the formula bar. **Shift+F7**
