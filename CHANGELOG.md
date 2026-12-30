@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show thousands, millions or billions](calc/README.md#display-large-numbers-in-thousands-or-millions)
+  using trailing commas in custom number formats.
+
 - [Fit the height of selected rows](calc/README.md#fit-row-heights)
   to wrapped lines and formatted values in one undoable action.
 

@@ -776,7 +776,8 @@ const CalcDisplay = (() => {
       const japanese = term.calendar === 'gengou' && /^ja(?:-|$)/i.test(locale);
       const digits = (v, size) => number(v, locale, { minimumIntegerDigits: size, useGrouping: false });
       const time = (regular, total) => digits(fmt.elapsed ? total : regular, term.long ? 2 : 1);
-      const multiplier = Number.isFinite(term.factor) ? term.factor : 1;
+      // ODF display-factor is the divisor (1,000 for one trailing comma).
+      const multiplier = Number.isFinite(term.factor) && term.factor>0 ? 1/term.factor : 1;
       const scaled = magnitude * multiplier * (fmt.type === 'percentage-style' ? 100 : 1);
       if ((fmt.type === 'date-style' || fmt.type === 'time-style') && !Number.isFinite(timestamp.valueOf())) {
         return { text: fallback };
@@ -857,7 +858,7 @@ const CalcDisplay = (() => {
     }
     if (!parts.length) return { text: fallback };
     const percent = fmt.type === 'percentage-style' && fmt.terms.find(term => term.type === 'number');
-    const roundedZero = percent && magnitude * (Number.isFinite(percent.factor) ? percent.factor : 1) * 100
+    const roundedZero = percent && magnitude / (Number.isFinite(percent.factor) && percent.factor>0 ? percent.factor : 1) * 100
       < 0.5 / 10 ** percent.decimals;
     const sign = value < 0 && !negativeSection && !roundedZero && /^(number|percentage|currency)-style$/.test(fmt.type)
       || value < 0 && fmt.elapsed ? '-' : '';

@@ -299,6 +299,13 @@ Enter `[HH]:MM:SS` for total hours, `[MM]:SS` for total minutes or
 `[SS]` for total seconds. A value of 1.5 days displays as 36:00:00,
 2160:00 or 129600. An ordinary clock code still wraps at midnight.
 
+## Display large numbers in thousands or millions
+
+In **Format Cells → Custom code**, a trailing comma divides the displayed
+number by a thousand. Two commas show millions and three show billions.
+For example, `0.00,, "M"` displays 2,500,000 as 2.50 M. Use quoted
+text for the unit. The formula bar and calculations retain the full value.
+
 ## Display fractions
 
 Open **Format Cells** with **Ctrl+1**, choose **Custom code** and enter

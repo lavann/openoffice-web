@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-QB1W1juVMV/rT3Ol/rzIsuuMwLI9R0pnhZ2Ce1MTngY=' 'wasm-unsafe-eval'; style-src 'sha256-DpnSIBKCjP7Ge9Eh4S7pgCLFl2UBpa4sqG/5hEyiooc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uNDiMGSgyFw817uILvrWwYsfXKlpjfTJG3Sm6qbU6Ks=' 'wasm-unsafe-eval'; style-src 'sha256-DpnSIBKCjP7Ge9Eh4S7pgCLFl2UBpa4sqG/5hEyiooc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1332,7 +1332,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
     <div id="codeBox" hidden>
       <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
-      <p>Try 00000, 0.0%, # ?/?, DD/MM/YYYY, HH:MM, [HH]:MM:SS or 0.00E+00. Put literal text in quotes.</p>
+      <p>Try 00000, 0.0%, 0.0,, "M", # ?/?, DD/MM/YYYY, HH:MM, [HH]:MM:SS or 0.00E+00. Put literal text in quotes.</p>
       <p id="fractionNote" role="status" hidden>OpenOffice 4.1.17 may replace the fixed denominator with a variable one. The stored number stays the same.</p>
       <p role="status" id="codeError"></p>
     </div>
@@ -2003,7 +2003,7 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
           numeric=true;
           continue;
         }
-        const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?/i.exec(rest);
+        const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?(,*)/i.exec(rest);
         if (number) {
           if (numeric) fail('Only one number is allowed in each section.');
           flush();
@@ -2011,6 +2011,11 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
           if (digits > 20) fail('Choose up to 20 integer places.');
           const fields = { 'number:min-integer-digits': digits, 'number:decimal-places': number[2]?.length || 0 };
           if (number[1].includes(',')) fields['number:grouping'] = true;
+          const scale=number[4].length;
+          if (scale) {
+            if (scale>3 || number[3] || percent) fail('Use one to three trailing commas on a decimal number.');
+            fields['number:display-factor']=1000**scale;
+          }
           if (number[3]) fields['number:min-exponent-digits'] = number[3].length;
           node.append(make(number[3] ? 'number:scientific-number' : 'number:number', fields));
           numeric = true;
@@ -3002,7 +3007,8 @@ const CalcDisplay = (() => {
       const japanese = term.calendar === 'gengou' && /^ja(?:-|$)/i.test(locale);
       const digits = (v, size) => number(v, locale, { minimumIntegerDigits: size, useGrouping: false });
       const time = (regular, total) => digits(fmt.elapsed ? total : regular, term.long ? 2 : 1);
-      const multiplier = Number.isFinite(term.factor) ? term.factor : 1;
+      // ODF display-factor is the divisor (1,000 for one trailing comma).
+      const multiplier = Number.isFinite(term.factor) && term.factor>0 ? 1/term.factor : 1;
       const scaled = magnitude * multiplier * (fmt.type === 'percentage-style' ? 100 : 1);
       if ((fmt.type === 'date-style' || fmt.type === 'time-style') && !Number.isFinite(timestamp.valueOf())) {
         return { text: fallback };
@@ -3083,7 +3089,7 @@ const CalcDisplay = (() => {
     }
     if (!parts.length) return { text: fallback };
     const percent = fmt.type === 'percentage-style' && fmt.terms.find(term => term.type === 'number');
-    const roundedZero = percent && magnitude * (Number.isFinite(percent.factor) ? percent.factor : 1) * 100
+    const roundedZero = percent && magnitude / (Number.isFinite(percent.factor) && percent.factor>0 ? percent.factor : 1) * 100
       < 0.5 / 10 ** percent.decimals;
     const sign = value < 0 && !negativeSection && !roundedZero && /^(number|percentage|currency)-style$/.test(fmt.type)
       || value < 0 && fmt.elapsed ? '-' : '';
