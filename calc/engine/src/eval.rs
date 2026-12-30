@@ -21,9 +21,9 @@ pub struct Ctx<'a> {
 // Display format a formula result takes when the file does not say.
 pub fn result_fmt(e: &Expr) -> Fmt {
     match e {
-        Expr::Func(F::Today | F::Date, _) => Fmt::Date,
+        Expr::Func(F::Today | F::Date | F::DateValue, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
-        Expr::Func(F::Time, _) => Fmt::Time,
+        Expr::Func(F::Time | F::TimeValue, _) => Fmt::Time,
         Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal | F::Rri | F::Intrate | F::Disc | F::YieldDisc | F::TBillYield | F::TBillEq, _) => Fmt::Percent,
         Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb | F::Vdb | F::IsPmt, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
@@ -2644,6 +2644,59 @@ impl<'a> Ctx<'a> {
                 let digits=radix_text(value.rem_euclid(modulus) as u64,to,places as usize);
                 if a.len()>1 && value>=0 && digits.len()>places as usize {return Err(err::ILLEGAL_ARGUMENT);}
                 text(digits)
+            }
+            Arabic => {
+                argc(a,1,1)?;
+                let source=self.text(&a[0])?;
+                let (mut highest,mut sum)=(0,0i64);
+                for symbol in source.chars().rev() {
+                    let part=match symbol.to_ascii_uppercase(){
+                        'M'=>1000,'D'=>500,'C'=>100,'L'=>50,'X'=>10,'V'=>5,'I'=>1,
+                        _=>return Err(err::ILLEGAL_ARGUMENT),
+                    };
+                    sum+=if part<highest {-part} else {part};
+                    highest=highest.max(part);
+                }
+                if !(0..=3999).contains(&sum){return Err(err::ILLEGAL_ARGUMENT);}
+                num(sum as f64)
+            }
+            Clean => {
+                argc(a,1,1)?;
+                text(self.text(&a[0])?.chars().filter(|c|!c.is_control()).collect())
+            }
+            DateValue | TimeValue => {
+                argc(a,1,1)?;
+                let source=self.text(&a[0])?;
+                let value=value::parse_iso_date(source.trim(),self.wb.null_date).map(|v|v.0);
+                if f==DateValue {return num(value.ok_or(err::NO_VALUE)?.floor());}
+                let clock=value::parse_time(source.trim()).or(value).ok_or(err::NO_VALUE)?;
+                num(clock-clock.floor())
+            }
+            SheetNo | Sheets => {
+                argc(a,0,1)?;
+                if a.is_empty() {
+                    return num(if f==Sheets {self.wb.sheets.len() as f64} else {self.sheet as f64+1.0});
+                }
+                if f==Sheets {
+                    if let Expr::Name(name)=&a[0] {
+                        if let (Some(first),Some(last))=(self.wb.named(name),self.wb.name_last_sheet.get(&name.to_uppercase())) {
+                            return num(first.sheet.abs_diff(*last) as f64+1.0);
+                        }
+                    }
+                }
+                match self.eval(&a[0]) {
+                    Arg::R(area)=>num(if f==Sheets {1.0} else {area.sheet as f64+1.0}),
+                    Arg::V(Value::Text(name)) if f==SheetNo=>num(self.wb.sheet_index(&name).ok_or(err::ILLEGAL_ARGUMENT)? as f64+1.0),
+                    Arg::V(Value::Err(code))=>Err(code),
+                    _=>Err(err::ILLEGAL_ARGUMENT),
+                }
+            }
+            Areas | IsRef => {
+                argc(a,1,1)?;
+                let mut items=Vec::new();
+                append_union(&a[0],&mut items);
+                let refs=items.iter().all(|e|matches!(self.eval(e),Arg::R(_)));
+                if f==IsRef {boolean(refs)} else if refs {num(items.len() as f64)} else {Err(err::ILLEGAL_ARGUMENT)}
             }
             Roman => {
                 argc(a, 1, 2)?;
