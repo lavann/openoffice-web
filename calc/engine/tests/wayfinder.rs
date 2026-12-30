@@ -6580,3 +6580,22 @@ fn s13_array_conversions_keep_text_distinct_from_values_and_errors_local() {
     assert_eq!(show(&loaded,"G2"),"5");
     assert_eq!(show(&loaded,"H2"),"E");
 }
+
+#[test]
+fn s13_calendar_arrays_observe_leap_days_and_day_count_basis() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","2023"),("A2","2024"),("A3","2025")] {set(&mut wb,a,v);}
+    for (i,f) in ["=DATE(A1:A3;2;1)","=EOMONTH(B1:B3;0)","=DAYS(C1:C3;B1:B3)",
+        "=DAYSINMONTH(B1:B3)","=DAYSINYEAR(B1:B3)","=ISLEAPYEAR(B1:B3)","=EDATE(B1:B3;1)",
+        "=DAYS360(B1:B3;H1:H3;1)","=MONTHS(B1:B3;H1:H3;0)","=YEARS(B1:B3;H1:H3;1)"].iter().enumerate(){
+        wb.fill_matrix(0,0,1+i as u32,f).unwrap();
+    }
+    for (a,t) in [("D1","27"),("D2","28"),("E2","29"),("F2","366"),("G3","0"),("I2","30"),("J1","1"),("K3","0")] {
+        assert_eq!(show(&wb,a),t,"{a}");
+    }
+    let mut book=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut book,"A1","2028");
+    assert_eq!(show(&book,"D1"),"28");
+    assert_eq!(show(&book,"E1"),"29");
+    assert_eq!(show(&book,"F1"),"366");
+}

@@ -1702,6 +1702,12 @@ impl<'a> Ctx<'a> {
             | F::Fisher | F::FisherInv | F::Phi
             | F::Even | F::Odd => Some((1, 1)),
             F::Round | F::RoundUp | F::RoundDown | F::Left | F::Right | F::Weekday | F::Log | F::Trunc => Some((1, 2)),
+            F::DaysInMonth | F::DaysInYear | F::IsLeapYear | F::WeeksInYear | F::EasterSunday
+            | F::DateValue | F::TimeValue => Some((1, 1)),
+            F::WeekNumAdd => Some((1, 2)),
+            F::Days | F::EDate | F::EoMonth | F::WeekNum => Some((2, 2)),
+            F::Days360 | F::YearFrac => Some((2, 3)),
+            F::Weeks | F::Months | F::Years => Some((3, 3)),
             F::ValueFn | F::Code | F::Char | F::Arabic | F::Clean => Some((1, 1)),
             F::Roman | F::Dollar => Some((1, 2)),
             F::Fixed => Some((1, 3)),

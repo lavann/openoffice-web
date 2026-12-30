@@ -242,6 +242,14 @@ resolved dynamic ranges. It reports when there are more than 128 links.
 Arrows connect visible cells on the current worksheet. Unresolved external
 references and arbitrary chains are outside this view.
 
+## Calculate dates across a range
+
+Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a
+range. For dates in B1:B3, `=EOMONTH(B1:B3;0)` returns each month end.
+Use a date format for the result cells to display calendar dates instead
+of serial numbers. Day-count conventions and week settings are arguments
+to the individual functions.
+
 ## Convert arrays of text and numbers
 
 Use **Ctrl+Shift+Enter** with VALUE, CODE, CHAR, CLEAN, ROMAN, ARABIC,

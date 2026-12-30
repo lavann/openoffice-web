@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Use calendar functions in explicit arrays](calc/README.md#calculate-dates-across-a-range)
+  for month ends, leap years, week numbers and date differences.
+
 - [Convert whole ranges of text and numbers](calc/README.md#convert-arrays-of-text-and-numbers)
   with eight more functions in explicit array formulas.
 
