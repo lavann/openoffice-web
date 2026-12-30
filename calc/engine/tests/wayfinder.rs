@@ -5068,3 +5068,21 @@ fn package_pictures_keep_their_anchor_and_undo_without_replacing_a_formula() {
     wb.redo().unwrap();
     assert_eq!(wb.pictures.len(),1);
 }
+
+#[test]
+fn a_boolean_validation_formula_sees_the_candidate_and_relative_dependants() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","10");
+    set(&mut wb,"A2","20");
+    set(&mut wb,"B2","12");
+    set(&mut wb,"C2","=B2*2");
+    let target=Area{sheet:0,r1:1,r2:1,c1:1,c2:1};
+    let history=wb.history();
+    assert!(wb.validate_formula(target,"[.B1]>[.A1]",(0,1),"15",false).is_err());
+    assert!(wb.validate_formula(target,"[.B1]>[.A1]",(0,1),"22",false).is_ok());
+    assert!(wb.validate_formula(target,"[.C1]=44",(0,1),"22",false).is_ok());
+    assert!(wb.validate_formula(target,"[.B1]>[.$A$1]",(0,1),"15",false).is_ok());
+    assert_eq!(wb.history(),history);
+    assert_eq!(show(&wb,"C2"),"24");
+    assert!(wb.validate_formula(target,"RAND()",(0,1),"22",false).is_err());
+}

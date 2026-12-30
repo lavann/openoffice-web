@@ -358,6 +358,7 @@
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
     display?.catalog.syncNamed(info.styleDefinitions);
+    info.hasCustomValidation=Object.values(info.validations || {}).some(v=>(Array.isArray(v)?v[0]:v).startsWith('is-true-formula('));
     info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
       [name.toUpperCase(), { source, r, c, height: r2 - r + 1, width: c2 - c + 1 }]));
     for (const item of pictureCache.values()) item.bitmap?.close();
@@ -602,11 +603,32 @@
     return selected;
   }
 
+  function customValidation(rule) {
+    return /^is-true-formula\((.+)\)$/i.exec(rule?.rule || '')?.[1];
+  }
+  function checkPredicate(rule,r,c,input) {
+    const base=validationBase(rule) || {r,c};
+    return send('wb_check_custom',enc.encode([customValidation(rule),input].join('\0')),
+      sheet,r,c,base.r,base.c,Number(rule.allowEmpty));
+  }
+
   async function invalidCells(cells, rows, columns) {
     const invalid = new Set(), pending = [], lists = new Map();
     eachVisibleCell(rows, columns, (row, column, key) => {
       const rule = cellDetails(row, column).validation;
       if (!rule) return;
+      const predicate=customValidation(rule);
+      if (predicate) {
+        if (!cells.has(key)) {
+          if (!rule.allowEmpty) invalid.add(key);
+          return;
+        }
+        const base=validationBase(rule) || {r:row,c:column};
+        const coords=[row,column,row-base.r,column-base.c].join(',');
+        pending.push(send('wb_style_formulas',enc.encode(predicate+'\0'+coords),sheet)
+          .then(reply=>{if (reply.text!=='1') invalid.add(key);}));
+        return;
+      }
       const numeric = /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule);
       const temporal = /cell-content-is-(?:date|time)\(\)/.test(rule.rule);
       const length = textLengthCriteria(rule.rule);
@@ -1334,11 +1356,14 @@
     }
     const checkLiteral = !error && (validation?.stop || validation?.advice) &&
       validation.entries?.length && !text.startsWith('=');
-    if ((error && validation.advice) || checkBounds || checkList || checkLiteral) {
+    const checkCustom = !error && (validation?.stop || validation?.advice) && customValidation(validation);
+    if ((error && validation.advice) || checkBounds || checkList || checkLiteral || checkCustom) {
       const target = sheet, version = documentVersion;
       const current = () => version === documentVersion && target === sheet;
       let check;
-      if (checkLiteral) {
+      if (checkCustom) {
+        check = checkPredicate(validation,r,c,text);
+      } else if (checkLiteral) {
         check = send('wb_check_literal_input', enc.encode([text, ...validation.entries].join('\0')),
           target, r, c, Number(validation.allowEmpty));
       } else if (checkList) {
@@ -1354,7 +1379,7 @@
       const decision = error ? askValidation(validation, error) : check.then(({ result, text: failure }) => {
         if (!current()) return false;
         if (result >= 0) return true;
-        if (failure === 'Enter a number within the allowed bounds.' || failure === 'Enter a value from the allowed range.' ||
+        if (failure === 'The validation formula must return TRUE.' || failure === 'Enter a number within the allowed bounds.' || failure === 'Enter a value from the allowed range.' ||
           failure === 'Enter a value from the allowed list.') {
           const message = validityFailureMessage(validation, failure);
           if (validation.advice) return askValidation(validation, message);
@@ -1791,6 +1816,23 @@
     const text = e.clipboardData.getData('text/plain');
     if (!text) return;
     const b = box();
+    // A multi-cell paste can change another candidate's precedents.
+    // Refuse it rather than validate each value against stale neighbours.
+    const inputs=text.replace(/\r?\n$/, '').split(/\r?\n/);
+    if (inputs.length===1 && !inputs[0].includes('\t') && b.r1===b.r2 && b.c1===b.c2 &&
+        customValidation(cellDetails(b.r1,b.c1).validation)) {
+      startEdit(inputs[0],true);
+      await finishEdit();
+      return;
+    }
+    const inputWidth=inputs.reduce((width,line)=>Math.max(width,line.split('\t').length),0);
+    const bottom=Math.max(b.r2,b.r1+inputs.length-1), right=Math.max(b.c2,b.c1+inputWidth-1);
+    if (display?.hasCustomValidation || info.hasCustomValidation) {
+      if ((bottom-b.r1+1)*(right-b.c1+1)>100000) return say('Choose a smaller paste range to verify custom rules.',true);
+      for (let r=b.r1;r<=bottom;r++) for (let c=b.c1;c<=right;c++) {
+        if (customValidation(cellDetails(r,c).validation)) return say('Enter cells with custom validation individually.',true);
+      }
+    }
     if (clip && clip.text === text) {
       // Still the cells we copied, and unchanged since? Then paste the cells themselves.
       const source = clip, request = activeRequest;
@@ -5266,10 +5308,13 @@
     const times = isTime ? temporalValidationCriteria(current.rule, clockTime) : null;
     const listAddress = validityRangeAddress(current?.rule || '');
     const listName = validityListName(current?.rule || '');
-    type.value = isTime ? 'time' : isDate ? 'date' : length ? 'length' : (listAddress || listName) ? 'range'
+    const predicate=customValidation(current);
+    type.value = predicate ? 'predicate' : isTime ? 'time' : isDate ? 'date' : length ? 'length' : (listAddress || listName) ? 'range'
       : current?.entries?.length ? 'list' : current?.rule.includes('decimal-number') ? 'decimal' : 'whole';
     list.value = current?.entries?.join('\n') || '';
     const base = current ? validationBase(current) : null;
+    const customInput=$('validationCustom');
+    customInput.value=predicate ? await validationBoundLabel(predicate,base,range) : '';
     const liveList = validityRange(current, range.r1, range.c1, true);
     relativeList.checked = !!isRelativeList(listAddress);
     listRange.value = relativeList.checked
@@ -5292,7 +5337,9 @@
     status.textContent = '';
     function updateCriteriaControls() {
       const formulaMode = temporal() && formulaLimits.checked;
-      const otherInput = ['list', 'range'].includes(type.value) || (temporal() && !formulaMode);
+      $('validationCustomLabel').hidden = type.value !== 'predicate';
+      customInput.disabled = type.value !== 'predicate';
+      const otherInput = ['list', 'range','predicate'].includes(type.value) || (temporal() && !formulaMode);
       $('validationBounds').hidden = otherInput;
       $('validationBoundsHint').hidden = !numeric() && !formulaMode;
       $('validationFormulaLimitsLabel').hidden = !temporal();
@@ -5330,7 +5377,18 @@
     let rule = '';
     $('validationForm').onsubmit = async event => {
       if (event.submitter?.value !== 'apply') return;
-      if (type.value === 'list') {
+      if (type.value === 'predicate') {
+        event.preventDefault();
+        const source=customInput.value.trim().replace(/^=/,'');
+        if (!source) {status.textContent='Enter a formula that returns TRUE or FALSE.';return;}
+        try {
+          const converted=await ruleFormula(source,false);
+          if (!dialog.open || version!==documentVersion) return;
+          if (/\b(?:RAND|TODAY|NOW)\(/i.test(converted)) throw new Error('Use a non-volatile formula.');
+          rule='is-true-formula('+converted+')';
+          dialog.close('apply');
+        } catch(error) {status.textContent=error.message;}
+      } else if (type.value === 'list') {
         const entries = list.value.split(/\r?\n/).filter(Boolean);
         if (!entries.length) {
           status.textContent = 'Enter at least one allowed value.';

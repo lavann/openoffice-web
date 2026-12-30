@@ -539,7 +539,12 @@
       <option value="length">Text length</option>
       <option value="date">Date</option>
       <option value="time">Time</option>
+      <option value="predicate">Custom formula</option>
     </select></label>
+    <label id="validationCustomLabel" hidden>Must be true
+      <input type="text" id="validationCustom" maxlength="1024" placeholder="=B2&gt;A2" autocomplete="off">
+      <small>Apache OpenOffice 4.1.17 may open this rule as Any and allow all entries.</small>
+    </label>
     <label id="validationFormulaLimitsLabel" hidden><input id="validationFormulaLimits" type="checkbox"> Use formula or cell limits</label>
     <label id="validationComparisonLabel">Condition <select id="validationComparison">
       <option value="between">Between</option><option value="outside">Not between</option>

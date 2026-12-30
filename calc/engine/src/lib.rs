@@ -824,6 +824,19 @@ pub unsafe extern "C" fn wb_validation_formula(from_file: u32, rows: i32, cols: 
     }))
 }
 
+/// Check a proposed edit in a private calculation state before committing.
+/// # Safety
+/// A NUL separates the OpenFormula predicate from the UTF-8 entry.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_custom(sheet:u32,row:u32,col:u32,base_row:u32,base_col:u32,allow_empty:u32,
+    ptr:*const u8,len:usize) -> i32 {
+    count_or_error(WB.with(|w| {
+        let (predicate,candidate)=input(ptr,len).split_once('\0').ok_or("Missing validation formula.")?;
+        w.borrow().validate_formula(area(sheet,row,col,row,col),predicate,(base_row,base_col),candidate,allow_empty!=0)?;
+        Ok(0)
+    }))
+}
+
 /// Evaluates the OpenFormula predicates used by conditional styles in the viewport.
 /// # Safety
 /// The UTF-8 buffer alternates NUL-separated formulas and blocks of target rows.
