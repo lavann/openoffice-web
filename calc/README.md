@@ -497,7 +497,7 @@ Numeric choices use the underlying number. For example, a year stored as
 for the closest match with OpenOffice.
 
 Choose separate source columns with unique headings for the categories,
-measures and filters. Reports with a visible filter heading or only one
+measures and filters. Reports with only one
 category axis still have restrictions.
 
 ## Show multiple measures
@@ -529,7 +529,7 @@ and choose a calculation. **Add function** lets you display several in
 order. Use the arrows to move them. **Automatic** follows the aggregation
 of each measure and is available when one function remains. Custom
 calculations include count, average, extrema, product, variance and
-standard deviation. Filter headings are still restricted. Use **Undo** to reverse a layout change. To keep a
+standard deviation. Use **Undo** to reverse a layout change. To keep a
 single value, remove the extra measure with **×**. The remaining name
 appears above the report. You can still set group calculations on both
 axes, sort by the value, change totals and save the report. Choose **Add
@@ -586,7 +586,15 @@ When a report shows several measures down rows or across columns, each
 measure has a bold grand total. The active cell description identifies
 the report, the grand total and its measure where the total specifies
 one. Page selections appear above the report frame. This presentation
-applies to supported two-axis reports without a filter button.
+applies to supported two-axis reports.
+
+## Keep the Filter heading
+
+For supported saved layouts, **Page fields** and **Measures** keep the
+OpenOffice **Filter** heading above the page selections and leave a
+blank line before the data. The heading is a label in the browser.
+Choose page items in **Page fields**. A separate source filter expression
+inside the pivot definition is still unsupported.
 
 ## Read group subtotals
 

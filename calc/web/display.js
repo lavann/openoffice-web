@@ -428,16 +428,12 @@ const CalcDisplay = (() => {
       }));
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
-        if (!dataLayout || unsupportedSubtotal ||
-            !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
+        if (!dataLayout || unsupportedSubtotal) return [];
       }
-      if (measures.length > 1 && (pages.length && (unsupportedSubtotal ||
-        !['false','0'].includes(attr(table,'table','show-filter-button'))) || !rowAxis || !columnAxis
+      if (measures.length > 1 && (pages.length && unsupportedSubtotal || !rowAxis || !columnAxis
         || !['row', 'column'].includes(dataAxis))) return [];
-      if (measures.length>1 && fieldValueSort.size && !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
       const pageFields=pages.map(field=>({name:name(field),selected:attr(field,'table','selected-page') || null}));
       if (pageFields.length>1 && (!rowAxis || !columnAxis || unsupportedSubtotal ||
-          !['false','0'].includes(attr(table,'table','show-filter-button')) ||
           pageFields.some(field=>!field.name) || new Set(pageFields.map(f=>f.name)).size!==pageFields.length)) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{

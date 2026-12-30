@@ -4457,7 +4457,8 @@
     });
     if (pages.length && !ys.length) throw new Error('No source rows match the selected page. Choose another item.');
     const width = rowFields.length+Number(multiple && !across)+(xs.length+Number(right))*(across?measures.length:1);
-    const height = (pages.length?pages.length+2:1)+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
+    const buttons=pages.length+Number(!!pivot.showFilter);
+    const height = (buttons?buttons+2:1)+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
     if (width>MAX_COL || height>MAX_ROW || width*height>5000000) throw new Error('The pivot exceeds the worksheet limits.');
     const text = value => value ? 't'+value : '';
     const blank = ()=>Array(width).fill('');
@@ -4513,13 +4514,18 @@
     if (!multiple) caption[0]=text(namesOfValues[0]);
     above.forEach((name,i)=>{if (i+left.length<width) caption[left.length+i]=text(name);});
     const result=[];
+    if (pivot.showFilter) {
+      const filter=blank();
+      filter[0]=text('Filter');
+      result.push(filter);
+    }
     for (const page of pages) {
       const filter=blank();
       filter[0]=text(page.name);
       filter[1]=page.numeric?'n'+page.selected:text(page.selected ?? '- all -');
       result.push(filter);
     }
-    if (pages.length) result.push(blank());
+    if (buttons) result.push(blank());
     result.push(caption);
     for (let level=0;level<above.length;level++) {
       const header=blank();
@@ -8665,7 +8671,8 @@
     const across=!!measures && pivot.dataAxis==='column';
     const down=!!measures && !across;
     const pages=activePages(effectiveAxes(pivot)).length;
-    const top=r+(pages ? pages+1 : 0);
+    const buttons=pages+Number(!!pivot.showFilter);
+    const top=r+(buttons ? buttons+1 : 0);
     const bottom=r+height-1, right=c+width-1;
     // Data occupies one field, but each measure gets its own grand total.
     const totalRow=totals.bottom ? bottom-(down ? measures.length-1 : 0) : bottom+1;
@@ -8674,12 +8681,12 @@
     return { name:pivot.name, source, r, c, bottom, right, top, totalRow, totalColumn,
       levels:levels+Number(down),depth:depth+Number(across),measures,across,
       groups,header:measures || groups ? top+depth+Number(across) : undefined,
-      first:edit?.[7]?.[0] || pivot.fields[0], framed:!pivot.singleAxis && (!measures || !pivot.showFilter) };
+      first:edit?.[7]?.[0] || pivot.fields[0], showFilter:pivot.showFilter, framed:!pivot.singleAxis };
   }
   // Match complete, saved subtotal captions only in the outer category
   // slot. A group with a populated inner field is a category, not a total.
   function reportGroups(pivot,measures,across) {
-    if (pivot.showFilter || !pivot.multiAxis) return null;
+    if (!pivot.multiAxis) return null;
     const axes=measureSubtotals(pivot).map((functions,axis)=>{
       if (!functions.length) return null;
       const data=!!measures && Boolean(axis)===across;
@@ -8737,6 +8744,10 @@
     const v=reportAt(row,col);
     if (!v || info.cellFormats?.[sheet*2**32+col*MAX_ROW+row]) return style;
     if (row<v.top) {
+      if (v.showFilter && row===v.r) {
+        if (col!==v.c) return style;
+        return {...style,borderBottom:style.borderBottom ?? reportLine,borderRight:style.borderRight ?? reportLine};
+      }
       if (row===v.top-1 || col!==v.c+1) return style;
       return {...style,borderTop:style.borderTop ?? reportLine,borderBottom:style.borderBottom ?? reportLine,
         borderLeft:style.borderLeft ?? reportLine,borderRight:style.borderRight ?? reportLine};
@@ -8825,8 +8836,8 @@
       await finishEdit();
       const version=documentVersion,index=Number($('pivots').value);
       const entry=workbookPivots()[index], output=reportViews[index];
-      if (!entry || !output || entry.singleAxis || entry.showFilter || info.sheets[output.source].protected) {
-        throw new Error('Choose an editable two-axis report without a filter heading.');
+      if (!entry || !output || entry.singleAxis || info.sheets[output.source].protected) {
+        throw new Error('Choose an editable two-axis report.');
       }
       const pivot=effectiveAxes(entry);
       const source=pivot.createdSource || currentLocalRange(pivot.source);
@@ -9007,8 +9018,8 @@
       const pageSummary=$('measureActivePages');
       pageSummary.hidden=!multiplePages;
       pageSummary.textContent=fixedPages.map(p=>p.name+' · '+(p.selected ?? 'All items')).join(' / ');
-      if (!output || pivot.singleAxis || pivot.showFilter || info.sheets[output.source].protected) {
-        throw new Error('Choose an editable two-axis report without a filter heading.');
+      if (!output || pivot.singleAxis || info.sheets[output.source].protected) {
+        throw new Error('Choose an editable two-axis report.');
       }
       const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
       const categories=[...axes.rows,...axes.columns];
