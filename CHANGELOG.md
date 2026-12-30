@@ -43,6 +43,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Use rounding, factorials and number bases in arrays](calc/README.md#round-and-convert-numeric-arrays).
+
 - [Use calendar functions in explicit arrays](calc/README.md#calculate-dates-across-a-range)
   for month ends, leap years, week numbers and date differences.
 

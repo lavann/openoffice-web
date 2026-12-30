@@ -6599,3 +6599,24 @@ fn s13_calendar_arrays_observe_leap_days_and_day_count_basis() {
     assert_eq!(show(&book,"E1"),"29");
     assert_eq!(show(&book,"F1"),"366");
 }
+
+#[test]
+fn s13_rounding_factorials_and_radix_array_functions_compose() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","1"),("A2","2"),("A3","3")] {set(&mut wb,a,v);}
+    for (i,f) in ["=CEILING(A1:A3;2)","=FLOOR(A1:A3;2)","=FACT(A1:A3)","=FACTDOUBLE(A1:A3)",
+        "=QUOTIENT(A1:A3;2)","=MRound(A1:A3;2)","=DELTA(A1:A3;2)","=GESTEP(A1:A3;2)",
+        "=BASE(A1:A3;2;4)","=DECIMAL(J1:J3;2)","=SQRTPI(A1:A3)"].iter().enumerate(){
+        wb.fill_matrix(0,0,1+i as u32,f).unwrap();
+    }
+    for (a,t) in [("B3","4"),("C1","0"),("D3","6"),("E3","3"),("F1","0"),("G3","4"),
+        ("H2","1"),("I3","1"),("J3","0011"),("K2","2")] {assert_eq!(show(&wb,a),t,"{a}");}
+    set(&mut wb,"A2","-1");
+    assert!(matches!(wb.value_at(0,1,3),Value::Err(_)));
+    assert_eq!(show(&wb,"D3"),"6");
+    wb.undo().unwrap();
+    let mut book=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut book,"A2","5");
+    assert_eq!(show(&book,"D2"),"120");
+    assert_eq!(show(&book,"K2"),"5");
+}
