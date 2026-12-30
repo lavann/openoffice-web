@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Keep all eight main tool groups in view at 1,910 pixels after adding
+  column controls, while retaining the scroll arrows on narrower screens.
+
 - Restore the paste selection and keyboard focus before announcing success,
   so typing the next cell address immediately after Paste Special is safe.
 
