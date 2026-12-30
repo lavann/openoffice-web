@@ -327,7 +327,7 @@ const CalcDisplay = (() => {
         listDisplay: ['no', 'sorted-ascending'].includes(listDisplay) ? listDisplay : 'unsorted',
         stop: mode === 'stop',
         advice: (/cell-content-is-(?:(?:whole|decimal)-number|date|time)\(\)/.test(rule)
-          || /^cell-content-(?:is-in-list\(|text-length)/.test(rule))
+          || rule.startsWith('is-true-formula(') || /^cell-content-(?:is-in-list\(|text-length)/.test(rule))
           && (mode === 'warning' || mode === 'information') ? mode : '',
         title: error && attr(error, 'table', 'title'),
       });
@@ -430,6 +430,7 @@ const CalcDisplay = (() => {
     const hasFittedCells = !!needsFullText(defaults.get('table-cell')) ||
       [...definitions.values()].some(definition => needsFullText(definition.props));
     return {
+      hasCustomValidation: [...validations.values()].some(v=>v.rule.startsWith('is-true-formula(')),
       sheets: sheetList, pivots, catalog,
       get hasReferencedConditions() { return hasReferencedConditions || catalog.conditional; },
       get hasTextConditions() { return hasTextConditions || catalog.conditional; },

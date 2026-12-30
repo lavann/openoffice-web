@@ -266,6 +266,19 @@ that a function has no solution.
   source data. **Save chart as ODS** exports grouped values and a linked chart.
   CSV and static ODS snapshots are also available.
 
+## Custom validation
+
+Select B2:B20 and choose **Validation → Custom formula**. Enter
+`=B2>A2` to compare each proposed entry to the cell on its left. Relative
+references start at the selection's top-left cell. Choose a Stop or advisory
+alert. **Mark invalid data** checks existing values. Direct edits and
+single-cell text pastes are checked using an isolated calculation copy
+for workbooks with up to 250,000 populated cells. Enter those cells
+individually when a multi-cell paste would cross a custom rule.
+Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
+same comparison on the test cells but imported the validation as **Any**.
+Do not rely on that version to enforce a custom rule.
+
 ## Validation and comments
 
 **Validation** controls allowed values. Choose a number, date, time, text

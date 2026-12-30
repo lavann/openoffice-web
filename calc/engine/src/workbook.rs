@@ -2462,6 +2462,49 @@ impl Workbook {
         Ok(count)
     }
 
+    fn calculation_copy(&self) -> Workbook {
+        let mut trial = Workbook::empty();
+        trial.sheets = self.sheets.clone();
+        trial.formulas = self.formulas.clone();
+        trial.cell_deps = self.cell_deps.clone();
+        trial.native_arrays = self.native_arrays.clone();
+        trial.iteration = self.iteration;
+        trial.null_date = self.null_date;
+        trial.names = self.names.clone();
+        trial.name_index = self.name_index.clone();
+        trial.name_last_sheet = self.name_last_sheet.clone();
+        trial.unsupported_names = self.unsupported_names.clone();
+        trial.grid_filters = self.grid_filters.clone();
+        trial.line_ops = self.line_ops.clone();
+        trial.row_visibility = self.row_visibility.clone();
+        trial.case_sensitive = self.case_sensitive;
+        trial.criteria_pattern = self.criteria_pattern;
+        trial.criteria_whole_cell = self.criteria_whole_cell;
+        trial.now = self.now;
+        trial
+    }
+
+    pub fn validate_formula(&self, at:Area, predicate:&str, origin:(u32,u32), candidate:&str, allow_empty:bool)
+        -> Result<(),String> {
+        self.check_editable(at.sheet,at.r1,at.c1)?;
+        self.check_array_edit(at)?;
+        if candidate.is_empty() && allow_empty { return Ok(()); }
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+            return Err("Custom validation supports up to 250,000 populated cells.".into());
+        }
+        let parsed=self.compile(predicate,true).map_err(|_|"Cannot evaluate this validation formula.")?;
+        if parsed.has_unsupported() || parsed.is_volatile() {
+            return Err("Choose a supported non-volatile validation formula.".into());
+        }
+        let expr=formula::shifted(&parsed,at.r1 as i64-origin.0 as i64,at.c1 as i64-origin.1 as i64);
+        let mut trial=self.calculation_copy();
+        trial.set_input(at.sheet,at.r1,at.c1,candidate)?;
+        let context=Ctx {wb:&trial,sheet:at.sheet,row:at.r1,col:at.c1};
+        let result=context.final_value(&expr);
+        if matches!(result,Value::Bool(true)) || matches!(result,Value::Num(x) if x.is_finite() && x!=0.0) {Ok(())}
+        else {Err("The validation formula must return TRUE.".into())}
+    }
+
     // Goal Seek works on calculation state only. Trials must not consume an undo
     // step, disturb the random stream, or change a workbook that the user cancels.
     pub fn goal_seek(&self, formula: Area, variable: Area, target: f64) -> Result<(f64, f64), String> {
@@ -2481,24 +2524,7 @@ impl Workbook {
         if self.cell_count() > 250_000 || self.formulas.len() > 250_000 {
             return Err("Goal Seek can preview workbooks with up to 250,000 populated cells.".into());
         }
-        let mut trial = Workbook::empty();
-        trial.sheets = self.sheets.clone();
-        trial.formulas = self.formulas.clone();
-        trial.cell_deps = self.cell_deps.clone();
-        trial.native_arrays = self.native_arrays.clone();
-        trial.iteration = self.iteration;
-        trial.null_date = self.null_date;
-        trial.names = self.names.clone();
-        trial.name_index = self.name_index.clone();
-        trial.name_last_sheet = self.name_last_sheet.clone();
-        trial.unsupported_names = self.unsupported_names.clone();
-        trial.grid_filters = self.grid_filters.clone();
-        trial.line_ops = self.line_ops.clone();
-        trial.row_visibility = self.row_visibility.clone();
-        trial.case_sensitive = self.case_sensitive;
-        trial.criteria_pattern = self.criteria_pattern;
-        trial.criteria_whole_cell = self.criteria_whole_cell;
-        trial.now = self.now;
+        let mut trial = self.calculation_copy();
         if trial.closure_of(&|f| f.expr.is_volatile() || f.expr.has_unsupported() || f.src.is_some())[*id as usize] {
             return Err("Goal Seek needs a supported formula with a stable result.".into());
         }
@@ -2629,6 +2655,7 @@ impl Workbook {
         }
         if rule.alert != ValidationAlert::Stop && !(rule.condition.starts_with("cell-content-is-whole-number()")
             || rule.condition.starts_with("cell-content-is-decimal-number()")
+            || rule.condition.starts_with("is-true-formula(")
             || rule.condition.starts_with("cell-content-is-date()")
             || rule.condition.starts_with("cell-content-is-time()")
             || rule.condition.starts_with("cell-content-text-length")

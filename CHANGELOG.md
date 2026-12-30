@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Require a [custom formula](calc/README.md#custom-validation) to return true
+  before accepting a value, with relative references and invalid-cell marking.
 - Added [local workbook recovery](calc/README.md#recover-an-interrupted-workbook)
   with opt-in copies, restore after reopening and deliberate deletion.
 - Select a [pivot amount](calc/README.md#inspect-a-pivot-total) to inspect
