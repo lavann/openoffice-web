@@ -75,6 +75,19 @@ number-format coverage remains open.
 
 ## Structural edits
 
+[Whole rows and columns](../calc/README.md#saved-scenarios) move scenario
+inputs and their saved ranges. In the top-row example both applications
+kept the intended inputs and linked results. Native OpenOffice also
+included an extra leading blank row in its saved range descriptor.
+Deleting a complete scenario range is refused.
+
+[Individual cell shifts](../calc/README.md#insert-and-delete-individual-cells)
+move the selected strip and its references. A range spanning unaffected
+rows or columns keeps its address. The implementation caps the strip at
+100,000 cells, refuses several structured overlaps and does not remap chart
+source definitions. Use whole rows or columns when these objects depend
+on the moved cells.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be
@@ -308,7 +321,14 @@ Reassign primary fields and add, remove or replace second fields on either axis 
 supported saved layout. Subtotal and grand averages use the source counts, and numeric axis
 labels stay numeric.
 
-Other pivot layouts remain open.
+New reports can [swap their axes](../calc/README.md#rearrange-a-pivot),
+use an unused measure, add a second field on either axis and filter by one
+text page field before their first save. Configure the axes before choosing
+the page filter. Changes to totals and fields undo with the report.
+[Go to](../calc/README.md#locate-a-pivot-report) selects a report on its
+worksheet. On-screen borders and total emphasis do not replace explicit
+cell formatting. Arbitrary nesting, new multi-measure designs and exact
+visual matching remain open.
 
 ## Charts
 
@@ -418,9 +438,19 @@ The comment editor shows saved attribution and preserves the author, date, visib
 placement when the text is edited. Repeated spaces and paragraphs survive the ODS round
 trip.
 
-General formula-based validation criteria and some internal paste paths
-remain open. Conditional formatting changes appearance independently of
-these input constraints.
+[Validation previews](../calc/README.md#paste-into-validated-cells)
+check the proposed block before writing, including recalculated values,
+live bounds and list entries. A regular worksheet copy preserves translated
+formulas. Cut, filtered transfers and Paste Special into validated areas
+have restrictions. The [value picker](../calc/README.md#choose-an-allowed-value)
+filters suggestions and preserves formula-like text. Selection guidance
+and error alerts have separate visibility settings.
+
+In OpenOffice 4.1.17 a custom predicate loaded as Any. We also assigned
+a CUSTOM rule through the native controller, saved in that application
+and reopened there. It again returned Any. This limits native enforcement
+even when direct predicate calculations match. Use a supported numeric or
+list rule for native enforcement when it expresses the required condition.
 
 ## Browser performance
 
