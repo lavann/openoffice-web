@@ -114,6 +114,17 @@ operation can be undone once. Use ordinary Paste for cut cells, filtered rows
 or external clipboard data. Paste Special is limited to 100,000 cells without
 merges or destination validation rules.
 
+## Switch sheets and return to your place
+
+Select a sheet tab to return to its previous range and scroll position
+during this session. Enter `Sheet2.B5` or `'Order history'.B5:D7` in the
+address box to jump to another sheet. Excel-style `Sheet2!B5` also works.
+
+Press **F6** from the grid to focus the tabs. Use **Left**, **Right**,
+**Home** or **End** to switch sheets and **Escape** to return to the grid.
+Ctrl+Page Up and Ctrl+Page Down also work in browsers that pass those keys
+to the page. A new workbook starts with fresh positions.
+
 ## Navigate a data block
 
 Use **Ctrl+Arrow** to move to the end of a populated run. At the end of
