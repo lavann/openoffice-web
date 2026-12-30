@@ -1966,6 +1966,20 @@ pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
     out(WB.with(|w| w.borrow().input_text(sheet as u16, row, col)).into_bytes());
 }
 
+/// Replace one complete, live array as a single history entry.
+/// # Safety
+/// The buffer holds a UTF-8 formula.
+#[no_mangle]
+pub unsafe extern "C" fn wb_replace_matrix(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| {
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid sheet.")?;
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.replace_matrix(Area{sheet,r1,c1,r2,c2},input(ptr,len))
+    }))
+}
+
 /// Returns an XML stream used for display. Reuse the same package reader as load and save.
 #[no_mangle]
 pub extern "C" fn wb_display_xml(part: u32) -> i32 {

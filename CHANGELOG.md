@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit and resize a live array formula](calc/README.md#select-an-array-formula)
+  as a single undoable change.
+
 - [Select the complete array](calc/README.md#select-an-array-formula)
   from any result cell with **Ctrl+/**, the formula bar or Cell details.
 

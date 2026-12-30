@@ -269,8 +269,12 @@ continuous distributions. An invalid argument affects its own result.
 From any result cell press **Ctrl+/** or choose **Array** on the formula
 bar. The selection covers the entire array, including its first cell.
 **Cell details** also shows the range and whether it uses saved results.
-Delete clears the full selection in one undoable step. Clearing only part
-of a native array is blocked.
+To change a live array, select the complete block, press **F2**, edit
+the formula and confirm with **Ctrl+Shift+Enter**. A smaller result clears
+the unused cells. A larger result needs space and will not overwrite a
+neighbouring value or another array. Undo restores the previous formula
+and its whole range. Delete clears the full selection in one undoable
+step. Clearing only part of a native array is blocked.
 
 ## Convert arrays of text and numbers
 
