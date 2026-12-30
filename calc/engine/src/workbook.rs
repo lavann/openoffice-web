@@ -999,7 +999,7 @@ pub(crate) struct ChartOptions {
     pub legend: bool,
     pub grid: bool,
     pub labels: bool,
-    pub trend: bool,
+    pub trend: Option<&'static str>,
     pub error: f64,
 }
 

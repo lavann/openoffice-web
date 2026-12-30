@@ -4522,6 +4522,8 @@
     $('chartXYNote').hidden = kind !== 6;
     $('chartAxisFields').hidden = kind > 4;
     $('chartStatistics').hidden = kind > 1;
+    $('trendTypeField').hidden = kind > 1 || !$('wizardTrend').checked;
+    $('wizardFitSummary').hidden = true;
     $('wizardErrors').disabled = kind > 1;
     $('chartTypeHint').textContent = typeHints[kind];
     const view = $('wizardGraphic'), legend = $('wizardLegendPreview'), sourceLabel = $('wizardSource');
@@ -4580,7 +4582,8 @@
       const axes = kind <= 4, stats = kind <= 1;
       const flags = (rows ? 'r' : '') + (firstRow.checked ? 't' : '') + (firstColumn.checked ? 'l' : '')
         + ($('wizardLegend').checked ? 'v' : '') + (axes && $('wizardGrid').checked ? 'g' : '')
-        + (stats && $('wizardLabels').checked ? 'd' : '') + (stats && $('wizardTrend').checked ? 'f' : '');
+        + (stats && $('wizardLabels').checked ? 'd' : '') + (stats && $('wizardTrend').checked
+          ? ({ linear:'f', logarithmic:'h', exponential:'e', power:'p' })[$('wizardFit').value] : '');
       const title = $('insertChartName').value.trim();
       const data = enc.encode([title, axes ? $('wizardX').value.trim() : '', axes ? $('wizardY').value.trim() : '',
         flags, order.join(','), stats ? $('wizardErrors').value || '0' : '0', ...links].join('\0'));
@@ -4594,6 +4597,15 @@
       const plot = chartPlotState(chart, series);
       if (!plot.values.length || series.some(s => !s.values.some(v => v?.kind === 'n' && v.raw !== ''))) {
         throw new Error('Each included series needs numeric data. Check labels, range and series.');
+      }
+      if (chart.trend) {
+        const fits = series.map(({values},i) => fitSeries(chart.trends[i], values, plot.pointValue));
+        if (fits.some(fit => !fit)) {
+          const positive = ['power','exponential'].includes(chart.trend);
+          throw new Error('Each trendline needs at least two ' + (positive ? 'positive ' : '') + 'values.');
+        }
+        $('wizardFitSummary').textContent = fits.map((fit,i) => series[i].label + ' · ' + fit.summary).join(' | ');
+        $('wizardFitSummary').hidden = false;
       }
       const picture = chartImage(chart, { name: 'Preview' }, series, plot, categories);
       if (!picture) throw new Error('Check the selected values for this chart type.');
@@ -4927,6 +4939,41 @@
     fill();
   }
 
+  // Category charts use one-based position as x. Keep the position of
+  // missing points and filter only values outside the chosen model's domain.
+  function fitSeries(kind, values, pointValue) {
+    if (!['linear','logarithmic','exponential','power'].includes(kind)) return null;
+    const logX = kind === 'logarithmic' || kind === 'power';
+    const logY = kind === 'exponential' || kind === 'power';
+    let n = 0, mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
+    values.forEach((item,i) => {
+      const value = pointValue(item);
+      if (value === null || !Number.isFinite(value) || (logY && value <= 0)) return;
+      const x = logX ? Math.log(i + 1) : i + 1, y = logY ? Math.log(value) : value;
+      n++;
+      const dx = x - mx, dy = y - my;
+      mx += dx/n;
+      my += dy/n;
+      xx += dx*(x - mx);
+      xy += dx*(y - my);
+      yy += dy*(y - my);
+    });
+    if (n < 2 || xx <= 0) return null;
+    const slope = xy/xx, intercept = my - slope*mx;
+    if (![slope,intercept].every(Number.isFinite)) return null;
+    const predict = x => {
+      const y = intercept + slope*(logX ? Math.log(x) : x);
+      return logY ? Math.exp(y) : y;
+    };
+    const measure = v => Number(v.toPrecision(6)).toString();
+    const offset = (intercept < 0 ? ' − ' : ' + ') + measure(Math.abs(intercept));
+    const equation = kind === 'power' ? measure(Math.exp(intercept)) + ' × x^' + measure(slope)
+      : kind === 'exponential' ? measure(Math.exp(intercept)) + ' × exp(' + measure(slope) + 'x)'
+      : measure(slope) + (logX ? ' × ln(x)' : 'x') + offset;
+    const quality = yy > 0 ? ' · R² ' + measure(clamp(xy*xy/(xx*yy),0,1)) : '';
+    return { predict, summary: kind + ' · y = ' + equation + quality + ' · n = ' + n };
+  }
+
   function chartGraphic(chart, object, series, plot, categories = []) {
     const { unit, pointValue, zero, ticks, tickText, count, columns, areaLayers } = plot;
     const canvas = document.createElement('canvas');
@@ -5007,7 +5054,7 @@
     context.restore();
     // Series decorations follow the same point coordinates in the preview,
     // the sheet and the reopened object. Missing values do not enter the fit.
-    if (chart.labels || chart.trend || chart.error) series.forEach(({ values }, index) => {
+    if (chart.labels || chart.trends?.some(Boolean) || chart.error) series.forEach(({ values }, index) => {
       const slot = width / count, barWidth = slot * 0.78 / series.length;
       const px = i => columns ? left + slot * (i + 0.11) + (index + 0.5) * barWidth : pointX(i);
       const points = values.map((v, i) => ({ i, value: pointValue(v) })).filter(p => p.value !== null);
@@ -5031,11 +5078,8 @@
         }
         if (chart.labels) context.fillText(tickText(value), x, y(value + chart.error) - 7, Math.max(12, slot - 2));
       }
-      if (chart.trend && points.length > 1) {
-        const mx = points.reduce((sum, p) => sum + p.i, 0) / points.length;
-        const my = points.reduce((sum, p) => sum + p.value, 0) / points.length;
-        const slope = points.reduce((s, p) => s + (p.i - mx) * (p.value - my), 0) /
-          points.reduce((s, p) => s + (p.i - mx) ** 2, 0);
+      const fit = fitSeries(chart.trends?.[index], values, pointValue);
+      if (fit) {
         context.beginPath();
         context.rect(left, 23, width, 214);
         context.clip();
@@ -5043,8 +5087,16 @@
         context.strokeStyle = colour;
         context.lineWidth = 2;
         context.beginPath();
-        context.moveTo(px(0), y(my - slope * mx));
-        context.lineTo(px(count - 1), y(my + slope * (count - 1 - mx)));
+        const samples = Math.min(512, Math.max(64, count * 2));
+        let drawing = false;
+        for (let i = 0; i <= samples; i++) {
+          const position = (count - 1)*i/samples;
+          const ordinate = y(fit.predict(position + 1));
+          if (!Number.isFinite(ordinate)) { drawing = false; continue; }
+          if (drawing) context.lineTo(px(position), ordinate);
+          else context.moveTo(px(position), ordinate);
+          drawing = true;
+        }
         context.stroke();
       }
       context.restore();
@@ -5576,6 +5628,13 @@
           const legend = document.createElement('p');
           legend.textContent = series.map(item => item.label).join(' \u00b7 ');
           bars.append(canvas, legend, chartDataTable(chart, series, categories, count));
+          series.forEach(({label,values},i) => {
+            const fit = fitSeries(chart.trends?.[i], values, plot.pointValue);
+            if (!fit) return;
+            const note = document.createElement('p');
+            note.textContent = label + ' · ' + fit.summary;
+            bars.append(note);
+          });
           status.textContent = (columns ? 'Column' : chart.area ? 'Area' : 'Line') + ' preview of the first 500 points per series, up to 24 series.';
           return;
         }

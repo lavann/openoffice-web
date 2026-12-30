@@ -580,7 +580,15 @@
           <label><input id="wizardLegend" type="checkbox" checked>Show legend</label>
           <div id="chartStatistics">
             <label><input id="wizardLabels" type="checkbox">Show values</label>
-            <label><input id="wizardTrend" type="checkbox">Linear trendlines</label>
+            <label><input id="wizardTrend" type="checkbox">Trendlines</label>
+            <label id="trendTypeField" hidden>Fit
+              <select id="wizardFit">
+                <option value="linear">Linear</option>
+                <option value="logarithmic">Logarithmic</option>
+                <option value="exponential">Exponential</option>
+                <option value="power">Power</option>
+              </select>
+            </label>
             <label>Fixed error bars (±)<input id="wizardErrors" type="number" min="0" value="0" step="any"></label>
           </div>
         </section>
@@ -589,6 +597,7 @@
         <strong id="wizardTitle"></strong>
         <div id="wizardGraphic"></div>
         <div id="wizardLegendPreview"></div>
+        <p id="wizardFitSummary" hidden></p>
         <p id="wizardSource"></p>
       </div>
     </div>
