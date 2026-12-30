@@ -1052,6 +1052,14 @@ pub(crate) struct TrackedEdit {
     pub accepted: Option<bool>,
 }
 
+pub(crate) enum PasteRule<'a> {
+    Predicate(u32,u32,&'a str),
+    Range(Area),
+    Literal(Vec<&'a str>),
+    Bounds(bool,NumericValidationComparison,&'a str,&'a str),
+    Invalid,
+}
+
 pub struct Workbook {
     pub openoffice_417: bool,
     // (grid lines, zero values). Retain imported defaults separately for undo.
@@ -2934,8 +2942,15 @@ impl Workbook {
     // This path never edits the live document or consumes its undo history.
     pub fn checked_paste_preview(&self, sheet:u16, row:u32, col:u32, text:&str,
         checks:&[(u32,u32,u32,u32,bool,&str)]) -> Result<Vec<u8>,String> {
+        let checks:Vec<_>=checks.iter().map(|&(r,c,br,bc,empty,expr)|
+            (r,c,empty,PasteRule::Predicate(br,bc,expr))).collect();
+        self.check_text_block(sheet,row,col,text,&checks)
+    }
+
+    pub(crate) fn check_text_block(&self, sheet:u16, row:u32, col:u32, text:&str,
+        checks:&[(u32,u32,bool,PasteRule<'_>)]) -> Result<Vec<u8>,String> {
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
-            return Err("Custom validation supports up to 250,000 populated cells.".into());
+            return Err("Batch validation supports up to 250,000 populated cells.".into());
         }
         if text.len()>16<<20 || checks.is_empty() || checks.len()>100_000 {
             return Err("Choose a smaller paste to check the validation rules.".into());
@@ -2955,10 +2970,31 @@ impl Workbook {
         }
         trial.finish_edit();
         let mut flags=Vec::with_capacity(checks.len());
-        for &(r,c,br,bc,empty,expression) in checks {
-            let candidate=inputs.get(&(r,c)).ok_or("A validation target is outside the pasted data.")?;
+        let mut lists=std::collections::BTreeMap::new();
+        let mut budget=1_000_000u64;
+        for &(r,c,empty,ref condition) in checks {
+            let candidate=*inputs.get(&(r,c)).ok_or("A validation target is outside the pasted data.")?;
             let at=Area{sheet,r1:r,c1:c,r2:r,c2:c};
-            let ok=empty && candidate.is_empty() || trial.predicate_holds(at,expression,(br,bc))?;
+            let ok=empty && candidate.is_empty() || match condition {
+                PasteRule::Predicate(br,bc,expression) => trial.predicate_holds(at,expression,(*br,*bc))?,
+                PasteRule::Invalid => false,
+                PasteRule::Bounds(whole,op,lower,upper) => trial.check_input_in_numeric_bounds(
+                    sheet,r,c,candidate,lower,upper,*whole,empty,*op).is_ok(),
+                PasteRule::Literal(choices) => trial.check_input_in_literal_list(
+                    sheet,r,c,candidate,&choices.join("\0"),empty).is_ok(),
+                PasteRule::Range(a) => {
+                    let key=(a.sheet,a.r1,a.c1,a.r2,a.c2);
+                    if let std::collections::btree_map::Entry::Vacant(entry)=lists.entry(key) {
+                        let mut choices=std::collections::HashSet::new();
+                        for item in trial.range_list_values(*a)? {
+                            budget=budget.checked_sub(1).ok_or("Choose a smaller set of validation lists.")?;
+                            if let Some(value)=RangeListValue::from(item) { choices.insert(value); }
+                        }
+                        entry.insert(choices);
+                    }
+                    trial.list_input_value(sheet,candidate).is_some_and(|v|lists[&key].contains(&v))
+                }
+            };
             flags.push(if ok { b'1' } else { b'0' });
         }
         Ok(flags)

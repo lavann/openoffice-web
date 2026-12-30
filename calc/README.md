@@ -664,6 +664,15 @@ Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
 same comparison on the test cells but imported the validation as **Any**.
 Do not rely on that version to enforce a custom rule.
 
+## Paste into validated cells
+
+Plain-text paste checks live cell limits, formula-based bounds, range lists
+and fixed choices against the proposed data. A list or limit changed by
+the same paste takes effect before the other inputs are checked. Stop
+rules reject the entire block. A warning or information alert asks once
+for the block. Accepted changes undo as one step. These checks do not
+cover every internal cut, copy or Paste Special operation.
+
 ## Input help
 
 Select a range and open **Validation → Input help**. Enable the selection

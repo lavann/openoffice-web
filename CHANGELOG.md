@@ -33,6 +33,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Validate pasted limits and lists](calc/README.md#paste-into-validated-cells)
+  using the new source values before committing a multi-cell edit.
+
 - [Insert or delete cells](calc/README.md#insert-and-delete-individual-cells)
   without shifting the entire worksheet, with reference updates and undo.
 
