@@ -155,6 +155,7 @@ pub struct Sheet {
     pub name: String,
     pub cols: Vec<Column>,
     pub protected: bool,
+    pub(crate) unlocked: Vec<Area>,
     pub(crate) scenario: Option<Scenario>,
     pub protection_key: Option<String>,
     pub(crate) frozen_rows: u32,
@@ -173,6 +174,7 @@ impl Sheet {
             cols: Vec::new(),
             hidden: Vec::new(),
             protected: false,
+            unlocked: Vec::new(),
             scenario: None,
             protection_key: None,
             frozen_rows: 0,
@@ -1769,6 +1771,31 @@ impl Workbook {
         }
     }
 
+    // Sheet-wide actions always use check_editable. Only content edits can
+    // use the narrower, explicitly unlocked rectangles in an imported ODS.
+    pub(crate) fn check_input_cell(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
+        let sh = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
+        if sh.protected && row < MAX_ROW && col < MAX_COL {
+            // Import appends row runs in sheet order, with sorted columns.
+            let at = sh.unlocked.partition_point(|a| a.r2 < row || (a.r1 <= row && a.c2 < col));
+            if sh.unlocked.get(at).is_some_and(|a| a.contains(row, col)) { return Ok(()); }
+        }
+        self.check_editable(sheet, row, col)
+    }
+
+    pub(crate) fn check_input_range(&self, area:Area) -> Result<(),String> {
+        let sh = self.sheets.get(area.sheet as usize).ok_or("No such sheet.")?;
+        if !sh.protected { return self.check_editable(area.sheet,area.r2,area.c2); }
+        if area.r1>area.r2 || area.c1>area.c2 || area.r2>=MAX_ROW || area.c2>=MAX_COL ||
+            u64::from(area.r2-area.r1+1)*u64::from(area.c2-area.c1+1)>100_000 {
+            return Err("Select up to 100,000 unlocked cells.".into());
+        }
+        for r in area.r1..=area.r2 {
+            for c in area.c1..=area.c2 { self.check_input_cell(area.sheet,r,c)?; }
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_editable(&self, sheet: u16, row: u32, col: u32) -> Result<(), String> {
         let sh = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
         if row >= MAX_ROW || col >= MAX_COL {
@@ -1839,7 +1866,7 @@ impl Workbook {
 
     // Sets a cell without recalculating or closing the undo step. Use `finish_edit` afterwards.
     pub fn set_deferred(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<(), String> {
-        self.check_editable(sheet, row, col)?;
+        self.check_input_cell(sheet, row, col)?;
         self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row, c2: col })?;
         self.record(sheet, row, col);
         match self.classify(sheet, text) {
@@ -1948,7 +1975,7 @@ impl Workbook {
     pub(crate) fn check_input_in_range_list(&self, sheet: u16, row: u32, col: u32, text: &str,
         list: Area, allow_empty: bool,
     ) -> Result<(), String> {
-        self.check_editable(sheet, row, col)?;
+        self.check_input_cell(sheet, row, col)?;
         if text.is_empty() && allow_empty {
             return Ok(());
         }
@@ -1964,7 +1991,7 @@ impl Workbook {
     pub(crate) fn check_input_in_literal_list(&self, sheet: u16, row: u32, col: u32, text: &str,
         entries: &str, allow_empty: bool,
     ) -> Result<(), String> {
-        self.check_editable(sheet, row, col)?;
+        self.check_input_cell(sheet, row, col)?;
         if text.is_empty() && allow_empty {
             return Ok(());
         }
@@ -2015,7 +2042,7 @@ impl Workbook {
         &self, sheet: u16, row: u32, col: u32, text: &str, lower: &str, upper: &str,
         whole: bool, allow_empty: bool, comparison: NumericValidationComparison,
     ) -> Result<(), String> {
-        self.check_editable(sheet, row, col)?;
+        self.check_input_cell(sheet, row, col)?;
         let input = self.classify(sheet, text);
         if matches!(input, Input::Empty) && allow_empty {
             return Ok(());
@@ -2579,7 +2606,7 @@ impl Workbook {
 
     pub fn validate_formula(&self, at:Area, predicate:&str, origin:(u32,u32), candidate:&str, allow_empty:bool)
         -> Result<(),String> {
-        self.check_editable(at.sheet,at.r1,at.c1)?;
+        self.check_input_cell(at.sheet,at.r1,at.c1)?;
         self.check_array_edit(at)?;
         if candidate.is_empty() && allow_empty { return Ok(()); }
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
@@ -3800,7 +3827,7 @@ impl Workbook {
     }
 
     pub fn clear_range(&mut self, a: Area) -> Result<usize, String> {
-        self.check_editable(a.sheet, a.r1, a.c1)?;
+        self.check_input_range(a)?;
         let overlaps = self.native_arrays.iter().filter(|native| areas_overlap(native.area, a));
         let mut removes = false;
         for native in overlaps {

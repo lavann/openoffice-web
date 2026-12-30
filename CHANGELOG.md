@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit unlocked inputs](calc/README.md#inputs-on-protected-sheets) on
+  protected ODS sheets and refuse mixed pastes before writing.
 - [Enter custom format codes](calc/README.md#custom-format-codes) with
   an active-cell preview and native number, date and time styles.
 - [Switch saved ODS scenarios](calc/README.md#saved-scenarios) with
