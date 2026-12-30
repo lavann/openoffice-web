@@ -135,12 +135,15 @@ const CalcDisplay = (() => {
   async function readSheet(table, pause) {
     const rows = [], columns = [], merges = [], rowStyles = [];
     const cellCharts = new Map();
-    const objects = [];
-    for (const node of all(table, 'draw', 'object')) {
+    const objects = [], pictures = [];
+    for (const node of [...all(table, 'draw', 'object'), ...all(table, 'draw', 'image')]) {
+      const image = is(node,'draw','image');
       const frame = node.parentElement;
       const name = attr(frame, 'draw', 'name'), path = attr(node, 'xlink', 'href');
-      if (!/^(?:\.\/)?[^:/\\]+$/.test(path)) continue;
-      const object = { name, path };
+      if (image) {
+        if (!/^(?:\.\/)?Pictures\/[^:/\\]+$/.test(path) || all(frame,'draw','object').length) continue;
+      } else if (!/^(?:\.\/)?[^:/\\]+$/.test(path)) continue;
+      const object = { name, path: image ? path.replace(/^\.\//,'') : path };
       const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(key => measure(attr(frame, 'svg', key)));
       if (is(frame, 'draw', 'frame') && width > 0 && height > 0) {
         const placement = { x: x ?? 0, y: y ?? 0, width, height };
@@ -152,7 +155,7 @@ const CalcDisplay = (() => {
           cellCharts.set(parent, positions);
         }
       }
-      objects.push(object);
+      (image ? pictures : objects).push(object);
     }
     let rowIndex = 0, colIndex = 0, visitedRows = 0, visitedCells = 0;
     async function readEntries(node) {
@@ -233,7 +236,7 @@ const CalcDisplay = (() => {
       }
     }
     await readEntries(table);
-    return { name: attr(table, 'table', 'name'), printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects };
+    return { name: attr(table, 'table', 'name'), printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects, pictures };
   }
 
   function readFreeze(settings) {

@@ -868,6 +868,7 @@ enum Step {
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
+    Picture { key:u64, previous:Option<Picture> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
     RenameSheet { sheet: u16, name: String },
     RangeName { name: String, previous: Option<Area>, changed: bool },
@@ -884,7 +885,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>> },
+    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -998,6 +999,15 @@ pub(crate) struct ChartChanges {
     pub value_scale: Option<ChartScale>,
 }
 
+#[derive(Clone)]
+pub struct Picture {
+    pub path: String,
+    pub media: &'static str,
+    pub bytes: Rc<[u8]>,
+    pub width:u32,
+    pub height:u32,
+}
+
 pub struct Workbook {
     pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
@@ -1037,6 +1047,7 @@ pub struct Workbook {
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
     pub merge_edits: Vec<(Area, bool)>,
     pub print_areas: BTreeMap<u16, Option<Area>>,
+    pub pictures: BTreeMap<u64,Picture>,
     pub frame_edits: BTreeMap<(u16,String),[u32;4]>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub widths: FxMap<(u16, u32), u32>,
@@ -1137,6 +1148,7 @@ impl Workbook {
             imported_notes: FxMap::default(),
             merge_edits: Vec::new(),
             print_areas: BTreeMap::new(),
+            pictures: BTreeMap::new(),
             frame_edits: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
             widths: FxMap::default(),
@@ -2919,6 +2931,27 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn insert_picture(&mut self, sheet:u16, row:u32, col:u32, width:u32, height:u32, bytes:&[u8],
+        reserved:&[String]) -> Result<usize,String> {
+        self.check_editable(sheet,row,col)?;
+        let key=cell_key(sheet,row,col);
+        if self.pictures.contains_key(&key) {return Err("Choose another anchor cell for this image.".into());}
+        if bytes.len()>8*1024*1024 || width==0 || height==0 || width>100_000 || height>100_000 {
+            return Err("Use an image up to 8 MiB and dimensions up to 1,000 mm.".into());
+        }
+        let (suffix,media)=if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { ("png","image/png") }
+            else if bytes.starts_with(&[255,216,255]) { ("jpg","image/jpeg") }
+            else {return Err("Choose a PNG or JPEG file.".into());};
+        let path=(1..=4096).map(|i|format!("Pictures/HartImage{i}.{suffix}"))
+            .find(|name|!reserved.contains(name) && !self.pictures.values().any(|p| p.path==*name))
+            .ok_or("No free image slot.")?;
+        self.pictures.insert(key,Picture {path,media,bytes:Rc::from(bytes),width,height});
+        self.undo.push(Step::Picture {key,previous:None});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(0)
+    }
+
     // A pane change is a view setting. Undoing the first edit restores the
     // document's original settings, including ordinary non-frozen splits.
     // Positions and sizes use hundredths of a millimetre, as in the native view.
@@ -3056,6 +3089,13 @@ impl Workbook {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
             }
+            Step::Picture {key,previous} => {
+                let current=match previous {
+                    Some(p)=>self.pictures.insert(key,p),
+                    None=>self.pictures.remove(&key),
+                };
+                (Step::Picture {key,previous:current},0)
+            }
             Step::Frame { key,before } => {
                 let previous=match before {
                     Some(value)=>self.frame_edits.insert(key.clone(),value),
@@ -3154,7 +3194,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, merge_edits, print_areas } => {
+            Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas } => {
                 let current_comments = self.comments.clone();
                 let current_widths = self.widths.clone();
                 let current_validations = self.validations.clone();
@@ -3165,6 +3205,7 @@ impl Workbook {
                 let current_charts = self.chart_changes.clone();
                 let current_subtotals = self.subtotal_settings.clone();
                 let current_outlines = self.row_outlines.clone();
+                let current_pictures = self.pictures.clone();
                 let current_merges = self.merge_edits.clone();
                 let current_print_areas = self.print_areas.clone();
                 let current_outputs = self.filter_outputs.clone();
@@ -3184,6 +3225,7 @@ impl Workbook {
                 self.chart_changes = charts;
                 self.subtotal_settings = subtotals;
                 self.row_outlines = outlines;
+                self.pictures = pictures;
                 self.merge_edits = merge_edits;
                 self.print_areas = print_areas;
                 self.filter_outputs = outputs;
@@ -3192,7 +3234,7 @@ impl Workbook {
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, merge_edits: current_merges, print_areas: current_print_areas }, self.recalc_moved())
+                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas }, self.recalc_moved())
             }
         }
     }
@@ -3336,13 +3378,14 @@ impl Workbook {
         let subtotals = self.subtotal_settings.clone();
         let outlines = self.row_outlines.clone();
         let outputs = self.filter_outputs.clone();
+        let pictures = self.pictures.clone();
         let merge_edits = self.merge_edits.clone();
         let print_areas = self.print_areas.clone();
         let restore = self.do_lines(op);
         if self.tracking {
             self.line_ops.push(op);
         }
-        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, merge_edits, print_areas })
+        Ok(Step::Lines { op, restore, edited, styles, comments, widths, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas })
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -3417,6 +3460,8 @@ impl Workbook {
                 (a.c1, a.c2) = (lo, hi);
             }
         };
+        self.pictures = std::mem::take(&mut self.pictures).into_iter()
+            .filter_map(|(key,picture)|op.key(key).map(|next|(next,picture))).collect();
         self.merge_edits.retain_mut(|(a,_)| {
             if a.sheet != op.sheet { return true; }
             let span = if op.rows { op.span(a.r1,a.r2) } else { op.span(a.c1,a.c2) };

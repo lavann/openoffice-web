@@ -5044,3 +5044,27 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
     let saved=ods::save_patched(&mut existing,&ods::Original{package:source,sheets:1}).unwrap();
     assert!(String::from_utf8(read(&saved,"content.xml")).unwrap().contains("svg:y=\"30mm\""));
 }
+
+#[test]
+fn package_pictures_keep_their_anchor_and_undo_without_replacing_a_formula() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","=7*6");
+    let original=ods::Original{package:ods::save(&wb),sheets:1};
+    assert!(wb.insert_picture(0,0,0,2000,1500,b"bad",&[]).is_err());
+    let bytes=b"\x89PNG\r\n\x1a\n";
+    wb.insert_picture(0,0,0,2000,1500,bytes,&[]).unwrap();
+    wb.edit_lines(LineOp{sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
+    assert!(wb.pictures.contains_key(&1));
+    wb.undo().unwrap();
+    for file in [ods::save(&wb),ods::save_patched(&mut wb,&original).unwrap()] {
+        let zip=zip::Zip::open(&file).unwrap();
+        assert_eq!(zip.read("Pictures/HartImage1.png",100).unwrap().unwrap(),bytes);
+        assert!(String::from_utf8(zip.read("content.xml",100000).unwrap().unwrap()).unwrap().contains("<draw:image"));
+        assert!(is_formula(&ods::load(&file).unwrap().wb,"A1"));
+    }
+    wb.undo().unwrap();
+    assert!(wb.pictures.is_empty());
+    wb.redo().unwrap();
+    assert_eq!(wb.pictures.len(),1);
+}

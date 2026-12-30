@@ -109,6 +109,7 @@
   const widths = new Map();
   let resizing = null, clip = null;
   let display = null, ops = [], merges = [], freezeRows = 0, freezeCols = 0;
+  const pictureCache = new Map();
   const sheetChartImages = new Map();
   const columnEdges = new Float64Array(MAX_COL + 1);
   let widthSheet = -1, rowMetrics = [], rowMetricsDisplay, rowMetricsSheet = -1, rowMetricsOps = "";
@@ -359,6 +360,8 @@
     display?.catalog.syncNamed(info.styleDefinitions);
     info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
       [name.toUpperCase(), { source, r, c, height: r2 - r + 1, width: c2 - c + 1 }]));
+    for (const item of pictureCache.values()) item.bitmap?.close();
+    pictureCache.clear();
     sheetChartImages.clear();
     if (sheet >= info.sheets.length) sheet = 0;
     if (!resizing) {
@@ -406,6 +409,7 @@
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
     if (info.autoFilterBlocked) say('Automatic filter refresh kept the previous output. Check the saved destination.', true);
+    $('picture').disabled = info.sheets[sheet].protected;
     $('freeze').disabled = info.sheets[sheet].protected;
     $('unfreeze').disabled = info.sheets[sheet].protected || !(freezeRows || freezeCols);
     $('unfreeze').title = freezeRows || freezeCols
@@ -914,6 +918,10 @@
     if (request !== drawRequest) return;
     const invalid = markInvalid ? await invalidCells(cells, rows, cols) : undefined;
     if (request !== drawRequest) return;
+    const pictureFrames = [...(display?.sheets[sheet]?.pictures || []),
+      ...info.pictures.filter(([i])=>i===sheet).map(([,row,column,w,h,path])=>({
+        path, current:true, placement:{row,column,x:0,y:0,width:w*mmToPixel/100,height:h*mmToPixel/100},
+      }))];
     const chartFrames = chartObjects(sheet).filter(object => object.placement);
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
@@ -1005,6 +1013,7 @@
         ctx.strokeStyle = '#1a73e8';
         ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
       }
+      for (const picture of pictureFrames) paintPicture(picture,rr,cc);
       for (const object of chartFrames) paintSheetChart(object, rr, cc);
       ctx.restore();
     }
@@ -3985,6 +3994,69 @@
     })));
     return { categories, series };
   }
+
+  function paintPicture(picture,rr,cc) {
+    const f=picture.placement;
+    if (!f) return;
+    const anchor = (n,rows) => n===undefined ? 0 : picture.current ? n : mapSpan(n,n+1,rows)?.[0];
+    const r=anchor(f.row,true), c=anchor(f.column,false);
+    if (r===undefined || c===undefined) return;
+    const x=cc.edge+columnEdges[c]-columnEdges[cc.begin]+f.x;
+    const y=rr.edge+rowOffset(r)-rowOffset(rr.begin)+f.y;
+    if (x>=cc.limit || y>=rr.limit || x+f.width<=cc.edge || y+f.height<=rr.edge) return;
+    const entry=pictureCache.get(picture.path);
+    if (entry?.bitmap) ctx.drawImage(entry.bitmap,x,y,f.width,f.height);
+    if (entry) return;
+    const state={};
+    pictureCache.set(picture.path,state);
+    send('wb_picture',enc.encode(picture.path)).then(async reply => {
+      if (!reply.bytes || state!==pictureCache.get(picture.path)) return;
+      const bitmap=await createImageBitmap(new Blob([reply.bytes]));
+      if (state!==pictureCache.get(picture.path)) { bitmap.close(); return; }
+      state.bitmap=bitmap;
+      requestDraw();
+    }).catch(()=>{ /* Keep unsupported pictures untouched in the package. */ });
+  }
+
+  $('picture').onclick = async () => {
+    await finishEdit();
+    $('pictureInput').click();
+  };
+  $('pictureInput').onchange = async event => {
+    const file=event.target.files[0], owner=sheet, version=documentVersion;
+    const {r,c}=sel;
+    event.target.value='';
+    if (!file) return;
+    if (file.size>8*1024*1024 || !['image/png','image/jpeg'].includes(file.type)) return say('Choose a PNG or JPEG up to 8 MiB.',true);
+    const dialog=$('pictureDialog'), width=$('pictureWidth');
+    const bitmap=await createImageBitmap(file).catch(()=>null);
+    if (!bitmap) return say('This image could not be decoded.',true);
+    const ratio=bitmap.height/bitmap.width;
+    if (owner!==sheet || version!==documentVersion) {bitmap.close();return;}
+    width.value=Math.max(1,Math.min(120,bitmap.width/mmToPixel)).toFixed(2);
+    $('pictureAnchor').textContent=colName(c)+(r+1);
+    const scale=Math.min(1,380/bitmap.width,220/bitmap.height);
+    const preview=$('picturePreview');
+    preview.width=Math.max(1,Math.round(bitmap.width*scale));
+    preview.height=Math.max(1,Math.round(bitmap.height*scale));
+    preview.getContext('2d').drawImage(bitmap,0,0,preview.width,preview.height);
+    bitmap.close();
+    $('pictureProblem').textContent='';
+    $('pictureCancel').onclick=()=>dialog.close();
+    dialog.onclose=()=>{ $('pictureForm').onsubmit=null; if (!editing && document.activeElement!==nameBox) scroller.focus(); };
+    $('pictureForm').onsubmit=async e=>{
+      e.preventDefault();
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      if (!dialog.open || version!==documentVersion || owner!==sheet) return;
+      const w=Math.round(width.valueAsNumber*100);
+      const result=await send('wb_insert_picture',bytes,sheet,r,c,w,Math.round(w*ratio));
+      if (result.result<0) { $('pictureProblem').textContent=result.text; return; }
+      dialog.close();
+      await refresh();
+      say('Inserted image at '+colName(c)+(r+1)+'.');
+    };
+    dialog.showModal();
+  };
 
   function paintSheetChart(object, rows, columns) {
     const frame = object.placement;
