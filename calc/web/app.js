@@ -4321,16 +4321,31 @@
     $('findStatus').textContent = '';
     $('findProblem').textContent = '';
     $('replaceOne').disabled = true;
-    $('replaceAll').disabled = !$('findTextOnly').checked || info.sheets[sheet].protected;
+    const workbook = $('findSheets').checked;
+    $('replaceAll').disabled = workbook || !$('findTextOnly').checked || info.sheets[sheet].protected;
+    $('replacement').disabled = workbook;
   }
   async function loadMatches() {
     if (matches) return matches;
     const request = ++findRequest;
     const { r1, c1, r2, c2 } = matchRange();
-    const reply = await send('wb_find', enc.encode(queryText.value), sheet, r1, c1, r2, c2, matchOptions());
-    if (request !== findRequest || !findDialog.open) return;
-    if (reply.result < 0) { $('findProblem').textContent = reply.text; return; }
-    matches = JSON.parse(reply.text);
+    const all = $('findSheets').checked;
+    const sources = all ? info.sheets.flatMap((item,i) => item.scenario ? [] : [i]) : [sheet];
+    const needle = enc.encode(queryText.value), options = matchOptions();
+    const results = [];
+    for (const source of sources) {
+      const reply = await send('wb_find', needle, source, r1, c1, r2, c2, options);
+      if (request !== findRequest || !findDialog.open) return;
+      if (reply.result < 0) { $('findProblem').textContent = reply.text; return; }
+      for (const [r,c] of JSON.parse(reply.text)) {
+        if (results.length === 100000) {
+          $('findProblem').textContent = 'More than 100,000 matches. Narrow the search.';
+          return;
+        }
+        results.push([r,c,source]);
+      }
+    }
+    matches = results;
     if (!matches.length) $('findStatus').textContent = 'No matches.';
     return matches;
   }
@@ -4339,19 +4354,24 @@
     const list = await loadMatches();
     if (!list?.length) return;
     if (matchIndex < 0) {
-      const isAfter = ([r,c]) => r > sel.r || (r === sel.r && c >= sel.c);
+      const isAfter = ([r,c,s]) => s > sheet || (s === sheet && (r > sel.r || (r === sel.r && c >= sel.c)));
       const at = list.findIndex(isAfter);
       matchIndex = direction > 0 ? Math.max(at, 0) : at <= 0 ? list.length - 1 : at - 1;
     } else matchIndex = (matchIndex + direction + list.length) % list.length;
-    const [r,c] = list[matchIndex], version = findRequest, index = matchIndex;
+    const [r,c,source] = list[matchIndex], version = findRequest, index = matchIndex;
+    if (source !== sheet) {
+      await activateSheet(source);
+      if (version !== findRequest || index !== matchIndex || source !== sheet || !findDialog.open) return;
+    }
     select(r,c,false,true);
     const { text } = await call('wb_input', sheet, r, c);
     if (version !== findRequest || index !== matchIndex) return;
-    $('findStatus').textContent = (index + 1) + ' of ' + list.length + ' · ' + colName(c) + (r + 1) + ' · ' + text.slice(0, 150);
+    const label = $('findSheets').checked ? info.sheets[source].name + '.' : '';
+    $('findStatus').textContent = (index + 1) + ' of ' + list.length + ' · ' + label + colName(c) + (r + 1) + ' · ' + text.slice(0, 150);
     $('replaceOne').disabled = $('replaceAll').disabled;
   }
   async function replaceFound(all) {
-    if (!$('findTextOnly').checked || info.sheets[sheet].protected) return;
+    if ($('findSheets').checked || !$('findTextOnly').checked || info.sheets[sheet].protected) return;
     const list = await loadMatches();
     if (!list?.length || (!all && matchIndex < 0)) return;
     const selected = all ? list : [list[matchIndex]];
@@ -4380,6 +4400,8 @@
   }
   function openSearch(replacing) {
     if (editing || !info) return;
+    $('findSheets').checked = false;
+    $('findSheets').disabled = !info.sheets.some((item,i) => !item.scenario && i !== sheet);
     searchBox = box();
     $('findSelection').checked = searchBox.r1 !== searchBox.r2 || searchBox.c1 !== searchBox.c2;
     $('findSelection').disabled = !$('findSelection').checked;
@@ -4391,7 +4413,14 @@
   }
   $('findCells').onclick = async () => { await finishEdit(); openSearch(false); };
   $('findForm').onsubmit = e => { e.preventDefault(); searchNext(1); };
-  $('findForm').oninput = e => { if (e.target.id !== 'replacement') clearMatches(); };
+  $('findForm').oninput = e => {
+    if (e.target.id === 'findSheets') {
+      searchBox = box();
+      $('findSelection').checked = false;
+      $('findSelection').disabled = e.target.checked || (searchBox.r1 === searchBox.r2 && searchBox.c1 === searchBox.c2);
+    }
+    if (e.target.id !== 'replacement') clearMatches();
+  };
   $('findPrev').onclick = () => searchNext(-1);
   $('replaceOne').onclick = () => replaceFound(false);
   $('replaceAll').onclick = () => replaceFound(true);

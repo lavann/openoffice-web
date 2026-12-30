@@ -127,6 +127,14 @@ operation can be undone once. Use ordinary Paste for cut cells, filtered rows
 or external clipboard data. Paste Special is limited to 100,000 cells without
 merges or destination validation rules.
 
+## Find across worksheets
+
+Press **Ctrl+F** and select **All sheets**. Next and Previous follow
+worksheet order and wrap at the ends. The status shows the matched sheet,
+address and input. Close to stay at that cell. This search omits scenario
+storage sheets and limits the combined result to 100,000 matches.
+Turn off **All sheets** to replace text on the selected worksheet.
+
 ## Switch sheets and return to your place
 
 Select a sheet tab to return to its previous range and scroll position
