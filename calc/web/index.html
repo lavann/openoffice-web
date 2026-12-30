@@ -124,6 +124,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="pivotsTools">
       <div class="format-heading"><span class="tool-label" id="pivotsTools">Pivots</span>
+        <button id="editPages" type="button" hidden aria-haspopup="dialog">Page fields…</button>
         <button id="editMeasures" type="button" hidden>Measures…</button>
       </div>
       <div class="tool-row">
@@ -225,6 +226,18 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="pagesDialog" aria-labelledby="pagesTitle">
+  <form id="pagesForm">
+    <h2 id="pagesTitle">Pivot page fields</h2>
+    <p id="pagesSource"></p>
+    <p>Include rows that match every selection. Choose All items to keep the field without restricting it.</p>
+    <div id="pagesRows"></div>
+    <button id="pagesAdd" type="button">Add page field</button>
+    <p id="pagesStatus" role="status"></p>
+    <footer><button id="pagesCancel" type="button">Cancel</button>
+      <button id="pagesApply" type="submit" class="primary">Update report</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="measureDialog" aria-labelledby="measureTitle">
   <form id="measureForm">
     <h2 id="measureTitle">Pivot measures</h2>

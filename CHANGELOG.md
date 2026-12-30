@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose, reorder and remove multiple pivot page fields](calc/README.md#choose-pivot-page-fields)
+  on two-axis reports.
+
 - [Refresh saved pivots with several text page fields](calc/README.md#refresh-nested-reports-with-multiple-measures)
   in single and multi-measure reports.
 

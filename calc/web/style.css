@@ -143,7 +143,18 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #fbar input { font: inherit; border: 0; padding: 5px 8px; min-width: 0; }
 #name { width: 110px; border-right: 1px solid #d9d9d9 !important; text-align: center; background: #fafafa; }
 #formula { flex: 1; font-family: Consolas, "Cascadia Mono", monospace !important; }
-#editMeasures { flex: none; border: 0; min-height: 16px; padding: 0 4px; background: transparent; color: #196247; }
+#editPages, #editMeasures { flex: none; border: 0; min-height: 16px; padding: 0 4px; background: transparent; color: #196247; }
+#pagesDialog { width:min(560px,94vw); }
+#pagesRows > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:8px; align-items:end; margin:10px 0; }
+#pagesRows label { display:grid; gap:4px; min-width:0; }
+#pagesRows select { width:100%; min-width:0; }
+#pagesRows span { display:flex; gap:4px; }
+#pagesRows button { padding:5px 7px; min-width:31px; }
+#pagesStatus.error { color:#922018; }
+@media (max-width:480px) {
+  #pagesRows > div { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  #pagesRows span { grid-column:1/-1; justify-content:end; }
+}
 #measureDialog { width: min(480px, 94vw); }
 .measureTotals { display:flex; flex-wrap:wrap; gap:4px 16px; margin:10px 0; }
 #measureSorting { margin:12px 0; }
