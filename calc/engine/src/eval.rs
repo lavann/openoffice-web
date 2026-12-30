@@ -194,6 +194,81 @@ fn bessel(kind:F, x:f64, order:f64)->Result<f64,u16>{
     Ok((waves-decay)/pi)
 }
 
+fn euro_rate(code:&str)->Option<(f64,f64)> {
+    Some(match code {
+        "EUR"=>(1.0,2.0),"ATS"=>(13.7603,2.0),"BEF"|"LUF"=>(40.3399,0.0),
+        "DEM"=>(1.95583,2.0),"ESP"=>(166.386,0.0),"FIM"=>(5.94573,2.0),
+        "FRF"=>(6.55957,2.0),"IEP"=>(0.787564,2.0),"ITL"=>(1936.27,0.0),
+        "NLG"=>(2.20371,2.0),"PTE"=>(200.482,2.0),"GRD"=>(340.750,2.0),
+        "SIT"=>(239.640,2.0),"MTL"=>(0.429300,2.0),"CYP"=>(0.585274,2.0),
+        "SKK"=>(30.126,2.0),"EEK"=>(15.6466,2.0),"LVL"=>(0.702804,2.0),
+        "LTL"=>(3.4528,2.0), _=>return None,
+    })
+}
+
+fn unit_scale(name:&str)->Option<(u8,f64,f64)>{
+    // Each dimension uses one common unit. Temperature is affine.
+    fn base(s:&str)->Option<(u8,f64,f64)>{
+        let (k,factor)=match s {
+            "m"=>(0,1.0),"in"=>(0,0.0254),"ft"=>(0,0.3048),"yd"=>(0,0.9144),"mi"=>(0,1609.344),
+            "Nmi"=>(0,1852.0),"ang"=>(0,1e-10),"Pica"=>(0,0.0254/72.0),"ly"=>(0,9.4607304725808e15),
+            "g"=>(1,1.0),"lbm"=>(1,453.59237),"ozm"=>(1,28.349523125),"u"=>(1,1.6605390666e-24),
+            "stone"=>(1,6350.29318),"ton"=>(1,907184.74),
+            "s"|"sec"=>(2,1.0),"mn"|"min"=>(2,60.0),"hr"=>(2,3600.0),"day"=>(2,86400.0),"yr"=>(2,31557600.0),
+            "l"|"L"|"lt"=>(3,1.0),"gal"=>(3,3.785411784),"qt"=>(3,0.946352946),"pt"|"us_pt"=>(3,0.473176473),
+            "uk_pt"=>(3,0.56826125),"cup"=>(3,0.2365882365),"oz"=>(3,0.0295735295625),
+            "tbs"=>(3,0.01478676478125),"tsp"=>(3,0.00492892159375),"m3"|"m^3"=>(3,1000.0),
+            "Pa"=>(4,1.0),"atm"|"at"=>(4,101325.0),"mmHg"=>(4,133.322387415),"psi"=>(4,6894.757293168),
+            "N"=>(5,1.0),"dyn"|"dy"=>(5,1e-5),"lbf"=>(5,4.44822161526),
+            "J"=>(6,1.0),"e"=>(6,1e-7),"cal"=>(6,4.1868),"c"=>(6,4.184),"Wh"|"wh"=>(6,3600.0),
+            "BTU"|"btu"=>(6,1055.05585262),"W"|"w"=>(7,1.0),"HP"|"h"=>(7,745.69987158),
+            "T"=>(8,1.0),"ga"=>(8,1e-4),"m2"|"m^2"=>(9,1.0),"ha"=>(9,10000.0),
+            "m/s"=>(10,1.0),"mph"=>(10,0.44704),"kn"=>(10,1852.0/3600.0),
+            "bit"=>(11,1.0),"byte"=>(11,8.0),
+            "K"|"kel"=>(12,1.0),"C"|"cel"=>return Some((12,1.0,273.15)),
+            "F"|"fah"=>return Some((12,5.0/9.0,459.67*5.0/9.0)),
+            _=>return None,
+        };
+        Some((k,factor,0.0))
+    }
+    if let Some(v)=base(name) {return Some(v);}
+    for (prefix,scale) in [("da",10.0_f64),("Y",1e24),("Z",1e21),("E",1e18),("P",1e15),("T",1e12),
+        ("G",1e9),("M",1e6),("k",1e3),("h",100.0),("e",10.0),("d",0.1),("c",0.01),("m",0.001),
+        ("u",1e-6),("n",1e-9),("p",1e-12),("f",1e-15),("a",1e-18),("z",1e-21),("y",1e-24)] {
+        if let Some(rest)=name.strip_prefix(prefix) {
+            if !matches!(rest,"m"|"g"|"s"|"sec"|"l"|"L"|"lt"|"Pa"|"N"|"J"|"Wh"|"W"|"T"|"m2"|"m^2"|"m3"|"m^3"|"m/s"|"bit"|"byte"){continue;}
+            let (dim,factor,offset)=base(rest)?;
+            let power=match rest {"m2"|"m^2"=>2,"m3"|"m^3"=>3,_=>1};
+            return Some((dim,factor*scale.powi(power),offset));
+        }
+    }
+    None
+}
+
+fn baht_text(amount:f64)->Result<String,u16>{
+    fn write_group(n:u64, out:&mut String){
+        let digits=["","หนึ่ง","สอง","สาม","สี่","ห้า","หก","เจ็ด","แปด","เก้า"];
+        if n>=1_000_000 {write_group(n/1_000_000,out);out.push_str("ล้าน");}
+        for place in (0..6).rev(){
+            let digit=((n/10u64.pow(place))%10) as usize;
+            if digit==0 {continue;}
+            out.push_str(match (place,digit) {
+                (1,1)=>"", (1,2)=>"ยี่", (0,1) if n>10=>"เอ็ด", _=>digits[digit],
+            });
+            out.push_str(["","สิบ","ร้อย","พัน","หมื่น","แสน"][place as usize]);
+        }
+    }
+    if amount.abs()>9e13 {return Err(err::ILLEGAL_ARGUMENT);}
+    let units=(amount.abs()*100.0).round() as u64;
+    let mut result=String::new();
+    if units>0 && amount<0.0 {result.push_str("ลบ");}
+    if units==0 {result.push_str("ศูนย์");}
+    if units>=100 || units==0 {write_group(units/100,&mut result);result.push_str("บาท");}
+    if units%100==0 {result.push_str("ถ้วน");}
+    else {write_group(units%100,&mut result);result.push_str("สตางค์");}
+    Ok(result)
+}
+
 fn approx_eq(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() < a.abs().max(b.abs()) * 3.552713678800501e-15
 }
@@ -3864,6 +3939,32 @@ impl<'a> Ctx<'a> {
                 };
                 if variance==0.0{return Err(err::DIV_ZERO);}
                 num(probability::t_tail((m-n).abs()/variance.sqrt(),df)?*tails/2.0)
+            }
+            Convert | ConvertAdd | EuroConvert=>{
+                argc(a,3,if f==EuroConvert {5}else{3})?;
+                let value=self.num(&a[0])?;
+                let (source,target)=(self.text(&a[1])?,self.text(&a[2])?);
+                if f==ConvertAdd {
+                    let (s,k,b)=unit_scale(&source).ok_or(err::NA)?;
+                    let (t,m,c)=unit_scale(&target).ok_or(err::NA)?;
+                    if s!=t {return Err(err::ILLEGAL_ARGUMENT);}
+                    return num((value*k+b-c)/m);
+                }
+                let (from,_)=euro_rate(&source.to_ascii_uppercase()).ok_or(err::NA)?;
+                let (to,digits)=euro_rate(&target.to_ascii_uppercase()).ok_or(err::NA)?;
+                if source.eq_ignore_ascii_case(&target) {return num(value);}
+                let mut eur=value/from;
+                if f==EuroConvert && a.len()==5 {
+                    let places=self.num(&a[4])?.trunc();
+                    if places<3.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                    if from!=1.0 && to!=1.0 {eur=round_to(eur,places,0);}
+                }
+                let amount=eur*to;
+                num(if f==EuroConvert && !truthy(self.opt_num(a,3,0.0)?) {round_to(amount,digits,0)}else{amount})
+            }
+            BahtText=>{
+                argc(a,1,1)?;
+                text(baht_text(self.num(&a[0])?)?)
             }
             BesselI | BesselJ | BesselK | BesselY => {
                 argc(a,2,2)?;
