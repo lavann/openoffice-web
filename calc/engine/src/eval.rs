@@ -25,7 +25,7 @@ pub fn result_fmt(e: &Expr) -> Fmt {
         Expr::Func(F::Today | F::Date | F::DateValue | F::EasterSunday | F::CoupNcd | F::CoupPcd, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time | F::TimeValue, _) => Fmt::Time,
-        Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal | F::Rri | F::Intrate | F::Disc | F::YieldDisc | F::Yield | F::YieldMat | F::TBillYield | F::TBillEq, _) => Fmt::Percent,
+        Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal | F::Rri | F::Intrate | F::Disc | F::YieldDisc | F::Yield | F::OddLYield | F::OddFYield | F::YieldMat | F::TBillYield | F::TBillEq, _) => Fmt::Percent,
         Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb | F::Vdb | F::IsPmt, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
@@ -3101,6 +3101,93 @@ impl<'a> Ctx<'a> {
                     return Err(err::DIV_ZERO);
                 }
                 num(((future_return.ln() - present_cost.ln()) / (flows.len() - 1) as f64).exp_m1())
+            }
+            AmorLinc | AmorDegrc=>{
+                argc(a,6,7)?;
+                let cost=self.num(&a[0])?;
+                let salvage=self.num(&a[3])?;
+                let period=self.num(&a[4])?.trunc();
+                let rate=self.num(&a[5])?;
+                let basis=self.opt_num(a,6,0.0)?.trunc();
+                if cost<0.0 || salvage<0.0 || salvage>cost || rate<=0.0 || !(0.0..=100000.0).contains(&period)
+                    || self.serial_parts(&a[1])?>self.serial_parts(&a[2])? {return Err(err::ILLEGAL_ARGUMENT);}
+                let fraction=match self.call(YearFrac,&[a[1].clone(),a[2].clone(),Expr::Num(basis)])? {
+                    Arg::V(Value::Num(x))=>x,_=>return Err(err::ILLEGAL_ARGUMENT),
+                };
+                if f==AmorLinc {
+                    let annual=cost*rate;
+                    let first=annual*fraction;
+                    return num(if period==0.0 {first.min(cost-salvage)}
+                        else {(cost-salvage-first-(period-1.0)*annual).clamp(0.0,annual)});
+                }
+                let life=rate.recip();
+                let multiplier=if life<3.0 {1.0}else if life<5.0 {1.5}else if life<=6.0 {2.0}else{2.5};
+                let factor=rate*multiplier;
+                let first=round_to(cost*factor*fraction,0.0,0);
+                if period==0.0 {return num(first);}
+                let mut balance=cost-first;
+                for i in 1..=period as u32 {
+                    let amount=round_to(balance*factor,0.0,0);
+                    if balance-amount<salvage {
+                        return num(if i==period as u32 {round_to(balance*0.5,0.0,0)}else{0.0});
+                    }
+                    if i==period as u32 {return num(amount);}
+                    if amount==0.0 {break;}
+                    balance-=amount;
+                }
+                num(0.0)
+            }
+            OddLPrice | OddLYield | OddFPrice | OddFYield=>{
+                let first=matches!(f,OddFPrice|OddFYield);
+                let required=if first {8}else{7};
+                argc(a,required,required+1)?;
+                let (settlement,maturity,origin)=(self.serial_parts(&a[0])?,self.serial_parts(&a[1])?,self.serial_parts(&a[2])?);
+                let (rate,quote)=(self.num(&a[required-4])?,self.num(&a[required-3])?);
+                let redemption=self.num(&a[required-2])?;
+                let freq=self.num(&a[required-1])?.trunc();
+                let basis=self.opt_num(a,required,0.0)?.trunc();
+                if settlement>=maturity || origin>settlement || rate<0.0 || quote<0.0 || redemption<=0.0 ||
+                    !matches!(freq as i64,1|2|4) || !(0.0..=4.0).contains(&basis){return Err(err::ILLEGAL_ARGUMENT);}
+                let fraction=|i:usize,j:usize|->Result<f64,u16>{
+                    match self.call(YearFrac,&[a[i].clone(),a[j].clone(),Expr::Num(basis)])?{
+                        Arg::V(Value::Num(y))=>Ok(y),_=>Err(err::ILLEGAL_ARGUMENT)
+                    }
+                };
+                if !first {
+                    let due=redemption+rate*100.0*fraction(2,1)?;
+                    let accrued=rate*100.0*fraction(2,0)?;
+                    let term=fraction(0,1)?;
+                    if term==0.0{return Err(err::DIV_ZERO);}
+                    return num(if f==OddLPrice {due/(1.0+term*quote)-accrued}
+                        else {(due/(quote+accrued)-1.0)/term});
+                }
+                let initial=self.serial_parts(&a[3])?;
+                if initial<=settlement || initial>=maturity || origin==settlement {return Err(err::ILLEGAL_ARGUMENT);}
+                let regular=coupon_period(initial,maturity,freq as i64,basis as i64)?;
+                if regular.previous!=value::days_from_civil(initial.0,initial.1,initial.2) {return Err(err::ILLEGAL_ARGUMENT);}
+                // Accumulate fractional coupon periods for short or long first coupons.
+                let units=|start:(i64,i64,i64)|->Result<f64,u16>{
+                    let p=coupon_period(start,initial,freq as i64,basis as i64)?;
+                    Ok((p.periods-1) as f64+p.remaining/p.days)
+                };
+                let (paid,remaining)=(units(origin)?,units(settlement)?);
+                let coupon=100.0*rate/freq;
+                let periods=regular.periods as f64;
+                let price=|yield_rate:f64|{
+                    let k=(yield_rate/freq).ln_1p();
+                    let stream=if k==0.0 {periods}else{-(-periods*k).exp_m1()/k.exp_m1()};
+                    (paid*coupon+coupon*stream+redemption*(-periods*k).exp())*(-remaining*k).exp()
+                        -(paid-remaining)*coupon
+                };
+                if f==OddFPrice{return num(price(quote));}
+                if quote<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let (mut lo,mut hi)=(-freq+1e-9,1.0);
+                while price(hi)>quote {hi*=2.0;if hi>1e10{return Err(err::NO_CONVERGENCE);}}
+                for _ in 0..100 {
+                    let mid=(lo+hi)/2.0;
+                    if price(mid)>quote {lo=mid;}else{hi=mid;}
+                }
+                num((lo+hi)/2.0)
             }
             CoupDayBs | CoupDays | CoupDaysNc | CoupNcd | CoupPcd | CoupNum => {
                 argc(a,3,4)?;

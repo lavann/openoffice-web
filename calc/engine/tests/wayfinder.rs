@@ -5451,3 +5451,14 @@ fn units_and_currency_are_distinct_and_thai_text_is_typed(){
         assert_eq!(show(&wb,"A1"),expected,"{expr}");
     }
 }
+
+#[test]
+fn irregular_coupons_price_and_yield_are_inverse_and_assets_stop_depreciating(){
+    let mut wb=Workbook::new();
+    let dates="DATE(2024;4;15);DATE(2027;1;15);DATE(2024;1;1);DATE(2024;7;15)";
+    set(&mut wb,"A1",&format!("=ODDFPRICE({dates};0.06;0.05;100;2;0)"));
+    set(&mut wb,"A2",&format!("=ROUND(ODDFYIELD({dates};0.06;A1;100;2;0)*100;5)"));
+    assert_eq!(show(&wb,"A2"),"5");
+    set(&mut wb,"A3","=AMORLINC(1000;DATE(2024;4;1);DATE(2025;1;1);100;5;0.2;0)");
+    assert_eq!(show(&wb,"A3"),"0");
+}
