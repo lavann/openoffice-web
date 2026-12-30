@@ -60,6 +60,8 @@ funcs! {
     ImLn => "IMLN", ImLog10 => "IMLOG10", ImLog2 => "IMLOG2", ImPower => "IMPOWER",
     ImProduct => "IMPRODUCT", ImSec => "IMSEC", ImSech => "IMSECH", ImSin => "IMSIN",
     ImSinh => "IMSINH", ImSqrt => "IMSQRT", ImSub => "IMSUB", ImSum => "IMSUM", ImTan => "IMTAN",
+    Arabic => "ARABIC", Clean => "CLEAN", DateValue => "DATEVALUE", TimeValue => "TIMEVALUE",
+    SheetNo => "SHEET", Sheets => "SHEETS", IsRef => "ISREF", Areas => "AREAS",
     Erf => "ERF", Erfc => "ERFC", Gauss => "GAUSS", Confidence => "CONFIDENCE",
     NormDist => "NORMDIST", NormSDist => "NORMSDIST", NormInv => "NORMINV", NormSInv => "NORMSINV",
     LogNormDist => "LOGNORMDIST", LogInv => "LOGINV", ExponDist => "EXPONDIST", Weibull => "WEIBULL",

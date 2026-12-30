@@ -5330,3 +5330,14 @@ fn standard_normal_uses_openformula_legacy_tokens() {
     assert!(String::from_utf8(xml).unwrap().contains("LEGACY.NORMSINV(LEGACY.NORMSDIST("));
     assert_eq!(ods::load(&data).unwrap().wb.input_text(0,0,0),"=NORMSINV(NORMSDIST(1))");
 }
+
+#[test]
+fn roman_text_dates_and_sheet_queries_are_typed() {
+    let mut wb=Workbook::new();
+    for (expr,expected) in [("=ARABIC(ROMAN(1999))","1999"),("=CLEAN(\"a\"&CHAR(10)&\"b\")","ab"),
+        ("=SHEET()","1"),("=SHEETS()","1"),("=ISREF(A3)","TRUE"),("=AREAS(A2:B4)","1"),
+        ("=YEAR(DATEVALUE(\"2024-02-29\"))","2024"),("=HOUR(TIMEVALUE(\"14:15:00\"))","14")] {
+        set(&mut wb,"A1",expr);
+        assert_eq!(show(&wb,"A1"),expected,"{expr}");
+    }
+}

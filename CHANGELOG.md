@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Read ISO dates and clock strings, clean control characters, interpret Roman
+  numerals and query sheets and reference areas from worksheet formulas.
 - Calculate normal and lognormal probabilities and quantiles, error functions,
   confidence intervals, exponential distributions and Weibull distributions.
 - Calculate fractional dollar quotes, investment returns, discounted securities,
