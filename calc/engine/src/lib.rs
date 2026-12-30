@@ -1025,6 +1025,33 @@ pub unsafe extern "C" fn wb_check_move(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     check_paste_inputs(sheet,row,col,None,input(ptr,len),Some(Proposal::Move(source,r1,c1,r2,c2)))
 }
 
+/// Move into exactly one visible block. Phase 0 previews, phase 1
+/// checks validation and phase 2 moves the original typed cells.
+/// # Safety
+/// The optional UTF-8 input contains projected cells and rules for phase 1.
+#[no_mangle]
+pub unsafe extern "C" fn wb_visible_move(phase:u32,source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    sheet:u32,row:u32,col:u32,last:u32,ptr:*const u8,len:usize)->i32 {
+    if phase==1 {
+        return check_paste_inputs(sheet,row,col,Some(last),input(ptr,len),Some(Proposal::Move(source,r1,c1,r2,c2)));
+    }
+    count_or_error(WB.with(|w|{
+        let from=u16::try_from(source).map_err(|_|"Invalid source sheet.")?;
+        let target=u16::try_from(sheet).map_err(|_|"Invalid target sheet.")?;
+        let src=Area{sheet:from,r1,c1,r2,c2};
+        let mut wb=w.borrow_mut();
+        match phase {
+            0=>{
+                let text=wb.move_inputs_for_rows(src,target,row,col,Some(last))?;
+                out(text.into_bytes());
+                Ok(1)
+            }
+            2=>{sync_now(&mut wb);wb.move_visible(src,target,row,col,last)}
+            _=>Err("Unknown move operation.".into()),
+        }
+    }))
+}
+
 enum Proposal {
     Move(u32,u32,u32,u32,u32),
     Special(Box<Workbook>),
@@ -1077,7 +1104,7 @@ fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str,
         let preview=match proposal {
             Some(Proposal::Move(source,r1,c1,r2,c2))=>{
                 let from=u16::try_from(source).map_err(|_|"Invalid source sheet.")?;
-                Some(wb.moved_preview(Area{sheet:from,r1,c1,r2,c2},target,row,col)?)
+                Some(wb.moved_preview(Area{sheet:from,r1,c1,r2,c2},target,row,col,last)?)
             }
             Some(Proposal::Special(workbook))=>Some(*workbook),
             None=>None,

@@ -2627,6 +2627,11 @@
     const data = cached || await prepareCopy();
     if (request !== activeRequest || !data) return;
     copyCache = data;
+    if (cut && data.rowMask?.includes('0')) {
+      clip=null;
+      $('pasteSpecial').hidden=true;
+      return say('Use Copy to transfer a filtered source without moving hidden cells.',true);
+    }
     const rowMask = cut ? '' : data.rowMask;
     if (rowMask && !rowMask.includes('1')) {
       say('No visible rows to copy.');
@@ -2711,7 +2716,9 @@
         }
         if (payload.some(part=>part.includes('\0'))) return reject('The pasted data contains a null character.',true);
         const bytes=enc.encode(payload.join('\0'));
-        const reply = special ? await special.test(payload.join('\0')) : moving ? await send('wb_check_move',bytes,...moving) : destinationRows
+        const reply = special ? await special.test(payload.join('\0'))
+          : moving && destinationRows ? await send('wb_visible_move',bytes,1,...moving)
+          : moving ? await send('wb_check_move',bytes,...moving) : destinationRows
           ? await send('wb_check_visible_paste',bytes,owner,b.r1,b.c1,b.r2)
           : await send('wb_check_paste',bytes,owner,b.r1,b.c1);
         if (!current()) return;
@@ -2864,12 +2871,13 @@
       const mask=await call('wb_copy_row_mask',owner,b.r1,last);
       if (request!==activeRequest || version!==documentVersion || sheet!==owner || editing) return;
       if (mask.text) {
-        if (from?.cut) return say('Use Copy to paste into filtered rows.',true);
         destinationRows=[];
         for (let r=b.r1;r<=b.r2;r++) if (mask.text[r-b.r1]==='1') destinationRows.push(r);
         if (!destinationRows.length || destinationRows.length%height) {
           return say('Select enough visible rows for a complete copy. Filtered rows were kept.',true);
         }
+        if (from?.cut && destinationRows.length!==height)
+          return say('Select exactly one visible destination block for a cut.',true);
         if (destinationRows.length>100000) return say('Choose up to 100,000 visible cells.',true);
       }
     }
@@ -2887,9 +2895,11 @@
       if (!current()) return;
       if (copiedRows(original.text,from.rowMask) === copiedRows(from.engineText,from.rowMask)) {
         const coordinates = [from.sheet,from.r1,from.c1,from.r2,from.c2,sheet,b.r1,b.c1,b.r2,b.c2];
+        const visibleMove=from.cut && destinationRows ? coordinates.slice(0,9) : null;
         commitCopy = async () => {
           if (!current()) return;
-          const result = await run(from.cut ? 'Moved' : 'Pasted', () => from.rowMask
+          const result = await run(from.cut ? 'Moved' : 'Pasted', () =>
+            visibleMove ? send('wb_visible_move',new Uint8Array(),2,...visibleMove) : from.rowMask
             ? send('wb_copy_masked_cells', enc.encode(from.rowMask), ...coordinates)
             : call('wb_copy_cells', ...coordinates, from.cut ? 1 : 0));
           if (result >= 0 && from.cut && clip === from) clip = null;
@@ -2908,10 +2918,11 @@
           if (rule?.stop || rule?.advice) { checked=true; break; }
         }
         if (!checked) return commitCopy();
-        if (from.cut) moving=coordinates.slice(0,8);
+        if (from.cut) moving=visibleMove || coordinates.slice(0,8);
         // Project exactly the same visible source rows as the commit. The
         // row mask belongs to the original copy, even after a filter change.
-        const projection = moving ? await call('wb_move_inputs',...moving) : from.rowMask
+        const projection = visibleMove ? await send('wb_visible_move',new Uint8Array(),0,...visibleMove)
+          : moving ? await call('wb_move_inputs',...moving) : from.rowMask
           ? await send('wb_masked_inputs',enc.encode(from.rowMask),...coordinates)
           : await call('wb_copy_inputs',...coordinates);
         if (!current()) return;
