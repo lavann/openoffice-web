@@ -3392,6 +3392,113 @@ impl<'a> Ctx<'a> {
                 let i = pos.floor() as usize;
                 num(data[i] + pos.fract() * (data[pos.ceil() as usize] - data[i]))
             }
+            BinomDist | CritBinom | BinomialRange => {
+                let range=f==BinomialRange;
+                let critical=f==CritBinom;
+                argc(a,if f==BinomDist {4} else {3},if critical {3}else{4})?;
+                let n=self.num(&a[usize::from(f==BinomDist)])?.trunc();
+                let p=self.num(&a[if f==BinomDist {2}else{1}])?;
+                let k=self.num(&a[if f==BinomDist {0}else{2}])?;
+                if !(0.0..=1e9).contains(&n) || !(0.0..=1.0).contains(&p) {return Err(err::ILLEGAL_ARGUMENT);}
+                let cdf=|x:f64|->Result<f64,u16>{
+                    if x<0.0 {Ok(0.0)} else if x>=n {Ok(1.0)}
+                    else {probability::beta(1.0-p,n-x,x+1.0)}
+                };
+                if critical {
+                    if !(0.0..=1.0).contains(&k) {return Err(err::ILLEGAL_ARGUMENT);}
+                    let (mut lo,mut hi)=(0.0,n);
+                    while lo<hi {
+                        let mid=((lo+hi)/2.0).floor();
+                        if cdf(mid)?<k {lo=mid+1.0;}else{hi=mid;}
+                    }
+                    return num(lo);
+                }
+                let k=k.trunc();
+                if k<0.0 || k>n {return Err(err::ILLEGAL_ARGUMENT);}
+                if range && a.len()>3 {
+                    let last=self.num(&a[3])?.trunc();
+                    if last<k || last>n {return Err(err::ILLEGAL_ARGUMENT);}
+                    return num(if k>n*p && k>0.0 {
+                        probability::beta(p,k,n-k+1.0)? - if last==n {0.0}else{probability::beta(p,last+1.0,n-last)?}
+                    }else{cdf(last)?-cdf(k-1.0)?});
+                }
+                if !range && truthy(self.num(&a[3])?) {return num(cdf(k)?);}
+                if p==0.0 || p==1.0 {return num(if k==n*p {1.0}else{0.0});}
+                num((probability::log_choose(n,k)+k*p.ln()+(n-k)*(-p).ln_1p()).exp())
+            }
+            HypGeomDist => {
+                argc(a,4,5)?;
+                let (k,n,m,total)=(self.num(&a[0])?.trunc(),self.num(&a[1])?.trunc(),
+                    self.num(&a[2])?.trunc(),self.num(&a[3])?.trunc());
+                let min=(n-total+m).max(0.0);
+                if n<0.0 || m<0.0 || n>total || m>total || k<min || k>n.min(m) || total>1e9 {return Err(err::ILLEGAL_ARGUMENT);}
+                let first=if truthy(self.opt_num(a,4,0.0)?) {min}else{k};
+                if k-first>100000.0{return Err(err::NO_CONVERGENCE);}
+                let denominator=probability::log_choose(total,n);
+                let mut sum=0.0;
+                for i in first as u32..=k as u32 {
+                    let x=i as f64;
+                    sum+=(probability::log_choose(m,x)+probability::log_choose(total-m,n-x)-denominator).exp();
+                }
+                num(sum.min(1.0))
+            }
+            NegBinomDist=>{
+                argc(a,3,3)?;
+                let (k,r,p)=(self.num(&a[0])?.trunc(),self.num(&a[1])?.trunc(),self.num(&a[2])?);
+                if k<0.0 || r<1.0 || !(0.0..=1.0).contains(&p) {return Err(err::ILLEGAL_ARGUMENT);}
+                if p==0.0 || p==1.0 {return num(if p==1.0 && k==0.0 {1.0}else{0.0});}
+                num((probability::log_choose(k+r-1.0,k)+k*(-p).ln_1p()+r*p.ln()).exp())
+            }
+            Poisson=>{
+                argc(a,2,3)?;
+                let (k,rate)=(self.num(&a[0])?.trunc(),self.num(&a[1])?);
+                if k<0.0 || rate<0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                if truthy(self.opt_num(a,2,1.0)?) {return num(probability::gamma_tails(k+1.0,rate)?.1);}
+                if rate==0.0 {return num(if k==0.0 {1.0}else{0.0});}
+                num((k*rate.ln()-rate-probability::log_gamma(k+1.0)).exp())
+            }
+            Prob=>{
+                argc(a,3,4)?;
+                let x=self.statistic_values(&a[0])?;
+                let p=self.statistic_values(&a[1])?;
+                if x.len()!=p.len() || x.iter().zip(&p).any(|(a,b)|a.len()!=b.len()){return Err(err::NA);}
+                let lo=self.num(&a[2])?;
+                let hi=self.opt_num(a,3,lo)?;
+                let (mut total,mut sum)=(0.0,0.0);
+                for (event,chance) in x.into_iter().flatten().zip(p.into_iter().flatten()) {
+                    let chance=statistic_number(chance)?;
+                    let event=statistic_number(event)?;
+                    if !(0.0..=1.0).contains(&chance){return Err(err::ILLEGAL_ARGUMENT);}
+                    total+=chance;
+                    if event>=lo.min(hi) && event<=lo.max(hi) {sum+=chance;}
+                }
+                if (total-1.0).abs()>1e-7{return Err(err::ILLEGAL_ARGUMENT);}
+                num(sum)
+            }
+            Multinomial=>{
+                argc(a,1,255)?;
+                let (mut total,mut answer)=(0.0,1.0);
+                for expr in a {
+                    for x in self.frequency_numbers(expr)? {
+                        let x=x.trunc();
+                        if x<0.0 || total+x>1e9 {return Err(err::ILLEGAL_ARGUMENT);}
+                        total+=x;
+                        let k=x.min(total-x);
+                        if k>1024.0 {return Err(err::ILLEGAL_FP);}
+                        for i in 1..=k as u32 {answer*=(total-k+i as f64)/i as f64;}
+                    }
+                }
+                num(answer.round())
+            }
+            SeriesSum=>{
+                argc(a,4,4)?;
+                let (x,n,m)=(self.num(&a[0])?,self.num(&a[1])?,self.num(&a[2])?);
+                let mut sum=0.0;
+                for (i,coefficient) in self.frequency_numbers(&a[3])?.into_iter().enumerate(){
+                    sum+=coefficient*x.powf(n+i as f64*m);
+                }
+                num(sum)
+            }
             Gamma | GammaLn => {
                 argc(a,1,1)?;
                 let x=self.num(&a[0])?;
