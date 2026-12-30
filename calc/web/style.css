@@ -182,9 +182,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   #inspectCell b {display:block;}
   #inspectCell {padding-inline:4px;}
 }
-#traceStart {
+#selectMatrix, #traceStart {
   border: 0; background: #f5f8f6; color: #146446; font: inherit; padding: 0 11px;
 }
+#selectMatrix { color:#194f37; background:#dff1e7; }
+@media (max-width:480px) { #selectMatrix { padding:0 3px; } }
 #traceStart[aria-expanded="true"] { background: #dbede3; }
 #traceBar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
@@ -202,7 +204,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 @media (max-width: 660px) {
   #traceBar { padding: 4px; gap: 3px; font-size: 12px; }
   #traceBar :is(button,select) { padding-inline: 4px; }
-  #traceStart { padding-inline: 5px; }
+  #selectMatrix, #traceStart { padding-inline: 5px; }
 }
 #gridwrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 #grid { position: absolute; left: 0; top: 0; }

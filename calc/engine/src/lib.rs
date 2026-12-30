@@ -678,6 +678,13 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"nativeArrays\":[");
+        for (index,array) in wb.native_arrays.iter().enumerate() {
+            if index>0 {s.push(',');}
+            let a=array.area;
+            s.push_str(&format!("[{},{},{},{},{},{}]",a.sheet,a.r1,a.c1,a.r2,a.c2,array.evaluated));
+        }
+        s.push(']');
         s.push_str(",\"pictures\":[");
         for (i,(&key,pic)) in wb.pictures.iter().enumerate() {
             if i>0 {s.push(',');}
