@@ -22,10 +22,10 @@ pub struct Ctx<'a> {
 // Display format a formula result takes when the file does not say.
 pub fn result_fmt(e: &Expr) -> Fmt {
     match e {
-        Expr::Func(F::Today | F::Date | F::DateValue | F::EasterSunday, _) => Fmt::Date,
+        Expr::Func(F::Today | F::Date | F::DateValue | F::EasterSunday | F::CoupNcd | F::CoupPcd, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time | F::TimeValue, _) => Fmt::Time,
-        Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal | F::Rri | F::Intrate | F::Disc | F::YieldDisc | F::TBillYield | F::TBillEq, _) => Fmt::Percent,
+        Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal | F::Rri | F::Intrate | F::Disc | F::YieldDisc | F::Yield | F::YieldMat | F::TBillYield | F::TBillEq, _) => Fmt::Percent,
         Expr::Func(F::CumIpmt | F::CumPrinc | F::Db | F::Ddb | F::Vdb | F::IsPmt, _) => Fmt::Currency,
         Expr::Paren(x) | Expr::Plus(x) => result_fmt(x),
         Expr::Bin(Op::Add | Op::Sub, a, b) => match (result_fmt(a), result_fmt(b)) {
@@ -328,6 +328,33 @@ fn days_360(start: (i64, i64, i64), end: (i64, i64, i64), european: bool) -> i64
     };
     let last_day = if last_day == 31 && (european || first_day == 30) { 30 } else { last_day };
     (last_year - first_year) * 360 + (last_month - first_month) * 30 + last_day - first_day
+}
+
+struct CouponPeriod {
+    previous:i64, next:i64, periods:i64, days:f64, elapsed:f64, remaining:f64,
+}
+
+// Work back from maturity, preserving month-end contracts and avoiding
+// accumulated clipping when a schedule crosses a shorter month.
+fn coupon_period(start:(i64,i64,i64),end:(i64,i64,i64),frequency:i64,basis:i64)->Result<CouponPeriod,u16>{
+    if start>=end || !matches!(frequency,1|2|4) || !(0..=4).contains(&basis) {return Err(err::ILLEGAL_ARGUMENT);}
+    let step=12/frequency;
+    let last=end.2==value::days_in_month(end.0,end.1);
+    let date=|periods:i64|{
+        let index=end.0*12+end.1-1-step*periods;
+        let (y,m)=(index.div_euclid(12),index.rem_euclid(12)+1);
+        let days=value::days_in_month(y,m);
+        (y,m,if last {days}else{days.min(end.2)})
+    };
+    let mut n=((end.0-start.0)*12+end.1-start.1)/step;
+    if date(n)>start {n+=1;}
+    let (before,after)=(date(n),date(n-1));
+    let day=|(y,m,d)|value::days_from_civil(y,m,d);
+    let (previous,next)=(day(before),day(after));
+    let days=match basis {1=>(next-previous) as f64,3=>365.0/frequency as f64,_=>360.0/frequency as f64};
+    let elapsed=if basis==0||basis==4 {days_360(before,start,basis==4) as f64}else{(day(start)-previous) as f64};
+    let remaining=if basis==0||basis==4 {days-elapsed}else{(next-day(start)) as f64};
+    Ok(CouponPeriod {previous,next,periods:n,days,elapsed,remaining})
 }
 
 fn declining_book_value(cost: f64, salvage: f64, rate: f64, period: f64) -> f64 {
@@ -2941,6 +2968,104 @@ impl<'a> Ctx<'a> {
                     return Err(err::DIV_ZERO);
                 }
                 num(((future_return.ln() - present_cost.ln()) / (flows.len() - 1) as f64).exp_m1())
+            }
+            CoupDayBs | CoupDays | CoupDaysNc | CoupNcd | CoupPcd | CoupNum => {
+                argc(a,3,4)?;
+                let (start,end)=(self.serial_parts(&a[0])?,self.serial_parts(&a[1])?);
+                let frequency=self.num(&a[2])?.trunc() as i64;
+                let basis=self.opt_num(a,3,0.0)?.trunc() as i64;
+                let schedule=coupon_period(start,end,frequency,basis)?;
+                num(match f {
+                    CoupDayBs=>schedule.elapsed,
+                    CoupDays=>schedule.days,
+                    CoupDaysNc=>schedule.remaining,
+                    CoupNcd=>(schedule.next-self.wb.null_date) as f64,
+                    CoupPcd=>(schedule.previous-self.wb.null_date) as f64,
+                    _=>schedule.periods as f64,
+                })
+            }
+            Duration=>{
+                argc(a,3,3)?;
+                let (rate,pv,fv)=(self.num(&a[0])?,self.num(&a[1])?,self.num(&a[2])?);
+                if rate<=0.0 || pv<=0.0 || fv<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                num((fv/pv).ln()/rate.ln_1p())
+            }
+            BondDuration | MDuration | Price | Yield=>{
+                let duration=matches!(f,BondDuration|MDuration);
+                let required=if duration {5}else{6};
+                argc(a,required,required+1)?;
+                let (start,end)=(self.serial_parts(&a[0])?,self.serial_parts(&a[1])?);
+                let (rate,quote)=(self.num(&a[2])?,self.num(&a[3])?);
+                let redemption=if duration {100.0}else{self.num(&a[4])?};
+                let freq=self.num(&a[required-1])?.trunc();
+                let basis=self.opt_num(a,required,0.0)?.trunc();
+                if rate<0.0 || quote<0.0 || redemption<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let p=coupon_period(start,end,freq as i64,basis as i64)?;
+                let coupon=100.0*rate/freq;
+                let n=p.periods as f64;
+                if duration {
+                    let years=match self.call(YearFrac,&[a[0].clone(),a[1].clone(),Expr::Num(basis)])? {
+                        Arg::V(Value::Num(y))=>y, _=>return Err(err::ILLEGAL_ARGUMENT),
+                    };
+                    let factor=1.0+quote/freq;
+                    let (mut price,mut weighted)=(0.0,0.0);
+                    for i in 1..=p.periods {
+                        let period=years*freq-n+i as f64;
+                        let amount=if i==p.periods {coupon+redemption}else{coupon};
+                        let discounted=amount/factor.powf(period);
+                        price+=discounted;
+                        weighted+=period*discounted;
+                    }
+                    return num(weighted/price/freq/if f==MDuration {factor}else{1.0});
+                }
+                let clean_price=|y:f64|{
+                    let k=(y/freq).ln_1p();
+                    let stream=if k==0.0 {n}else{(-k*n).exp_m1()/(-k).exp_m1()};
+                    (redemption*(-k*(n-1.0)).exp()+coupon*stream)*(-k*p.remaining/p.days).exp()
+                        -coupon*p.elapsed/p.days
+                };
+                if f==Price {return num(clean_price(quote));}
+                if quote<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                if n==1.0 {
+                    return num(((redemption+coupon)/(quote+coupon*p.elapsed/p.days)-1.0)*freq*p.days/p.remaining);
+                }
+                let (mut lo,mut hi)=(-freq+1e-10,1.0);
+                while clean_price(hi)>quote {
+                    hi*=2.0;
+                    if hi>1e10 {return Err(err::NO_CONVERGENCE);}
+                }
+                for _ in 0..100 {
+                    let mid=(lo+hi)/2.0;
+                    if clean_price(mid)>quote {lo=mid;}else{hi=mid;}
+                }
+                num((lo+hi)/2.0)
+            }
+            AccrInt | AccrIntM | PriceMat | YieldMat => {
+                let required=match f {AccrInt=>6,AccrIntM=>4,_=>5};
+                argc(a,required,required+1)?;
+                let basis=self.opt_num(a,required,0.0)?.trunc();
+                let years=|first:usize,last:usize|->Result<f64,u16>{
+                    if self.num(&a[first])?>self.num(&a[last])? {return Err(err::ILLEGAL_ARGUMENT);}
+                    match self.call(YearFrac,&[a[first].clone(),a[last].clone(),Expr::Num(basis)])? {
+                        Arg::V(Value::Num(y))=>Ok(y),_=>Err(err::ILLEGAL_ARGUMENT),
+                    }
+                };
+                if matches!(f,AccrInt|AccrIntM) {
+                    let end=if f==AccrInt {2}else{1};
+                    let (rate,par)=(self.num(&a[end+1])?,self.opt_num(a,end+2,1000.0)?);
+                    if rate<=0.0 || par<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                    if f==AccrInt {
+                        self.serial_parts(&a[1])?;
+                        if !matches!(self.num(&a[5])? as i64,1|2|4) {return Err(err::ILLEGAL_ARGUMENT);}
+                    }
+                    return num(par*rate*years(0,end)?);
+                }
+                let (rate,amount)=(self.num(&a[3])?,self.num(&a[4])?);
+                if rate<0.0 || amount<0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let (issue_end,issue_start,term)=(years(2,1)?,years(2,0)?,years(0,1)?);
+                if term<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                if f==PriceMat {num(100.0*((1.0+issue_end*rate)/(1.0+term*amount)-issue_start*rate))}
+                else {num(((1.0+issue_end*rate)/(amount/100.0+issue_start*rate)-1.0)/term)}
             }
             DollarDe | DollarFr => {
                 argc(a,2,2)?;

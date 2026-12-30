@@ -5413,3 +5413,16 @@ fn width_and_byte_strings_preserve_kana_and_ascii(){
         assert_eq!(show(&wb,"A1"),expected,"{expr}");
     }
 }
+
+#[test]
+fn coupon_dates_and_bond_prices_follow_the_schedule() {
+    let mut wb=Workbook::new();
+    for (expr,expected) in [("=COUPNUM(DATE(2024;3;15);DATE(2026;1;15);2;0)","4"),
+        ("=MONTH(COUPPCD(DATE(2024;3;15);DATE(2026;1;15);2;0))","1"),
+        ("=DAY(COUPNCD(DATE(2024;1;2);DATE(2025;8;31);2;1))","29"),
+        ("=ROUND(PRICE(DATE(2024;1;1);DATE(2029;1;1);0.05;0.05;100;2;0);6)","100"),
+        ("=ROUND(YIELD(DATE(2024;1;1);DATE(2029;1;1);0.05;100;100;2;0)*100;5)","5")] {
+        set(&mut wb,"A1",expr);
+        assert_eq!(show(&wb,"A1"),expected,"{expr}");
+    }
+}
