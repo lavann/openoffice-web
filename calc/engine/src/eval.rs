@@ -22,7 +22,7 @@ pub struct Ctx<'a> {
 // Display format a formula result takes when the file does not say.
 pub fn result_fmt(e: &Expr) -> Fmt {
     match e {
-        Expr::Func(F::Today | F::Date | F::DateValue, _) => Fmt::Date,
+        Expr::Func(F::Today | F::Date | F::DateValue | F::EasterSunday, _) => Fmt::Date,
         Expr::Func(F::Now, _) => Fmt::DateTime,
         Expr::Func(F::Time | F::TimeValue, _) => Fmt::Time,
         Expr::Func(F::Irr | F::Mirr | F::Rate | F::Effective | F::Nominal | F::Rri | F::Intrate | F::Disc | F::YieldDisc | F::TBillYield | F::TBillEq, _) => Fmt::Percent,
@@ -4157,6 +4157,57 @@ impl<'a> Ctx<'a> {
                 let last = value::days_in_month(year, month);
                 let day = if f == EoMonth { last } else { day.min(last) };
                 num((value::days_from_civil(year, month, day) - self.wb.null_date) as f64)
+            }
+            DaysInMonth | DaysInYear | IsLeapYear | WeeksInYear | WeekNumAdd => {
+                argc(a,1,if f==WeekNumAdd {2}else{1})?;
+                let (year,month,day)=self.serial_parts(&a[0])?;
+                let leap=value::days_in_month(year,2)==29;
+                let jan=value::days_from_civil(year,1,1);
+                let weekday=(jan+3).rem_euclid(7);
+                if f==WeekNumAdd {
+                    let mode=self.opt_num(a,1,1.0)?.trunc() as i64;
+                    if mode!=1 && mode!=2 {return Err(err::ILLEGAL_ARGUMENT);}
+                    let offset=if mode==1 {(weekday+1)%7}else{weekday};
+                    return num((1+(value::days_from_civil(year,month,day)-jan+offset)/7) as f64);
+                }
+                num(match f {
+                    DaysInMonth=>value::days_in_month(year,month) as f64,
+                    DaysInYear=>if leap {366.0}else{365.0},
+                    IsLeapYear=>if leap {1.0}else{0.0},
+                    _=>if weekday==3 || weekday==2 && leap {53.0}else{52.0},
+                })
+            }
+            Weeks | Months | Years=>{
+                argc(a,3,3)?;
+                let (y1,m1,d1)=self.serial_parts(&a[0])?;
+                let (y2,m2,d2)=self.serial_parts(&a[1])?;
+                let mode=self.num(&a[2])?.trunc();
+                if mode!=0.0 && mode!=1.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let first=value::days_from_civil(y1,m1,d1);
+                let last=value::days_from_civil(y2,m2,d2);
+                if f==Weeks {
+                    let weeks=if mode==0.0 {(last-first)/7}
+                        else {(last+3).div_euclid(7)-(first+3).div_euclid(7)};
+                    return num(weeks as f64);
+                }
+                let mut months=(y2-y1)*12+m2-m1;
+                if mode==0.0 {
+                    if first<last && d2<d1 {months-=1;}
+                    if first>last && d2>d1 {months+=1;}
+                }
+                num(if f==Months {months as f64} else if mode==1.0 {(y2-y1) as f64}else{(months/12) as f64})
+            }
+            EasterSunday=>{
+                argc(a,1,1)?;
+                let year=self.num(&a[0])?.trunc() as i64;
+                if !(1583..=9956).contains(&year){return Err(err::ILLEGAL_ARGUMENT);}
+                // Gregorian computus: epact and the Sunday following the paschal full moon.
+                let a=year%19;
+                let (b,c)=(year/100,year%100);
+                let h=(19*a+b-b/4-(b-(b+8)/25+1)/3+15)%30;
+                let l=(32+2*(b%4)+2*(c/4)-h-c%4)%7;
+                let pos=h+l-7*((a+11*h+22*l)/451)+114;
+                num((value::days_from_civil(year,pos/31,pos%31+1)-self.wb.null_date) as f64)
             }
             Weekday | WeekNum => {
                 argc(a, if f == WeekNum { 2 } else { 1 }, 2)?;

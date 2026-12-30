@@ -134,6 +134,9 @@ funcs! {
     Unichar => "UNICHAR", Unicode => "UNICODE", Rand => "RAND",
     Xirr => "XIRR", Xnpv => "XNPV",
     SumIfs => "SUMIFS", CountIfs => "COUNTIFS", AverageIfs => "AVERAGEIFS",
+    DaysInMonth => "DAYSINMONTH", DaysInYear => "DAYSINYEAR", IsLeapYear => "ISLEAPYEAR",
+    WeeksInYear => "WEEKSINYEAR", Weeks => "WEEKS", Months => "MONTHS", Years => "YEARS",
+    EasterSunday => "EASTERSUNDAY", WeekNumAdd => "WEEKNUM_ADD",
     WeekNum => "WEEKNUM",
     EDate => "EDATE", EoMonth => "EOMONTH",
     Workday => "WORKDAY", NetworkDays => "NETWORKDAYS",
@@ -152,6 +155,13 @@ pub fn func_by_name(upper: &str) -> Option<F> {
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETMULTINOMIAL" => Some(F::Multinomial),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETSERIESSUM" => Some(F::SeriesSum),
         "LEGACY.CHITEST" => Some(F::ChiTest),
+        "ORG.OPENOFFICE.DAYSINMONTH" => Some(F::DaysInMonth),
+        "ORG.OPENOFFICE.DAYSINYEAR" => Some(F::DaysInYear),
+        "ORG.OPENOFFICE.ISLEAPYEAR" => Some(F::IsLeapYear),
+        "ORG.OPENOFFICE.WEEKSINYEAR" => Some(F::WeeksInYear),
+        "ORG.OPENOFFICE.WEEKS" => Some(F::Weeks),
+        "ORG.OPENOFFICE.MONTHS" => Some(F::Months),
+        "ORG.OPENOFFICE.YEARS" => Some(F::Years),
         "LEGACY.NORMSDIST" => Some(F::NormSDist),
         "LEGACY.NORMSINV" => Some(F::NormSInv),
         "ZGZ" => Some(F::Rri),
@@ -942,6 +952,8 @@ impl<'a> Parser<'a> {
             let upper = word.to_ascii_uppercase();
             let function = if self.odf && upper == "ISOWEEKNUM" {
                 Some(F::WeekNum)
+            } else if self.odf && upper == "WEEKNUM" {
+                Some(F::WeekNumAdd)
             } else {
                 func_by_name(&upper)
             };
@@ -1182,9 +1194,17 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
         Expr::Func(F::FDist, args) if odf => print_call("LEGACY.FDIST", args, odf, names, out),
         Expr::Func(F::FInv, args) if odf => print_call("LEGACY.FINV", args, odf, names, out),
         Expr::Func(F::ChiTest, args) if odf => print_call("LEGACY.CHITEST", args, odf, names, out),
+        Expr::Func(F::DaysInMonth, args) if odf => print_call("ORG.OPENOFFICE.DAYSINMONTH", args, odf, names, out),
+        Expr::Func(F::DaysInYear, args) if odf => print_call("ORG.OPENOFFICE.DAYSINYEAR", args, odf, names, out),
+        Expr::Func(F::IsLeapYear, args) if odf => print_call("ORG.OPENOFFICE.ISLEAPYEAR", args, odf, names, out),
+        Expr::Func(F::WeeksInYear, args) if odf => print_call("ORG.OPENOFFICE.WEEKSINYEAR", args, odf, names, out),
+        Expr::Func(F::Weeks, args) if odf => print_call("ORG.OPENOFFICE.WEEKS", args, odf, names, out),
+        Expr::Func(F::Months, args) if odf => print_call("ORG.OPENOFFICE.MONTHS", args, odf, names, out),
+        Expr::Func(F::Years, args) if odf => print_call("ORG.OPENOFFICE.YEARS", args, odf, names, out),
         Expr::Func(F::NormSDist, args) if odf => print_call("LEGACY.NORMSDIST", args, odf, names, out),
         Expr::Func(F::NormSInv, args) if odf => print_call("LEGACY.NORMSINV", args, odf, names, out),
         Expr::Func(F::Rri, args) if odf => print_call("ZGZ", args, odf, names, out),
+        Expr::Func(F::WeekNumAdd, args) if odf => print_call("WEEKNUM", args, odf, names, out),
         Expr::Func(F::WeekNum, args) if odf => print_call("ISOWEEKNUM", args, odf, names, out),
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
         Expr::Unknown(n, args) => print_call(n, args, odf, names, out),

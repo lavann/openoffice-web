@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Query calendar lengths, elapsed or calendar intervals, Easter Sunday and
+  the alternate week numbering used by WEEKNUM_ADD.
 - Evaluate chi-squared, F, t and z significance tests on worksheet ranges and arrays.
 - Calculate discrete probabilities, binomial intervals and quantiles,
   multinomial coefficients and sums of power series.

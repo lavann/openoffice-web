@@ -5379,3 +5379,15 @@ fn hypothesis_tests_support_paired_arrays_and_sample_ranges(){
         ("B4","=CHITEST({1;2;3};{1;2;3})")] {set(&mut wb,a,v);}
     for (a,expected) in [("B1","0.5"),("B2","1"),("B3","1"),("B4","1")] {assert_eq!(show(&wb,a),expected);}
 }
+
+#[test]
+fn calendar_addins_preserve_ordinal_and_whole_intervals() {
+    let mut wb=Workbook::new();
+    for (expr,expected) in [("=DAYSINMONTH(DATE(2000;2;1))","29"),("=DAYSINYEAR(DATE(2100;3;1))","365"),
+        ("=WEEKSINYEAR(DATE(2020;6;1))","53"),("=MONTHS(DATE(2024;1;31);DATE(2024;3;1);0)","1"),
+        ("=YEARS(DATE(2024;12;31);DATE(2025;1;1);1)","1"),("=DAY(EASTERSUNDAY(2025))","20"),
+        ("=WEEKNUM_ADD(DATE(2021;1;1);2)","1")] {
+        set(&mut wb,"A1",expr);
+        assert_eq!(show(&wb,"A1"),expected,"{expr}");
+    }
+}
