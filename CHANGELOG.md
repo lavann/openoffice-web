@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Preview how many rows match pivot page filters](calc/README.md#choose-pivot-page-fields)
+  and clear all selections together without removing the fields.
+
 - [Edit subtotals with one pivot measure](calc/README.md#show-multiple-measures)
   and switch between single and multiple values without rebuilding the report.
 

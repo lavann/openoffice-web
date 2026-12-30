@@ -485,7 +485,9 @@ still covers cell values and basic formatting only.
 Select a two-axis report and choose **Pivots → Page fields**. Add one
 field for each filter. Only rows that match every selected text or numeric item
 contribute to the result. Choose **All items** to keep a heading without
-filtering that column. Use the arrows to reorder the headings or **×** to
+filtering that column. Check the matching row count as you choose items.
+When no rows match, change a selection or use **Clear selections** to show
+all rows while keeping the page headings. Use the arrows to reorder the headings or **×** to
 remove one. **Update report** applies the whole change as one undo step.
 With several page fields active, **Measures** shows their current values
 and keeps them separate from the measures. Change filters in **Page fields**.

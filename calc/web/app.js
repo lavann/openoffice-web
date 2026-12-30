@@ -8584,24 +8584,50 @@
       if (items.some(p=>!available.includes(p.name))) throw new Error('A page field lost its unique source heading.');
       const list=$('pagesRows'),add=$('pagesAdd'),apply=$('pagesApply'),status=$('pagesStatus');
       $('pagesSource').textContent=pivot.name+' · '+(source.height-1)+' source rows';
-      const cache=new Map();
+      const cache=new Map(), clear=$('pagesClear');
       let generation=0;
+      function preview() {
+        if (items.some(item=>!cache.has(item.name))) return;
+        const total=source.height-1, filters=[];
+        for (const {name,selected} of items) {
+          if (selected===null) continue;
+          const {codes,ids}=cache.get(name);
+          filters.push({codes,id:ids.get(selected)});
+        }
+        let matches=total;
+        if (filters.length) {
+          matches=0;
+          for (let r=0;r<total;r++) {
+            if (filters.every(f=>f.codes[r]===f.id)) matches++;
+          }
+        }
+        const none=matches===0 && filters.length>0;
+        clear.disabled=!filters.length;
+        apply.disabled=!available.length || none;
+        status.classList.toggle('error',none);
+        status.textContent=!available.length?'No spare fields. Use a source with more columns.':
+          !items.length?'No filters. All rows are included.':
+          matches+' of '+total+' source rows match.'+(none?' Change an item or clear the selections.':'');
+      }
       const current=()=>pagesDialog.open && version===documentVersion && add.onclick===append;
       async function choices(name) {
-        if (cache.has(name)) return cache.get(name);
-        const column=source.c+headings.indexOf(name), values=new Set();
+        if (cache.has(name)) return cache.get(name).members;
+        const column=source.c+headings.indexOf(name), ids=new Map();
+        const codes=new Uint32Array(source.height-1);
         for (let r=source.r+1;r<source.r+source.height;r+=512) {
           if (!current()) return [];
           const block=new Map(), count=Math.min(512,source.r+source.height-r);
           await screenCells(source.source,r,column,count,1,block,true);
-          for (const item of block.values()) {
-            const key=pageKey(item);
-            if (key && !/[\r\n\t\0]/.test(key)) values.add(key);
+          for (let j=0;j<count;j++) {
+            const key=pageKey(block.get((r+j)*MAX_COL+column));
+            if (!key || /[\r\n\t\0]/.test(key)) continue;
+            if (!ids.has(key)) ids.set(key,ids.size+1);
+            codes[r+j-source.r-1]=ids.get(key);
           }
         }
-        const result=[...values].sort(pageOrder);
-        cache.set(name,result);
-        return result;
+        const members=[...ids.keys()].sort(pageOrder);
+        if (current() && items.some(item=>item.name===name)) cache.set(name,{members,codes,ids});
+        return members;
       }
       function append() {
         const name=available.find(field=>!items.some(item=>item.name===field));
@@ -8620,6 +8646,8 @@
       };
       async function render(focus) {
         const id=++generation;
+        for (const name of cache.keys()) if (!items.some(item=>item.name===name)) cache.delete(name);
+        clear.disabled=true;
         list.replaceChildren();
         status.classList.remove('error');
         status.textContent=items.length?'Reading page items…':'No filters. All rows are included.';
@@ -8640,7 +8668,7 @@
           field.onchange=()=>{item.name=field.value;item.selected=null;render(i);};
           selection.disabled=true;
           selection.add(new Option('All items',''));
-          selection.onchange=()=>{item.selected=selection.value || null;};
+          selection.onchange=()=>{item.selected=selection.value || null;preview();};
           const actions=document.createElement('span');
           const swap=j=>{[items[i],items[j]]=[items[j],items[i]];render(j);};
           const up=action('Move '+item.name+' up','↑',()=>swap(i-1));
@@ -8665,18 +8693,20 @@
         try {
           await Promise.all(pending);
           if (!current() || id!==generation) return;
-          status.textContent=!available.length?'No spare fields. Use a source with more columns.':
-            !items.length?'No filters. All rows are included.':items.length+' page '+(items.length===1?'field.':'fields.');
-          apply.disabled=!available.length;
+          preview();
         } catch(error) {
           if (current() && id===generation) {status.textContent=error.message;status.classList.add('error');}
         }
       }
+      clear.onclick=()=>{
+        for (const item of items) item.selected=null;
+        render(0);
+      };
       add.onclick=append;
       $('pagesForm').onsubmit=async event=>{
         event.preventDefault();
         if (!current() || apply.disabled) return;
-        list.inert=add.disabled=apply.disabled=true;
+        list.inert=clear.disabled=add.disabled=apply.disabled=true;
         try {
           const pageFields=items.map(p=>({...p}));
           const result=await measureReport({...pivot,measures,pageFields,page:pageFields[0] || null},source,current);
@@ -8698,6 +8728,7 @@
         } finally {
           list.inert=false;
           add.disabled=items.length>=available.length;
+          clear.disabled=!items.some(item=>item.selected);
           apply.disabled=false;
         }
       };
