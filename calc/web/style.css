@@ -165,6 +165,18 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #allowedChoices, #allowedFilter { width: 100%; margin-top: 7px; font: inherit; }
 #allowedChoices option { padding: 5px; }
 #allowedCount { font-size: 12px; color: #466050; }
+#cellInfo { width:min(480px,94vw); }
+#cellInfoBody { display:grid; grid-template-columns:minmax(80px,30%) minmax(0,1fr); gap:0 12px; }
+#cellInfoBody dt, #cellInfoBody dd { margin:0; padding:9px 0; border-bottom:1px solid #dce6e0; overflow-wrap:anywhere; white-space:pre-wrap; }
+#cellInfoBody dt { color:#215c48; font-weight:600; }
+#cellInfoBody .expression { font-family:Consolas,monospace; }
+#inspectCell { border:0; padding:0 8px; color:#146446; background:#f5f8f6; font:inherit; }
+#inspectCell b {display:none;}
+@media (max-width:600px) {
+  #inspectCell span {display:none;}
+  #inspectCell b {display:block;}
+  #inspectCell {padding-inline:4px;}
+}
 #traceStart {
   border: 0; background: #f5f8f6; color: #146446; font: inherit; padding: 0 11px;
 }

@@ -242,6 +242,14 @@ resolved dynamic ranges. It reports when there are more than 128 links.
 Arrows connect visible cells on the current worksheet. Unresolved external
 references and arbitrary chains are outside this view.
 
+## Read cell details
+
+Select a cell and press **Ctrl+Alt+I** or choose **Details** in the formula
+bar. The dialog keeps the value, formula, guidance, image descriptions and
+comments available to read at your own pace. For a range, it includes
+selection statistics. Press **Escape** to return to the grid without
+changing the active cell or selection.
+
 ## Screen-reader announcements
 
 Grid navigation exposes the active cell, including its address, formula,

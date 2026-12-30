@@ -191,6 +191,7 @@
   </div>
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
   <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
+  <button type="button" id="inspectCell" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+I" aria-label="Cell details" title="Cell details (Ctrl+Alt+I)"><span>Details</span><b aria-hidden="true">ⓘ</b></button>
   <button type="button" id="traceStart" aria-expanded="false" aria-controls="traceBar"
       title="Trace precedents (Shift+F7) or dependents (Shift+F5)">Trace</button>
 </div>
@@ -217,7 +218,7 @@
   </div>
   <span class="assistive" id="gridFeedback" role="status" aria-live="polite" aria-atomic="true"></span>
   <span class="assistive" id="cellSpeech" aria-hidden="true"></span>
-  <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
+  <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. Ctrl+Alt+I opens cell details. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
   <datalist id="allowedValues"></datalist>
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
@@ -273,6 +274,11 @@
     <footer><button type="button" id="shiftClose">Cancel</button>
       <button type="submit" id="shiftApply" class="primary">Insert cells</button></footer>
   </form>
+</dialog>
+<dialog class="author" id="cellInfo" aria-labelledby="cellInfoTitle" aria-describedby="cellInfoBody">
+  <h2 id="cellInfoTitle">Cell details</h2>
+  <dl id="cellInfoBody"></dl>
+  <footer><button type="button" class="primary" id="cellInfoClose" autofocus>Close</button></footer>
 </dialog>
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">
   <form id="viewForm">
