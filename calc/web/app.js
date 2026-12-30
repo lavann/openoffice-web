@@ -4057,9 +4057,79 @@
     });
   }
 
+  const subtotalCodes={auto:'Auto',sum:'Sum',count:'Count values',average:'Average',max:'Max',
+    min:'Min',product:'Product',countnums:'Count',stdev:'StDev',stdevp:'StDevP',var:'Var',varp:'VarP'};
+  const subtotalChoices=Object.entries(subtotalCodes);
+  const subtotalTitle={Auto:'Automatic',Count:'Count numbers','Count values':'Count all values',
+    StDev:'Standard deviation (sample)',StDevP:'Standard deviation (population)',
+    Var:'Variance (sample)',VarP:'Variance (population)'};
+
+  function configureSubtotals(pivot,axes) {
+    const controls=[$('measureRowTotals'),$('measureColTotals')];
+    const labels=[$('measureRowLabel'),$('measureColLabel')];
+    const sections=[$('rowCalculations'),$('colCalculations')];
+    const container=$('measureCalculations');
+    const methods=measureSubtotals(pivot).map(list=>list.length ? [...list] : ['Auto']);
+    const current=measureSubtotals(pivot);
+    function render(i,focus=-1) {
+      const section=sections[i], list=methods[i], title=i?'Column':'Row';
+      section.hidden=!controls[i].checked;
+      container.hidden=controls.every(control=>!control.checked);
+      section.replaceChildren(section.querySelector('legend'));
+      if (section.hidden) return;
+      const button=(caption,name,fn)=>{
+        const control=document.createElement('button');
+        control.type='button';
+        control.textContent=caption;
+        control.setAttribute('aria-label',name);
+        control.title=name;
+        control.onclick=fn;
+        return control;
+      };
+      list.forEach((method,j)=>{
+        const line=document.createElement('div'), select=document.createElement('select');
+        line.className='subtotal-entry';
+        select.setAttribute('aria-label',title+' subtotal '+(j+1));
+        for (const [code,name] of subtotalChoices) {
+          const option=new Option(subtotalTitle[name] || name,code);
+          option.disabled=name==='Auto'?list.length>1:list.includes(name) && name!==method;
+          option.selected=name===method;
+          select.add(option);
+        }
+        select.onchange=()=>{list[j]=subtotalCodes[select.value];render(i,j);};
+        const move=step=>{[list[j],list[j+step]]=[list[j+step],list[j]];render(i,j+step);};
+        const up=button('↑','Move '+title.toLowerCase()+' subtotal '+(j+1)+' up',()=>move(-1));
+        const down=button('↓','Move '+title.toLowerCase()+' subtotal '+(j+1)+' down',()=>move(1));
+        const remove=button('×','Remove '+title.toLowerCase()+' subtotal '+(j+1),()=>{
+          list.splice(j,1);render(i,Math.min(j,list.length-1));
+        });
+        up.disabled=!j;
+        down.disabled=j===list.length-1;
+        remove.disabled=list.length===1;
+        line.append(select,up,down,remove);
+        section.append(line);
+      });
+      const add=button('Add function','Add '+title.toLowerCase()+' subtotal',()=>{
+        if (list[0]==='Auto') list[0]='Sum';
+        list.push(['Average','Sum',...Object.values(subtotalCodes)].find(m=>m!=='Auto' && !list.includes(m)));
+        render(i,list.length-1);
+      });
+      add.disabled=list.length>=subtotalChoices.length-1;
+      section.append(add);
+      if (focus>=0) section.querySelectorAll('select')[focus]?.focus();
+    }
+    [axes.rows,axes.columns].forEach((fields,i)=>{
+      labels[i].hidden=fields.length<2;
+      controls[i].checked=fields.length>1 && current[i].length>0;
+      controls[i].onchange=()=>render(i);
+      render(i);
+    });
+    return ()=>controls.map((control,i)=>control.checked ? methods[i].slice() : []);
+  }
+
   function measureSubtotals(pivot) {
     if (pivot.measureSubtotals) return pivot.measureSubtotals.map(item=>
-      Array.isArray(item) ? item : item ? ['Auto'] : []);
+      Array.isArray(item) ? item.map(method=>subtotalCodes[method] || method) : item ? ['Auto'] : []);
     return [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map(axis=>
       axis?.length>1 ? pivot.fieldSubtotals?.get(axis[0]) || [] : []);
   }
@@ -8157,20 +8227,14 @@
       const categories=[...axes.rows,...axes.columns];
       const unsupported=[axes.rows,axes.columns].some(fields=>fields.some((name,i)=>{
         const levels=pivot.fieldSubtotals?.get(name);
-        return levels?.length && (fields.length!==2 || i!==0 || levels.length!==1 || levels[0]!=='Auto');
+        return levels?.length && (fields.length!==2 || i!==0 || new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
       if (unsupported) {
-        throw new Error('Use a report without custom subtotals.');
+        throw new Error('Choose supported outer-group subtotals.');
       }
       $('measureBottom').checked=pivot.grandTotals.bottom;
       $('measureRight').checked=pivot.grandTotals.right;
-      const subtotalControls=[$('measureRowTotals'),$('measureColTotals')];
-      const subtotalLabels=[$('measureRowLabel'),$('measureColLabel')];
-      const active=measureSubtotals(pivot);
-      [axes.rows,axes.columns].forEach((fields,i)=>{
-        subtotalLabels[i].hidden=fields.length<2;
-        subtotalControls[i].checked=fields.length>1 && active[i].length>0;
-      });
+      const readSubtotals=configureSubtotals(pivot,axes);
       const source=pivot.createdSource || currentLocalRange(pivot.source);
       const cells=new Map();
       await screenCells(source.source,source.r,source.c,1,source.width,cells,true);
@@ -8336,7 +8400,8 @@
         apply.disabled=true;
         measureRows.inert=measureAxis.disabled=add.disabled=pageField.disabled=pageItem.disabled=true;
         try {
-          const subtotals=subtotalControls.map(control=>control.checked);
+          const subtotals=readSubtotals();
+          const encoded=subtotals.map(list=>list.map(method=>subtotalChoices.find(([,name])=>name===method)[0]).join(','));
           const sorting=sorts.map(control=>{
             const choice=control?.value;
             if (!choice) return 0;
@@ -8353,7 +8418,7 @@
           if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
           const filter=page || pivot.page ? ['page',page?.name || '',page?.selected || ''] : [];
-          const data=enc.encode([pivot.name,...filter,'position',String(dataPosition),'totals',totalMode,'sorting',...sorting.map(String),'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+          const data=enc.encode([pivot.name,...filter,'position',String(dataPosition),'totals',totalMode,'sorting',...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
           const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
           if (reply.result<0) throw new Error(reply.text);

@@ -792,8 +792,9 @@ pub extern "C" fn wb_info() {
                 s.push_str(&format!(",{method}]"));
             }
             s.push(']');
-            if let Some([r,c])=edit.measure_subtotals {
-                s.push_str(&format!(",[{r},{c}]"));
+            if let Some([r,c])=&edit.measure_subtotals {
+                // The methods are limited to known ASCII ODF function names.
+                s.push_str(&format!(",[{r:?},{c:?}]"));
             } else if edit.measure_sorts.is_some() || edit.measure_position.is_some() {s.push_str(",null");}
             if let Some([a,b,c,d])=edit.measure_sorts {
                 s.push_str(&format!(",[{a},{b},{c},{d}]"));
@@ -1630,10 +1631,8 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
                 continue;
             }
             if method=="subtotals" {
-                let mut flag=||match parts.next() {
-                    Some("1")=>Ok(true),Some("0")=>Ok(false),_=>Err("Invalid subtotal choice."),
-                };
-                subtotals=Some([flag()?,flag()?]);
+                let mut axis=||ods::subtotal_methods(parts.next().ok_or("Missing subtotal choice.")?);
+                subtotals=Some([axis()?,axis()?]);
                 continue;
             }
             if method=="page" {

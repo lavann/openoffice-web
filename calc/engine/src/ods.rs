@@ -7519,7 +7519,7 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
 }
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
-    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[bool;2]>,sorting:Option<[i8;4]>,data:&str) -> Result<usize,String> {
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[Vec<&'static str>;2]>,sorting:Option<[i8;4]>,data:&str) -> Result<usize,String> {
     if !(2..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
         return Err("Choose two to eight distinct data fields.".into());
@@ -7555,10 +7555,35 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
     Ok(count)
 }
 
+pub(crate) fn subtotal_methods(value:&str)->Result<Vec<&'static str>,String>{
+    const NAMES:[&str;12]=["auto","sum","count","average","max","min","product","countnums","stdev","stdevp","var","varp"];
+    if value.is_empty() || value=="0" {return Ok(Vec::new());}
+    if value=="1" {return Ok(vec!["auto"]);}
+    let mut chosen=Vec::new();
+    for item in value.split(',') {
+        let code=NAMES.iter().copied().find(|&x|x==item).ok_or("Invalid subtotal calculation.")?;
+        if chosen.contains(&code) || !chosen.is_empty() && (code=="auto" || chosen.contains(&"auto")) {
+            return Err("Choose automatic subtotals or distinct custom calculations.".into());
+        }
+        chosen.push(code);
+    }
+    Ok(chosen)
+}
+
 // Only edit the subtotal block of an outer level. Keep member order,
 // sorting, labels and the rest of the original field verbatim.
-fn auto_measure_subtotal(field:&str,enabled:bool)->Result<String,String> {
-    const AUTO:&str=r#"<table:data-pilot-subtotals><table:data-pilot-subtotal table:function="auto"/></table:data-pilot-subtotals>"#;
+fn measure_subtotal_xml(field:&str,methods:&[&str])->Result<String,String> {
+    let mut entries=String::new();
+    if !methods.is_empty() {
+        entries.push_str("<table:data-pilot-subtotals>");
+        for method in methods {
+            entries.push_str("<table:data-pilot-subtotal");
+            attr("table:function",method,&mut entries);
+            entries.push_str("/>");
+        }
+        entries.push_str("</table:data-pilot-subtotals>");
+    }
+    let enabled=!entries.is_empty();
     let mut rd=Reader::new(field);
     let mut level=None;
     while let Some(event)=rd.next()? {
@@ -7569,7 +7594,7 @@ fn auto_measure_subtotal(field:&str,enabled:bool)->Result<String,String> {
             } else if name=="table:data-pilot-subtotals" {
                 let start=field[..end].rfind('<').ok_or("Invalid subtotal element.")?;
                 if !empty {rd.skip()?;}
-                return Ok(format!("{}{}{}",&field[..start],if enabled {AUTO}else{""},&field[rd.pos()..]));
+                return Ok(format!("{}{}{}",&field[..start],entries,&field[rd.pos()..]));
             }
         }
     }
@@ -7578,12 +7603,12 @@ fn auto_measure_subtotal(field:&str,enabled:bool)->Result<String,String> {
     if let Some((end,empty))=level {
         if empty {
             let cut=field[..end].rfind('/').ok_or("Invalid field level.")?;
-            out.replace_range(cut..end,&format!(">{AUTO}</table:data-pilot-level>"));
+            out.replace_range(cut..end,&format!(">{entries}</table:data-pilot-level>"));
         } else {
-            out.insert_str(end,AUTO);
+            out.insert_str(end,&entries);
         }
     } else {
-        let node=format!("<table:data-pilot-level>{AUTO}</table:data-pilot-level>");
+        let node=format!("<table:data-pilot-level>{entries}</table:data-pilot-level>");
         if let Some(end)=field.rfind("</table:data-pilot-field") {
             out.insert_str(end,&node);
         } else if let Some(end)=field.rfind("/>") {
@@ -7675,8 +7700,8 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
                 if role=="row" {rows+=1;} else {cols+=1;}
                 let index=if role=="row" {rows-1}else{cols+1};
                 let mut field=Cow::Borrowed(&content[from..rd.pos()]);
-                if let Some(flags)=edit.measure_subtotals.filter(|_|first) {
-                    field=Cow::Owned(auto_measure_subtotal(&field,flags[usize::from(role=="column")])?);
+                if let Some(methods)=edit.measure_subtotals.as_ref().filter(|_|first) {
+                    field=Cow::Owned(measure_subtotal_xml(&field,&methods[usize::from(role=="column")])?);
                 }
                 if let Some(order)=edit.measure_sorts {
                     let sort=*order.get(index as usize).ok_or("Too many pivot levels.")?;
@@ -8144,7 +8169,26 @@ mod link_tests {
 
 #[cfg(test)]
 mod measure_subtotal_tests {
-    use super::auto_measure_subtotal;
+    use super::{measure_subtotal_xml,subtotal_methods};
+    fn auto_measure_subtotal(field:&str,enabled:bool)->Result<String,String>{
+        measure_subtotal_xml(field,if enabled { &["auto"] } else { &[] })
+    }
+
+    #[test]
+    fn subtotal_methods_reject_malformed_or_conflicting_choices() {
+        for invalid in ["sum,sum","auto,average","min,auto","average,","<tag>","unknown"] {
+            assert!(subtotal_methods(invalid).is_err());
+        }
+        for (flag,want) in [("0",vec![]),("1",vec!["auto"]),("sum,average",vec!["sum","average"])] {
+            assert_eq!(subtotal_methods(flag).unwrap(),want);
+        }
+        let field=r#"<table:data-pilot-field table:orientation="row"><table:data-pilot-level><table:data-pilot-sort-info table:sort-mode="name"/></table:data-pilot-level></table:data-pilot-field>"#;
+        let methods=subtotal_methods("average,min,max").unwrap();
+        let xml=measure_subtotal_xml(field,&methods).unwrap();
+        assert!(xml.find("average").unwrap()<xml.find("min").unwrap());
+        assert_eq!(xml.matches("table:data-pilot-subtotal ").count(),3);
+        assert_eq!(measure_subtotal_xml(&xml,&[]).unwrap(),field);
+    }
 
     #[test]
     fn changing_the_outer_subtotal_retains_manual_members_and_sorting() {

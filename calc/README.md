@@ -502,7 +502,12 @@ independently. Changing either option keeps the group subtotals and page
 selection. Under **Sort groups by measure**, choose a measure
 and direction for each category. Outer groups rank by their total and
 members rank within each group. Choose **Field order** to clear a measure
-sort. Custom subtotals and filter headings are still restricted. Use **Undo** to reverse a layout change. The
+sort. For custom subtotals, turn on the row or column group checkbox
+and choose a calculation. **Add function** lets you display several in
+order. Use the arrows to move them. **Automatic** follows the aggregation
+of each measure and is available when one function remains. Custom
+calculations include count, average, extrema, product, variance and
+standard deviation. Filter headings are still restricted. Use **Undo** to reverse a layout change. The
 multi-measure editor currently requires at least two measures.
 
 ## Refresh nested reports with multiple measures
