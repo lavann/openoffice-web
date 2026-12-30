@@ -20,6 +20,7 @@
         <button id="new" type="button">New</button>
         <button id="open" type="button">Open&hellip;</button>
         <button id="findCells" type="button" title="Find and replace (Ctrl+F)">Find</button>
+        <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
         <button id="save" type="button">Save</button>
       </div>
       <div class="tool-row">
@@ -229,6 +230,19 @@
       <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
+  </form>
+</dialog>
+<dialog class="author" id="excelDialog" aria-labelledby="excelTitle">
+  <form id="excelForm">
+    <h2 id="excelTitle">Download an Excel copy</h2>
+    <p>Your working copy stays in ODS. The Excel file contains cell data,
+      supported formulas, workbook range names, merged cells and basic number formats.</p>
+    <p>Keep the original for drawings, charts, custom styles, comments, filters,
+      validation, review history and other advanced features.</p>
+    <label><input type="checkbox" id="excelValues"> Values only — replace formulas with current results in the copy</label>
+    <p id="excelStatus" role="status"></p>
+    <footer><button id="excelCancel" type="button">Cancel</button>
+      <button id="excelDownload" class="primary">Download .xlsx</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="reviewDialog" aria-labelledby="reviewTitle">

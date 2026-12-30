@@ -6,6 +6,7 @@ pub mod ods;
 pub mod value;
 pub mod workbook;
 mod xlsx;
+mod excel_export;
 pub mod xml;
 pub mod zip;
 
@@ -331,6 +332,15 @@ fn populate_table(book: &mut Workbook, sheet: u16, data: &str) -> Result<(), Str
 
 /// Writes the workbook as an .ods file into the output buffer. A workbook opened from a
 /// file is saved into a copy of that file, so its formatting and other parts are kept.
+/// Download an independent Excel copy, preserving the ODS working state.
+#[no_mangle]
+pub extern "C" fn wb_xlsx(values_only:u32)->i32 {
+    match WB.with(|w|excel_export::export(&w.borrow(),values_only!=0)) {
+        Ok(bytes)=>{out(bytes);1}
+        Err(reason)=>{out(reason.into_bytes());0}
+    }
+}
+
 /// Returns 1 with the file bytes, or 0 with a message.
 #[no_mangle]
 pub extern "C" fn wb_save() -> i32 {

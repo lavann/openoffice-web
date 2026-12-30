@@ -2200,6 +2200,37 @@
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
 
+  const excelDialog = $('excelDialog');
+  $('excelCopy').onclick = async () => {
+    await finishEdit();
+    $('excelValues').checked = false;
+    $('excelStatus').textContent = '';
+    excelDialog.showModal();
+  };
+  $('excelCancel').onclick = () => excelDialog.close();
+  $('excelForm').onsubmit = async event => {
+    event.preventDefault();
+    const version = documentVersion, button = $('excelDownload');
+    if (button.disabled) return;
+    button.disabled = true;
+    $('excelStatus').textContent = 'Preparing a local copy…';
+    try {
+      const { result, text, bytes } = await call('wb_xlsx', Number($('excelValues').checked));
+      if (version !== documentVersion || !excelDialog.open) return;
+      if (!result) { $('excelStatus').textContent = text; return; }
+      const link = document.createElement('a');
+      const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      link.href = URL.createObjectURL(new Blob([bytes], { type }));
+      link.download = fileName.replace(/\.(ods|ots|xlsx)$/i, '') + '.xlsx';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      excelDialog.close();
+      say('Downloaded Excel copy ' + link.download + '.');
+    } finally {
+      button.disabled = false;
+    }
+  };
+
   async function save() {
     await finishEdit();
     const version = documentVersion;
