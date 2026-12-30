@@ -60,6 +60,9 @@ funcs! {
     ImLn => "IMLN", ImLog10 => "IMLOG10", ImLog2 => "IMLOG2", ImPower => "IMPOWER",
     ImProduct => "IMPRODUCT", ImSec => "IMSEC", ImSech => "IMSECH", ImSin => "IMSIN",
     ImSinh => "IMSINH", ImSqrt => "IMSQRT", ImSub => "IMSUB", ImSum => "IMSUM", ImTan => "IMTAN",
+    Erf => "ERF", Erfc => "ERFC", Gauss => "GAUSS", Confidence => "CONFIDENCE",
+    NormDist => "NORMDIST", NormSDist => "NORMSDIST", NormInv => "NORMINV", NormSInv => "NORMSINV",
+    LogNormDist => "LOGNORMDIST", LogInv => "LOGINV", ExponDist => "EXPONDIST", Weibull => "WEIBULL",
     DollarDe => "DOLLARDE", DollarFr => "DOLLARFR", IsPmt => "ISPMT", Rri => "RRI",
     Intrate => "INTRATE", Disc => "DISC", PriceDisc => "PRICEDISC", YieldDisc => "YIELDDISC",
     Received => "RECEIVED", TBillEq => "TBILLEQ", TBillPrice => "TBILLPRICE", TBillYield => "TBILLYIELD",
@@ -132,6 +135,8 @@ thread_local! {
 
 pub fn func_by_name(upper: &str) -> Option<F> {
     match upper {
+        "LEGACY.NORMSDIST" => Some(F::NormSDist),
+        "LEGACY.NORMSINV" => Some(F::NormSInv),
         "ZGZ" => Some(F::Rri),
         "EFFECTIVE" => Some(F::Effective),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETFACTDOUBLE" => Some(F::FactDouble),
@@ -163,6 +168,8 @@ pub fn func_by_name(upper: &str) -> Option<F> {
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETTBILLPRICE" => Some(F::TBillPrice),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETTBILLYIELD" => Some(F::TBillYield),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETFVSCHEDULE" => Some(F::FvSchedule),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETERF" => Some(F::Erf),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETERFC" => Some(F::Erfc),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR" => Some(F::Xirr),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXNPV" => Some(F::Xnpv),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEDATE" => Some(F::EDate),
@@ -1153,6 +1160,8 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
             out.push(':');
             print(b, odf, names, out);
         }
+        Expr::Func(F::NormSDist, args) if odf => print_call("LEGACY.NORMSDIST", args, odf, names, out),
+        Expr::Func(F::NormSInv, args) if odf => print_call("LEGACY.NORMSINV", args, odf, names, out),
         Expr::Func(F::Rri, args) if odf => print_call("ZGZ", args, odf, names, out),
         Expr::Func(F::WeekNum, args) if odf => print_call("ISOWEEKNUM", args, odf, names, out),
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),

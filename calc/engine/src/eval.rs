@@ -35,6 +35,60 @@ pub fn result_fmt(e: &Expr) -> Fmt {
     }
 }
 
+// The regularised half-gamma integral gives erf and erfc. Use the
+// lower series near zero and the upper continued fraction in the tail.
+fn error_functions(x: f64) -> (f64, f64) {
+    let z = x*x;
+    let (lower,upper) = if z > 750.0 {
+        (1.0,0.0)
+    } else {
+        let scale = (-z).exp() * x.abs() / std::f64::consts::PI.sqrt();
+        if z < 1.5 {
+            let (mut term,mut sum) = (2.0,2.0);
+            for k in 1..=80 {
+                term *= z / (k as f64 + 0.5);
+                sum += term;
+                if term <= f64::EPSILON * sum { break; }
+            }
+            let lower = scale*sum;
+            (lower,1.0-lower)
+        } else {
+            let mut b = z+0.5;
+            let (mut c,mut d) = (1e300,1.0/b);
+            let mut h = d;
+            for k in 1..=160 {
+                let i = k as f64;
+                let a = i*(0.5-i);
+                b += 2.0;
+                d = 1.0/(a*d+b);
+                c = b+a/c;
+                let step = c*d;
+                h *= step;
+                if (step-1.0).abs() < 2.0*f64::EPSILON { break; }
+            }
+            let upper = scale*h;
+            (1.0-upper,upper)
+        }
+    };
+    if x < 0.0 {(-lower,2.0-upper)} else {(lower,upper)}
+}
+
+fn normal_cdf(x:f64)->f64 {
+    0.5*error_functions(-x*std::f64::consts::FRAC_1_SQRT_2).1
+}
+
+fn normal_quantile(p:f64)->Result<f64,u16>{
+    if !(p>0.0 && p<1.0){return Err(err::ILLEGAL_ARGUMENT);}
+    if p==0.5 {return Ok(0.0);}
+    let tail=p.min(1.0-p);
+    let (mut low,mut high)=(-40.0,0.0);
+    for _ in 0..64 {
+        let mid=(low+high)*0.5;
+        if normal_cdf(mid)<tail {low=mid;}else{high=mid;}
+    }
+    Ok(if p>0.5 { -high }else{ high })
+}
+
 fn approx_eq(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() < a.abs().max(b.abs()) * 3.552713678800501e-15
 }
@@ -3283,6 +3337,65 @@ impl<'a> Ctx<'a> {
                 let pos = p * last as f64;
                 let i = pos.floor() as usize;
                 num(data[i] + pos.fract() * (data[pos.ceil() as usize] - data[i]))
+            }
+            Erf | Erfc | Gauss | NormSDist | NormSInv => {
+                argc(a,1,if f==Erf {2} else {1})?;
+                let x=self.num(&a[0])?;
+                num(match f {
+                    Erf if a.len()==2 => {
+                        let y=self.num(&a[1])?;
+                        if x>0.0 && y>0.0 {error_functions(x).1-error_functions(y).1}
+                        else {error_functions(y).0-error_functions(x).0}
+                    }
+                    Erf=>error_functions(x).0,
+                    Erfc=>error_functions(x).1,
+                    Gauss=>0.5*error_functions(x*std::f64::consts::FRAC_1_SQRT_2).0,
+                    NormSDist=>normal_cdf(x),
+                    _=>normal_quantile(x)?,
+                })
+            }
+            NormDist | LogNormDist | NormInv | LogInv => {
+                let log=matches!(f,LogNormDist|LogInv);
+                let inverse=matches!(f,NormInv|LogInv);
+                argc(a,if log {1}else{3},if inverse {3}else{4})?;
+                let x=self.num(&a[0])?;
+                let mean=self.opt_num(a,1,0.0)?;
+                let stddev=self.opt_num(a,2,1.0)?;
+                if stddev<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                if inverse {
+                    let point=mean+stddev*normal_quantile(x)?;
+                    return num(if log {point.exp()} else {point});
+                }
+                let cumulative=truthy(self.opt_num(a,3,1.0)?);
+                if log && x<=0.0 {return if cumulative {num(0.0)}else{Err(err::ILLEGAL_ARGUMENT)};}
+                let z=((if log {x.ln()} else {x})-mean)/stddev;
+                if cumulative {return num(normal_cdf(z));}
+                let density=(-0.5*z*z).exp()/(std::f64::consts::TAU.sqrt()*stddev);
+                num(if log {density/x} else {density})
+            }
+            Confidence=>{
+                argc(a,3,3)?;
+                let (alpha,sigma,n)=(self.num(&a[0])?,self.num(&a[1])?,self.num(&a[2])?.floor());
+                if alpha<=0.0 || alpha>=1.0 || sigma<=0.0 || n<1.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                num(-normal_quantile(alpha*0.5)?*sigma/n.sqrt())
+            }
+            ExponDist=>{
+                argc(a,2,3)?;
+                let x=self.num(&a[0])?;
+                let rate=self.num(&a[1])?;
+                if rate<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let cumulative=truthy(self.opt_num(a,2,1.0)?);
+                if x<0.0 {return num(0.0);}
+                num(if cumulative {-(-rate*x).exp_m1()} else {rate*(-rate*x).exp()})
+            }
+            Weibull=>{
+                argc(a,4,4)?;
+                let (x,shape,scale)=(self.num(&a[0])?,self.num(&a[1])?,self.num(&a[2])?);
+                if x<0.0 || shape<=0.0 || scale<=0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let z=x/scale;
+                let power=z.powf(shape);
+                num(if truthy(self.num(&a[3])?) {-(-power).exp_m1()}
+                    else {shape/scale*z.powf(shape-1.0)*(-power).exp()})
             }
             Fisher | FisherInv | Phi => {
                 argc(a, 1, 1)?;
