@@ -1333,7 +1333,7 @@
   function announceCell(description,moved,hasGuidance) {
     clearTimeout(speechTimer);
     // Keep a stable live region for keyboard edits and range changes.
-    // The focused cell already exposes its guidance. Reading the same
+    // The focused cell already exposes its guidance and image descriptions. Reading the same
     // prompt through both channels doubles every line in Orca.
     const live = $('cellSpeech');
     const repeat = extraSpeech || (!openingCell && (!moved || !hasGuidance));
@@ -1376,7 +1376,8 @@
     const report=reportViews.length && reportAt(r,c);
     if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
     if (comment) label.push('Comment ' + comment);
-    for (const image of anchoredImageLabels(r,c)) label.push(image);
+    const images=anchoredImageLabels(r,c);
+    for (const image of images) label.push(image);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
       label.push(validation.helpTitle,validation.helpText);
     }
@@ -1406,7 +1407,8 @@
       previous.replaceWith(row);
       scroller.setAttribute('aria-activedescendant',id);
     }
-    if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,!!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
+    if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,
+      images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
   // Give users a stable, selectable reading surface independently of
@@ -1462,7 +1464,9 @@
   }
   $('inspectCell').onclick=inspectCell;
   $('cellInfoClose').onclick=()=>cellInfo.close();
-  cellInfo.onclose=()=>scroller.focus();
+  cellInfo.onclose=()=>{
+    if (document.activeElement!==scroller) scroller.focus();
+  };
 
   const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
   let summaryIndex = 0, summaryValues = null;
