@@ -328,6 +328,14 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Locate a pivot report
+
+Choose the report in **Pivots** and select **Go to** to jump to its
+worksheet and select the report. The border and bold total cells help
+distinguish two-axis results from nearby data. The active cell description
+includes the pivot name and announces a grand total. These cues belong to
+the worksheet view and do not add formatting edits to the saved file.
+
 ## Rearrange a pivot
 
 In **Analyse** or **Refresh pivot**, choose **Swap axes** to exchange
