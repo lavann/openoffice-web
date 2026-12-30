@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Restore the paste selection and keyboard focus before announcing success,
+  so typing the next cell address immediately after Paste Special is safe.
+
 - Refresh the accessible grid coordinates when moving between cells so
   returning from the sheet tabs retains the active column and row.
 
