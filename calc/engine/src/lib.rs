@@ -956,11 +956,40 @@ pub unsafe extern "C" fn wb_check_paste(sheet:u32,row:u32,col:u32,ptr:*const u8,
         while let Some(header)=chunks.next() {
             let mut numbers=header.split(',');
             let mut next=|| numbers.next().and_then(|s|s.parse::<u32>().ok()).ok_or("Invalid validation coordinates.");
-            let item=(next()?,next()?,next()?,next()?,next()?!=0,chunks.next().ok_or("Missing condition.")?);
+            let (r,c,br,bc,allow)=(next()?,next()?,next()?,next()?,next()?!=0);
+            let value=chunks.next().ok_or("Missing condition.")?;
+            use workbook::PasteRule;
+            let rule=match value {
+                "range-list" => {
+                    let source=next()?;
+                    let (r1,c1,r2,c2)=(next()?,next()?,next()?,next()?);
+                    if source>u16::MAX as u32 || r1>r2 || c1>c2 || r2>=formula::MAX_ROW || c2>=formula::MAX_COL {
+                        return Err("Invalid validation list range.".into());
+                    }
+                    PasteRule::Range(area(source,r1,c1,r2,c2))
+                }
+                "bounds" => {
+                    let whole=next()?!=0;
+                    let op=NumericValidationComparison::from_index(next()?).ok_or("Invalid comparison.")?;
+                    PasteRule::Bounds(whole,op,chunks.next().ok_or("Missing first bound.")?,
+                        chunks.next().ok_or("Missing second bound.")?)
+                }
+                "literal-list" => {
+                    let count=next()? as usize;
+                    if count>4096 { return Err("Too many list entries.".into()); }
+                    let entries:Vec<_>=chunks.by_ref().take(count).collect();
+                    if entries.len()!=count { return Err("Missing list entries.".into()); }
+                    PasteRule::Literal(entries)
+                }
+                "invalid-input" => PasteRule::Invalid,
+                "predicate" => PasteRule::Predicate(br,bc,chunks.next().ok_or("Missing predicate.")?),
+                expression => PasteRule::Predicate(br,bc,expression),
+            };
+            let item=(r,c,allow,rule);
             if numbers.next().is_some() || checks.len()>=100_000 { return Err("Invalid validation range.".into()); }
             checks.push(item);
         }
-        let flags=w.borrow().checked_paste_preview(u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?,row,col,text,&checks)?;
+        let flags=w.borrow().check_text_block(u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?,row,col,text,&checks)?;
         let count=flags.len();
         out(flags);
         Ok(count)

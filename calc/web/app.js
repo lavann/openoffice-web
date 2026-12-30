@@ -2621,16 +2621,12 @@
     const inputWidth=inputs.reduce((width,line)=>Math.max(width,line.split('\t').length),0);
     const bottom=Math.max(b.r2,b.r1+inputs.length-1), right=Math.max(b.c2,b.c1+inputWidth-1);
     const rules = [];
-    if (display?.hasCustomValidation || info.hasCustomValidation) {
+    if (clip && clip.text === text && (display?.hasCustomValidation || info.hasCustomValidation)) {
       if ((bottom-b.r1+1)*(right-b.c1+1)>100000) return say('Choose a smaller paste range to verify custom rules.',true);
-      const internal = clip && clip.text === text;
       for (let r=b.r1;r<=bottom;r++) for (let c=b.c1;c<=right;c++) {
         const rule = cellDetails(r,c).validation;
-        const predicate = customValidation(rule);
-        if (!predicate || (!rule.stop && !rule.advice)) continue;
-        if (internal) return say('Use plain text when pasting into cells with custom validation.',true);
-        const origin = validationBase(rule) || {r,c};
-        rules.push({ r,c,rule,predicate,origin });
+        if (customValidation(rule) && (rule.stop || rule.advice))
+          return say('Use plain text when pasting into cells with custom validation.',true);
       }
     }
     if (clip && clip.text === text) {
@@ -2648,31 +2644,56 @@
         return;
       }
     }
-    const rows = text.replace(/\r?\n$/, '').split(/\r?\n/);
-    for (let r = 0; r < rows.length; r++) {
-      const fields = rows[r].split('\t');
-      for (let c = 0; c < fields.length; c++) {
-        const error = validationError(cellDetails(b.r1 + r, b.c1 + c).validation, fields[c]);
-        if (error) {
-          say(colName(b.c1 + c) + (b.r1 + r + 1) + ': ' + error, true);
-          return;
-        }
+    for (let dy=0; dy<inputs.length; dy++) {
+      const fields = inputs[dy].split('\t');
+      for (let dx=0; dx<fields.length; dx++) {
+        const r=b.r1+dy, c=b.c1+dx, entry=fields[dx];
+        const rule=cellDetails(r,c).validation;
+        if (!rule || (!rule.stop && !rule.advice) || (!entry && rule.allowEmpty)) continue;
+        const origin=validationBase(rule) || {r,c};
+        let reason=validationError(rule,entry,true);
+        const predicate=customValidation(rule);
+        const source=validityRange(rule,r,c,true);
+        const bounds=validityWorkbookBounds(rule);
+        let extra=[], args=[];
+        if (reason) {
+          if (rule.stop) return say(cellLabel(r,c)+': '+reason+' Nothing was pasted.',true);
+          args=['invalid-input'];
+        } else if (predicate) {
+          args=['predicate',predicate];
+          reason='The validation formula must return TRUE.';
+        } else if (rule.entries?.length) {
+          extra=[rule.entries.length];
+          args=['literal-list',...rule.entries];
+          reason='Enter a value from the allowed list.';
+        } else if (source) {
+          extra=[source.source,source.r,source.c,source.r+source.height-1,source.c+source.width-1];
+          args=['range-list'];
+          reason='Enter a value from the allowed range.';
+        } else if (isRelativeList(validityRangeAddress(rule.rule))) {
+          args=['invalid-input'];
+          reason='The allowed range falls outside the sheet.';
+        } else if (bounds) {
+          extra=[Number(rule.rule.includes('cell-content-is-whole-number()')),numericComparisons.indexOf(bounds.comparison)];
+          args=['bounds',bounds.values[0],bounds.values[1] || ''];
+          reason='Enter a number within the allowed bounds.';
+        } else continue;
+        rules.push({r,c,rule,origin,extra,args,reason});
+        if (rules.length>100000) return say('Paste at most 100,000 validated cells.',true);
       }
     }
     if (rules.length) {
       const owner = sheet, version = documentVersion, request = activeRequest;
       const current = () => version === documentVersion && owner === sheet && request === activeRequest && !editing;
-      // A ragged text paste leaves cells past each line untouched.
-      const lengths = rows.map(line => line.split('\t').length);
-      const checks = rules.filter(({r,c}) => c - b.c1 < lengths[r - b.r1]);
-      if (checks.length) {
+      const checks = rules;
+      {
         const payload = [text];
         let length = text.length;
-        for (const {r,c,rule,predicate,origin} of checks) {
-          const header = [r,c,origin.r,origin.c,Number(rule.allowEmpty)].join(',');
-          length += header.length + predicate.length + 2;
+        for (const {r,c,rule,origin,extra,args} of checks) {
+          const header = [r,c,origin.r,origin.c,Number(rule.allowEmpty),...extra].join(',');
+          length += header.length + args.reduce((sum,part)=>sum+part.length+1,1);
           if (length > 16*1024*1024) return say('Choose a smaller paste to check validation.',true);
-          payload.push(header,predicate);
+          payload.push(header,...args);
         }
         if (payload.some(part=>part.includes('\0'))) return say('The pasted data contains a null character.',true);
         const reply = await send('wb_check_paste',enc.encode(payload.join('\0')),owner,b.r1,b.c1);
@@ -2684,7 +2705,7 @@
           const rejected = failed.find(item=>item.rule.stop);
           const first = rejected || failed.find(item=>item.rule.advice==='warning') || failed[0];
           const address = cellLabel(first.r,first.c);
-          const reason = validityFailureMessage(first.rule,'The validation formula must return TRUE.');
+          const reason = validityFailureMessage(first.rule,first.reason);
           if (rejected) return say(address + ': ' + reason + ' Nothing was pasted.',true);
           const message = address + ': ' + reason + ' ' + failed.length +
             (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. Paste the whole selection?';

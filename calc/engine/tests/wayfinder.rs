@@ -6130,3 +6130,21 @@ fn d212_shift_preflight_is_atomic_for_protected_regions_and_arrays() {
     assert!(other.shift_cells(Area{c1:1,c2:1,..a},true,true).is_err());
     assert_eq!(show(&other,"B1048576"),"9");
 }
+
+#[test]
+fn d212_paste_validates_dynamic_numeric_limits_and_choices_in_one_preview() {
+    use calc_engine::*;
+    wb_new();
+    fn preview(text:&str)->String {
+        let payload=format!("{text}\00,1,0,0,0,1,7\0bounds\0of:[.A1]\0\00,2,0,0,0,0,0,0,0,0\0range-list\00,3,0,0,0,2\0literal-list\0Blue\04");
+        let n=unsafe {wb_check_paste(0,0,0,payload.as_ptr(),payload.len())};
+        let reply=unsafe {String::from_utf8_lossy(std::slice::from_raw_parts(out_ptr(),out_len())).into_owned()};
+        assert_eq!(n,3,"{reply}");
+        reply
+    }
+    assert_eq!(preview("10\t11\t10\tblue"),"111");
+    assert_eq!(preview("20\t15\t10\tred"),"000");
+    assert_eq!(preview("20\t20\t20\t04"),"111");
+    wb_input(0,0,0);
+    assert_eq!(out_len(),0);
+}
