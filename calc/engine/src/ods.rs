@@ -3249,6 +3249,11 @@ fn chart_part_document(path: &str, source: Area, content: String, name: &str, or
 }
 
 fn authored_chart(wb: &Workbook, change: &ChartChanges, source: Area, kind: ChartKind) -> Result<(String, String), String> {
+    let (xml, ranges) = chart_with_layout(wb, change, source, kind)?;
+    Ok((apply_point_fills(xml, change)?, ranges))
+}
+
+fn chart_with_layout(wb: &Workbook, change: &ChartChanges, source: Area, kind: ChartKind) -> Result<(String, String), String> {
     let wizard = change.options.as_ref().zip(change.series_layout.as_ref());
     let xml = chart_content(wb, source, kind, change.title.as_deref().unwrap_or(""), change.axis_titles.as_ref(), change.value_scale, wizard);
     if let Some((_, layout)) = wizard {
@@ -5486,6 +5491,9 @@ pub(crate) fn change_chart_series(original: Option<&Original>, wb: &mut Workbook
         }
         ChartSeriesEdit::Remove(index) => {
             if index as usize >= layout.series.len() { return Err("Choose an existing chart series.".into()); }
+            if wb.chart_changes.get(&part).is_some_and(|c| !c.point_fills.is_empty()) {
+                return Err("Save and reopen point formatting before removing a series.".into());
+            }
             layout.series.remove(index as usize);
         }
     }
@@ -5538,6 +5546,116 @@ pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Wo
     Ok(0)
 }
 
+pub fn set_point_fill(original:Option<&Original>, wb:&mut Workbook, sheet:u16, object:&str,
+    series:u32, point:u32, fill:&str) -> Result<usize,String> {
+    wb.check_editable(sheet,0,0)?;
+    if fill.len()!=7 || !fill.starts_with('#') || !fill[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Choose an RGB colour.".into());
+    }
+    let part=chart_part(object).ok_or("Invalid local chart path.")?;
+    let bytes=read_chart(original,wb,object)?;
+    let chart=read_linked_chart(&bytes)?;
+    if chart.class!="chart:bar" { return Err("Choose a column or bar chart.".into()); }
+    let layout=chart.layout(wb)?;
+    let range=layout.series.get(series as usize).ok_or("Choose a series.")?.values;
+    if point>=500 || point>(range.r2-range.r1).max(range.c2-range.c1) {
+        return Err("Choose a plotted point in the series.".into());
+    }
+    if wb.chart_changes.get(&part).is_some_and(|c| c.point_fills.len()>=500 && !c.point_fills.contains_key(&(series,point))) {
+        return Err("Format up to 500 points per chart before saving and reopening.".into());
+    }
+    let mut test=ChartChanges::default();
+    test.point_fills.insert((series,point),fill.to_string());
+    apply_point_fills(chart.xml.to_string(),&test)?;
+    wb.set_point_fill(part,series,point,fill);
+    Ok(0)
+}
+
+// Keep repeated data-point runs compact. Split only the run being edited,
+// preserving the surrounding point styles and unrelated series children.
+fn point_body(body:&str, point:u32, style:&str) -> Result<String,String> {
+    let mut reader=Reader::new(body);
+    let mut index=0u32;
+    let mut out=String::new();
+    let run=|attrs:&str,n:u32,new:bool,out:&mut String| {
+        if n==0 { return; }
+        start_tag("chart:data-point",attrs,&|k| k=="chart:repeated" || new && k=="chart:style-name",out);
+        repeat_attr("chart:repeated",n,out);
+        if new { attr("chart:style-name",style,out); }
+        out.push_str("/>");
+    };
+    loop {
+        let pos=reader.pos();
+        match reader.next()? {
+            Some(Ev::Start{name:"chart:data-point",attrs,empty})=>{
+                let count=xml::attr(attrs,"chart:repeated").map_or(Some(1),|v|v.parse::<u32>().ok())
+                    .filter(|n| *n>0).ok_or("Invalid chart point count.")?;
+                if point-index<count {
+                    if !empty {return Err("This point has nested formatting.".into());}
+                    out.push_str(&body[..pos]);
+                    run(attrs,point-index,false,&mut out);
+                    run(attrs,1,true,&mut out);
+                    run(attrs,count-(point-index)-1,false,&mut out);
+                    out.push_str(&body[reader.pos()..]);
+                    return Ok(out);
+                }
+                index+=count;
+                if !empty {reader.skip()?;}
+            }
+            Some(Ev::Start{empty:false,..})=>reader.skip()?,
+            None=>break,
+            _=>{}
+        }
+    }
+    out.push_str(body);
+    run("",point-index,false,&mut out);
+    run("",1,true,&mut out);
+    Ok(out)
+}
+
+fn apply_point_fills(xml:String,change:&ChartChanges)->Result<String,String>{
+    if change.point_fills.is_empty(){return Ok(xml);}
+    let chart=read_linked_chart(xml.as_bytes())?;
+    let mut edits=Vec::new();
+    let mut styles=String::new();
+    let mut names=BTreeMap::new();
+    for (i,tag) in chart.series.iter().enumerate() {
+        let n=i as u32;
+        let inner=element_body(chart.xml,tag.open_end,tag.end,tag.empty);
+        let mut body=inner.to_string();
+        for (&(_,point),fill) in change.point_fills.range((n,0)..=(n,u32::MAX)) {
+            let name=names.entry(fill).or_insert_with(||{
+                let mut name=format!("HartFill{}",&fill[1..]);
+                while chart.xml.contains(&name) {name.push('_');}
+                styles.push_str(&format!(r#"<style:style style:name="{name}" style:family="chart"><style:graphic-properties xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:fill="solid" draw:fill-color="{fill}"/></style:style>"#));
+                name
+            });
+            body=point_body(&body,point,name)?;
+        }
+        if body!=inner {
+            let mut out=String::new();
+            start_tag("chart:series",tag.attrs,&|_|false,&mut out);
+            // OpenOffice 4.1.17 ignores point styles on an unstyled series.
+            // Supply a neutral parent and retain any existing series style.
+            if xml::attr(tag.attrs,"chart:style-name").is_none() {
+                let mut parent=format!("HartSeries{i}");
+                while chart.xml.contains(&parent) {parent.push('_');}
+                styles.push_str(&format!(r#"<style:style style:name="{parent}" style:family="chart"><style:chart-properties chart:link-data-style-to-source="true"/></style:style>"#));
+                attr("chart:style-name",&parent,&mut out);
+            }
+            out.push('>');
+            out.push_str(&body);
+            out.push_str("</chart:series>");
+            edits.push((tag.start,tag.end,out));
+        }
+    }
+    let mut result=chart.xml.to_string();
+    for (start,end,series) in edits.into_iter().rev() {result.replace_range(start..end,&series);}
+    let pos=result.find("</office:automatic-styles>").ok_or("Chart has no editable styles.")?;
+    result.insert_str(pos,&styles);
+    Ok(result)
+}
+
 fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges, wb: &Workbook) -> Result<Vec<u8>, String> {
     if let Some(kind) = change.kind {
         data = rewrite_chart_kind(&data, kind)?.into_bytes();
@@ -5559,6 +5677,10 @@ fn apply_chart_changes(mut data: Vec<u8>, change: &ChartChanges, wb: &Workbook) 
         data = read_linked_chart(&data)?.rewrite(wb, layout)?.0.into_bytes();
     } else if !change.series_ranges.is_empty() {
         data = rewrite_chart_series_ranges(&data, wb, &change.series_ranges)?.0.into_bytes();
+    }
+    if !change.point_fills.is_empty() {
+        let xml = String::from_utf8(data).map_err(|_| "Invalid chart text.")?;
+        data = apply_point_fills(xml, change)?.into_bytes();
     }
     Ok(data)
 }

@@ -4461,6 +4461,7 @@
           const value = pointValue(point);
           if (value === null) return;
           const ordinate = y(value);
+          context.fillStyle = chart.series[index]?.fills?.[i] || colour;
           const barStart = left + slot * (i + 0.11) + index * barWidth;
           context.fillRect(barStart, Math.min(axis, ordinate), Math.max(1, barWidth - 1), Math.abs(axis - ordinate));
         });
@@ -4592,7 +4593,7 @@
         const value = pointValue(values[index]);
         if (value === null) return;
         const endpoint = x(value);
-        context.fillStyle = chartSeriesColours[seriesIndex % chartSeriesColours.length];
+        context.fillStyle = chart.series[seriesIndex]?.fills?.[index] || chartSeriesColours[seriesIndex % chartSeriesColours.length];
         context.fillRect(Math.min(base, endpoint), y + slot * 0.12 + seriesIndex * thickness,
           Math.abs(endpoint - base), Math.max(0.5, thickness - 1));
       });
@@ -4925,6 +4926,7 @@
     const kindTools = $('chartKindTools'), kindInput = $('chartKind');
     const axesTools = $('chartAxesTools'), categoryTitle = $('chartCategoryTitle'), valueTitle = $('chartValueTitle');
     const dataTools = $('chartDataTools'), dataInput = $('chartDataRange');
+    const pointTools = $('pointTools'), points = $('pointIndex'), fill = $('pointColour');
     const seriesTools = $('chartSeriesTools'), seriesChoice = $('chartSeries');
     const seriesName = $('chartSeriesName'), seriesValues = $('chartSeriesValues');
     const applySeries = $('applyChartSeries'), removeSeries = $('removeChartSeries');
@@ -4940,6 +4942,7 @@
       const current = ++request;
       bars.replaceChildren();
       editTools.hidden = true;
+      pointTools.hidden = true;
       $('chartPosition').hidden = true;
       titleInput.value = '';
       status.textContent = 'Reading data\u2026';
@@ -4979,6 +4982,18 @@
             seriesName.value = seriesAddressText(item?.label);
             seriesValues.value = seriesAddressText(item?.values);
             applySeries.textContent = item ? 'Apply series' : 'Add series';
+            const seriesIndex = Number(seriesChoice.value);
+            pointTools.hidden = !item || !['column', 'bar'].includes(chart.kind) || !series[seriesIndex]?.values.length;
+            if (!pointTools.hidden) {
+              const previous = points.selectedIndex;
+              points.replaceChildren(...series[seriesIndex].values.slice(0, 500).map((value, i) =>
+                new Option((i + 1) + ' · ' + chartCategory(categories, i) + ' · ' + (value?.text || ''), String(i))));
+              if (previous >= 0 && previous < points.length) points.selectedIndex = previous;
+              points.onchange = () => {
+                fill.value = item.fills[Number(points.value)] || chartSeriesColours[seriesIndex % chartSeriesColours.length];
+              };
+              points.onchange();
+            }
             removeSeries.hidden = !item;
           };
           seriesChoice.onchange();
@@ -5081,7 +5096,7 @@
             const value = pointValue(values[i]);
             if (value !== null) {
               const end = x(value);
-              ctx.fillStyle = chartSeriesColours[j % chartSeriesColours.length];
+              ctx.fillStyle = chart.series[j]?.fills?.[i] || chartSeriesColours[j % chartSeriesColours.length];
               ctx.fillRect(Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
             }
             ctx.fillStyle = '#666';
@@ -5113,7 +5128,7 @@
       event.preventDefault();
       const button = event.submitter;
       const tool = { kind: kindTools, title: titleTools, axes: axesTools, data: dataTools, scale: scaleTools,
-        series: seriesTools, 'remove-series': seriesTools }[button?.value];
+        series: seriesTools, point: pointTools, 'remove-series': seriesTools }[button?.value];
       if (!tool || tool.hidden || button.disabled) return;
       const current = request;
       const object = objects[Number(choice.value)];
@@ -5121,7 +5136,10 @@
       button.disabled = true;
       try {
         let result;
-        if (button.value === 'kind') {
+        if (button.value === 'point') {
+          result = await run('Updated data point', () => send('wb_point_fill', enc.encode(path + '\n' + fill.value),
+            chartSheet, Number(seriesChoice.value), Number(points.value)));
+        } else if (button.value === 'kind') {
           result = await run('Updated chart type', () => send('wb_chart_kind', enc.encode(path), chartSheet, Number(kindInput.value)));
         } else if (button.value === 'axes') {
           const bytes = enc.encode([path, categoryTitle.value, valueTitle.value].join('\n'));

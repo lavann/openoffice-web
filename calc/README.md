@@ -124,6 +124,14 @@ In the North/Q1 example, OpenOffice read the two exported rows and
 refreshed the pivot total to 15. The separate native drill-down API
 returned an empty list, so that API comparison remains unresolved.
 
+## Highlight a data point
+
+In **Charts**, choose a linked column or bar chart, its series and a data
+point. Choose a fill and select **Apply colour**. Other bars keep their
+colours. The change is undoable and travels in the ODS chart. Save and
+reopen before removing a series after point edits. The editor supports
+the first 500 points of a linked series with simple data-point markup.
+
 ## Move or resize a chart
 
 For a page-anchored chart, drag its title strip to move it or its lower-right
