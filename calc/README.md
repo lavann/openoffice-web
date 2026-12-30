@@ -104,6 +104,14 @@ The wizard handles 24 series with up to 500 points each on one sheet.
 | Radar | Categories and one or more series |
 | Candlestick | Categories and four series in open, low, high and close order |
 
+## Insert an image
+
+Select a cell and choose **Cells → Image…** to preview a local PNG or JPEG
+up to 8 MiB. Choose the width in millimetres. The image keeps its proportions,
+is embedded in the ODS and follows the anchor cell as rows move. Inserting it
+does not replace the cell value. Undo removes the new image. Print preview
+still covers cell values and basic formatting only.
+
 ## Move or resize a chart
 
 For a page-anchored chart, drag its title strip to move it or its lower-right

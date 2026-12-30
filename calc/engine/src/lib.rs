@@ -580,6 +580,14 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"pictures\":[");
+        for (i,(&key,pic)) in wb.pictures.iter().enumerate() {
+            if i>0 {s.push(',');}
+            s.push_str(&format!("[{},{},{},{},{},",key>>32,key&0xfffff,(key>>20)&0xfff,pic.width,pic.height));
+            json_string(&pic.path,&mut s);
+            s.push(']');
+        }
+        s.push(']');
         s.push_str(",\"frameEdits\":[");
         for (i,((sheet,path),[x,y,w,h])) in wb.frame_edits.iter().enumerate() {
             if i>0 {s.push(',');}
@@ -1967,6 +1975,41 @@ pub extern "C" fn wb_stat(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
         }
     });
     out(format!("{}\t{}", value::fmt_general(sum), count).into_bytes());
+}
+
+/// Insert one browser-decoded PNG or JPEG. Only package-local members can
+/// supply images. No external resource is fetched.
+/// # Safety
+/// The image buffer contains len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_insert_picture(sheet:u32,row:u32,col:u32,width:u32,height:u32,ptr:*const u8,len:usize) -> i32 {
+    count_or_error(ORIGINAL.with(|slot| {
+        let original=slot.borrow();
+        let reserved=match original.as_ref() {
+            Some(src)=>zip::Zip::open(&src.package)?.names().filter(|name|name.starts_with("Pictures/")).map(str::to_owned).collect(),
+            None=>Vec::new(),
+        };
+        let data=std::slice::from_raw_parts(ptr,len);
+        WB.with(|w|w.borrow_mut().insert_picture(sheet as u16,row,col,width,height,data,&reserved))
+    }))
+}
+
+/// # Safety
+/// The UTF-8 picture path occupies len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_picture(ptr:*const u8,len:usize) -> i32 {
+    let path=input(ptr,len);
+    if !path.starts_with("Pictures/") || path.contains(['\\',':']) || path.split('/').any(|p|matches!(p,""|"."|"..")) {return 0;}
+    let data=WB.with(|w|w.borrow().pictures.values().find(|p|p.path==path).map(|p|p.bytes.to_vec()))
+        .or_else(||ORIGINAL.with(|slot|{
+            let src=slot.borrow();
+            zip::Zip::open(&src.as_ref()?.package).ok()?.read(path,8<<20).ok().flatten()
+        }));
+    if let Some(bytes)=data.filter(|b|b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(&[255,216,255])) {
+        out(bytes);
+        return 1;
+    }
+    0
 }
 
 /// Move or resize a page-anchored object.

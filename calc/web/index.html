@@ -51,6 +51,7 @@
     </div>
     <div class="tool-card two-up" role="group" aria-labelledby="cellsTools">
       <div class="format-heading cell-heading"><span class="tool-label" id="cellsTools">Cells</span>
+        <button id="picture" type="button" title="Insert an image anchored to the current cell">Image…</button>
         <button id="mergeCells" type="button" title="Merge the selected cells">Merge cells</button></div>
       <div class="tool-row">
         <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
@@ -225,6 +226,17 @@
     <p class="form-error" role="alert" id="goalError"></p>
     <footer><button type="button" id="goalCancel">Cancel</button><button id="goalSolve">Preview</button>
       <button id="goalApply" type="button" disabled class="primary">Apply</button></footer>
+  </form>
+</dialog>
+<input type="file" id="pictureInput" accept="image/png,image/jpeg" hidden>
+<dialog class="author" id="pictureDialog" aria-labelledby="pictureHeading">
+  <form id="pictureForm">
+    <h2 id="pictureHeading">Insert image <small id="pictureAnchor"></small></h2>
+    <canvas id="picturePreview" aria-label="Selected image"></canvas>
+    <label>Width (mm) <input id="pictureWidth" type="number" min="1" max="1000" step="0.01" required></label>
+    <p>Height follows the original proportions. The workbook embeds a copy of the file.</p>
+    <p id="pictureProblem" class="form-error" role="alert"></p>
+    <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="renameDialog" aria-labelledby="renameTitle">

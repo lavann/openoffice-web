@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Insert local [PNG and JPEG images](calc/README.md#insert-an-image) at a cell
+  with a size preview, independent undo and embedded ODS storage.
 - Added [chart positioning and sizing](calc/README.md#move-or-resize-a-chart)
   with a drag preview and exact measurements in millimetres.
 - [Rename sheets](calc/README.md#rename-a-sheet) from the tab strip. The edit

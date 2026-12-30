@@ -1676,6 +1676,32 @@ fn patch_names(content:String, wb:&Workbook) -> Result<String,String> {
     Ok(out)
 }
 
+fn write_picture(wb:&Workbook,key:u64,out:&mut String) {
+    if let Some(pic)=wb.pictures.get(&key) {
+        out.push_str(r#"<draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" svg:x="0mm" svg:y="0mm""#);
+        attr("draw:name",&pic.path,out);
+        attr("svg:width",&format!("{}mm",pic.width as f64/100.0),out);
+        attr("svg:height",&format!("{}mm",pic.height as f64/100.0),out);
+        out.push_str(r#"><draw:image xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#);
+        attr("xlink:href",&pic.path,out);
+        out.push_str("/></draw:frame>");
+    }
+}
+
+fn add_picture_manifest(xml:&mut String, wb:&Workbook) -> Result<(),String> {
+    if wb.pictures.is_empty() {return Ok(());}
+    let at=xml.rfind("</manifest:manifest>").ok_or("Missing manifest for pictures.")?;
+    let mut entries=String::new();
+    for p in wb.pictures.values() {
+        entries.push_str("<manifest:file-entry");
+        attr("manifest:full-path",&p.path,&mut entries);
+        attr("manifest:media-type",p.media,&mut entries);
+        entries.push_str("/>");
+    }
+    xml.insert_str(at,&entries);
+    Ok(())
+}
+
 fn print_range_attr(wb: &Workbook, sheet: usize, out: &mut String) {
     if let Some(Some(range)) = wb.print_areas.get(&(sheet as u16)) {
         let mut target = String::new();
@@ -1724,7 +1750,7 @@ fn write_table(wb: &Workbook, sheet: usize, prefix: &str, out: &mut String) {
             cells.push((r, c, None));
         }
     }
-    for (key, _) in wb.formatted_cells() {
+    for key in wb.formatted_cells().map(|(k,_)|k).chain(wb.pictures.keys().copied()) {
         let (r, c) = ((key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
         if key >> 32 == sheet as u64 && sh.get(r, c).is_none() {
             cells.push((r, c, None));
@@ -1809,6 +1835,7 @@ fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, 
             out.insert_str(start + close + 1, &annotation);
         }
     }
+    write_picture(wb,key,out);
     out.push_str("</");
     out.push_str(tag);
     out.push('>');
@@ -2935,7 +2962,7 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
     let settings = frozen_view_settings(wb);
-    package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb))
+    package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb))
 }
 
 const PIVOT_METHODS: [&str; 5] = ["sum", "countnums", "average", "min", "max"];
@@ -2970,7 +2997,7 @@ pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
 }
 
 fn package_content(content: &str) -> Vec<u8> {
-    package_with_charts(content, &[], None, "")
+    package_with_charts(content, &[], None, "", None)
 }
 
 struct ChartPart {
@@ -3408,7 +3435,7 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     let content = chart_content(wb, source, kind, "", None, None, None);
     let charts = [chart_part_document("Chart1/content.xml", source, content, "Analysis chart", 0, &chart_address(wb, source, false))];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
-    Ok(package_with_charts(&content, &charts, None, ""))
+    Ok(package_with_charts(&content, &charts, None, "", None))
 }
 
 fn pane_properties(rows: u32, columns: u32) -> [(&'static str,&'static str,u32);9] {
@@ -3540,7 +3567,7 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     Some(settings)
 }
 
-fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>, named: &str) -> Vec<u8> {
+fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>, named: &str, workbook:Option<&Workbook>) -> Vec<u8> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/>{named}</office:styles></office:document-styles>",
@@ -3567,7 +3594,8 @@ fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&st
          </manifest:manifest>",
         MIME
     );
-    let manifest = add_chart_manifest(&manifest, charts).expect("generated ODS manifest");
+    let mut manifest = add_chart_manifest(&manifest, charts).expect("generated ODS manifest");
+    if let Some(wb)=workbook { add_picture_manifest(&mut manifest,wb).expect("generated picture manifest"); }
     let mut entries = vec![
         ("mimetype", MIME.as_bytes(), true),
         ("content.xml", content.as_bytes(), false),
@@ -3575,6 +3603,9 @@ fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&st
         ("meta.xml", meta.as_bytes(), false),
         ("META-INF/manifest.xml", manifest.as_bytes(), false),
     ];
+    if let Some(wb)=workbook {
+        entries.extend(wb.pictures.values().map(|p| (p.path.as_str(),p.bytes.as_ref(),false)));
+    }
     entries.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     if let Some(settings) = settings {
         entries.push(("settings.xml", settings.as_bytes(), false));
@@ -4202,7 +4233,7 @@ impl<'a> Patch<'a> {
                 plan[f.sheet as usize].entry(f.row).or_default().entry(f.col).or_insert(mode);
             }
         }
-        for key in wb.comments.keys().chain(wb.validations.keys()).copied().chain(wb.formatted_cells().map(|(k, _)| k)) {
+        for key in wb.comments.keys().chain(wb.validations.keys()).copied().chain(wb.formatted_cells().map(|(k, _)| k)).chain(wb.pictures.keys().copied()) {
             let (sheet, r, c) = ((key >> 32) as usize, (key & 0xfffff) as u32, ((key >> 20) & 0xfff) as u32);
             plan[sheet].entry(r).or_default().entry(c).or_insert(Mode::Metadata);
         }
@@ -4691,6 +4722,7 @@ impl<'a> Patch<'a> {
             (if *add && !anchor { "table:covered-table-cell" } else { "table:table-cell" },replacement.as_str())
         } else { (name,attrs) };
         let mut annotation = String::new();
+        write_picture(self.wb,key,&mut annotation);
         let filtered;
         let inner = if let Some(comment) = self.wb.comments.get(&key) {
             filtered = update_comment(inner, comment, &mut annotation)?;
@@ -6747,7 +6779,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
         return Err("No manifest for adding the saved view.".into());
     }
     let mut patched = Some(content.into_bytes());
-    if !charts.is_empty() && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
+    if (!charts.is_empty() || !wb.pictures.is_empty()) && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
         return Err("The workbook has no manifest for new embedded charts.".into());
     }
 
@@ -6771,10 +6803,11 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 }
             }
             "content.xml" => patched.take().unwrap_or_default(),
-            "META-INF/manifest.xml" if !charts.is_empty() || new_view.is_some() => {
+            "META-INF/manifest.xml" if !charts.is_empty() || !wb.pictures.is_empty() || new_view.is_some() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let manifest = std::str::from_utf8(&bytes).map_err(|_| "The manifest is not valid UTF-8.")?;
                 let mut xml = add_chart_manifest(manifest, &charts)?;
+                add_picture_manifest(&mut xml,wb)?;
                 if new_view.is_some() && !xml.contains("settings.xml") {
                     let end = xml.rfind("</manifest:manifest>").ok_or("The manifest is incomplete.")?;
                     xml.insert_str(end,r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#);
@@ -6801,6 +6834,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     }
     let mut refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
     if let Some(view) = &new_view { refs.push(("settings.xml", view.as_bytes(), false)); }
+    refs.extend(wb.pictures.values().map(|p|(p.path.as_str(),p.bytes.as_ref(),false)));
     refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     Ok(zip::write(&refs))
 }
