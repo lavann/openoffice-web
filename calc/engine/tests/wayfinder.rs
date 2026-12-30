@@ -6225,3 +6225,51 @@ fn d212_new_pivots_keep_secondary_orientations_and_refuse_duplicate_keys() {
     wb_redo();
     verify(2);
 }
+
+#[test]
+fn d212_shift_named_inputs_rebuilds_dependencies_and_keeps_wider_ranges() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","5"),("A2","7"),("A3","16"),("B1","9")] { set(&mut wb,a,v); }
+    let a=Area{sheet:0,r1:0,r2:2,c1:0,c2:0};
+    wb.set_range_name("Orders",Some(a)).unwrap();
+    wb.set_range_name("WholeBlock",Some(Area{c2:1,..a})).unwrap();
+    set(&mut wb,"D1","=SUM(Orders)");
+    let sh=wb.add_sheet("Other").unwrap();
+    wb.set_input(sh,0,0,"=SUM(Orders)*2").unwrap();
+    let position=Area{r1:1,r2:1,..a};
+    wb.shift_cells(position,true,true).unwrap();
+    assert_eq!(wb.named("Orders"),Some(Area{r2:3,..a}));
+    assert_eq!(wb.named("WholeBlock"),Some(Area{c2:1,..a}));
+    assert_eq!(show(&wb,"D1"),"28");
+    wb.undo().unwrap();
+    assert_eq!(wb.named("Orders"),Some(a));
+    wb.redo().unwrap();
+    set(&mut wb,"A4","20");
+    assert_eq!(wb.value_at(sh,0,0),Value::Num(64.0));
+    let package=ods::save(&wb);
+    let mut saved=ods::load(&package).unwrap().wb;
+    saved.shift_cells(Area{r2:0,..a},true,true).unwrap();
+    assert_eq!(saved.named("orders"),Some(Area{r1:1,r2:4,..a}));
+    saved.shift_cells(position,true,false).unwrap();
+    assert_eq!(show(&saved,"D1"),"27");
+    let history=saved.history();
+    assert!(saved.shift_cells(Area{r1:1,r2:3,..a},true,false).is_err());
+    assert_eq!(history,saved.history());
+    let out=ods::save_patched(&mut saved,&ods::Original{package,sheets:2}).unwrap();
+    let loaded=ods::load(&out).unwrap();
+    assert_eq!(loaded.wb.named("Orders"),Some(Area{r1:1,r2:3,..a}));
+    assert_eq!(loaded.wb.value_at(sh,0,0),Value::Num(54.0));
+}
+
+#[test]
+fn s13_horizontal_shift_updates_an_empty_named_range_and_rejects_its_removal() {
+    let mut wb=Workbook::new();
+    let range=Area{sheet:0,r1:1,r2:1,c1:2,c2:3};
+    wb.set_range_name("FutureData",Some(range)).unwrap();
+    wb.shift_cells(Area{c1:0,c2:0,..range},false,true).unwrap();
+    let shifted=Area{c1:3,c2:4,..range};
+    assert_eq!(wb.named("FutureData"),Some(shifted));
+    assert!(wb.shift_cells(shifted,false,false).is_err());
+    wb.undo().unwrap();
+    assert_eq!(wb.named("FutureData"),Some(range));
+}

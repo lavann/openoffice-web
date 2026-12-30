@@ -118,6 +118,11 @@ to move the contents down or right, or delete the selection and bring cells
 up or left. Only the selected columns or rows move. Direct references and
 ranges fully inside that strip follow the change. Undo reverses the edit.
 
+Workbook range names inside the shifted strip move with the cells. Inserting
+inside a named range expands it. Deleting some inputs shrinks it. Removing
+a complete named range is refused. Formulas using the name recalculate
+across sheets, including after undo, redo and ODS reopen.
+
 Use up to 100,000 affected cells. The editor refuses moves across merged
 cells, native arrays, input rules and comments, or where a formula cannot
 be read safely. Prefer whole-row or whole-column edits for structured data
