@@ -8380,7 +8380,11 @@
       await finishEdit();
       const index=Number($('pivots').value), version=documentVersion;
       const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
-      if (activePages(pivot).length>1) throw new Error('Use Page fields to edit this report’s filters.');
+      const multiplePages=activePages(pivot).length>1;
+      const fixedPages=multiplePages ? activePages(pivot) : [];
+      const pageSummary=$('measureActivePages');
+      pageSummary.hidden=!multiplePages;
+      pageSummary.textContent=fixedPages.map(p=>p.name+' · '+(p.selected ?? 'All items')).join(' / ');
       if (!output || pivot.singleAxis || pivot.showFilter || info.sheets[output.source].protected) {
         throw new Error('Choose an editable two-axis report without a filter heading.');
       }
@@ -8401,7 +8405,7 @@
       await screenCells(source.source,source.r,source.c,1,source.width,cells,true);
       if (version!==documentVersion) return;
       const headers=Array.from({length:source.width},(_,i)=>cells.get(source.r*MAX_COL+source.c+i)?.text);
-      const available=headers.filter((name,i)=>name && !categories.includes(name) &&
+      const available=headers.filter((name,i)=>name && !categories.includes(name) && !fixedPages.some(p=>p.name===name) &&
         headers.indexOf(name)===i && headers.lastIndexOf(name)===i && !/[\r\n\t\0]/.test(name));
       if (available.length<2) throw new Error('The pivot source needs at least two distinct value columns.');
       const saved=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
@@ -8410,10 +8414,10 @@
       const status=$('measureStatus'), apply=$('measureApply'), add=$('measureAdd');
       const pageField=$('measurePage'), pageItem=$('measureItem');
       const eligible=available.filter(name=>pivot.createdSource || pivot.availableFields?.includes(name));
-      if (pivot.page && !eligible.includes(pivot.page.name)) throw new Error('The page field needs a unique source heading.');
+      if (!multiplePages && pivot.page && !eligible.includes(pivot.page.name)) throw new Error('The page field needs a unique source heading.');
       pageField.replaceChildren(new Option('No page filter',''),...eligible.map(f=>new Option(f,f)));
-      pageField.value=pivot.page?.name || '';
-      $('measurePageLabel').hidden=available.length<3 && !pivot.page;
+      pageField.value=multiplePages?'':pivot.page?.name || '';
+      $('measurePageLabel').hidden=multiplePages || (available.length<3 && !pivot.page);
       let loading=false, pending=0;
       async function readPage(selected=null) {
         const request=++pending, name=pageField.value;
@@ -8578,7 +8582,7 @@
           const end=r+result.length-1,last=c+result[0].length-1;
           if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
-          const filter=page || pivot.page ? ['page',page?.name || '',page?.selected || ''] : [];
+          const filter=!multiplePages && (page || pivot.page) ? ['page',page?.name || '',page?.selected || ''] : [];
           const data=enc.encode([pivot.name,...filter,'position',String(dataPosition),'totals',totalMode,'sorting',...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
           const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));

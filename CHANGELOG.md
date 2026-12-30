@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit measures while keeping multiple page filters](calc/README.md#choose-pivot-page-fields),
+  including when switching Data between rows and columns.
+
 - [Choose, reorder and remove multiple pivot page fields](calc/README.md#choose-pivot-page-fields)
   on two-axis reports.
 

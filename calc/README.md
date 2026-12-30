@@ -485,6 +485,8 @@ field for each filter. Only rows that match every selected text item
 contribute to the result. Choose **All items** to keep a heading without
 filtering that column. Use the arrows to reorder the headings or **×** to
 remove one. **Update report** applies the whole change as one undo step.
+With several page fields active, **Measures** shows their current values
+and keeps them separate from the measures. Change filters in **Page fields**.
 
 Choose separate source columns with unique headings for the categories,
 measures and filters. Reports with a visible filter heading or only one
