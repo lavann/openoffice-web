@@ -172,7 +172,7 @@ The wizard handles 24 series with up to 500 points each on one sheet.
 
 | Chart | Input |
 | --- | --- |
-| Column, horizontal bar, line, area, stacked area | One or more series. Column and line also offer value labels, linear trendlines and symmetric fixed error bars. |
+| Column, horizontal bar, line, area, stacked area | One or more series. Column and line also offer value labels, four trendline types and symmetric fixed error bars. |
 | Pie | One series of values |
 | XY scatter | Numeric X values and one Y series |
 | Radar | Categories and one or more series |
@@ -197,6 +197,15 @@ a separate snapshot or **Back to pivot** to continue. The view pages through
 In the North/Q1 example, OpenOffice read the two exported rows and
 refreshed the pivot total to 15. The separate native drill-down API
 returned an empty list, so that API comparison remains unresolved.
+
+## Fit a chart trendline
+
+Select a labelled range and create a column or line chart. On the last
+wizard screen select **Trendlines** and choose Linear, Logarithmic,
+Exponential or Power. The preview and **Charts** show an equation, sample
+count and R² when defined. Category positions start at 1. Exponential and
+power fits use positive observations and report R² on the log scale.
+Missing values keep their category positions but do not enter the fit.
 
 ## Highlight a data point
 

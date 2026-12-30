@@ -5562,3 +5562,20 @@ fn portable_odd_first_coupons_reprice_after_a_yield_edit() {
         }
     }
 }
+
+#[test]
+fn nonlinear_trends_reach_the_plot_and_each_series(){
+    let mut book=Workbook::new();
+    let area=Area{sheet:0,r1:0,c1:0,r2:3,c2:1};
+    for (cell,value) in [("A1","x"),("B1","y"),("A2","a"),("A3","b"),("A4","c"),("B2","2"),("B3","4"),("B4","8")] {
+        set(&mut book,cell,value);
+    }
+    for (flag,kind) in [("h","logarithmic"),("e","exponential"),("p","power"),("f","linear")] {
+        let flags=format!("tl{flag}");
+        let packet=["Growth","","",&flags,"1","0"].join("\0");
+        let xml=ods::preview_chart(&book,area,1,&packet).unwrap();
+        assert_eq!(xml.matches(&format!("chart:regression-type=\"{kind}\"")).count(),2);
+        assert!(xml.contains("chart:regression-curve"));
+    }
+    assert!(ods::preview_chart(&book,area,1,&["Bad","","","tlph","1","0"].join("\0")).is_err());
+}

@@ -3343,10 +3343,10 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
     if let Some(o) = options {
         // OpenOffice reads the statistical settings from the series style.
         // Child elements carry the separate line appearance.
-        if o.labels || o.trend || o.error > 0.0 {
+        if o.labels || o.trend.is_some() || o.error > 0.0 {
             extras.push_str(r#"<style:style style:name="series" style:family="chart"><style:chart-properties"#);
             if o.labels { attr("chart:data-label-number", "value", &mut extras); }
-            if o.trend { attr("chart:regression-type", "linear", &mut extras); }
+            if let Some(kind)=o.trend { attr("chart:regression-type", kind, &mut extras); }
             if o.error > 0.0 {
                 attr("chart:error-category", "constant", &mut extras);
                 for side in ["upper", "lower"] {
@@ -3356,8 +3356,8 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
             }
             extras.push_str("/></style:style>");
         }
-        if o.trend {
-            extras.push_str(r##"<style:style style:name="trend" style:family="chart"><style:chart-properties chart:regression-type="linear"/><style:graphic-properties draw:stroke="solid" svg:stroke-color="#526575"/></style:style>"##);
+        if let Some(kind)=o.trend {
+            extras.push_str(&format!(r##"<style:style style:name="trend" style:family="chart"><style:chart-properties chart:regression-type="{kind}"/><style:graphic-properties draw:stroke="solid" svg:stroke-color="#526575"/></style:style>"##));
         }
         if o.error > 0.0 {
             extras.push_str(&format!(r#"<style:style style:name="errors" style:family="chart"><style:chart-properties chart:error-category="constant" chart:error-upper-indicator="true" chart:error-lower-indicator="true" chart:error-upper-limit="{0}" chart:error-lower-limit="{0}"/></style:style>"#, o.error));
@@ -3424,12 +3424,12 @@ fn chart_content(wb: &Workbook, source: Area, kind: ChartKind, title: &str, axes
             attr("chart:style-name", "points", &mut chart);
         } else if radar {
             attr("chart:style-name", &format!("points-{index}"), &mut chart);
-        } else if options.is_some_and(|o| o.labels || o.trend || o.error > 0.0) {
+        } else if options.is_some_and(|o| o.labels || o.trend.is_some() || o.error > 0.0) {
             attr("chart:style-name", "series", &mut chart);
         }
-        if let Some(o) = options.filter(|o| o.trend || o.error > 0.0) {
+        if let Some(o) = options.filter(|o| o.trend.is_some() || o.error > 0.0) {
             chart.push('>');
-            if o.trend { chart.push_str(r#"<chart:regression-curve chart:style-name="trend"/>"#); }
+            if o.trend.is_some() { chart.push_str(r#"<chart:regression-curve chart:style-name="trend"/>"#); }
             if o.error > 0.0 { chart.push_str(r#"<chart:error-indicator chart:style-name="errors"/>"#); }
             chart.push_str("</chart:series>");
         } else if scatter {
@@ -5562,11 +5562,17 @@ fn wizard_definition(wb: &Workbook, source: Area, kind: ChartKind, input: &str) 
     }
     let error = error.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)
         .ok_or("Choose a non-negative error amount.")?;
-    if !matches!(kind, ChartKind::Line | ChartKind::Column) && (error > 0.0 || flags.contains('d') || flags.contains('f')) {
+    let mut trends=flags.chars().filter_map(|flag|match flag {
+        'f'=>Some("linear"), 'h'=>Some("logarithmic"),
+        'e'=>Some("exponential"), 'p'=>Some("power"), _=>None,
+    });
+    let trend=trends.next();
+    if trends.next().is_some(){return Err("Choose one trendline type.".into());}
+    if !matches!(kind, ChartKind::Line | ChartKind::Column) && (error > 0.0 || flags.contains('d') || trend.is_some()) {
         return Err("Choose a line or column chart for labels, trendlines and error bars.".into());
     }
     let options = ChartOptions { rows, categories: categories && !scatter, headings, error,
-        legend: flags.contains('v'), grid: flags.contains('g'), labels: flags.contains('d'), trend: flags.contains('f') };
+        legend: flags.contains('v'), grid: flags.contains('g'), labels: flags.contains('d'), trend };
     let range = |index, label| {
         let (start, end) = if label { (0, 0) } else { (u32::from(headings), length - 1) };
         if rows {

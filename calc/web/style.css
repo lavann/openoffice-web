@@ -462,3 +462,6 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   .tool-card[aria-labelledby=workbookTools] .tool-row button { padding-inline: 3px; }
   #excelDialog footer { flex-wrap: wrap; }
 }
+
+#chartStatistics #trendTypeField[hidden], #wizardFitSummary[hidden] { display: none; }
+#wizardFitSummary { margin: 0; font-size: 12px; color: #215c48; overflow-wrap: anywhere; }

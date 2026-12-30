@@ -19,6 +19,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Fit [logarithmic, exponential and power trendlines](calc/README.md#fit-a-chart-trendline)
+  on column and line charts, with equations and sample counts.
+
 - Preserve live odd-first-coupon prices and yields in OpenOffice copies,
   including repricing after changing a rate or redemption value.
 - [Download an OpenOffice copy](calc/README.md#openoffice-copy) with

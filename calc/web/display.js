@@ -1026,7 +1026,9 @@ const CalcDisplay = (() => {
       legend: !!all(chart, 'chart', 'legend').length,
       grid: !!all(axes[1], 'chart', 'grid').length,
       labels: attr(propertiesFor(dataSeries[0]), 'chart', 'data-label-number') === 'value',
-      trend: attr(trendStyle, 'chart', 'regression-type') === 'linear',
+      trend: attr(trendStyle, 'chart', 'regression-type'),
+      trends: dataSeries.map(node => attr(propertiesFor(node), 'chart', 'regression-type') ||
+        attr(propertiesFor(all(node, 'chart', 'regression-curve')[0]), 'chart', 'regression-type')),
       error: attr(errorStyle, 'chart', 'error-category') === 'constant' && Number.isFinite(errorAmount) ? errorAmount : 0,
       title: odfText(title),
       titleEditable: !title || !attr(title, 'table', 'cell-range'),
