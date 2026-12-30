@@ -283,9 +283,10 @@
       <label><input type="checkbox" id="findWhole">Entire cell</label>
       <label><input type="checkbox" id="findSheets">All sheets</label>
       <label><input type="checkbox" id="findSelection">Selection only</label>
+      <label><input type="checkbox" id="findValues">Calculated values</label>
       <label><input type="checkbox" id="findTextOnly">Text cells only</label>
     </div>
-    <p>Search cell inputs. To replace literal text, use Text cells only on one sheet. Formulas and numbers stay unchanged.</p>
+    <p>Search inputs or calculated values. Calculated values use the engine’s result text before custom styling. Replace works on literal text on one sheet.</p>
     <output id="findStatus" aria-live="polite"></output>
     <p class="form-error" id="findProblem" role="alert"></p>
     <footer><button id="findClose" type="button">Close</button>

@@ -4584,7 +4584,7 @@
     r1: 0, c1: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1,
   };
   const matchOptions = () => Number($('findCase').checked) + 2 * Number($('findWhole').checked)
-    + 4 * Number($('findTextOnly').checked);
+    + 4 * Number($('findTextOnly').checked) + 8 * Number($('findValues').checked);
   function clearMatches() {
     findRequest++;
     matches = null;
@@ -4592,9 +4592,9 @@
     $('findStatus').textContent = '';
     $('findProblem').textContent = '';
     $('replaceOne').disabled = true;
-    const workbook = $('findSheets').checked;
-    $('replaceAll').disabled = workbook || !$('findTextOnly').checked || info.sheets[sheet].protected;
-    $('replacement').disabled = workbook;
+    const readOnly = $('findSheets').checked || $('findValues').checked;
+    $('replaceAll').disabled = readOnly || !$('findTextOnly').checked || info.sheets[sheet].protected;
+    $('replacement').disabled = readOnly;
   }
   async function loadMatches() {
     if (matches) return matches;
@@ -4635,14 +4635,18 @@
       if (version !== findRequest || index !== matchIndex || source !== sheet || !findDialog.open) return;
     }
     select(r,c,false,true);
-    const { text } = await call('wb_input', sheet, r, c);
+    let text;
+    if ($('findValues').checked) {
+      const row = await call('wb_analysis_screen',sheet,r,c,1,1);
+      text = row.text ? JSON.parse(row.text.split('\t')[5]) : '';
+    } else ({text} = await call('wb_input', sheet, r, c));
     if (version !== findRequest || index !== matchIndex) return;
     const label = $('findSheets').checked ? info.sheets[source].name + '.' : '';
     $('findStatus').textContent = (index + 1) + ' of ' + list.length + ' · ' + label + colName(c) + (r + 1) + ' · ' + text.slice(0, 150);
     $('replaceOne').disabled = $('replaceAll').disabled;
   }
   async function replaceFound(all) {
-    if ($('findSheets').checked || !$('findTextOnly').checked || info.sheets[sheet].protected) return;
+    if ($('findSheets').checked || $('findValues').checked || !$('findTextOnly').checked || info.sheets[sheet].protected) return;
     const list = await loadMatches();
     if (!list?.length || (!all && matchIndex < 0)) return;
     const selected = all ? list : [list[matchIndex]];
@@ -4676,6 +4680,7 @@
     searchBox = box();
     $('findSelection').checked = searchBox.r1 !== searchBox.r2 || searchBox.c1 !== searchBox.c2;
     $('findSelection').disabled = !$('findSelection').checked;
+    $('findValues').checked = false;
     $('findTextOnly').checked = replacing;
     clearMatches();
     findDialog.showModal();
@@ -4685,6 +4690,8 @@
   $('findCells').onclick = async () => { await finishEdit(); openSearch(false); };
   $('findForm').onsubmit = e => { e.preventDefault(); searchNext(1); };
   $('findForm').oninput = e => {
+    if (e.target.id === 'findValues' && e.target.checked) $('findTextOnly').checked = false;
+    if (e.target.id === 'findTextOnly' && e.target.checked) $('findValues').checked = false;
     if (e.target.id === 'findSheets') {
       searchBox = box();
       $('findSelection').checked = false;

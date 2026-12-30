@@ -461,6 +461,11 @@ belong to the active sheet and support undo, redo and ODS save.
 
 ## Find and replace
 
+Choose **Calculated values** to find results such as 42 or #DIV/0!,
+including on other sheets. This searches the engine's result text before
+custom cell styling. Values are read-only in Find. Clear the option to
+search the original formulas and entered data.
+
 Use **Find** or Ctrl+F to search the current sheet, including formula input.
 A selected range limits the search until you clear **Selection only**.
 **Next** and **Previous** wrap in sheet order. Choose **Match case** or

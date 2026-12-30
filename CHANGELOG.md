@@ -31,6 +31,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Find calculated values](calc/README.md#find-and-replace) across worksheets,
+  including errors and updated results, without editing formula text.
+
 - [Show formulas](calc/README.md#show-formulas) in the worksheet with a
   keyboard shortcut or the status bar View dialog.
 
