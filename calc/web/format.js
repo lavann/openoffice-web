@@ -61,15 +61,23 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     function section(parts, index) {
       // Literal characters use a sentinel that cannot occur in a valid code.
       const tokens = parts.map(p => p.token ?? '\0').join('');
-      const colour = /^\[([a-z]+)\]/i.exec(tokens);
+      const colour = /^\[(?!H{1,2}\]|M{1,2}\]|S{1,2}\])([a-z]+)\]/i.exec(tokens);
       const start = colour?.[0].length || 0;
       const pattern = tokens.slice(start);
       const date = /[dy]/i.test(pattern);
-      const time = /[hs]/i.test(pattern);
+      const elapsed=/^\[(H{1,2}|M{1,2}|S{1,2})\]/i.exec(pattern);
+      const time = !!elapsed || /[hs]/i.test(pattern);
+      if (elapsed && (date || /AM\/PM/i.test(pattern))) fail('Use elapsed time without calendar or AM/PM fields.');
+      if (elapsed) {
+        const rest=pattern.slice(elapsed[0].length);
+        if (/[\[\]H]/i.test(rest) || (/^M/i.test(elapsed[1]) && /M/i.test(rest)) ||
+            (/^S/i.test(elapsed[1]) && /[MS]/i.test(rest))) fail('Put the largest elapsed unit first.');
+      }
       const percent = pattern.includes('%');
       if ((date || time) && /[0#%]/.test(pattern)) fail('Use date and clock fields separately from number placeholders.');
       const type = date ? 'date' : time ? 'time' : percent ? 'percentage' : 'number';
       const node = make('number:' + type + '-style', { 'style:name': name + (index ? '_' + index : '') });
+      if (elapsed) set(node,'number:truncate-on-overflow','false');
       if (colour) {
         const ink = colours[colour[1].toLowerCase()];
         if (!ink) fail('Choose a supported colour such as [Red] or [Blue].');
@@ -85,6 +93,14 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       }
       for (let i = start; i < parts.length;) {
         const rest = tokens.slice(i);
+        if (elapsed && i===start) {
+          const unit=elapsed[1].toUpperCase();
+          const field={H:'hours',M:'minutes',S:'seconds'}[unit[0]];
+          node.append(make('number:'+field,{'number:style':unit.length===2?'long':'short'}));
+          clock=true;
+          i+=elapsed[0].length;
+          continue;
+        }
         if (parts[i].text !== undefined) { text += parts[i++].text; continue; }
         // Fractions need a single ODF number:fraction term. Keeping the
         // whole-part attribute absent distinguishes an improper fraction.
