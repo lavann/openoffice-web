@@ -6620,3 +6620,24 @@ fn s13_rounding_factorials_and_radix_array_functions_compose() {
     assert_eq!(show(&book,"D2"),"120");
     assert_eq!(show(&book,"K2"),"5");
 }
+
+#[test]
+fn s13_distribution_arrays_keep_local_errors_and_recalculate_inverse_pairs() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","1"),("A2","2"),("A3","3"),("B1","0.1"),("B2","0.5"),("B3","0.9")] {
+        set(&mut wb,a,v);
+    }
+    for (i,f) in ["=NORMSDIST(A1:A3)","=NORMSINV(C1:C3)","=NORMDIST(A1:A3;0;1;1)",
+        "=NORMINV(E1:E3;0;1)","=BINOMDIST(A1:A3;4;0.5;0)","=POISSON(A1:A3;2;1)",
+        "=NORMSINV(B1:B3)"].iter().enumerate() {wb.fill_matrix(0,0,2+i as u32,f).unwrap();}
+    for (a,v) in [("C1",0.841344746068),("D3",3.0),("F2",2.0),("G2",0.375),("H1",0.40600584971)]{
+        let (r,c)=at(a);
+        assert!(matches!(wb.value_at(0,r,c),Value::Num(n) if (n-v).abs()<1e-8),"{a} {}",show(&wb,a));
+    }
+    set(&mut wb,"B1","-1");
+    assert!(matches!(wb.value_at(0,0,8),Value::Err(_)));
+    assert_eq!(show(&wb,"I2"),"0");
+    let mut loaded=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut loaded,"A2","1");
+    assert_eq!(show(&loaded,"G2"),"0.25");
+}
