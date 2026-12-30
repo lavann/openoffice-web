@@ -868,6 +868,7 @@ enum Step {
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
+    StyleDefinition { name: String, before: Option<String> },
     Formats(Vec<(u64, Option<Option<u64>>)>),
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<CommentEdit> },
@@ -1043,6 +1044,7 @@ pub struct Workbook {
     pub(crate) pending_filter_outputs: Vec<FilterOutput>,
     pub(crate) database_range_names: Vec<String>,
     pub(crate) subtotal_settings: Vec<SubtotalSettings>,
+    pub(crate) user_styles: BTreeMap<String,String>,
     cell_formats: Vec<(String, String)>,
     pub validations: FxMap<u64, Rc<ValidationRule>>,
     current: Vec<Change>,
@@ -1138,6 +1140,7 @@ impl Workbook {
             pending_filter_outputs: Vec::new(),
             database_range_names: Vec::new(),
             subtotal_settings: Vec::new(),
+            user_styles: BTreeMap::new(),
             cell_formats: Vec::new(),
             validations: FxMap::default(),
             line_ops: Vec::new(),
@@ -2197,6 +2200,41 @@ impl Workbook {
         self.style_from.keys().filter_map(|&k| Some((k, self.format_at(k)?)))
     }
 
+    // Named table-cell definitions have a lifetime separate from their uses.
+    // Replacing a definition never visits or rewrites the individual cells.
+    pub fn define_cell_style(&mut self, sheet: u16, name: &str, xml: &str) -> Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let invalid = "Invalid named cell style.";
+        if !name.starts_with("HartCell_") || name.len()>64 || !name[9..].bytes().all(|b| b.is_ascii_digit())
+            || name.len()==9 || xml.len()>16_384 || xml.contains("<!") || xml.contains("<?") {
+            return Err(invalid.into());
+        }
+        let mut reader = crate::xml::Reader::new(xml);
+        let Some(crate::xml::Ev::Start { name:"style:style", attrs, empty:false })=reader.next()? else {
+            return Err(invalid.into());
+        };
+        if crate::xml::attr(attrs,"style:name").as_deref()!=Some(name)
+            || crate::xml::attr(attrs,"style:family").as_deref()!=Some("table-cell") {
+            return Err(invalid.into());
+        }
+        loop {
+            match reader.next()? {
+                Some(crate::xml::Ev::Start { name:"style:text-properties" | "style:table-cell-properties" |
+                    "style:paragraph-properties", empty:true, .. }) => {}
+                Some(crate::xml::Ev::End { name:"style:style" }) => break,
+                _ => return Err(invalid.into()),
+            }
+        }
+        if reader.pos()!=xml.len() { return Err(invalid.into()); }
+        let before=self.user_styles.insert(name.into(),xml.into());
+        if before.as_deref()!=Some(xml) {
+            self.undo.push(Step::StyleDefinition { name:name.into(), before });
+            self.redo.clear();
+            if self.undo.len()>MAX_UNDO_STEPS { self.undo.remove(0); }
+        }
+        Ok(0)
+    }
+
     // One transaction per selection. The client supplies deduplicated, namespace-
     // complete automatic styles and row-major indices, never replacement cell data.
     pub fn format_cells(&mut self, area: Area, input: &str) -> Result<usize, String> {
@@ -2892,6 +2930,13 @@ impl Workbook {
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::StyleDefinition { name,before } => {
+                let previous=match before {
+                    Some(xml)=>self.user_styles.insert(name.clone(),xml),
+                    None=>self.user_styles.remove(&name),
+                };
+                (Step::StyleDefinition {name,before:previous},0)
             }
             Step::Formats(mut changes) => {
                 for (key, old) in &mut changes {

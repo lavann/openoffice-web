@@ -58,6 +58,15 @@ the contents. A preview changes only the dialog until you apply it.
 
 ![Format Cells preview with currency, font, alignment, colours and border controls](../docs/screenshots/format-cells.png)
 
+## Shared cell styles
+
+Choose **Format → Styles…**, name the style, choose the font and colours,
+then **Save style**. Select **Apply to selection** to link the selected cells.
+Select another range and apply the same style there. **Update style** changes
+all linked cells at once. Defining a style and applying it are separate undo
+steps. The editor manages styles created here. Other imported styles are kept.
+Direct overrides made after applying a style take precedence.
+
 ## Conditional formatting
 
 Select D2:D5 and choose **Conditional formatting** on the **Format** card.

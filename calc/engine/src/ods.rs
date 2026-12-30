@@ -4677,7 +4677,30 @@ fn named_formats(wb: &Workbook) -> String {
     let active: BTreeMap<_, _> = wb.formatted_cells().map(|(_, (name, xml))| (name, xml)).collect();
     let named: std::collections::BTreeSet<_> = active.values()
         .flat_map(|xml| xml.split('\x1f').skip(1)).collect();
-    named.into_iter().collect()
+    named.into_iter().chain(wb.user_styles.values().map(String::as_str)).collect()
+}
+
+// Remove only definitions deliberately replaced in the editor. Their new
+// versions are inserted alongside other named styles in the same package.
+fn keep_other_styles<'a>(styles:&'a str, wb:&Workbook) -> Result<Cow<'a,str>,String> {
+    if wb.user_styles.is_empty() { return Ok(Cow::Borrowed(styles)); }
+    let mut rd=Reader::new(styles);
+    let mut out=String::new();
+    let mut copied=0;
+    loop {
+        let at=rd.pos();
+        let Some(event)=rd.next()? else { break };
+        if let Ev::Start { name:"style:style",attrs,empty }=event {
+            if xml::attr(attrs,"style:family").as_deref()==Some("table-cell")
+                && xml::attr(attrs,"style:name").is_some_and(|n|wb.user_styles.contains_key(n.as_ref())) {
+                if !empty { rd.skip()?; }
+                out.push_str(&styles[copied..at]);
+                copied=rd.pos();
+            }
+        }
+    }
+    out.push_str(&styles[copied..]);
+    Ok(Cow::Owned(out))
 }
 
 fn add_cell_formats(out: &mut String, wb: &Workbook) {
@@ -6515,6 +6538,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 patch_pane_settings(xml, wb)?.into_bytes()
             }
             "styles.xml" if !named.is_empty() => {
+                let styles=keep_other_styles(styles,wb)?;
                 if styles.contains("</office:styles>") {
                     styles.replacen("</office:styles>", &format!("{named}</office:styles>"), 1).into_bytes()
                 } else {

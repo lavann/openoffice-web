@@ -521,6 +521,14 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{sheet},{col},{width}]"));
         }
         s.push(']');
+        s.push_str(",\"styleDefinitions\":{");
+        for (i,(name,xml)) in wb.user_styles.iter().enumerate() {
+            if i>0 { s.push(','); }
+            json_string(name,&mut s);
+            s.push(':');
+            json_string(xml,&mut s);
+        }
+        s.push('}');
         s.push_str(",\"cellFormats\":{");
         for (i, (key, (name, _))) in wb.formatted_cells().enumerate() {
             if i > 0 { s.push(','); }
@@ -756,6 +764,17 @@ pub unsafe extern "C" fn wb_validation(
 ) -> i32 {
     let condition = input(ptr, len);
     count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
+}
+
+/// Store a named cell style independently of its worksheet uses.
+/// # Safety
+/// The input is a UTF-8 name and XML separated by a NUL byte.
+#[no_mangle]
+pub unsafe extern "C" fn wb_define_style(sheet:u32,ptr:*const u8,len:usize) -> i32 {
+    let Some((name,xml))=input(ptr,len).split_once('\0') else {
+        return count_or_error(Err("Missing cell style definition.".into()));
+    };
+    count_or_error(WB.with(|w|w.borrow_mut().define_cell_style(sheet as u16,name,xml)))
 }
 
 /// Apply cell formats without changing values or recalculating formulas.

@@ -4929,3 +4929,28 @@ fn insertion_follows_a_merge_without_unbounded_expansion() {
     wb.undo().unwrap();
     assert!(wb.merged_ranges(0).is_empty());
 }
+
+// Wayfinder documentation pp. 445 and 452. Named styles are shared
+// by references, and changing one must not duplicate its definition.
+#[test]
+fn cell_styles_update_once_and_survive_an_ods_patch() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","=6*7");
+    let style=r##"<style:style style:name="HartCell_1" style:display-name="Total" style:family="table-cell"><style:text-properties xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" fo:color="#226644"/></style:style>"##;
+    wb.define_cell_style(0,"HartCell_1",style).unwrap();
+    let area=Area {sheet:0,r1:0,c1:0,r2:1,c2:0};
+    wb.format_cells(area,"0,0\0hf_1\n<style:style style:name=\"hf_1\" style:family=\"table-cell\" style:parent-style-name=\"HartCell_1\"/>").unwrap();
+    let bytes=ods::save(&wb);
+    let mut loaded=ods::load(&bytes).unwrap().wb;
+    let original=ods::Original {package:bytes,sheets:1};
+    loaded.define_cell_style(0,"HartCell_1",&style.replace("226644","003366")).unwrap();
+    let saved=ods::save_patched(&mut loaded,&original).unwrap();
+    let styles=String::from_utf8(zip::Zip::open(&saved).unwrap().read("styles.xml",100000).unwrap().unwrap()).unwrap();
+    assert_eq!(styles.matches("HartCell_1").count(),1);
+    assert!(styles.contains("003366") && !styles.contains("226644"));
+    assert!(is_formula(&ods::load(&saved).unwrap().wb,"A1"));
+    assert!(loaded.define_cell_style(0,"HartCell_1",&format!("{style}<extra/>")).is_err());
+    loaded.undo().unwrap();
+    let restored=ods::save_patched(&mut loaded,&original).unwrap();
+    assert!(String::from_utf8(zip::Zip::open(&restored).unwrap().read("styles.xml",100000).unwrap().unwrap()).unwrap().contains("226644"));
+}

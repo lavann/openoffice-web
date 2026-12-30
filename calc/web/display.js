@@ -302,7 +302,7 @@ const CalcDisplay = (() => {
       computed.set(key, style);
       return style;
     }
-    const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts });
+    const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts, computed });
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
       if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
