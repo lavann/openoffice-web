@@ -3895,6 +3895,25 @@
   // The compound keys must include every active field, even when adjacent
   // labels are blanked in the rendered pivot. Track independent accumulators
   // for each measure so that averages and counts are never sums of sums.
+  function measureSubtotals(pivot) {
+    return pivot.measureSubtotals || [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map(axis=>
+      !!(axis?.length>1 && pivot.fieldSubtotals?.get(axis[0])?.[0]==='Auto'));
+  }
+
+  // Append a subtotal for each outer field using its original observations.
+  // Never feed the new entries back into the grand totals.
+  function expandMeasureGroups(items,subtotal) {
+    const result=[];
+    let start=0;
+    items.forEach((item,i)=>{
+      result.push(item);
+      if (i+1<items.length && samePivotPart(item.parts[0],items[i+1].parts[0])) return;
+      result.push({...subtotal(items.slice(start,i+1)),parts:item.parts,groupLabel:item.parts[0].text});
+      start=i+1;
+    });
+    return result;
+  }
+
   async function measureReport(pivot, input, current) {
     const axes = pivot.multiAxis || { rows:[pivot.fields[0]], columns:[pivot.fields[1]] };
     const { measures, grandTotals:{right,bottom} } = pivot;
@@ -3944,8 +3963,8 @@
       const manual=fields.map(f=>pivot.fieldManualSort?.get(f));
       return (a,b)=>comparePivotParts(a.parts,b.parts,directions,manual);
     };
-    const ys=[...groups.values()].sort(sort(axes.rows));
-    const xs=[...columns.values()].sort(sort(axes.columns));
+    let ys=[...groups.values()].sort(sort(axes.rows));
+    let xs=[...columns.values()].sort(sort(axes.columns));
     const overall=fresh();
     for (const y of ys) for (const [x,stats] of y.columns) {
       stats.forEach((value,i)=>{
@@ -3954,6 +3973,32 @@
         combinePivotStats(overall[i],value);
       });
     }
+    const [rowTotals,columnTotals]=measureSubtotals(pivot);
+    const combine=(target,stats)=>stats.forEach((s,i)=>combinePivotStats(target[i],s));
+    if (rowTotals) ys=expandMeasureGroups(ys,members=>{
+      const columns=new Map(), totals=fresh();
+      for (const row of members) {
+        combine(totals,row.totals);
+        for (const [key,stats] of row.columns) {
+          if (!columns.has(key)) columns.set(key,fresh());
+          combine(columns.get(key),stats);
+        }
+      }
+      return {columns,totals};
+    });
+    if (columnTotals) xs=expandMeasureGroups(xs,members=>{
+      const key=Symbol(),totals=fresh();
+      for (const column of members) {
+        combine(totals,column.totals);
+        for (const row of ys) {
+          const stats=row.columns.get(column.key);
+          if (!stats) continue;
+          if (!row.columns.has(key)) row.columns.set(key,fresh());
+          combine(row.columns.get(key),stats);
+        }
+      }
+      return {key,totals};
+    });
     if (page && !ys.length) throw new Error('No source rows match the selected page. Choose another item.');
     const width = rowFields.length+Number(!across)+(xs.length+Number(right))*(across?measures.length:1);
     const height = (page?3:1)+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
@@ -3981,7 +4026,10 @@
       if (level===above.length-1) left.forEach((label,i)=>header[i]=text(label));
       let pos=left.length;
       xs.forEach((x,i)=>{
-        if (level===colFields.length) {
+        if (x.groupLabel!==undefined) {
+          const names=across?namesOfValues:['Result'];
+          for (const name of names) header[pos++]=level ? '' : text(x.groupLabel+' '+name);
+        } else if (level===colFields.length) {
           for (const m of namesOfValues) header[pos++]=text(m);
         } else {
           if (!repeated(xs,i,level)) header[pos]=member(x.parts[level]);
@@ -4003,7 +4051,9 @@
       const y=ys[i];
       for (let k=0;k<(across?1:measures.length);k++) {
         const line=Array(left.length).fill('');
-        if (y) {
+        if (y?.groupLabel!==undefined) {
+          line[0]=text(y.groupLabel+' '+(across?'Result':namesOfValues[k]));
+        } else if (y) {
           if (!k) y.parts.forEach((item,j)=>{if (!repeated(ys,i,j)) line[j]=member(item);});
           if (!across) line[rowFields.length]=text(namesOfValues[k]);
         } else line[0]=text(across?'Total Result':'Total '+namesOfValues[k]);
@@ -7638,7 +7688,8 @@
       if (!selection) return pivot;
       const layout = effectiveAxes(pivot);
       return { ...layout, measures:selection[2].map(([name,index])=>({name,method:pivotMethods[index]})),
-        dataAxis:selection[1]?'column':'row',dataFirst:false, editedMeasures:true };
+        dataAxis:selection[1]?'column':'row',dataFirst:false, editedMeasures:true,
+        measureSubtotals:selection[3] };
     });
   }
 
@@ -7667,9 +7718,20 @@
       }
       const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
       const categories=[...axes.rows,...axes.columns];
-      if (pivot.fieldValueSort?.size || categories.some(name=>pivot.fieldSubtotals?.get(name)?.length)) {
-        throw new Error('Use a report without field subtotals or sorting by measure.');
+      const unsupported=[axes.rows,axes.columns].some(fields=>fields.some((name,i)=>{
+        const levels=pivot.fieldSubtotals?.get(name);
+        return levels?.length && (fields.length!==2 || i!==0 || levels.length!==1 || levels[0]!=='Auto');
+      }));
+      if (pivot.fieldValueSort?.size || unsupported) {
+        throw new Error('Use a report without custom subtotals or sorting by measure.');
       }
+      const subtotalControls=[$('measureRowTotals'),$('measureColTotals')];
+      const subtotalLabels=[$('measureRowLabel'),$('measureColLabel')];
+      const active=measureSubtotals(pivot);
+      [axes.rows,axes.columns].forEach((fields,i)=>{
+        subtotalLabels[i].hidden=fields.length<2;
+        subtotalControls[i].checked=fields.length>1 && active[i];
+      });
       const source=pivot.createdSource || currentLocalRange(pivot.source);
       const cells=new Map();
       await screenCells(source.source,source.r,source.c,1,source.width,cells,true);
@@ -7798,14 +7860,15 @@
         apply.disabled=true;
         measureRows.inert=measureAxis.disabled=add.disabled=pageField.disabled=pageItem.disabled=true;
         try {
-          const result=await measureReport({...pivot,measures,dataAxis,page},source,current);
+          const subtotals=subtotalControls.map(control=>control.checked);
+          const result=await measureReport({...pivot,measures,dataAxis,page,measureSubtotals:subtotals},source,current);
           if (!result || !current()) return;
           const {source:target,r,c,bottom,right}=output;
           const end=r+result.length-1,last=c+result[0].length-1;
           if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
           const filter=page || pivot.page ? ['page',page?.name || '',page?.selected || ''] : [];
-          const data=enc.encode([pivot.name,...filter,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+          const data=enc.encode([pivot.name,...filter,'subtotals',...subtotals.map(v=>v?'1':'0'),...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
           const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
           if (reply.result<0) throw new Error(reply.text);

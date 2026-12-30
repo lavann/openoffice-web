@@ -39,6 +39,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show automatic group subtotals](calc/README.md#show-multiple-measures)
+  on the row and column axes of a nested pivot with several measures.
+
 - [Filter a multi-measure pivot](calc/README.md#show-multiple-measures)
   by a text page field across both category levels.
 
