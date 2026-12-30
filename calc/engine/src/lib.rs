@@ -2425,6 +2425,26 @@ pub extern "C" fn wb_paste_special(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     }))
 }
 
+/// Preview the projected series, test it as a block, or commit exactly that
+/// series. The ordinary autofill entry continues to reject validated targets.
+/// # Safety
+/// The buffer holds UTF-8 preview data or a set of validation conditions.
+#[no_mangle]
+pub unsafe extern "C" fn wb_validated_autofill(phase:u32,sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    vertical:u32,offset:i32,copy:u32,ptr:*const u8,len:usize)->i32 {
+    if sheet>u16::MAX as u32 || phase>2 {return count_or_error(Err("Invalid fill request.".into()));}
+    let src=area(sheet,r1,c1,r2,c2);
+    if phase==2 {
+        return count_or_error(WB.with(|w|w.borrow_mut().confirmed_autofill(src,vertical!=0,offset,copy!=0,input(ptr,len))));
+    }
+    let proposed=WB.with(|w|w.borrow().autofill_preview(src,vertical!=0,offset,copy!=0));
+    match proposed {
+        Err(e)=>count_or_error(Err(e)),
+        Ok((_,_,text)) if phase==0=>{out(text.into_bytes());1}
+        Ok((trial,dst,_))=>check_paste_inputs(sheet,dst.r1,dst.c1,None,input(ptr,len),Some(Proposal::Special(Box::new(trial)))),
+    }
+}
+
 /// Paste Special from a filtered source or into a filtered selection.
 /// # Safety
 /// The optional UTF-8 mask has one 0/1 byte for each source row.

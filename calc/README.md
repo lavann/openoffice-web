@@ -149,7 +149,9 @@ Hold Ctrl or Command on release to repeat the source instead of extending
 a series. Escape cancels a drag. A completed fill takes one undo step.
 
 Use visible, unmerged blocks with up to 100,000 cells in the source and
-in the extension. Validated destinations are protected. The keyboard
+in the extension. The fill handle checks the proposed series, including
+translated formulas, against the destination rules. A Stop failure or
+cancelled warning leaves every destination unchanged. The keyboard
 commands Ctrl+D and Ctrl+R still copy down or right.
 
 ## Paste special

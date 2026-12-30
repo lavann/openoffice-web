@@ -6713,3 +6713,25 @@ fn d452_measured_widths_are_one_atomic_and_reversible_choice() {
     wb.redo().unwrap();
     assert_eq!(wb.widths[&(0,1)],120);
 }
+
+#[test]
+fn d212_autofill_checks_an_exact_preview_in_both_directions() {
+    let mut wb=Workbook::new();
+    for (a,t) in [("B3","6"),("B4","8"),("C3","=B3+1"),("C4","=B4+1")]{set(&mut wb,a,t);}
+    let src=Area{sheet:0,r1:2,c1:1,r2:3,c2:2};
+    let before=wb.history();
+    let (trial,dst,text)=wb.autofill_preview(src,true,-2,false).unwrap();
+    assert_eq!(text,"2\t=B1+1\n4\t=B2+1");
+    assert_eq!(dst.r1,0);
+    assert_eq!(show(&trial,"C2"),"5");
+    assert_eq!(show(&wb,"C2"),"");
+    assert!(wb.confirmed_autofill(src,true,-2,false,"other").is_err());
+    assert_eq!(wb.history(),before);
+    wb.confirmed_autofill(src,true,-2,false,&text).unwrap();
+    assert_eq!(show(&wb,"B1"),"2");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"B1"),"");
+    let (_,_,copy)=wb.autofill_preview(src,false,2,true).unwrap();
+    assert_eq!(copy,"6\t=D3+1\n8\t=D4+1");
+    assert!(wb.autofill_preview(src,true,-5,false).is_err());
+}
