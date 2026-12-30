@@ -1468,6 +1468,17 @@ pub unsafe extern "C" fn wb_replace_text(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u
 
 /// Calculate a candidate only. Applying it is a normal, validated edit.
 #[no_mangle]
+pub extern "C" fn wb_solve(sheet:u32,r:u32,c:u32,r1:u32,c1:u32,r2:u32,c2:u32,cr:u32,cc:u32,
+    lo:i32,hi:i32,limit:f64,comparison:u32,minimize:u32)->i32 {
+    count_or_error(WB.with(|wb|{
+        let (values,result,actual)=wb.borrow().solve_integers(area(sheet,r,c,r,c),area(sheet,r1,c1,r2,c2),
+            area(sheet,cr,cc,cr,cc),lo,hi,limit,comparison,minimize!=0)?;
+        out(format!("{result}\t{actual}\t{}",values.iter().map(i32::to_string).collect::<Vec<_>>().join("\t")).into_bytes());
+        Ok(1)
+    }))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_goal_seek(sheet: u32, r: u32, c: u32, vr: u32, vc: u32, target: f64) -> i32 {
     count_or_error(WB.with(|w| {
         let (x, result) = w.borrow().goal_seek(area(sheet, r, c, r, c), area(sheet, vr, vc, vr, vc), target)?;

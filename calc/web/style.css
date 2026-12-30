@@ -237,6 +237,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .swatch input::-webkit-color-swatch-wrapper { padding: 0; }
 .swatch input::-webkit-color-swatch { border: 1px solid #0002; }
 .author { padding: 20px; border: 1px solid #c4d4cc; border-radius: 14px; color: #20362c; width: min(610px, 95vw); max-height: 94dvh; box-shadow: 0 12px 50px #122b2130; }
+.solverFields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.solverFields label { display: grid; min-width: 0; gap: 4px; }
+.solverWide { grid-column: 1 / -1; }
+#solveResult { color: #195d44; font-weight: 600; }
 #combineForm label { display: grid; gap: 5px; margin-top: 12px; }
 #combineSources { resize: vertical; font: inherit; border: 1px solid #c7d5cf; border-radius: 5px; padding: 8px; }
 #combineStatus { color: #9b2d18; }

@@ -418,6 +418,7 @@
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !pivots.length;
     $('consolidate').disabled = info.sheets[sheet].protected;
+    $('solver').disabled = info.sheets[sheet].protected;
     $('goalSeek').disabled = info.sheets[sheet].protected;
     $('insertChart').disabled = info.sheets[sheet].protected;
     $('charts').hidden = !chartObjects(sheet).length;
@@ -3836,6 +3837,74 @@
       status.textContent = error.message;
     } finally {
       apply.disabled = false;
+    }
+  };
+
+  const solverDialog = $('solverDialog');
+  let solveToken = 0;
+  function resetSolver() {
+    solveToken++;
+    $('solveResult').textContent = '';
+    $('solveApply').disabled = true;
+    $('solveApply').onclick = null;
+    $('solvePreview').disabled = false;
+  }
+  $('solver').onclick = async () => {
+    await finishEdit();
+    resetSolver();
+    $('solverForm').reset();
+    $('solveObjective').value = colName(sel.c) + (sel.r + 1);
+    solverDialog.showModal();
+    $('solveInputs').focus();
+  };
+  $('solverForm').oninput = resetSolver;
+  $('solveCancel').onclick = () => solverDialog.close();
+  solverDialog.onclose = resetSolver;
+  $('solverForm').onsubmit = async event => {
+    event.preventDefault();
+    resetSolver();
+    const token = solveToken, version = documentVersion, owner = sheet;
+    const active = () => solverDialog.open && solveToken === token && owner === sheet && version === documentVersion;
+    const result = $('solveResult');
+    function address(id, pair = false) {
+      const text = $(id).value.trim();
+      if (!/^\$?[a-z]+\$?\d+(?::\$?[a-z]+\$?\d+)?$/i.test(text)) throw new Error('Use cell addresses on this sheet.');
+      const area = localRange(text);
+      if (area.width * area.height > (pair ? 2 : 1)) throw new Error('Choose one objective, one constraint and up to two adjacent inputs.');
+      return area;
+    }
+    try {
+      const goal = address('solveObjective'), check = address('solveConstraint');
+      const { r, c, width, height } = address('solveInputs', true);
+      const labels = [];
+      for (let row = r; row < r + height; row++) for (let col = c; col < c + width; col++) {
+        if (mergeAt(row, col) || cellDetails(row, col).validation) throw new Error('Use unmerged changing cells without validation rules.');
+        labels.push(colName(col) + (row + 1));
+      }
+      $('solvePreview').disabled = true;
+      result.textContent = 'Checking combinations…';
+      const reply = await call('wb_solve', owner, goal.r, goal.c, r, c, r + height - 1, c + width - 1,
+        check.r, check.c, $('solveLow').valueAsNumber, $('solveHigh').valueAsNumber,
+        $('solveLimit').valueAsNumber, Number($('solveComparison').value), Number($('solveMode').value));
+      if (!active()) return;
+      if (reply.result < 0) throw new Error(reply.text);
+      const [optimum, actual, ...values] = reply.text.split('\t');
+      if (values.length !== labels.length) throw new Error('No complete solution was returned.');
+      result.textContent = labels.map((label, i) => label + ' = ' + values[i]).join(', ') +
+        '. Objective ' + optimum + '. Constraint value ' + actual + '.';
+      $('solveApply').disabled = false;
+      $('solveApply').onclick = async () => {
+        if (!active()) return;
+        $('solveApply').disabled = true;
+        const block = values.join(width === 1 ? '\n' : '\t');
+        const changed = await run('Applied integer solution', () => send('wb_paste', enc.encode(block), owner, r, c));
+        if (changed >= 0) solverDialog.close();
+        else result.textContent = msg.textContent;
+      };
+    } catch (error) {
+      if (active()) result.textContent = error.message;
+    } finally {
+      if (active()) $('solvePreview').disabled = false;
     }
   };
 

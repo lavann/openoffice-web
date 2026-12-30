@@ -5111,3 +5111,21 @@ fn point_colours_keep_neighbouring_bars_and_survive_reopen() {
     assert!(update.contains("HartFillcc1122") && update.contains("HartFill11aa33"));
     assert_eq!(update.matches("<chart:data-point").count(),3);
 }
+
+#[test]
+fn constrained_integer_preview_is_exhaustive_and_does_not_change_the_workbook() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","1"),("B1","1"),("C1","=A1*5+B1*4"),("D1","=A1*3+B1*2")] {set(&mut wb,a,v);}
+    let inputs=Area{sheet:0,r1:0,c1:0,r2:0,c2:1};
+    let objective=Area{c1:2,c2:2,..inputs};
+    let limit=Area{c1:3,c2:3,..inputs};
+    let before=wb.history();
+    assert_eq!(wb.solve_integers(objective,inputs,limit,0,4,11.0,0,false).unwrap(),(vec![1,4],21.0,11.0));
+    assert_eq!(wb.solve_integers(objective,inputs,limit,0,4,6.0,1,true).unwrap().1,10.0);
+    assert!(wb.solve_integers(objective,inputs,limit,0,4,-1.0,0,false).is_err());
+    assert!(wb.solve_integers(objective,inputs,limit,-500,500,8.0,0,false).is_err());
+    assert_eq!(wb.history(),before);
+    assert_eq!(show(&wb,"C1"),"9");
+    set(&mut wb,"D1","=RAND()");
+    assert!(wb.solve_integers(objective,inputs,limit,0,4,8.0,0,false).is_err());
+}

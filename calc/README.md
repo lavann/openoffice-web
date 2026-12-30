@@ -253,6 +253,20 @@ Undo removes the result in one step. Use 2–32 same-size ranges and at most
 10,000 results from 100,000 source cells. This combines by position.
 It does not match row or column labels.
 
+## Integer solver
+
+With A1 and B1 both set to 1, enter `=A1*5+B1*4` in C1 and
+`=A1*3+B1*2` in D1. Select C1 and choose **Analysis → Solver**.
+Maximise C1 by changing A1:B1 from 0 through 4 with D1 at most 11.
+**Preview** gives A1 = 1 and B1 = 4, with an objective of 21. **Apply**
+changes both inputs in one undoable step.
+
+This exhaustive search uses one or two adjacent integer inputs, a common
+interval, one numeric constraint and stable numeric formulas. It stops
+at 10,000 combinations, 250,000 cells or two million formula evaluations
+estimated from the formula count times the number of combinations.
+Continuous optimisation and saved solver models remain open.
+
 ## Goal Seek
 
 Enter a number in A1 and `=A1*2+5` in B1. Select B1, then choose
