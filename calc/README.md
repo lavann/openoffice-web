@@ -371,7 +371,11 @@ space for the additional cells.
 With a spare text column, choose **Page field** and **Show items** to
 filter the entire report before calculating its measures. Select **All
 items** to retain the heading or **No page filter** to remove it. Use
-reports without field subtotals, filter headings or value-based sorting. Use **Undo** to reverse a layout change. The
+**Subtotal each row group** or **Subtotal each column group** when
+that axis contains two categories. Each subtotal uses the measure’s
+own calculation on the original rows. Automatic group totals are separate
+from grand totals. Custom subtotals, filter headings and value-based
+sorting are still restricted. Use **Undo** to reverse a layout change. The
 multi-measure editor currently requires at least two measures.
 
 ## Refresh nested reports with multiple measures

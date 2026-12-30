@@ -7374,7 +7374,7 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
 }
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
-    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,data:&str) -> Result<usize,String> {
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[bool;2]>,data:&str) -> Result<usize,String> {
     if !(2..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
         return Err("Choose two to eight distinct data fields.".into());
@@ -7401,8 +7401,47 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
     let count=update_pivot(original,wb,name,old,new,data,None,None)?;
     let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
     edit.measures=Some((across,measures));
+    if subtotals.is_some() {edit.measure_subtotals=subtotals;}
     if filter.is_some() {edit.page=filter;}
     Ok(count)
+}
+
+// Only edit the subtotal block of an outer level. Keep member order,
+// sorting, labels and the rest of the original field verbatim.
+fn auto_measure_subtotal(field:&str,enabled:bool)->Result<String,String> {
+    const AUTO:&str=r#"<table:data-pilot-subtotals><table:data-pilot-subtotal table:function="auto"/></table:data-pilot-subtotals>"#;
+    let mut rd=Reader::new(field);
+    let mut level=None;
+    while let Some(event)=rd.next()? {
+        if let Ev::Start{name,empty,..}=event {
+            let end=rd.pos();
+            if name=="table:data-pilot-level" {
+                level=Some((end,empty));
+            } else if name=="table:data-pilot-subtotals" {
+                let start=field[..end].rfind('<').ok_or("Invalid subtotal element.")?;
+                if !empty {rd.skip()?;}
+                return Ok(format!("{}{}{}",&field[..start],if enabled {AUTO}else{""},&field[rd.pos()..]));
+            }
+        }
+    }
+    if !enabled {return Ok(field.to_owned());}
+    let mut out=field.to_owned();
+    if let Some((end,empty))=level {
+        if empty {
+            let cut=field[..end].rfind('/').ok_or("Invalid field level.")?;
+            out.replace_range(cut..end,&format!(">{AUTO}</table:data-pilot-level>"));
+        } else {
+            out.insert_str(end,AUTO);
+        }
+    } else {
+        let node=format!("<table:data-pilot-level>{AUTO}</table:data-pilot-level>");
+        if let Some(end)=field.rfind("</table:data-pilot-field") {
+            out.insert_str(end,&node);
+        } else if let Some(end)=field.rfind("/>") {
+            out.replace_range(end..,&format!(">{node}</table:data-pilot-field>"));
+        } else {return Err("Invalid category field.".into());}
+    }
+    Ok(out)
 }
 
 // Preserve the source and categorical fields. Replace only the measure roles,
@@ -7437,7 +7476,13 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             let title=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
             if !layout && role=="page" {page=true;continue;}
             if !layout && (role=="row" || role=="column") {
+                let first=if role=="row" {rows==0}else{cols==0};
                 if role=="row" {rows+=1;} else {cols+=1;}
+                if let Some(flags)=edit.measure_subtotals.filter(|_|first) {
+                    fields.push_str(&content[saved..from]);
+                    fields.push_str(&auto_measure_subtotal(&content[from..rd.pos()],flags[usize::from(role=="column")])?);
+                    saved=rd.pos();
+                }
                 continue;
             }
             let selected=names.iter().any(|v|v.as_ref()==title.as_ref());
@@ -7885,5 +7930,24 @@ mod link_tests {
         wb.rename_sheet(0,"Order history").unwrap();
         assert_eq!(linked_source(&wb,"'Order history'.A1:D1").unwrap().c2,3);
         assert!(linked_source(&wb,"Missing.A1:D1").is_err());
+    }
+}
+
+#[cfg(test)]
+mod measure_subtotal_tests {
+    use super::auto_measure_subtotal;
+
+    #[test]
+    fn changing_the_outer_subtotal_retains_manual_members_and_sorting() {
+        let input=r#"<table:data-pilot-field table:orientation="row"><table:data-pilot-level><table:data-pilot-members/><table:data-pilot-sort-info table:order="descending"/></table:data-pilot-level></table:data-pilot-field>"#;
+        let on=auto_measure_subtotal(input,true).unwrap();
+        assert_eq!(on.matches("table:function=\"auto\"").count(),1);
+        assert_eq!(auto_measure_subtotal(&on,true).unwrap(),on);
+        assert_eq!(auto_measure_subtotal(&on,false).unwrap(),input);
+        for xml in ["<table:data-pilot-field/>","<table:data-pilot-field><table:data-pilot-level/></table:data-pilot-field>"] {
+            let expanded=auto_measure_subtotal(xml,true).unwrap();
+            assert!(expanded.contains("table:data-pilot-subtotal "));
+            assert!(expanded.ends_with("</table:data-pilot-level></table:data-pilot-field>"));
+        }
     }
 }

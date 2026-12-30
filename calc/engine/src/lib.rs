@@ -780,7 +780,11 @@ pub extern "C" fn wb_info() {
                 json_string(&wb.pivot_field_name(key).unwrap_or_default(),&mut s);
                 s.push_str(&format!(",{method}]"));
             }
-            s.push_str("]]");
+            s.push(']');
+            if let Some([r,c])=edit.measure_subtotals {
+                s.push_str(&format!(",[{r},{c}]"));
+            }
+            s.push(']');
         }
         s.push(']');
         s.push_str(",\"pivotTotals\":[");
@@ -1547,7 +1551,15 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let data=parts.next_back().ok_or("Missing pivot results.")?;
         let mut measures=Vec::new();
         let mut page=None;
+        let mut subtotals=None;
         while let Some(method)=parts.next() {
+            if method=="subtotals" {
+                let mut flag=||match parts.next() {
+                    Some("1")=>Ok(true),Some("0")=>Ok(false),_=>Err("Invalid subtotal choice."),
+                };
+                subtotals=Some([flag()?,flag()?]);
+                continue;
+            }
             if method=="page" {
                 if page.is_some() {return Err("Choose one page field.".into());}
                 let label=parts.next().ok_or("Missing page field.")?;
@@ -1562,7 +1574,7 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         sync_now(&mut wb);
         ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
             area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
-            &measures,across!=0,page,data)
+            &measures,across!=0,page,subtotals,data)
     })))
 }
 

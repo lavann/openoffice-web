@@ -412,15 +412,19 @@ const CalcDisplay = (() => {
       const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
       const dataFirst = dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0]);
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
+      const unsupportedSubtotal=[rows,columns].some(fields=>fields.some((field,i)=>{
+        const levels=fieldSubtotals.get(name(field));
+        return levels?.length && (fields.length!==2 || i!==0 || levels.length!==1 || levels[0]!=='Auto');
+      }));
       if (measures.length > 1 && multipleFields) {
         const axis = dataAxis === 'row' ? rows : columns;
-        // Do not flatten subtotal, filtered or interleaved Data layouts.
+        // Do not flatten custom subtotals, filtered or interleaved Data layouts.
         if (savedFields.indexOf(dataLayout) < savedFields.indexOf(axis.at(-1)) ||
-            fieldValueSort.size || [...rows,...columns].some(item => fieldSubtotals.get(name(item))?.length) ||
+            fieldValueSort.size || unsupportedSubtotal ||
             !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
       }
       if (measures.length > 1 && (pages.length && (dataFirst || fieldValueSort.size ||
-        [...rows,...columns].some(item => fieldSubtotals.get(name(item))?.length) ||
+        unsupportedSubtotal ||
         !['false','0'].includes(attr(table,'table','show-filter-button'))) || !rowAxis || !columnAxis
         || !['row', 'column'].includes(dataAxis))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';

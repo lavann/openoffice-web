@@ -850,6 +850,7 @@ pub(crate) struct PivotEdit {
     pub preserve_axis_fields: bool,
     pub secondary_fields: Option<[Option<u64>; 2]>,
     pub measures: Option<(bool,Vec<(u64,u32)>)>,
+    pub measure_subtotals: Option<[bool;2]>,
     pub totals: Option<PivotGrandTotals>,
     pub created: Option<CreatedPivot>,
 }
@@ -2585,9 +2586,10 @@ impl Workbook {
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
         let created = current.and_then(|edit| edit.created.clone());
         let measures = current.and_then(|edit| edit.measures.clone());
+        let measure_subtotals = current.and_then(|edit|edit.measure_subtotals);
         let totals = current.and_then(|edit| edit.totals);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures,
+            totals, measures, measure_subtotals,
             area: new, method, fields, page, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
