@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-G4vCdtN2X94P+xFSIOkboTcwcgxoJOMFVkWTck3++jA=' 'wasm-unsafe-eval'; style-src 'sha256-gXpNi24f3wKv556Vkp6/UwQF7tNZgKuleY9VYeXh3ng='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-iP+6RlEVDKV8zYsVUebYPcnWMGrny7LnuZaoyoSzKMw=' 'wasm-unsafe-eval'; style-src 'sha256-gXpNi24f3wKv556Vkp6/UwQF7tNZgKuleY9VYeXh3ng='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -642,6 +642,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <div id="spacer" aria-hidden="true"></div>
     <div class="assistive" role="row" id="activeRow"><div id="activeCell" role="gridcell" aria-selected="true"></div></div>
   </div>
+  <span class="assistive" id="cellSpeech" role="status" aria-live="polite" aria-atomic="true"></span>
   <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
   <datalist id="allowedValues"></datalist>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
@@ -4890,6 +4891,22 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return r < r1 || c < c1 || r > r2 || c > c2;
   }
 
+  let speechTimer;
+  let spokenSheet;
+  function announceCell(description) {
+    clearTimeout(speechTimer);
+    const request = activeRequest;
+    speechTimer = setTimeout(() => {
+      if (request !== activeRequest || editing || document.activeElement !== scroller) return;
+      const name = info.sheets[sheet].name;
+      const prefix = spokenSheet === name ? '' : name + '. ';
+      const message = prefix + description + (cellLocked() ? '. Locked' : '');
+      const live = $('cellSpeech');
+      if (live.textContent !== message) live.textContent = message;
+      spokenSheet = name;
+    }, 100);
+  }
+
   function describeCell(input, value, selection, comment, validation) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
@@ -4908,6 +4925,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     cell.setAttribute('aria-label', label.join('. '));
     cell.setAttribute('aria-readonly', String(cellLocked()));
     scroller.setAttribute('aria-activedescendant', id);
+    announceCell(label.join('. '));
   }
 
   function showActive() {
@@ -5136,8 +5154,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     editing = false;
     editor.readOnly = false;
     editor.removeAttribute('aria-busy');
-    editor.hidden = true;
+    // Hiding a focused input first moves focus to the document, where
+    // a screen reader can consume subsequent arrows as browse commands.
     if (document.activeElement === editor || document.activeElement === fbar) scroller.focus();
+    editor.hidden = true;
     showActive();
     requestDraw();
   }

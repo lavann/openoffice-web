@@ -1129,6 +1129,22 @@
     return r < r1 || c < c1 || r > r2 || c > c2;
   }
 
+  let speechTimer;
+  let spokenSheet;
+  function announceCell(description) {
+    clearTimeout(speechTimer);
+    const request = activeRequest;
+    speechTimer = setTimeout(() => {
+      if (request !== activeRequest || editing || document.activeElement !== scroller) return;
+      const name = info.sheets[sheet].name;
+      const prefix = spokenSheet === name ? '' : name + '. ';
+      const message = prefix + description + (cellLocked() ? '. Locked' : '');
+      const live = $('cellSpeech');
+      if (live.textContent !== message) live.textContent = message;
+      spokenSheet = name;
+    }, 100);
+  }
+
   function describeCell(input, value, selection, comment, validation) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
@@ -1147,6 +1163,7 @@
     cell.setAttribute('aria-label', label.join('. '));
     cell.setAttribute('aria-readonly', String(cellLocked()));
     scroller.setAttribute('aria-activedescendant', id);
+    announceCell(label.join('. '));
   }
 
   function showActive() {
@@ -1375,8 +1392,10 @@
     editing = false;
     editor.readOnly = false;
     editor.removeAttribute('aria-busy');
-    editor.hidden = true;
+    // Hiding a focused input first moves focus to the document, where
+    // a screen reader can consume subsequent arrows as browse commands.
     if (document.activeElement === editor || document.activeElement === fbar) scroller.focus();
+    editor.hidden = true;
     showActive();
     requestDraw();
   }
