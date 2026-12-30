@@ -7530,6 +7530,7 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         let mut saved=0;
         let (mut rows,mut cols)=(0u32,0u32);
         let mut page=false;
+        let mut data_slot=None;
         while let Some(ev)=rd.next()? {
             let Ev::Start{name:"table:data-pilot-field",attrs,empty}=ev else {continue};
             let from=content[..rd.pos()].rfind('<').ok_or("Missing pivot field.")?;
@@ -7539,7 +7540,11 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             let title=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
             if !layout && role=="page" {page=true;continue;}
             if !layout && (role=="row" || role=="column") {
-                let first=if role=="row" {rows==0}else{cols==0};
+                let level=if role=="row" {rows}else{cols};
+                if (role=="column")==*across && edit.measure_position.map(u32::from)==Some(level) {
+                    data_slot=Some(fields.len()+from-saved);
+                }
+                let first=level==0;
                 if role=="row" {rows+=1;} else {cols+=1;}
                 let index=if role=="row" {rows-1}else{cols+1};
                 let mut field=Cow::Borrowed(&content[from..rd.pos()]);
@@ -7578,9 +7583,11 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             attr("table:function",PIVOT_METHODS[*method as usize],&mut fields);
             fields.push_str(r#"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
         }
-        fields.push_str(r#"<table:data-pilot-field table:source-field-name="" table:is-data-layout-field="true""#);
-        attr("table:orientation",if *across {"column"} else {"row"},&mut fields);
-        fields.push_str(r#" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+        let mut data_field=String::from(r#"<table:data-pilot-field table:source-field-name="" table:is-data-layout-field="true""#);
+        attr("table:orientation",if *across {"column"} else {"row"},&mut data_field);
+        data_field.push_str(r#" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+        if let Some(index)=data_slot {fields.insert_str(index,&data_field);}
+        else {fields.push_str(&data_field);}
         rows+=u32::from(!*across);
         cols+=u32::from(*across);
         let mut buttons=Vec::new();

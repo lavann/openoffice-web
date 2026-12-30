@@ -853,6 +853,7 @@ pub(crate) struct PivotEdit {
     pub measure_subtotals: Option<[bool;2]>,
     // Signed one-based measure index for the two row and two column levels.
     pub measure_sorts: Option<[i8;4]>,
+    pub measure_position: Option<u8>,
     pub totals: Option<PivotGrandTotals>,
     pub created: Option<CreatedPivot>,
 }
@@ -2592,9 +2593,10 @@ impl Workbook {
         let measures = current.and_then(|edit| edit.measures.clone());
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals);
         let measure_sorts = current.and_then(|edit|edit.measure_sorts);
+        let measure_position = current.and_then(|edit|edit.measure_position);
         let totals = current.and_then(|edit| edit.totals);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, measure_subtotals, measure_sorts,
+            totals, measures, measure_subtotals, measure_sorts, measure_position,
             area: new, method, fields, page, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
