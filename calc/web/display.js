@@ -305,7 +305,7 @@ const CalcDisplay = (() => {
       computed.set(key, style);
       return style;
     }
-    const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts, computed });
+    const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, formatValue, fonts, computed });
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
       if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
@@ -536,7 +536,7 @@ const CalcDisplay = (() => {
       }
     }
     return {
-      type: node.localName, terms, rules, ink, locale,
+      type: node.localName, title: attr(node, 'number', 'title'), terms, rules, ink, locale,
       elapsed: attr(node, 'number', 'truncate-on-overflow') === 'false',
     };
   }

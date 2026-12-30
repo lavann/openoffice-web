@@ -411,6 +411,11 @@
 <dialog id="formatDialog" class="author" aria-labelledby="formatTitle">
   <form id="formatForm">
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
+    <div id="codeBox" hidden>
+      <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
+      <p>Try 00000, 0.0%, DD/MM/YYYY, HH:MM or 0.00E+00. Put literal text in quotes.</p>
+      <p role="status" id="codeError"></p>
+    </div>
     <div class="format-sample"><span id="formatSample"></span></div>
     <div class="format-grid">
       <fieldset><legend>Numbers</legend>
@@ -419,6 +424,7 @@
           <option value="number">Number</option><option value="grouped">Thousands</option>
           <option value="currency">Currency</option><option value="percent">Percentage</option>
           <option value="date">Date</option><option value="time">Time</option>
+          <option value="custom">Custom code</option>
         </select></label>
         <label>Decimal places<input name="digits" type="number" min="0" max="12" value="2" required></label>
         <label>Currency<select name="currency"><option>£</option><option>$</option><option>€</option><option>¥</option></select></label>

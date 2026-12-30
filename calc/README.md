@@ -85,6 +85,19 @@ the contents. A preview changes only the dialog until you apply it.
 
 ![Format Cells preview with currency, font, alignment, colours and border controls](../docs/screenshots/format-cells.png)
 
+## Custom format codes
+
+Select a range and press **Ctrl+1**. Under Numbers, choose **Custom code**.
+The preview uses the active cell. For example, use `00000` for padded IDs,
+`#,##0.00 "kg"` for quantities, `0.0%` for percentages, `0.00E+00`
+for scientific notation or `DD/MM/YYYY HH:MM` for a timestamp.
+Separate positive, negative and zero sections with semicolons, for example
+`0.00;[Red](0.00);"–"`. Literal labels belong in double quotes.
+
+The editor writes native ODS data styles. This subset covers decimal, date,
+clock and scientific tokens. Conditional bracket expressions, accounting
+spacing, fractions, locale directives and a fourth text section remain open.
+
 ## Shared cell styles
 
 Choose **Format → Styles…**, name the style, choose the font and colours,

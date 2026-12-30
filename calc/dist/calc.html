@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-wrxALJ+nmXPHdpAnr7ujufAPUZSZ7CuJNIFpUML2aWQ=' 'wasm-unsafe-eval'; style-src 'sha256-L+g10nKs7BcFZf2Es9GpenFF8NriS1aEeCpHpNiClIM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-eecc7KUCK5P5tzXcncAC6qUDa0Ad3rBcdaBbuFNA2rs=' 'wasm-unsafe-eval'; style-src 'sha256-Nw2I9PWtZuq/COo/Sju1YNCRbRpQ7P233xT5qDpPKgk='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -268,6 +268,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .author .primary:disabled { opacity: .45; }
 .author fieldset { border: 1px solid #d9e3dd; border-radius: 9px; min-width: 0; margin: 0; padding: 10px 12px; }
 .author legend { color: #196247; font-weight: 650; }
+#codeBox input { width: 100%; font-family: monospace; }
+#codeBox p { margin: 4px 0 8px; font-size: 12px; }
+#codeError { color: #9b2d18; }
 .format-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 12px; }
 .format-grid fieldset > label { display: grid; grid-template-columns: 44% 56%; align-items: center; margin-bottom: 6px; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -856,6 +859,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 <dialog id="formatDialog" class="author" aria-labelledby="formatTitle">
   <form id="formatForm">
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
+    <div id="codeBox" hidden>
+      <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
+      <p>Try 00000, 0.0%, DD/MM/YYYY, HH:MM or 0.00E+00. Put literal text in quotes.</p>
+      <p role="status" id="codeError"></p>
+    </div>
     <div class="format-sample"><span id="formatSample"></span></div>
     <div class="format-grid">
       <fieldset><legend>Numbers</legend>
@@ -864,6 +872,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
           <option value="number">Number</option><option value="grouped">Thousands</option>
           <option value="currency">Currency</option><option value="percent">Percentage</option>
           <option value="date">Date</option><option value="time">Time</option>
+          <option value="custom">Custom code</option>
         </select></label>
         <label>Decimal places<input name="digits" type="number" min="0" max="12" value="2" required></label>
         <label>Currency<select name="currency"><option>£</option><option>$</option><option>€</option><option>¥</option></select></label>
@@ -1354,7 +1363,7 @@ async function connectEngine(binary, report) {
 
 // Author the same ODF styles that CalcDisplay reads on open. Each edit derives
 // a new automatic style, leaving other cells sharing the old style untouched.
-function createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts, computed }) {
+function createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, formatValue, fonts, computed }) {
   const serializer = new XMLSerializer();
   let serial = 0, fitted = false, conditions = false;
   const set = (node, key, value) => node.setAttributeNS(ns[key.split(':')[0]], key, String(value));
@@ -1389,6 +1398,106 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     }
     return node;
   }
+  // Convert the entered pattern to ODF elements. Both the preview and the
+  // saved cell go back through readFormat, including negative and zero maps.
+  function compileCode(name, source) {
+    const fail = message => { throw new Error(message); };
+    if (!source.trim() || source.length > 256 || /[\u0000-\u001f]/.test(source)) fail('Enter a format code of up to 256 characters.');
+    const sections = [[]];
+    let quoted = false;
+    const literal = text => sections.at(-1).push({ text });
+    for (let i = 0; i < source.length; i++) {
+      const char = source[i];
+      if (char === '"') quoted = !quoted;
+      else if (quoted) literal(char);
+      else if (char === '\\') {
+        if (++i === source.length) fail('Enter the escaped character.');
+        literal(source[i]);
+      } else if (char === ';') sections.push([]);
+      else sections.at(-1).push({ token: char });
+    }
+    if (quoted || sections.length > 3) fail('Close quotes and use up to three sections for positive, negative and zero.');
+    const colours = { red:'#ff0000', blue:'#0000ff', green:'#008000', black:'#000000',
+      white:'#ffffff', yellow:'#ffff00', magenta:'#ff00ff', cyan:'#00ffff' };
+    function section(parts, index) {
+      // Literal characters use a sentinel that cannot occur in a valid code.
+      const tokens = parts.map(p => p.token ?? '\0').join('');
+      const colour = /^\[([a-z]+)\]/i.exec(tokens);
+      const start = colour?.[0].length || 0;
+      const pattern = tokens.slice(start);
+      const date = /[dy]/i.test(pattern);
+      const time = /[hs]/i.test(pattern);
+      const percent = pattern.includes('%');
+      if ((date || time) && /[0#%]/.test(pattern)) fail('Use date and clock fields separately from number placeholders.');
+      const type = date ? 'date' : time ? 'time' : percent ? 'percentage' : 'number';
+      const node = make('number:' + type + '-style', { 'style:name': name + (index ? '_' + index : '') });
+      if (colour) {
+        const ink = colours[colour[1].toLowerCase()];
+        if (!ink) fail('Choose a supported colour such as [Red] or [Blue].');
+        node.append(make('style:text-properties', { 'fo:color': ink }));
+      }
+      let text = '', numeric = false, clock = false;
+      function flush() {
+        if (!text) return;
+        const item = make('number:text');
+        item.textContent = text;
+        node.append(item);
+        text = '';
+      }
+      for (let i = start; i < parts.length;) {
+        const rest = tokens.slice(i);
+        if (parts[i].text !== undefined) { text += parts[i++].text; continue; }
+        const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?/i.exec(rest);
+        if (number) {
+          if (numeric) fail('Only one number is allowed in each section.');
+          flush();
+          const digits = number[1].replace(/[^0]/g, '').length;
+          if (digits > 20) fail('Choose up to 20 integer places.');
+          const fields = { 'number:min-integer-digits': digits, 'number:decimal-places': number[2]?.length || 0 };
+          if (number[1].includes(',')) fields['number:grouping'] = true;
+          if (number[3]) fields['number:min-exponent-digits'] = number[3].length;
+          node.append(make(number[3] ? 'number:scientific-number' : 'number:number', fields));
+          numeric = true;
+          i += number[0].length;
+          continue;
+        }
+        const unit = /^(AM\/PM|YYYY|YY|MMMM|MMM|MM|M|DDDD|DDD|DD|D|HH|H|SS|S)/i.exec(rest)?.[0].toUpperCase();
+        if (unit) {
+          flush();
+          const initial = unit[0];
+          if (initial === 'H') clock = true;
+          const minute = initial === 'M' && (clock || /^M{1,2}:S/i.test(rest));
+          const field = {Y:'year', M:minute ? 'minutes' : 'month', D:unit.length >= 3 ? 'day-of-week' : 'day',
+            H:'hours', S:'seconds', A:'am-pm'}[initial];
+          const attrs = {};
+          if (initial !== 'A') attrs['number:style'] = (initial === 'Y' || unit.length > 2 ? unit.length === 4 : unit.length === 2) ? 'long' : 'short';
+          if (field === 'month' && unit.length >= 3) attrs['number:textual'] = true;
+          node.append(make('number:' + field, attrs));
+          i += unit.length;
+          continue;
+        }
+        if (!/^[ %£€$¥:+/().\-]/.test(rest)) fail('Quote literal text. Use 0 for decimals, for example #,##0.00 "kg".');
+        text += parts[i++].token;
+      }
+      flush();
+      if (!node.getElementsByTagNameNS(ns.number, '*').length) fail('Enter a value or quoted label in each section.');
+      return node;
+    }
+    const [data, ...extra] = sections.map(section);
+    set(data, 'number:title', source);
+    extra.forEach((part, i) => data.append(make('style:map', {
+      'style:condition': i ? 'value()=0' : 'value()<0',
+      'style:apply-style-name': attr(part, 'style', 'name'),
+    })));
+    return { data, extra };
+  }
+
+  function previewCode(code, value, epoch) {
+    const { data, extra } = compileCode('preview', code);
+    const map = new Map([data, ...extra].map(n => [attr(n,'style','name'),readFormat(n)]));
+    return formatValue(map, 'preview', String(value), 'n', String(value), epoch);
+  }
+
   const family = 'table-cell:';
   const created = new Map(), choices = new Map();
   const presets = [
@@ -1425,7 +1534,7 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       'style:family': 'table-cell', 'style:parent-style-name': patch.clear ? 'Default' : base || 'Default',
     });
     let name;
-    do { name = 'hf_' + (++serial); } while (definitions.has(family + name) || formats.has(name + '_num'));
+    do { name = 'hf_' + (++serial); } while (definitions.has(family + name) || ['', '_1', '_2'].some(s => formats.has(name + '_num' + s)));
     set(node, 'style:name', name);
     node.removeAttributeNS(ns.style, 'display-name');
     const part = type => {
@@ -1477,7 +1586,11 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     if ('wrap' in patch) set(cell(), 'fo:wrap-option', patch.wrap ? 'wrap' : 'no-wrap');
     if ('fit' in patch) set(cell(), 'style:shrink-to-fit', patch.fit);
     let data = direct && previous.data ? previous.data.cloneNode(true) : null;
-    if (patch.number) {
+    let extra = [];
+    if (patch.number === 'custom' || (!patch.number && data && previous.extra?.length)) {
+      const code = patch.number === 'custom' ? patch.code : attr(data, 'number', 'title');
+      ({ data, extra } = compileCode(name + '_num', code));
+    } else if (patch.number) {
       data = patch.number === 'general' ? make('number:number-style') : numberStyle(name + '_num', patch.number, patch.digits, patch.currency);
       if (patch.number === 'general') data.append(make('number:number', { 'number:min-integer-digits': 1 }));
       node.removeAttributeNS(ns.style, 'data-style-name');
@@ -1493,15 +1606,16 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
         'style:base-cell-address': rule.base,
       }));
     }
-    return { name, node, data };
+    return { name, node, data, extra };
   }
-  function register({ name, node, data }) {
+  function register({ name, node, data, extra }) {
+    for (const part of extra) formats.set(attr(part, 'style', 'name'), readFormat(part));
     if (data) formats.set(name + '_num', readFormat(data));
     const props = styleProperties(node, fonts);
     conditions ||= !!props.conditions;
     fitted ||= !!(props.wrap || props.shrinkToFit);
-    definitions.set(family + name, { props, parent: attr(node, 'style', 'parent-style-name'), node, automatic: true, data });
-    const xml = (data ? serializer.serializeToString(data) : '') + serializer.serializeToString(node);
+    definitions.set(family + name, { props, parent: attr(node, 'style', 'parent-style-name'), node, automatic: true, data, extra });
+    const xml = extra.map(part => serializer.serializeToString(part)).join('') + (data ? serializer.serializeToString(data) : '') + serializer.serializeToString(node);
     const named = mappings(node).map(map => created.get(attr(map, 'style', 'apply-style-name'))).filter(Boolean);
     return [name + '\n' + xml, ...new Set(named)].join('\x1f');
   }
@@ -1549,7 +1663,8 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
   function namedChoices() {
     return [...choices].filter(([name]) => customKey.test(name));
   }
-  return { derive, register, choices, rules, syncNamed, namedStyle, namedChoices, assigned, get conditional() { return conditions; }, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
+  const formatCode = name => formats.get(resolve('table-cell', name).format)?.title || '';
+  return { derive, register, previewCode, formatCode, choices, rules, syncNamed, namedStyle, namedChoices, assigned, get conditional() { return conditions; }, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
 }
 
 'use strict';
@@ -1859,7 +1974,7 @@ const CalcDisplay = (() => {
       computed.set(key, style);
       return style;
     }
-    const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts, computed });
+    const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, formatValue, fonts, computed });
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
       if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
@@ -2090,7 +2205,7 @@ const CalcDisplay = (() => {
       }
     }
     return {
-      type: node.localName, terms, rules, ink, locale,
+      type: node.localName, title: attr(node, 'number', 'title'), terms, rules, ink, locale,
       elapsed: attr(node, 'number', 'truncate-on-overflow') === 'false',
     };
   }
@@ -6963,9 +7078,25 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     formatForm.reset();
     for (const [key, value] of Object.entries(currentFormat())) chooseField(fields[key], value);
     $('formatRange').textContent = nameBox.value;
+    const version = documentVersion, target = sheet;
+    const source = display || await CalcDisplay.load('', '', '');
+    if (version !== documentVersion || target !== sheet) return;
+    display = source;
+    const currentCode = display.catalog.formatCode(cellStyleName(sel.r, sel.c));
+    fields.code.value = currentCode || '#,##0.00';
+    if (currentCode) fields.number.value = 'custom';
+    const sampleCell = new Map();
+    await screenCells(sheet, sel.r, sel.c, 1, 1, sampleCell);
+    if (version !== documentVersion || target !== sheet) return;
+    const raw = sampleCell.get(sel.r * MAX_COL + sel.c)?.raw;
     const sample = $('formatSample');
     const preview = () => {
       const category = fields.number.value;
+      const custom = category === 'custom';
+      $('codeBox').hidden = !custom;
+      fields.code.disabled = !custom;
+      $('codeError').textContent = '';
+      $('applyFormat').disabled = false;
       fields.currency.disabled = category !== 'currency';
       fields.digits.disabled = !['number', 'grouped', 'percent', 'currency'].includes(category);
       const value = 1234.56;
@@ -6976,9 +7107,21 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
             minimumFractionDigits: clamp(Math.round(Number(fields.digits.value)), 0, 12),
             useGrouping: ['currency', 'grouped'].includes(category),
           });
+      let codeInk;
+      if (custom) {
+        try {
+          const result = display.catalog.previewCode(fields.code.value, raw ? Number(raw) : value, info.nullDate);
+          sample.textContent = result.text;
+          codeInk = result.foreground;
+        } catch (error) {
+          sample.textContent = '';
+          $('codeError').textContent = error.message;
+          $('applyFormat').disabled = true;
+        }
+      }
       Object.assign(sample.style, {
         fontFamily: fields.font.value, fontSize: fields.size.value + 'pt', fontWeight: fields.bold.checked ? 'bold' : 'normal',
-        fontStyle: fields.italic.checked ? 'italic' : 'normal', color: fields.ink.value, backgroundColor: fields.fill.value,
+        fontStyle: fields.italic.checked ? 'italic' : 'normal', color: codeInk || fields.ink.value, backgroundColor: fields.fill.value,
         textDecoration: [fields.underline.checked ? 'underline' : '', fields.strike.checked ? 'line-through' : ''].join(' ').trim() || 'none',
         transform: 'rotate(' + (-fields.rotation.value) + 'deg)',
         border: fields.border.value === 'all' ? '1px solid ' + fields.edge.value : 'none',
@@ -7002,6 +7145,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         const el = fields[key];
         patch[key] = el.type === 'checkbox' ? el.checked : el.value;
       }
+      if ($('applyFormat').disabled) return;
+      if (fields.number.value === 'custom' && (changed.has('number') || changed.has('code'))) {
+        Object.assign(patch, { number: 'custom', code: fields.code.value });
+      }
       if (patch.number) Object.assign(patch, { digits: fields.digits.value, currency: fields.currency.value });
       if (patch.border) patch.edge = fields.edge.value;
       if (!changed.size || await applyFormat(patch, area)) formatDialog.close();
@@ -7012,7 +7159,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   $('cancelFormat').onclick = () => formatDialog.close();
   $('formatCells').onclick = openFormats;
-  formatDialog.onclose = () => scroller.focus();
+  formatDialog.onclose = () => { if (!editing && document.activeElement !== nameBox) scroller.focus(); };
   scroller.addEventListener('contextmenu', e => {
     if (editing) return;
     const at = cellAt(e);
