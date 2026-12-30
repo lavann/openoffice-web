@@ -31,6 +31,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Validate a multi-cell text paste](calc/README.md#custom-validation)
+  against the proposed inputs and their recalculated results.
+
 - [Change grand totals in existing pivot layouts](calc/README.md#edit-pivot-grand-totals)
   with an updated preview and native ODS settings.
 

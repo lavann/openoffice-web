@@ -633,9 +633,12 @@ Select B2:B20 and choose **Validation → Custom formula**. Enter
 `=B2>A2` to compare each proposed entry to the cell on its left. Relative
 references start at the selection's top-left cell. Choose a Stop or advisory
 alert. **Mark invalid data** checks existing values. Direct edits and
-single-cell text pastes are checked using an isolated calculation copy
-for workbooks with up to 250,000 populated cells. Enter those cells
-individually when a multi-cell paste would cross a custom rule.
+plain-text pastes are checked using an isolated calculation copy for
+workbooks with up to 250,000 populated cells. Paste up to 100,000 cells
+at once. Each custom rule sees all proposed values and their recalculated
+dependents. A Stop failure names the cell and rejects the entire paste.
+A warning or information alert offers one decision for the whole paste.
+Internal cell copies across custom rules still require plain-text input.
 Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
 same comparison on the test cells but imported the validation as **Any**.
 Do not rely on that version to enforce a custom rule.

@@ -2909,17 +2909,55 @@ impl Workbook {
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
             return Err("Custom validation supports up to 250,000 populated cells.".into());
         }
+        let mut trial=self.calculation_copy();
+        trial.set_input(at.sheet,at.r1,at.c1,candidate)?;
+        if trial.predicate_holds(at,predicate,origin)? { Ok(()) }
+        else { Err("The validation formula must return TRUE.".into()) }
+    }
+
+    fn predicate_holds(&self, at:Area, predicate:&str, origin:(u32,u32)) -> Result<bool,String> {
         let parsed=self.compile(predicate,true).map_err(|_|"Cannot evaluate this validation formula.")?;
         if parsed.has_unsupported() || parsed.is_volatile() {
             return Err("Choose a supported non-volatile validation formula.".into());
         }
         let expr=formula::shifted(&parsed,at.r1 as i64-origin.0 as i64,at.c1 as i64-origin.1 as i64);
-        let mut trial=self.calculation_copy();
-        trial.set_input(at.sheet,at.r1,at.c1,candidate)?;
-        let context=Ctx {wb:&trial,sheet:at.sheet,row:at.r1,col:at.c1};
+        let context=Ctx {wb:self,sheet:at.sheet,row:at.r1,col:at.c1};
         let result=context.final_value(&expr);
-        if matches!(result,Value::Bool(true)) || matches!(result,Value::Num(x) if x.is_finite() && x!=0.0) {Ok(())}
-        else {Err("The validation formula must return TRUE.".into())}
+        Ok(matches!(result,Value::Bool(true)) || matches!(result,Value::Num(x) if x.is_finite() && x!=0.0))
+    }
+
+    // Recalculate the whole proposal once, before testing any relative rule.
+    // This path never edits the live document or consumes its undo history.
+    pub fn checked_paste_preview(&self, sheet:u16, row:u32, col:u32, text:&str,
+        checks:&[(u32,u32,u32,u32,bool,&str)]) -> Result<Vec<u8>,String> {
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+            return Err("Custom validation supports up to 250,000 populated cells.".into());
+        }
+        if text.len()>16<<20 || checks.is_empty() || checks.len()>100_000 {
+            return Err("Choose a smaller paste to check the validation rules.".into());
+        }
+        let mut trial=self.calculation_copy();
+        let mut inputs=std::collections::BTreeMap::new();
+        for (dy,line) in text.trim_end_matches(['\r','\n']).split('\n').enumerate() {
+            let r=row.checked_add(dy as u32).ok_or("Paste is outside the sheet.")?;
+            for (dx,value) in line.trim_end_matches('\r').split('\t').enumerate() {
+                let c=col.checked_add(dx as u32).ok_or("Paste is outside the sheet.")?;
+                if r>=MAX_ROW || c>=MAX_COL || inputs.len()>=100_000 {
+                    return Err("Paste up to 100,000 cells inside the worksheet.".into());
+                }
+                trial.set_deferred(sheet,r,c,value)?;
+                inputs.insert((r,c),value);
+            }
+        }
+        trial.finish_edit();
+        let mut flags=Vec::with_capacity(checks.len());
+        for &(r,c,br,bc,empty,expression) in checks {
+            let candidate=inputs.get(&(r,c)).ok_or("A validation target is outside the pasted data.")?;
+            let at=Area{sheet,r1:r,c1:c,r2:r,c2:c};
+            let ok=empty && candidate.is_empty() || trial.predicate_holds(at,expression,(br,bc))?;
+            flags.push(if ok { b'1' } else { b'0' });
+        }
+        Ok(flags)
     }
 
     /// Exhaustive bounded search on an isolated copy. Return no partial optimum.
