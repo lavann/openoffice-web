@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Restore keyboard focus after in-cell editing and announce the current
+  address, value, formula, selection and locked state to screen readers.
 - Keep a pending F2 edit from appending a replacement to the old value
   when the calculation worker is still loading the cell.
 

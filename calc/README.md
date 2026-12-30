@@ -80,6 +80,8 @@ the digits or specifying the output width, as in `=DEC2BIN(7;6)`.
 Press **F6** to move between the grid, active sheet tab, workbook tools and
 address box. **Shift+F6** moves backwards. In the grid, arrow keys move,
 Shift with arrows extends a selection and **F2** edits the active cell.
+After an edit, focus returns to the worksheet. A polite status announcement
+reports the selected address and result after navigation settles.
 The browser accessibility tree exposes the active cell's address, value,
 formula, selection, comment and validation when present. This is a virtual
 grid. Browser accessibility checks do not establish how every screen reader
