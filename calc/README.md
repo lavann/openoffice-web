@@ -101,6 +101,19 @@ address box. For example, enter B1:D1 and choose **Show**.
 Arrow keys and Tab skip hidden columns. Their contents still calculate,
 and the ODS keeps their widths. One undo restores the previous visibility.
 
+## Drag the fill handle
+
+Drag the small blue square at the lower-right corner of a selection to
+extend it up, down, left or right. A single number advances by one.
+Two or more evenly spaced numbers continue their step. Labels such as
+Unit 01 retain their padding. Relative formula references follow the fill.
+Hold Ctrl or Command on release to repeat the source instead of extending
+a series. Escape cancels a drag. A completed fill takes one undo step.
+
+Use visible, unmerged blocks with up to 100,000 cells in the source and
+in the extension. Validated destinations are protected. The keyboard
+commands Ctrl+D and Ctrl+R still copy down or right.
+
 ## Paste special
 
 Copy an unfiltered block with **Ctrl+C**. Move to the destination and use

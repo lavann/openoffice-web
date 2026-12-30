@@ -5644,3 +5644,26 @@ fn data_edges_jump_over_gaps_in_both_directions() {
     assert_eq!(wb.data_edge(0,8,6,true,true),1048575);
     assert_eq!(wb.data_edge(0,14,8,false,true),1023);
 }
+
+#[test]
+fn handle_series_stage_numeric_text_and_relative_formula_changes() {
+    let mut wb=Workbook::new();
+    for (a,x) in [("A1","1"),("A2","3"),("B1","=A1*2"),("B2","=A2*2"),("C1","Unit 01")] {set(&mut wb,a,x);}
+    let block=Area{sheet:0,r1:0,c1:0,r2:1,c2:1};
+    wb.autofill(block,true,3,false).unwrap();
+    assert_eq!(show(&wb,"A5"),"9");
+    assert_eq!(show(&wb,"B5"),"18");
+    assert_eq!(wb.input_text(0,4,1),"=A5*2");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A3"),"");
+    wb.redo().unwrap();
+    wb.autofill(Area{c1:2,c2:2,r2:0,..block},true,3,false).unwrap();
+    assert_eq!(show(&wb,"C4"),"Unit 04");
+    wb.autofill(Area{c1:0,c2:0,r2:0,..block},false,2,true).unwrap();
+    assert_eq!(show(&wb,"C1"),"1");
+    assert!(wb.autofill(block,true,-1,false).is_err());
+    set(&mut wb,"D6","12");
+    set(&mut wb,"D7","15");
+    wb.autofill(Area{r1:5,r2:6,c1:3,c2:3,..block},true,-5,false).unwrap();
+    assert_eq!(show(&wb,"D1"),"-3");
+}
