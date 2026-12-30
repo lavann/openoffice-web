@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Jump to a pivot report](calc/README.md#locate-a-pivot-report) and
+  identify its boundary and grand totals visually or by cell description.
+
 - [Nest pivot rows and columns](calc/README.md#rearrange-a-pivot)
   before saving a new report, with two fields on each axis.
 

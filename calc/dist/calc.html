@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-I0CRGtyuMfl6mXwhivwfr0/LXxI1sFlZgJYw+GU4zGE=' 'wasm-unsafe-eval'; style-src 'sha256-hACt5Q8zJMNZB6nZt2V3ux8YkT+DZ1xguXPcc43iglM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-MjguLsd+6XSPHKvNd6Zkt3wJOz9hxcXHp++x7CgDTD0=' 'wasm-unsafe-eval'; style-src 'sha256-hACt5Q8zJMNZB6nZt2V3ux8YkT+DZ1xguXPcc43iglM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -714,6 +714,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
         <select id="pivots" aria-label="Workbook pivots" hidden></select>
       </div>
       <div class="tool-row">
+        <button id="goPivot" type="button" hidden title="Select this pivot on its worksheet">Go to</button>
         <button id="refreshPivot" type="button" hidden>Refresh pivot</button>
       </div>
     </div>
@@ -4669,6 +4670,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const pivotMenu = $('pivots');
     const selectedPivot = pivotMenu.value;
     const pivots = workbookPivots();
+    reportViews = pivots.map(reportView);
     pivotMenu.replaceChildren();
     pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
     pivotMenu.hidden = pivots.length < 2;
@@ -4683,6 +4685,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
     $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
+    $('goPivot').hidden = !pivots.length;
+    pivotMenu.onchange = () => { $('goPivot').disabled = !reportViews[Number(pivotMenu.value)]; };
+    pivotMenu.onchange();
     $('refreshPivot').hidden = !pivots.length;
     $('consolidate').disabled = info.sheets[sheet].protected;
     $('solver').disabled = info.sheets[sheet].protected;
@@ -5259,7 +5264,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           const shaded = ranged && selection.r1 < endRow && selection.r2 >= anchorRow
             && selection.c1 < endCol && selection.c2 >= anchorCol;
           const active = sel.r >= anchorRow && sel.r < endRow && sel.c >= anchorCol && sel.c < endCol;
-          const appearance = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key), activeFormulas?.get(key));
+          const style = styleAt(anchorRow, anchorCol, cell, thresholds?.get(key), activeFormulas?.get(key));
+          const appearance = reportViews.length ? reportAppearance(style,anchorRow,anchorCol,cells) : style;
           const x = xAt(anchorCol), y = yAt(anchorRow);
           const width = xAt(endCol) - x, height = yAt(endRow) - y;
           if (width <= 0 || height <= 0) continue;
@@ -5428,6 +5434,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const label = [address(r, c), value || (input ? 'Empty result' : 'Blank')];
     if (input.startsWith('=')) label.push('Formula ' + input);
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
+    const report=reportViews.length && reportAt(r,c);
+    if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
     if (comment) label.push('Comment ' + comment);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
       label.push([validation.helpTitle,validation.helpText].filter(Boolean).join('. '));
@@ -11302,6 +11310,71 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     run('Cleared grid filter', () => send('wb_grid_filter', enc.encode(''), sheet, 0)));
   $('refreshFilterOutput').addEventListener('click', () => analyse(null, true));
   $('analyse').addEventListener('click', () => analyse());
+  // Resolve the live report rectangle once per refresh. A resized or new
+  // pivot may have no corresponding address in the original XML.
+  let reportViews = [];
+  function reportView(pivot) {
+    if (!pivot.target) return null;
+    const edit = info.resizedPivots.find(([name]) => name === pivot.name);
+    let target;
+    try {
+      target = edit ? { source:edit[1], r:edit[2], c:edit[3],
+        height:edit[4]-edit[2]+1, width:edit[5]-edit[3]+1 } : currentLocalRange(pivot.target);
+    } catch { return null; }
+    const {source,r,c,height,width} = target;
+    if (info.sheets[source]?.scenario || !info.sheets[source]) return null;
+    const change = info.pivotTotals?.find(([name]) => name === pivot.name);
+    const totals = change ? {bottom:change[1],right:change[2]} : pivot.grandTotals;
+    const extra = edit?.[9];
+    const levels = extra ? (extra[0] ? 2 : 1) : (pivot.multiAxis?.rows.length || 1);
+    const depth = extra ? (extra[1] ? 2 : 1) : (pivot.multiAxis?.columns.length || 1);
+    return { name:pivot.name, source, r, c, bottom:r+height-1, right:c+width-1, levels, depth,
+      first:edit?.[7]?.[0] || pivot.fields[0], totals, simple:!pivot.singleAxis && !pivot.measures };
+  }
+  function reportAt(row,col) {
+    return reportViews.find(v => v && v.source===sheet && v.simple &&
+      row>=v.r && row<=v.bottom && col>=v.c && col<=v.right);
+  }
+  function pivotTotalAt(v,row,col) {
+    return (v.totals.bottom && row===v.bottom) || (v.totals.right && col===v.right);
+  }
+  const pivotStroke = width => ({ width, ink:'#4b5860', strokes:[[width,0]] });
+  const reportEdge = pivotStroke(2), reportLine = pivotStroke(1);
+  function reportAppearance(style,row,col,cells) {
+    const v=reportAt(row,col);
+    if (!v || info.cellFormats?.[sheet*2**32+col*MAX_ROW+row]) return style;
+    // Compact exports can omit the caption row. Identify the actual row
+    // heading from the loaded viewport rather than assume a fixed offset.
+    if (v.header === undefined) {
+      for (let y=v.r; y<=Math.min(v.bottom,v.r+6); y++) {
+        if (cells.get(y*MAX_COL+v.c)?.text === v.first) { v.header=y; break; }
+      }
+    }
+    const out={...style}, left=col===v.c, top=row===v.r;
+    if (pivotTotalAt(v,row,col) && !out.weight) out.weight='bold';
+    if (left || col===v.c+v.levels || (v.totals.right && col===v.right)) out.borderLeft ??= left ? reportEdge : reportLine;
+    if (col===v.right) out.borderRight ??= reportEdge;
+    if (top || row===v.header+1 || (v.totals.bottom && row===v.bottom)) out.borderTop ??= top ? reportEdge : reportLine;
+    if (row===v.bottom) out.borderBottom ??= reportEdge;
+    if (row === v.header && col < v.c+v.levels) {
+      out.borderTop ??= reportLine;
+      out.borderRight ??= reportLine;
+    }
+    if (row < v.header && row >= v.header-v.depth && col >= v.c+v.levels) out.borderBottom ??= reportLine;
+    return out;
+  }
+  $('goPivot').onclick = async () => {
+    const index=Number($('pivots').value), view=reportViews[index], version=documentVersion;
+    if (!view) return;
+    await finishEdit();
+    if (view.source !== sheet) await activateSheet(view.source);
+    if (version!==documentVersion || view.source!==sheet) return;
+    select(view.r,view.c,false,true);
+    select(view.bottom,view.right,true,false);
+    scroller.focus();
+    say('Selected pivot ' + view.name + '.');
+  };
+
   function workbookPivots() {
     const edited = new Map(info.resizedPivots.map(edit => [edit[0], edit]));
     const authored = (info.createdPivots || []).flatMap(([name, source, r, c, lastRow, lastColumn, bottom, right]) => {
