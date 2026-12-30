@@ -5288,3 +5288,21 @@ fn mixed_statistics_count_text_as_zero_and_skip_blanks() {
     set(&mut wb,"A2","12");
     assert_eq!(show(&wb,"B1"),"7");
 }
+
+#[test]
+fn financial_quotes_and_schedules_recalculate() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","1.02");
+    set(&mut wb,"B1","=DOLLARDE(A1;16)");
+    set(&mut wb,"C1","=DOLLARFR(B1;16)");
+    assert_eq!(show(&wb,"B1"),"1.125");
+    assert_eq!(show(&wb,"C1"),"1.02");
+    set(&mut wb,"A1","2.08");
+    assert_eq!(show(&wb,"B1"),"2.5");
+    set(&mut wb,"D1","=RRI(0;100;200)");
+    assert_eq!(show(&wb,"D1"),"#NUM!");
+    set(&mut wb,"D2","=ROUND(TBILLPRICE(DATE(2025;1;15);DATE(2025;4;15);0.05);4)");
+    assert_eq!(show(&wb,"D2"),"98.7361");
+    set(&mut wb,"B2","=FVSCHEDULE(100;{0.1;0.2})");
+    assert_eq!(show(&wb,"B2"),"132");
+}

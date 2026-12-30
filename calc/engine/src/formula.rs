@@ -60,6 +60,10 @@ funcs! {
     ImLn => "IMLN", ImLog10 => "IMLOG10", ImLog2 => "IMLOG2", ImPower => "IMPOWER",
     ImProduct => "IMPRODUCT", ImSec => "IMSEC", ImSech => "IMSECH", ImSin => "IMSIN",
     ImSinh => "IMSINH", ImSqrt => "IMSQRT", ImSub => "IMSUB", ImSum => "IMSUM", ImTan => "IMTAN",
+    DollarDe => "DOLLARDE", DollarFr => "DOLLARFR", IsPmt => "ISPMT", Rri => "RRI",
+    Intrate => "INTRATE", Disc => "DISC", PriceDisc => "PRICEDISC", YieldDisc => "YIELDDISC",
+    Received => "RECEIVED", TBillEq => "TBILLEQ", TBillPrice => "TBILLPRICE", TBillYield => "TBILLYIELD",
+    FvSchedule => "FVSCHEDULE",
     FactDouble => "FACTDOUBLE", SqrtPi => "SQRTPI", Quotient => "QUOTIENT",
     Delta => "DELTA", GeStep => "GESTEP", MRound => "MROUND",
     Base => "BASE", Decimal => "DECIMAL",
@@ -128,6 +132,7 @@ thread_local! {
 
 pub fn func_by_name(upper: &str) -> Option<F> {
     match upper {
+        "ZGZ" => Some(F::Rri),
         "EFFECTIVE" => Some(F::Effective),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETFACTDOUBLE" => Some(F::FactDouble),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETSQRTPI" => Some(F::SqrtPi),
@@ -147,6 +152,17 @@ pub fn func_by_name(upper: &str) -> Option<F> {
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETDEC2BIN" => Some(F::Dec2Bin),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETDEC2OCT" => Some(F::Dec2Oct),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETDEC2HEX" => Some(F::Dec2Hex),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETDOLLARDE" => Some(F::DollarDe),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETDOLLARFR" => Some(F::DollarFr),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETINTRATE" => Some(F::Intrate),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETDISC" => Some(F::Disc),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETPRICEDISC" => Some(F::PriceDisc),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETYIELDDISC" => Some(F::YieldDisc),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETRECEIVED" => Some(F::Received),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETTBILLEQ" => Some(F::TBillEq),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETTBILLPRICE" => Some(F::TBillPrice),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETTBILLYIELD" => Some(F::TBillYield),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETFVSCHEDULE" => Some(F::FvSchedule),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXIRR" => Some(F::Xirr),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETXNPV" => Some(F::Xnpv),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETEDATE" => Some(F::EDate),
@@ -1137,6 +1153,7 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
             out.push(':');
             print(b, odf, names, out);
         }
+        Expr::Func(F::Rri, args) if odf => print_call("ZGZ", args, odf, names, out),
         Expr::Func(F::WeekNum, args) if odf => print_call("ISOWEEKNUM", args, odf, names, out),
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
         Expr::Unknown(n, args) => print_call(n, args, odf, names, out),
