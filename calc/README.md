@@ -181,6 +181,15 @@ bar during the session. Results include hidden rows and columns.
 Text, logical values and errors are counted as populated but excluded
 from numeric calculations. An empty range has no average or extrema.
 
+## Zoom a worksheet
+
+Use the status bar slider or the plus and minus buttons, or click the
+percentage to set a zoom level between 20% and 400%. Select multiple
+cells and choose **Fit selection → Apply** to frame the range. The
+percentage button is also available on narrow screens. Each worksheet
+remembers its zoom until the workbook is closed. Print scale and saved
+column widths stay unchanged.
+
 ## Keyboard navigation
 
 **Ctrl+O**, **Ctrl+S**, **Ctrl+P**, **Ctrl+F** and **Ctrl+H** work from

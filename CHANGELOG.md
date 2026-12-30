@@ -28,6 +28,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Worksheet zoom](calc/README.md#zoom-a-worksheet) with a status bar slider,
+  a percentage editor, fit to selection and independent sheet views.
+
 - [Replay an example for each of the 398 catalogue functions](docs/calc-function-examples.md)
   and save the native comparison workbooks. All 80 selected workflows now have examples.
 
