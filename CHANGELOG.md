@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Filter a new pivot by a page field](calc/README.md#rearrange-a-pivot)
+  and change or remove the filter before saving.
+
 - [Check validation before a worksheet copy](calc/README.md#paste-into-validated-cells)
   while preserving translated formulas, repeated blocks and undo.
 

@@ -334,8 +334,9 @@ In **Analyse** or **Refresh pivot**, choose **Swap axes** to exchange
 the row and column fields of a two-axis report. Change **Value** to
 select another measure. A new pivot can use any distinct, uniquely
 named source column immediately. Unused headings remain available
-after reopening. Save and reopen a new pivot before adding a page
-field or a secondary axis field.
+after reopening. Choose **Page field** to filter a new report by another
+text column, then select an item or **All items**. Select **None** to
+remove that field. Save and reopen before adding a secondary axis field.
 
 ## Edit pivot grand totals
 

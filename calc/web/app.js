@@ -3249,7 +3249,6 @@
       availableFields: preset.createdSource
         ? headings.filter((name,index) => name && headings.indexOf(name) === index && headings.lastIndexOf(name) === index)
         : preset.availableFields,
-      deferPage: !!preset.createdSource,
       defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals, fieldSort: preset.fieldSort,
       fieldValueSort: preset.fieldValueSort, fieldManualSort: preset.fieldManualSort,
       writePivot: preset.outputRange ? (result, current) => {

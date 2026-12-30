@@ -6170,3 +6170,30 @@ fn d212_validation_copy_preview_preserves_relatives_and_undo() {
     set(&mut wb,"A1","multi\nline");
     assert!(wb.copy_inputs(src,dst).is_err());
 }
+
+#[test]
+fn d212_created_pivot_can_add_or_remove_a_page_without_reloading() {
+    use calc_engine::*;
+    wb_new();
+    let source=b"Region\tQuarter\tSales\tTeam\nNorth\tQ1\t4\tAlpha\nSouth\tQ2\t9\tBeta";
+    assert!(unsafe{wb_paste(0,0,0,source.as_ptr(),source.len())}>=0);
+    let data=b"Summary\0Region\0Quarter\0Sales\0none\0tSum - Sales\ttQuarter\t\ntRegion\ttQ1\ttQ2\ntNorth\tn4\t\ntSouth\t\tn9";
+    assert!(unsafe{wb_insert_pivot(0,0,0,2,3,0,0,5,3,7,0,data.as_ptr(),data.len())}>=0);
+    let report="Region\0Quarter\0Sales\0Team\0Alpha\0Summary\ntTeam\ttAlpha\n\t\ntSum - Sales\ttQuarter\ntRegion\ttQ1\ntNorth\tn4";
+    let invalid=report.replace("Alpha","Other");
+    assert!(unsafe{wb_pivot_page(0,0,5,3,7,4,6,0,invalid.as_ptr(),invalid.len())}<0);
+    assert!(unsafe{wb_pivot_page(0,0,5,3,7,4,6,0,report.as_ptr(),report.len())}>=0);
+    let read=|| {
+        assert_eq!(wb_save(),1);
+        let bytes=unsafe{std::slice::from_raw_parts(out_ptr(),out_len()).to_vec()};
+        let part=zip::Zip::open(&bytes).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+        String::from_utf8(part).unwrap()
+    };
+    let xml=read();
+    assert!(xml.contains("table:selected-page=\"Alpha\""));
+    assert_eq!(xml.matches("table:source-field-name=\"Team\"").count(),1);
+    wb_undo();
+    assert!(!read().contains("table:selected-page="));
+    wb_redo();
+    assert!(read().contains("table:selected-page=\"Alpha\""));
+}
