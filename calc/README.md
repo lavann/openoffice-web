@@ -982,8 +982,11 @@ On a cell with a visible validation list, select **Values** beside the
 formula bar or press **Alt+Down**. Type part of a label to filter, use
 the arrow keys and press **Enter** to accept. **Escape** cancels. Fixed
 list entries that look like formulas stay text. For live range lists the
-picker uses the existing 500 suggestions. Other valid values can be
-entered directly.
+formula bar suggests up to 500 values. The **Values** dialog searches
+the source range, including entries beyond those suggestions. Browse
+500 results at a time with **Next** and **Previous**. If more than 10,000
+distinct entries match, narrow the search to reach later entries.
+You can also type any valid entry directly.
 
 ## Input help
 
