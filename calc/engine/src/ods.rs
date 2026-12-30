@@ -7935,7 +7935,8 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
             let col=target.c1+row_count+n;
             address(wb,&Area {r1:header,r2:header,c1:col,c2:col,..target},&mut buttons);
         }
-        definitions.push_str("<table:data-pilot-table table:show-filter-button=\"false\"");
+        definitions.push_str("<table:data-pilot-table");
+        attr("table:show-filter-button", if edit.show_filter.unwrap_or(false) {"true"} else {"false"}, &mut definitions);
         let totals = created.totals.as_odf();
         attr("table:grand-total", totals, &mut definitions);
         attr("table:name", name, &mut definitions);
@@ -8030,7 +8031,11 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
                 if let Some(edit) = edit {
                     output.push_str(&xml[copied..at]);
                     start_tag("table:data-pilot-table", attrs, &|key| key == "table:target-range-address"
+                        || (edit.show_filter.is_some() && key == "table:show-filter-button")
                         || (edit.totals.is_some() && key == "table:grand-total"), &mut output);
+                    if let Some(visible) = edit.show_filter {
+                        attr("table:show-filter-button", if visible {"true"} else {"false"}, &mut output);
+                    }
                     if let Some(totals) = edit.totals {
                         attr("table:grand-total", totals.as_odf(), &mut output);
                     }

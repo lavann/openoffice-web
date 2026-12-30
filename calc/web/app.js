@@ -8801,6 +8801,8 @@
     });
     authored.sort((left, right) => comparePivotLabels(left.name, right.name));
     return [...(display?.pivots || []), ...authored].map(pivot => {
+      const heading=info.pivotFilterHeadings?.find(([name])=>name===pivot.name);
+      if (heading) pivot={...pivot,showFilter:heading[1]};
       const pages=info.pivotPages?.find(([name])=>name===pivot.name);
       if (pages) {
         const pageFields=pages.slice(1).map(([name,selected])=>({name,selected}));
@@ -8852,6 +8854,9 @@
       const items=activePages(pivot).map(p=>({...p}));
       if (items.some(p=>!available.includes(p.name))) throw new Error('A page field lost its unique source heading.');
       const list=$('pagesRows'),add=$('pagesAdd'),apply=$('pagesApply'),status=$('pagesStatus');
+      const heading=$('pagesHeading');
+      heading.checked=!!pivot.showFilter;
+      heading.disabled=false;
       $('pagesSource').textContent=pivot.name+' · '+(source.height-1)+' source rows';
       const cache=new Map(), clear=$('pagesClear');
       let generation=0;
@@ -8872,9 +8877,9 @@
         }
         const none=matches===0 && filters.length>0;
         clear.disabled=!filters.length;
-        apply.disabled=!available.length || none;
+        apply.disabled=none;
         status.classList.toggle('error',none);
-        status.textContent=!available.length?'No spare fields. Use a source with more columns.':
+        status.textContent=!available.length?'No spare fields. You can still change the Filter heading.':
           !items.length?'No filters. All rows are included.':
           matches+' of '+total+' source rows match.'+(none?' Change an item or clear the selections.':'');
       }
@@ -8975,16 +8980,17 @@
       $('pagesForm').onsubmit=async event=>{
         event.preventDefault();
         if (!current() || apply.disabled) return;
-        list.inert=clear.disabled=add.disabled=apply.disabled=true;
+        list.inert=heading.disabled=clear.disabled=add.disabled=apply.disabled=true;
         try {
           const pageFields=items.map(p=>({...p}));
-          const result=await measureReport({...pivot,measures,pageFields,page:pageFields[0] || null},source,current);
+          const showFilter=heading.checked;
+          const result=await measureReport({...pivot,showFilter,measures,pageFields,page:pageFields[0] || null},source,current);
           if (!current() || !result) return;
           const {source:owner,r,c,bottom,right}=output;
           const end=r+result.length-1,last=c+result[0].length-1;
           if (end>=MAX_ROW || last>=MAX_COL) throw new Error('The output would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
-          const payload=[pivot.name,...pageFields.flatMap(item=>[item.name,item.selected || '']),report].join('\0');
+          const payload=[pivot.name,'',showFilter?'show':'hide',...pageFields.flatMap(item=>[item.name,item.selected || '']),report].join('\0');
           const reply=await send('wb_pivot_pages',enc.encode(payload),source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,owner,r,c,bottom,right,end,last);
           if (reply.result<0) throw new Error(reply.text);
@@ -8995,7 +9001,7 @@
         } catch(error) {
           if (current()) {status.textContent=error.message;status.classList.add('error');}
         } finally {
-          list.inert=false;
+          list.inert=heading.disabled=false;
           add.disabled=items.length>=available.length;
           clear.disabled=!items.some(item=>item.selected);
           apply.disabled=false;
