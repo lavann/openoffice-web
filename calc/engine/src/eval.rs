@@ -5,6 +5,11 @@ use crate::workbook::{Area, Cell, Workbook};
 use std::cmp::Ordering;
 use std::rc::Rc;
 
+thread_local! {
+    // CURRENT reads the previous arithmetic operand only within this evaluation.
+    static PREVIOUS_OPERAND: std::cell::Cell<Option<f64>>=const {std::cell::Cell::new(None)};
+}
+
 const MAX_STRING: usize = 65535;
 
 pub enum Arg {
@@ -1044,9 +1049,14 @@ impl<'a> Ctx<'a> {
     fn binary(&self, op: Op, a: &Expr, b: &Expr) -> Result<Value, u16> {
         match op {
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => {
-                let x = self.num(a);
-                let y = self.num(b);
-                self.arithmetic(op, x?, y?).map(Value::Num)
+                let x = self.num(a)?;
+                let y = PREVIOUS_OPERAND.with(|slot| {
+                    let prior=slot.replace(Some(x));
+                    let y=self.num(b);
+                    slot.set(prior);
+                    y
+                })?;
+                self.arithmetic(op, x, y).map(Value::Num)
             }
             Op::Concat => {
                 let left = self.text(a)?;
@@ -4875,6 +4885,69 @@ impl<'a> Ctx<'a> {
                     Some(c) => num(c as u32 as f64),
                     None => Err(err::ILLEGAL_ARGUMENT),
                 }
+            }
+            Current=>{
+                argc(a,0,0)?;
+                num(PREVIOUS_OPERAND.with(|slot|slot.get()).ok_or(518u16)?)
+            }
+            Style=>{
+                argc(a,1,3)?;
+                self.text(&a[0])?;
+                if a.len()>1 {return Err(err::ILLEGAL_ARGUMENT);}
+                num(0.0)
+            }
+            CellInfo=>{
+                argc(a,1,2)?;
+                let field=self.text(&a[0])?.to_ascii_uppercase();
+                let loc=if a.len()==2 {self.range(&a[1])?} else {
+                    Area{sheet:self.sheet,r1:self.row,r2:self.row,c1:self.col,c2:self.col}
+                };
+                let (sheet,r,c)=(loc.sheet,loc.r1,loc.c1);
+                let cell=self.wb.cell(sheet,r,c);
+                match field.as_str(){
+                    "ROW"=>num((r+1) as f64),"COL"=>num((c+1) as f64),
+                    "SHEET"=>num((sheet+1) as f64),
+                    "ADDRESS"=>{
+                        let mut s=String::new();
+                        if sheet!=self.sheet {
+                            let name=&self.wb.sheets[sheet as usize].name;
+                            s.push('$');
+                            if name.chars().all(|ch|ch.is_ascii_alphanumeric()||ch=='_'){s.push_str(name);}
+                            else {s.push_str(&format!("'{}'",name.replace(char::from(39),"''")));}
+                            s.push('.');
+                        }
+                        s.push('$');s.push_str(&crate::formula::col_name(c));s.push('$');s.push_str(&(r+1).to_string());
+                        text(s)
+                    }
+                    "CONTENTS"=>Ok(Arg::V(self.wb.value_at(sheet,r,c))),
+                    "TYPE"=>text(match cell {None=>"b",Some(Cell::Text(_))=>"l",_=>"v"}.to_owned()),
+                    "PROTECT"=>num(if self.wb.sheets[sheet as usize].unlocked.iter().any(|a|a.contains(r,c)){0.0}else{1.0}),
+                    "WIDTH"=>self.wb.widths.get(&(sheet,c)).map_or(Err(err::NO_VALUE), |v|num((*v as f64/7.0).round())),
+                    "FORMAT"=>text(match cell {
+                        Some(Cell::Num(_,Fmt::Date))=>"D4",Some(Cell::Num(_,Fmt::Time))=>"D9",
+                        Some(Cell::Num(_,Fmt::Percent))=>"P2", Some(Cell::Num(_,Fmt::Currency))=>"C2",_=>"G",
+                    }.into()),
+                    "PREFIX"=>text(if matches!(cell,Some(Cell::Text(_))){"'"}else{""}.to_string()),
+                    _=>Err(err::ILLEGAL_ARGUMENT),
+                }
+            }
+            Info=>{
+                argc(a,1,1)?;
+                match self.text(&a[0])?.to_ascii_lowercase().as_str(){
+                    "recalc"=>text("Automatic".into()),
+                    "numfile"=>num(1.0),
+                    "system"=>text(if cfg!(target_arch="wasm32") {"WEB".into()}else{std::env::consts::OS.to_uppercase()}),
+                    "release"=>text(env!("CARGO_PKG_VERSION").to_owned()),
+                    "osversion"=>text(format!("{} {}",std::env::consts::OS,std::env::consts::ARCH)),
+                    _=>Err(err::ILLEGAL_ARGUMENT),
+                }
+            }
+            RandBetween=>{
+                argc(a,2,2)?;
+                let (lo,hi)=(self.num(&a[0])?.ceil(),self.num(&a[1])?.floor());
+                if lo>hi || lo.abs()>9e15 || hi.abs()>9e15 {return Err(err::ILLEGAL_ARGUMENT);}
+                let Arg::V(Value::Num(sample))=self.call(Rand,&[])? else {return Err(err::ILLEGAL_ARGUMENT)};
+                num((lo+((hi-lo+1.0)*sample).floor()).min(hi))
             }
             Rand => {
                 argc(a, 0, 0)?;

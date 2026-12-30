@@ -1581,6 +1581,23 @@ impl Workbook {
     }
 
     // The text a user would type to produce this cell.
+    /// Resolve a direct STYLE name without evaluating the formula a second time.
+    pub(crate) fn formula_style(&self, cell:&Cell)->Option<&str> {
+        let Cell::Formula(i)=cell else {return None};
+        fn direct(expr:&Expr)->Option<&str>{
+            match expr {
+                Expr::Func(formula::F::Style,args) if args.len()==1 => match &args[0]{
+                    Expr::Str(value) if !value.is_empty() && !value.chars().any(char::is_control)=>Some(value),
+                    _=>None,
+                },
+                Expr::Bin(_,a,b)=>direct(b).or_else(||direct(a)),
+                Expr::Paren(e)=>direct(e),
+                _=>None,
+            }
+        }
+        direct(&self.formulas[*i as usize].expr)
+    }
+
     pub fn input_text(&self, sheet: u16, row: u32, col: u32) -> String {
         match self.cell(sheet, row, col) {
             None => String::new(),

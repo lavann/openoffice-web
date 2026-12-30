@@ -492,6 +492,12 @@
 
   function styleAt(r, c, cell, thresholds, matchingFormulas, source = sheet, changes = ops) {
     const authored = info?.cellFormats?.[source * 2 ** 32 + c * MAX_ROW + r];
+    if (display && cell?.origin?.startsWith('@')) {
+      const label = cell.origin.slice(1);
+      const key = [...display.catalog.choices].find(([key, name]) => key === label || name === label)?.[0];
+      if (key) return display.styleAt(source, r, c, cell, thresholds, matchingFormulas, key);
+      cell = { ...cell, origin: '' };
+    }
     if (display && authored) return display.styleAt(source, r, c, cell, thresholds, matchingFormulas, authored);
     if (!display || cell?.origin === '-') return {};
     if (cell?.origin) {
@@ -3338,7 +3344,7 @@
   function cellStyleName(r, c, origin) {
     const name = info.cellFormats?.[sheet * 2 ** 32 + c * MAX_ROW + r];
     if (name || !display || origin === '-') return name || '';
-    if (origin) {
+    if (origin && !String(origin).startsWith('@')) {
       const key = Number(origin);
       return display.styleName(Math.floor(key / 2 ** 32), key % MAX_ROW, Math.floor(key / MAX_ROW) % 4096);
     }
