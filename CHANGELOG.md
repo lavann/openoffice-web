@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Convert whole ranges of text and numbers](calc/README.md#convert-arrays-of-text-and-numbers)
+  with eight more functions in explicit array formulas.
+
 - [Compare loan and annuity calculations as arrays](calc/README.md#compare-payment-schedules)
   using rates or periods from a worksheet range.
 
