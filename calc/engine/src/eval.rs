@@ -2515,6 +2515,33 @@ impl<'a> Ctx<'a> {
                 let pattern = self.text(&a[1])?;
                 text(value::format_pattern(self.num(&a[0])?, &pattern, self.wb.null_date)?)
             }
+            FactDouble | SqrtPi => {
+                argc(a,1,1)?;
+                let x=self.num(&a[0])?;
+                if x<0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                if f==SqrtPi {return num((x*std::f64::consts::PI).sqrt());}
+                if x>=301.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let n=x.trunc() as u32;
+                num((1..=n).rev().step_by(2).fold(1.0,|v,k|v*k as f64))
+            }
+            Delta | GeStep => {
+                argc(a,1,2)?;
+                let x=self.num(&a[0])?;
+                let y=self.opt_num(a,1,0.0)?;
+                let yes=if f==Delta {x==y} else {x>=y};
+                num(if yes {1.0} else {0.0})
+            }
+            Quotient | MRound => {
+                argc(a,2,2)?;
+                let x=self.num(&a[0])?;
+                let y=self.num(&a[1])?;
+                if f==Quotient {
+                    if y==0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                    return num((x/y).trunc());
+                }
+                if y==0.0 {return num(0.0);}
+                num((x/y).round()*y)
+            }
             Base | Decimal => {
                 argc(a,2,if f==Base {3} else {2})?;
                 let base=self.num(&a[1])?.floor() as u32;

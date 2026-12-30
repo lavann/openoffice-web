@@ -5143,3 +5143,17 @@ fn engineering_radices_preserve_width_sign_and_invalid_input_errors() {
         assert_eq!(show(&wb,"A1"),expected,"{formula}");
     }
 }
+
+#[test]
+fn engineering_scalars_keep_sign_and_boundary_values() {
+    let mut wb=Workbook::new();
+    for (formula,expected) in [
+        ("=FACTDOUBLE(0)","1"),("=FACTDOUBLE(9)","945"),
+        ("=QUOTIENT(-17;4)","-4"),("=MROUND(-15;-10)","-20"),
+        ("=MROUND(-5;2)","-6"),("=QUOTIENT(12;0)","Err:502"),
+        ("=DELTA(3;3)","1"),("=GESTEP(-1)","0"),("=SQRTPI(0)","0")
+    ] {
+        set(&mut wb,"A1",formula);
+        assert_eq!(show(&wb,"A1"),expected,"{formula}");
+    }
+}
