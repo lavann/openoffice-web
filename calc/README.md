@@ -468,9 +468,15 @@ Select an empty destination such as E1. Choose **Analysis → Consolidate**.
 Enter one range per line, for example A1:B3 and Sheet2.A1:B3. Choose Sum,
 Average, Minimum, Maximum, Count numbers or Product. For each position,
 Calc inserts a formula linked to the matching cells in all source ranges.
-Undo removes the result in one step. Use 2–32 same-size ranges and at most
-10,000 results from 100,000 source cells. This combines by position.
-It does not match row or column labels.
+Undo removes the result in one step. Use 2–32 ranges and at most
+10,000 result cells from 100,000 source cells.
+
+To match by label, select **Row labels in first column**, **Column labels
+in first row** or both. Ranges can have different sizes on a labelled
+axis. Labels must be unique within each range and match exactly between
+ranges. The first occurrence determines the order. An intersection with
+no source stays empty. Amounts recalculate when values change. Rebuild
+the consolidation after changing label text or adding categories.
 
 ## Preview a local macro
 
