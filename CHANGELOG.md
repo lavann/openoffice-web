@@ -16,6 +16,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Convert ASCII and katakana widths, extract byte-oriented text, apply ROT13,
+  and create formatted text with FIXED and US-dollar DOLLAR.
 - Add worksheet type and error queries, XOR and identity matrices.
   Resolve eight add-in names to their corresponding calculation functions.
 - Query calendar lengths, elapsed or calendar intervals, Easter Sunday and
