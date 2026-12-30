@@ -157,7 +157,7 @@ const CalcDisplay = (() => {
         if (is(parent, 'table', 'shapes')) object.placement = placement;
         else if (is(parent, 'table', 'table-cell')) {
           const positions = cellCharts.get(parent) || [];
-          positions.push({ object, placement, image });
+          positions.push({ object, placement, template: image || !!attr(node,'draw','notify-on-update-of-ranges') });
           cellCharts.set(parent, positions);
         }
       }
@@ -194,9 +194,9 @@ const CalcDisplay = (() => {
             if (!is(cell, 'table', 'table-cell') && !is(cell, 'table', 'covered-table-cell')) continue;
             const anchoredCharts = cellCharts.size ? cellCharts.get(cell) : undefined;
             if (anchoredCharts) {
-              for (const { object, placement, image } of anchoredCharts) {
-                // The row run shares a single picture on its final row.
-                object.placement = { ...placement, row: image ? end-1 : rowIndex, column: c };
+              for (const { object, placement, template } of anchoredCharts) {
+                // A linked chart or picture occurs once on the last row.
+                object.placement = { ...placement, row: template ? end-1 : rowIndex, column: c };
               }
             }
             const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));

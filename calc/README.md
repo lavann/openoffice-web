@@ -357,7 +357,8 @@ including whole rows and columns. Undo and redo restore the anchor. A
 new picture must keep its anchor cell until saved. A repeated ODS cell
 template carries a single picture at the first column of its final row.
 Editing inside the run and shifting that picture preserve its image file.
-Repeated embedded objects, including charts, still have restrictions.
+Range-linked embedded charts follow the same rule, including when a
+frame has a fallback bitmap. Other embedded objects are still restricted.
 
 ## Insert an image
 

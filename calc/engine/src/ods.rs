@@ -4666,6 +4666,27 @@ fn inject(out: &mut String, start: usize, extra: &str) {
     }
 }
 
+// A chart and its fallback bitmap share one anchor. Only move the
+// embedded, range-linked object. Other embedded formats stay guarded.
+fn movable_template(frame:&str)->Result<bool,String> {
+    let mut reader=Reader::new(frame);
+    let mut image=false;
+    while let Some(event)=reader.next()? {
+        if let Ev::Start{name,attrs,..}=event {
+            match name {
+                "draw:object"=>{
+                    let chart=xml::attr(attrs,"xlink:href").and_then(|href|local_chart_part_from_href(&href));
+                    return Ok(chart.is_some() && xml::attr(attrs,"draw:notify-on-update-of-ranges").is_some());
+                }
+                "draw:object-ole"|"draw:plugin"|"draw:applet"=>return Ok(false),
+                "draw:image"=>image=true,
+                _=>{}
+            }
+        }
+    }
+    Ok(image)
+}
+
 // A repeated cell describes one frame, not one per expanded cell. Native
 // Calc uses the first column and last row of the run. Detach these frames
 // before a cell edit splits the run, then move each anchor exactly once.
@@ -4719,7 +4740,7 @@ fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMa
                         if !empty {inner.skip()?;}
                         if name=="draw:frame" {
                             let raw=&content[start..inner.pos()];
-                            if template && (!raw.contains("<draw:image") || raw.contains("<draw:object")) {
+                            if template && !movable_template(raw)? {
                                 if shifted {return Err("Cannot safely shift a repeated embedded object.".into());}
                                 continue;
                             }
@@ -8063,5 +8084,19 @@ mod pivot_measure_sort_tests {
         assert_eq!(save_measure_sort(&swapped,None,false).unwrap(),field);
         let original=r#"<table:data-pilot-field><table:data-pilot-level><table:data-pilot-sort-info table:sort-mode="name"/></table:data-pilot-level></table:data-pilot-field>"#;
         assert_eq!(save_measure_sort(original,None,false).unwrap(),original);
+    }
+}
+
+#[cfg(test)]
+mod chart_template_tests {
+    use super::movable_template;
+
+    #[test]
+    fn a_repeated_chart_and_its_preview_have_one_local_anchor() {
+        let frame=r#"<draw:frame><draw:object xlink:href="./Object%201" draw:notify-on-update-of-ranges="Sheet1.A1:A4"/><draw:image xlink:href="ObjectReplacements/Object 1"/></draw:frame>"#;
+        assert!(movable_template(frame).unwrap());
+        assert!(!movable_template(&frame.replace("./Object%201","https://example.invalid/object")).unwrap());
+        assert!(!movable_template(&frame.replace("draw:object ","draw:object-ole ")).unwrap());
+        assert!(!movable_template(&frame.replace("draw:notify-on-update-of-ranges","draw:name")).unwrap());
     }
 }

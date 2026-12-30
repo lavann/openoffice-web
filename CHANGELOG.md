@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Move a chart inside a repeated cell template](calc/README.md#move-pictures-with-their-cells).
+  The single frame follows the anchor and keeps the source ranges linked.
+
 - [Place measures before, between or inside pivot categories](calc/README.md#show-multiple-measures).
   The layout is retained when reopening a native report.
 
