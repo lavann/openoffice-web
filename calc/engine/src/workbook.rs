@@ -874,6 +874,7 @@ impl SubtotalSettings {
 
 // One undoable step.
 enum Step {
+    CalculationProfile(bool),
     Cells(Vec<Change>),
     Group(Vec<Step>),
     SubtotalSettings(Vec<SubtotalSettings>),
@@ -1040,6 +1041,7 @@ pub(crate) struct TrackedEdit {
 }
 
 pub struct Workbook {
+    pub openoffice_417: bool,
     pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
     pub formulas: Vec<FCell>,
@@ -1167,6 +1169,7 @@ impl Workbook {
             dirty: Vec::new(),
             volatile: BTreeSet::new(),
             now: 0.0,
+            openoffice_417: false,
             case_sensitive: true,
             criteria_pattern: CriteriaPattern::RegularExpression,
             criteria_whole_cell: true,
@@ -3426,6 +3429,16 @@ impl Workbook {
         Ok(0)
     }
 
+    /// Switch the interpretation of existing formula calls, without editing their text.
+    pub fn set_openoffice_417(&mut self, enabled: bool) -> usize {
+        if self.openoffice_417 == enabled { return 0; }
+        self.undo.push(Step::CalculationProfile(self.openoffice_417));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.openoffice_417 = enabled;
+        self.recalc_all()
+    }
+
     // Reverses the last edit; None when there is nothing to undo.
     pub fn undo(&mut self) -> Option<usize> {
         self.automatic_filter_blocked = false;
@@ -3591,6 +3604,10 @@ impl Workbook {
                     };
                 }
                 (Step::ColumnVisibility(changes),0)
+            }
+            Step::CalculationProfile(before) => {
+                let previous = std::mem::replace(&mut self.openoffice_417, before);
+                (Step::CalculationProfile(previous), self.recalc_all())
             }
             Step::Width { key, before } => {
                 let previous = match before {

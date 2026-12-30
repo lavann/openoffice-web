@@ -36,6 +36,8 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="compatibilityLabel">
       <span class="tool-label" id="compatibilityLabel">Compatibility</span>
+      <div class="tool-row"><button type="button" id="calculationProfile" hidden
+        title="Choose how this workbook evaluates BESSELK, ODDFPRICE and ODDFYIELD">Calculation…</button></div>
       <div class="tool-row"><button id="compatibleCopy" type="button" hidden>OpenOffice copy…</button></div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="formatTools" id="formatCard">
@@ -278,6 +280,25 @@
     <p id="pasteIssue" role="alert"></p>
     <footer><button type="button" id="pasteCancel">Cancel</button>
       <button type="submit" id="pasteApply" class="primary">Paste</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="profileDialog" aria-labelledby="profileTitle">
+  <form id="profileForm">
+    <h2 id="profileTitle">Workbook calculation</h2>
+    <label>Calculate as
+      <select id="profileChoice" aria-describedby="profileHelp">
+        <option value="hart">Hart Office</option>
+        <option value="417">OpenOffice 4.1.17</option>
+      </select>
+    </label>
+    <p id="profileHelp">Hart Office uses higher precision for BESSELK and calculates
+      first-coupon prices and yields. OpenOffice 4.1.17 uses an older approximation
+      and returns <strong>#VALUE!</strong> for ODDFPRICE and ODDFYIELD.
+      Dependent cells will also recalculate.</p>
+    <p>Save keeps the original formulas and remembers this choice in the ODS.
+      Use OpenOffice copy to share the Hart Office results as live calculations.</p>
+    <footer><button type="button" id="profileCancel">Cancel</button>
+      <button type="submit" id="profileApply" class="primary">Apply and recalculate</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="compatibleDialog" aria-labelledby="compatibleTitle">

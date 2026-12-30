@@ -141,6 +141,36 @@ fn legacy_bytes(c:char)->usize {
         0xfe30..=0xfe6f|0xff01..=0xff60|0xffe0..=0xffe6|0x20000..=0x3fffd){2}else{c.len_utf16()}
 }
 
+// The OpenOffice 4.1.17 profile uses the two polynomial regions in
+// Abramowitz & Stegun, Handbook of Mathematical Functions, 9.8.5–9.8.8.
+// Use the existing I series in the near region, then the integer recurrence.
+fn legacy_bessel_k(x: f64, n: usize) -> Result<f64, u16> {
+    fn poly(t: f64, coefficients: [f64; 7]) -> f64 {
+        coefficients.iter().rev().fold(0.0, |v, c| v * t + c)
+    }
+    let (mut prev, mut cur) = if x <= 2.0 {
+        let t = x * x / 4.0;
+        let log = (x / 2.0).ln();
+        let a = poly(t, [-0.57721566, 0.42278420, 0.23069756, 0.03488590,
+                        0.00262698, 0.00010750, 0.00000740]);
+        let b = poly(t, [1.0, 0.15443144, -0.67278579, -0.18156897,
+                        -0.01919402, -0.00110404, -0.00004686]);
+        (a - log * bessel(F::BesselI, x, 0.0)?, b / x + log * bessel(F::BesselI, x, 1.0)?)
+    } else {
+        let scale = (-x).exp() / x.sqrt();
+        let t = 2.0 / x;
+        (scale * poly(t, [1.25331414, -0.07832358, 0.02189568, -0.01062446,
+                          0.00587872, -0.00251540, 0.00053208]),
+         scale * poly(t, [1.25331414, 0.23498619, -0.03655620, 0.01504268,
+                          -0.00780353, 0.00325614, -0.00068245]))
+    };
+    if n == 0 { return Ok(prev); }
+    for i in 1..n {
+        (prev, cur) = (cur, prev + (2.0 * i as f64 / x) * cur);
+    }
+    if cur.is_finite() { Ok(cur) } else { Err(err::ILLEGAL_FP) }
+}
+
 fn bessel(kind:F, x:f64, order:f64)->Result<f64,u16>{
     use F::*;
     let n=order.trunc();
@@ -3173,6 +3203,13 @@ impl<'a> Ctx<'a> {
                 }
                 let initial=self.serial_parts(&a[3])?;
                 if initial<=settlement || initial>=maturity || origin==settlement {return Err(err::ILLEGAL_ARGUMENT);}
+                // The 4.1.17 Analysis add-in accepts the arguments but returns
+                // #VALUE! for both first-coupon functions. Preserve argument
+                // errors above and keep the normal cash-flow engine available.
+                if self.wb.openoffice_417 {
+                    if f == OddFYield && quote == 0.0 { return Err(err::ILLEGAL_ARGUMENT); }
+                    return Err(err::NO_VALUE);
+                }
                 let regular=coupon_period(initial,maturity,freq as i64,basis as i64)?;
                 if regular.previous!=value::days_from_civil(initial.0,initial.1,initial.2) {return Err(err::ILLEGAL_ARGUMENT);}
                 // Accumulate fractional coupon periods for short or long first coupons.
@@ -4065,7 +4102,13 @@ impl<'a> Ctx<'a> {
             }
             BesselI | BesselJ | BesselK | BesselY => {
                 argc(a,2,2)?;
-                num(bessel(f,self.num(&a[0])?,self.num(&a[1])?)?)
+                let (x, order) = (self.num(&a[0])?, self.num(&a[1])?);
+                if self.wb.openoffice_417 && f == BesselK && x > 0.0 && x <= 4096.0
+                    && (0.0..=512.0).contains(&order.trunc()) {
+                    num(legacy_bessel_k(x, order.trunc() as usize)?)
+                } else {
+                    num(bessel(f,x,order)?)
+                }
             }
             Gamma | GammaLn => {
                 argc(a,1,1)?;

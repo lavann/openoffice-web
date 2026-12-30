@@ -60,6 +60,68 @@ struct Pending {
     cached: Option<Value>,
 }
 
+// ODF user-defined document metadata records an explicit choice across saves.
+const PROFILE_NAME: &str = "HartOffice.CalculationProfile";
+
+fn read_profile(meta: &str) -> Result<(bool, Option<std::ops::Range<usize>>), String> {
+    let mut rd = Reader::new(meta);
+    let mut detected = false;
+    while let Some(event) = rd.next()? {
+        let Ev::Start { name, attrs, empty } = event else { continue };
+        let property = name == "meta:user-defined"
+            && xml::attr(attrs, "meta:name").as_deref() == Some(PROFILE_NAME);
+        if !property && name != "meta:generator" { continue; }
+        let start = rd.pos();
+        let tag = meta[..start].rfind('<').ok_or("Invalid document metadata.")?;
+        if !empty { rd.skip()?; }
+        let value = element_body(meta, start, rd.pos(), empty).trim();
+        if property {
+            return Ok((value == "OpenOffice/4.1.17", Some(tag..rd.pos())));
+        }
+        detected = value.starts_with("OpenOffice/4.1.17$") || value == "OpenOffice/4.1.17";
+    }
+    Ok((detected, None))
+}
+
+fn profile_property(enabled: bool) -> String {
+    let value = if enabled { "OpenOffice/4.1.17" } else { "HartOffice" };
+    format!(r#"<meta:user-defined xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" meta:name="{PROFILE_NAME}" meta:value-type="string">{value}</meta:user-defined>"#)
+}
+
+fn new_metadata(enabled: bool) -> String {
+    let property = if enabled { profile_property(true) } else { String::new() };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta{}><office:meta>\
+         <meta:generator>openoffice-web calc slice/0.1</meta:generator>{property}</office:meta></office:document-meta>",
+        NAMESPACES
+    )
+}
+
+fn saved_metadata(bytes: Vec<u8>, enabled: bool) -> Result<Vec<u8>, String> {
+    let Ok(raw) = std::str::from_utf8(&bytes) else {
+        return if enabled { Err("Cannot update non-UTF-8 document metadata.".into()) } else { Ok(bytes) };
+    };
+    let xml = raw.trim_start_matches('\u{feff}');
+    let (was_enabled, range) = match read_profile(xml) {
+        Ok(value) => value,
+        Err(_) if !enabled => return Ok(bytes),
+        Err(e) => return Err(e),
+    };
+    if enabled == was_enabled { return Ok(bytes); }
+    let property = profile_property(enabled);
+    let mut updated = xml.to_string();
+    if let Some(range) = range {
+        updated.replace_range(range, &property);
+    } else if let Some(end) = xml.rfind("</office:meta>") {
+        updated.insert_str(end, &property);
+    } else if let Some(start) = xml.find("<office:meta/>") {
+        updated.replace_range(start..start + "<office:meta/>".len(), &format!("<office:meta>{property}</office:meta>"));
+    } else {
+        return Err("Cannot save a calculation setting in this metadata document.".into());
+    }
+    Ok(updated.into_bytes())
+}
+
 pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     let pkg = zip::Zip::open(bytes).map_err(|e| format!("This is not an OpenDocument file: {}.", e))?;
     if let Some(m) = pkg.read("META-INF/manifest.xml", 16 << 20)? {
@@ -78,7 +140,11 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     let styles = if text.contains("table:protected") {
         pkg.read("styles.xml",MAX_XML)?.unwrap_or_default()
     } else {Vec::new()};
-    let mut loaded = parse_content(text,std::str::from_utf8(&styles).unwrap_or(""))?;
+    let profile = pkg.read("meta.xml", MAX_XML)?.as_deref()
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| read_profile(text.trim_start_matches('\u{feff}')).ok())
+        .is_some_and(|(enabled, _)| enabled);
+    let mut loaded = parse_content(text,std::str::from_utf8(&styles).unwrap_or(""),profile)?;
     if text.contains("<table:tracked-changes") {
         load_tracked_edits(text, &mut loaded.wb)?;
     }
@@ -517,13 +583,14 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
     }
 }
 
-fn parse_content(text: &str, styles:&str) -> Result<Loaded, String> {
+fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String> {
     let mut inputs=InputStyles::default();
     if text.contains("table:protected") {
         inputs.read(styles)?;
         inputs.read(text)?;
     }
     let mut wb = Workbook::empty();
+    wb.openoffice_417 = profile;
     let mut rd = Reader::new(text);
     let mut pending: Vec<Pending> = Vec::new();
     let mut displayed_number_errors = HashMap::new();
@@ -3807,11 +3874,7 @@ fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&st
          <style:style style:name=\"Default\" style:family=\"table-cell\"/>{named}</office:styles></office:document-styles>",
         NAMESPACES
     );
-    let meta = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta{}><office:meta>\
-         <meta:generator>openoffice-web calc slice/0.1</meta:generator></office:meta></office:document-meta>",
-        NAMESPACES
-    );
+    let meta = new_metadata(workbook.is_some_and(|wb| wb.openoffice_417));
     let settings_entry = if settings.is_some() {
         r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#
     } else {
@@ -7240,6 +7303,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     if new_view.is_some() && !pkg.names().any(|name| name=="META-INF/manifest.xml") {
         return Err("No manifest for adding the saved view.".into());
     }
+    let new_meta = wb.openoffice_417 && !pkg.names().any(|n| n == "meta.xml");
     let mut patched = Some(content.into_bytes());
     if (!charts.is_empty() || !wb.pictures.is_empty()) && !pkg.names().any(|name| name == "META-INF/manifest.xml") {
         return Err("The workbook has no manifest for new embedded charts.".into());
@@ -7248,6 +7312,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     for name in pkg.names() {
         let data = match name {
+            "meta.xml" => saved_metadata(pkg.read(name, MAX_XML)?.unwrap_or_default(), wb.openoffice_417)?,
             "settings.xml" if !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let xml = std::str::from_utf8(&bytes).map_err(|_| "The saved view is not UTF-8.")?;
@@ -7265,11 +7330,15 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 }
             }
             "content.xml" => patched.take().unwrap_or_default(),
-            "META-INF/manifest.xml" if !charts.is_empty() || !wb.pictures.is_empty() || new_view.is_some() => {
+            "META-INF/manifest.xml" if !charts.is_empty() || !wb.pictures.is_empty() || new_view.is_some() || new_meta => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let manifest = std::str::from_utf8(&bytes).map_err(|_| "The manifest is not valid UTF-8.")?;
                 let mut xml = add_chart_manifest(manifest, &charts)?;
                 add_picture_manifest(&mut xml,wb)?;
+                if new_meta && !xml.contains("meta.xml") {
+                    let end = xml.rfind("</manifest:manifest>").ok_or("The manifest is incomplete.")?;
+                    xml.insert_str(end,r#"<manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>"#);
+                }
                 if new_view.is_some() && !xml.contains("settings.xml") {
                     let end = xml.rfind("</manifest:manifest>").ok_or("The manifest is incomplete.")?;
                     xml.insert_str(end,r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#);
@@ -7295,6 +7364,8 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
         }
     }
     let mut refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
+    let added_meta = new_meta.then(|| new_metadata(true));
+    if let Some(meta) = &added_meta { refs.push(("meta.xml", meta.as_bytes(), false)); }
     if let Some(view) = &new_view { refs.push(("settings.xml", view.as_bytes(), false)); }
     refs.extend(wb.pictures.values().map(|p|(p.path.as_str(),p.bytes.as_ref(),false)));
     refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));

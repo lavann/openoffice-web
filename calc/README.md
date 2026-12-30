@@ -7,6 +7,24 @@ Choose **Open** for an ODS file. You can also open a supported XLSX workbook and
 save a separate ODS copy. See [Excel import](../ROADMAP.md#excel-import) for what
 carries over. Encrypted documents are refused.
 
+## Workbook calculation
+
+When a workbook contains BESSELK, ODDFPRICE or ODDFYIELD, open
+**Compatibility → Calculation** to choose how the workbook recalculates.
+The button shows **OpenOffice 4.1.17** when that setting is active.
+
+- **Hart Office** is the default for new documents. It uses higher precision for
+  BESSELK and computes the cash flows for bonds with irregular first coupons.
+- **OpenOffice 4.1.17** reproduces the older BESSELK approximation and the
+  native `#VALUE!` result for valid ODDFPRICE and ODDFYIELD calls. Other
+  formulas can depend on these results. This setting is selected when the
+  ODS generator identifies that exact version, unless a saved choice overrides it.
+
+Changing the setting recalculates the workbook. Undo and redo also restore
+the setting. Ordinary Save keeps the formulas and stores a changed setting
+in ODS document metadata. The separate [OpenOffice copy](#openoffice-copy)
+uses Hart Office's numerical results in either mode.
+
 ## OpenOffice copy
 
 When a workbook uses BESSELK, ODDFPRICE or ODDFYIELD, choose **Compatibility → OpenOffice copy**.
