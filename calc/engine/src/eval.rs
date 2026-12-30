@@ -1666,7 +1666,8 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
-            | Expr::Func(F::If | F::Index | F::Indirect | F::Offset, _) => true,
+            | Expr::Func(F::If | F::Index | F::Indirect | F::Offset | F::CountIf | F::SumIf |
+                F::AverageIf | F::CountIfs | F::SumIfs | F::AverageIfs, _) => true,
             Expr::Func(function, _) => Self::array_cell_arity(*function).is_some()
                 || Self::lookup_arity(*function).is_some(),
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
@@ -1789,8 +1790,61 @@ impl<'a> Ctx<'a> {
 
     // An explicit array formula evaluates its operators against all cells in a range.
     // Scalar consumers keep the normal implicit-intersection behavior.
+    // The input and sum ranges remain references. Only the criteria are
+    // expanded. Reuse the scalar comparison, wildcard and case rules.
+    fn native_criteria(&self,function:F,args:&[Expr])->Result<Vec<Vec<Value>>,u16>{
+        let (first,repeat)=match function {
+            F::CountIf=>{argc(args,2,2)?;(1,false)},
+            F::SumIf | F::AverageIf=>{argc(args,2,3)?;(1,false)},
+            F::CountIfs=>{argc(args,2,255)?;(1,true)},
+            F::SumIfs | F::AverageIfs=>{argc(args,3,255)?;(2,true)},
+            _=>return Err(err::ILLEGAL_ARGUMENT),
+        };
+        if repeat && (args.len()-first)%2!=1 {return Err(err::ILLEGAL_ARGUMENT);}
+        let mut filters=Vec::new();
+        let mut rows=1;
+        let mut cols=1;
+        for index in (first..args.len()).step_by(2) {
+            let values=self.native_matrix(&args[index])?;
+            rows=rows.max(values.len());
+            cols=cols.max(values[0].len());
+            filters.push((index,values));
+            if !repeat {break;}
+        }
+        if rows.saturating_mul(cols)>1_000_000 {return Err(err::ILLEGAL_ARGUMENT);}
+        let mut proposed=args.to_vec();
+        let mut result=Vec::with_capacity(rows);
+        for r in 0..rows {
+            let mut line=Vec::with_capacity(cols);
+            for c in 0..cols {
+                let mut invalid=None;
+                for (index,values) in &filters {
+                    proposed[*index]=match matrix_item(values,r,c) {
+                        Value::Num(n)=>Expr::Num(n),
+                        Value::Text(s)=>Expr::Str(s),
+                        Value::Bool(v)=>Expr::Func(if v {F::True}else{F::False},Vec::new()),
+                        Value::Empty=>Expr::Paren(Box::new(Expr::Missing)),
+                        Value::Err(e)=>{invalid=Some(e);break;}
+                    };
+                }
+                line.push(if let Some(e)=invalid {Value::Err(e)} else {
+                    match self.call(function,&proposed) {
+                        Ok(Arg::V(v))=>v,
+                        Err(e)=>Value::Err(e),
+                        Ok(Arg::R(_))=>Value::Err(err::ILLEGAL_ARGUMENT),
+                    }
+                });
+            }
+            result.push(line);
+        }
+        Ok(result)
+    }
+
     pub(crate) fn native_matrix(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
         if let Expr::Func(function, args) = expr {
+            if matches!(function,F::CountIf|F::SumIf|F::AverageIf|F::CountIfs|F::SumIfs|F::AverageIfs) {
+                return self.native_criteria(*function,args);
+            }
             if let Some((minimum, maximum)) = Self::array_cell_arity(*function) {
                 argc(args, minimum, maximum)?;
                 return self.apply_array_cell_function(*function, args);

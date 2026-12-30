@@ -6641,3 +6641,29 @@ fn s13_distribution_arrays_keep_local_errors_and_recalculate_inverse_pairs() {
     set(&mut loaded,"A2","1");
     assert_eq!(show(&loaded,"G2"),"0.25");
 }
+
+#[test]
+fn s13_condition_arrays_keep_aggregate_ranges_fixed_and_zip_criteria() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","West"),("A2","East"),("A3","East"),("A4","West"),("A5","South"),
+        ("B1","12"),("B2","5"),("B3","3"),("B4","9"),("B5","1"),
+        ("C1","1"),("C2","2"),("C3","1"),("C4","2"),("C5","1"),
+        ("D1","West"),("D2","East"),("D3","South"),("E1","1"),("E2","2"),("E3","1")] {set(&mut wb,a,v);}
+    for (i,f) in ["=COUNTIF(A1:A5;D1:D3)","=SUMIF(A1:A5;D1:D3;B1:B5)","=AVERAGEIF(A1:A5;D1:D3;B1:B5)",
+        "=COUNTIFS(A1:A5;D1:D3;C1:C5;E1:E3)","=SUMIFS(B1:B5;A1:A5;D1:D3;C1:C5;E1:E3)",
+        "=AVERAGEIFS(B1:B5;A1:A5;D1:D3;C1:C5;E1:E3)","=COUNTIF(B1:B5;\">\"&E1:E3)"].iter().enumerate() {
+        wb.fill_matrix(0,0,6+i as u32,f).unwrap();
+    }
+    for (a,t) in [("G1","2"),("G3","1"),("H1","21"),("I1","10.5"),("J2","1"),("K1","12"),("L2","5"),("M1","4")] {
+        assert_eq!(show(&wb,a),t,"{a}");
+    }
+    set(&mut wb,"E2","1");
+    assert_eq!(show(&wb,"K2"),"3");
+    set(&mut wb,"D2","Unlisted");
+    assert!(matches!(wb.value_at(0,1,8),Value::Err(_)));
+    assert_eq!(show(&wb,"H1"),"21");
+    wb.undo().unwrap();
+    let mut loaded=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut loaded,"B3","8");
+    assert_eq!(show(&loaded,"L2"),"8");
+}
