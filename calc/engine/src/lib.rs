@@ -1099,13 +1099,14 @@ pub unsafe extern "C" fn wb_visible_move(phase:u32,source:u32,r1:u32,c1:u32,r2:u
     }))
 }
 
-enum Proposal {
+enum Proposal<'a> {
+    Replace(Area,&'a str,&'a str,u32),
     Move(u32,u32,u32,u32,u32),
     Special(Box<Workbook>),
 }
 
 fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str,
-    proposal:Option<Proposal>)->i32 {
+    proposal:Option<Proposal<'_>>)->i32 {
     count_or_error(WB.with(|w| {
         let mut chunks=data.split('\0');
         let text=chunks.next().ok_or("The pasted data is missing.")?;
@@ -1149,6 +1150,12 @@ fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str,
         let wb=w.borrow();
         let target=u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?;
         let preview=match proposal {
+            Some(Proposal::Replace(area,needle,value,options))=>{
+                let flags=wb.check_replacements(area,needle,value,options,&checks)?;
+                let count=flags.len();
+                out(flags);
+                return Ok(count);
+            }
             Some(Proposal::Move(source,r1,c1,r2,c2))=>{
                 let from=u16::try_from(source).map_err(|_|"Invalid source sheet.")?;
                 Some(wb.moved_preview(Area{sheet:from,r1,c1,r2,c2},target,row,col,last)?)
@@ -1906,6 +1913,38 @@ pub unsafe extern "C" fn wb_replace_text(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         wb.replace_text(area(sheet,r1,c1,r2,c2),needle,value,options)
+    }))
+}
+
+/// Return the literal changes, or test criteria against a copy with every
+/// replacement and dependent result already calculated.
+/// # Safety
+/// Input is UTF-8 search text, replacement and optional validation payload
+/// separated by NUL characters.
+#[no_mangle]
+pub unsafe extern "C" fn wb_replacement_preview(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,options:u32,
+    ptr:*const u8,len:usize)->i32 {
+    if sheet>u16::MAX as u32 { return count_or_error(Err("Invalid worksheet.".into())); }
+    let a=area(sheet,r1,c1,r2,c2);
+    let mut parts=input(ptr,len).splitn(3,'\0');
+    let needle=parts.next().unwrap_or_default();
+    let Some(value)=parts.next() else {return count_or_error(Err("Missing replacement.".into()));};
+    if let Some(data)=parts.next() {
+        return check_paste_inputs(sheet,r1,c1,None,data,Some(Proposal::Replace(a,needle,value,options)));
+    }
+    count_or_error(WB.with(|w|{
+        let updates=w.borrow().replacement_updates(a,needle,value,options)?;
+        let mut data=String::from("[");
+        for (i,(r,c,text)) in updates.iter().enumerate() {
+            if i>0 {data.push(',');}
+            data.push_str(&format!("[{r},{c},"));
+            json_string(text,&mut data);
+            data.push(']');
+            if data.len()>16<<20 {return Err("Choose a smaller scope for validated replacements.".into());}
+        }
+        data.push(']');
+        out(data.into_bytes());
+        Ok(updates.len())
     }))
 }
 

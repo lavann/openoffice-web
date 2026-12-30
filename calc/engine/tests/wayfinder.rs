@@ -6735,3 +6735,19 @@ fn d212_autofill_checks_an_exact_preview_in_both_directions() {
     assert_eq!(copy,"6\t=D3+1\n8\t=D4+1");
     assert!(wb.autofill_preview(src,true,-5,false).is_err());
 }
+
+#[test]
+fn d212_replacement_proposal_keeps_sparse_matches_literal_and_atomic() {
+    let mut wb=Workbook::new();
+    for (a,t) in [("A1","blue"),("C3","Blue"),("D3","=LEN(C3)"),("E1","unchanged")] {set(&mut wb,a,t);}
+    let area=Area{sheet:0,r1:0,c1:0,r2:2,c2:2};
+    let history=wb.history();
+    assert!(wb.replace_text(area,"blue",&"x".repeat(32_768),4).is_err());
+    assert_eq!(wb.history(),history);
+    assert_eq!(wb.replace_text(area,"blue","=2+3",4).unwrap(),2);
+    assert_eq!(show(&wb,"A1"),"=2+3");
+    assert_eq!(show(&wb,"D3"),"4");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C3"),"Blue");
+    assert_eq!(show(&wb,"E1"),"unchanged");
+}
