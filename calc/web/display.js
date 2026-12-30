@@ -976,7 +976,11 @@ const CalcDisplay = (() => {
       const ink=colour(attr(graphic,'svg','stroke-color'));
       const width=measure(attr(graphic,'svg','stroke-width'));
       const stroke=attr(graphic,'draw','stroke');
+      const props=elements(style).find(item=>is(item,'style','chart-properties'));
+      const number=attr(props,'chart','data-label-number'), category=attr(props,'chart','data-label-text');
+      const label=number || category ? (number==='value'?1:0)+(category==='true'?2:0) : undefined;
       return [attr(style,'style','name'),{
+        label,
         fill:colour(attr(graphic,'draw','fill-color')),
         border:stroke==='none'?{width:0,ink:ink||'#000000'}:
           ink && width>0 ? {ink,width} : undefined,
@@ -996,6 +1000,8 @@ const CalcDisplay = (() => {
     const series = dataSeries.map(node => ({
       fills: pointFills(node,'fill'),
       borders: pointFills(node,'border'),
+      pointLabels: pointFills(node,'label'),
+      seriesLabel: fills.get(attr(node,'chart','style-name'))?.label,
       values: attr(node, 'chart', 'values-cell-range-address'),
       label: attr(node, 'chart', 'label-cell-address'),
       domain: attr(elements(node).find(child => is(child, 'chart', 'domain')), 'table', 'cell-range-address'),

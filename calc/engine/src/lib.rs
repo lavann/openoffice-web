@@ -2040,6 +2040,10 @@ pub unsafe extern "C" fn wb_point_fill(sheet:u32,series:u32,point:u32,ptr:*const
     };
     count_or_error(ORIGINAL.with(|original| {
         let sheet=u16::try_from(sheet).map_err(|_|"No such sheet.")?;
+        let (settings,label)=if let Some((options,flag))=settings.split_once("\nlabel=") {
+            let label=flag.parse::<u8>().ok().filter(|n|*n<=4).ok_or("Invalid data point label.")?;
+            (options,Some(label))
+        } else {(settings,None)};
         let mut parts=settings.split('\n');
         let fill=parts.next().unwrap_or_default();
         let border=match (parts.next(),parts.next(),parts.next()) {
@@ -2047,7 +2051,7 @@ pub unsafe extern "C" fn wb_point_fill(sheet:u32,series:u32,point:u32,ptr:*const
             (Some(colour),Some(width),None)=>Some((colour,width.parse::<u32>().map_err(|_|"Choose a valid outline width.")?)),
             _=>return Err("Invalid chart point options.".into()),
         };
-        WB.with(|wb| ods::set_point_appearance(original.borrow().as_ref(), &mut wb.borrow_mut(), sheet,path,series,point,fill,border))
+        WB.with(|wb| ods::set_point_appearance(original.borrow().as_ref(), &mut wb.borrow_mut(), sheet,path,series,point,fill,border,label))
     }))
 }
 

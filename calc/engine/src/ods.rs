@@ -6192,12 +6192,13 @@ pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Wo
 
 pub fn set_point_fill(original:Option<&Original>, wb:&mut Workbook, sheet:u16, object:&str,
     series:u32, point:u32, fill:&str) -> Result<usize,String> {
-    set_point_appearance(original,wb,sheet,object,series,point,fill,None)
+    set_point_appearance(original,wb,sheet,object,series,point,fill,None,None)
 }
 
 pub fn set_point_appearance(original:Option<&Original>,wb:&mut Workbook,sheet:u16,object:&str,
-    series:u32,point:u32,fill:&str,border:Option<(&str,u32)>)->Result<usize,String>{
+    series:u32,point:u32,fill:&str,border:Option<(&str,u32)>,label:Option<u8>)->Result<usize,String>{
     wb.check_editable(sheet,0,0)?;
+    if label.is_some_and(|v|v>4) {return Err("Invalid data point label.".into());}
     let rgb=|s:&str|s.len()==7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
     if !rgb(fill) || border.is_some_and(|(c,_)| !rgb(c)) {return Err("Choose an RGB colour.".into());}
     if border.is_some_and(|(_,width)|width>500) {return Err("Choose an outline up to 5 mm wide.".into());}
@@ -6218,8 +6219,9 @@ pub fn set_point_appearance(original:Option<&Original>,wb:&mut Workbook,sheet:u1
     if let Some((colour,width))=border {
         test.point_borders.insert((series,point),(colour.to_owned(),width));
     }
+    if let Some(value)=label {test.point_labels.insert((series,point),value);}
     apply_point_fills(chart.xml.to_string(),&test)?;
-    wb.set_point_appearance(part,series,point,fill,border);
+    wb.set_point_appearance(part,series,point,fill,border,label);
     Ok(0)
 }
 
@@ -6326,6 +6328,32 @@ fn point_style_body(xml:&str,old:Option<&str>,fill:&str,border:Option<&(String,u
     Ok(out)
 }
 
+// 0 explicitly hides the label. Bits 1 and 2 request the value and
+// category respectively. 4 restores inheritance from the series.
+fn point_label_properties(body:&str,label:u8)->Result<String,String>{
+    let mut reader=Reader::new(body);
+    let mut replace=0..0;
+    let mut attrs="";
+    let mut empty=true;
+    while let Some(event)=reader.next()? {
+        if let Ev::Start{name:"style:chart-properties",attrs:current,empty:closed}=event {
+            replace=body[..reader.pos()].rfind('<').ok_or("Invalid chart point label.")?..reader.pos();
+            attrs=current;
+            empty=closed;
+            break;
+        }
+    }
+    let mut out=body[..replace.start].to_owned();
+    start_tag("style:chart-properties",attrs,&|k|matches!(k,"chart:data-label-number"|"chart:data-label-text"),&mut out);
+    if label!=4 {
+        attr("chart:data-label-number",if label&1!=0 {"value"}else{"none"},&mut out);
+        attr("chart:data-label-text",if label&2!=0 {"true"}else{"false"},&mut out);
+    }
+    out.push_str(if empty {"/>"} else {">"});
+    out.push_str(&body[replace.end..]);
+    Ok(out)
+}
+
 fn apply_point_fills(xml:String,change:&ChartChanges)->Result<String,String>{
     if change.point_fills.is_empty(){return Ok(xml);}
     let chart=read_linked_chart(xml.as_bytes())?;
@@ -6339,11 +6367,13 @@ fn apply_point_fills(xml:String,change:&ChartChanges)->Result<String,String>{
         for (&(_,point),fill) in change.point_fills.range((n,0)..=(n,u32::MAX)) {
             let border=change.point_borders.get(&(n,point));
             let old=point_style_key(inner,point)?;
-            let key=(fill,border,old.clone());
+            let label=change.point_labels.get(&(n,point));
+            let key=(fill,border,old.clone(),label);
             if !names.contains_key(&key) {
                 let mut name=format!("HartFill{}",&fill[1..]);
                 while chart.xml.contains(&name) || styles.contains(&name) {name.push('_');}
-                let properties=point_style_body(chart.xml,old.as_deref(),fill,border)?;
+                let mut properties=point_style_body(chart.xml,old.as_deref(),fill,border)?;
+                if let Some(&label)=label {properties=point_label_properties(&properties,label)?;}
                 styles.push_str(&format!(r#"<style:style style:name="{name}" style:family="chart">{properties}</style:style>"#));
                 names.insert(key.clone(),name);
             }
@@ -8188,5 +8218,19 @@ mod chart_outline_tests {
         assert!(xml.contains("data-label-number=\"value\"") && xml.contains("opacity=\"80%\""));
         assert_eq!(xml.matches("stroke-width").count(),1);
         assert!(xml.contains("stroke-width=\"0.85mm\"") && xml.contains("stroke-color=\"#123456\""));
+    }
+}
+
+#[cfg(test)]
+mod point_label_tests {
+    use super::point_label_properties;
+    #[test]
+    fn value_category_and_inheritance_are_independent_of_point_graphics() {
+        let old=r#"<style:chart-properties chart:data-label-text="true" chart:solid-type="cuboid"/><style:graphic-properties svg:stroke-width="1mm"/>"#;
+        let value=point_label_properties(old,1).unwrap();
+        assert!(value.contains("data-label-number=\"value\"") && value.contains("data-label-text=\"false\""));
+        let inherited=point_label_properties(&value,4).unwrap();
+        assert!(!inherited.contains("chart:data-label-"));
+        assert!(inherited.contains("cuboid") && inherited.contains("1mm"));
     }
 }

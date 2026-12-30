@@ -869,6 +869,11 @@
         <label>Fill <input id="pointColour" type="color"></label>
         <label>Outline <input id="pointInk" type="color" value="#000000"></label>
         <label>Width (mm) <input id="pointWidth" type="number" min="0" max="5" step="0.01" placeholder="Auto" title="Zero removes the outline"></label>
+        <label>Point label <select id="pointLabel">
+          <option value="4">Series default</option>
+          <option value="0">None</option><option value="1">Value</option>
+          <option value="2">Category</option><option value="3">Category and value</option>
+        </select></label>
         <button id="applyPoint" type="submit" value="point">Apply point</button>
       </div>
     </form>

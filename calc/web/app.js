@@ -6449,6 +6449,29 @@
     return { predict, summary: kind + ' · y = ' + equation + quality + ' · n = ' + n };
   }
 
+  function pointCaption(chart,series,i,categories,value) {
+    const item=chart.series[series];
+    const mask=item?.pointLabels?.[i] ?? item?.seriesLabel ?? (chart.labels ? 1 : 0);
+    return [mask&2 ? chartCategory(categories,i) : '',mask&1 ? value : ''].filter(Boolean).join(' ');
+  }
+
+  function horizontalCaption(ctx,caption,start,end,centre,limit) {
+    if (!caption) return;
+    ctx.save();
+    ctx.font='11px system-ui';
+    const available=Math.max(20,Math.min(limit-8,ctx.measureText(caption).width+6));
+    const right=end>=start;
+    let x=right?end+2:end-available-2;
+    x=Math.max(1,Math.min(limit-available-1,x));
+    ctx.fillStyle='rgba(255,255,255,.94)';
+    ctx.fillRect(x,centre-7,available,14);
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.fillStyle='#253943';
+    ctx.fillText(caption,x+available/2,centre,available-4);
+    ctx.restore();
+  }
+
   function paintPointBar(ctx,series,index,x,y,w,h) {
     ctx.fillRect(x,y,w,h);
     const border=series?.borders?.[index];
@@ -6475,7 +6498,8 @@
     const left = ticks.length ? 76 : 40, right = 620;
     const width = right - left;
     const y = value => 236 - (areaLayers ? clamp(unit(value === 0 ? zero : value), 0, 1) : unit(value)) * 212;
-    const padding = chart.labels || chart.error ? 12 : 0;
+    const pointLabels=chart.series.some(s=>s.pointLabels?.some(Boolean) || s.seriesLabel);
+    const padding = chart.labels || pointLabels || chart.error ? 12 : 0;
     const pointX = i => count === 1 ? left + width / 2 : left + padding + i * (width - 2 * padding) / (count - 1);
     context.font = '11px system-ui';
     context.textAlign = 'right';
@@ -6541,7 +6565,7 @@
     context.restore();
     // Series decorations follow the same point coordinates in the preview,
     // the sheet and the reopened object. Missing values do not enter the fit.
-    if (chart.labels || chart.trends?.some(Boolean) || chart.error) series.forEach(({ values }, index) => {
+    if (chart.labels || pointLabels || chart.trends?.some(Boolean) || chart.error) series.forEach(({ values }, index) => {
       const slot = width / count, barWidth = slot * 0.78 / series.length;
       const px = i => columns ? left + slot * (i + 0.11) + (index + 0.5) * barWidth : pointX(i);
       const points = values.map((v, i) => ({ i, value: pointValue(v) })).filter(p => p.value !== null);
@@ -6563,7 +6587,8 @@
           context.moveTo(x - 3, bottom); context.lineTo(x + 3, bottom);
           context.stroke();
         }
-        if (chart.labels) context.fillText(tickText(value), x, y(value + chart.error) - 7, Math.max(12, slot - 2));
+        const label=pointCaption(chart,index,i,categories,tickText(value));
+        if (label) context.fillText(label, x, y(value + chart.error) - 7, Math.max(12, slot - 2));
       }
       const fit = fitSeries(chart.trends?.[index], values, pointValue);
       if (fit) {
@@ -6655,6 +6680,8 @@
         context.fillStyle = chart.series[seriesIndex]?.fills?.[index] || chartSeriesColours[seriesIndex % chartSeriesColours.length];
         paintPointBar(context,chart.series[seriesIndex],index,Math.min(base, endpoint), y + slot * 0.12 + seriesIndex * thickness,
           Math.abs(endpoint - base), Math.max(0.5, thickness - 1));
+        horizontalCaption(context,pointCaption(chart,seriesIndex,index,categories,tickText(value)),
+          base,endpoint,y+slot*0.12+(seriesIndex+0.5)*thickness,right);
       });
     }
     context.fillStyle = '#263140';
@@ -7054,6 +7081,8 @@
                 const index=Number(points.value), border=item.borders?.[index];
                 fill.value = item.fills[index] || chartSeriesColours[seriesIndex % chartSeriesColours.length];
                 pointInk.value=border?.ink || '#000000';
+                $('pointLabel').value=String(item.pointLabels?.[index] ?? 4);
+                $('pointLabel').dataset.saved=$('pointLabel').value;
                 pointWidth.value=border ? String(Math.round(border.width*100/mmToPixel)/100) : '';
               };
               points.onchange();
@@ -7169,6 +7198,7 @@
               const end = x(value);
               ctx.fillStyle = chart.series[j]?.fills?.[i] || chartSeriesColours[j % chartSeriesColours.length];
               paintPointBar(ctx,chart.series[j],i,Math.min(x(zero), end), 4, Math.abs(end - x(zero)), 14);
+              horizontalCaption(ctx,pointCaption(chart,j,i,categories,tickText(value)),x(zero),end,11,480);
             }
             ctx.fillStyle = '#666';
             ctx.fillRect(Math.min(479, x(zero)), 0, 1, 22);
@@ -7213,6 +7243,8 @@
             if (!pointWidth.reportValidity()) return;
             options.push(pointInk.value,String(Math.round(pointWidth.valueAsNumber*100)));
           }
+          const label=$('pointLabel');
+          if (label.value!==label.dataset.saved) options.push('label='+label.value);
           result = await run('Updated data point', () => send('wb_point_fill', enc.encode(options.join('\n')),
             chartSheet, Number(seriesChoice.value), Number(points.value)));
         } else if (button.value === 'kind') {
