@@ -444,6 +444,7 @@ const CalcDisplay = (() => {
     const hasFittedCells = !!needsFullText(defaults.get('table-cell')) ||
       [...definitions.values()].some(definition => needsFullText(definition.props));
     return {
+      hasValidation: validations.size > 0,
       hasCustomValidation: [...validations.values()].some(v=>v.rule.startsWith('is-true-formula(')),
       sheets: sheetList, pivots, catalog,
       get hasReferencedConditions() { return hasReferencedConditions || catalog.conditional; },

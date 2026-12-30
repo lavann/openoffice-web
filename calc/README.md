@@ -659,7 +659,9 @@ workbooks with up to 250,000 populated cells. Paste up to 100,000 cells
 at once. Each custom rule sees all proposed values and their recalculated
 dependents. A Stop failure names the cell and rejects the entire paste.
 A warning or information alert offers one decision for the whole paste.
-Internal cell copies across custom rules still require plain-text input.
+Ordinary worksheet copies check the translated formulas and keep them
+as formulas. Use a regular copy for validated destinations instead of a cut
+or a filtered transfer.
 Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
 same comparison on the test cells but imported the validation as **Any**.
 Do not rely on that version to enforce a custom rule.
@@ -671,7 +673,9 @@ and fixed choices against the proposed data. A list or limit changed by
 the same paste takes effect before the other inputs are checked. Stop
 rules reject the entire block. A warning or information alert asks once
 for the block. Accepted changes undo as one step. These checks do not
-cover every internal cut, copy or Paste Special operation.
+cover cut, filtered transfers or Paste Special. The editor refuses these
+operations on validated destinations. Regular validated copies support
+up to 100,000 cells. Copy text with embedded tabs or newlines individually.
 
 ## Input help
 

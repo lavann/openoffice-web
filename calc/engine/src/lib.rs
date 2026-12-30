@@ -2144,6 +2144,16 @@ pub extern "C" fn wb_paste_special(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
 }
 
 #[no_mangle]
+pub extern "C" fn wb_copy_inputs(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    target:u32,dr1:u32,dc1:u32,dr2:u32,dc2:u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let data=w.borrow().copy_inputs(area(sheet,r1,c1,r2,c2),area(target,dr1,dc1,dr2,dc2))?;
+        out(data.into_bytes());
+        Ok(1)
+    }))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_copy_cells(
     sheet: u32,
     r1: u32,

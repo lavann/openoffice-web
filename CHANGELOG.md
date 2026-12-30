@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Check validation before a worksheet copy](calc/README.md#paste-into-validated-cells)
+  while preserving translated formulas, repeated blocks and undo.
+
 - [Validate pasted limits and lists](calc/README.md#paste-into-validated-cells)
   using the new source values before committing a multi-cell edit.
 
