@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SuPG0ZvzgI8y4ct0u1tvVBwNTaShXlCCrSGoB6KHl/c=' 'wasm-unsafe-eval'; style-src 'sha256-vnVufKvjJGdMKAf/JXeNGESCNwGrOphE0skUUBD7W4M='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-vhMAe9zmXTutpVzePZPHsunx7/rwwkuZKvxUIxn3Ma0=' 'wasm-unsafe-eval'; style-src 'sha256-LiLJgp9/fvTQm8FXApYkpsyZ5dz+FMjxH5QYJFk8wpE='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -201,6 +201,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #cellInfo { width:min(480px,94vw); }
 #cellInfoBody { display:grid; grid-template-columns:minmax(80px,30%) minmax(0,1fr); gap:0 12px; }
 #cellInfoBody dt, #cellInfoBody dd { margin:0; padding:9px 0; border-bottom:1px solid #dce6e0; overflow-wrap:anywhere; white-space:pre-wrap; }
+#cellInfoBody dd.outsideRule { font-weight:600; color:#a3261d; }
 #cellInfoBody dt { color:#215c48; font-weight:600; }
 #cellInfoBody .expression { font-family:Consolas,monospace; }
 #inspectCell { border:0; padding:0 8px; color:#146446; background:#f5f8f6; font:inherit; }
@@ -5828,7 +5829,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return labels;
   }
 
-  function describeCell(input, value, selection, comment, validation) {
+  async function validationState(r,c,cells) {
+    const rows=[{begin:r,end:r+1,visible:[[r,r+1]]}];
+    const audit={checked:0,skipped:0};
+    const invalid=await invalidCells(cells,rows,[{begin:c,end:c+1}],audit);
+    if (!audit.checked || audit.skipped) return 'Not checked';
+    return invalid.has(r*MAX_COL+c) ? 'Invalid data' : 'Within rule';
+  }
+
+  function describeCell(input, value, selection, comment, validation, state) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
     const address = (row, column) => colName(column) + (row + 1);
@@ -5845,6 +5854,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
       label.push(validation.helpTitle,validation.helpText);
     }
+    if (state==='Invalid data') label.push(state);
+    if (state==='Not checked') label.push('Validation not checked');
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
     const locked=cellLocked();
     if (locked) label.push('Locked');
@@ -5866,13 +5877,17 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       cell.setAttribute('aria-colindex', String(c + 1));
     }
     if (changed) cell.setAttribute('aria-label',description);
+    if (state==='Invalid data') {
+      if (cell.getAttribute('aria-invalid')!=='true') cell.setAttribute('aria-invalid','true');
+    }
+    else cell.removeAttribute('aria-invalid');
     if (cell.getAttribute('aria-readonly')!==String(locked)) cell.setAttribute('aria-readonly',String(locked));
     if (moved) {
       previous.replaceWith(row);
       scroller.setAttribute('aria-activedescendant',id);
     }
     if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,
-      images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
+      state==='Invalid data' || images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
   // Give users a stable, selectable reading surface independently of
@@ -5919,6 +5934,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const report=reportViews.find(v=>v && v.source===sheet && r>=v.r && r<=v.bottom && c>=v.c && c<=v.right);
     if (report) add('Pivot table',report.name);
     const {comment,validation}=cellDetails(r,c);
+    if (validation) {
+      const state=await validationState(r,c,cells);
+      if (version!==documentVersion || owner!==sheet || request!==activeRequest ||
+          editing || document.querySelector('dialog[open]')) return;
+      add('Rule check',state,state==='Invalid data'?'outsideRule':'');
+    }
     if (comment) add('Comment',comment);
     for (const image of anchoredImageLabels(r,c)) add('Picture',image);
     if (validation) {
@@ -6126,8 +6147,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           fbar.value = text;
           const key = sel.r * MAX_COL + sel.c;
           const active = new Map();
-          screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(() => {
-            if (request === activeRequest && !editing) describeCell(text, active.get(key)?.text, selection, comment, validation);
+          screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(async() => {
+            if (request!==activeRequest || editing) return;
+            const state=validation ? await validationState(sel.r,sel.c,active) : null;
+            if (request === activeRequest && !editing) describeCell(text, active.get(key)?.text, selection, comment, validation,state);
           });
           inputReady = true;
         }
