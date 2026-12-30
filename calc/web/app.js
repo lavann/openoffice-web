@@ -362,6 +362,26 @@
   }
 
   const sheetViews = new Map();
+  const viewDialog = $('viewDialog');
+  $('viewOptions').onclick = async () => {
+    if (!info) return;
+    await finishEdit();
+    $('showGrid').checked = info.showGrid;
+    $('showZeros').checked = info.showZeros;
+    viewDialog.showModal();
+  };
+  $('viewCancel').onclick = () => viewDialog.close();
+  $('viewForm').onsubmit = async event => {
+    event.preventDefault();
+    const grid = $('showGrid').checked, zeros = $('showZeros').checked;
+    viewDialog.close();
+    if (grid !== info.showGrid || zeros !== info.showZeros) {
+      await call('wb_display_options', Number(grid), Number(zeros));
+      await refresh();
+      say('Workbook display updated.');
+    }
+    scroller.focus();
+  };
   let magnification = 1;
   function zoomSheet(percent, reveal = true) {
     percent = clamp(Math.round(percent), 20, 400);
@@ -977,12 +997,15 @@
       ctx.fillStyle = 'rgba(26,115,232,0.10)';
       ctx.fillRect(x, y, cw, ch);
     }
-    ctx.lineWidth = active ? 2 : 1;
-    ctx.strokeStyle = active ? '#1a73e8' : '#e4e4e4';
-    ctx.strokeRect(x + (active ? 1 : 0.5), y + (active ? 1 : 0.5), cw - (active ? 1 : 0), ch - (active ? 1 : 0));
+    if (active || info.showGrid) {
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.strokeStyle = active ? '#1a73e8' : '#e4e4e4';
+      ctx.strokeRect(x + (active ? 1 : 0.5), y + (active ? 1 : 0.5), cw - (active ? 1 : 0), ch - (active ? 1 : 0));
+    }
     if (!cell || cw <= 2 || ch <= 2) return;
 
     const { kind, raw, text } = cell;
+    if (!info.showZeros && kind === 'n' && raw !== '' && Number(raw) === 0) return;
     const formatted = display?.formatted(appearance, raw, kind, text, info.nullDate);
     let shown = formatted?.text ?? text;
     if (!shown) return;

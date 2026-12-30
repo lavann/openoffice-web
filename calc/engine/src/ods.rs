@@ -145,6 +145,13 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
         .and_then(|text| read_profile(text.trim_start_matches('\u{feff}')).ok())
         .is_some_and(|(enabled, _)| enabled);
     let mut loaded = parse_content(text,std::str::from_utf8(&styles).unwrap_or(""),profile)?;
+    if let Some(settings) = pkg.read("settings.xml", MAX_XML)? {
+        if let Ok(raw) = std::str::from_utf8(&settings) {
+            if let Ok(display) = display_settings(raw.trim_start_matches('\u{feff}')) {
+                loaded.wb.display_options = display.values;
+            }
+        }
+    }
     if text.contains("<table:tracked-changes") {
         load_tracked_edits(text, &mut loaded.wb)?;
     }
@@ -3845,13 +3852,80 @@ fn patch_pane_settings(xml: &str, wb: &Workbook) -> Result<String,String> {
     Err("Cannot safely change this saved view. Undo the pane change to save.".into())
 }
 
+// OpenOffice stores these booleans in the document configuration, not in
+// the current cursor or pane. Limit replacement to that configuration set.
+struct DisplaySettings {
+    values: (bool, bool),
+    set: Option<std::ops::Range<usize>>,
+    entries: Vec<std::ops::Range<usize>>,
+}
+
+fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
+    let mut result = DisplaySettings { values: (true, true), set: None, entries: Vec::new() };
+    let mut reader = Reader::new(xml);
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name: "config:config-item-set", attrs, empty } = event else { continue };
+        if xml::attr(attrs, "config:name").as_deref() != Some("ooo:configuration-settings") { continue; }
+        let start = xml[..reader.pos()].rfind('<').ok_or("Missing configuration start.")?;
+        if !empty {
+            while let Some(item) = reader.next()? {
+                match item {
+                    Ev::Start { name, attrs, empty } => {
+                        let body = reader.pos();
+                        let at = xml[..body].rfind('<').ok_or("Missing setting start.")?;
+                        if !empty { reader.skip()?; }
+                        if name != "config:config-item" { continue; }
+                        let key = xml::attr(attrs, "config:name");
+                        let value = match key.as_deref() {
+                            Some("ShowGrid") => &mut result.values.0,
+                            Some("ShowZeroValues") => &mut result.values.1,
+                            _ => continue,
+                        };
+                        *value = !matches!(element_body(xml,body,reader.pos(),empty).trim(),"false"|"0");
+                        result.entries.push(at..reader.pos());
+                    }
+                    Ev::End { name: "config:config-item-set" } => break,
+                    _ => {}
+                }
+            }
+        }
+        result.set = Some(start..reader.pos());
+        break;
+    }
+    Ok(result)
+}
+
+fn save_display_settings(xml: &str, options: (bool, bool)) -> Result<String,String> {
+    let xml = xml.trim_start_matches('\u{feff}');
+    let existing = display_settings(xml)?;
+    let mut items = String::new();
+    for (key, value) in [("ShowGrid", options.0), ("ShowZeroValues", options.1)] {
+        items.push_str(&format!(r#"<config:config-item config:name="{key}" config:type="boolean">{value}</config:config-item>"#));
+    }
+    let mut out = xml.to_string();
+    if let Some(range) = existing.set {
+        let section = &xml[range.clone()];
+        if section.ends_with("/>") {
+            out.replace_range(range.end-2..range.end, &format!(">{items}</config:config-item-set>"));
+        } else {
+            let end = section.rfind("</config:config-item-set>").ok_or("Incomplete view settings.")?;
+            out.insert_str(range.start + end, &items);
+            for row in existing.entries.into_iter().rev() { out.replace_range(row, ""); }
+        }
+    } else {
+        let end = xml.rfind("</office:settings>").ok_or("Cannot update this document's view settings.")?;
+        out.insert_str(end, &format!(r#"<config:config-item-set xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:ooo="http://openoffice.org/2004/office" config:name="ooo:configuration-settings">{items}</config:config-item-set>"#));
+    }
+    Ok(out)
+}
+
 fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     let mut tables = String::new();
     for (index,sheet) in wb.sheets.iter().enumerate() {
         let (rows,columns) = wb.pane_edits.get(&(index as u16)).copied().unwrap_or((sheet.frozen_rows,sheet.frozen_columns));
         if rows != 0 || columns != 0 { tables.push_str(&pane_table(&sheet.name,rows,columns)); }
     }
-    if tables.is_empty() {
+    if tables.is_empty() && wb.display_edit.is_none() && wb.display_options == (true,true) {
         return None;
     }
     let mut settings = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -3865,6 +3939,10 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     settings.push_str(&tables);
     settings.push_str("</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed>\
         </config:config-item-set></office:settings></office:document-settings>");
+    let options = wb.display_edit.unwrap_or(wb.display_options);
+    if options != (true,true) {
+        settings = save_display_settings(&settings, options).expect("generated display settings");
+    }
     Some(settings)
 }
 
@@ -7297,7 +7375,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     if !named.is_empty() && !styles.contains("</office:styles>") && !styles.contains("<office:styles/>") {
         return Err("This file lacks a writable named style section for conditional formatting.".into());
     }
-    let new_view = if !wb.pane_edits.is_empty() && !pkg.names().any(|n| n=="settings.xml") {
+    let new_view = if (!wb.pane_edits.is_empty() || wb.display_edit.is_some()) && !pkg.names().any(|n| n=="settings.xml") {
         frozen_view_settings(wb)
     } else { None };
     if new_view.is_some() && !pkg.names().any(|name| name=="META-INF/manifest.xml") {
@@ -7313,12 +7391,16 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     for name in pkg.names() {
         let data = match name {
             "meta.xml" => saved_metadata(pkg.read(name, MAX_XML)?.unwrap_or_default(), wb.openoffice_417)?,
-            "settings.xml" if !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
+            "settings.xml" if wb.display_edit.is_some() || !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let xml = std::str::from_utf8(&bytes).map_err(|_| "The saved view is not UTF-8.")?;
                 let xml=rename_sheet_parts(xml,wb,true,false)?;
-                if wb.pane_edits.is_empty() { xml.into_owned().into_bytes() }
-                else { patch_pane_settings(&xml, wb)?.into_bytes() }
+                let mut settings = if wb.pane_edits.is_empty() { xml.into_owned() }
+                    else { patch_pane_settings(&xml, wb)? };
+                if let Some(options) = wb.display_edit {
+                    settings = save_display_settings(&settings, options)?;
+                }
+                settings.into_bytes()
             }
             "styles.xml" if !named.is_empty() || !wb.original_titles.is_empty() => {
                 let titles=rename_sheet_parts(styles,wb,false,false)?;

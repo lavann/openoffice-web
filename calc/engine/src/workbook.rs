@@ -875,6 +875,7 @@ impl SubtotalSettings {
 // One undoable step.
 enum Step {
     CalculationProfile(bool),
+    DisplayOptions(Option<(bool, bool)>),
     Cells(Vec<Change>),
     Group(Vec<Step>),
     SubtotalSettings(Vec<SubtotalSettings>),
@@ -1042,6 +1043,9 @@ pub(crate) struct TrackedEdit {
 
 pub struct Workbook {
     pub openoffice_417: bool,
+    // (grid lines, zero values). Retain imported defaults separately for undo.
+    pub display_options: (bool, bool),
+    pub display_edit: Option<(bool, bool)>,
     pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
     pub formulas: Vec<FCell>,
@@ -1170,6 +1174,8 @@ impl Workbook {
             volatile: BTreeSet::new(),
             now: 0.0,
             openoffice_417: false,
+            display_options: (true, true),
+            display_edit: None,
             case_sensitive: true,
             criteria_pattern: CriteriaPattern::RegularExpression,
             criteria_whole_cell: true,
@@ -3429,6 +3435,15 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn set_display_options(&mut self, grid: bool, zeros: bool) {
+        let options = (grid, zeros);
+        if self.display_edit.unwrap_or(self.display_options) == options { return; }
+        self.undo.push(Step::DisplayOptions(self.display_edit));
+        self.display_edit = (options != self.display_options).then_some(options);
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+    }
+
     /// Switch the interpretation of existing formula calls, without editing their text.
     pub fn set_openoffice_417(&mut self, enabled: bool) -> usize {
         if self.openoffice_417 == enabled { return 0; }
@@ -3604,6 +3619,9 @@ impl Workbook {
                     };
                 }
                 (Step::ColumnVisibility(changes),0)
+            }
+            Step::DisplayOptions(before) => {
+                (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before)), 0)
             }
             Step::CalculationProfile(before) => {
                 let previous = std::mem::replace(&mut self.openoffice_417, before);

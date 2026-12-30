@@ -529,6 +529,8 @@ pub extern "C" fn wb_info() {
             s.push('}');
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        let (grid, zeros) = wb.display_edit.unwrap_or(wb.display_options);
+        s.push_str(&format!(",\"showGrid\":{grid},\"showZeros\":{zeros}"));
         if wb.openoffice_417 { s.push_str(",\"openOffice417\":true"); }
         if portable::needs_copy(&wb) {s.push_str(",\"portableCopy\":true");}
         if !wb.tracked_edits.is_empty() {
@@ -2223,6 +2225,12 @@ pub extern "C" fn wb_recalc() -> i32 {
         sync_now(&mut wb);
         wb.recalc().min(i32::MAX as usize) as i32
     })
+}
+
+#[no_mangle]
+pub extern "C" fn wb_display_options(grid: u32, zeros: u32) -> i32 {
+    WB.with(|w| w.borrow_mut().set_display_options(grid != 0, zeros != 0));
+    0
 }
 
 #[no_mangle]
