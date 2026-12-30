@@ -19,6 +19,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Download an OpenOffice copy](calc/README.md#openoffice-copy) with
+  recalculating BESSELK equivalents while retaining the original workbook.
+
 - Convert ASCII and katakana widths, extract byte-oriented text, apply ROT13,
   and create formatted text with FIXED and US-dollar DOLLAR.
 - Read single-cell DDE caches offline. External requests stay disabled.

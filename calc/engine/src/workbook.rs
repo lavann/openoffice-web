@@ -2027,6 +2027,15 @@ impl Workbook {
     }
 
     // Sets a cell without recalculating or closing the undo step. Use `finish_edit` afterwards.
+    pub(crate) fn replace_for_copy(&mut self, sheet:u16, row:u32, col:u32, expr:Expr, fmt:Fmt) -> Result<(),String>{
+        self.check_editable(sheet,row,col)?;
+        self.check_array_edit(Area {sheet,r1:row,c1:col,r2:row,c2:col})?;
+        self.record(sheet,row,col);
+        self.put_formula(sheet,row,col,expr,None,fmt,None);
+        self.pending.push((sheet,row,col));
+        Ok(())
+    }
+
     pub fn set_deferred(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<(), String> {
         self.check_input_cell(sheet, row, col)?;
         self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row, c2: col })?;

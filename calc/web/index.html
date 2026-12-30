@@ -29,6 +29,10 @@
         <button id="recalculate" type="button" title="Recalculate every formula (Ctrl+Shift+F9)">Recalculate all</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="compatibilityLabel">
+      <span class="tool-label" id="compatibilityLabel">Compatibility</span>
+      <div class="tool-row"><button id="compatibleCopy" type="button" hidden>OpenOffice copy…</button></div>
+    </div>
     <div class="tool-card" role="group" aria-labelledby="formatTools" id="formatCard">
       <div class="format-heading"><span class="tool-label" id="formatTools">Format</span>
         <button id="cellStyles" type="button" title="Create and edit shared cell styles">Styles…</button>
@@ -236,6 +240,19 @@
       <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
+  </form>
+</dialog>
+<dialog class="author" id="compatibleDialog" aria-labelledby="compatibleTitle">
+  <form id="compatibleForm">
+    <h2 id="compatibleTitle">OpenOffice copy</h2>
+    <p>Download a separate ODS for OpenOffice 4.1.17. It uses live worksheet
+      calculations for BESSELK to avoid rounding differences.</p>
+    <p>The copy adds a visible <strong>HartCalculations</strong> sheet.
+      Keep it with the workbook so formulas recalculate as inputs change.
+      Normal Save keeps your original formulas.</p>
+    <p id="compatibleStatus" role="status"></p>
+    <footer><button type="button" id="compatibleCancel">Cancel</button>
+      <button type="submit" id="compatibleDownload" class="primary">Download copy</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="excelDialog" aria-labelledby="excelTitle">
