@@ -24,6 +24,19 @@ function comparePivotParts(left, right, directions = [], manual = [], leftValues
   return 0;
 }
 
+// Page choices are stored as text in the pivot definition. The
+// corresponding heading in the result keeps its numeric cell type.
+function pageKey(cell) {
+  if (cell?.kind==='t') return cell.text;
+  if (cell?.kind==='n') {
+    if (cell.raw!==undefined && cell.raw!=='') return cell.raw;
+    if (Number.isFinite(cell.number)) return String(cell.number);
+  }
+  return null;
+}
+const pageOrder=(a,b)=>a.trim() && b.trim() && Number.isFinite(Number(a)) && Number.isFinite(Number(b))
+  ? Number(a)-Number(b) || comparePivotLabels(a,b) : comparePivotLabels(a,b);
+
 const pivotPartsKey = parts => JSON.stringify(parts.map(({ text, number }) => [text, number]));
 const samePivotPart = (left, right) => left.text === right.text && left.number === right.number;
 
@@ -213,7 +226,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   let axisIndices = new Set();
   const canEditPivotFields = !!preset?.writePivot && preset.defaultAxisLayout && !preset.page;
   const pageColumn = $('pivotPageColumn'), pageSelect = $('pivotPageValue');
-  let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null;
+  let pageName = preset?.page?.name || '', selectedPage = preset?.page?.selected ?? null, numericPage=false;
   $('pivotPageColumnLabel').hidden = !preset?.writePivot || !!multiAxis;
   pageSelect.replaceChildren(new Option('All items', ''));
   if (selectedPage !== null) pageSelect.add(new Option(selectedPage, selectedPage, false, true));
@@ -495,6 +508,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     $('pivotSwap').hidden = pivotIndex < 0 || !!multiAxis || group.disabled || pivot.disabled;
     const totals = pivotIndex >= 0 ? selectedTotals() : null;
     const pageIndex = pageName ? headings.indexOf(pageName) : -1;
+    let numberSelected=false;
     previous.disabled = next.disabled = exportChart.disabled = exportPivot.disabled = exportOds.disabled = download.disabled = true;
     filterButton.disabled = copyButton.disabled = applyPivot.disabled = true;
     insertButton.disabled = true;
@@ -517,7 +531,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         if (run !== generation) return;
       }
       const member = row[pageIndex];
-      const textMember = member?.kind === 't' && member.text;
+      const textMember=pageKey(member);
+      if (textMember===selectedPage && member?.kind==='n') numberSelected=true;
       if (textMember) pageItems.add(textMember);
       const matches = matchesRow(row) && (selectedPage === null || textMember === selectedPage);
       if (applyFilter) mask.push(matches ? '1' : '0');
@@ -549,9 +564,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       addPivotObservation(groupStats.get(category), row[valueIndex]);
     }
     if (run !== generation) return;
+    numericPage=numberSelected;
     if (pageIndex >= 0) {
       if (selectedPage !== null) pageItems.add(selectedPage);
-      pageSelect.replaceChildren(new Option('All items', ''), ...[...pageItems].sort().map(item => new Option(item, item)));
+      pageSelect.replaceChildren(new Option('All items', ''), ...[...pageItems].sort(pageOrder).map(item => new Option(item, item)));
       pageSelect.value = selectedPage ?? '';
     }
     currentMask = mask.join('');
@@ -636,7 +652,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const details=new WeakMap();
     const drill = grouped && pivotIndex>=0 ? {
       fullText, axes:multiAxis, group:groupIndex, pivot:pivotIndex,
-      matches: row=>matchesRow(row) && (selectedPage===null || (row[pageIndex]?.kind==='t' && row[pageIndex].text===selectedPage)),
+      matches: row=>matchesRow(row) && (selectedPage===null || pageKey(row[pageIndex])===selectedPage),
       columns:shownColumns.map(col=>new Set(multiAxis ? col.keys || [col.key] : [col])),
     } : null;
     for (const row of axisRows || orderedGroups) {
@@ -749,7 +765,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const changedPrimary = multiAxis && (Number(group.value) !== preset.indices[0] || Number(pivot.value) !== preset.indices[1]);
       const changedSecond = second.some((value, index) => value !== savedSecond[index]);
       const extraFields = changedPrimary || changedSecond ? second.map(index => headings[index] || '') : null;
-      await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage,
+      await preset.writePivot({ headers, rows: output, method: operation.value, fields: pivotLayout(), pageName, selectedPage, numericPage,
         axisColumns, axisRows, extraFields, grandTotals: selectedTotals() },
         () => generation === run);
       if (generation === run) dialog.close();
