@@ -25,6 +25,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Point to a cell or drag a range](calc/README.md#point-to-a-formula-range)
+  while composing a formula in the grid or formula bar.
+
 - [Cycle formula references](calc/README.md#cycle-reference-anchors)
   between absolute, mixed and relative addresses with Shift+F4.
 
