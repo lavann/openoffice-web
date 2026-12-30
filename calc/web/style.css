@@ -234,6 +234,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .swatch input::-webkit-color-swatch-wrapper { padding: 0; }
 .swatch input::-webkit-color-swatch { border: 1px solid #0002; }
 .author { padding: 20px; border: 1px solid #c4d4cc; border-radius: 14px; color: #20362c; width: min(610px, 95vw); max-height: 94dvh; box-shadow: 0 12px 50px #122b2130; }
+#combineForm label { display: grid; gap: 5px; margin-top: 12px; }
+#combineSources { resize: vertical; font: inherit; border: 1px solid #c7d5cf; border-radius: 5px; padding: 8px; }
+#combineStatus { color: #9b2d18; }
 .author::backdrop { background: #152e274d; }
 .author h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; margin: 0 0 14px; }
 .author small { font-size: 12px; color: #26674d; border-radius: 5px; background: #e8f4ed; padding: 3px 8px; }

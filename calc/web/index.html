@@ -77,6 +77,7 @@
       <span class="tool-label" id="analysisTools">Analysis</span>
       <div class="tool-row">
         <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
+        <button id="consolidate" type="button" title="Combine matching cells across ranges">Consolidate</button>
         <button id="subtotals" type="button" title="Insert live subtotals in the selected table">Subtotals</button>
       </div>
       <div class="tool-row">
@@ -214,6 +215,26 @@
       <button id="replaceOne" type="button">Replace</button><button id="replaceAll" type="button">Replace all</button>
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
+  </form>
+</dialog>
+<dialog id="combineDialog" class="author" aria-labelledby="combineTitle">
+  <form id="combineForm">
+    <h2 id="combineTitle">Consolidate by position</h2>
+    <label>Source ranges, one per line
+      <textarea id="combineSources" rows="4" placeholder="A1:B5&#10;Sheet2.A1:B5" required maxlength="8192" spellcheck="false"></textarea>
+    </label>
+    <label>Function
+      <select id="combineFunction">
+        <option value="SUM">Sum</option><option value="AVERAGE">Average</option>
+        <option value="MIN">Minimum</option><option value="MAX">Maximum</option>
+        <option value="COUNT">Count numbers</option><option value="PRODUCT">Product</option>
+      </select>
+    </label>
+    <label>First result cell on this sheet <input id="combineTarget" placeholder="D1" required></label>
+    <p>Use equally sized ranges. Each result links to its source cells and updates when they change.</p>
+    <p role="status" id="combineStatus"></p>
+    <footer><button type="button" id="combineCancel">Cancel</button>
+      <button id="combineApply" class="primary">Consolidate</button></footer>
   </form>
 </dialog>
 <dialog id="goalDialog" class="author" aria-labelledby="goalTitle">
