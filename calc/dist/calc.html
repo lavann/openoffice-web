@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-m1sz3g2k6kK6xoG75iXLSq32MIPPaUeSLcJvB1xflv8=' 'wasm-unsafe-eval'; style-src 'sha256-Kt90D/SOmaQMH8RV0M9V+MqCIILb1VZHYDHfCleCugk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-vqfj+R6vMeKXDkgGDXyqr+R0PFNTvZFNjQ6EXCnv9jQ=' 'wasm-unsafe-eval'; style-src 'sha256-goHVnb+fryRwGdRLcDseslr85Iw1wMCl3QgSa2Hb3tI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -168,6 +168,27 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #status {
   display: flex; justify-content: space-between; gap: 16px; padding: 4px 10px;
   background: #f5f5f5; border-top: 1px solid #d9d9d9; min-height: 26px;
+}
+#zoomTools { display: flex; gap: 3px; align-items: center; flex: none; order: 1; }
+#zoomTools button {
+  padding: 0 4px; min-width: 21px; height: 22px;
+  font: inherit; border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: #304039;
+}
+#zoomTools button:hover { background: #e2f0e8; border-color: #91b7a1; }
+#zoomTools button:disabled { color: #858f89; }
+#zoomRange { width: 92px; margin: 0; accent-color: #167451; }
+#zoomPercent { font-variant-numeric: tabular-nums; width: 51px; }
+#zoomDialog { width: min(340px, 93vw); }
+#zoomDialog .controls { margin-top: 12px; }
+#zoomAmount { width: 90px; }
+@media (max-width: 1120px) {
+  #zoomRange { display: none; }
+}
+@media (max-width: 670px) {
+  #zoomTools #zoomLess, #zoomTools #zoomMore { display: none; }
+  #status { gap: 6px; }
+  #msg { min-width: 0; overflow-wrap: anywhere; }
 }
 #msg.error { color: #b3261e; }
 #agg {
@@ -689,6 +710,19 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="zoomDialog" aria-labelledby="zoomTitle">
+  <form id="zoomForm">
+    <h2 id="zoomTitle">Worksheet zoom</h2>
+    <label>Zoom (%) <input type="number" id="zoomAmount" min="20" max="400" step="1" required></label>
+    <div class="controls">
+      <button id="zoomNormal" type="button">100%</button>
+      <button id="zoomFit" type="button">Fit selection</button>
+    </div>
+    <p>Zoom changes this sheet in the current session. It leaves print size and saved cell dimensions unchanged.</p>
+    <footer><button type="button" id="zoomCancel">Cancel</button>
+      <button type="submit" class="primary" id="zoomApply">Apply</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="sheetPrint" aria-labelledby="printHeading">
   <h2 id="printHeading">Print preview</h2>
   <div class="checks">
@@ -1448,6 +1482,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 <footer id="status">
   <span id="msg">Loading&hellip;</span>
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
+  <div id="zoomTools" role="group" aria-label="Sheet zoom">
+    <button type="button" id="zoomLess" aria-label="Zoom out" title="Zoom out">−</button>
+    <input id="zoomRange" type="range" aria-label="Worksheet zoom" min="20" max="400" value="100">
+    <button type="button" id="zoomMore" aria-label="Zoom in" title="Zoom in">+</button>
+    <button type="button" id="zoomPercent" aria-haspopup="dialog" title="Zoom options">100%</button>
+  </div>
   <button id="agg" type="button" aria-haspopup="dialog" disabled></button>
 </footer>
 <input type="file" id="file" accept=".ods,.ots,.xlsx,.csv,.tsv,.txt,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
@@ -4239,8 +4279,62 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   const sheetViews = new Map();
+  let magnification = 1;
+  function zoomSheet(percent, reveal = true) {
+    percent = clamp(Math.round(percent), 20, 400);
+    magnification = percent / 100;
+    $('gridwrap').style.zoom = magnification;
+    $('zoomRange').value = percent;
+    $('zoomRange').setAttribute('aria-valuetext', percent + '%');
+    $('zoomPercent').textContent = percent + '%';
+    $('zoomPercent').setAttribute('aria-label', 'Worksheet zoom ' + percent + '%');
+    $('zoomLess').disabled = percent === 20;
+    $('zoomMore').disabled = percent === 400;
+    if (reveal && info) {
+      ensureVisible(sel.r, sel.c);
+      placeEditor();
+      placeFillGrip();
+    }
+  }
+  $('zoomLess').onclick = () => zoomSheet(magnification * 100 - 10);
+  $('zoomMore').onclick = () => zoomSheet(magnification * 100 + 10);
+  $('zoomRange').oninput = event => zoomSheet(Number(event.target.value));
+  const zoomDialog = $('zoomDialog'), zoomAmount = $('zoomAmount');
+  $('zoomPercent').onclick = async () => {
+    await finishEdit();
+    zoomAmount.value = Math.round(magnification * 100);
+    $('zoomFit').disabled = sel.r === sel.r2 && sel.c === sel.c2;
+    zoomDialog.showModal();
+    zoomAmount.select();
+  };
+  $('zoomCancel').onclick = () => zoomDialog.close();
+  $('zoomNormal').onclick = () => { zoomAmount.value = 100; };
+  $('zoomFit').onclick = () => {
+    const b = box();
+    const width = columnEdges[b.c2 + 1] - columnEdges[b.c1];
+    const height = rowOffset(b.r2 + 1) - rowOffset(b.r1);
+    const fixedWidth = b.c1 >= freezeCols ? pinX() : headW;
+    const fixedHeight = b.r1 >= freezeRows ? pinY() : HEAD_H;
+    zoomAmount.value = clamp(Math.floor(100 * magnification * Math.min(
+      (scroller.clientWidth - 6) / (fixedWidth + width),
+      (scroller.clientHeight - 6) / (fixedHeight + height))), 20, 400);
+    zoomAmount.dataset.fit = zoomAmount.value;
+  };
+  $('zoomForm').onsubmit = event => {
+    event.preventDefault();
+    const fit = zoomAmount.dataset.fit === zoomAmount.value;
+    zoomDialog.close();
+    if (fit) {
+      const b = box();
+      left = Math.max(0, b.c1 - freezeCols);
+      top = Math.max(0, b.r1 - freezeRows);
+    }
+    zoomSheet(zoomAmount.valueAsNumber);
+    scroller.focus();
+  };
+  zoomDialog.addEventListener('close', () => { delete zoomAmount.dataset.fit; });
   function rememberSheet() {
-    sheetViews.set(sheet, { selection: { ...sel }, top, left,
+    sheetViews.set(sheet, { selection: { ...sel }, top, left, magnification,
       lines: JSON.stringify(info.lineOps.filter(op => op[0] === sheet)) });
   }
   async function activateSheet(index, focusTab = false) {
@@ -4251,6 +4345,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       rememberSheet();
       sheet = index;
       const saved = sheetViews.get(index);
+      zoomSheet((saved?.magnification ?? 1) * 100, false);
       const restore = saved && saved.lines === JSON.stringify(info.lineOps.filter(op => op[0] === index));
       sel = restore ? { ...saved.selection } : { r:0, c:0, r2:0, c2:0 };
       top = left = 0;
@@ -4862,7 +4957,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   async function draw() {
     const request = drawRequest;
     drawQueued = false;
-    const dpr = window.devicePixelRatio || 1, w = scroller.clientWidth, h = scroller.clientHeight;
+    const dpr = (window.devicePixelRatio || 1) * magnification, w = scroller.clientWidth, h = scroller.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -5831,7 +5926,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   function cellAt(e) {
-    const b = scroller.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    const b = scroller.getBoundingClientRect(), x = (e.clientX - b.left) / magnification, y = (e.clientY - b.top) / magnification;
     if (x >= scroller.clientWidth || y >= scroller.clientHeight) return null;
     const c = colAt(Math.max(x, headW));
     // Within a few pixels of a column's right edge, in the header: that edge can be dragged.
@@ -5873,7 +5968,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     if (frameDrag) { drawFrameGuide(e); return; }
     if (resizing) {
-      const x = e.clientX - scroller.getBoundingClientRect().left;
+      const x = (e.clientX - scroller.getBoundingClientRect().left) / magnification;
       widths.set(sheet + ':' + resizing.c, clamp(Math.round(resizing.w + x - resizing.x), 24, 800));
       updateWidths();
       placeEditor();
@@ -6401,6 +6496,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   async function reset(name) {
     sheetViews.clear();
+    zoomSheet(100, false);
     spokenSheet = undefined;
     stopRecovery();
     fileName = name;
@@ -7664,7 +7760,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   function frameHit(e) {
     if (editing || !info || info.sheets[sheet].protected || freezeRows || freezeCols) return;
     const b=scroller.getBoundingClientRect();
-    const x=e.clientX-b.left, y=e.clientY-b.top;
+    const x=(e.clientX-b.left)/magnification, y=(e.clientY-b.top)/magnification;
     if (x<headW || y<HEAD_H) return;
     for (const obj of chartObjects(sheet).reverse()) {
       const f=obj.placement;
@@ -7679,7 +7775,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   function drawFrameGuide(e) {
     const drag=frameDrag, f=drag.obj.placement;
-    const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+    const dx=(e.clientX-drag.x)/magnification, dy=(e.clientY-drag.y)/magnification;
     const x=clamp(f.x+(drag.size?0:dx),0,10000*mmToPixel);
     const y=clamp(f.y+(drag.size?0:dy),0,10000*mmToPixel);
     const width=clamp(f.width+(drag.size?dx:0),12*mmToPixel,2000*mmToPixel);

@@ -362,8 +362,62 @@
   }
 
   const sheetViews = new Map();
+  let magnification = 1;
+  function zoomSheet(percent, reveal = true) {
+    percent = clamp(Math.round(percent), 20, 400);
+    magnification = percent / 100;
+    $('gridwrap').style.zoom = magnification;
+    $('zoomRange').value = percent;
+    $('zoomRange').setAttribute('aria-valuetext', percent + '%');
+    $('zoomPercent').textContent = percent + '%';
+    $('zoomPercent').setAttribute('aria-label', 'Worksheet zoom ' + percent + '%');
+    $('zoomLess').disabled = percent === 20;
+    $('zoomMore').disabled = percent === 400;
+    if (reveal && info) {
+      ensureVisible(sel.r, sel.c);
+      placeEditor();
+      placeFillGrip();
+    }
+  }
+  $('zoomLess').onclick = () => zoomSheet(magnification * 100 - 10);
+  $('zoomMore').onclick = () => zoomSheet(magnification * 100 + 10);
+  $('zoomRange').oninput = event => zoomSheet(Number(event.target.value));
+  const zoomDialog = $('zoomDialog'), zoomAmount = $('zoomAmount');
+  $('zoomPercent').onclick = async () => {
+    await finishEdit();
+    zoomAmount.value = Math.round(magnification * 100);
+    $('zoomFit').disabled = sel.r === sel.r2 && sel.c === sel.c2;
+    zoomDialog.showModal();
+    zoomAmount.select();
+  };
+  $('zoomCancel').onclick = () => zoomDialog.close();
+  $('zoomNormal').onclick = () => { zoomAmount.value = 100; };
+  $('zoomFit').onclick = () => {
+    const b = box();
+    const width = columnEdges[b.c2 + 1] - columnEdges[b.c1];
+    const height = rowOffset(b.r2 + 1) - rowOffset(b.r1);
+    const fixedWidth = b.c1 >= freezeCols ? pinX() : headW;
+    const fixedHeight = b.r1 >= freezeRows ? pinY() : HEAD_H;
+    zoomAmount.value = clamp(Math.floor(100 * magnification * Math.min(
+      (scroller.clientWidth - 6) / (fixedWidth + width),
+      (scroller.clientHeight - 6) / (fixedHeight + height))), 20, 400);
+    zoomAmount.dataset.fit = zoomAmount.value;
+  };
+  $('zoomForm').onsubmit = event => {
+    event.preventDefault();
+    const fit = zoomAmount.dataset.fit === zoomAmount.value;
+    zoomDialog.close();
+    if (fit) {
+      const b = box();
+      left = Math.max(0, b.c1 - freezeCols);
+      top = Math.max(0, b.r1 - freezeRows);
+    }
+    zoomSheet(zoomAmount.valueAsNumber);
+    scroller.focus();
+  };
+  zoomDialog.addEventListener('close', () => { delete zoomAmount.dataset.fit; });
   function rememberSheet() {
-    sheetViews.set(sheet, { selection: { ...sel }, top, left,
+    sheetViews.set(sheet, { selection: { ...sel }, top, left, magnification,
       lines: JSON.stringify(info.lineOps.filter(op => op[0] === sheet)) });
   }
   async function activateSheet(index, focusTab = false) {
@@ -374,6 +428,7 @@
       rememberSheet();
       sheet = index;
       const saved = sheetViews.get(index);
+      zoomSheet((saved?.magnification ?? 1) * 100, false);
       const restore = saved && saved.lines === JSON.stringify(info.lineOps.filter(op => op[0] === index));
       sel = restore ? { ...saved.selection } : { r:0, c:0, r2:0, c2:0 };
       top = left = 0;
@@ -985,7 +1040,7 @@
   async function draw() {
     const request = drawRequest;
     drawQueued = false;
-    const dpr = window.devicePixelRatio || 1, w = scroller.clientWidth, h = scroller.clientHeight;
+    const dpr = (window.devicePixelRatio || 1) * magnification, w = scroller.clientWidth, h = scroller.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -1954,7 +2009,7 @@
   }
 
   function cellAt(e) {
-    const b = scroller.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    const b = scroller.getBoundingClientRect(), x = (e.clientX - b.left) / magnification, y = (e.clientY - b.top) / magnification;
     if (x >= scroller.clientWidth || y >= scroller.clientHeight) return null;
     const c = colAt(Math.max(x, headW));
     // Within a few pixels of a column's right edge, in the header: that edge can be dragged.
@@ -1996,7 +2051,7 @@
     }
     if (frameDrag) { drawFrameGuide(e); return; }
     if (resizing) {
-      const x = e.clientX - scroller.getBoundingClientRect().left;
+      const x = (e.clientX - scroller.getBoundingClientRect().left) / magnification;
       widths.set(sheet + ':' + resizing.c, clamp(Math.round(resizing.w + x - resizing.x), 24, 800));
       updateWidths();
       placeEditor();
@@ -2524,6 +2579,7 @@
 
   async function reset(name) {
     sheetViews.clear();
+    zoomSheet(100, false);
     spokenSheet = undefined;
     stopRecovery();
     fileName = name;
@@ -3787,7 +3843,7 @@
   function frameHit(e) {
     if (editing || !info || info.sheets[sheet].protected || freezeRows || freezeCols) return;
     const b=scroller.getBoundingClientRect();
-    const x=e.clientX-b.left, y=e.clientY-b.top;
+    const x=(e.clientX-b.left)/magnification, y=(e.clientY-b.top)/magnification;
     if (x<headW || y<HEAD_H) return;
     for (const obj of chartObjects(sheet).reverse()) {
       const f=obj.placement;
@@ -3802,7 +3858,7 @@
   }
   function drawFrameGuide(e) {
     const drag=frameDrag, f=drag.obj.placement;
-    const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+    const dx=(e.clientX-drag.x)/magnification, dy=(e.clientY-drag.y)/magnification;
     const x=clamp(f.x+(drag.size?0:dx),0,10000*mmToPixel);
     const y=clamp(f.y+(drag.size?0:dy),0,10000*mmToPixel);
     const width=clamp(f.width+(drag.size?dx:0),12*mmToPixel,2000*mmToPixel);

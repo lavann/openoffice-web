@@ -198,6 +198,19 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="zoomDialog" aria-labelledby="zoomTitle">
+  <form id="zoomForm">
+    <h2 id="zoomTitle">Worksheet zoom</h2>
+    <label>Zoom (%) <input type="number" id="zoomAmount" min="20" max="400" step="1" required></label>
+    <div class="controls">
+      <button id="zoomNormal" type="button">100%</button>
+      <button id="zoomFit" type="button">Fit selection</button>
+    </div>
+    <p>Zoom changes this sheet in the current session. It leaves print size and saved cell dimensions unchanged.</p>
+    <footer><button type="button" id="zoomCancel">Cancel</button>
+      <button type="submit" class="primary" id="zoomApply">Apply</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="sheetPrint" aria-labelledby="printHeading">
   <h2 id="printHeading">Print preview</h2>
   <div class="checks">
@@ -957,6 +970,12 @@
 <footer id="status">
   <span id="msg">Loading&hellip;</span>
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
+  <div id="zoomTools" role="group" aria-label="Sheet zoom">
+    <button type="button" id="zoomLess" aria-label="Zoom out" title="Zoom out">−</button>
+    <input id="zoomRange" type="range" aria-label="Worksheet zoom" min="20" max="400" value="100">
+    <button type="button" id="zoomMore" aria-label="Zoom in" title="Zoom in">+</button>
+    <button type="button" id="zoomPercent" aria-haspopup="dialog" title="Zoom options">100%</button>
+  </div>
   <button id="agg" type="button" aria-haspopup="dialog" disabled></button>
 </footer>
 <input type="file" id="file" accept=".ods,.ots,.xlsx,.csv,.tsv,.txt,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
