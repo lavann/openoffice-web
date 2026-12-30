@@ -39,6 +39,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Keep one picture when splitting repeated spreadsheet cells](calc/README.md#move-pictures-with-their-cells).
+  Opening, editing and saving use the same anchor as native Calc.
+
 - [Show automatic group subtotals](calc/README.md#show-multiple-measures)
   on the row and column axes of a nested pivot with several measures.
 
