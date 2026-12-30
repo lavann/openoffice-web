@@ -4784,6 +4784,75 @@ impl Workbook {
         }
     }
 
+    /// Insert or remove a rectangular group of cells. Only references fully
+    /// inside the perpendicular band follow the shift, unlike whole-line edits.
+    pub fn shift_cells(&mut self, selection: Area, vertical: bool, insert: bool) -> Result<usize,String> {
+        let Area{sheet,r1,c1,r2,c2}=selection;
+        if r2<r1 || c2<c1 {return Err("Select a rectangular range.".into());}
+        self.check_editable(sheet,r2,c2)?;
+        let op=LineOp {sheet,rows:vertical,insert,
+            at:if vertical {r1} else {c1}, n:if vertical {r2-r1+1} else {c2-c1+1}};
+        let (rows,cols)=self.sheets[sheet as usize].extent();
+        let occupied=if vertical {rows} else {cols};
+        let end=if insert {
+            if occupied>op.at && occupied+op.n>op.max() {
+                return Err("The shift would push cells off the sheet.".into());
+            }
+            occupied.max(op.at)+op.n
+        } else { occupied.max(op.at+op.n) };
+        let band=if vertical {Area{r2:end-1,..selection}} else {Area{c2:end-1,..selection}};
+        let size=u64::from(band.r2-r1+1)*u64::from(band.c2-c1+1);
+        if size>100_000 || size*3+self.formula_count() as u64>MAX_UNDO_CELLS as u64 {
+            return Err("Choose a smaller shift. Up to 100,000 cells can move at once.".into());
+        }
+        self.check_array_edit(band)?;
+        if self.unreadable_formulas()>0 {
+            return Err("Some formulas cannot be updated safely. Nothing was shifted.".into());
+        }
+        let hits=|a:&Area| areas_overlap(*a,band);
+        if self.merged_ranges(sheet).iter().any(hits) || self.names.iter().any(|(_,a)| hits(a))
+            || self.resized_pivots.values().any(|p|hits(&p.area) || p.created.as_ref().is_some_and(|v|hits(&v.source)))
+            || self.sheets.iter().chain(&self.captures).filter_map(|sh|sh.scenario.as_ref()).any(|s|s.ranges.iter().any(hits)) {
+            return Err("The shift crosses a merge, named range, pivot or scenario. Use a whole row or column instead.".into());
+        }
+        for c in c1..=band.c2 {
+            for r in r1..=band.r2 {
+                let key=cell_key(sheet,r,c);
+                if self.comments.contains_key(&key) || self.validations.contains_key(&key) || self.pictures.contains_key(&key) {
+                    return Err("The shift crosses a comment, validation rule or picture.".into());
+                }
+            }
+        }
+        let within=|p:&CRef| if vertical {(c1..=c2).contains(&p.col)} else {(r1..=r2).contains(&p.row)};
+        let follow=|home:u16,a:&CRef,b:&CRef| {
+            if within(a) && within(b) {op.moved(home,a,b)} else {Moved::Same}
+        };
+        let width=band.c2-c1+1;
+        let target=|r:u32,c:u32| {
+            if vertical { op.index(r).map(|row|(row,c)) }
+            else { op.index(c).map(|col|(r,col)) }
+        };
+        let mut moved=Vec::new();
+        for (dr,dc,snap) in self.lift(band) {
+            if let Some((r,c))=target(r1+dr,c1+dc) {moved.push((r-r1,c-c1,snap));}
+        }
+        let mut styles=vec![None;size as usize];
+        for r in r1..=band.r2 {
+            for c in c1..=band.c2 {
+                if let Some((tr,tc))=target(r,c).filter(|&(tr,tc)|band.contains(tr,tc)) {
+                    styles[((tr-r1)*width+tc-c1) as usize]=self.origin(sheet,r,c);
+                }
+            }
+        }
+        self.rewrite_formulas(Some(band),&follow);
+        self.wipe(band);
+        self.drop_at(sheet,r1,c1,&moved,&|expr,_,_| {
+            formula::rewrite(expr,&mut |a,b|follow(sheet,a,b)).unwrap_or_else(||expr.clone())
+        });
+        self.restyle_block(sheet,r1,c1,width,&styles);
+        Ok(self.finish_edit())
+    }
+
     // Moves cells within a sheet. References to the moved cells follow them, wherever
     // the formula is; the moved formulas otherwise keep pointing where they did.
     pub fn move_range(&mut self, src: Area, row: u32, col: u32) -> Result<usize, String> {

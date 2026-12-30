@@ -7282,6 +7282,69 @@
   $('sortAsc').addEventListener('click', () => { sort(true); scroller.focus(); });
   $('sortDesc').addEventListener('click', () => { sort(false); scroller.focus(); });
   $('fillDown').addEventListener('click', () => { fill(false); scroller.focus(); });
+  const shiftDialog = $('shiftDialog'), shiftDirection = $('shiftDirection');
+  $('shiftClose').onclick = () => shiftDialog.close();
+  $('shiftCells').onclick = async () => {
+    await finishEdit();
+    const { r1,c1,r2,c2 } = box(), owner = sheet, version = documentVersion;
+    const used = info.sheets[owner], issue = $('shiftIssue'), apply = $('shiftApply');
+    $('shiftRange').textContent = 'Selection: ' + traceAddress([owner,r1,c1,r2,c2]);
+    shiftDirection.value = 'down';
+    shiftDirection.onchange = () => {
+      const dir = shiftDirection.value;
+      const vertical = dir === 'down' || dir === 'up', insert = dir === 'down' || dir === 'right';
+      apply.textContent = insert ? 'Insert cells' : 'Delete cells';
+      apply.disabled = used.protected;
+      issue.textContent = used.protected ? 'This worksheet is protected.' : '';
+      const band = vertical ? 'columns ' + colName(c1) + '–' + colName(c2) : 'rows ' + (r1+1) + '–' + (r2+1);
+      $('shiftPreview').textContent = (insert ? 'Make room for the selection.' : 'Remove the selected contents.') +
+        ' Move cells ' + dir + ' only within ' + band + '.';
+    };
+    shiftDirection.onchange();
+    $('shiftForm').onsubmit = async event => {
+      event.preventDefault();
+      if (apply.disabled || owner !== sheet || version !== documentVersion) return;
+      const dir = shiftDirection.value;
+      const vertical = dir === 'down' || dir === 'up', insert = dir === 'down' || dir === 'right';
+      const bottom = vertical ? Math.max(r2,used.rows-1+(insert?r2-r1+1:0)) : r2;
+      const last = vertical ? c2 : Math.max(c2,used.cols-1+(insert?c2-c1+1:0));
+      if ((last-c1+1)*(bottom-r1+1)>100000) {
+        issue.textContent = 'Choose a smaller shift. Up to 100,000 cells can move at once.';
+        return;
+      }
+      for (let r=r1; r<=bottom; r++) for (let c=c1; c<=last; c++) {
+        const details = cellDetails(r,c);
+        if (mergeAt(r,c) || details.comment || details.validation) {
+          issue.textContent = 'The shift crosses a merge, comment or validation rule at ' + cellLabel(r,c) + '.';
+          return;
+        }
+      }
+      for (const pivot of display?.pivots || []) {
+        for (const address of [pivot.source,pivot.target]) {
+          if (!address) continue;
+          let span;
+          try { span = currentLocalRange(address); } catch { continue; }
+          if (span.source===owner && span.r<=bottom && span.c<=last && span.r+span.height>r1 && span.c+span.width>c1) {
+            issue.textContent = 'The shift crosses a pivot table or its source.';
+            return;
+          }
+        }
+      }
+      apply.disabled = true;
+      try {
+        const result = await call('wb_shift_cells',owner,r1,c1,r2,c2,Number(vertical),Number(insert));
+        if (result.result<0) { issue.textContent=result.text; return; }
+        if (owner!==sheet || version!==documentVersion) return;
+        await refresh();
+        shiftDialog.close();
+        select(r1,c1,false,true);
+        scroller.focus();
+        say((insert?'Inserted':'Deleted') + ' cells and shifted ' + dir + '.');
+      } finally { apply.disabled=false; }
+    };
+    shiftDialog.showModal();
+    shiftDirection.focus();
+  };
   for (const [id, rows, insert] of [['insRow', 1, 1], ['delRow', 1, 0], ['insCol', 0, 1], ['delCol', 0, 0]]) {
     $(id).addEventListener('click', () => {
       const b = box(), at = rows ? b.r1 : b.c1, n = (rows ? b.r2 - b.r1 : b.c2 - b.c1) + 1;

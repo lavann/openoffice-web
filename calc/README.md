@@ -111,6 +111,18 @@ HEX2BIN, HEX2DEC, HEX2OCT, OCT2BIN, OCT2DEC and OCT2HEX. For example,
 `=HEX2DEC("FFFFFFFFFF")` returns −1. Keep leading zeros by quoting
 the digits or specifying the output width, as in `=DEC2BIN(7;6)`.
 
+## Insert and delete individual cells
+
+Select a rectangle and choose **Rows → Shift cells**. Insert blank cells
+to move the contents down or right, or delete the selection and bring cells
+up or left. Only the selected columns or rows move. Direct references and
+ranges fully inside that strip follow the change. Undo reverses the edit.
+
+Use up to 100,000 affected cells. The editor refuses moves across merged
+cells, native arrays, input rules and comments, or where a formula cannot
+be read safely. Prefer whole-row or whole-column edits for structured data
+and embedded objects. A partial shift does not reposition chart sources.
+
 ## Hide or show columns
 
 Select cells in the columns, then choose **Columns & panes → Hide**.

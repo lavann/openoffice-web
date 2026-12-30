@@ -6070,3 +6070,63 @@ fn d212_new_pivot_reassigns_fields_and_preserves_hidden_headings() {
     wb_redo();
     verify("Sum - Units","3");
 }
+
+#[test]
+fn d212_shift_band_moves_formulas_and_contained_references_only() {
+    let mut wb=Workbook::new();
+    for (cell,text) in [("A1","1"),("A2","2"),("A3","3"),("A4","=A3+1"),("B1","10"),("B2","20"),
+        ("B3","30"),("B4","40"),("F1","=A2"),("F2","=SUM(A1:A4)"),("F3","=SUM(A1:B4)"),
+        ("F4","=SUM(A2:B2)"),("F5","=A3+B2"),("F6","=B2")] { set(&mut wb,cell,text); }
+    let report=wb.add_sheet("Report").unwrap();
+    wb.set_input(report,0,0,"=Sheet1.$A$2*2").unwrap();
+    let a=Area{sheet:0,r1:1,c1:0,r2:1,c2:0};
+    wb.shift_cells(a,true,true).unwrap();
+    assert_eq!(show(&wb,"A2"),"");
+    assert_eq!(wb.input_text(0,4,0),"=A4+1");
+    assert_eq!(wb.input_text(0,1,5),"=SUM(A1:A5)");
+    assert_eq!(wb.input_text(0,2,5),"=SUM(A1:B4)");
+    assert_eq!(show(&wb,"F3"),"106");
+    assert_eq!(show(&wb,"F4"),"20");
+    assert_eq!(wb.value_at(report,0,0),Value::Num(4.0));
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A2"),"2");
+    assert_eq!(show(&wb,"F3"),"110");
+    wb.redo().unwrap();
+    wb.shift_cells(a,true,false).unwrap();
+    wb.shift_cells(a,false,true).unwrap();
+    assert_eq!(show(&wb,"B2"),"2");
+    assert_eq!(show(&wb,"C2"),"20");
+    // F2 moved to G2 but the wider A1:A4 reference stays put.
+    // Its inputs are now 1, blank, 3 and 4.
+    assert_eq!(wb.input_text(0,1,6),"=SUM(A1:A4)");
+    assert_eq!(show(&wb,"G2"),"8");
+    assert_eq!(wb.input_text(0,3,5),"=SUM(B2:C2)");
+    assert_eq!(show(&wb,"F3"),"90");
+    wb.shift_cells(Area{c1:1,c2:1,..a},false,false).unwrap();
+    assert_eq!(show(&wb,"F1"),"#REF!");
+    assert_eq!(show(&wb,"F3"),"108");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"F1"),"2");
+    let data=ods::save(&wb);
+    let reloaded=ods::load(&data).unwrap();
+    assert_eq!(reloaded.differing,0);
+    assert_eq!(show(&reloaded.wb,"F3"),"90");
+}
+
+#[test]
+fn d212_shift_preflight_is_atomic_for_protected_regions_and_arrays() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","7");
+    let a=Area{sheet:0,r1:0,c1:0,r2:0,c2:0};
+    wb.set_validation(a,"cell-content-is-whole-number() and cell-content-is-between(1,10)").unwrap();
+    let history=wb.history();
+    assert!(wb.shift_cells(a,false,true).is_err());
+    assert_eq!(wb.history(),history);
+    assert_eq!(show(&wb,"A1"),"7");
+    let mut other=Workbook::new();
+    other.fill_matrix(0,0,0,"=TRANSPOSE(D1:E1)").unwrap();
+    assert!(other.shift_cells(a,true,false).is_err());
+    set(&mut other,"B1048576","9");
+    assert!(other.shift_cells(Area{c1:1,c2:1,..a},true,true).is_err());
+    assert_eq!(show(&other,"B1048576"),"9");
+}

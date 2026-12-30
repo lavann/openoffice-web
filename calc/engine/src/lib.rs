@@ -2164,6 +2164,15 @@ pub extern "C" fn wb_fill(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32, right:
 
 /// Inserts (`insert` = 1) or deletes `n` rows (`rows` = 1) or columns starting at `at`.
 #[no_mangle]
+pub extern "C" fn wb_shift_cells(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,vertical:u32,insert:u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.shift_cells(area(sheet,r1,c1,r2,c2),vertical!=0,insert!=0)
+    }))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_lines(sheet: u32, rows: u32, at: u32, n: u32, insert: u32) -> i32 {
     count_or_error(WB.with(|w| {
         let mut wb = w.borrow_mut();
