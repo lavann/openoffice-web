@@ -5,6 +5,13 @@
 Application changes are grouped by date on the main branch, newest first.
 The [build log](docs/build-log.md) keeps the original prompts, timings and intermediate checks.
 
+## 2026-12-30
+
+### Added
+
+- Added COMBIN, COMBINA, PERMUT and PERMUTATIONA for counting selections
+  with or without repetition, plus GCD and LCM for numbers and ranges.
+
 ## 2026-12-29
 
 [Compare application changes](https://github.com/lavann/openoffice-web/compare/393682f2a5af66ff7caf5670f3d6e9e3feccfb6f...c7b01f6b6e19309d1db429ae985e84df6fad602a)
