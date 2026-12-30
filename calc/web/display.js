@@ -423,7 +423,8 @@ const CalcDisplay = (() => {
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
       const unsupportedSubtotal=[rows,columns].some(fields=>fields.some((field,i)=>{
         const levels=fieldSubtotals.get(name(field));
-        return levels?.length && (fields.length!==2 || i!==0 || levels.length!==1 || levels[0]!=='Auto');
+        return levels?.length && (fields.length!==2 || i!==0 ||
+          new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
