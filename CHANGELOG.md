@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Check [filtered copies into validated cells](calc/README.md#paste-into-validated-cells)
+  using only the visible source rows and their adjusted formulas.
+
 - [Choose multiple measures](calc/README.md#show-multiple-measures) and
   their aggregation functions and direction in a two-axis pivot.
 

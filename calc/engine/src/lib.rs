@@ -2195,6 +2195,19 @@ pub extern "C" fn wb_paste_special(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     }))
 }
 
+/// Preview a filtered copy with exactly the mask used by the committed copy.
+/// # Safety
+/// The input is a readable byte for each copied source row.
+#[no_mangle]
+pub unsafe extern "C" fn wb_masked_inputs(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    target:u32,dr1:u32,dc1:u32,dr2:u32,dc2:u32,ptr:*const u8,len:usize) -> i32 {
+    count_or_error(WB.with(|w| {
+        let data=w.borrow().project_inputs(area(sheet,r1,c1,r2,c2),area(target,dr1,dc1,dr2,dc2),Some(input(ptr,len)))?;
+        out(data.into_bytes());
+        Ok(1)
+    }))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_copy_inputs(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     target:u32,dr1:u32,dc1:u32,dr2:u32,dc2:u32) -> i32 {

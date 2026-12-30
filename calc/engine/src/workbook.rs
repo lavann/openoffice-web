@@ -4675,6 +4675,10 @@ impl Workbook {
     /// Project a regular worksheet copy through the same reference translator
     /// as a real paste, without changing the source, destination or history.
     pub fn copy_inputs(&self, src: Area, dst: Area) -> Result<String,String> {
+        self.project_inputs(src,dst,None)
+    }
+
+    pub fn project_inputs(&self, src: Area, dst: Area, mask: Option<&str>) -> Result<String,String> {
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
             return Err("Batch validation supports up to 250,000 populated cells.".into());
         }
@@ -4683,7 +4687,10 @@ impl Workbook {
            src.r1>src.r2 || src.c1>src.c2 || dst.r1>dst.r2 || dst.c1>dst.c2 {
             return Err("Choose valid copy ranges.".into());
         }
-        let (h,w)=(src.r2-src.r1+1,src.c2-src.c1+1);
+        let selected=mask.map(|value|Self::selected_copy_rows(src,value)).transpose()?;
+        let h=selected.as_ref().map_or(src.r2-src.r1+1,|rows|rows.len() as u32);
+        if h==0 {return Err("No visible rows to copy.".into());}
+        let w=src.c2-src.c1+1;
         let (dh,dw)=(dst.r2-dst.r1+1,dst.c2-dst.c1+1);
         let height=if dh%h==0 {dh} else {h};
         let width=if dw%w==0 {dw} else {w};
@@ -4691,7 +4698,10 @@ impl Workbook {
             return Err("Copy up to 100,000 cells inside the worksheet.".into());
         }
         let mut trial=self.calculation_copy();
-        trial.copy_range(src,dst)?;
+        // Use the original row offsets for formula adjustment, not their
+        // positions in the condensed clipboard text.
+        trial.copy_range_rows(src,dst,selected.as_deref())?;
+        trial.finish_edit();
         let mut text=String::new();
         for r in dst.r1..dst.r1+height {
             if r!=dst.r1 { text.push('\n'); }
