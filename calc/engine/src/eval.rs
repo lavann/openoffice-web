@@ -4896,6 +4896,15 @@ impl<'a> Ctx<'a> {
                 if a.len()>1 {return Err(err::ILLEGAL_ARGUMENT);}
                 num(0.0)
             }
+            Dde=>{
+                argc(a,3,4)?;
+                let mode=self.opt_num(a,3,0.0)?;
+                if !matches!(mode,0.0|1.0|2.0){return Err(err::ILLEGAL_ARGUMENT);}
+                let key=(self.text(&a[0])?.to_string(),self.text(&a[1])?.to_string(),
+                    self.text(&a[2])?.to_string(),mode as u8);
+                let value=self.wb.dde_values.get(&key).cloned().ok_or(err::NA)?;
+                Ok(Arg::V(if mode==2.0 {Value::Text(self.to_text(&value)?)}else{value}))
+            }
             GetPivotData=>{
                 argc(a,6,6)?;
                 let field=self.text(&a[0])?;

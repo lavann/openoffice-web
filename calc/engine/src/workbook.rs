@@ -1071,6 +1071,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, CommentEdit>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
+    pub(crate) dde_values: BTreeMap<(String,String,String,u8), Value>,
     pub(crate) pivot_lookups: Vec<(String,Area,[String;3])>,
     pub(crate) resized_pivots: FxMap<String, PivotEdit>,
     pub(crate) imported_appearances: Vec<Option<ImportedAppearance>>,
@@ -1174,6 +1175,7 @@ impl Workbook {
             style_from: FxMap::default(),
             comments: FxMap::default(),
             chart_changes: FxMap::default(),
+            dde_values: BTreeMap::new(),
             pivot_lookups: Vec::new(),
             resized_pivots: FxMap::default(),
             imported_appearances: Vec::new(),
@@ -2744,6 +2746,7 @@ impl Workbook {
 
     fn calculation_copy(&self) -> Workbook {
         let mut trial = Workbook::empty();
+        trial.dde_values = self.dde_values.clone();
         trial.pivot_lookups = self.pivot_lookups.clone();
         trial.resized_pivots = self.resized_pivots.clone();
         trial.sheets = self.sheets.clone();

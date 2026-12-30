@@ -5500,3 +5500,16 @@ fn pivot_lookup_uses_the_saved_axis_names_and_tracks_result_edits() {
     set(&mut wb,"B2","27");
     assert_eq!(show(&wb,"E1"),"27");
 }
+
+#[test]
+fn cached_dde_reads_exact_keys_and_does_not_resolve_external_requests(){
+    let xml=sheet_xml("<table:table-row/>").replace("</office:spreadsheet>",r#"<table:dde-links><table:dde-link>
+        <office:dde-source office:dde-application="Sample" office:dde-topic="Local" office:dde-item="Score"/>
+        <table:table><table:table-row><table:table-cell office:value-type="float" office:value="17"/></table:table-row></table:table>
+        </table:dde-link></table:dde-links></office:spreadsheet>"#);
+    let mut wb=ods::load(&package(&xml)).unwrap().wb;
+    set(&mut wb,"A1",r#"=DDE("Sample";"Local";"Score")*2"#);
+    assert_eq!(show(&wb,"A1"),"34");
+    set(&mut wb,"A2",r#"=DDE("Sample";"Local";"Absent")"#);
+    assert_eq!(show(&wb,"A2"),"#N/A");
+}

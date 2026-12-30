@@ -18,6 +18,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Convert ASCII and katakana widths, extract byte-oriented text, apply ROT13,
   and create formatted text with FIXED and US-dollar DOLLAR.
+- Read single-cell DDE caches offline. External requests stay disabled.
 - Read a value from a two-axis pivot with GETPIVOTDATA using a measure,
   a report reference and two field and member pairs.
 - Query cell addresses, values and recalculation mode, apply a named cell
