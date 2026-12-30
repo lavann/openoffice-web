@@ -6453,3 +6453,26 @@ fn d212_cut_validation_previews_the_move_without_mutating_the_workbook() {
     wb.undo().unwrap();
     assert_eq!(wb.input_text(0,0,2),"=B1+1");
 }
+
+#[test]
+fn d212_special_proposals_keep_the_real_inputs_skip_mask_and_undo_history() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","4"),("A3","6"),("C2","5"),("D2","11"),("E2","3")] {set(&mut wb,a,v);}
+    let src=Area{sheet:0,r1:0,c1:0,r2:2,c2:0};
+    let end=(0,1,2);
+    let before=wb.history();
+    let (trial,preview)=wb.special_preview(src,end,1,2,true,true,"").unwrap();
+    assert_eq!(preview,"101\n9\t11\t9");
+    assert_eq!(show(&trial,"E2"),"9");
+    assert_eq!(show(&wb,"E2"),"3");
+    assert_eq!(before,wb.history());
+    set(&mut wb,"A1","2");
+    assert!(wb.checked_special(src,end,1,2,true,true,"",&preview).is_err());
+    assert_eq!(show(&wb,"C2"),"5");
+    let (_,updated)=wb.special_preview(src,end,1,2,true,true,"").unwrap();
+    wb.checked_special(src,end,1,2,true,true,"",&updated).unwrap();
+    assert_eq!(show(&wb,"C2"),"7");
+    assert_eq!(show(&wb,"D2"),"11");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"E2"),"3");
+}

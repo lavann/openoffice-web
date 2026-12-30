@@ -164,8 +164,9 @@ formatting. Arithmetic accepts numbers or blank destinations. The whole
 operation can be undone once. A filtered source contributes only its
 visible rows. For filtered destinations, select exactly the visible rows
 needed for one block. Links point to the original physical rows even after
-transposition. Use ordinary Paste for cut cells or external clipboard data. Paste Special is limited to 100,000 cells without
-merges or destination validation rules.
+transposition. Use ordinary Paste for cut cells or external clipboard data. Paste Special is limited
+to 100,000 cells without merges. [Validation checks](#paste-into-validated-cells)
+also apply to the calculated results.
 
 ## Find across worksheets
 
@@ -756,8 +757,10 @@ for the block. Accepted changes undo as one step.
 
 Cut with **Ctrl+X** and paste with **Ctrl+V**. Rules see the source cleared
 and the formulas that follow the move. A rejected move leaves both ends
-unchanged. Use Copy for a filtered destination. Paste Special into validated
-cells is still restricted. Validated transfers support up to 100,000 cells.
+unchanged. Use Copy for a filtered destination. Paste Special
+checks the calculated proposal before committing. Skipped empty inputs
+leave existing values alone, including those outside the current rule.
+Validated transfers support up to 100,000 cells.
 Copy text with embedded tabs or newlines individually.
 
 ## Choose an allowed value

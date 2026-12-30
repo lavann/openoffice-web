@@ -1014,11 +1014,16 @@ pub extern "C" fn wb_move_inputs(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,sheet:u3
 #[no_mangle]
 pub unsafe extern "C" fn wb_check_move(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
-    check_paste_inputs(sheet,row,col,None,input(ptr,len),Some((source,r1,c1,r2,c2)))
+    check_paste_inputs(sheet,row,col,None,input(ptr,len),Some(Proposal::Move(source,r1,c1,r2,c2)))
+}
+
+enum Proposal {
+    Move(u32,u32,u32,u32,u32),
+    Special(Box<Workbook>),
 }
 
 fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str,
-    moving:Option<(u32,u32,u32,u32,u32)>)->i32 {
+    proposal:Option<Proposal>)->i32 {
     count_or_error(WB.with(|w| {
         let mut chunks=data.split('\0');
         let text=chunks.next().ok_or("The pasted data is missing.")?;
@@ -1061,10 +1066,14 @@ fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str,
         }
         let wb=w.borrow();
         let target=u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?;
-        let preview=if let Some((source,r1,c1,r2,c2))=moving {
-            let from=u16::try_from(source).map_err(|_|"Invalid source sheet.")?;
-            Some(wb.moved_preview(Area{sheet:from,r1,c1,r2,c2},target,row,col)?)
-        } else {None};
+        let preview=match proposal {
+            Some(Proposal::Move(source,r1,c1,r2,c2))=>{
+                let from=u16::try_from(source).map_err(|_|"Invalid source sheet.")?;
+                Some(wb.moved_preview(Area{sheet:from,r1,c1,r2,c2},target,row,col)?)
+            }
+            Some(Proposal::Special(workbook))=>Some(*workbook),
+            None=>None,
+        };
         let flags=wb.check_projected_block(target,row,col,text,&checks,last,preview)?;
         let count=flags.len();
         out(flags);
@@ -2256,6 +2265,37 @@ pub unsafe extern "C" fn wb_paste_special_rows(source:u32,r1:u32,c1:u32,r2:u32,c
         w.borrow_mut().paste_special_rows(Area{sheet:from,r1,c1,r2,c2},(to,row,col),last,
             mode,transpose!=0,skip_empty!=0,input(ptr,len))
     }))
+}
+
+/// Typed Paste Special. Phase 0 previews, 1 tests workbook criteria, and
+/// 2 commits only if the exact preview still matches.
+/// # Safety
+/// The UTF-8 buffer holds a source mask, then an optional NUL and payload.
+#[no_mangle]
+pub unsafe extern "C" fn wb_validated_special(phase:u32,source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    target:u32,row:u32,col:u32,last:u32,mode:u32,transpose:u32,skip_empty:u32,ptr:*const u8,len:usize)->i32 {
+    let data=input(ptr,len);
+    let (mask,payload)=data.split_once('\0').unwrap_or((data,""));
+    if target>u16::MAX as u32 || source>u16::MAX as u32 || phase>2 {
+        return count_or_error(Err("Invalid transfer.".into()));
+    }
+    let src=Area{sheet:source as u16,r1,c1,r2,c2};
+    let dst=(target as u16,row,col);
+    if phase==2 {
+        return count_or_error(WB.with(|w|w.borrow_mut().checked_special(src,dst,last,mode,
+            transpose!=0,skip_empty!=0,mask,payload)));
+    }
+    let proposed=WB.with(|w|w.borrow().special_preview(src,dst,last,mode,transpose!=0,skip_empty!=0,mask));
+    match proposed {
+        Err(e)=>count_or_error(Err(e)),
+        Ok((_,text)) if phase==0=>{out(text.into_bytes());1},
+        Ok((trial,_))=>{
+            let filtered=if (row..=last.min(formula::MAX_ROW-1)).any(|r|trial.filtered_row(target as u16,r)) {
+                Some(last)
+            } else {None};
+            check_paste_inputs(target,row,col,filtered,payload,Some(Proposal::Special(Box::new(trial))))
+        }
+    }
 }
 
 /// Preview a filtered copy with exactly the mask used by the committed copy.
