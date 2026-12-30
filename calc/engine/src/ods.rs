@@ -7392,7 +7392,7 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
 }
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
-    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[bool;2]>,data:&str) -> Result<usize,String> {
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[bool;2]>,sorting:Option<[i8;4]>,data:&str) -> Result<usize,String> {
     if !(2..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
         return Err("Choose two to eight distinct data fields.".into());
@@ -7405,6 +7405,9 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
             return Err("Choose distinct data fields and a supported aggregation.".into());
         }
         measures.push((key,method));
+    }
+    if sorting.is_some_and(|order|order.iter().any(|v|v.unsigned_abs() as usize>measures.len())) {
+        return Err("Sort using a measure in this report.".into());
     }
     let filter=match page {
         Some(("",None))=>Some(PivotPageEdit{field:None,selected:None}),
@@ -7420,6 +7423,7 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
     let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
     edit.measures=Some((across,measures));
     if subtotals.is_some() {edit.measure_subtotals=subtotals;}
+    if sorting.is_some() {edit.measure_sorts=sorting;}
     if filter.is_some() {edit.page=filter;}
     Ok(count)
 }
@@ -7462,6 +7466,47 @@ fn auto_measure_subtotal(field:&str,enabled:bool)->Result<String,String> {
     Ok(out)
 }
 
+fn save_measure_sort(field:&str,measure:Option<&str>,descending:bool)->Result<String,String> {
+    let mut sort=String::new();
+    if let Some(label)=measure {
+        sort.push_str("<table:data-pilot-sort-info");
+        attr("table:order",if descending {"descending"}else{"ascending"},&mut sort);
+        attr("table:data-field",label,&mut sort);
+        sort.push_str(r#" table:sort-mode="data"/>"#);
+    }
+    let mut reader=Reader::new(field);
+    let mut level=None;
+    while let Some(event)=reader.next()? {
+        if let Ev::Start{name,attrs,empty}=event {
+            if name=="table:data-pilot-level" {level=Some((reader.pos(),empty));}
+            if name=="table:data-pilot-sort-info" {
+                let mode=xml::attr(attrs,"table:sort-mode");
+                if measure.is_none() && mode.as_deref()!=Some("data") {return Ok(field.to_owned());}
+                let start=field[..reader.pos()].rfind('<').ok_or("Invalid sort metadata.")?;
+                if !empty {reader.skip()?;}
+                return Ok(format!("{}{}{}",&field[..start],sort,&field[reader.pos()..]));
+            }
+        }
+    }
+    if sort.is_empty() {return Ok(field.to_owned());}
+    let mut out=field.to_owned();
+    if let Some((end,empty))=level {
+        if empty {
+            let start=field[..end].rfind('/').ok_or("Invalid pivot level.")?;
+            out.replace_range(start..end,&format!(">{sort}</table:data-pilot-level>"));
+        } else {
+            let close=field.rfind("</table:data-pilot-level").ok_or("Missing pivot level.")?;
+            out.insert_str(close,&sort);
+        }
+    } else {
+        let node=format!("<table:data-pilot-level>{sort}</table:data-pilot-level>");
+        if let Some(end)=field.rfind("</table:data-pilot-field") {out.insert_str(end,&node);}
+        else if let Some(end)=field.rfind("/>") {out.replace_range(end..,&format!(">{node}</table:data-pilot-field>"));}
+        else {return Err("Invalid pivot category.".into());}
+    }
+    Ok(out)
+}
+
 // Preserve the source and categorical fields. Replace only the measure roles,
 // the Data dimension and the addresses of the field buttons in this report.
 fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
@@ -7496,9 +7541,21 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             if !layout && (role=="row" || role=="column") {
                 let first=if role=="row" {rows==0}else{cols==0};
                 if role=="row" {rows+=1;} else {cols+=1;}
+                let index=if role=="row" {rows-1}else{cols+1};
+                let mut field=Cow::Borrowed(&content[from..rd.pos()]);
                 if let Some(flags)=edit.measure_subtotals.filter(|_|first) {
+                    field=Cow::Owned(auto_measure_subtotal(&field,flags[usize::from(role=="column")])?);
+                }
+                if let Some(order)=edit.measure_sorts {
+                    let sort=*order.get(index as usize).ok_or("Too many pivot levels.")?;
+                    let measure=if sort==0 {None} else {
+                        Some(names.get(sort.unsigned_abs() as usize-1).ok_or("Missing sort measure.")?.as_ref())
+                    };
+                    field=Cow::Owned(save_measure_sort(&field,measure,sort<0)?);
+                }
+                if let Cow::Owned(value)=field {
                     fields.push_str(&content[saved..from]);
-                    fields.push_str(&auto_measure_subtotal(&content[from..rd.pos()],flags[usize::from(role=="column")])?);
+                    fields.push_str(&value);
                     saved=rd.pos();
                 }
                 continue;
@@ -7983,5 +8040,21 @@ mod repeated_picture_tests {
         assert!(pictures[&cell_key(0,2,1)].contains("Pictures/p.png"));
         assert!(!remaining.contains("draw:frame"));
         assert!(remaining.contains("<text:p>Text</text:p>"));
+    }
+}
+
+#[cfg(test)]
+mod pivot_measure_sort_tests {
+    use super::save_measure_sort;
+    #[test]
+    fn replace_only_the_data_sort_and_escape_measure_names() {
+        let field=r#"<table:data-pilot-field table:orientation="row"><table:data-pilot-level><table:data-pilot-subtotals/></table:data-pilot-level></table:data-pilot-field>"#;
+        let sorted=save_measure_sort(field,Some("A&B"),true).unwrap();
+        assert!(sorted.contains("A&amp;B") && sorted.contains("descending"));
+        let swapped=save_measure_sort(&sorted,Some("Qty"),false).unwrap();
+        assert!(!swapped.contains("A&amp;B") && swapped.contains("ascending"));
+        assert_eq!(save_measure_sort(&swapped,None,false).unwrap(),field);
+        let original=r#"<table:data-pilot-field><table:data-pilot-level><table:data-pilot-sort-info table:sort-mode="name"/></table:data-pilot-level></table:data-pilot-field>"#;
+        assert_eq!(save_measure_sort(original,None,false).unwrap(),original);
     }
 }

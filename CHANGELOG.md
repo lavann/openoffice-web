@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Sort nested pivot groups by measure](calc/README.md#show-multiple-measures).
+  Rows and columns can each rank their groups and members independently.
+
 - [Cut into filtered rows](calc/README.md#paste-into-filtered-rows).
   Move one complete block, check destination rules and keep hidden cells.
 

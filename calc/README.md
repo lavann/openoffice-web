@@ -387,8 +387,10 @@ items** to retain the heading or **No page filter** to remove it. Use
 **Subtotal each row group** or **Subtotal each column group** when
 that axis contains two categories. Each subtotal uses the measure’s
 own calculation on the original rows. Automatic group totals are separate
-from grand totals. Custom subtotals, filter headings and value-based
-sorting are still restricted. Use **Undo** to reverse a layout change. The
+from grand totals. Under **Sort groups by measure**, choose a measure
+and direction for each category. Outer groups rank by their total and
+members rank within each group. Choose **Field order** to clear a measure
+sort. Custom subtotals and filter headings are still restricted. Use **Undo** to reverse a layout change. The
 multi-measure editor currently requires at least two measures.
 
 ## Refresh nested reports with multiple measures
@@ -398,7 +400,7 @@ than one value field and up to two fields on each category axis. The Data
 field can be innermost on rows or columns. Each measure uses its own
 aggregation and totals. The existing report must have enough clear space
 to grow. This path supports one text page field. It excludes custom
-subtotals, visible filter headers, measure-based sorting and interleaved Data fields.
+subtotals, visible filter headers and interleaved Data fields.
 
 ## Locate a pivot report
 
