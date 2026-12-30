@@ -334,6 +334,7 @@
     const response = await call('wb_info');
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
+    display?.catalog.syncNamed(info.styleDefinitions);
     info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
       [name.toUpperCase(), { source, r, c, height: r2 - r + 1, width: c2 - c + 1 }]));
     sheetChartImages.clear();
@@ -2871,8 +2872,8 @@
     return display.styleName(sheet, originalIndex(r, true, true), originalIndex(c, false, true));
   }
 
-  function currentFormat() {
-    const p = display?.catalog.resolve(cellStyleName(sel.r, sel.c)) || {};
+  function currentFormat(name = cellStyleName(sel.r, sel.c)) {
+    const p = display?.catalog.resolve(name) || {};
     return {
       font: p.family?.split(',')[0].replaceAll('"', '') || 'Arial',
       size: Math.max(5, Math.round((p.size || 13.333) * 1.5) / 2),
@@ -2935,6 +2936,68 @@
   $('quickBorder').onclick = () => applyFormat({ border: 'all', edge: '#415f56' });
   $('quickPercent').onclick = () => applyFormat({ number: 'percent', digits: 2 });
   $('quickCurrency').onclick = () => applyFormat({ number: 'currency', currency: '£', digits: 2 });
+
+  const styleDialog = $('stylesDialog'), styleChoice = $('styleChoice');
+  for (const face of faces) $('styleFace').add(new Option(face));
+  function renderStyle(dirty) {
+    const name = styleChoice.value, sample = $('stylePreview');
+    $('styleProblem').textContent = '';
+    $('styleName').disabled = !!name;
+    $('styleSave').textContent = name ? 'Update style' : 'Save style';
+    $('styleSave').disabled = !!name && !dirty;
+    $('styleApply').disabled = !name || dirty;
+    sample.textContent = $('styleName').value.trim() || 'Quarterly totals';
+    Object.assign(sample.style, {
+      color: $('styleInk').value, backgroundColor: $('styleFill').value,
+      fontFamily: $('styleFace').value, fontSize: $('styleSize').value + 'pt',
+      fontWeight: $('styleBold').checked ? 'bold' : 'normal',
+      fontStyle: $('styleItalic').checked ? 'italic' : 'normal',
+      textDecoration: $('styleUnderline').checked ? 'underline' : 'none',
+    });
+    $('styleHint').textContent = !name ? 'Save a style first, then apply it to one or more selections.'
+      : dirty ? 'Updating this style changes all cells that use it.' : 'Apply this style to the current selection or edit its settings.';
+  }
+  function chooseStyle(name) {
+    const catalog = display.catalog;
+    styleChoice.replaceChildren(new Option('New style…', ''));
+    for (const [key,label] of catalog.namedChoices()) styleChoice.add(new Option(label,key));
+    styleChoice.value = name || '';
+    const settings = name ? currentFormat(name) : currentFormat();
+    $('styleName').value = name ? catalog.choices.get(name) : '';
+    chooseField($('styleFace'),settings.font);
+    for (const key of ['Size','Bold','Italic','Underline','Ink','Fill']) chooseField($('style'+key),settings[key.toLowerCase()]);
+    renderStyle(false);
+  }
+  $('cellStyles').onclick = async () => {
+    await finishEdit();
+    display ||= await CalcDisplay.load('', '', '');
+    $('styleTarget').textContent = nameBox.value;
+    chooseStyle(display.catalog.assigned(cellStyleName(sel.r,sel.c)) || display.catalog.namedChoices()[0]?.[0]);
+    styleDialog.showModal();
+  };
+  styleChoice.onchange = () => chooseStyle(styleChoice.value);
+  $('stylesForm').oninput = e => { if (e.target !== styleChoice) renderStyle(true); };
+  $('stylesForm').onsubmit = async e => {
+    e.preventDefault();
+    const label = $('styleName').value.trim(), catalog = display.catalog;
+    if (!label || /[\u0000-\u001f\ufffe\uffff]/.test(label)) return $('styleProblem').textContent = 'Enter a style name.';
+    if ([...catalog.choices].some(([key,n]) => key !== styleChoice.value && n.toLowerCase() === label.toLowerCase()) ||
+        label.toLowerCase() === 'default') return $('styleProblem').textContent = 'This style name is already in use.';
+    const [name,xml] = catalog.namedStyle(styleChoice.value,label,{
+      font:$('styleFace').value, size:$('styleSize').value, bold:$('styleBold').checked, italic:$('styleItalic').checked,
+      underline:$('styleUnderline').checked, ink:$('styleInk').value, fill:$('styleFill').value,
+    });
+    const reply = await send('wb_define_style',enc.encode(name + '\0' + xml),sheet);
+    if (reply.result < 0) return $('styleProblem').textContent = reply.text;
+    await refresh();
+    chooseStyle(name);
+    $('styleHint').textContent = 'Saved ' + label + '. All linked cells use its current settings.';
+  };
+  $('styleApply').onclick = async () => {
+    if (styleChoice.value && await applyFormat({named:styleChoice.value})) styleDialog.close();
+  };
+  $('stylesClose').onclick = () => styleDialog.close();
+  styleDialog.onclose = () => { if (!editing && document.activeElement !== nameBox) scroller.focus(); };
 
   async function openFormats() {
     await finishEdit();

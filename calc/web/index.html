@@ -29,6 +29,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="formatTools" id="formatCard">
       <div class="format-heading"><span class="tool-label" id="formatTools">Format</span>
+        <button id="cellStyles" type="button" title="Create and edit shared cell styles">Styles…</button>
         <button id="editRules" type="button" title="Conditional formatting">Conditional formatting…</button></div>
       <div class="tool-row">
         <select id="quickFont" aria-label="Font family"></select>
@@ -269,6 +270,34 @@
     </div>
   </fieldset>
 </template>
+<dialog class="author" id="stylesDialog" aria-labelledby="stylesTitle">
+  <form id="stylesForm">
+    <h2 id="stylesTitle">Cell styles <small id="styleTarget"></small></h2>
+    <div class="style-choices">
+      <label>Workbook styles<select id="styleChoice"></select></label>
+      <label>Style name<input id="styleName" required maxlength="80" autocomplete="off" placeholder="Quarterly totals"></label>
+    </div>
+    <div class="format-sample"><span id="stylePreview">Quarterly totals</span></div>
+    <div class="format-grid">
+      <fieldset><legend>Font</legend>
+        <label>Family<select id="styleFace"></select></label>
+        <label>Size (pt)<input id="styleSize" type="number" min="5" max="180" step="0.5" required></label>
+      </fieldset>
+      <fieldset><legend>Colours</legend>
+        <label>Text<input id="styleInk" type="color"></label>
+        <label>Background<input id="styleFill" type="color"></label>
+      </fieldset>
+    </div>
+    <div class="checks"><label><input type="checkbox" id="styleBold">Bold</label>
+      <label><input type="checkbox" id="styleItalic">Italic</label>
+      <label><input type="checkbox" id="styleUnderline">Underline</label></div>
+    <p id="styleHint" aria-live="polite"></p>
+    <p class="form-error" role="alert" id="styleProblem"></p>
+    <footer><button type="button" id="stylesClose">Close</button>
+      <button id="styleSave">Save style</button>
+      <button class="primary" id="styleApply" type="button">Apply to selection</button></footer>
+  </form>
+</dialog>
 <dialog id="formatDialog" class="author" aria-labelledby="formatTitle">
   <form id="formatForm">
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>

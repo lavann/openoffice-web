@@ -2,7 +2,7 @@
 
 // Author the same ODF styles that CalcDisplay reads on open. Each edit derives
 // a new automatic style, leaving other cells sharing the old style untouched.
-function createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts }) {
+function createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, fonts, computed }) {
   const serializer = new XMLSerializer();
   let serial = 0, fitted = false, conditions = false;
   const set = (node, key, value) => node.setAttributeNS(ns[key.split(':')[0]], key, String(value));
@@ -85,6 +85,14 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       return child;
     };
     const cell = () => part('table-cell-properties'), text = () => part('text-properties');
+    if (patch.named) {
+      set(node, 'style:parent-style-name', patch.named);
+      // Remove only the direct fields supplied by this style. Keep number
+      // formats, conditional maps, borders and other independent settings.
+      for (const key of ['font-name', 'use-window-font-color', 'text-underline-style']) text().removeAttributeNS(ns.style, key);
+      for (const key of ['font-family', 'font-size', 'font-weight', 'font-style', 'color']) text().removeAttributeNS(ns.fo, key);
+      cell().removeAttributeNS(ns.fo, 'background-color');
+    }
     if (patch.font) {
       text().removeAttributeNS(ns.style, 'font-name');
       set(text(), 'fo:font-family', patch.font);
@@ -145,5 +153,49 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     const named = mappings(node).map(map => created.get(attr(map, 'style', 'apply-style-name'))).filter(Boolean);
     return [name + '\n' + xml, ...new Set(named)].join('\x1f');
   }
-  return { derive, register, choices, rules, get conditional() { return conditions; }, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
+  const customKey = /^HartCell_\d+$/;
+  const loaded = new Map([...choices].filter(([name]) => customKey.test(name))
+    .map(([name, label]) => [name, { label, definition: definitions.get(family + name) }]));
+  let applied = '{}';
+  function syncNamed(edits = {}) {
+    const next = JSON.stringify(edits);
+    if (next === applied) return;
+    for (const name of [...choices.keys()]) {
+      if (!customKey.test(name)) continue;
+      choices.delete(name);
+      definitions.delete(family + name);
+    }
+    for (const [name, item] of loaded) {
+      choices.set(name, item.label);
+      definitions.set(family + name, item.definition);
+    }
+    for (const [name, xml] of Object.entries(edits)) {
+      const node = new DOMParser().parseFromString(xml, 'application/xml').documentElement;
+      if (!is(node, 'style', 'style') || attr(node, 'style', 'name') !== name) throw new Error('Invalid style definition.');
+      choices.set(name, attr(node, 'style', 'display-name') || name);
+      definitions.set(family + name, { node, props: styleProperties(node, fonts), parent: 'Default' });
+    }
+    computed.clear();
+    applied = next;
+  }
+  function namedStyle(name, label, patch) {
+    if (!name) {
+      let n = 1;
+      while (definitions.has(family + 'HartCell_' + n)) n++;
+      name = 'HartCell_' + n;
+    }
+    if (!customKey.test(name)) throw new Error('Choose a user-created style.');
+    const { node } = derive('Default', patch);
+    set(node, 'style:name', name);
+    set(node, 'style:display-name', label);
+    return [name, serializer.serializeToString(node)];
+  }
+  function assigned(name) {
+    const parent = definitions.get(family + name)?.parent;
+    return customKey.test(name) ? name : customKey.test(parent) ? parent : '';
+  }
+  function namedChoices() {
+    return [...choices].filter(([name]) => customKey.test(name));
+  }
+  return { derive, register, choices, rules, syncNamed, namedStyle, namedChoices, assigned, get conditional() { return conditions; }, get fitted() { return fitted; }, resolve: name => resolve('table-cell', name) };
 }
