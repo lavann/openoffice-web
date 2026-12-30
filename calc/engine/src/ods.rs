@@ -5409,9 +5409,16 @@ fn patch_content(
             Ev::Start { name: "table:scenario", attrs, empty } if sheet.is_some() => {
                 if let Some(case) = wb.sheets.get(sheet.unwrap()).and_then(|sh| sh.scenario.as_ref()) {
                     let active = matches!(xml::attr(attrs,"table:is-active").as_deref(),Some("true"|"1"));
-                    if active != case.active {
+                    let moved = wb.line_ops().iter().any(|op| op.sheet == case.base);
+                    if active != case.active || moved {
                         out.push_str(&xml[copied..at]);
-                        start_tag("table:scenario",attrs,&|k| k=="table:is-active",&mut out);
+                        start_tag("table:scenario",attrs,&|k| k=="table:is-active" || (moved && k=="table:scenario-ranges"),&mut out);
+                        if moved {
+                            let ranges = case.ranges.iter().map(|a|
+                                chart_address(wb,Area{sheet:sheet.unwrap() as u16,..*a},false))
+                                .collect::<Vec<_>>().join(" ");
+                            attr("table:scenario-ranges",&ranges,&mut out);
+                        }
                         attr("table:is-active",if case.active {"true"} else {"false"},&mut out);
                         out.push_str(if empty {"/>" } else {">"});
                         copied = rd.pos();

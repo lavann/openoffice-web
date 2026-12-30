@@ -31,6 +31,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Scenario inputs](calc/README.md#saved-scenarios) follow row and column
+  insertions and deletions, including across undo, redo and ODS reopen.
+
 - [Find calculated values](calc/README.md#find-and-replace) across worksheets,
   including errors and updated results, without editing formula text.
 

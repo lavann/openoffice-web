@@ -876,6 +876,11 @@ impl SubtotalSettings {
 enum Step {
     CalculationProfile(bool),
     DisplayOptions(Option<(bool, bool)>),
+    ScenarioPositions {
+        op: LineOp,
+        ranges: Vec<(u16,Vec<Area>)>,
+        removed: Vec<(usize,u32,u32,Cell)>,
+    },
     Capture(Option<Box<Sheet>>),
     Cells(Vec<Change>),
     Group(Vec<Step>),
@@ -1358,9 +1363,8 @@ impl Workbook {
         if comment.chars().count()>512 || comment.chars().any(char::is_control) {
             return Err("Keep the description to one line of at most 512 characters.".into());
         }
-        if self.line_ops.iter().any(|op| op.sheet==area.sheet)
-            || self.merged_ranges(area.sheet).iter().any(|m|areas_overlap(*m,area)) {
-            return Err("Use an unmerged range. Reopen after structural edits.".into());
+        if self.merged_ranges(area.sheet).iter().any(|m|areas_overlap(*m,area)) {
+            return Err("Use an unmerged range.".into());
         }
         let mut snapshot = Sheet::new(name);
         snapshot.cols.resize_with(area.c2 as usize+1, || Column { rows:Vec::new(), cells:Vec::new() });
@@ -1440,9 +1444,8 @@ impl Workbook {
             for area in [source, dest] {
                 if area.sheet as usize >= MAX_SHEETS { continue; }
                 self.check_array_edit(area)?;
-                if self.line_ops.iter().any(|op| op.sheet == area.sheet)
-                    || self.merged_ranges(area.sheet).iter().any(|range| areas_overlap(*range,area)) {
-                    return Err("Switch scenarios on unmerged ranges before moving rows or columns.".into());
+                if self.merged_ranges(area.sheet).iter().any(|range| areas_overlap(*range,area)) {
+                    return Err("Switch scenarios on unmerged ranges.".into());
                 }
             }
         }
@@ -3704,6 +3707,9 @@ impl Workbook {
                 }
                 (Step::ColumnVisibility(changes),0)
             }
+            Step::ScenarioPositions { op, ranges, removed } => {
+                (self.move_scenario_positions(op.inverse(), ranges, removed),0)
+            }
             Step::Capture(before) => {
                 let redo = if let Some(saved) = before {
                     self.captures.push(*saved);
@@ -3849,9 +3855,6 @@ impl Workbook {
 
     // Inserts or deletes whole rows or columns. References everywhere follow the cells.
     pub fn edit_lines(&mut self, op: LineOp) -> Result<usize, String> {
-        if self.captures.iter().any(|s|s.scenario.as_ref().is_some_and(|case|case.base==op.sheet)) {
-            return Err("Save and reopen captured scenarios before moving rows or columns.".into());
-        }
         let step = self.edit_lines_step(op)?;
         if self.tracking {
             self.undo.push(step);
@@ -3863,7 +3866,75 @@ impl Workbook {
         Ok(self.recalc_moved())
     }
 
+    // Keep imported scenario tables and newly captured sparse inputs aligned
+    // with their base. Preflight every participating sheet before mutating any.
     fn edit_lines_step(&mut self, op: LineOp) -> Result<Step, String> {
+        let op = self.checked_line_op(op)?;
+        let mut operations = vec![op];
+        let mut positions = Vec::new();
+        for (i, sh) in self.sheets.iter().enumerate().chain(
+            self.captures.iter().enumerate().map(|(i,s)| (MAX_SHEETS+i,s))) {
+            let Some(case) = sh.scenario.as_ref().filter(|case|case.base == op.sheet) else { continue };
+            if case.ranges.is_empty() {
+                return Err("Cannot update an unresolved scenario range.".into());
+            }
+            let mut ranges = case.ranges.clone();
+            let mut size = 0u64;
+            for a in &mut ranges {
+                let (start, end) = if op.rows { (&mut a.r1,&mut a.r2) } else { (&mut a.c1,&mut a.c2) };
+                if op.insert && op.index(*end).is_none() {
+                    return Err("This insertion would push a scenario off the sheet.".into());
+                }
+                (*start,*end) = op.span(*start,*end)
+                    .ok_or("This deletion would remove a complete scenario range.")?;
+                size += u64::from(a.r2-a.r1+1)*u64::from(a.c2-a.c1+1);
+            }
+            if size>100_000 && ranges!=case.ranges {
+                return Err("Keep each scenario within 100,000 cells.".into());
+            }
+            if i < MAX_SHEETS {
+                operations.push(self.checked_line_op(LineOp { sheet:i as u16, ..op })?);
+            }
+            positions.push((i as u16,ranges));
+        }
+        if positions.is_empty() { return Ok(self.apply_line_op(op)); }
+        let mut steps = Vec::with_capacity(operations.len()+1);
+        for change in operations { steps.push(self.apply_line_op(change)); }
+        steps.push(self.move_scenario_positions(op,positions,Vec::new()));
+        Ok(Step::Group(steps))
+    }
+
+    fn move_scenario_positions(&mut self, op:LineOp, mut ranges:Vec<(u16,Vec<Area>)>,
+                               restore:Vec<(usize,u32,u32,Cell)>) -> Step {
+        let mut removed = Vec::new();
+        for (id,areas) in &mut ranges {
+            std::mem::swap(&mut self.scenario_mut(*id).ranges,areas);
+            let Some(index) = (*id as usize).checked_sub(MAX_SHEETS) else { continue };
+            let cols = &mut self.captures[index].cols;
+            // Input snapshots contain literal cells only. Keep just deleted
+            // values for undo and move the survivors without cloning them.
+            for (c,column) in std::mem::take(cols).into_iter().enumerate() {
+                for (r,cell) in column.rows.into_iter().zip(column.cells) {
+                    let c = c as u32;
+                    if let Some(next) = op.index(if op.rows {r} else {c}) {
+                        let (row,col) = if op.rows {(next,c)} else {(r,next)};
+                        if col as usize >= cols.len() { cols.resize_with(col as usize+1,Column::default); }
+                        cols[col as usize].set(row,cell);
+                    } else {
+                        removed.push((index,r,c,cell));
+                    }
+                }
+            }
+        }
+        for (index,r,c,cell) in restore {
+            let cols=&mut self.captures[index].cols;
+            if c as usize >= cols.len() { cols.resize_with(c as usize+1,Column::default); }
+            cols[c as usize].set(r,cell);
+        }
+        Step::ScenarioPositions {op,ranges,removed}
+    }
+
+    fn checked_line_op(&self, op: LineOp) -> Result<LineOp, String> {
         self.check_editable(op.sheet, 0, 0)?;
         // The ODS patcher materialises edited rectangles, including inserted
         // cells. Never turn a bounded merge into an unbounded patch.
@@ -3924,6 +3995,10 @@ impl Workbook {
         if op.insert && used > op.at && used + op.n > op.max() {
             return Err(format!("Inserting those {} would push filled cells off the sheet; nothing was changed.", what));
         }
+        Ok(op)
+    }
+
+    fn apply_line_op(&mut self, op: LineOp) -> Step {
         let (edited, styles) = (self.edited.clone(), self.style_from.clone());
         let comments = self.comments.clone();
         let column_visibility = self.column_visibility.clone();
@@ -3944,7 +4019,7 @@ impl Workbook {
         if self.tracking {
             self.line_ops.push(op);
         }
-        Ok(Step::Lines { op, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas })
+        Step::Lines { op, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas }
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
