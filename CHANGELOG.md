@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Label an individual bar or column](calc/README.md#highlight-a-data-point)
+  with its category, value or both without changing the rest of the series.
+
 - [Outline a single bar or column](calc/README.md#highlight-a-data-point)
   and keep its colour and width when the chart reopens.
 
