@@ -44,6 +44,14 @@ variance should turn positive at £100 and the year’s variance should rise to
 
 ![Quarterly sales with a negative second quarter and a £600 annual variance](../docs/screenshots/calc.png)
 
+## Engineering calculations
+
+Use `=MROUND(17;5)` for the nearest multiple (15) or `=QUOTIENT(17;5)`
+for the integer quotient (3). DELTA returns 1 for equality and GESTEP
+returns 1 at or above the threshold. FACTDOUBLE multiplies alternate
+integers down to 1 or 2. SQRTPI returns the square root of its argument
+multiplied by π inside the root.
+
 ## Convert number bases
 
 Use `=BASE(45745;36)` to get the text ZAP or `=DECIMAL("ZAP";36)` to

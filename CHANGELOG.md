@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Add [six engineering calculations](calc/README.md#engineering-calculations)
+  for multiple rounding, quotients, thresholds, double factorials and SQRTPI.
 - [Convert numbers between bases](calc/README.md#convert-number-bases)
   with BASE, DECIMAL and twelve binary, octal, decimal and hexadecimal conversions.
 - [Navigate Calc with F6](calc/README.md#keyboard-navigation) and expose
