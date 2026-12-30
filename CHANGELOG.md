@@ -28,6 +28,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show formulas](calc/README.md#show-formulas) in the worksheet with a
+  keyboard shortcut or the status bar View dialog.
+
 - [Capture and switch named scenarios](calc/README.md#saved-scenarios)
   from the current input selection and store them in ODS.
 

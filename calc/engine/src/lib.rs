@@ -1899,6 +1899,30 @@ fn one_line(s: &str, limit: usize) -> String {
     s.chars().take(limit).map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
 }
 
+/// Return formula text only for occupied formula cells in one visible pane.
+/// Keep ordinary result, style, chart and analysis reads on the value path.
+#[no_mangle]
+pub extern "C" fn wb_view_formulas(sheet:u32,row:u32,col:u32,rows:u32,cols:u32) {
+    let mut text=String::new();
+    WB.with(|w| {
+        let wb=w.borrow();
+        let Some(sh)=wb.sheets.get(sheet as usize) else { return };
+        if sh.protected || rows==0 || cols==0 { return; }
+        let last=row.saturating_add(rows-1);
+        for c in col..col.saturating_add(cols).min(sh.cols.len() as u32) {
+            let (rs,cells)=sh.cols[c as usize].slice(row,last);
+            for (&r,cell) in rs.iter().zip(cells) {
+                if !matches!(cell,workbook::Cell::Formula(_)) { continue; }
+                let source=wb.input_text(sheet as u16,r,c);
+                text.push_str(&format!("{r}\t{c}\t"));
+                text.push_str(&one_line(&source,256));
+                text.push('\n');
+            }
+        }
+    });
+    out(text.into_bytes());
+}
+
 /// Display text for a window of cells: one `row\tcol\tkind\ttext` line per filled cell.
 #[no_mangle]
 pub extern "C" fn wb_view(sheet: u32, row: u32, col: u32, rows: u32, cols: u32) {

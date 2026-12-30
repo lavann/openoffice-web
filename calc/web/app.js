@@ -362,12 +362,28 @@
   }
 
   const sheetViews = new Map();
+  let formulaView = false;
+  function displayExpressions(enabled) {
+    formulaView = enabled;
+    $('viewOptions').textContent = enabled ? 'Formulas…' : 'View…';
+    requestDraw();
+  }
+  async function visibleExpressions(source,r,c,rows,cols,result) {
+    if (rows <= 0 || cols <= 0) return;
+    const reply = await call('wb_view_formulas', source,r,c,rows,cols);
+    for (const line of reply.text.split('\n')) {
+      if (!line) continue;
+      const [row,col,text] = line.split('\t');
+      result.set(Number(row) * MAX_COL + Number(col), text);
+    }
+  }
   const viewDialog = $('viewDialog');
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
+    $('showFormulas').checked = formulaView;
     viewDialog.showModal();
   };
   $('viewCancel').onclick = () => viewDialog.close();
@@ -375,6 +391,7 @@
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    displayExpressions($('showFormulas').checked);
     if (grid !== info.showGrid || zeros !== info.showZeros) {
       await call('wb_display_options', Number(grid), Number(zeros));
       await refresh();
@@ -1090,16 +1107,19 @@
     const ranged = !!referencePick || !!handleDrag || selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
+    const expressions = formulaView && !info.sheets[sheet].protected ? new Map() : null;
     const fullText = !!display?.hasTextConditions || !!display?.hasFittedCells || markInvalid;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
         windows.push(screenCells(sheet, begin, cc.begin, end - begin, cc.end - cc.begin, cells, fullText));
+        if (expressions) windows.push(visibleExpressions(sheet,begin,cc.begin,end-begin,cc.end-cc.begin,expressions));
       }
       for (const m of merges) {
         if (m.r >= rr.end || m.c >= cc.end || m.re + m.down - 1 <= rr.begin || m.ce + m.across - 1 <= cc.begin) continue;
         if (m.r < rr.begin || m.c < cc.begin) {
           const r = Math.min(rr.begin, m.re - 1), c = Math.min(cc.begin, m.ce - 1);
           windows.push(screenCells(sheet, r, c, Math.min(rr.end, m.re) - r, Math.min(cc.end, m.ce) - c, cells, fullText));
+          if (expressions) windows.push(visibleExpressions(sheet,r,c,Math.min(rr.end,m.re)-r,Math.min(cc.end,m.ce)-c,expressions));
         }
       }
     }
@@ -1154,7 +1174,10 @@
           const paintedCell = fullText && cell?.kind === 't'
             ? { ...cell, text: appearance.wrap ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
               : cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
-          paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
+          const expression = expressions?.get(key);
+          if (expression) {
+            paintCell(x, y, width, height, {...appearance,align:'left'}, {kind:'t',text:expression,raw:''}, shaded, active);
+          } else paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
           if (active) activeOutline = [x, y, width, height];
           if (appearance.borderTop) borders.push([appearance.borderTop, x, y, x + width, y]);
           if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
@@ -2323,6 +2346,12 @@
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && !e.altKey && !e.shiftKey && (e.key === '\x60' || e.code === 'Backquote')) {
+      e.preventDefault();
+      displayExpressions(!formulaView);
+      say(formulaView ? 'Showing formulas on unprotected sheets.' : 'Showing formula results.');
+      return;
+    }
     if (e.shiftKey && !ctrl && !e.altKey && (e.key === 'F7' || e.key === 'F5')) {
       e.preventDefault();
       traceShow(e.key === 'F5');
@@ -2737,6 +2766,7 @@
 
   async function reset(name) {
     sheetViews.clear();
+    displayExpressions(false);
     if (!traceBar.hidden) traceHide();
     zoomSheet(100, false);
     spokenSheet = undefined;
