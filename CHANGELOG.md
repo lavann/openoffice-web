@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Refresh saved pivots with several text page fields](calc/README.md#refresh-nested-reports-with-multiple-measures)
+  in single and multi-measure reports.
+
 - [Choose multiple subtotal functions](calc/README.md#show-multiple-measures)
   on either pivot axis, reorder them and save them in ODS.
 
