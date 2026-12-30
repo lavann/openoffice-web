@@ -3007,11 +3007,11 @@ impl Workbook {
         checks:&[(u32,u32,u32,u32,bool,&str)]) -> Result<Vec<u8>,String> {
         let checks:Vec<_>=checks.iter().map(|&(r,c,br,bc,empty,expr)|
             (r,c,empty,PasteRule::Predicate(br,bc,expr))).collect();
-        self.check_text_block(sheet,row,col,text,&checks)
+        self.check_text_block(sheet,row,col,text,&checks,None)
     }
 
     pub(crate) fn check_text_block(&self, sheet:u16, row:u32, col:u32, text:&str,
-        checks:&[(u32,u32,bool,PasteRule<'_>)]) -> Result<Vec<u8>,String> {
+        checks:&[(u32,u32,bool,PasteRule<'_>)],visible_end:Option<u32>) -> Result<Vec<u8>,String> {
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
             return Err("Batch validation supports up to 250,000 populated cells.".into());
         }
@@ -3020,8 +3020,15 @@ impl Workbook {
         }
         let mut trial=self.calculation_copy();
         let mut inputs=std::collections::BTreeMap::new();
-        for (dy,line) in text.trim_end_matches(['\r','\n']).split('\n').enumerate() {
-            let r=row.checked_add(dy as u32).ok_or("Paste is outside the sheet.")?;
+        let lines=text.strip_suffix('\n').unwrap_or(text);
+        let visible=if let Some(last)=visible_end {
+            let n=lines.split('\n').count();
+            let rows=self.paste_rows(sheet,row,last,n as u32)?.ok_or("Filter changed during validation.")?;
+            if rows.len()!=n {return Err("The visible destination changed during validation.".into());}
+            Some(rows)
+        } else {None};
+        for (dy,line) in lines.split('\n').enumerate() {
+            let r=if let Some(rows)=&visible {rows[dy]} else {row.checked_add(dy as u32).ok_or("Paste is outside the sheet.")?};
             for (dx,value) in line.trim_end_matches('\r').split('\t').enumerate() {
                 let c=col.checked_add(dx as u32).ok_or("Paste is outside the sheet.")?;
                 if r>=MAX_ROW || c>=MAX_COL || inputs.len()>=100_000 {
@@ -4672,6 +4679,39 @@ impl Workbook {
         Ok(self.finish_changes(Step::Cells))
     }
 
+    // A filter is different from a manually hidden row. Never guess the
+    // user's intended expansion past the last selected visible destination.
+    fn paste_rows(&self,sheet:u16,first:u32,last:u32,height:u32)->Result<Option<Vec<u32>>,String> {
+        if sheet as usize>=self.sheets.len() || first>last || last>=MAX_ROW || height==0 || height>MAX_ROW-first {
+            return Err("The paste would extend beyond the worksheet.".into());
+        }
+        let through=last.max(first+height-1);
+        if !(first..=through).any(|r|self.filtered_row(sheet,r)) {return Ok(None);}
+        let rows:Vec<_>=(first..=last).filter(|&r|!self.filtered_row(sheet,r)).collect();
+        if rows.is_empty() || rows.len()%height as usize!=0 {
+            return Err("Select enough visible rows for a complete copy. Filtered rows were kept.".into());
+        }
+        Ok(Some(rows))
+    }
+
+    pub fn paste_visible_text(&mut self,sheet:u16,first:u32,last:u32,col:u32,text:&str)->Result<usize,String> {
+        let lines:Vec<_>=text.trim_end_matches(['\r','\n']).split('\n').collect();
+        let targets=self.paste_rows(sheet,first,last,lines.len() as u32)?
+            .ok_or("The filter changed. Select the destination again.")?;
+        let mut edits=Vec::new();
+        for (i,&r) in targets.iter().enumerate() {
+            for (offset,value) in lines[i%lines.len()].trim_end_matches('\r').split('\t').enumerate() {
+                let c=col.checked_add(offset as u32).ok_or("Invalid column.")?;
+                if edits.len()>=100_000 || c>=MAX_COL {return Err("Paste up to 100,000 visible cells.".into());}
+                self.check_input_cell(sheet,r,c)?;
+                self.check_array_edit(Area{sheet,r1:r,c1:c,r2:r,c2:c})?;
+                edits.push((r,c,value));
+            }
+        }
+        for (r,c,value) in edits {self.set_deferred(sheet,r,c,value)?;}
+        Ok(self.finish_edit())
+    }
+
     /// Project a regular worksheet copy through the same reference translator
     /// as a real paste, without changing the source, destination or history.
     pub fn copy_inputs(&self, src: Area, dst: Area) -> Result<String,String> {
@@ -4692,7 +4732,8 @@ impl Workbook {
         if h==0 {return Err("No visible rows to copy.".into());}
         let w=src.c2-src.c1+1;
         let (dh,dw)=(dst.r2-dst.r1+1,dst.c2-dst.c1+1);
-        let height=if dh%h==0 {dh} else {h};
+        let targets=self.paste_rows(dst.sheet,dst.r1,dst.r2,h)?;
+        let height=targets.as_ref().map_or_else(||if dh%h==0 {dh} else {h},|rows|rows.len() as u32);
         let width=if dw%w==0 {dw} else {w};
         if height as u64 * width as u64>100_000 || dst.r1+height>MAX_ROW || dst.c1+width>MAX_COL {
             return Err("Copy up to 100,000 cells inside the worksheet.".into());
@@ -4703,8 +4744,9 @@ impl Workbook {
         trial.copy_range_rows(src,dst,selected.as_deref())?;
         trial.finish_edit();
         let mut text=String::new();
-        for r in dst.r1..dst.r1+height {
-            if r!=dst.r1 { text.push('\n'); }
+        for i in 0..height {
+            let r=targets.as_ref().map_or(dst.r1+i,|rows|rows[i as usize]);
+            if i!=0 { text.push('\n'); }
             for c in dst.c1..dst.c1+width {
                 if c!=dst.c1 { text.push('\t'); }
                 let input=trial.input_text(dst.sheet,r,c);
@@ -4891,6 +4933,45 @@ impl Workbook {
         let source_height = src.r2 - src.r1 + 1;
         let (h, w) = (rows.map_or(source_height, |rows| rows.len() as u32), src.c2 - src.c1 + 1);
         let (dh, dw) = (dst.r2 - dst.r1 + 1, dst.c2 - dst.c1 + 1);
+        if let Some(destinations)=self.paste_rows(dst.sheet,dst.r1,dst.r2,h)? {
+            let width=if dw%w==0 {dw} else {w};
+            if destinations.len() as u64 * width as u64>100_000 || dst.c1+width>MAX_COL {
+                return Err("Copy up to 100,000 visible cells within the sheet.".into());
+            }
+            for &r in &destinations {
+                self.check_array_edit(Area{r1:r,r2:r,c2:dst.c1+width-1,..dst})?;
+            }
+            // Snapshot before any write. Overlapping copies must read the
+            // original rows even when one destination is another source.
+            let mut source=Vec::new();
+            for y in 0..h {
+                let r=src.r1+rows.map_or(y,|list|list[y as usize]);
+                let data=(src.c1..=src.c2).map(|c|
+                    (self.snapshot(src.sheet,r,c),self.origin(src.sheet,r,c))).collect::<Vec<_>>();
+                source.push((r,data));
+            }
+            for (i,&r) in destinations.iter().enumerate() {
+                let (original,fields)=&source[i%source.len()];
+                for dx in 0..width {
+                    let c=dst.c1+dx;
+                    let (cell,style)=&fields[(dx%w) as usize];
+                    self.record(dst.sheet,r,c);
+                    match cell {
+                        Snap::Empty=>self.store(dst.sheet,r,c,None),
+                        Snap::Value(v)=>self.store(dst.sheet,r,c,Some(v.clone())),
+                        Snap::Formula{expr,src:raw,fmt}=>{
+                            let moved=if raw.is_some(){expr.clone()} else {
+                                formula::shifted(expr,r as i64-*original as i64,c as i64-(src.c1+dx%w) as i64)
+                            };
+                            self.put_formula(dst.sheet,r,c,moved,raw.clone(),*fmt,None);
+                        }
+                    }
+                    self.restyle(dst.sheet,r,c,*style);
+                    self.pending.push((dst.sheet,r,c));
+                }
+            }
+            return Ok(());
+        }
         let down = if dh % h == 0 { dh / h } else { 1 };
         let across = if dw % w == 0 { dw / w } else { 1 };
         if h as u64 * w as u64 * down as u64 * across as u64 > 5_000_000 {

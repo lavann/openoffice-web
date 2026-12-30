@@ -976,8 +976,30 @@ pub unsafe extern "C" fn wb_check_custom(sheet:u32,row:u32,col:u32,base_row:u32,
 /// The buffer must contain len readable UTF-8 bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_check_paste(sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    check_paste_inputs(sheet,row,col,None,input(ptr,len))
+}
+
+/// # Safety
+/// The buffer must contain UTF-8 paste data followed by validation rules.
+#[no_mangle]
+pub unsafe extern "C" fn wb_check_visible_paste(sheet:u32,row:u32,col:u32,last:u32,ptr:*const u8,len:usize)->i32 {
+    check_paste_inputs(sheet,row,col,Some(last),input(ptr,len))
+}
+
+/// # Safety
+/// The buffer must contain UTF-8 tab-separated cell entries.
+#[no_mangle]
+pub unsafe extern "C" fn wb_paste_visible(sheet:u32,row:u32,col:u32,last:u32,ptr:*const u8,len:usize)->i32 {
     count_or_error(WB.with(|w| {
-        let mut chunks=input(ptr,len).split('\0');
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.paste_visible_text(u16::try_from(sheet).map_err(|_|"Invalid sheet.")?,row,last,col,input(ptr,len))
+    }))
+}
+
+fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str)->i32 {
+    count_or_error(WB.with(|w| {
+        let mut chunks=data.split('\0');
         let text=chunks.next().ok_or("The pasted data is missing.")?;
         let mut checks=Vec::new();
         while let Some(header)=chunks.next() {
@@ -1016,7 +1038,7 @@ pub unsafe extern "C" fn wb_check_paste(sheet:u32,row:u32,col:u32,ptr:*const u8,
             if numbers.next().is_some() || checks.len()>=100_000 { return Err("Invalid validation range.".into()); }
             checks.push(item);
         }
-        let flags=w.borrow().check_text_block(u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?,row,col,text,&checks)?;
+        let flags=w.borrow().check_text_block(u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?,row,col,text,&checks,last)?;
         let count=flags.len();
         out(flags);
         Ok(count)

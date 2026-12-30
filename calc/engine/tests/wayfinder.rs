@@ -6383,3 +6383,30 @@ fn d212_filtered_copy_validates_compacted_rows_with_original_formula_offsets() {
         assert_eq!(show(&saved,"F10"),"14");
     }
 }
+
+#[test]
+fn d212_filtered_targets_keep_unselected_cells_and_adjust_for_nonadjacent_rows() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","Team"),("A2","Show"),("A3","Hide"),("A4","Show"),("A5","Hide"),
+        ("E3","88"),("E5","99"),("H7","3"),("H8","7"),("I7","=H7*2"),("I8","=H8*2")] {set(&mut wb,a,v);}
+    wb.set_grid_filter_criteria(0,1,vec![true,false,true,false],(0,0),Some(0),"Show").unwrap();
+    let source=Area{sheet:0,r1:6,r2:7,c1:7,c2:8};
+    let dest=Area{sheet:0,r1:1,r2:4,c1:4,c2:5};
+    let history=wb.history();
+    assert!(wb.copy_range(source,Area{r2:2,..dest}).is_err());
+    assert_eq!(wb.history(),history);
+    assert_eq!(wb.copy_inputs(source,dest).unwrap(),"3\t=E2*2\n7\t=E4*2");
+    wb.copy_range(source,dest).unwrap();
+    assert_eq!(show(&wb,"F2"),"6");
+    assert_eq!(show(&wb,"F4"),"14");
+    assert_eq!(show(&wb,"E3"),"88");
+    assert_eq!(show(&wb,"E5"),"99");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"E2"),"");
+    wb.redo().unwrap();
+    wb.paste_visible_text(0,1,4,4,"20\n40").unwrap();
+    assert_eq!(show(&wb,"F4"),"80");
+    assert_eq!(show(&wb,"E3"),"88");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"F4"),"14");
+}

@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Paste into visible rows of a filtered selection](calc/README.md#paste-into-filtered-rows)
+  while preserving excluded rows and relative references.
+
 - Check [filtered copies into validated cells](calc/README.md#paste-into-validated-cells)
   using only the visible source rows and their adjusted formulas.
 
