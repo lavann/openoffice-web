@@ -1263,6 +1263,7 @@
     if (freezeCols && vx < w) { ctx.moveTo(vx + 0.5, 0); ctx.lineTo(vx + 0.5, h); }
     if (freezeRows && vy < h) { ctx.moveTo(0, vy + 0.5); ctx.lineTo(w, vy + 0.5); }
     ctx.stroke();
+    paintTrace(w,h);
   }
 
   function showName({ r1, c1, r2, c2 } = box()) {
@@ -1366,7 +1367,130 @@
     if (document.activeElement === agg) scroller.focus();
   };
 
+  const traceBar = $('traceBar'), traceSelect = $('traceLinks');
+  let downstream = false, traceTicket = 0, targets = [];
+  const visits = [];
+  const cellLabel = (r,c) => colName(c) + (r + 1);
+  function traceAddress([i,r,c,lastRow,lastCol]) {
+    const end = r === lastRow && c === lastCol ? '' : ':' + cellLabel(lastRow,lastCol);
+    return info.sheets[i].name + '.' + cellLabel(r,c) + end;
+  }
+  async function traceRefresh() {
+    if (traceBar.hidden || !info) return;
+    const ticket = ++traceTicket;
+    targets = [];
+    traceSelect.replaceChildren();
+    traceSelect.disabled = $('traceFollow').disabled = true;
+    $('traceBack').disabled = !visits.length;
+    $('traceSource').textContent = cellLabel(sel.r,sel.c);
+    $('traceInputs').setAttribute('aria-pressed', String(!downstream));
+    $('traceOutputs').setAttribute('aria-pressed', String(downstream));
+    const reply = await call('wb_formula_links',sheet,sel.r,sel.c,Number(downstream));
+    if (ticket !== traceTicket || traceBar.hidden) return;
+    const { links, more } = JSON.parse(reply.text);
+    targets = links;
+    for (const [index, area] of links.entries()) {
+      const item = new Option(traceAddress(area), String(index));
+      item.disabled = !!info.sheets[area[0]].scenario;
+      traceSelect.add(item);
+    }
+    const label = downstream ? 'dependents' : 'precedents';
+    $('traceCount').textContent = more ? 'First 128 ' + label :
+      links.length ? links.length + ' linked ' + (links.length === 1 ? 'range' : 'ranges') : 'No direct ' + label;
+    const first = links.findIndex(a => !info.sheets[a[0]].scenario);
+    traceSelect.selectedIndex = first;
+    traceSelect.disabled = $('traceFollow').disabled = first < 0;
+    requestDraw();
+  }
+  function traceHide() {
+    traceTicket++;
+    traceBar.hidden = true;
+    $('traceStart').setAttribute('aria-expanded','false');
+    targets = [];
+    visits.length = 0;
+    requestDraw();
+  }
+  async function traceShow(outputs) {
+    if (!info) return;
+    await finishEdit();
+    traceBar.hidden = false;
+    $('traceStart').setAttribute('aria-expanded','true');
+    downstream = outputs;
+    ensureVisible(sel.r,sel.c);
+    await traceRefresh();
+  }
+  async function visitTrace(back) {
+    const selected = back ? visits.pop() : targets[traceSelect.selectedIndex];
+    if (!selected || info.sheets[selected[0]]?.scenario) return;
+    if (!back) {
+      visits.push([sheet,sel.r,sel.c,sel.r2,sel.c2]);
+      if (visits.length > 64) visits.shift();
+    }
+    const [owner,r,c,r2,c2] = selected, version = documentVersion;
+    if (owner !== sheet) await activateSheet(owner);
+    if (owner !== sheet || version !== documentVersion || traceBar.hidden) return;
+    sel = { r,c,r2,c2 };
+    ensureVisible(r,c);
+    showActive();
+    scroller.focus();
+  }
+  $('traceStart').onclick = () => traceBar.hidden ? traceShow(false) : traceHide();
+  $('traceInputs').onclick = () => traceShow(false);
+  $('traceOutputs').onclick = () => traceShow(true);
+  $('traceClose').onclick = () => { traceHide(); scroller.focus(); };
+  $('traceFollow').onclick = () => visitTrace(false);
+  $('traceBack').onclick = () => visitTrace(true);
+  traceSelect.onchange = requestDraw;
+  traceBar.onkeydown = event => {
+    if (event.key === 'Escape') { event.preventDefault(); traceHide(); scroller.focus(); }
+  };
+
+  function paintTrace(w,h) {
+    if (traceBar.hidden || editing || !targets.length) return;
+    const point = (r,c) => {
+      if ((r >= freezeRows && r < firstRow()) || (c >= freezeCols && c < firstCol())) return;
+      const x = colX(c) + W(c)/2, y = rowY(r) + rowHeight(r)/2;
+      return x >= headW && x < w && y >= HEAD_H && y < h && W(c) && rowHeight(r) ? [x,y] : null;
+    };
+    const source = point(sel.r,sel.c);
+    if (!source) return;
+    ctx.save();
+    clipRect(headW, HEAD_H, w-headW, h-HEAD_H);
+    for (const [index,[i,r,c,r2,c2]] of targets.entries()) {
+      if (sheet !== i) continue;
+      const target = point(r,c);
+      if (!target) continue;
+      const active = index === traceSelect.selectedIndex;
+      ctx.lineWidth = active ? 2 : 1.25;
+      ctx.strokeStyle = ctx.fillStyle = active ? '#175fad' : '#5684ad';
+      if (r !== r2 || c !== c2) {
+        const x = colX(c), y = rowY(r);
+        ctx.strokeRect(x+1,y+1,Math.min(w,colX(c2)+W(c2))-x-2,Math.min(h,rowY(r2)+rowHeight(r2))-y-2);
+      }
+      const [start, end] = downstream ? [source,target] : [target,source];
+      if (start[0]===end[0] && start[1]===end[1]) continue;
+      ctx.beginPath();
+      ctx.arc(start[0],start[1],3,0,Math.PI*2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(...start);
+      ctx.lineTo(...end);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(...end);
+      ctx.rotate(Math.atan2(end[1]-start[1], end[0]-start[0]));
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      ctx.lineTo(-9,-4);
+      ctx.lineTo(-9,4);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   function showActive() {
+    if (!traceBar.hidden) traceRefresh();
     const merged = mergeAt(sel.r,sel.c);
     $('mergeCells').textContent = merged ? 'Unmerge' : 'Merge cells';
     $('mergeCells').title = merged ? 'Restore the individual cells' : 'Merge the selected cells';
@@ -2198,6 +2322,16 @@
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && !ctrl && !e.altKey && (e.key === 'F7' || e.key === 'F5')) {
+      e.preventDefault();
+      traceShow(e.key === 'F5');
+      return;
+    }
+    if (e.key === 'Escape' && !traceBar.hidden) {
+      e.preventDefault();
+      traceHide();
+      return;
+    }
     if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       const regions = [scroller, $('tabs').querySelector('.active'), $('new'), nameBox].filter(Boolean);
@@ -2602,6 +2736,7 @@
 
   async function reset(name) {
     sheetViews.clear();
+    if (!traceBar.hidden) traceHide();
     zoomSheet(100, false);
     spokenSheet = undefined;
     stopRecovery();

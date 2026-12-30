@@ -5003,6 +5003,40 @@ impl Workbook {
         first.1 > 0 && first.0 == first.1 && second.0 < second.1
     }
 
+    /// Inspect the same resolved inputs and range listeners used by recalculation.
+    /// Do not expand a whole-column input into individual cells.
+    pub fn formula_links(&self, sheet: u16, row: u32, col: u32, downstream: bool) -> (Vec<Area>, bool) {
+        const LIMIT: usize = 128;
+        let Some(sh) = self.sheets.get(sheet as usize) else { return (Vec::new(), false) };
+        let mut results = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut add = |area: Area| {
+            if seen.insert((area.sheet, area.r1, area.c1, area.r2, area.c2)) {
+                if results.len() == LIMIT { return false; }
+                results.push(area);
+            }
+            true
+        };
+        let complete = if downstream {
+            let direct = self.cell_deps.get(&cell_key(sheet, row, col))
+                .map_or(&[][..], Dependents::ids);
+            let bucket = sh.buckets.get(&bucket_key(row, col)).map_or(&[][..], Vec::as_slice);
+            let ranges = bucket.iter().chain(&sh.wide).filter_map(|&id| {
+                let listener = &sh.listeners[id as usize];
+                (listener.formula != NO_FORMULA && listener.area.contains(row, col))
+                    .then_some(listener.formula)
+            });
+            direct.iter().copied().chain(ranges).all(|id| {
+                let f = &self.formulas[id as usize];
+                !f.live || add(Area { sheet:f.sheet, r1:f.row, c1:f.col, r2:f.row, c2:f.col })
+            })
+        } else if let Some(Cell::Formula(id)) = self.cell(sheet, row, col) {
+            self.formulas[*id as usize].refs.iter().copied().all(add)
+        } else { true };
+        results.sort_unstable_by_key(|a| (a.sheet, a.r1, a.c1, a.r2, a.c2));
+        (results, !complete)
+    }
+
     // Dirty-state handling: marks every formula that depends on a changed cell.
     fn propagate(&mut self) {
         let Workbook { sheets, formulas, cell_deps, pending, dirty, .. } = self;

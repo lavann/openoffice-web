@@ -5795,3 +5795,43 @@ fn d212_preserve_unrelated_configuration_when_hiding_grid() {
     assert_eq!(settings.matches("ShowGrid").count(),2);
     assert_eq!(ods::load(&output).unwrap().wb.display_options,(false,true));
 }
+
+#[test]
+fn s13_formula_links_follow_edits_undo_and_live_ranges() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","12");
+    set(&mut wb,"A3","2");
+    set(&mut wb,"B1","=SUM(A1:A3)+A1+A1");
+    set(&mut wb,"C1","=B1*2");
+    set(&mut wb,"D1","=SUM(A1:A1048576)");
+    let sheet=wb.add_sheet("Totals").unwrap();
+    wb.set_input(sheet,0,0,"=Sheet1.A1*2").unwrap();
+    let (links, more)=wb.formula_links(0,0,0,true);
+    assert!(!more);
+    assert_eq!(links.iter().map(|a|(a.sheet,a.c1)).collect::<Vec<_>>(),[(0,1),(0,3),(sheet,0)]);
+    assert_eq!(wb.formula_links(0,0,1,false).0.len(),2);
+    assert_eq!(wb.formula_links(0,1,0,true).0.len(),2);
+    assert_eq!(wb.formula_links(0,0,3,false).0[0].r2,1048575);
+    set(&mut wb,"B1","=A3");
+    assert_eq!(wb.formula_links(0,0,0,true).0.len(),2);
+    wb.undo().unwrap();
+    assert_eq!(wb.formula_links(0,0,0,true).0.len(),3);
+    set(&mut wb,"E1","=INDIRECT(F1)");
+    set(&mut wb,"F1","A1");
+    assert!(wb.formula_links(0,0,0,true).0.iter().any(|a| a.c1==4));
+    set(&mut wb,"F1","A3");
+    assert!(!wb.formula_links(0,0,0,true).0.iter().any(|a| a.c1==4));
+    assert!(wb.formula_links(0,2,0,true).0.iter().any(|a| a.c1==4));
+}
+
+#[test]
+fn s13_link_list_reports_truncation_without_losing_calculation() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","5");
+    for r in 0..140 { wb.set_input(0,r,1,"=A1+2").unwrap(); }
+    let (items,more)=wb.formula_links(0,0,0,true);
+    assert!(more);
+    assert_eq!(items.len(),128);
+    set(&mut wb,"A1","8");
+    assert_eq!(show(&wb,"B140"),"10");
+}

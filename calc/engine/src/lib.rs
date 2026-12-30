@@ -1626,6 +1626,20 @@ pub extern "C" fn wb_function_names() {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_formula_links(sheet: u32, row: u32, col: u32, downstream: u32) {
+    WB.with(|w| {
+        let (links, more) = w.borrow().formula_links(sheet as u16, row, col, downstream != 0);
+        let mut json = format!("{{\"more\":{more},\"links\":[");
+        for (i,a) in links.iter().enumerate() {
+            if i != 0 { json.push(','); }
+            json.push_str(&format!("[{},{},{},{},{}]", a.sheet,a.r1,a.c1,a.r2,a.c2));
+        }
+        json.push_str("]}");
+        out(json.into_bytes());
+    });
+}
+
+#[no_mangle]
 pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
     out(WB.with(|w| w.borrow().input_text(sheet as u16, row, col)).into_bytes());
 }
