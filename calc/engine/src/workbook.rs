@@ -4755,6 +4755,54 @@ impl Workbook {
     }
 
     // The block of filled cells around a cell: grown until a blank row and column surround it.
+    /// Ctrl+Arrow walks to the edge of a populated run, or the first
+    /// populated cell across a gap. Use the sparse column index vertically.
+    pub fn data_edge(&self,sheet:u16,row:u32,col:u32,vertical:bool,forward:bool)->u32 {
+        let end=if forward {if vertical {MAX_ROW-1}else{MAX_COL-1}}else{0};
+        let Some(sh)=self.sheets.get(sheet as usize) else{return end};
+        if vertical {
+            let Some(column)=sh.cols.get(col as usize) else{return end};
+            let rows=&column.rows;
+            let pos=rows.partition_point(|&r|r<row);
+            let here=rows.get(pos)==Some(&row);
+            if forward {
+                let i=pos+usize::from(here);
+                let Some(&next)=rows.get(i) else{return end};
+                if !here || next!=row+1 {return next;}
+                // In a contiguous run, value minus offset stays constant.
+                let mut lo=i;
+                let mut hi=rows.len();
+                while lo+1<hi {
+                    let mid=(lo+hi)/2;
+                    if rows[mid]-next==(mid-i) as u32 {lo=mid;}else{hi=mid;}
+                }
+                rows[lo]
+            } else {
+                if pos==0 {return end;}
+                let next=rows[pos-1];
+                if !here || next+1!=row {return next;}
+                let mut lo=0;
+                let mut hi=pos-1;
+                while lo<hi {
+                    let mid=(lo+hi)/2;
+                    if next-rows[mid]==(pos-1-mid) as u32 {hi=mid;}else{lo=mid+1;}
+                }
+                rows[lo]
+            }
+        } else {
+            if col==end {return end;}
+            let advance=|c:u32| if forward {c+1}else{c-1};
+            let filled=|c:u32|sh.get(row,c).is_some();
+            let mut c=advance(col);
+            if filled(col) && filled(c) {
+                while c!=end && filled(advance(c)) {c=advance(c);}
+            } else {
+                while c!=end && !filled(c) {c=advance(c);}
+            }
+            c
+        }
+    }
+
     pub fn region(&self, sheet: u16, row: u32, col: u32) -> Area {
         let mut a = Area { sheet, r1: row, c1: col, r2: row, c2: col };
         let Some(sh) = self.sheets.get(sheet as usize) else { return a };

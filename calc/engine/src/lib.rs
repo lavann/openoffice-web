@@ -2116,6 +2116,11 @@ pub unsafe extern "C" fn wb_subtotal_rules(sheet: u32, r1: u32, c1: u32, r2: u32
 /// The block of filled cells around a cell, as `r1\tc1\tr2\tc2\theading`, where heading is 1
 /// when the block's first row looks like column headings.
 #[no_mangle]
+pub extern "C" fn wb_data_edge(sheet:u32,row:u32,col:u32,vertical:u32,forward:u32)->u32{
+    WB.with(|w|w.borrow().data_edge(sheet as u16,row,col,vertical!=0,forward!=0))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_region(sheet: u32, row: u32, col: u32) {
     let (a, heading) = WB.with(|w| {
         let wb = w.borrow();

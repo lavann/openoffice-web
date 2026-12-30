@@ -114,6 +114,14 @@ operation can be undone once. Use ordinary Paste for cut cells, filtered rows
 or external clipboard data. Paste Special is limited to 100,000 cells without
 merges or destination validation rules.
 
+## Navigate a data block
+
+Use **Ctrl+Arrow** to move to the end of a populated run. At the end of
+a run, press it again to jump across the gap. Hold **Shift** to extend
+the selection. **Ctrl+*** selects the surrounding data block.
+**Ctrl+Space** selects whole columns, **Shift+Space** selects rows and
+**Ctrl+A** selects the sheet. **Ctrl+End** still goes to the used corner.
+
 ## Keyboard navigation
 
 Press **F6** to move between the grid, active sheet tab, workbook tools and
