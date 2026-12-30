@@ -5358,3 +5358,15 @@ fn continuous_distribution_quantiles_reverse_their_probabilities() {
         assert!((v-expected).abs()<1e-9,"{expr} = {v}");
     }
 }
+
+#[test]
+fn counting_distributions_and_boundary_mass() {
+    let mut wb=Workbook::new();
+    for (expr,expected) in [("=BINOMDIST(1;2;0.5;0)",0.5),("=CRITBINOM(10;0.5;0.6)",5.0),
+        ("=POISSON(0;0;0)",1.0),("=MULTINOMIAL(2;3;4)",1260.0),
+        ("=SERIESSUM(2;0;1;{1;2;3})",17.0)] {
+        set(&mut wb,"A1",expr);
+        let calc_engine::value::Value::Num(v)=wb.value_at(0,0,0) else {panic!("{expr}")};
+        assert!((v-expected).abs()<1e-10,"{expr} = {v}");
+    }
+}
