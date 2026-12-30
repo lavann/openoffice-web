@@ -478,6 +478,18 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Choose pivot page fields
+
+Select a two-axis report and choose **Pivots → Page fields**. Add one
+field for each filter. Only rows that match every selected text item
+contribute to the result. Choose **All items** to keep a heading without
+filtering that column. Use the arrows to reorder the headings or **×** to
+remove one. **Update report** applies the whole change as one undo step.
+
+Choose separate source columns with unique headings for the categories,
+measures and filters. Reports with a visible filter heading or only one
+category axis still have restrictions.
+
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select two to eight

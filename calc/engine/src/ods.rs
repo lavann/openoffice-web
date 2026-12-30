@@ -3338,6 +3338,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
     let content = apply_filter_output_settings(content, wb)?;
     let content = apply_created_pivots(content, wb)?;
     let content = save_measure_fields(content,wb)?;
+    let content = save_page_fields(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
@@ -7518,6 +7519,34 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
     Ok(())
 }
 
+pub(crate) fn set_pivot_pages(original:Option<&Original>,wb:&mut Workbook,name:&str,source:Area,
+    old:Area,new:Area,items:&[(&str,Option<&str>)],data:&str)->Result<usize,String>{
+    if source.sheet as usize>=wb.sheets.len() || source.r1>=source.r2 || source.r2>=MAX_ROW ||
+       source.c1>source.c2 || source.c2>=MAX_COL || items.len() as u32>source.c2-source.c1+1 ||
+       areas_overlap(new,source) {
+        return Err("Choose a valid page field source and a separate result range.".into());
+    }
+    let mut pages=Vec::new();
+    let mut fields=std::collections::HashSet::new();
+    for &(field,selected) in items {
+        if field.is_empty() || !fields.insert(field) {return Err("Choose each page field once.".into());}
+        let page=pivot_page_selection(wb,source,field,selected)?;
+        if let Some(edit)=wb.resized_pivots.get(name) {
+            if page.field.is_some_and(|key|edit.fields.iter().flatten().any(|&f|f==key)
+                || edit.secondary_fields.iter().flatten().flatten().any(|&f|f==key)
+                || edit.measures.iter().any(|(_,list)|list.iter().any(|&(f,_)|f==key))) {
+                return Err("Page fields must be separate from categories and measures.".into());
+            }
+        }
+        pages.push(page);
+    }
+    let n=update_pivot(original,wb,name,old,new,data,None,None)?;
+    let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
+    edit.page=None;
+    edit.page_fields=Some(pages);
+    Ok(n)
+}
+
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
     source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[Vec<&'static str>;2]>,sorting:Option<[i8;4]>,data:&str) -> Result<usize,String> {
     if !(2..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
@@ -7551,7 +7580,7 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
     edit.measures=Some((across,measures));
     if subtotals.is_some() {edit.measure_subtotals=subtotals;}
     if sorting.is_some() {edit.measure_sorts=sorting;}
-    if filter.is_some() {edit.page=filter;}
+    if filter.is_some() {edit.page=filter;edit.page_fields=None;}
     Ok(count)
 }
 
@@ -7656,6 +7685,101 @@ fn save_measure_sort(field:&str,measure:Option<&str>,descending:bool)->Result<St
         else if let Some(end)=field.rfind("/>") {out.replace_range(end..,&format!(">{node}</table:data-pilot-field>"));}
         else {return Err("Invalid pivot category.".into());}
     }
+    Ok(out)
+}
+
+// Keep the filter order chosen by the user. Move only page and hidden
+// fields. The source, axes, subtotals and Data dimension retain their XML.
+fn save_page_fields(xml:String,wb:&Workbook)->Result<String,String>{
+    if !wb.resized_pivots.values().any(|edit|edit.page_fields.is_some()) {return Ok(xml);}
+    let mut rd=Reader::new(&xml);
+    let mut out=String::new();
+    let mut saved=0;
+    while let Some(ev)=rd.next()? {
+        let Ev::Start{name:"table:data-pilot-table",attrs,empty:false}=ev else {continue};
+        let name=xml::attr(attrs,"table:name").unwrap_or_default();
+        let Some(edit)=wb.resized_pivots.get(name.as_ref()) else {continue};
+        let Some(pages)=edit.page_fields.as_ref() else {continue};
+        let begin=rd.pos();
+        let start=xml[..begin].rfind('<').ok_or("Invalid pivot table.")?;
+        rd.skip()?;
+        let content=element_body(&xml,begin,rd.pos(),false);
+        let mut order=BTreeMap::new();
+        let mut labels=Vec::new();
+        for (i,p) in pages.iter().enumerate() {
+            let label=p.field.and_then(|k|wb.pivot_field_name(k)).ok_or("A page filter lost its source heading.")?;
+            if order.insert(label.to_string(),i).is_some(){return Err("A page heading is no longer unique.".into());}
+            labels.push(label);
+        }
+        let mut chosen=vec![String::new();pages.len()];
+        let mut fields=String::new();
+        let mut input=Reader::new(content);
+        let mut from=0;
+        let mut slot=None;
+        let (mut rows,mut cols)=(0u32,0u32);
+        while let Some(event)=input.next()? {
+            let Ev::Start{name:"table:data-pilot-field",attrs,empty}=event else {continue};
+            let head=input.pos();
+            let at=content[..head].rfind('<').ok_or("Invalid pivot field.")?;
+            if !empty {input.skip()?;}
+            slot.get_or_insert(at);
+            let role=xml::attr(attrs,"table:orientation").unwrap_or_default();
+            let title=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
+            let index=order.get(title.as_ref()).copied();
+            match role.as_ref() {
+                "row"=>rows+=1,
+                "column"=>cols+=1,
+                _=>{}
+            }
+            if index.is_none() && role!="page" {continue;}
+            if !matches!(role.as_ref(),"page"|"hidden"|"") {
+                return Err("A page field conflicts with another pivot field.".into());
+            }
+            fields.push_str(&content[from..at]);
+            let target=if let Some(i)=index {
+                if !chosen[i].is_empty(){return Err("The page source heading is ambiguous.".into());}
+                &mut chosen[i]
+            }else{&mut fields};
+            start_tag("table:data-pilot-field",attrs,&|k|matches!(k,"table:orientation"|"table:selected-page"|"table:function"),target);
+            attr("table:orientation",if index.is_some(){"page"}else{"hidden"},target);
+            attr("table:function","auto",target);
+            if let Some(item)=index.and_then(|i|pages[i].selected.as_deref()) {attr("table:selected-page",item,target);}
+            if empty {target.push_str("/>");}
+            else {target.push('>');target.push_str(&content[head..input.pos()]);}
+            from=input.pos();
+        }
+        fields.push_str(&content[from..]);
+        for (i,field) in chosen.iter_mut().enumerate() {
+            if !field.is_empty() {continue;}
+            field.push_str("<table:data-pilot-field");
+            attr("table:source-field-name",&labels[i],field);
+            attr("table:orientation","page",field);
+            attr("table:function","auto",field);
+            if let Some(choice)=&pages[i].selected {attr("table:selected-page",choice,field);}
+            field.push_str(r#"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+        }
+        let pos=slot.ok_or("This pivot has no fields.")?;
+        fields.insert_str(pos,&chosen.concat());
+        let a=edit.area;
+        let header=a.r1+if pages.is_empty(){0}else{pages.len() as u32+1};
+        let mut buttons=Vec::new();
+        let mut button=|r,c|{
+            let mut cell=String::new();
+            address(wb,&Area{r1:r,r2:r,c1:c,c2:c,..a},&mut cell);
+            buttons.push(cell);
+        };
+        for i in 0..pages.len() as u32 {button(a.r1+i,a.c1);}
+        for i in 0..rows {button(header+cols,a.c1+i);}
+        for i in 0..cols {button(header,a.c1+rows+i);}
+        out.push_str(&xml[saved..start]);
+        start_tag("table:data-pilot-table",attrs,&|key|key=="table:buttons",&mut out);
+        attr("table:buttons",&buttons.join(" "),&mut out);
+        out.push('>');
+        out.push_str(&fields);
+        out.push_str("</table:data-pilot-table>");
+        saved=rd.pos();
+    }
+    out.push_str(&xml[saved..]);
     Ok(out)
 }
 
@@ -8063,6 +8187,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_pivot_targets(content, wb)?;
     let content = apply_created_pivots(content, wb)?;
     let content = save_measure_fields(content,wb)?;
+    let content = save_page_fields(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;
