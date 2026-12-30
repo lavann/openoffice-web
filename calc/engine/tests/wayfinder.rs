@@ -5402,3 +5402,14 @@ fn addon_aliases_and_reference_types_recalculate() {
         assert_eq!(show(&wb,"B1"),expected,"{expr}");
     }
 }
+
+#[test]
+fn width_and_byte_strings_preserve_kana_and_ascii(){
+    let mut wb=Workbook::new();
+    for (expr,expected) in [(r#"=JIS("ABC123")"#,"ＡＢＣ１２３"),(r#"=ASC("ガパ")"#,"ｶﾞﾊﾟ"),
+        (r#"=LENB("A東京")"#,"5"),(r#"=MIDB("A東京";2;2)"#,"東"),
+        (r#"=ROT13("Hello")"#,"Uryyb"),("=FIXED(12345.125;2;0)","12,345.13")] {
+        set(&mut wb,"A1",expr);
+        assert_eq!(show(&wb,"A1"),expected,"{expr}");
+    }
+}

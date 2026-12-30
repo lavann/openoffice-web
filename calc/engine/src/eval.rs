@@ -90,6 +90,52 @@ fn normal_quantile(p:f64)->Result<f64,u16>{
     Ok(if p>0.5 { -high }else{ high })
 }
 
+// OpenFormula ASC/JIS conversion. Voiced katakana can correspond to two
+// half-width characters. Do not normalise unrelated text.
+fn convert_width(source:&str, full:bool)->String {
+    const KANA:&str="。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";
+    const VOICED:&str="ガギグゲゴザジズゼゾダヂヅデドバビブベボヴ";
+    const SIMPLE:&str="カキクケコサシスセソタチツテトハヒフヘホウ";
+    const SEMI:&str="パピプペポ";
+    const H:&str="ハヒフヘホ";
+    let mut input=source.chars().peekable();
+    let mut out=String::new();
+    let lookup=|from:&str,to:&str,c|from.chars().position(|v|v==c).and_then(|i|to.chars().nth(i));
+    while let Some(ch)=input.next() {
+        if full {
+            let mut converted=match ch {
+                '"'=>'”', '\\'=>'￥','\u{60}'=>'‘','\''=>'’','!'..='~'=>char::from_u32(ch as u32+0xfee0).unwrap(),
+                '｡'..='ﾟ'=>KANA.chars().nth(ch as usize-0xff61).unwrap_or(ch),
+                _=>ch,
+            };
+            if ('｡'..='ﾟ').contains(&ch) {
+                let combined=match input.peek() {
+                    Some('ﾞ')=>lookup(SIMPLE,VOICED,converted),
+                    Some('ﾟ')=>lookup(H,SEMI,converted),
+                    _=>None,
+                };
+                if let Some(value)=combined {input.next();converted=value;}
+            }
+            out.push(converted);
+        } else {
+            let (base,accent)=if let Some(base)=lookup(VOICED,SIMPLE,ch) {(base,Some('ﾞ'))}
+                else if let Some(base)=lookup(SEMI,H,ch) {(base,Some('ﾟ'))} else {(ch,None)};
+            out.push(match base {
+                '”'=>'"', '￥'=>'\\','‘'=>'\u{60}','’'=>'\'',
+                '！'..='～'=>char::from_u32(base as u32-0xfee0).unwrap(),
+                _=>KANA.chars().position(|c|c==base).and_then(|i|char::from_u32(0xff61+i as u32)).unwrap_or(base),
+            });
+            if let Some(mark)=accent {out.push(mark);}
+        }
+    }
+    out
+}
+
+fn legacy_bytes(c:char)->usize {
+    if matches!(c as u32,0x1100..=0x11ff|0x2e80..=0xa4cf|0xac00..=0xd7af|0xf900..=0xfaff|
+        0xfe30..=0xfe6f|0xff01..=0xff60|0xffe0..=0xffe6|0x20000..=0x3fffd){2}else{c.len_utf16()}
+}
+
 fn approx_eq(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() < a.abs().max(b.abs()) * 3.552713678800501e-15
 }
@@ -2658,6 +2704,60 @@ impl<'a> Ctx<'a> {
                 let digits=radix_text(value.rem_euclid(modulus) as u64,to,places as usize);
                 if a.len()>1 && value>=0 && digits.len()>places as usize {return Err(err::ILLEGAL_ARGUMENT);}
                 text(digits)
+            }
+            Asc | Jis | Rot13 => {
+                argc(a,1,1)?;
+                let s=self.text(&a[0])?;
+                if f==Rot13 {
+                    return text(s.chars().map(|c|match c {
+                        'a'..='m'|'A'..='M'=>(c as u8+13) as char,
+                        'n'..='z'|'N'..='Z'=>(c as u8-13) as char,
+                        _=>c,
+                    }).collect());
+                }
+                text(convert_width(&s,f==Jis))
+            }
+            LenB | LeftB | RightB | MidB=>{
+                argc(a,if f==MidB {3}else{1},if f==MidB {3}else if f==LenB {1}else{2})?;
+                let s=self.text(&a[0])?;
+                let len=s.chars().map(legacy_bytes).sum::<usize>();
+                if f==LenB {return num(len as f64);}
+                let count=self.opt_num(a,if f==MidB {2}else{1},1.0)?.trunc();
+                if count<0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                let start=if f==MidB {
+                    let at=self.num(&a[1])?.trunc();
+                    if at<1.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                    (at as usize)-1
+                }else if f==RightB {len.saturating_sub(count as usize)}else{0};
+                let end=start.saturating_add(count as usize);
+                let mut pos=0;
+                let mut out=String::new();
+                for c in s.chars() {
+                    let next=pos+legacy_bytes(c);
+                    if pos>=end {break;}
+                    if next>start && start<end {out.push(if pos<start || next>end {' '}else{c});}
+                    pos=next;
+                }
+                text(out)
+            }
+            Fixed | Dollar=>{
+                argc(a,1,if f==Fixed {3}else{2})?;
+                let x=self.num(&a[0])?;
+                let places=self.opt_num(a,1,2.0)?.trunc();
+                if !(-99.0..=99.0).contains(&places){return Err(err::ILLEGAL_ARGUMENT);}
+                let group=!truthy(self.opt_num(a,2,0.0)?);
+                let rounded=round_to(x,places,0);
+                let formatted=format!("{:.*}",places.max(0.0) as usize,rounded.abs());
+                let (whole,frac)=formatted.split_once('.').unwrap_or((&formatted,""));
+                let mut out=String::new();
+                if rounded<0.0 {out.push('-');}
+                if f==Dollar {out.push('$');}
+                for (i,c) in whole.chars().enumerate() {
+                    if group && i!=0 && (whole.len()-i)%3==0 {out.push(',');}
+                    out.push(c);
+                }
+                if !frac.is_empty(){out.push('.');out.push_str(frac);}
+                text(out)
             }
             Arabic => {
                 argc(a,1,1)?;
