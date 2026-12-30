@@ -5391,3 +5391,14 @@ fn calendar_addins_preserve_ordinal_and_whole_intervals() {
         assert_eq!(show(&wb,"A1"),expected,"{expr}");
     }
 }
+
+#[test]
+fn addon_aliases_and_reference_types_recalculate() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","=2+2");
+    for (expr,expected) in [("=TYPE(A1)","8"),("=TYPE(TRUE())","1"),("=XOR(1;0;1)","FALSE"),("=ERRORTYPE(1/0)","532"),
+        ("=INDEX(MUNIT(3);2;2)","1"),("=INDEX(MUNIT(3);2;1)","0"),("=GCD_ADD(12;9)","3")] {
+        set(&mut wb,"B1",expr);
+        assert_eq!(show(&wb,"B1"),expected,"{expr}");
+    }
+}

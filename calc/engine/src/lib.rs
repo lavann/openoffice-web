@@ -1590,7 +1590,8 @@ pub extern "C" fn wb_sum_proposal(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32
 #[no_mangle]
 pub extern "C" fn wb_function_names() {
     let mut names: Vec<_> = formula::FUNCS.iter().map(|(name, _)| *name).collect();
-    names.push("EFFECTIVE");
+    names.extend(["EFFECTIVE","CUMIPMT_ADD","CUMPRINC_ADD","EFFECT_ADD","NOMINAL_ADD",
+        "GCD_ADD","LCM_ADD","ISEVEN_ADD","ISODD_ADD"]);
     names.sort_unstable();
     names.dedup();
     out(names.join("\n").into_bytes());

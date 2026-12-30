@@ -1073,7 +1073,7 @@ impl<'a> Ctx<'a> {
 
     pub(crate) fn is_matrix_expression(expr: &Expr) -> bool {
         match expr {
-            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::Frequency |
+            Expr::Array(_) | Expr::Func(F::Transpose | F::MMult | F::MInverse | F::MUnit | F::Frequency |
                 F::Linest | F::Trend | F::Growth | F::Logest, _) => true,
             Expr::Paren(inner) | Expr::Neg(inner) | Expr::Plus(inner) | Expr::Percent(inner) =>
                 Self::is_matrix_expression(inner),
@@ -1138,6 +1138,12 @@ impl<'a> Ctx<'a> {
             Expr::Func(function @ (F::Trend | F::Growth), args) =>
                 self.regression_predictions(args, *function == F::Growth).map(Some),
             Expr::Func(F::MMult, args) => self.multiply_matrices(args).map(Some),
+            Expr::Func(F::MUnit, args) => {
+                let n=self.unit_order(args)?;
+                let mut matrix=vec![vec![Value::Num(0.0); n]; n];
+                for (i,row) in matrix.iter_mut().enumerate(){row[i]=Value::Num(1.0);}
+                Ok(Some(matrix))
+            }
             Expr::Func(F::MInverse, args) => {
                 let (_, inverse) = self.square_matrix(args, true)?;
                 inverse.map(Some).ok_or(err::ILLEGAL_ARGUMENT)
@@ -1838,6 +1844,13 @@ impl<'a> Ctx<'a> {
             counts[target] += 1;
         }
         Ok(counts)
+    }
+
+    fn unit_order(&self, args:&[Expr])->Result<usize,u16>{
+        argc(args,1,1)?;
+        let n=self.num(&args[0])?.floor();
+        if !(1.0..=1000.0).contains(&n){return Err(err::ILLEGAL_ARGUMENT);}
+        Ok(n as usize)
     }
 
     fn numeric_matrix(&self, expr: &Expr) -> Result<Vec<Vec<f64>>, u16> {
@@ -3818,13 +3831,15 @@ impl<'a> Ctx<'a> {
                     }
                 }
             }
-            And | Or => {
+            And | Or | Xor => {
                 argc(a, 1, 255)?;
                 let want_all = f == And;
                 let (mut result, mut any) = (want_all, false);
                 self.each_num(a, &mut |n| {
                     any = true;
-                    if want_all {
+                    if f==Xor {
+                        result ^= truthy(n);
+                    } else if want_all {
                         result &= truthy(n);
                     } else {
                         result |= truthy(n);
@@ -3842,6 +3857,25 @@ impl<'a> Ctx<'a> {
             True | False => {
                 argc(a, 0, 0)?;
                 boolean(f == True)
+            }
+            TypeCode | ErrorType => {
+                argc(a,1,1)?;
+                if f==ErrorType {
+                    return match self.val(&a[0]) {
+                        Value::Err(code) if code!=err::NA=>num(code as f64),
+                        _=>Err(err::NA),
+                    };
+                }
+                if Self::is_matrix_expression(&a[0]) {return num(64.0);}
+                if let Arg::R(r)=self.eval(&a[0]) {
+                    if r.is_cell() && matches!(self.wb.cell(r.sheet,r.r1,r.c1),Some(Cell::Formula(_))) {
+                        return num(8.0);
+                    }
+                }
+                num(match self.val(&a[0]) {
+                    // Calc 4.1.17 treats a logical expression as a number here.
+                    Value::Text(_)=>2.0,Value::Err(_)=>16.0,_=>1.0,
+                })
             }
             IsNumber | IsText | IsNonText | IsError | IsErr | IsNa | IsLogical => {
                 argc(a, 1, 1)?;
@@ -4060,6 +4094,10 @@ impl<'a> Ctx<'a> {
             MInverse => {
                 let (_, inverse) = self.square_matrix(a, true)?;
                 Ok(Arg::V(inverse.ok_or(err::ILLEGAL_ARGUMENT)?[0][0].clone()))
+            }
+            MUnit => {
+                self.unit_order(a)?;
+                num(1.0)
             }
             MDeterm => num(self.square_matrix(a, false)?.0),
             Frequency => num(self.frequency(a)?[0] as f64),
