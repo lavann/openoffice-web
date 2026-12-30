@@ -87,8 +87,9 @@ rows or columns keeps its address. The implementation caps the strip at
 100,000 cells and refuses several structured overlaps. Tested shifts move
 workbook names, chart labels, categories and series ranges, and
 [cell-anchored pictures](../calc/README.md#move-pictures-with-their-cells).
-A newly inserted picture needs its anchor until saved. Repeated drawing
-templates and moves that would split a range still need care.
+A newly inserted picture needs its anchor until saved. Repeated image and linked chart templates keep one frame at the
+first column of the last repeated row. Other embedded objects and moves
+that would split a formula range still need care.
 
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
@@ -332,11 +333,12 @@ worksheet. On-screen borders and total emphasis do not replace explicit
 cell formatting.
 
 [Multiple measures](../calc/README.md#show-multiple-measures) can appear
-inside up to two category fields on each axis. Use two to eight distinct
-source fields. The native check covered two measures, with Data innermost
-on rows or columns. Combining this editor with page filters, subtotals,
-filter headings, value sorting or interleaved Data still needs work.
-Exact visual matching remains open.
+before, between or inside up to two category fields on each axis. Use
+two to eight distinct source fields. Native refresh checked two measures
+in both orientations with sorting by measure, one text page field,
+automatic subtotals and independent grand totals in selected combinations.
+Multiple page fields, custom subtotals, visible filter headings and exact
+visual matching remain open.
 
 ## Charts
 
@@ -355,7 +357,10 @@ The wizard accepts up to 24 series with 500 points each on one sheet. Trendlines
 error bars are creation options for line and column charts. The
 [30 December checks](calc-workflows.md#editing-and-chart-follow-up) added
 logarithmic, exponential and power curves to linear regression. Individual
-point fill colours are editable. Broader per-point changes remain open.
+bar and column fills, outline colours and widths and category and value
+labels are editable. A width of zero removes an outline. The saved point
+controls preserve the rest of the series. Nested data point markup and
+other chart types still have restrictions.
 
 ### Chart types
 
@@ -451,8 +456,11 @@ check the proposed block before writing, including recalculated values,
 live bounds and list entries. A regular worksheet copy preserves translated
 formulas. Copying a filtered block into validated cells skips filtered
 rows before checking the values. For [filtered destinations](../calc/README.md#paste-into-filtered-rows)
-select enough visible rows for whole blocks. Cut and Paste Special into
-validated areas remain restricted. The [value picker](../calc/README.md#choose-an-allowed-value)
+select enough visible rows for whole blocks. Cut and Paste Special
+check the proposed values before writing. A cut requires an unfiltered
+source and one complete visible destination block. A range that would
+span hidden rows prevents the move. Skipped blanks in Paste Special do
+not cause validation alerts. The [value picker](../calc/README.md#choose-an-allowed-value)
 filters suggestions and preserves formula-like text. Selection guidance
 and error alerts have separate visibility settings.
 

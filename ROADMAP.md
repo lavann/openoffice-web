@@ -72,13 +72,18 @@ stored values, recalculation differences and exclusions for each dated build.
 
 ## Known gaps today
 
+[The latest workflow comparisons](docs/calc-workflows.md#validated-transfers-pivot-combinations-and-accessibility)
+cover validated transfers, nested pivot combinations, repeated drawing
+anchors, screen reader output, point styles and array calculations. They
+are additional tests of how the features work together.
+
 | Area | What remains | Tested behaviour |
 | --- | --- | --- |
 | Display | Broader custom number formats and desktop layout fidelity | [Formatting and conditional rules](docs/calc-compatibility.md#display-and-formatting) |
-| Editing | Repeated drawing templates, structured overlaps and saving with unparsed formulas | [Structural edits](docs/calc-compatibility.md#structural-edits) |
+| Editing | Other embedded drawing types, structured overlaps and saving with unparsed formulas | [Structural edits](docs/calc-compatibility.md#structural-edits) |
 | Calculation | More array expressions, computed addresses and iteration cases | [Formulas](docs/calc-compatibility.md#formulas-and-arrays) · [Iteration](docs/calc-compatibility.md#iteration) |
-| Data | Combining measures with subtotals and page filters, cut into validated ranges and native custom validation | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
-| Charts | Broader per-point editing beyond fill colour and further trendline options | [Linked charts](docs/calc-compatibility.md#charts) |
+| Data | Custom pivot subtotals, several page fields, moves that would split a range and native custom validation | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
+| Charts | Point styles beyond fill, outline and labels, and further trendline options | [Linked charts](docs/calc-compatibility.md#charts) |
 | Files | Wider Excel workbook support and encrypted documents | [Excel import](#excel-import) |
 | Accessibility | More readers, listening tests and repeated speech on grid re-entry | [Orca results](docs/calc-workflows.md#screen-reader-verification) |
 | Performance | Synchronous XML parsing and broader browser coverage | [Browser measurements](docs/calc-compatibility.md#browser-performance) |
