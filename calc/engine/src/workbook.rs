@@ -4610,20 +4610,41 @@ impl Workbook {
     /// All reads and checks precede all writes, including for overlapping ranges.
     pub fn paste_special(&mut self, src: Area, target: (u16,u32,u32), mode:u32,
         transpose:bool, skip_empty:bool) -> Result<usize,String> {
+        self.paste_special_rows(src,target,target.1,mode,transpose,skip_empty,"")
+    }
+
+    pub fn paste_special_rows(&mut self,src:Area,target:(u16,u32,u32),last:u32,mode:u32,
+        transpose:bool,skip_empty:bool,mask:&str) -> Result<usize,String> {
         let (sheet,top,left)=target;
         if src.sheet as usize>=self.sheets.len() || src.r2<src.r1 || src.c2<src.c1 ||
             src.r2>=MAX_ROW || src.c2>=MAX_COL || mode>5 {
             return Err("Choose an existing source and a valid paste operation.".into());
         }
-        let (h,w)=(src.r2-src.r1+1,src.c2-src.c1+1);
+        let selected=if mask.is_empty(){None}else{Some(Self::selected_copy_rows(src,mask)?)};
+        let h=selected.as_ref().map_or(src.r2-src.r1+1,|v|v.len() as u32);
+        if h==0 {return Err("No visible rows to paste.".into());}
+        let w=src.c2-src.c1+1;
         let (rows,cols)=if transpose {(w,h)}else{(h,w)};
         if top.saturating_add(rows)>MAX_ROW || left.saturating_add(cols)>MAX_COL ||
             rows as u64*cols as u64>100_000 {
             return Err("Paste up to 100,000 cells within the worksheet.".into());
         }
-        let dst=Area{sheet,r1:top,c1:left,r2:top+rows-1,c2:left+cols-1};
-        self.check_input_range(dst)?;
-        self.check_array_edit(dst)?;
+        let visible=self.paste_rows(sheet,top,last,rows)?;
+        if visible.as_ref().is_some_and(|v|v.len()!=rows as usize) {
+            return Err("Select exactly one visible destination block for Paste Special.".into());
+        }
+        let end=visible.as_ref().and_then(|v|v.last().copied()).unwrap_or(top+rows-1);
+        let dst=Area{sheet,r1:top,c1:left,r2:end,c2:left+cols-1};
+        if let Some(indices)=&visible {
+            for &row in indices {
+                let line=Area{r1:row,r2:row,..dst};
+                self.check_input_range(line)?;
+                self.check_array_edit(line)?;
+            }
+        } else {
+            self.check_input_range(dst)?;
+            self.check_array_edit(dst)?;
+        }
         if mode==1 && areas_overlap(src,dst) {
             return Err("Paste links outside the source to avoid circular references.".into());
         }
@@ -4633,8 +4654,10 @@ impl Workbook {
         let mut writes=Vec::new();
         for dy in 0..h {
             for dx in 0..w {
-                let (r,c)=(src.r1+dy,src.c1+dx);
-                let (row,col)=if transpose {(top+dx,left+dy)}else{(top+dy,left+dx)};
+                let (r,c)=(src.r1+selected.as_ref().map_or(dy,|v|v[dy as usize]),src.c1+dx);
+                let (y,x)=if transpose {(dx,dy)}else{(dy,dx)};
+                let row=visible.as_ref().map_or(top+y,|v|v[y as usize]);
+                let col=left+x;
                 if self.validations.contains_key(&cell_key(sheet,row,col)) {
                     return Err("Choose a destination without validation rules.".into());
                 }

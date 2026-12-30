@@ -2217,6 +2217,20 @@ pub extern "C" fn wb_paste_special(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     }))
 }
 
+/// Paste Special from a filtered source or into a filtered selection.
+/// # Safety
+/// The optional UTF-8 mask has one 0/1 byte for each source row.
+#[no_mangle]
+pub unsafe extern "C" fn wb_paste_special_rows(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    target:u32,row:u32,col:u32,last:u32,mode:u32,transpose:u32,skip_empty:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| {
+        let from=u16::try_from(source).map_err(|_|"No such source sheet.")?;
+        let to=u16::try_from(target).map_err(|_|"No such destination sheet.")?;
+        w.borrow_mut().paste_special_rows(Area{sheet:from,r1,c1,r2,c2},(to,row,col),last,
+            mode,transpose!=0,skip_empty!=0,input(ptr,len))
+    }))
+}
+
 /// Preview a filtered copy with exactly the mask used by the committed copy.
 /// # Safety
 /// The input is a readable byte for each copied source row.

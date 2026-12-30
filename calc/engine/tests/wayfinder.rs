@@ -6410,3 +6410,25 @@ fn d212_filtered_targets_keep_unselected_cells_and_adjust_for_nonadjacent_rows()
     wb.undo().unwrap();
     assert_eq!(show(&wb,"F4"),"14");
 }
+
+#[test]
+fn d212_paste_special_skips_filtered_sources_and_targets_without_retargeting_links() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","Group"),("A2","Y"),("A3","N"),("A4","Y"),("A5","N"),
+        ("B2","3"),("B3","12"),("B4","7"),("B5","14"),("E2","20"),("E3","70"),("E4","40"),("E5","90")] {set(&mut wb,a,v);}
+    wb.set_grid_filter_criteria(0,1,vec![true,false,true,false],(0,0),Some(0),"Y").unwrap();
+    let src=Area{sheet:0,r1:1,c1:1,r2:4,c2:1};
+    let h=wb.history();
+    assert!(wb.paste_special_rows(src,(0,1,4),2,2,false,false,"1010").is_err());
+    assert_eq!(wb.history(),h);
+    wb.paste_special_rows(src,(0,1,4),4,2,false,false,"1010").unwrap();
+    for (a,v) in [("E2","23"),("E3","70"),("E4","47"),("E5","90")] {assert_eq!(show(&wb,a),v);}
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"E2"),"20");
+    wb.paste_special_rows(src,(0,6,0),6,1,true,false,"1010").unwrap();
+    assert_eq!(show(&wb,"A7"),"3");
+    assert_eq!(show(&wb,"B7"),"7");
+    set(&mut wb,"B4","11");
+    assert_eq!(show(&wb,"B7"),"11");
+    assert_eq!(show(&wb,"C7"),"");
+}
