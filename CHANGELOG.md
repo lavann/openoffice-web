@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Evaluate probability distributions across ranges](calc/README.md#evaluate-probability-distributions-as-arrays)
+  and use their output in another array formula.
+
 - [Use rounding, factorials and number bases in arrays](calc/README.md#round-and-convert-numeric-arrays).
 
 - [Use calendar functions in explicit arrays](calc/README.md#calculate-dates-across-a-range)

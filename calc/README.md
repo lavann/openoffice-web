@@ -257,6 +257,13 @@ QUOTIENT, FACT, FACTDOUBLE, SQRTPI, DELTA, GESTEP, BASE or DECIMAL. For
 example, `=BASE(A1:A3;2;4)` produces four-character binary strings.
 DECIMAL can convert the resulting range back to numbers.
 
+## Evaluate probability distributions as arrays
+
+Type `=NORMSDIST(A1:A3)` in C1 and use **Ctrl+Shift+Enter**.
+Then try `=NORMSINV(C1:C3)` in D1 to recover the original values within
+numeric precision. The array path also covers several discrete and
+continuous distributions. An invalid argument affects its own result.
+
 ## Convert arrays of text and numbers
 
 Use **Ctrl+Shift+Enter** with VALUE, CODE, CHAR, CLEAN, ROMAN, ARABIC,
