@@ -2157,6 +2157,17 @@ impl Workbook {
     /// Place a native ODS array. Its members share the anchor expression and recalculate live.
     /// Preflight the entire target before writing so a collision cannot partially fill it.
     pub fn fill_matrix(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
+        self.write_matrix(sheet,row,col,text,None)
+    }
+
+    pub fn replace_matrix(&mut self,old:Area,text:&str)->Result<usize,String> {
+        let block=self.evaluated_array_at(old.sheet,old.r1,old.c1)
+            .filter(|a|(a.r1,a.c1,a.r2,a.c2)==(old.r1,old.c1,old.r2,old.c2))
+            .ok_or("Select one complete live array formula before editing it.")?;
+        self.write_matrix(block.sheet,block.r1,block.c1,text,Some(block))
+    }
+
+    fn write_matrix(&mut self,sheet:u16,row:u32,col:u32,text:&str,replacing:Option<Area>)->Result<usize,String> {
         self.check_editable(sheet, row, col)?;
         let source = text.strip_prefix('=').ok_or("Enter a matrix formula beginning with =.")?;
         let expr = self.compile(source, false).map_err(|e| value::err_string(e))?;
@@ -2173,7 +2184,16 @@ impl Workbook {
         if row + height > MAX_ROW || col + width > MAX_COL {
             return Err("The matrix result extends beyond the sheet.".into());
         }
-        self.check_array_edit(Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 })?;
+        let result=Area{sheet,r1:row,c1:col,r2:row+height-1,c2:col+width-1};
+        if let Some(old)=replacing {
+            if self.native_arrays.iter().any(|other|areas_overlap(other.area,result) &&
+                (other.area.r1,other.area.c1)!=(old.r1,old.c1)) {
+                return Err("The new result would overlap another array.".into());
+            }
+            if self.merged_ranges(sheet).iter().any(|m|areas_overlap(*m,result)) {
+                return Err("The new result would overlap merged cells.".into());
+            }
+        } else {self.check_array_edit(result)?;}
         let mut refs = Vec::new();
         self.collect_refs(&expr, sheet, &mut refs);
         Self::collect_computed_ranges(&expr, &ctx, &mut refs);
@@ -2182,14 +2202,32 @@ impl Workbook {
         {
             return Err("The result would overwrite a referenced cell.".into());
         }
+        if let Some(old)=replacing {
+            if refs.iter().any(|a|areas_overlap(*a,old)) {
+                return Err("The formula refers to the array being replaced.".into());
+            }
+        }
         for r in row..row + height {
             for c in col..col + width {
-                if self.cell(sheet, r, c).is_some() {
+                if self.cell(sheet, r, c).is_some() && !replacing.is_some_and(|old|old.contains(r,c)) {
                     return Err("Clear the matrix output area before filling it.".into());
                 }
             }
         }
         let before = self.native_arrays.clone();
+        // No writes until the replacement is fully checked. Record each
+        // cell once, including members left behind by a smaller result.
+        if let Some(old)=replacing {
+            self.native_arrays.retain(|a|!areas_overlap(a.area,old));
+            for r in old.r1..=old.r2 {
+                for c in old.c1..=old.c2 {
+                    if result.contains(r,c) {continue;}
+                    self.record(sheet,r,c);
+                    self.store(sheet,r,c,None);
+                    self.pending.push((sheet,r,c));
+                }
+            }
+        }
         self.native_arrays.push(NativeArray {
             area: Area { sheet, r1: row, c1: col, r2: row + height - 1, c2: col + width - 1 },
             evaluated: true,

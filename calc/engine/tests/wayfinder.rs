@@ -6667,3 +6667,30 @@ fn s13_condition_arrays_keep_aggregate_ranges_fixed_and_zip_criteria() {
     set(&mut loaded,"B3","8");
     assert_eq!(show(&loaded,"L2"),"8");
 }
+
+#[test]
+fn s13_edit_one_complete_array_and_resize_without_clobbering_neighbours() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","1"),("A2","2"),("A3","3"),("C3","keep"),("E1","=SUM(C1:C3)")] {set(&mut wb,a,v);}
+    wb.fill_matrix(0,0,2,"=A1:A2*3").unwrap();
+    let base=Area{sheet:0,r1:0,c1:2,r2:1,c2:2};
+    let before=wb.history();
+    assert!(wb.replace_matrix(Area{r2:0,..base},"=A1:A2").is_err());
+    assert!(wb.replace_matrix(base,"=A1:A3*4").is_err());
+    assert!(wb.replace_matrix(base,"=C1:C2*4").is_err());
+    assert_eq!(show(&wb,"C3"),"keep");
+    assert_eq!(wb.history(),before);
+    set(&mut wb,"C3","");
+    wb.replace_matrix(base,"=A1:A3*4").unwrap();
+    assert_eq!(show(&wb,"E1"),"24");
+    wb.replace_matrix(Area{r2:2,..base},"=A1:A2*5").unwrap();
+    assert_eq!(show(&wb,"C3"),"");
+    assert_eq!(show(&wb,"E1"),"15");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"E1"),"24");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"E1"),"9");
+    wb.redo().unwrap();
+    let loaded=ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(show(&loaded.wb,"E1"),"24");
+}

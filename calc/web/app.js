@@ -1368,7 +1368,7 @@
     scroller.focus();
     showActive();
     requestDraw();
-    say('Selected array '+block.address+'.');
+    say('Selected array '+block.address+'.'+(block.live?' Edit with F2 and confirm with Ctrl+Shift+Enter.':''));
   }
   $('selectMatrix').onclick=selectMatrix;
   $('detailsArray').onclick=selectMatrix;
@@ -2088,7 +2088,18 @@
       const { r, c } = editCell;
       const target = sheet;
       endEdit();
-      run('Filled matrix results', () => send('wb_fill_matrix', enc.encode(formula), target, r, c));
+      const block=arrayAt(r,c), selection=box();
+      const whole=block?.live && r===block.top && c===block.left &&
+        selection.r1===block.top && selection.c1===block.left &&
+        selection.r2===block.bottom && selection.c2===block.right;
+      if (whole) {
+        run('Updated array formula',()=>send('wb_replace_matrix',enc.encode(formula),
+          target,r,c,block.bottom,block.right)).then(result=>{
+          if (result>=0 && target===sheet && r===sel.r && c===sel.c) selectMatrix();
+        });
+      } else {
+        run('Filled matrix results', () => send('wb_fill_matrix', enc.encode(formula), target, r, c));
+      }
     } else if (e.key === 'Enter') finishEdit([e.shiftKey ? -1 : 1, 0]);
     else if (e.key === 'Tab') finishEdit([0, e.shiftKey ? -1 : 1]);
     else cancelEdit();
