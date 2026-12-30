@@ -2257,16 +2257,40 @@
     if (!offset || version !== documentVersion || owner !== sheet) return;
     const {r1,c1,r2,c2} = source;
     if ((extent.r2-extent.r1+1)*(extent.c2-extent.c1+1) > 200000) return say('Select a smaller fill range.', true);
+    let checked=false;
     for (let r=extent.r1; r<=extent.r2; r++) {
       if (!rowHeight(r)) return say('Use a visible range without hidden or filtered rows.', true);
       for (let c=extent.c1; c<=extent.c2; c++) {
         if (!W(c)) return say('Use a visible range without hidden columns.', true);
         if ((r<r1 || r>r2 || c<c1 || c>c2) && cellDetails(r,c).validation) {
-          return say('Fill does not replace cells with validation rules.',true);
+          checked=true;
         }
       }
     }
-    const response = await call('wb_autofill',owner,r1,c1,r2,c2,Number(vertical),offset,Number(event.ctrlKey || event.metaKey));
+    const args=[owner,r1,c1,r2,c2,Number(vertical),offset,Number(event.ctrlKey || event.metaKey)];
+    const request=activeRequest;
+    const current=()=>version===documentVersion && owner===sheet && request===activeRequest && !editing && !handleDrag;
+    const projected=(phase,payload)=>send('wb_validated_autofill',enc.encode(payload),phase,...args);
+    let response;
+    if (checked) {
+      const target={...extent};
+      if (vertical) {
+        if (offset>0) target.r1=r2+1;
+        else target.r2=r1-1;
+      } else {
+        if (offset>0) target.c1=c2+1;
+        else target.c2=c1-1;
+      }
+      const preview=await projected(0,'');
+      if (!current()) return;
+      if (preview.result<0) return say(preview.text,true);
+      const inputs=preview.text.split('\n');
+      if (inputs.length!==target.r2-target.r1+1 || inputs.some(line=>line.split('\t').length!==target.c2-target.c1+1))
+        return say('The complete series could not be checked. Nothing changed.',true);
+      const valid=await validateTransfer(preview.text,inputs,target,null,null,{test:payload=>projected(1,payload)},'Fill');
+      if (!valid || !current()) return;
+      response=await projected(2,preview.text);
+    } else response=await call('wb_autofill',...args);
     if (version !== documentVersion || owner !== sheet) return;
     if (response.result < 0) return say(response.text,true);
     await refresh();
@@ -2753,7 +2777,7 @@
     const rules=[];
     function reject(message) {
       if (action!=='Paste') message=message.replace('Nothing was pasted.','Nothing changed.');
-      if (special) $('pasteIssue').textContent=message;
+      if (special && action==='Paste') $('pasteIssue').textContent=message;
       else say(message,true);
       return false;
     }
@@ -2761,7 +2785,7 @@
       const fields = inputs[dy].split('\t');
       for (let dx=0; dx<fields.length; dx++) {
         const r=destinationRows ? destinationRows[dy] : b.r1+dy, c=b.c1+dx, entry=fields[dx];
-        if (special && special.touched[dy*fields.length+dx]==='0') continue;
+        if (special?.touched?.[dy*fields.length+dx]==='0') continue;
         const rule=cellDetails(r,c).validation;
         if (!rule || (!rule.stop && !rule.advice) || (!entry && rule.allowEmpty)) continue;
         const origin=validationBase(rule) || {r,c};

@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Extend series through validated cells](calc/README.md#fill-validated-cells)
+  with the fill handle. The preview checks all proposed values together.
+
 - [Edit measures while keeping multiple page filters](calc/README.md#choose-pivot-page-fields),
   including when switching Data between rows and columns.
 

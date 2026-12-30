@@ -4638,6 +4638,32 @@ impl Workbook {
     /// Extend a contiguous source in one direction. The signed offset counts
     /// destination cells from the appropriate edge of the selection.
     pub fn autofill(&mut self, src: Area, vertical: bool, offset: i32, copy: bool) -> Result<usize,String> {
+        self.fill_sequence(src,vertical,offset,copy,false)
+    }
+
+    pub fn autofill_preview(&self,src:Area,vertical:bool,offset:i32,copy:bool)->Result<(Self,Area,String),String>{
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+            return Err("Batch validation supports up to 250,000 populated cells.".into());
+        }
+        if offset==0 {return Err("Drag into at least one destination cell.".into());}
+        let mut trial=self.calculation_copy();
+        trial.fill_sequence(src,vertical,offset,copy,true)?;
+        // The shared writer has already checked the offset and boundaries.
+        let (start,end)=if vertical {(src.r1,src.r2)}else{(src.c1,src.c2)};
+        let distance=offset.unsigned_abs();
+        let (first,last)=if offset>0 {(end+1,end+distance)}else{(start-distance,start-1)};
+        let area=if vertical {Area{r1:first,r2:last,..src}}else{Area{c1:first,c2:last,..src}};
+        let text=self.transfer_text(&trial,area,area.r2-area.r1+1,area.c2-area.c1+1,None)?;
+        Ok((trial,area,text))
+    }
+
+    pub fn confirmed_autofill(&mut self,src:Area,vertical:bool,offset:i32,copy:bool,expected:&str)->Result<usize,String>{
+        let (_,_,actual)=self.autofill_preview(src,vertical,offset,copy)?;
+        if actual!=expected {return Err("The series changed. Drag the handle again.".into());}
+        self.fill_sequence(src,vertical,offset,copy,true)
+    }
+
+    fn fill_sequence(&mut self,src:Area,vertical:bool,offset:i32,copy:bool,checked:bool)->Result<usize,String>{
         if offset==0 {return Ok(0);}
         if src.r1>src.r2 || src.c1>src.c2 || src.r2>=MAX_ROW || src.c2>=MAX_COL {
             return Err("Choose a range inside this sheet.".into());
@@ -4680,8 +4706,8 @@ impl Workbook {
             }else{None};
             for i in low..=high {
                 let (r,c)=at(i);
-                if self.validations.contains_key(&cell_key(src.sheet,r,c)) {
-                    return Err("Fill does not replace cells with validation rules.".into());
+                if !checked && self.validations.contains_key(&cell_key(src.sheet,r,c)) {
+                    return Err("Check validation before filling this range.".into());
                 }
                 let delta=i as i64-start as i64;
                 let index=delta.rem_euclid(size as i64) as usize;
