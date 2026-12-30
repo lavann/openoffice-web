@@ -2,10 +2,10 @@
 
 [Open Calc](https://office.harten.io/apps/calc/) · [User guide](../calc/README.md) · [Roadmap](../ROADMAP.md) · [Verification](verification.md)
 
-**78 of 80 selected workflows have a demonstrated example (97.5%).**
-This snapshot covers [the 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/d07771e4397fa5967998125ce1f64e5bdf47c1c8).
-The [earlier build](https://github.com/lavann/openoffice-web/commit/d306848e7ef0005e9b575a76d1d30b1c86868f89)
-covered 71 of the same 80 checks.
+**79 of 80 selected workflows have a demonstrated example (98.75%).**
+This snapshot covers [the 30 December 2026 build](https://github.com/lavann/openoffice-web/commit/c46eae7fccf8c6974f0526668dbb16578d4ba380).
+The [earlier build](https://github.com/lavann/openoffice-web/commit/d07771e4397fa5967998125ce1f64e5bdf47c1c8)
+covered 78 of the same 80 checks.
 
 The checklist gives equal weight to four tasks in each of 20 areas.
 It was selected retrospectively. A check means the named operation worked
@@ -40,7 +40,7 @@ effort or establish full compatibility with desktop Calc.
 
 ## Formula evidence
 
-The browser engine recognises **297 of 398** names in the Apache
+The browser engine recognises **398 of 398** names in the Apache
 OpenOffice 4.1.17 reference installation. This compares uppercase names
 and aliases in the [registry](../calc/engine/src/formula.rs) with the native
 function catalogue. A recognised name earns no checklist point on its own.
@@ -60,7 +60,7 @@ function catalogue. A recognised name earns no checklist point on its own.
 - [#201](https://github.com/lavann/openoffice-web/pull/201) added twelve distribution and error functions. Seven cases
   initially failed on the two standard-normal function names. Both require
   the OpenFormula `LEGACY.` prefix in ODS. All 38 final cases agreed.
-- The build passed 194 Rust integration tests and three library tests. A separate run over 44
+- The latest build passed 209 Rust integration tests and four library tests. A separate run over 44
   workbooks compared 199,079 results with stored values. Four DGET
   differences and 319 exclusions remain visible. Cached values and
   freshly calculated comparisons answer different questions.
@@ -85,22 +85,79 @@ Pass a new file path such as `comparison.ods` as the last argument to keep
 the workbook for a separate native recalculation. The local test alone
 does not launch OpenOffice or verify new behaviour against it.
 
-## Names still unmatched
+## The 101-name follow-up
 
-The 101 names below come from the same native catalogue. The grouping
-is for planning. Some `_ADD` names are add-in variants. An existing function
-with a similar spelling still needs a comparison of argument rules, return
-types, errors and ODS tokens. DDE requires a separate permission decision.
+The previous inventory identified 101 names absent from this build's
+predecessor. All 101 now resolve, including aliases, limited implementations
+and an offline cache reader. The twelve comparison groups below contain
+**343 rows** covering 98 of those names. OpenOffice 4.1.17 matched 337 rows
+at the numeric tolerance above. The remaining three names needed separate
+workbooks or checks. The comparisons include helper values and repeated
+calls. Each row counts once.
 
-| Area | Count | Native names |
-| --- | ---: | --- |
-| Reference and information | 12 | `AREAS`, `CELL`, `CURRENT`, `ERRORTYPE`, `GETPIVOTDATA`, `INFO`, `ISREF`, `SHEET`, `SHEETS`, `STYLE`, `TYPE`, `XOR` |
-| Dates and calendar | 11 | `DATEVALUE`, `DAYSINMONTH`, `DAYSINYEAR`, `EASTERSUNDAY`, `ISLEAPYEAR`, `MONTHS`, `TIMEVALUE`, `WEEKNUM_ADD`, `WEEKS`, `WEEKSINYEAR`, `YEARS` |
-| Text and representation | 12 | `ARABIC`, `ASC`, `BAHTTEXT`, `CLEAN`, `DOLLAR`, `FIXED`, `JIS`, `LEFTB`, `LENB`, `MIDB`, `RIGHTB`, `ROT13` |
-| Securities and financial calculations | 26 | `ACCRINT`, `ACCRINTM`, `AMORDEGRC`, `AMORLINC`, `COUPDAYBS`, `COUPDAYS`, `COUPDAYSNC`, `COUPNCD`, `COUPNUM`, `COUPPCD`, `CUMIPMT_ADD`, `CUMPRINC_ADD`, `DURATION`, `DURATION_ADD`, `EFFECT_ADD`, `EUROCONVERT`, `MDURATION`, `NOMINAL_ADD`, `ODDFPRICE`, `ODDFYIELD`, `ODDLPRICE`, `ODDLYIELD`, `PRICE`, `PRICEMAT`, `YIELD`, `YIELDMAT` |
-| Statistical functions | 25 | `B`, `BETADIST`, `BETAINV`, `BINOMDIST`, `CHIDIST`, `CHIINV`, `CHISQDIST`, `CHISQINV`, `CHITEST`, `CRITBINOM`, `FDIST`, `FINV`, `FTEST`, `GAMMA`, `GAMMADIST`, `GAMMAINV`, `GAMMALN`, `HYPGEOMDIST`, `NEGBINOMDIST`, `POISSON`, `PROB`, `TDIST`, `TINV`, `TTEST`, `ZTEST` |
-| Engineering and mathematics | 14 | `BESSELI`, `BESSELJ`, `BESSELK`, `BESSELY`, `CONVERT`, `CONVERT_ADD`, `GCD_ADD`, `ISEVEN_ADD`, `ISODD_ADD`, `LCM_ADD`, `MULTINOMIAL`, `MUNIT`, `RANDBETWEEN`, `SERIESSUM` |
-| External data | 1 | `DDE` |
+| Change | Functions or path | Rows matching OpenOffice |
+| --- | --- | ---: |
+| [#203](https://github.com/lavann/openoffice-web/pull/203) | Roman numerals, control characters, ISO dates, clock strings and reference queries | 22/22 |
+| [#204](https://github.com/lavann/openoffice-web/pull/204) | Gamma, beta, chi-squared, F and Student t distributions and quantiles | 38/38 |
+| [#205](https://github.com/lavann/openoffice-web/pull/205) | Discrete probabilities, multinomial coefficients and power series | 28/28 |
+| [#206](https://github.com/lavann/openoffice-web/pull/206) | Chi-squared, F, t and z tests | 28/28 |
+| [#207](https://github.com/lavann/openoffice-web/pull/207) | Calendar intervals, leap years, Easter Sunday and alternate week numbering | 39/39 |
+| [#208](https://github.com/lavann/openoffice-web/pull/208) | Identity matrices, logical and type queries, eight compatible add-in names | 22/22 |
+| [#210](https://github.com/lavann/openoffice-web/pull/210) | Japanese character widths, byte slices, ROT13 and formatted strings | 25/25 |
+| [#211](https://github.com/lavann/openoffice-web/pull/211) | Bond pricing, duration, interest and coupon schedules | 56/56 |
+| [#212](https://github.com/lavann/openoffice-web/pull/212) | Four Bessel functions | 24/28 |
+| [#213](https://github.com/lavann/openoffice-web/pull/213) | Engineering units, fixed euro rates and Thai baht text | 21/21 |
+| [#214](https://github.com/lavann/openoffice-web/pull/214) | Depreciation and irregular coupon periods | 20/22 |
+| [#215](https://github.com/lavann/openoffice-web/pull/215) | Selected CELL and INFO fields, arithmetic CURRENT and a direct named STYLE | 14/14 |
+
+**Six direct differences remain.** Four BESSELK comparisons differed by
+up to 5.44 × 10⁻⁹. An independent 70-digit series for K₀, its derivative
+and the integer recurrence agreed with Hart Office to within 10⁻¹³ for
+all seven K examples. OpenOffice returned `#VALUE!` for the ODDFPRICE
+and ODDFYIELD examples. Discounting the individual payments in native
+Calc independently produced the same price of 102.5276965138333 and
+confirmed the yield by recovering the requested price of 102.
+
+Three special cases have separate evidence.
+
+- [#215](https://github.com/lavann/openoffice-web/pull/215) checked RANDBETWEEN against inclusive bounds over 32 native
+  recalculations. Random draws are expected to vary.
+- [#216](https://github.com/lavann/openoffice-web/pull/216) tested GETPIVOTDATA on a saved two-axis report. Native results
+  were 15 and 6, and a source edit and refresh changed the first result to 21.
+  Nested reports and arbitrary field counts still need work.
+- [#217](https://github.com/lavann/openoffice-web/pull/217) read a single saved DDE cache entry, 17. OpenOffice opened the
+  file with updates disabled and reported the same value and a dependent result
+  of 34. Hart Office never sends a live DDE request. Cached results are excluded
+  from fresh formula comparisons.
+
+A final 253-row workbook covered the other 237 deterministic names and
+16 input rows. All 253 matched a fresh OpenOffice recalculation. The clock
+and random functions TODAY, NOW and RAND were checked by their properties
+in each application. The local test uses a fixed clock. The native test
+used its own clock. Neither test assumes identical random draws.
+
+The [replay command](#replay-the-combined-comparison) checks the live function
+picker interface against the [398-name reference list](../calc/validate/openoffice-4.1.17-functions.json).
+It checks 826 deterministic rows in separate workbooks, including helper
+inputs and repeated calls. The local replay compares Hart Office with its
+recorded output before and after ODS reopen. Native OpenOffice matched
+820 of these 826 rows across the reference runs. The six differences are
+described above. The volatile, pivot and DDE checks are separate.
+
+## Screen-reader verification
+
+[#209](https://github.com/lavann/openoffice-web/pull/209) restored focus after an in-cell edit and added a polite announcement
+when navigation settles. On an isolated Linux display, Orca 46.1 in sticky
+focus mode read the address and value of A1, the result 42 and formula
+`=A1*6` in B1, a B1 through B2 selection, and 54 after editing A1 from
+7 to 9. Its speech log also confirmed the Sheet2 switch and the locked C1
+formula in a protected workbook. Native OpenOffice independently confirmed
+the calculated values.
+
+Orca can announce the correct address followed by the physical column
+number of the one-cell virtual grid on re-entry. For example it can say B1
+and then column 1. This still needs correction. Testing other assistive
+technologies and assessing speech quality with users remain open.
 
 ## Checklist
 
@@ -234,14 +291,14 @@ D212, D452
 - [x] Set a print area
 - [x] Preview and print selected sheets
 
-### 15. Protection, review and accessibility · 3/4
+### 15. Protection, review and accessibility · 4/4
 
 S12, D392
 
 - [x] Refuse edits on a protected sheet
 - [x] Edit only unlocked protected ranges
 - [x] Accept or reject tracked cell changes
-- [ ] Verify keyboard and screen reader cell navigation
+- [x] Verify keyboard and screen reader cell navigation
 
 ### 16. File lifecycle · 4/4
 
@@ -290,12 +347,14 @@ D11, D212, S12
 
 ## Remaining checks
 
-- **Screen-reader navigation.** The browser exposes the active cell and its
-  selection. Verify spoken output for a formula result, an edit, a range,
-  a sheet switch and a locked cell with a real screen reader.
-- **Function behaviour.** Reconcile the unmatched names above and test
-  recognised functions with representative inputs, errors and round trips.
-  Numeric agreement on the current sample cannot establish universal coverage.
+The open workflow is native function behaviour across the whole catalogue.
+Build a per-function map of supported signatures, errors, data types,
+recalculation rules and file round trips. The reference installation
+contains add-in names that share implementations. Recognition alone does
+not determine how many variants behave equivalently. Current limits
+include ISO-only date parsing, US English currency strings, selected unit
+and information fields, literal styles without timers, limited pivot layouts
+and cache-only DDE.
 
 ## Beyond the checklist
 
@@ -303,5 +362,5 @@ Full fidelity requires an inventory of commands, file formats and options,
 plus comparisons for visual layout, input devices, assistive technologies,
 performance, error handling and round trips. Any future external data or
 macro support must preserve the offline default and require explicit user
-permission. Workbooks used for these checks ran without macros or external
-refresh.
+permission. Native file checks used synthetic data and disabled document scripts.
+Local area-link refresh and literal macro assignments were tested separately.

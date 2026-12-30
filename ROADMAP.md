@@ -9,14 +9,13 @@ reference. The documentation supplies the workflows and supporting evidence.
 
 ## Workflow coverage
 
-[78 of 80 selected workflows](docs/calc-workflows.md) have demonstrated examples
-as of 30 December 2026. The checklist links recent changes to their native
-comparisons and records the remaining gaps. The score covers equally weighted
-tasks. Function coverage, file compatibility, visual fidelity and accessibility
-need separate checks. Two checklist items remain open, covering actual
-screen-reader use and comprehensive formula verification. The
-[function inventory](docs/calc-workflows.md#names-still-unmatched) lists
-101 unmatched names from the OpenOffice reference installation.
+[79 of 80 selected workflows](docs/calc-workflows.md) have demonstrated
+examples as of 30 December 2026. The [screen-reader check](docs/calc-workflows.md#screen-reader-verification)
+used Orca 46.1. All 398 function names in the OpenOffice reference installation
+resolve, including aliases and an offline-only DDE cache reader.
+[Function behaviour and known differences](docs/calc-workflows.md#the-101-name-follow-up)
+remain under review. This checklist uses equally weighted examples and
+does not measure full desktop parity.
 
 ## Stages
 
