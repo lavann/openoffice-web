@@ -276,6 +276,16 @@ neighbouring value or another array. Undo restores the previous formula
 and its whole range. Delete clears the full selection in one undoable
 step. Clearing only part of a native array is blocked.
 
+## Display fractions
+
+Open **Format Cells** with **Ctrl+1**, choose **Custom code** and enter
+`# ?/?` for a mixed number or `??/??` for an improper fraction. Use
+`# ?/8` for eighths. The preview uses the selected value. Formatting
+changes the display while the underlying number remains available to
+formulas. Apache OpenOffice 4.1.17 converted a saved fixed denominator
+to a variable one in the reference test. It displayed 3/4 instead of 6/8.
+Use a variable denominator for closer cross-application matching.
+
 ## Convert arrays of text and numbers
 
 Use **Ctrl+Shift+Enter** with VALUE, CODE, CHAR, CLEAN, ROMAN, ARABIC,

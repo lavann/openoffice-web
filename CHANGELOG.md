@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Enter custom fraction formats](calc/README.md#display-fractions)
+  for mixed numbers, improper fractions and fixed denominators.
+
 - [Edit and resize a live array formula](calc/README.md#select-an-array-formula)
   as a single undoable change.
 

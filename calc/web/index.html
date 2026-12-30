@@ -698,7 +698,8 @@
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
     <div id="codeBox" hidden>
       <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
-      <p>Try 00000, 0.0%, DD/MM/YYYY, HH:MM or 0.00E+00. Put literal text in quotes.</p>
+      <p>Try 00000, 0.0%, # ?/?, DD/MM/YYYY, HH:MM or 0.00E+00. Put literal text in quotes.</p>
+      <p id="fractionNote" role="status" hidden>OpenOffice 4.1.17 may replace the fixed denominator with a variable one. The stored number stays the same.</p>
       <p role="status" id="codeError"></p>
     </div>
     <div class="format-sample"><span id="formatSample"></span></div>
