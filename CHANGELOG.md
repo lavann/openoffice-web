@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Convert simple LEN checks to native text length rules](calc/README.md#share-a-text-length-rule-with-openoffice)
+  after reviewing the proposed limits.
+
 - Search [live validation lists](calc/README.md#choose-an-allowed-value)
   beyond the first 500 suggestions and browse matching items by page.
   Closing the validation details no longer interrupts the next address entry.
