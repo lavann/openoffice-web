@@ -7046,7 +7046,9 @@
     dialog.onclose = async () => {
       if (!['apply', 'remove'].includes(dialog.returnValue) || version !== documentVersion) return;
       if (dialog.returnValue === 'remove') rule = '';
-      await run(rule ? 'Applied validation' : 'Removed validation', () => {
+      // The native dialog has already restored focus. Do not take it
+      // away from an address the user starts entering during refresh.
+      const applyRule = () => {
         const bounds = [target, range.r1, range.c1, range.r2, range.c2];
         if (!rule) return send('wb_validation', enc.encode(''), ...bounds);
         const mode = ['stop', 'warning', 'information', 'none'].indexOf(alertMode.value);
@@ -7058,9 +7060,15 @@
         const error = [rule, alertTitle.value, alertText.value].join('\n');
         const bytes = enc.encode(hasHelp ? [error,help,guidance].join('\0') : error);
         return send('wb_numeric_validation', bytes, ...bounds, options);
-      });
-      scroller.focus();
+      };
+      if (document.activeElement === document.body || document.activeElement === $('validation')) scroller.focus();
+      const result = await applyRule();
+      if (version !== documentVersion) return;
+      if (result.result < 0) { say(result.text,true); return; }
+      await refresh();
+      if (target === sheet && version === documentVersion) say(rule ? 'Applied validation.' : 'Removed validation.');
     };
+    say('Editing validation for ' + nameBox.value + '.');
     dialog.showModal();
   });
 
