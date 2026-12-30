@@ -3499,6 +3499,76 @@ impl<'a> Ctx<'a> {
                 }
                 num(sum)
             }
+            ChiTest => {
+                argc(a,2,2)?;
+                let observed=self.statistic_values(&a[0])?;
+                let expected=self.statistic_values(&a[1])?;
+                let rows=observed.len();
+                let cols=observed.first().map_or(0,Vec::len);
+                if rows!=expected.len() || observed.iter().zip(&expected).any(|(x,y)|x.len()!=y.len()) {return Err(err::ILLEGAL_ARGUMENT);}
+                if rows*cols<2 {return Err(err::ILLEGAL_ARGUMENT);}
+                let df=if rows==1 || cols==1 {rows*cols-1}else{(rows-1)*(cols-1)};
+                let mut total=0.0;
+                for (x,y) in observed.into_iter().flatten().zip(expected.into_iter().flatten()){
+                    let (x,y)=(statistic_number(x)?,statistic_number(y)?);
+                    if y==0.0 {return Err(err::DIV_ZERO);}
+                    if y<0.0 {return Err(err::ILLEGAL_ARGUMENT);}
+                    total+=(x-y)*(x-y)/y;
+                }
+                num(probability::gamma_tails(df as f64/2.0,total/2.0)?.1)
+            }
+            FTest | TTest | ZTest => {
+                let size=if f==TTest {4}else{2};
+                argc(a,size,if f==ZTest {3}else{size})?;
+                let moments=|data:&[f64]|->Result<(f64,f64,f64),u16>{
+                    if data.len()<2 {return Err(err::DIV_ZERO);}
+                    let n=data.len() as f64;
+                    let mean=data.iter().sum::<f64>()/n;
+                    let var=data.iter().map(|x|(x-mean)*(x-mean)).sum::<f64>()/(n-1.0);
+                    Ok((n,mean,var))
+                };
+                if f==ZTest {
+                    let sample=self.frequency_numbers(&a[0])?;
+                    let (n,mean,var)=moments(&sample)?;
+                    let sigma=self.opt_num(a,2,var.sqrt())?;
+                    if sigma<=0.0 {return Err(err::DIV_ZERO);}
+                    return num(normal_cdf((self.num(&a[1])?-mean)*n.sqrt()/sigma));
+                }
+                let tails=if f==TTest {self.num(&a[2])?.trunc()}else{2.0};
+                let kind=if f==TTest {self.num(&a[3])?.trunc()}else{0.0};
+                if !(1.0..=2.0).contains(&tails) || f==TTest && !(1.0..=3.0).contains(&kind) {
+                    return Err(err::ILLEGAL_ARGUMENT);
+                }
+                if kind==1.0 {
+                    let x=self.statistic_values(&a[0])?;
+                    let y=self.statistic_values(&a[1])?;
+                    if x.len()!=y.len() || x.iter().zip(&y).any(|(u,v)|u.len()!=v.len()) {return Err(err::ILLEGAL_ARGUMENT);}
+                    let mut differences=Vec::new();
+                    for (u,v) in x.into_iter().flatten().zip(y.into_iter().flatten()){
+                        if matches!(u,Value::Empty|Value::Text(_)) || matches!(v,Value::Empty|Value::Text(_)) {continue;}
+                        differences.push(statistic_number(u)?-statistic_number(v)?);
+                    }
+                    let (n,mean,var)=moments(&differences)?;
+                    if var==0.0{return Err(err::DIV_ZERO);}
+                    return num(probability::t_tail(mean.abs()*(n/var).sqrt(),n-1.0)?*tails/2.0);
+                }
+                let (u,m,s)=moments(&self.frequency_numbers(&a[0])?)?;
+                let (v,n,t)=moments(&self.frequency_numbers(&a[1])?)?;
+                if f==FTest {
+                    if s==0.0 || t==0.0 {return Err(err::DIV_ZERO);}
+                    let p=probability::f_tail(s/t,u-1.0,v-1.0)?;
+                    return num(2.0*p.min(1.0-p));
+                }
+                let (variance,df)=if kind==2.0 {
+                    let df=u+v-2.0;
+                    (((u-1.0)*s+(v-1.0)*t)/df*(1.0/u+1.0/v),df)
+                }else{
+                    let (l,r)=(s/u,t/v);
+                    (l+r,(l+r).powi(2)/(l*l/(u-1.0)+r*r/(v-1.0)))
+                };
+                if variance==0.0{return Err(err::DIV_ZERO);}
+                num(probability::t_tail((m-n).abs()/variance.sqrt(),df)?*tails/2.0)
+            }
             Gamma | GammaLn => {
                 argc(a,1,1)?;
                 let x=self.num(&a[0])?;

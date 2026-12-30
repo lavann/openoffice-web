@@ -5370,3 +5370,12 @@ fn counting_distributions_and_boundary_mass() {
         assert!((v-expected).abs()<1e-10,"{expr} = {v}");
     }
 }
+
+#[test]
+fn hypothesis_tests_support_paired_arrays_and_sample_ranges(){
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","1"),("A2","2"),("A3","3"),("B1","=ZTEST(A1:A3;2)"),
+        ("B2","=FTEST(A1:A3;A1:A3)"),("B3","=TTEST(A1:A3;A1:A3;2;2)"),
+        ("B4","=CHITEST({1;2;3};{1;2;3})")] {set(&mut wb,a,v);}
+    for (a,expected) in [("B1","0.5"),("B2","1"),("B3","1"),("B4","1")] {assert_eq!(show(&wb,a),expected);}
+}

@@ -14,6 +14,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Evaluate chi-squared, F, t and z significance tests on worksheet ranges and arrays.
 - Calculate discrete probabilities, binomial intervals and quantiles,
   multinomial coefficients and sums of power series.
 - Evaluate gamma, beta, chi-squared, F and Student t distributions,
