@@ -529,6 +529,21 @@ pub extern "C" fn wb_info() {
             s.push('}');
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        if !wb.captures.is_empty() {
+            s.push_str(",\"captures\":[");
+            for (i,item) in wb.captures.iter().enumerate() {
+                let case=item.scenario.as_ref().unwrap();
+                let a=case.ranges[0];
+                if i>0 { s.push(','); }
+                s.push_str(&format!("{{\"index\":{},\"name\":",workbook::MAX_SHEETS+i));
+                json_string(&item.name,&mut s);
+                s.push_str(&format!(",\"scenario\":{{\"base\":{},\"active\":{},\"copyBack\":false,\"ranges\":[[{},{},{},{}]],\"comment\":",
+                    case.base,case.active,a.r1,a.c1,a.r2,a.c2));
+                json_string(&case.comment,&mut s);
+                s.push_str("}}");
+            }
+            s.push(']');
+        }
         let (grid, zeros) = wb.display_edit.unwrap_or(wb.display_options);
         s.push_str(&format!(",\"showGrid\":{grid},\"showZeros\":{zeros}"));
         if wb.openoffice_417 { s.push_str(",\"openOffice417\":true"); }
@@ -1575,6 +1590,17 @@ pub unsafe extern "C" fn wb_refresh_link(sheet:u32,r:u32,c:u32,height:u32,width:
 #[no_mangle]
 pub extern "C" fn wb_review(index:u32,accept:u32)->i32 {
     count_or_error(WB.with(|wb|wb.borrow_mut().review_edit(index as usize,accept!=0)))
+}
+
+/// # Safety
+/// The name and comment are UTF-8 strings separated by one NUL.
+#[no_mangle]
+pub unsafe extern "C" fn wb_capture_scenario(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,ptr:*const u8,len:usize) -> i32 {
+    count_or_error(WB.with(|wb| {
+        let sheet=u16::try_from(sheet).map_err(|_| "Invalid sheet.")?;
+        let (name,comment)=input(ptr,len).split_once('\0').ok_or("Missing scenario label.")?;
+        wb.borrow_mut().capture_scenario(workbook::Area{sheet,r1,c1,r2,c2},name,comment)
+    }))
 }
 
 #[no_mangle]

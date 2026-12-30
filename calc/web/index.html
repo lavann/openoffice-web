@@ -87,6 +87,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="analysisTools">
       <div class="format-heading"><span class="tool-label" id="analysisTools">Analysis</span>
+        <button type="button" id="captureScenario" title="Save selected inputs as a scenario">Scenario…</button>
         <button type="button" id="macroEditor" title="Preview a local Basic macro">Macro…</button></div>
       <div class="tool-row">
         <button id="analyse" type="button" title="Filter, group or chart the selected data">Analyse</button>
@@ -399,6 +400,19 @@
   <footer><button type="button" id="reviewClose">Close</button>
     <button type="button" id="reviewReject">Reject</button>
     <button type="button" id="reviewAccept" class="primary">Accept</button></footer>
+</dialog>
+<dialog class="author" id="captureDialog" aria-labelledby="captureTitle">
+  <form id="captureForm">
+    <h2 id="captureTitle">Capture scenario</h2>
+    <p id="captureRange"></p>
+    <label>Scenario name <input id="captureName" type="text" maxlength="31" required autocomplete="off"></label>
+    <label>Description <input id="captureComment" type="text" maxlength="512" autocomplete="off"></label>
+    <p>Select input values only. Use Switch scenario to restore them later.
+      New scenarios keep a fixed copy of the inputs, including blank cells.</p>
+    <p id="captureError" role="alert"></p>
+    <footer><button type="button" id="captureCancel">Cancel</button>
+      <button type="submit" id="captureApply" class="primary">Capture</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="scenarioDialog" aria-labelledby="scenarioTitle">
   <form id="scenarioForm">

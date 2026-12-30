@@ -2989,18 +2989,18 @@ impl<'a> Ctx<'a> {
             SheetNo | Sheets => {
                 argc(a,0,1)?;
                 if a.is_empty() {
-                    return num(if f==Sheets {self.wb.sheets.len() as f64} else {self.sheet as f64+1.0});
+                    return num(if f==Sheets {(self.wb.sheets.len()+self.wb.captures.len()) as f64} else {self.wb.sheet_number(self.sheet) as f64});
                 }
                 if f==Sheets {
                     if let Expr::Name(name)=&a[0] {
                         if let (Some(first),Some(last))=(self.wb.named(name),self.wb.name_last_sheet.get(&name.to_uppercase())) {
-                            return num(first.sheet.abs_diff(*last) as f64+1.0);
+                            return num(self.wb.sheet_number(first.sheet).abs_diff(self.wb.sheet_number(*last)) as f64+1.0);
                         }
                     }
                 }
                 match self.eval(&a[0]) {
-                    Arg::R(area)=>num(if f==Sheets {1.0} else {area.sheet as f64+1.0}),
-                    Arg::V(Value::Text(name)) if f==SheetNo=>num(self.wb.sheet_index(&name).ok_or(err::ILLEGAL_ARGUMENT)? as f64+1.0),
+                    Arg::R(area)=>num(if f==Sheets {1.0} else {self.wb.sheet_number(area.sheet) as f64}),
+                    Arg::V(Value::Text(name)) if f==SheetNo=>num(self.wb.sheet_number(self.wb.sheet_index(&name).ok_or(err::ILLEGAL_ARGUMENT)?) as f64),
                     Arg::V(Value::Err(code))=>Err(code),
                     _=>Err(err::ILLEGAL_ARGUMENT),
                 }

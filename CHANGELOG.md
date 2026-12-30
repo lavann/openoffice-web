@@ -28,6 +28,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Capture and switch named scenarios](calc/README.md#saved-scenarios)
+  from the current input selection and store them in ODS.
+
 - [Consolidate by row and column labels](calc/README.md#consolidate-ranges)
   across reordered tables with live links to the amounts.
 
