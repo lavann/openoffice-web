@@ -190,6 +190,7 @@
     <button type="button" id="acceptEntry" disabled title="Accept entry (Enter)" aria-label="Accept entry">✓</button>
   </div>
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
+  <button type="button" id="selectMatrix" hidden aria-keyshortcuts="Control+/" title="Select the entire array (Ctrl+/)">Array</button>
   <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
   <button type="button" id="inspectCell" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+I" aria-label="Cell details" title="Cell details (Ctrl+Alt+I)"><span>Details</span><b aria-hidden="true">ⓘ</b></button>
   <button type="button" id="traceStart" aria-expanded="false" aria-controls="traceBar"
@@ -292,6 +293,7 @@
 <dialog class="author" id="cellInfo" aria-labelledby="cellInfoTitle" aria-describedby="cellInfoBody">
   <h2 id="cellInfoTitle">Cell details</h2>
   <dl id="cellInfoBody"></dl>
+  <button type="button" id="detailsArray" hidden>Select entire array</button>
   <footer><button type="button" class="primary" id="cellInfoClose" autofocus>Close</button></footer>
 </dialog>
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">

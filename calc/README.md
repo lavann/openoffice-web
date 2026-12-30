@@ -264,6 +264,14 @@ Then try `=NORMSINV(C1:C3)` in D1 to recover the original values within
 numeric precision. The array path also covers several discrete and
 continuous distributions. An invalid argument affects its own result.
 
+## Select an array formula
+
+From any result cell press **Ctrl+/** or choose **Array** on the formula
+bar. The selection covers the entire array, including its first cell.
+**Cell details** also shows the range and whether it uses saved results.
+Delete clears the full selection in one undoable step. Clearing only part
+of a native array is blocked.
+
 ## Convert arrays of text and numbers
 
 Use **Ctrl+Shift+Enter** with VALUE, CODE, CHAR, CLEAN, ROMAN, ARABIC,

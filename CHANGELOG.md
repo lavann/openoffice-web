@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Select the complete array](calc/README.md#select-an-array-formula)
+  from any result cell with **Ctrl+/**, the formula bar or Cell details.
+
 - [Calculate conditional totals for several criteria at once](calc/README.md#summarise-a-range-for-several-criteria)
   with COUNTIF, SUMIF, AVERAGEIF and their plural forms.
 

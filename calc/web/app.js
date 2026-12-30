@@ -1351,6 +1351,28 @@
     }, 100);
   }
 
+  function arrayAt(r,c) {
+    const a=info.nativeArrays.find(([owner,top,left,bottom,right])=>
+      owner===sheet && r>=top && r<=bottom && c>=left && c<=right);
+    if (!a) return null;
+    const [,top,left,bottom,right,live]=a;
+    return {top,left,bottom,right,live,address:colName(left)+(top+1)+':'+colName(right)+(bottom+1)};
+  }
+  function selectMatrix() {
+    if (editing || !info) return;
+    const block=arrayAt(sel.r,sel.c);
+    if (!block) {say('This cell is outside an array formula.');return;}
+    if ($('cellInfo').open) $('cellInfo').close();
+    sel={r:block.top,c:block.left,r2:block.bottom,c2:block.right};
+    ensureVisible(sel.r,sel.c);
+    scroller.focus();
+    showActive();
+    requestDraw();
+    say('Selected array '+block.address+'.');
+  }
+  $('selectMatrix').onclick=selectMatrix;
+  $('detailsArray').onclick=selectMatrix;
+
   function anchoredImageLabels(r,c) {
     const labels=[];
     const add=(title,description)=>labels.push(speechText([title ? 'Image '+title : 'Image',description]));
@@ -1372,6 +1394,8 @@
     const address = (row, column) => colName(column) + (row + 1);
     const label = [address(r, c), value || (input ? 'Empty result' : 'Blank')];
     if (input.startsWith('=')) label.push('Formula ' + input);
+    const array=arrayAt(r,c);
+    if (array) label.push((array.live?'Array ':'Cached array ')+array.address);
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
     const report=reportViews.length && reportAt(r,c);
     if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
@@ -1442,6 +1466,9 @@
     add('Value',cell?.text || (entry.text?'Empty result':'Blank'));
     if (entry.text.startsWith('=')) add('Formula',entry.text,'expression');
     else if (entry.text && entry.text!==cell?.text) add('Input',entry.text);
+    const block=arrayAt(r,c);
+    $('detailsArray').hidden=!block;
+    if (block) add(block.live?'Array formula':'Cached array',block.address);
     const merged=mergeAt(r,c);
     if (merged) add('Merged cells',address(merged.r,merged.c)+':'+address(merged.r+merged.down-1,merged.c+merged.across-1));
     if (range) {
@@ -1632,6 +1659,9 @@
     $('mergeCells').disabled = info.sheets[sheet].protected;
     syncFormat();
     updateEntryTools();
+    const block=arrayAt(sel.r,sel.c);
+    $('selectMatrix').hidden=!block;
+    $('selectMatrix').title=block?'Select array '+block.address+' (Ctrl+/)':'Select the entire array (Ctrl+/)';
     const selection = box();
     const { r1, c1, r2, c2 } = selection;
     const single = r1 === r2 && c1 === c2;
@@ -2461,6 +2491,11 @@
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && !e.altKey && !e.shiftKey && (e.key==='/' || e.key==='Divide')) {
+      e.preventDefault();
+      selectMatrix();
+      return;
+    }
     if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='i') {
       e.preventDefault();
       inspectCell();
