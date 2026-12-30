@@ -4154,10 +4154,15 @@
     return result;
   }
 
+  function activePages(pivot) {
+    return pivot.pageFields?.length>1 ? pivot.pageFields : pivot.page ? [pivot.page] : [];
+  }
+
   async function measureReport(pivot, input, current) {
     const axes = pivot.multiAxis || { rows:[pivot.fields[0]], columns:[pivot.fields[1]] };
     const { measures, grandTotals:{right,bottom} } = pivot;
-    const across = pivot.dataAxis === 'column';
+    const multiple=measures.length>1;
+    const across = multiple && pivot.dataAxis === 'column';
     const headings = new Map();
     await screenCells(input.source,input.r,input.c,1,input.width,headings,true);
     const names = Array.from({length:input.width},(_,i)=>headings.get(input.r*MAX_COL+input.c+i)?.text);
@@ -4168,9 +4173,11 @@
     };
     const rowFields=axes.rows.map(field), colFields=axes.columns.map(field);
     const values=measures.map(m=>field(m.name));
-    const page=pivot.page, pageIndex=page ? field(page.name) : -1;
-    if (page && [...rowFields,...colFields,...values].includes(pageIndex))
-      throw new Error('Choose a separate page field.');
+    const pages=activePages(pivot).map(page=>({...page,index:field(page.name)}));
+    if (pages.some(page=>[...rowFields,...colFields,...values].includes(page.index)) ||
+        new Set(pages.map(page=>page.index)).size!==pages.length)
+      throw new Error('Choose separate source columns for each page field.');
+    const filters=pages.filter(page=>page.selected!=null);
     const fresh=()=>measures.map(emptyPivotStats);
     const groups=new Map(), columns=new Map();
     const part=(cells,r,c)=>{
@@ -4182,10 +4189,10 @@
       await screenCells(input.source,first,input.c,count,input.width,cells,true);
       if (!current()) return;
       for (let r=first; r<first+count; r++) {
-        if (page?.selected!=null) {
-          const value=part(cells,r,pageIndex);
-          if (value.kind!=='t' || value.text!==page.selected) continue;
-        }
+        if (!filters.every(page=>{
+          const value=cells.get(r*MAX_COL+page.index);
+          return value?.kind==='t' && value.text===page.selected;
+        })) continue;
         const row=rowFields.map(c=>part(cells,r,c)), column=colFields.map(c=>part(cells,r,c));
         const y=pivotPartsKey(row), x=pivotPartsKey(column);
         if (!groups.has(y)) groups.set(y,{ key:y, parts:row, columns:new Map(), totals:fresh() });
@@ -4260,9 +4267,9 @@
       }
       return {key,totals};
     });
-    if (page && !ys.length) throw new Error('No source rows match the selected page. Choose another item.');
-    const width = rowFields.length+Number(!across)+(xs.length+Number(right))*(across?measures.length:1);
-    const height = (page?3:1)+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
+    if (pages.length && !ys.length) throw new Error('No source rows match the selected page. Choose another item.');
+    const width = rowFields.length+Number(multiple && !across)+(xs.length+Number(right))*(across?measures.length:1);
+    const height = (pages.length?pages.length+2:1)+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
     if (width>MAX_COL || height>MAX_ROW || width*height>5000000) throw new Error('The pivot exceeds the worksheet limits.');
     const text = value => value ? 't'+value : '';
     const blank = ()=>Array(width).fill('');
@@ -4271,7 +4278,7 @@
     const left=axes.rows.slice(), above=axes.columns.slice();
     const dimension=across ? above : left;
     const position=Math.min(pivot.dataPosition ?? dimension.length,dimension.length);
-    dimension.splice(position,0,'Data');
+    if (multiple) dimension.splice(position,0,'Data');
 
     // A Data field splits the category hierarchy into prefix groups.
     // Within a prefix each measure visits all remaining categories.
@@ -4312,17 +4319,19 @@
       if (showTotal) for (let n=0;n<count;n++) append(null,n);
       return list;
     }
-    const rowItems=arrange(ys,!across,left.length,bottom);
+    const rowItems=arrange(ys,multiple && !across,left.length,bottom);
     const columnItems=arrange(xs,across,above.length,right);
     const caption=blank();
+    if (!multiple) caption[0]=text(namesOfValues[0]);
     above.forEach((name,i)=>{if (i+left.length<width) caption[left.length+i]=text(name);});
     const result=[];
-    if (page) {
+    for (const page of pages) {
       const filter=blank();
       filter[0]=text(page.name);
       filter[1]=text(page.selected ?? '- all -');
-      result.push(filter,blank());
+      result.push(filter);
     }
+    if (pages.length) result.push(blank());
     result.push(caption);
     for (let level=0;level<above.length;level++) {
       const header=blank();
@@ -8220,6 +8229,7 @@
       await finishEdit();
       const index=Number($('pivots').value), version=documentVersion;
       const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
+      if (activePages(pivot).length>1) throw new Error('Refresh the saved page fields without changing their layout.');
       if (!output || pivot.singleAxis || pivot.showFilter || info.sheets[output.source].protected) {
         throw new Error('Choose an editable two-axis report without a filter heading.');
       }
@@ -8463,6 +8473,13 @@
       if (pivot.singleAxis) {
         await refreshNativeSingleAxisPivot(pivot, { source, r, c, height, width }, outputRange,
           () => version === documentVersion && request === refreshRequest);
+        return;
+      }
+      if (activePages(pivot).length>1) {
+        if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
+        const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+        await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,
+          ()=>version===documentVersion && request===refreshRequest);
         return;
       }
       if (pivot.measures) {

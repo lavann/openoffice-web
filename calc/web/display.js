@@ -364,7 +364,7 @@ const CalcDisplay = (() => {
       const singleAxis = values.length === 1 && !pages.length && rows.length + columns.length === 1
         ? (rows.length ? 'row' : 'column') : null;
       if ((!singleAxis && (!rows.length || !columns.length)) || rows.length > 2
-        || columns.length > 2 || !values.length || pages.length > 1) return [];
+        || columns.length > 2 || !values.length) return [];
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
@@ -435,6 +435,10 @@ const CalcDisplay = (() => {
         !['false','0'].includes(attr(table,'table','show-filter-button'))) || !rowAxis || !columnAxis
         || !['row', 'column'].includes(dataAxis))) return [];
       if (measures.length>1 && fieldValueSort.size && !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
+      const pageFields=pages.map(field=>({name:name(field),selected:attr(field,'table','selected-page') || null}));
+      if (pageFields.length>1 && (!rowAxis || !columnAxis || unsupportedSubtotal ||
+          !['false','0'].includes(attr(table,'table','show-filter-button')) ||
+          pageFields.some(field=>!field.name) || new Set(pageFields.map(f=>f.name)).size!==pageFields.length)) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
@@ -447,7 +451,7 @@ const CalcDisplay = (() => {
         defaultAxisLayout: !!rowAxis && !!columnAxis,
         fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort,
         multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
-        page: pages.length ? { name: attr(pages[0], 'table', 'source-field-name'), selected: attr(pages[0], 'table', 'selected-page') || null } : null,
+        page:pageFields[0] || null, pageFields,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method: measures[0].method,
         measures: measures.length > 1 ? measures : null,
