@@ -580,6 +580,14 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"frameEdits\":[");
+        for (i,((sheet,path),[x,y,w,h])) in wb.frame_edits.iter().enumerate() {
+            if i>0 {s.push(',');}
+            s.push_str(&format!("[{sheet},"));
+            json_string(path,&mut s);
+            s.push_str(&format!(",[{x},{y},{w},{h}]]"));
+        }
+        s.push(']');
         s.push_str(",\"insertedCharts\":[");
         let mut charts: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| {
             Some((change.source?, path.strip_suffix("/content.xml")?, change.title.as_deref()))
@@ -1959,6 +1967,14 @@ pub extern "C" fn wb_stat(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
         }
     });
     out(format!("{}\t{}", value::fmt_general(sum), count).into_bytes());
+}
+
+/// Move or resize a page-anchored object.
+/// # Safety
+/// The local object path occupies len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_place_frame(sheet:u32,x:u32,y:u32,width:u32,height:u32,ptr:*const u8,len:usize) -> i32 {
+    count_or_error(WB.with(|wb|wb.borrow_mut().place_frame(sheet as u16,input(ptr,len),[x,y,width,height])))
 }
 
 /// Rename without changing the sheet's identity or position.

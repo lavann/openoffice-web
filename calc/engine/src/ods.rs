@@ -2933,6 +2933,7 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
     let content = apply_created_pivots(content, wb).expect("generated ODS pivot definitions");
     let charts = inserted_charts(wb).expect("validated chart ranges in generated charts");
     let content = apply_chart_frames(content, &charts).expect("generated ODS XML");
+    let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
     let settings = frozen_view_settings(wb);
     package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb))
 }
@@ -3249,6 +3250,63 @@ fn inserted_charts(wb: &Workbook) -> Result<Vec<ChartPart>, String> {
         *order += 1;
         Ok(part)
     }).collect()
+}
+
+// Change only the outer frame geometry. The linked object, chart contents
+// and range notifications remain byte-for-byte intact.
+fn place_frames(xml:String,wb:&Workbook) -> Result<String,String> {
+    if wb.frame_edits.is_empty() {return Ok(xml);}
+    let mut out=String::with_capacity(xml.len());
+    let mut rd=Reader::new(&xml);
+    let (mut copied,mut sheet,mut page)=(0,None,false);
+    let mut found=std::collections::BTreeSet::new();
+    loop {
+        let start=rd.pos();
+        let Some(event)=rd.next()? else {break};
+        match event {
+            Ev::Start {name:"table:table",attrs,empty:false} => {
+                sheet=xml::attr(attrs,"table:name").and_then(|name|wb.sheet_index(&name));
+            }
+            Ev::End {name:"table:table"} => sheet=None,
+            Ev::Start {name:"table:shapes",empty:false,..} => page=true,
+            Ev::End {name:"table:shapes"} => page=false,
+            Ev::Start {name:"draw:frame",attrs,empty:false} if page => {
+                let Some(index)=sheet else {continue};
+                let end=rd.pos();
+                let mut key=None;
+                loop {
+                    match rd.next()? {
+                        Some(Ev::Start {name,attrs,empty}) => {
+                            if key.is_none() && matches!(name,"draw:object"|"draw:image") {
+                                if let Some(path)=xml::attr(attrs,"xlink:href") {
+                                    key=Some((index,path.strip_prefix("./").unwrap_or(&path).to_string()));
+                                }
+                            }
+                            if !empty {rd.skip()?;}
+                        }
+                        Some(Ev::End {name:"draw:frame"})=>break,
+                        None=>return Err("Incomplete drawing frame.".into()),
+                        _=>{}
+                    }
+                }
+                let Some(key)=key else {continue};
+                let Some(values)=wb.frame_edits.get(&key) else {continue};
+                if !found.insert(key) {return Err("A repeated object cannot be moved independently.".into());}
+                let fields=["svg:x","svg:y","svg:width","svg:height"];
+                out.push_str(&xml[copied..start]);
+                start_tag("draw:frame",attrs,&|k|fields.contains(&k),&mut out);
+                for (k,v) in fields.iter().zip(values) {
+                    attr(k,&format!("{}mm",*v as f64 / 100.0),&mut out);
+                }
+                out.push('>');
+                copied=end;
+            }
+            _=>{}
+        }
+    }
+    if found.len()!=wb.frame_edits.len() {return Err("Unable to locate a changed frame. Undo the position change before saving.".into());}
+    out.push_str(&xml[copied..]);
+    Ok(out)
 }
 
 fn apply_chart_frames(xml: String, charts: &[ChartPart]) -> Result<String, String> {
@@ -6677,6 +6735,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_filter_output_settings(content, wb)?;
     let content = update_chart_notifications(content, wb, original)?;
     let content = apply_chart_frames(content, &charts)?;
+    let content = place_frames(content,wb)?;
     let named = named_formats(wb);
     if !named.is_empty() && !styles.contains("</office:styles>") && !styles.contains("<office:styles/>") {
         return Err("This file lacks a writable named style section for conditional formatting.".into());
