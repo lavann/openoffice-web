@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ItIiE/i2tnXAA6DmMjhFK27SsG92Piva2TtyT1DZyG4=' 'wasm-unsafe-eval'; style-src 'sha256-AZ+gzugI926W7JkcXNBIQhFkd5ODS9Uz00ayPHOxnTI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-1oJIPVqj0xn9zpOcb/8/Cj7HZP807u6JA/b/TyVksEc=' 'wasm-unsafe-eval'; style-src 'sha256-AZ+gzugI926W7JkcXNBIQhFkd5ODS9Uz00ayPHOxnTI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -5873,7 +5873,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (array) label.push((array.live?'Array ':'Cached array ')+array.address);
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
     const report=reportViews.length && reportAt(r,c);
-    if (report) label.push('Pivot ' + report.name + (pivotTotalAt(report,r,c) ? ', grand total' : ''));
+    if (report) {
+      const total=pivotTotalAt(report,r,c);
+      const index=report.across ? c-report.totalColumn : r-report.totalRow;
+      const measure=total && report.measures?.[index];
+      label.push('Pivot '+report.name+(total?', grand total':'')+
+        (measure?', '+measure.method+' - '+measure.name:''));
+    }
     if (comment) label.push('Comment ' + comment);
     const images=anchoredImageLabels(r,c);
     for (const image of images) label.push(image);
@@ -13013,33 +13019,49 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const extra = edit?.[9];
     const levels = extra ? (extra[0] ? 2 : 1) : (pivot.multiAxis?.rows.length || 1);
     const depth = extra ? (extra[1] ? 2 : 1) : (pivot.multiAxis?.columns.length || 1);
-    return { name:pivot.name, source, r, c, bottom:r+height-1, right:c+width-1, levels, depth,
-      first:edit?.[7]?.[0] || pivot.fields[0], totals, simple:!pivot.singleAxis && !pivot.measures };
+    const measures=pivot.measures?.length>1 ? pivot.measures : null;
+    const across=!!measures && pivot.dataAxis==='column';
+    const down=!!measures && !across;
+    const pages=activePages(effectiveAxes(pivot)).length;
+    const top=r+(pages ? pages+1 : 0);
+    const bottom=r+height-1, right=c+width-1;
+    // Data occupies one field, but each measure gets its own grand total.
+    const totalRow=totals.bottom ? bottom-(down ? measures.length-1 : 0) : bottom+1;
+    const totalColumn=totals.right ? right-(across ? measures.length-1 : 0) : right+1;
+    return { name:pivot.name, source, r, c, bottom, right, top, totalRow, totalColumn,
+      levels:levels+Number(down),depth:depth+Number(across),measures,across,
+      header:measures ? top+depth+Number(across) : undefined,
+      first:edit?.[7]?.[0] || pivot.fields[0], framed:!pivot.singleAxis && (!measures || !pivot.showFilter) };
   }
   function reportAt(row,col) {
-    return reportViews.find(v => v && v.source===sheet && v.simple &&
+    return reportViews.find(v => v && v.source===sheet && v.framed &&
       row>=v.r && row<=v.bottom && col>=v.c && col<=v.right);
   }
   function pivotTotalAt(v,row,col) {
-    return (v.totals.bottom && row===v.bottom) || (v.totals.right && col===v.right);
+    return row>=v.top && (row>=v.totalRow || col>=v.totalColumn && (v.header===undefined || row>=v.header));
   }
   const pivotStroke = width => ({ width, ink:'#4b5860', strokes:[[width,0]] });
   const reportEdge = pivotStroke(2), reportLine = pivotStroke(1);
   function reportAppearance(style,row,col,cells) {
     const v=reportAt(row,col);
     if (!v || info.cellFormats?.[sheet*2**32+col*MAX_ROW+row]) return style;
+    if (row<v.top) {
+      if (row===v.top-1 || col!==v.c+1) return style;
+      return {...style,borderTop:style.borderTop ?? reportLine,borderBottom:style.borderBottom ?? reportLine,
+        borderLeft:style.borderLeft ?? reportLine,borderRight:style.borderRight ?? reportLine};
+    }
     // Compact exports can omit the caption row. Identify the actual row
     // heading from the loaded viewport rather than assume a fixed offset.
     if (v.header === undefined) {
-      for (let y=v.r; y<=Math.min(v.bottom,v.r+6); y++) {
+      for (let y=v.top; y<=Math.min(v.bottom,v.top+6); y++) {
         if (cells.get(y*MAX_COL+v.c)?.text === v.first) { v.header=y; break; }
       }
     }
-    const out={...style}, left=col===v.c, top=row===v.r;
+    const out={...style}, left=col===v.c, top=row===v.top;
     if (pivotTotalAt(v,row,col) && !out.weight) out.weight='bold';
-    if (left || col===v.c+v.levels || (v.totals.right && col===v.right)) out.borderLeft ??= left ? reportEdge : reportLine;
+    if (left || col===v.c+v.levels || col===v.totalColumn) out.borderLeft ??= left ? reportEdge : reportLine;
     if (col===v.right) out.borderRight ??= reportEdge;
-    if (top || row===v.header+1 || (v.totals.bottom && row===v.bottom)) out.borderTop ??= top ? reportEdge : reportLine;
+    if (top || row===v.header+1 || row===v.totalRow) out.borderTop ??= top ? reportEdge : reportLine;
     if (row===v.bottom) out.borderBottom ??= reportEdge;
     if (row === v.header && col < v.c+v.levels) {
       out.borderTop ??= reportLine;
