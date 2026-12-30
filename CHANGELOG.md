@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Read grand totals for every pivot measure](calc/README.md#read-pivot-grand-totals)
+  in the grid and the active cell description.
+
 - [Convert simple LEN checks to native text length rules](calc/README.md#share-a-text-length-rule-with-openoffice)
   after reviewing the proposed limits.
 

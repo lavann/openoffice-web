@@ -580,6 +580,14 @@ in this workbook** to resize the report and save the layout. The controls
 also work before a newly inserted pivot is saved. Undo restores the cells
 and the previous settings together. Leave room for the report to grow.
 
+## Read pivot grand totals
+
+When a report shows several measures down rows or across columns, each
+measure has a bold grand total. The active cell description identifies
+the report, the grand total and its measure where the total specifies
+one. Page selections appear above the report frame. This presentation
+applies to supported two-axis reports without a filter button.
+
 ## Inspect a pivot total
 
 In **Analyse**, choose a row group, pivot column and value field. Select
