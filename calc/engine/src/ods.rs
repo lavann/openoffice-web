@@ -2494,7 +2494,7 @@ impl DisplayRow {
 // Split only column runs affected by a manual resize. The cell defaults, column
 // visibility and all unaffected columns remain as written by the normal save path.
 fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
-    if wb.widths.is_empty() && wb.imported_hidden_columns.is_empty() {
+    if wb.widths.is_empty() && wb.imported_hidden_columns.is_empty() && wb.column_visibility.is_empty() {
         return Ok(xml);
     }
     let mut prefix = String::from("ow_width_");
@@ -2513,17 +2513,19 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
         let mut c = start;
         while c < end {
             let size = wb.widths.get(&(sheet, c));
-            let hidden = wb.imported_hidden_columns.contains_key(&(sheet, c));
+            let visibility=|index| wb.column_visibility.get(&(sheet,index)).copied()
+                .or_else(||wb.imported_hidden_columns.contains_key(&(sheet,index)).then_some(true));
+            let hidden=visibility(c);
             let mut next = c + 1;
             while next < end && wb.widths.get(&(sheet, next)) == size
-                && wb.imported_hidden_columns.contains_key(&(sheet, next)) == hidden {
+                && visibility(next) == hidden {
                 next += 1;
             }
             start_tag("table:table-column", attrs, &|key| {
                 key == "table:number-columns-repeated" || (size.is_some() && key == "table:style-name")
-                    || (hidden && key == "table:visibility")
+                    || (hidden.is_some() && key == "table:visibility")
             }, out);
-            if hidden {
+            if hidden==Some(true) {
                 attr("table:visibility", "collapse", out);
             }
             if let Some(pixels) = size {
@@ -2546,7 +2548,7 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
         match event {
             Ev::Start { name: "table:table", empty, .. } => {
                 column = 0;
-                last = wb.widths.keys().chain(wb.imported_hidden_columns.keys())
+                last = wb.widths.keys().chain(wb.imported_hidden_columns.keys()).chain(wb.column_visibility.keys())
                     .filter(|(s, _)| *s == sheet).map(|(_, c)| *c + 1).max().unwrap_or(0);
                 in_columns = !empty && last > 0;
                 sheet += 1;
@@ -2555,7 +2557,7 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
                 let n = xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1u32).max(1);
                 let end = column.saturating_add(n);
                 if (column..end.min(last)).any(|c| wb.widths.contains_key(&(sheet - 1, c))
-                    || wb.imported_hidden_columns.contains_key(&(sheet - 1, c))) {
+                    || wb.imported_hidden_columns.contains_key(&(sheet - 1, c)) || wb.column_visibility.contains_key(&(sheet - 1, c))) {
                     if !empty {
                         reader.skip()?;
                     }

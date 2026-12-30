@@ -22,6 +22,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Hide or show worksheet columns](calc/README.md#hide-or-show-columns)
+  with keyboard navigation, undo and ODS persistence.
+
 - [Paste special](calc/README.md#paste-special) with calculated values, linked
   references, transpose, skip-empty handling or numeric operations.
 

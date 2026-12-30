@@ -93,6 +93,14 @@ HEX2BIN, HEX2DEC, HEX2OCT, OCT2BIN, OCT2DEC and OCT2HEX. For example,
 `=HEX2DEC("FFFFFFFFFF")` returns −1. Keep leading zeros by quoting
 the digits or specifying the output width, as in `=DEC2BIN(7;6)`.
 
+## Hide or show columns
+
+Select cells in the columns, then choose **Columns & panes → Hide**.
+To bring them back, select a range across the gap or enter it in the
+address box. For example, enter B1:D1 and choose **Show**.
+Arrow keys and Tab skip hidden columns. Their contents still calculate,
+and the ODS keeps their widths. One undo restores the previous visibility.
+
 ## Paste special
 
 Copy an unfiltered block with **Ctrl+C**. Move to the destination and use

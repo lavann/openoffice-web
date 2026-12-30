@@ -5601,3 +5601,30 @@ fn paste_special_stages_overlaps_and_checks_every_destination(){
     wb.paste_special(Area{c1:2,c2:2,r2:0,..src},(0,5,1),0,false,false).unwrap();
     assert_eq!(show(&wb,"B6"),"=1+2");
 }
+
+#[test]
+fn hidden_columns_survive_resize_line_edits_and_history() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    set(&mut wb,"B1","7");
+    set(&mut wb,"C1","=B1*6");
+    wb.resize_column(0,1,120).unwrap();
+    wb.set_column_visibility(0,1,2,true).unwrap();
+    assert!(wb.set_column_visibility(0,0,1023,true).is_err());
+    wb.edit_lines(LineOp {sheet:0,rows:false,at:0,n:1,insert:true}).unwrap();
+    assert_eq!(wb.column_visibility.get(&(0,2)),Some(&true));
+    assert_eq!(show(&wb,"D1"),"42");
+    wb.undo().unwrap();
+    assert_eq!(wb.column_visibility.get(&(0,1)),Some(&true));
+    wb.undo().unwrap();
+    assert!(wb.column_visibility.is_empty());
+    wb.redo().unwrap();
+    let data=ods::save(&wb);
+    let mut reopened=ods::load(&data).unwrap().wb;
+    assert_eq!(show(&reopened,"C1"),"42");
+    reopened.set_column_visibility(0,1,2,false).unwrap();
+    let copy=ods::save_patched(&mut reopened,&ods::Original{package:data,sheets:1}).unwrap();
+    let xml=String::from_utf8(zip::Zip::open(&copy).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert!(!xml.contains("table:visibility=\"collapse\""));
+    assert!(xml.contains("style:column-width"));
+}
