@@ -3249,7 +3249,9 @@
       availableFields: preset.createdSource
         ? headings.filter((name,index) => name && headings.indexOf(name) === index && headings.lastIndexOf(name) === index)
         : preset.availableFields,
-      defaultAxisLayout: preset.defaultAxisLayout, fieldSubtotals: preset.fieldSubtotals, fieldSort: preset.fieldSort,
+      defaultAxisLayout: !!preset.createdSource || preset.defaultAxisLayout,
+      fieldSubtotals: preset.createdSource ? new Map(headings.map(field => [field, []])) : preset.fieldSubtotals,
+      fieldSort: preset.fieldSort,
       fieldValueSort: preset.fieldValueSort, fieldManualSort: preset.fieldManualSort,
       writePivot: preset.outputRange ? (result, current) => {
         const isCurrent = () => current() && version === documentVersion;

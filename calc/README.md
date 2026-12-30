@@ -336,7 +336,13 @@ select another measure. A new pivot can use any distinct, uniquely
 named source column immediately. Unused headings remain available
 after reopening. Choose **Page field** to filter a new report by another
 text column, then select an item or **All items**. Select **None** to
-remove that field. Save and reopen before adding a secondary axis field.
+remove that field.
+
+For a nested report, open **Refresh pivot** and choose **Second row field**
+or **Second column field**. Use both to compare two levels on each axis.
+The report must use a different source field for each role. Set a page
+filter after configuring the axes. Clear it before changing the axes again.
+A newly inserted report can use these controls before its first save.
 
 ## Edit pivot grand totals
 

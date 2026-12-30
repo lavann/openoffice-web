@@ -6821,6 +6821,7 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
             return Err("The new pivot area no longer matches this report.".into());
         }
         let mut page = None;
+        let mut secondary = None;
         let fields = match layout {
             None => None,
             Some(PivotLayout::Assigned(names)) => Some(pivot_source_fields(
@@ -6835,10 +6836,41 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
                 });
                 Some(pivot_source_fields(wb,source,fields,&pivot_headings(wb,source))?)
             }
-            _ => return Err("Save and reopen before adding a secondary field.".into()),
+            Some(PivotLayout::Secondary { fields,extra }) => {
+                let choices = pivot_headings(wb,source);
+                let primary = pivot_source_fields(wb,source,fields,&choices)?;
+                let mut selected = [None;2];
+                for (i, label) in extra.into_iter().enumerate() {
+                    let Some(label)=label else { continue };
+                    let col = pivot_heading_column(wb,source,label)
+                        .ok_or("Choose a unique source column for the secondary field.")?;
+                    let key = crate::workbook::cell_key(source.sheet,source.r1,col);
+                    if primary.contains(&key) || selected.contains(&Some(key)) {
+                        return Err("Select different fields on each pivot axis.".into());
+                    }
+                    selected[i]=Some(key);
+                }
+                secondary=Some(selected);
+                Some(primary)
+            }
+            Some(PivotLayout::OriginalAxes { swapped, value }) => {
+                let mut keys = wb.resized_pivots.get(name).and_then(|e|e.fields)
+                    .ok_or("The current pivot field headings are missing.")?;
+                if swapped { keys.swap(0,1); }
+                if let Some(label)=value {
+                    let col=pivot_heading_column(wb,source,label).ok_or("Choose a unique data field.")?;
+                    keys[2]=crate::workbook::cell_key(source.sheet,source.r1,col);
+                    if keys[..2].contains(&keys[2]) { return Err("Choose a different data field.".into()); }
+                }
+                Some(keys)
+            }
         };
+        let extra=secondary.or_else(||wb.resized_pivots.get(name)?.secondary_fields).unwrap_or_default();
+        if fields.is_some_and(|keys| extra.iter().flatten().any(|k|keys.contains(k))) {
+            return Err("The data field cannot also be a secondary field.".into());
+        }
         if let Some(active) = page.as_ref().or_else(|| wb.resized_pivots.get(name)?.page.as_ref()).and_then(|p|p.field) {
-            if fields.is_some_and(|f| f.contains(&active)) {
+            if fields.is_some_and(|f| f.contains(&active)) || extra.contains(&Some(active)) {
                 return Err("Choose separate page, row, column and value fields.".into());
             }
         }
@@ -6847,7 +6879,7 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
             return Err("The resized report would overlap its source range.".into());
         }
         check_pivot_destination(original, wb, name, footprint, false)?;
-        return wb.resize_pivot(name, old, new, data, method, fields, page, None, None);
+        return wb.resize_pivot(name, old, new, data, method, fields, page, None, secondary);
     }
     let original = original.ok_or("This workbook has no saved native pivot.")?;
     let package = zip::Zip::open(&original.package)?;
@@ -7220,9 +7252,18 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
             address(wb,&Area{r2:target.r1,c2:target.c1,..target},&mut buttons);
             buttons.push(' ');
         }
-        address(wb,&Area { r1:header+1,r2:header+1,c2:target.c1,..target },&mut buttons);
-        buttons.push(' ');
-        address(wb,&Area { c1:target.c1+1,c2:target.c1+1,r1:header,r2:header,..target },&mut buttons);
+        let extra = edit.secondary_fields.unwrap_or_default();
+        let row_count = 1+u32::from(extra[0].is_some());
+        let col_count = 1+u32::from(extra[1].is_some());
+        for n in 0..row_count {
+            address(wb,&Area {r1:header+col_count,r2:header+col_count,c1:target.c1+n,c2:target.c1+n,..target},&mut buttons);
+            buttons.push(' ');
+        }
+        for n in 0..col_count {
+            if n!=0 { buttons.push(' '); }
+            let col=target.c1+row_count+n;
+            address(wb,&Area {r1:header,r2:header,c1:col,c2:col,..target},&mut buttons);
+        }
         definitions.push_str("<table:data-pilot-table table:show-filter-button=\"false\"");
         let totals = created.totals.as_odf();
         attr("table:grand-total", totals, &mut definitions);
@@ -7254,6 +7295,14 @@ fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String
             attr("table:orientation", orientation, &mut definitions);
             attr("table:function", method, &mut definitions);
             definitions.push_str("><table:data-pilot-level table:show-empty=\"false\"/></table:data-pilot-field>");
+            if let Some(key)=extra.get(index).copied().flatten() {
+                let second=wb.pivot_field_name(key).ok_or("A secondary pivot field lost its heading.")?;
+                if !used.insert(second.to_string()) { return Err("Duplicate secondary pivot field.".into()); }
+                definitions.push_str("<table:data-pilot-field");
+                attr("table:source-field-name",&second,&mut definitions);
+                attr("table:orientation",orientation,&mut definitions);
+                definitions.push_str(r#" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+            }
         }
         let choices = pivot_headings(wb,created.source);
         for heading in &choices {
