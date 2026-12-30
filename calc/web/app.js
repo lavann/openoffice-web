@@ -1797,6 +1797,29 @@
       () => call('wb_sort', sheet, b.r1, b.c1, b.r2, b.c2, sel.c, ascending ? 1 : 0));
   }
 
+  let navigationQueue = Promise.resolve();
+  function jumpData(key, extend) {
+    const owner = sheet, version = documentVersion;
+    // Repeated key presses must start at the preceding reply's endpoint.
+    navigationQueue = navigationQueue.then(async () => {
+      if (version !== documentVersion || owner !== sheet || editing || document.querySelector('dialog[open]')) return;
+      const r = extend ? sel.r2 : sel.r, c = extend ? sel.c2 : sel.c;
+      const vertical = key === 'ArrowDown' || key === 'ArrowUp';
+      const forward = key === 'ArrowDown' || key === 'ArrowRight';
+      const request = activeRequest;
+      const { result } = await call('wb_data_edge', owner, r, c, Number(vertical), Number(forward));
+      if (request !== activeRequest || version !== documentVersion || owner !== sheet || editing) return;
+      if (vertical) select(nextVisibleRow(result, forward ? 1 : -1), c, extend, true);
+      else select(r, visibleColumn(result, forward ? 1 : -1), extend, true);
+    }).catch(error => say(error.message, true));
+  }
+
+  function selectBlock(r1,c1,r2,c2) {
+    sel = { r:r1, c:c1, r2, c2 };
+    showActive();
+    requestDraw();
+  }
+
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
@@ -1831,16 +1854,37 @@
       recalculate(ctrl);
       return;
     }
+    if (ctrl && !e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
+      e.preventDefault();
+      jumpData(e.key, e.shiftKey);
+      return;
+    }
+    if (!e.altKey && ((e.key === ' ' && (e.shiftKey || ctrl)) || (ctrl && e.key.toLowerCase() === 'a'))) {
+      e.preventDefault();
+      const { r1,c1,r2,c2 } = box();
+      if (e.key !== ' ' || (ctrl && e.shiftKey)) selectBlock(0,0,MAX_ROW-1,MAX_COL-1);
+      else if (ctrl) selectBlock(0,c1,MAX_ROW-1,c2);
+      else selectBlock(r1,0,r2,MAX_COL-1);
+      return;
+    }
+    if (ctrl && !e.altKey && (e.key === '*' || e.code === 'NumpadMultiply' || (e.shiftKey && e.code === 'Digit8'))) {
+      e.preventDefault();
+      const active = activeRequest;
+      call('wb_region', sheet, sel.r, sel.c).then(({text}) => {
+        if (active === activeRequest && !editing) selectBlock(...text.split('\t').slice(0,4).map(Number));
+      });
+      return;
+    }
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
     const merge = mergeAt(r, c);
     const below = merge ? merge.r + merge.down : r + 1;
     const right = merge ? merge.c + merge.across : c + 1;
     switch (e.key) {
-      case 'ArrowDown': return go(nextVisibleRow(Math.min(MAX_ROW - 1, ctrl ? Math.max(used.rows - 1, 0) : below), 1), c);
-      case 'ArrowUp': return go(nextVisibleRow(Math.max(0, ctrl ? 0 : r - 1), -1), c);
-      case 'ArrowRight': return go(r, visibleColumn(ctrl ? Math.max(used.cols - 1, 0) : right, 1));
-      case 'ArrowLeft': return go(r, visibleColumn(ctrl ? 0 : c - 1, -1));
+      case 'ArrowDown': return go(nextVisibleRow(Math.min(MAX_ROW - 1, below), 1), c);
+      case 'ArrowUp': return go(nextVisibleRow(Math.max(0, r - 1), -1), c);
+      case 'ArrowRight': return go(r, visibleColumn(right, 1));
+      case 'ArrowLeft': return go(r, visibleColumn(c - 1, -1));
       case 'PageDown': return go(r + fullRows(), c);
       case 'PageUp': return go(r - fullRows(), c);
       case 'Home': return go(ctrl ? 0 : r, visibleColumn(0, 1));

@@ -22,6 +22,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Jump between data blocks](calc/README.md#navigate-a-data-block) with
+  Ctrl+Arrow and select a range, column, row or worksheet from the keyboard.
+
 - [Hide or show worksheet columns](calc/README.md#hide-or-show-columns)
   with keyboard navigation, undo and ODS persistence.
 

@@ -5628,3 +5628,19 @@ fn hidden_columns_survive_resize_line_edits_and_history() {
     assert!(!xml.contains("table:visibility=\"collapse\""));
     assert!(xml.contains("style:column-width"));
 }
+
+#[test]
+fn data_edges_jump_over_gaps_in_both_directions() {
+    let mut wb=Workbook::new();
+    for i in [0,1,2,5,7,8] {
+        wb.set_input(0,i,6,"1").unwrap();
+        wb.set_input(0,14,i,"1").unwrap();
+    }
+    for (i,forward,expected) in [(0,true,2),(2,true,5),(3,true,5),(5,true,7),(7,true,8),
+        (8,false,7),(7,false,5),(5,false,2),(2,false,0),(0,false,0)] {
+        assert_eq!(wb.data_edge(0,i,6,true,forward),expected);
+        assert_eq!(wb.data_edge(0,14,i,false,forward),expected);
+    }
+    assert_eq!(wb.data_edge(0,8,6,true,true),1048575);
+    assert_eq!(wb.data_edge(0,14,8,false,true),1023);
+}
