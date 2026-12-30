@@ -5129,3 +5129,17 @@ fn constrained_integer_preview_is_exhaustive_and_does_not_change_the_workbook() 
     set(&mut wb,"D1","=RAND()");
     assert!(wb.solve_integers(objective,inputs,limit,0,4,8.0,0,false).is_err());
 }
+
+#[test]
+fn engineering_radices_preserve_width_sign_and_invalid_input_errors() {
+    let mut wb=Workbook::new();
+    for (formula,expected) in [
+        ("=BASE(45745;36)","ZAP"),("=DECIMAL(\"0xFA\";16)","250"),
+        ("=DEC2BIN(-512)","1000000000"),("=HEX2DEC(\"FFFFFFFFFF\")","-1"),
+        ("=BIN2HEX(\"1111111111\")","FFFFFFFFFF"),("=OCT2BIN(7;6)","000111"),
+        ("=DEC2OCT(32;3)","040"),("=HEX2OCT(\"2A\")","52"),
+    ] {
+        set(&mut wb,"A1",formula);
+        assert_eq!(show(&wb,"A1"),expected,"{formula}");
+    }
+}

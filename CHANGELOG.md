@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Convert numbers between bases](calc/README.md#convert-number-bases)
+  with BASE, DECIMAL and twelve binary, octal, decimal and hexadecimal conversions.
 - [Navigate Calc with F6](calc/README.md#keyboard-navigation) and expose
   the active cell, calculated result and selection in the accessibility tree.
 - [Preview a constrained integer solution](calc/README.md#integer-solver)

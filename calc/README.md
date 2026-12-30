@@ -44,6 +44,15 @@ variance should turn positive at £100 and the year’s variance should rise to
 
 ![Quarterly sales with a negative second quarter and a £600 annual variance](../docs/screenshots/calc.png)
 
+## Convert number bases
+
+Use `=BASE(45745;36)` to get the text ZAP or `=DECIMAL("ZAP";36)` to
+convert it back. These functions support bases 2 through 36. For signed
+conversions use BIN2DEC, BIN2HEX, BIN2OCT, DEC2BIN, DEC2HEX, DEC2OCT,
+HEX2BIN, HEX2DEC, HEX2OCT, OCT2BIN, OCT2DEC and OCT2HEX. For example,
+`=HEX2DEC("FFFFFFFFFF")` returns −1. Keep leading zeros by quoting
+the digits or specifying the output width, as in `=DEC2BIN(7;6)`.
+
 ## Keyboard navigation
 
 Press **F6** to move between the grid, active sheet tab, workbook tools and
