@@ -5216,3 +5216,27 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
     set(&mut reopened,"A1","6");
     assert_eq!(show(&reopened,"C3"),"8");
 }
+
+#[test]
+fn tracked_edits_restore_typed_values_and_retain_the_decision() {
+    let sheet=sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="9"/></table:table-row>"#);
+    let history=r#"<table:tracked-changes><table:cell-content-change table:id="ct1">
+        <table:cell-address table:table="0" table:row="0" table:column="0"/>
+        <table:previous><table:change-track-table-cell office:value-type="float" office:value="5"/></table:previous>
+        </table:cell-content-change></table:tracked-changes>"#;
+    let source=sheet.replace("<office:spreadsheet>",&format!("<office:spreadsheet>{history}"));
+    let data=package(&source);
+    let mut wb=ods::load(&data).unwrap().wb;
+    wb.review_edit(0,false).unwrap();
+    assert_eq!(show(&wb,"A1"),"5");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A1"),"9");
+    wb.redo().unwrap();
+    let saved=ods::save_patched(&mut wb,&ods::Original{package:data,sheets:1}).unwrap();
+    let mut reopened=ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened,"A1"),"5");
+    assert!(reopened.review_edit(0,true).is_err());
+    let protected=source.replace("<table:tracked-changes>",r#"<table:tracked-changes table:protection-key="locked">"#);
+    let mut wb=ods::load(&package(&protected)).unwrap().wb;
+    assert!(wb.review_edit(0,false).is_err());
+}

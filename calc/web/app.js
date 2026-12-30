@@ -366,6 +366,9 @@
     sheetChartImages.clear();
     if (sheet >= info.sheets.length) sheet = 0;
     if (info.sheets[sheet].scenario) sheet = info.sheets[sheet].scenario.base;
+    const pending = info.changes?.length || 0;
+    $('reviewChanges').hidden = !pending;
+    $('reviewChanges').textContent = 'Changes (' + pending + ')';
     $('scenarioPicker').hidden = !info.sheets.some(item => item.scenario?.base === sheet);
     $('scenarioPicker').disabled = info.sheets[sheet].protected;
     if (!resizing) {
@@ -3941,6 +3944,49 @@
       apply.disabled = false;
     }
   };
+
+  const reviewDialog = $('reviewDialog'), reviewChoice = $('reviewChoice');
+  function listChanges(preferred = 0) {
+    const records = info.changes || [];
+    reviewChoice.replaceChildren(...records.map(([id, s, r, c]) =>
+      new Option(info.sheets[s].name + ' · ' + colName(c) + (r + 1), String(id))));
+    if (!records.length) {
+      reviewDialog.close();
+      return;
+    }
+    reviewChoice.selectedIndex = Math.min(preferred, records.length - 1);
+    reviewChoice.onchange();
+  }
+  reviewChoice.onchange = () => {
+    const [,s,,,author,date,previous,current] = info.changes[reviewChoice.selectedIndex];
+    $('reviewBefore').textContent = previous || '(blank)';
+    $('reviewAfter').textContent = current || '(blank)';
+    $('reviewDetails').textContent = [author.trim() || 'Unknown author', date.replace('T', ' ')].filter(Boolean).join(' · ');
+    $('reviewAccept').disabled = $('reviewReject').disabled = info.sheets[s].protected;
+    $('reviewStatus').textContent = info.sheets[s].protected ? 'This sheet is protected.' :
+      'Accept keeps the current value. Reject restores the previous value.';
+  };
+  $('reviewChanges').onclick = async () => {
+    await finishEdit();
+    if (!info.changes?.length) return;
+    listChanges();
+    reviewDialog.showModal();
+  };
+  async function decideChange(accept) {
+    const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);
+    reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
+    const result = await run(accept ? 'Accepted cell change' : 'Rejected cell change', () => call('wb_review', id, Number(accept)));
+    reviewChoice.disabled = false;
+    if (!reviewDialog.open) return;
+    if (result >= 0) listChanges(index);
+    else {
+      reviewChoice.onchange();
+      $('reviewStatus').textContent = msg.textContent;
+    }
+  }
+  $('reviewAccept').onclick = () => decideChange(true);
+  $('reviewReject').onclick = () => decideChange(false);
+  $('reviewClose').onclick = () => reviewDialog.close();
 
   const scenarioDialog = $('scenarioDialog'), scenarioChoice = $('scenarioChoice');
   $('scenarioPicker').onclick = async () => {

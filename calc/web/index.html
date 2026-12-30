@@ -87,6 +87,10 @@
         <button id="charts" type="button" hidden>Charts</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="reviewLabel">
+      <span class="tool-label" id="reviewLabel">Review</span>
+      <div class="tool-row"><button type="button" id="reviewChanges" hidden>Changes…</button></div>
+    </div>
     <div class="tool-card" role="group" aria-labelledby="scenarioLabel">
       <span class="tool-label" id="scenarioLabel">Scenarios</span>
       <div class="tool-row"><button type="button" id="scenarioPicker" hidden>Switch scenario…</button></div>
@@ -226,6 +230,17 @@
       <button id="findPrev" type="button">Previous</button><button id="findNext" class="primary">Next</button>
     </footer>
   </form>
+</dialog>
+<dialog class="author" id="reviewDialog" aria-labelledby="reviewTitle">
+  <h2 id="reviewTitle">Review cell changes</h2>
+  <label>Pending change <select id="reviewChoice"></select></label>
+  <p id="reviewDetails"></p>
+  <dl id="reviewValues"><dt>Previous value</dt><dd id="reviewBefore"></dd>
+    <dt>Current value</dt><dd id="reviewAfter"></dd></dl>
+  <p id="reviewStatus" role="status"></p>
+  <footer><button type="button" id="reviewClose">Close</button>
+    <button type="button" id="reviewReject">Reject</button>
+    <button type="button" id="reviewAccept" class="primary">Accept</button></footer>
 </dialog>
 <dialog class="author" id="scenarioDialog" aria-labelledby="scenarioTitle">
   <form id="scenarioForm">

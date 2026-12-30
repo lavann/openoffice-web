@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Review tracked ODS cell changes](calc/README.md#review-tracked-cell-changes),
+  accept or reject an independent edit and undo the decision.
 - [Edit unlocked inputs](calc/README.md#inputs-on-protected-sheets) on
   protected ODS sheets and refuse mixed pastes before writing.
 - [Enter custom format codes](calc/README.md#custom-format-codes) with
