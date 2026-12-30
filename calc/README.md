@@ -916,6 +916,14 @@ references. An inclusive pair such as `=AND(B2>=1;B2<=10)` becomes a
 Between rule. This choice restricts entries to numbers. Cancel keeps
 the original rule. Other predicates remain custom formulas.
 
+## Share a text length rule with OpenOffice
+
+For the selected range B2:B20, enter a custom formula such as
+`=LEN(B2)<=8` or `=AND(LEN(B2)>=2;LEN(B2)<=8)`. Choose **Use a text
+length rule**, check the limits and apply. This saves a native character
+limit. Cancel leaves the original formula alone. Only comparisons on the
+first cell with integer limits from 0 to 65,535 are offered.
+
 ## Paste into filtered rows
 
 Select the **entire destination** including the rows hidden by the filter,

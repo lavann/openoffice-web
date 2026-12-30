@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-FBZIkAFArJx0NOB+1qkewWGKNCeK8HwwYt1HbFXNBPY=' 'wasm-unsafe-eval'; style-src 'sha256-LiLJgp9/fvTQm8FXApYkpsyZ5dz+FMjxH5QYJFk8wpE='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ItIiE/i2tnXAA6DmMjhFK27SsG92Piva2TtyT1DZyG4=' 'wasm-unsafe-eval'; style-src 'sha256-AZ+gzugI926W7JkcXNBIQhFkd5ODS9Uz00ayPHOxnTI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -398,8 +398,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationBoundsHint, #validationForm small { margin: 0; color: #51665b; line-height: 1.4; }
 #validationAlertOptions { min-width: 0; border-radius: 5px; border: 1px solid #c3cdd3; margin: 0; padding: 8px 10px; }
 #validationAlertOptions legend, #validationHelp summary { font-weight: 600; }
-#validationNumericOption { border-left:3px solid #287452; padding-left:10px; }
-#validationConversion { margin:6px 0; font-size:12px; overflow-wrap:anywhere; }
+#validationNumericOption, #validationLengthOption { border-left:3px solid #287452; padding-left:10px; }
+#validationConversion, #validationLengthNote { margin:6px 0; font-size:12px; overflow-wrap:anywhere; }
 #validationStatus { color: #b3261e; margin: 0; overflow-wrap: anywhere; }
 #validationStatus:empty { display: none; }
 #validationForm > div:last-child { display: flex; justify-content: flex-end; gap: 6px; }
@@ -1689,6 +1689,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <div id="validationNumericOption" hidden>
       <button type="button" id="validationConvert">Use a numeric comparison</button>
       <p id="validationConversion" role="status"></p>
+    </div>
+    <div id="validationLengthOption" hidden>
+      <button type="button" id="validationUseLength">Use a text length rule</button>
+      <p id="validationLengthNote" role="status"></p>
     </div>
     <label id="validationFormulaLimitsLabel" hidden><input id="validationFormulaLimits" type="checkbox"> Use formula or cell limits</label>
     <label id="validationComparisonLabel">Condition <select id="validationComparison">
@@ -12382,8 +12386,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   // OpenOffice 4.1.17 can reopen custom predicates as Any. Offer an
   // explicit numeric rule only for a comparison against the input cell.
   // Do not silently convert text comparisons or arbitrary expressions.
-  function numericAlternative(text,range) {
-    const anchor=cellLabel(range.r1,range.c1).toUpperCase();
+  function comparisonAlternative(text,range,length=false) {
+    const cell=cellLabel(range.r1,range.c1).toUpperCase();
+    const anchor=length?'LEN('+cell+')':cell;
     function parse(source) {
       const match=/^([^<>=!]+?)\s*(<>|!=|<=|>=|=|<|>)\s*([^<>=!]+)$/.exec(source.trim());
       if (!match) return null;
@@ -12396,6 +12401,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         operator={'<':'>','>':'<','<=':'>=','>=':'<=','=':'=','!=':'!='}[operator];
       }
       if (left!==anchor || right.replaceAll('$','')===anchor) return null;
+      if (length) return /^\d+$/.test(right) && Number(right)<=65535 ? {operator,bound:right} : null;
       if (numericLiteral.test(right) && Number.isFinite(Number(right))) return {operator,bound:right};
       if (!/^\$?[A-Z]{1,3}\$?[1-9]\d*$/.test(right)) return null;
       try { localRange(right); } catch { return null; }
@@ -12406,6 +12412,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (!pair) return parse(raw);
     const limits=[parse(pair[1]),parse(pair[2])];
     const low=limits.find(v=>v?.operator==='>='),high=limits.find(v=>v?.operator==='<=');
+    if (length && low && high && Number(low.bound)>Number(high.bound)) return null;
     return low && high ? {operator:'between',bound:low.bound,upper:high.bound} : null;
   }
 
@@ -12529,15 +12536,20 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       min.disabled = otherInput || maximumLength();
     }
     const offer=$('validationNumericOption'), convert=$('validationConvert'), note=$('validationConversion');
+    const lengthOffer=$('validationLengthOption'), lengthButton=$('validationUseLength'), lengthNote=$('validationLengthNote');
     function updateOffer() {
-      const available=type.value==='predicate' && numericAlternative(customInput.value,range);
+      const available=type.value==='predicate' && comparisonAlternative(customInput.value,range);
+      const lengthRule=type.value==='predicate' && comparisonAlternative(customInput.value,range,true);
+      lengthOffer.hidden=!lengthRule;
+      lengthButton.hidden=false;
+      lengthNote.textContent=lengthRule?'Use Text length for OpenOffice. Review your character limits before applying.':'';
       offer.hidden=!available;
       convert.hidden=false;
       note.textContent=available?'Use a Decimal rule for OpenOffice. It accepts numeric input only. Review the comparison before applying.':'';
     }
     customInput.oninput=updateOffer;
     convert.onclick=()=>{
-      const choice=numericAlternative(customInput.value,range);
+      const choice=comparisonAlternative(customInput.value,range);
       if (!choice || type.value!=='predicate') return;
       type.value='decimal';
       comparison.value=choice.operator;
@@ -12546,6 +12558,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       updateCriteriaControls();
       convert.hidden=true;
       note.textContent='Review the numeric rule and choose Apply to save it. Cancel leaves the original rule unchanged.';
+      comparison.focus();
+    };
+    lengthButton.onclick=()=>{
+      const choice=comparisonAlternative(customInput.value,range,true);
+      if (!choice || type.value!=='predicate') return;
+      type.value='length';
+      comparison.value=choice.operator;
+      min.value=maximumLength()?'':choice.bound;
+      max.value=maximumLength()?choice.bound:choice.upper || '';
+      updateCriteriaControls();
+      lengthButton.hidden=true;
+      lengthNote.textContent='Review the text length rule. Apply saves it and Cancel keeps the original rule.';
       comparison.focus();
     };
     updateOffer();

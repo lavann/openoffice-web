@@ -7929,8 +7929,9 @@
   // OpenOffice 4.1.17 can reopen custom predicates as Any. Offer an
   // explicit numeric rule only for a comparison against the input cell.
   // Do not silently convert text comparisons or arbitrary expressions.
-  function numericAlternative(text,range) {
-    const anchor=cellLabel(range.r1,range.c1).toUpperCase();
+  function comparisonAlternative(text,range,length=false) {
+    const cell=cellLabel(range.r1,range.c1).toUpperCase();
+    const anchor=length?'LEN('+cell+')':cell;
     function parse(source) {
       const match=/^([^<>=!]+?)\s*(<>|!=|<=|>=|=|<|>)\s*([^<>=!]+)$/.exec(source.trim());
       if (!match) return null;
@@ -7943,6 +7944,7 @@
         operator={'<':'>','>':'<','<=':'>=','>=':'<=','=':'=','!=':'!='}[operator];
       }
       if (left!==anchor || right.replaceAll('$','')===anchor) return null;
+      if (length) return /^\d+$/.test(right) && Number(right)<=65535 ? {operator,bound:right} : null;
       if (numericLiteral.test(right) && Number.isFinite(Number(right))) return {operator,bound:right};
       if (!/^\$?[A-Z]{1,3}\$?[1-9]\d*$/.test(right)) return null;
       try { localRange(right); } catch { return null; }
@@ -7953,6 +7955,7 @@
     if (!pair) return parse(raw);
     const limits=[parse(pair[1]),parse(pair[2])];
     const low=limits.find(v=>v?.operator==='>='),high=limits.find(v=>v?.operator==='<=');
+    if (length && low && high && Number(low.bound)>Number(high.bound)) return null;
     return low && high ? {operator:'between',bound:low.bound,upper:high.bound} : null;
   }
 
@@ -8076,15 +8079,20 @@
       min.disabled = otherInput || maximumLength();
     }
     const offer=$('validationNumericOption'), convert=$('validationConvert'), note=$('validationConversion');
+    const lengthOffer=$('validationLengthOption'), lengthButton=$('validationUseLength'), lengthNote=$('validationLengthNote');
     function updateOffer() {
-      const available=type.value==='predicate' && numericAlternative(customInput.value,range);
+      const available=type.value==='predicate' && comparisonAlternative(customInput.value,range);
+      const lengthRule=type.value==='predicate' && comparisonAlternative(customInput.value,range,true);
+      lengthOffer.hidden=!lengthRule;
+      lengthButton.hidden=false;
+      lengthNote.textContent=lengthRule?'Use Text length for OpenOffice. Review your character limits before applying.':'';
       offer.hidden=!available;
       convert.hidden=false;
       note.textContent=available?'Use a Decimal rule for OpenOffice. It accepts numeric input only. Review the comparison before applying.':'';
     }
     customInput.oninput=updateOffer;
     convert.onclick=()=>{
-      const choice=numericAlternative(customInput.value,range);
+      const choice=comparisonAlternative(customInput.value,range);
       if (!choice || type.value!=='predicate') return;
       type.value='decimal';
       comparison.value=choice.operator;
@@ -8093,6 +8101,18 @@
       updateCriteriaControls();
       convert.hidden=true;
       note.textContent='Review the numeric rule and choose Apply to save it. Cancel leaves the original rule unchanged.';
+      comparison.focus();
+    };
+    lengthButton.onclick=()=>{
+      const choice=comparisonAlternative(customInput.value,range,true);
+      if (!choice || type.value!=='predicate') return;
+      type.value='length';
+      comparison.value=choice.operator;
+      min.value=maximumLength()?'':choice.bound;
+      max.value=maximumLength()?choice.bound:choice.upper || '';
+      updateCriteriaControls();
+      lengthButton.hidden=true;
+      lengthNote.textContent='Review the text length rule. Apply saves it and Cancel keeps the original rule.';
       comparison.focus();
     };
     updateOffer();
