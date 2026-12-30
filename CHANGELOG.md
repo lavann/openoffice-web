@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Fit a pivot report](calc/README.md#fit-a-pivot-report) without
+  shrinking wider columns or measuring unrelated rows.
+
 - [Read grand totals for every pivot measure](calc/README.md#read-pivot-grand-totals)
   in the grid and the active cell description.
 
