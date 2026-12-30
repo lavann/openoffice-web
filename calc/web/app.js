@@ -2660,9 +2660,12 @@
           if (rule?.stop || rule?.advice) { checked=true; break; }
         }
         if (!checked) return commitCopy();
-        if (from.cut || from.rowMask?.includes('0'))
-          return say('Use a regular copy instead of a cut or filtered transfer into validated cells.',true);
-        const projection = await call('wb_copy_inputs',...coordinates);
+        if (from.cut) return say('Use a copy instead of a cut into validated cells.',true);
+        // Project exactly the same visible source rows as the commit. The
+        // row mask belongs to the original copy, even after a filter change.
+        const projection = from.rowMask
+          ? await send('wb_masked_inputs',enc.encode(from.rowMask),...coordinates)
+          : await call('wb_copy_inputs',...coordinates);
         if (!current()) return;
         if (projection.result<0) return say(projection.text,true);
         text = projection.text;

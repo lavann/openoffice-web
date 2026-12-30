@@ -6355,3 +6355,31 @@ fn d212_two_measure_layout_rejects_duplicates_and_restores_the_report_and_roles_
     wb_undo();
     assert_eq!(wb_save(),1);
 }
+
+#[test]
+fn d212_filtered_copy_validates_compacted_rows_with_original_formula_offsets() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("B2","3"),("B3","-6"),("B4","7"),("B5","-10"),
+        ("C2","=B2*2"),("C3","=B3*2"),("C4","=B4*2"),("C5","=B5*2")] {set(&mut wb,a,v);}
+    let src=Area{sheet:0,r1:1,c1:1,r2:4,c2:2};
+    let dst=Area{sheet:0,r1:6,c1:4,r2:9,c2:5};
+    let old=wb.history();
+    for invalid in ["0000","111","11x1"] {assert!(wb.project_inputs(src,dst,Some(invalid)).is_err());}
+    let projected=wb.project_inputs(src,dst,Some("1010")).unwrap();
+    assert_eq!(projected,"3\t=E7*2\n7\t=E8*2\n3\t=E9*2\n7\t=E10*2");
+    assert_eq!(wb.checked_paste_preview(0,6,4,&projected,
+        &[(6,5,6,5,false,"[.F7]>[.E7]"),(7,5,6,5,false,"[.F7]>[.E7]")]).unwrap(),b"11");
+    assert_eq!(show(&wb,"E7"),"");
+    assert_eq!(wb.history(),old);
+    unsafe {
+        use calc_engine::*;
+        let bytes=ods::save(&wb);
+        assert_eq!(wb_load(bytes.as_ptr(),bytes.len()),1);
+        let mask=b"1010";
+        assert!(wb_copy_masked_cells(0,1,1,4,2,0,6,4,9,5,mask.as_ptr(),mask.len())>=0);
+        assert_eq!(wb_save(),1);
+        let saved=ods::load(std::slice::from_raw_parts(out_ptr(),out_len())).unwrap().wb;
+        assert_eq!(saved.input_text(0,9,5),"=E10*2");
+        assert_eq!(show(&saved,"F10"),"14");
+    }
+}
