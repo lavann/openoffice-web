@@ -360,6 +360,42 @@
     input.select();
   }
 
+  const sheetViews = new Map();
+  function rememberSheet() {
+    sheetViews.set(sheet, { selection: { ...sel }, top, left,
+      lines: JSON.stringify(info.lineOps.filter(op => op[0] === sheet)) });
+  }
+  async function activateSheet(index, focusTab = false) {
+    const version = documentVersion;
+    await finishEdit();
+    if (version !== documentVersion || index < 0 || info.sheets[index]?.scenario) return;
+    if (sheet !== index) {
+      rememberSheet();
+      sheet = index;
+      const saved = sheetViews.get(index);
+      const restore = saved && saved.lines === JSON.stringify(info.lineOps.filter(op => op[0] === index));
+      sel = restore ? { ...saved.selection } : { r:0, c:0, r2:0, c2:0 };
+      top = left = 0;
+      await refresh();
+      if (sheet !== index || version !== documentVersion) return;
+      if (restore) {
+        top = clamp(saved.top, 0, MAX_ROW - freezeRows - 1);
+        left = clamp(saved.left, 0, MAX_COL - freezeCols - 1);
+        layout();
+      } else if (!W(0) || !rowHeight(0)) {
+        select(nextVisibleRow(0,1),visibleColumn(0,1),false,true);
+      }
+    }
+    if (focusTab) tabs.querySelector('.active')?.focus();
+    else if (!editing && document.activeElement !== nameBox) scroller.focus();
+  }
+
+  function adjacentSheet(index, direction, focusTab = false) {
+    for (let i = index + direction; i >= 0 && i < info.sheets.length; i += direction) {
+      if (!info.sheets[i].scenario) return activateSheet(i,focusTab);
+    }
+  }
+
   async function refresh() {
     const request = ++refreshRequest;
     activeRequest++;
@@ -397,13 +433,27 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = s.name + (s.protected ? ' (protected)' : '');
-      if (i === sheet) b.className = 'active';
+      if (i === sheet) {
+        b.className = 'active';
+        b.setAttribute('aria-current', 'page');
+      }
       b.title = 'Double-click to rename ' + s.name;
       b.addEventListener('dblclick', () => renameSheet(i));
       b.addEventListener('keydown', event => {
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+          event.preventDefault();
+          adjacentSheet(i, event.key === 'ArrowRight' ? 1 : -1, true);
+        } else if (event.key === 'Home' || event.key === 'End') {
+          event.preventDefault();
+          const last = event.key === 'End';
+          adjacentSheet(last ? info.sheets.length : -1, last ? -1 : 1, true);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          scroller.focus();
+        }
         if (event.key === 'F2') { event.preventDefault(); renameSheet(i); }
       });
-      b.addEventListener('click', async () => { await finishEdit(); if (sheet === i) return; sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; refresh(); });
+      b.addEventListener('click', () => activateSheet(i));
       tabs.append(b);
     });
     const rename = document.createElement('button');
@@ -419,7 +469,15 @@
     add.type = 'button';
     add.textContent = '+';
     add.title = 'Add a sheet';
-    add.addEventListener('click', async () => { await finishEdit(); const { result: i } = await call('wb_add_sheet'); if (i >= 0) { sheet = i; top = left = 0; sel = { r: 0, c: 0, r2: 0, c2: 0 }; } refresh(); });
+    add.addEventListener('click', async () => {
+      const version = documentVersion;
+      await finishEdit();
+      if (version !== documentVersion) return;
+      const { result, text } = await call('wb_add_sheet');
+      if (version !== documentVersion) return;
+      if (result < 0) return say(text, true);
+      await activateSheet(result);
+    });
     tabs.append(add);
     const pivotMenu = $('pivots');
     const selectedPivot = pivotMenu.value;
@@ -1263,6 +1321,24 @@
       showActive();
       return;
     }
+    const typed = nameBox.value.trim();
+    if (typed.includes('.') || typed.includes('!')) {
+      const qualified = /^\$?(?:'((?:[^']|'')+)'|([^:!'$]+))[.!](\$?[a-z]+\$?[1-9]\d*(?::\.?\$?[a-z]+\$?[1-9]\d*)?)$/i.exec(typed);
+      if (qualified) {
+        const title = qualified[1]?.replaceAll("''", "'") || qualified[2];
+        const source = info.sheets.findIndex(item => !item.scenario && item.name.toUpperCase() === title.toUpperCase());
+        try {
+          if (source < 0) throw new Error('No visible worksheet named ' + title + '.');
+          const range = localRange(qualified[3],source);
+          await jumpToName(range);
+          return;
+        } catch (error) {
+          say(error.message,true);
+          nameBox.select();
+          return;
+        }
+      }
+    }
     const address = nameBox.value.trim().toUpperCase();
     const named = info.namedRangeIndex.get(address);
     if (named) { await jumpToName(named); return; }
@@ -1289,9 +1365,8 @@
   async function jumpToName({ source, r, c, height, width }) {
     await finishEdit();
     if (sheet !== source) {
-      sheet = source;
-      top = left = 0;
-      await refresh();
+      await activateSheet(source);
+      if (sheet !== source) return;
     }
     sel = { r, c, r2: r + height - 1, c2: c + width - 1 };
     ensureVisible(r,c);
@@ -1854,6 +1929,11 @@
       recalculate(ctrl);
       return;
     }
+    if (ctrl && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+      e.preventDefault();
+      adjacentSheet(sheet,e.key === 'PageDown' ? 1 : -1);
+      return;
+    }
     if (ctrl && !e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       e.preventDefault();
       jumpData(e.key, e.shiftKey);
@@ -2222,6 +2302,8 @@
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
   async function reset(name) {
+    sheetViews.clear();
+    spokenSheet = undefined;
     stopRecovery();
     fileName = name;
     fileHandle = null;

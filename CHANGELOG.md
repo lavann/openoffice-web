@@ -22,6 +22,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Return to the previous selection on each sheet](calc/README.md#switch-sheets-and-return-to-your-place)
+  and jump to a qualified address from the keyboard.
+
 - [Jump between data blocks](calc/README.md#navigate-a-data-block) with
   Ctrl+Arrow and select a range, column, row or worksheet from the keyboard.
 
