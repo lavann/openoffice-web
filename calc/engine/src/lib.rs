@@ -2207,7 +2207,14 @@ pub extern "C" fn wb_shift_cells(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,vertical:
     count_or_error(WB.with(|w| {
         let mut wb=w.borrow_mut();
         sync_now(&mut wb);
-        wb.shift_cells(area(sheet,r1,c1,r2,c2),vertical!=0,insert!=0)
+        let block=area(sheet,r1,c1,r2,c2);
+        if block.r2>=formula::MAX_ROW || block.c2>=formula::MAX_COL { return Err("Choose a range inside the sheet.".into()); }
+        ORIGINAL.with(|original| {
+            if let Some(file)=original.borrow().as_ref() {
+                ods::check_chart_shift(&wb,file,block,vertical!=0,insert!=0)?;
+            }
+            wb.shift_cells(block,vertical!=0,insert!=0)
+        })
     }))
 }
 

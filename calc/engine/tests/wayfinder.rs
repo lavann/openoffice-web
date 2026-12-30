@@ -6273,3 +6273,33 @@ fn s13_horizontal_shift_updates_an_empty_named_range_and_rejects_its_removal() {
     wb.undo().unwrap();
     assert_eq!(wb.named("FutureData"),Some(range));
 }
+
+#[test]
+fn d212_partial_shifts_keep_linked_chart_vectors_in_order_with_whole_rows() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","Month"),("B1","Sales"),("A2","May"),("B2","10"),("A3","June"),("B3","20")] {set(&mut wb,a,v);}
+    let source=Area{sheet:0,r1:0,r2:2,c1:0,c2:1};
+    ods::insert_chart(None,&mut wb,source,1,"Sales").unwrap();
+    let top=Area{r2:0,..source};
+    wb.shift_cells(top,true,true).unwrap();
+    let bytes=ods::save(&wb);
+    let mut loaded=ods::load(&bytes).unwrap().wb;
+    let base=ods::Original{package:bytes,sheets:1};
+    let read=|book:&Workbook| String::from_utf8(ods::read_chart(&base,book,"HartChart1").unwrap()).unwrap();
+    assert!(read(&loaded).contains("Sheet1.B3:.B4"));
+    loaded.shift_cells(Area{r1:3,r2:3,c1:1,..source},true,true).unwrap();
+    assert!(read(&loaded).contains("Sheet1.B3:.B5"));
+    assert!(read(&loaded).contains("Sheet1.A3:.A4"));
+    loaded.edit_lines(LineOp{sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
+    assert!(read(&loaded).contains("Sheet1.B4:.B6"));
+    loaded.undo().unwrap();
+    loaded.undo().unwrap();
+    assert!(read(&loaded).contains("Sheet1.B3:.B4"));
+    loaded.redo().unwrap();
+    loaded.redo().unwrap();
+    let out=ods::save_patched(&mut loaded,&base).unwrap();
+    let zip=zip::Zip::open(&out).unwrap();
+    let object=zip.read("HartChart1/content.xml",1<<20).unwrap().unwrap();
+    assert!(String::from_utf8(object).unwrap().contains("Sheet1.B4:.B6"));
+}
