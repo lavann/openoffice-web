@@ -123,6 +123,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   background: #318159;
   vertical-align: 1px;
 }
+@media (min-width: 1381px) and (max-width: 2000px) {
+  #toolStrip { gap: 6px; padding-inline: 8px; }
+  .tool-card :is(button, select) { padding-inline: 6px; }
+}
 @media (max-width: 1380px) {
   #toolStrip { gap: 5px; padding: 6px; scroll-padding-inline: 6px; }
   #brand { padding-inline: 3px; }
@@ -406,8 +410,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 .cell-heading { grid-column: 1 / -1; }
-#recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover { text-decoration: underline; }
+#recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
@@ -568,8 +572,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 @media(max-width: 400px) { .tool-card #recover { font-size: 11px; padding: 0 2px; } }
 
 @media (max-width: 390px) {
-  .tool-card[aria-labelledby=workbookTools] .tool-row { gap: 2px; }
-  .tool-card[aria-labelledby=workbookTools] .tool-row button { padding-inline: 3px; }
+  .tool-card:is([aria-labelledby=workbookTools],[aria-labelledby=rowsTools]) .tool-row { gap: 2px; }
+  .tool-card:is([aria-labelledby=workbookTools],[aria-labelledby=rowsTools]) .tool-row button { padding-inline: 3px; }
   #excelDialog footer { flex-wrap: wrap; }
 }
 

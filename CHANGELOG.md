@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Fit the eight standard toolbar groups on desktop with the new Shift cells command.
+
 - Goal Seek, Solver and validation previews now use the selected calculation
   setting and account for the sheet positions of newly captured scenarios.
 
