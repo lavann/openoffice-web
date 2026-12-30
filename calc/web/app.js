@@ -1004,8 +1004,9 @@
       begin: firstCol(), end: columnAtOffset(columnEdges[firstCol()] + w - vx) + 1, edge: vx, limit: w,
     });
     for (const pane of rows) pane.visible = visibleRanges(pane.begin, pane.end);
-    const selection = referencePick?.area || box();
-    const ranged = !!referencePick || selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
+    placeFillGrip();
+    const selection = referencePick?.area || handleDrag?.extent || box();
+    const ranged = !!referencePick || !!handleDrag || selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
     const fullText = !!display?.hasTextConditions || !!display?.hasFittedCells || markInvalid;
@@ -1122,7 +1123,7 @@
         const ex = clamp(xAt(selection.c2 + 1), cc.edge - 1, cc.limit + 1);
         const ey = clamp(yAt(selection.r2 + 1), rr.edge - 1, rr.limit + 1);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = referencePick ? '#933ca3' : '#1a73e8';
+        ctx.strokeStyle = referencePick ? '#933ca3' : handleDrag ? '#196247' : '#1a73e8';
         ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
       }
       for (const picture of pictureFrames) paintPicture(picture,rr,cc);
@@ -1477,6 +1478,7 @@
       });
     }
     editing = true;
+    fillGrip.hidden = true;
     updateEntryTools();
     editCell = { r: sel.r, c: sel.c };
     const value = text ?? editInitial ?? '';
@@ -1785,6 +1787,84 @@
 
   $('cancelFunction').onclick = () => picker.close('cancel');
 
+  const fillGrip = $('fillGrip');
+  let handleDrag;
+  function placeFillGrip() {
+    const b = box();
+    const x = colX(b.c2) + W(b.c2), y = rowY(b.r2) + rowHeight(b.r2);
+    fillGrip.hidden = !!(editing || dragging || !info || info.sheets[sheet].protected ||
+      mergeAt(b.r2,b.c2) || !W(b.c2) || !rowHeight(b.r2) ||
+      x <= (b.c2 < freezeCols ? headW : pinX()) || y <= (b.r2 < freezeRows ? HEAD_H : pinY()) ||
+      x >= scroller.clientWidth || y >= scroller.clientHeight);
+    if (!fillGrip.hidden) {
+      fillGrip.style.left = x + 'px';
+      fillGrip.style.top = y + 'px';
+    }
+  }
+  function cancelHandle() {
+    if (!handleDrag) return;
+    handleDrag = null;
+    say('Ready.');
+    fillGrip.classList.remove('dragging');
+    requestDraw();
+  }
+  fillGrip.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || editing || dragging || handleDrag) return;
+    event.preventDefault();
+    fillGrip.setPointerCapture(event.pointerId);
+    handleDrag = { id:event.pointerId, source:box(), owner:sheet, version:documentVersion };
+    say('Drag to extend the selection. Hold Ctrl to copy. Escape cancels.');
+    fillGrip.classList.add('dragging');
+  });
+  fillGrip.addEventListener('pointermove', event => {
+    if (!handleDrag || event.pointerId !== handleDrag.id) return;
+    const at = cellAt(event);
+    if (!at || at.colHead || at.rowHead) return;
+    const { r1,c1,r2,c2 } = handleDrag.source;
+    const y = at.r - clamp(at.r,r1,r2), x = at.c - clamp(at.c,c1,c2);
+    const vertical = Math.abs(y) >= Math.abs(x);
+    const offset = vertical ? y : x;
+    const extent = {r1,c1,r2,c2};
+    if (offset) extent[vertical ? (offset > 0 ? 'r2' : 'r1') : (offset > 0 ? 'c2' : 'c1')] += offset;
+    Object.assign(handleDrag, { vertical, offset, extent });
+    requestDraw();
+  });
+  fillGrip.addEventListener('pointerup', async event => {
+    if (!handleDrag || event.pointerId !== handleDrag.id) return;
+    const { source, owner, version, extent, vertical, offset } = handleDrag;
+    cancelHandle();
+    if (!offset || version !== documentVersion || owner !== sheet) return;
+    const {r1,c1,r2,c2} = source;
+    if ((extent.r2-extent.r1+1)*(extent.c2-extent.c1+1) > 200000) return say('Select a smaller fill range.', true);
+    for (let r=extent.r1; r<=extent.r2; r++) {
+      if (!rowHeight(r)) return say('Use a visible range without hidden or filtered rows.', true);
+      for (let c=extent.c1; c<=extent.c2; c++) {
+        if (!W(c)) return say('Use a visible range without hidden columns.', true);
+        if ((r<r1 || r>r2 || c<c1 || c>c2) && cellDetails(r,c).validation) {
+          return say('Fill does not replace cells with validation rules.',true);
+        }
+      }
+    }
+    const response = await call('wb_autofill',owner,r1,c1,r2,c2,Number(vertical),offset,Number(event.ctrlKey || event.metaKey));
+    if (version !== documentVersion || owner !== sheet) return;
+    if (response.result < 0) return say(response.text,true);
+    await refresh();
+    if (version !== documentVersion || owner !== sheet) return;
+    if (!editing && document.activeElement !== nameBox) {
+      selectBlock(extent.r1,extent.c1,extent.r2,extent.c2);
+      scroller.focus();
+    }
+    say('Filled ' + Math.abs(offset)*(vertical ? c2-c1+1 : r2-r1+1) + ' cells.');
+  });
+  fillGrip.addEventListener('lostpointercapture', cancelHandle);
+  fillGrip.addEventListener('pointercancel', cancelHandle);
+  window.addEventListener('blur', cancelHandle);
+  window.addEventListener('keydown', event => {
+    if (!handleDrag) return;
+    if (event.key === 'Escape') cancelHandle();
+    if (!['Control', 'Meta'].includes(event.key)) {event.preventDefault();event.stopPropagation();}
+  },true);
+
   function clearReferencePick() {
     if (!referencePick) return;
     referencePick = null;
@@ -1900,6 +1980,7 @@
       if (values && version===documentVersion && sheet===owner) savePlacement(obj,owner,values);
       return;
     }
+    if (dragging) requestDraw();
     dragging = false;
     if (resizing) {
       const { c, w } = resizing;

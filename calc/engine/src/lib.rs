@@ -1962,6 +1962,14 @@ pub unsafe extern "C" fn wb_copy_masked_cells(
 
 /// Copies or moves a block of cells. Relative references are adjusted as in OpenOffice.
 #[no_mangle]
+pub extern "C" fn wb_autofill(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,vertical:u32,offset:i32,copy:u32)->i32 {
+    count_or_error(WB.with(|w|{
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid sheet.")?;
+        w.borrow_mut().autofill(Area{sheet,r1,c1,r2,c2},vertical!=0,offset,copy!=0)
+    }))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_paste_special(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     target:u32,row:u32,col:u32,mode:u32,transpose:u32,skip_empty:u32)->i32 {
     count_or_error(WB.with(|w| {

@@ -25,6 +25,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Drag the fill handle](calc/README.md#drag-the-fill-handle) to extend
+  numeric series, numbered labels and formulas in either direction.
+
 - [Point to a cell or drag a range](calc/README.md#point-to-a-formula-range)
   while composing a formula in the grid or formula bar.
 

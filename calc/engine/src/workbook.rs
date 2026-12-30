@@ -4119,6 +4119,96 @@ impl Workbook {
 
     // Copies cells; relative references move with them. A destination that is a whole
     // multiple of the source is filled by repeating it.
+    /// Extend a contiguous source in one direction. The signed offset counts
+    /// destination cells from the appropriate edge of the selection.
+    pub fn autofill(&mut self, src: Area, vertical: bool, offset: i32, copy: bool) -> Result<usize,String> {
+        if offset==0 {return Ok(0);}
+        if src.r1>src.r2 || src.c1>src.c2 || src.r2>=MAX_ROW || src.c2>=MAX_COL {
+            return Err("Choose a range inside this sheet.".into());
+        }
+        self.check_editable(src.sheet,src.r1,src.c1)?;
+        let h=src.r2-src.r1+1;
+        let w=src.c2-src.c1+1;
+        let (size,lanes)=if vertical {(h,w)} else {(w,h)};
+        let (start,limit)=if vertical {(src.r1,MAX_ROW)} else {(src.c1,MAX_COL)};
+        let distance=offset.unsigned_abs();
+        if distance as u64*lanes as u64>100_000 || size as u64*lanes as u64>100_000 ||
+            (offset<0 && distance>start) || (offset>0 && start+size+distance>limit) {
+            return Err("Choose up to 100,000 cells inside this sheet.".into());
+        }
+        let (low,high)=if offset>0 {(start+size,start+size+distance-1)}else{(start-distance,start-1)};
+        let target=if vertical {Area{r1:low,r2:high,..src}}else{Area{c1:low,c2:high,..src}};
+        self.check_array_edit(target)?;
+        if self.merged_ranges(src.sheet).iter().any(|a|areas_overlap(*a,src)||areas_overlap(*a,target)) {
+            return Err("Use the fill handle on unmerged cells.".into());
+        }
+        let mut changes=Vec::new();
+        for lane in 0..lanes {
+            let at=|index:u32|if vertical {(index,src.c1+lane)}else{(src.r1+lane,index)};
+            let source=(start..start+size).map(|i|{
+                let (r,c)=at(i);
+                (self.snapshot(src.sheet,r,c),self.origin(src.sheet,r,c))
+            }).collect::<Vec<_>>();
+            let number=|i:usize| match &source[i].0 {
+                Snap::Value(Cell::Num(n,fmt)) if *fmt!=Fmt::Bool=>Some(*n),
+                _=>None,
+            };
+            let progression=if !copy && size>1 {
+                number(0).zip(number(1)).and_then(|(first,second)|{
+                    let step=second-first;
+                    (2..size as usize).all(|i|number(i).is_some_and(|x|{
+                        let expected=first+step*i as f64;
+                        (x-expected).abs()<=1e-12*expected.abs().max(1.0)
+                    })).then_some((first,step))
+                })
+            }else{None};
+            for i in low..=high {
+                let (r,c)=at(i);
+                if self.validations.contains_key(&cell_key(src.sheet,r,c)) {
+                    return Err("Fill does not replace cells with validation rules.".into());
+                }
+                let delta=i as i64-start as i64;
+                let index=delta.rem_euclid(size as i64) as usize;
+                let cycle=delta.div_euclid(size as i64);
+                let (old_r,old_c)=at(start+index as u32);
+                let (entry,style)=&source[index];
+                let next=match entry {
+                    Snap::Value(Cell::Num(n,fmt)) if !copy && *fmt!=Fmt::Bool=>{
+                        let value=progression.map_or(*n+cycle as f64,|(base,step)|base+step*delta as f64);
+                        if !value.is_finite(){return Err("The series is outside the numeric range.".into());}
+                        Snap::Value(Cell::Num(value,*fmt))
+                    }
+                    Snap::Value(Cell::Text(value)) if !copy=>{
+                        let prefix=value.trim_end_matches(|c:char|c.is_ascii_digit());
+                        let digits=&value[prefix.len()..];
+                        if let Ok(n)=digits.parse::<i64>() {
+                            let next=n.checked_add(cycle).ok_or("The series is outside the numeric range.")?;
+                            Snap::Value(Cell::Text(format!("{prefix}{next:0width$}",width=digits.len()).into()))
+                        }else{entry.clone()}
+                    }
+                    Snap::Formula{expr,src:None,fmt}=>{
+                        let expr=formula::shifted(expr,r as i64-old_r as i64,c as i64-old_c as i64);
+                        Snap::Formula{expr,src:None,fmt:*fmt}
+                    }
+                    Snap::Formula{src:Some(_),..}=>return Err("Cannot shift a formula the workbook cannot read.".into()),
+                    _=>entry.clone(),
+                };
+                changes.push((r,c,next,*style));
+            }
+        }
+        for (r,c,entry,style) in changes {
+            self.record(src.sheet,r,c);
+            match entry {
+                Snap::Empty=>self.store(src.sheet,r,c,None),
+                Snap::Value(value)=>self.store(src.sheet,r,c,Some(value)),
+                Snap::Formula{expr,src:raw,fmt}=>self.put_formula(src.sheet,r,c,expr,raw,fmt,None),
+            }
+            self.restyle(src.sheet,r,c,style);
+            self.pending.push((src.sheet,r,c));
+        }
+        Ok(self.finish_changes(Step::Cells))
+    }
+
     /// Paste a copied worksheet block without changing destination formatting.
     /// All reads and checks precede all writes, including for overlapping ranges.
     pub fn paste_special(&mut self, src: Area, target: (u16,u32,u32), mode:u32,
