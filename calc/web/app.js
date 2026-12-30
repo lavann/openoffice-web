@@ -2112,7 +2112,13 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
+    // File, print and search actions are workbook commands while focus is
+    // on the sheet tabs or toolbar. Keep editing keys with the active control.
+    const workbookCommand = el?.matches('#tabs button, #toolStrip button, #status button')
+      && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+      && ['o', 's', 'p', 'f', 'h'].includes(e.key.toLowerCase())
+      && !document.querySelector('dialog[open]');
+    if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
     if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
       e.preventDefault();

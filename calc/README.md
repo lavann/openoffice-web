@@ -183,6 +183,10 @@ from numeric calculations. An empty range has no average or extrema.
 
 ## Keyboard navigation
 
+**Ctrl+O**, **Ctrl+S**, **Ctrl+P**, **Ctrl+F** and **Ctrl+H** work from
+sheet tabs and toolbar buttons as well as the grid. Use **F6** to move
+between regions or **Esc** on a sheet tab to return to the grid.
+
 Press **F6** to move between the grid, active sheet tab, workbook tools and
 address box. **Shift+F6** moves backwards. In the grid, arrow keys move,
 Shift with arrows extends a selection and **F2** edits the active cell.
