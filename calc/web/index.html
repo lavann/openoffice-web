@@ -14,6 +14,7 @@
     <strong id="brand">Calc</strong>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
+        <button type="button" id="recover" title="Browse local recovery copies">Recovery…</button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
         <button id="new" type="button">New</button>
@@ -229,6 +230,18 @@
   </form>
 </dialog>
 <input type="file" id="pictureInput" accept="image/png,image/jpeg" hidden>
+<dialog class="author" id="recoveryDialog" aria-labelledby="recoveryTitle">
+  <h2 id="recoveryTitle">Workbook recovery</h2>
+  <p>Keep a local copy of this workbook in this browser profile. Anyone with access to this profile can read it. Changes are copied after a short pause. Uncommitted typing and undo history are excluded.</p>
+  <p>Copies stay here until deleted or browser storage is cleared. Keep saving your own ODS file.</p>
+  <p id="recoveryStatus" role="status"></p>
+  <div class="checks">
+    <button type="button" id="enableRecovery" class="primary">Enable for this workbook</button>
+    <button type="button" id="stopRecovery" hidden>Stop automatic copies</button>
+  </div>
+  <ul id="recoveryList"></ul>
+  <footer><button type="button" id="recoveryClose">Close</button></footer>
+</dialog>
 <dialog class="author" id="pictureDialog" aria-labelledby="pictureHeading">
   <form id="pictureForm">
     <h2 id="pictureHeading">Insert image <small id="pictureAnchor"></small></h2>

@@ -423,6 +423,7 @@
     $('redo').disabled = !info.redo;
     layout();
     showActive();
+    if (recoveryKey) recoverySnapshot();
   }
 
   // Sizes the scroll area to the used range plus some room, scaling when it would be too tall.
@@ -1819,7 +1820,125 @@
     run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
   });
 
+  // Recovery is explicitly enabled per document. Each session owns a distinct
+  // key so a second tab cannot replace a previous workbook's snapshot.
+  const recoveryDialog = $('recoveryDialog');
+  let recoveryKey=null, recoveryTimer=0, savedAt='', recoveryRevision=0, pendingSnapshot=Promise.resolve();
+  function recoveryStore(mode, op) {
+    return new Promise((resolve,reject)=>{
+      const open=indexedDB.open('HartOfficeCalcRecovery',1);
+      open.onupgradeneeded=()=>open.result.createObjectStore('copies',{keyPath:'key'});
+      open.onerror=()=>reject(open.error);
+      open.onblocked=()=>reject(new Error('Local storage is busy. Close other recovery windows.'));
+      open.onsuccess=()=>{
+        const db=open.result;
+        try {
+          const tx=db.transaction('copies',mode);
+          const request=op(tx.objectStore('copies'));
+          tx.oncomplete=()=>{ db.close();resolve(request.result); };
+          tx.onabort=()=>{ db.close();reject(tx.error || new Error('Recovery storage failed.')); };
+        } catch(error) { db.close();reject(error); }
+      };
+    });
+  }
+  function stopRecovery() {
+    recoveryKey=null;
+    savedAt='';
+    recoveryRevision++;
+    clearTimeout(recoveryTimer);
+    $('recover').textContent='Recovery…';
+    $('recover').title='Browse local recovery copies';
+  }
+  function recoverySnapshot(now=false) {
+    if (!recoveryKey) return;
+    const key=recoveryKey, rev=++recoveryRevision, version=documentVersion;
+    clearTimeout(recoveryTimer);
+    $('recover').textContent='Saving…';
+    function snapshot() {
+      const current=()=>key===recoveryKey && version===documentVersion && rev===recoveryRevision;
+      pendingSnapshot=pendingSnapshot.then(async()=>{
+        if (!current()) return;
+        const {result,text,bytes}=await call('wb_save');
+        if (!current()) return;
+        if (!result || !bytes) throw new Error(text || 'Unable to create a recovery copy.');
+        const when=Date.now();
+        await recoveryStore('readwrite',store=>store.put({key,when,name:fileName,bytes}));
+        if (!current()) return;
+        savedAt=new Date(when).toLocaleTimeString();
+        $('recover').textContent='Copy saved';
+        $('recover').title='Local recovery copy at '+savedAt;
+        if (recoveryDialog.open) await showCopies();
+      }).catch(error=>{
+        if (!current()) return;
+        $('recover').textContent='Retry…';
+        $('recoveryStatus').textContent=error.message;
+        say('Could not save a local recovery copy. Save your workbook. '+error.message,true);
+      });
+      return pendingSnapshot;
+    }
+    if (now) return snapshot();
+    recoveryTimer=setTimeout(snapshot,1100);
+  }
+  function recoveryButtons() {
+    $('enableRecovery').textContent=recoveryKey?'Update copy now':'Enable for this workbook';
+    $('stopRecovery').hidden=!recoveryKey;
+    $('recoveryStatus').textContent=recoveryKey ? savedAt ? 'Last copy at '+savedAt+'.' : 'Preparing the first copy…'
+      : 'Automatic recovery is off for this workbook.';
+  }
+  async function showCopies() {
+    recoveryButtons();
+    const list=$('recoveryList');
+    const keys=await recoveryStore('readonly',store=>store.getAllKeys());
+    if (!recoveryDialog.open) return;
+    list.replaceChildren();
+    if (!keys.length) list.textContent='No recovery copies in this browser.';
+    for (const key of keys.reverse()) {
+      const record=await recoveryStore('readonly',store=>store.get(key));
+      if (!record || !recoveryDialog.open) continue;
+      const row=document.createElement('li'), title=document.createElement('span');
+      title.textContent=record.name+' · '+new Date(record.when).toLocaleString()+(key===recoveryKey?' · current':'');
+      const restore=document.createElement('button'), remove=document.createElement('button');
+      restore.textContent='Restore';
+      remove.textContent='Delete';
+      restore.onclick=async()=>{
+        if (restore.textContent==='Restore') {
+          restore.textContent='Confirm restore';
+          $('recoveryStatus').textContent='Restore replaces the current view. Save any other work first.';
+          return;
+        }
+        const copy=await recoveryStore('readonly',store=>store.get(key));
+        if (!copy) { await showCopies();return; }
+        recoveryDialog.close();
+        const name=copy.name.replace(/\.ods$/i,'')+' recovered.ods';
+        await openFile(new File([copy.bytes],name,{type:MIME}));
+      };
+      remove.onclick=async()=>{
+        if (remove.textContent==='Delete') { remove.textContent='Confirm delete';return; }
+        if (key===recoveryKey) stopRecovery();
+        await pendingSnapshot;
+        await recoveryStore('readwrite',store=>store.delete(key));
+        await showCopies();
+      };
+      row.append(title,restore,remove);
+      list.append(row);
+    }
+  }
+  $('recover').onclick=async()=>{
+    await finishEdit();
+    recoveryDialog.showModal();
+    try { await showCopies(); } catch(error) { $('recoveryStatus').textContent='Local storage unavailable. '+error.message; }
+  };
+  $('enableRecovery').onclick=async()=>{
+    if (!recoveryKey) recoveryKey=Date.now()+'-'+Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-');
+    recoveryButtons();
+    await recoverySnapshot(true);
+  };
+  $('stopRecovery').onclick=()=>{ stopRecovery();showCopies(); };
+  $('recoveryClose').onclick=()=>recoveryDialog.close();
+  recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
+
   async function reset(name) {
+    stopRecovery();
     fileName = name;
     fileHandle = null;
     clip = null;

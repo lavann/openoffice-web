@@ -178,6 +178,20 @@ The preview is for cell values and basic formatting, up to 25,000 cells and
 multiple print areas on one sheet, charts or drawings. Other selected sheets
 can differ in row visibility and conditional formatting.
 
+## Recover an interrupted workbook
+
+Use **Workbook → Recovery… → Enable for this workbook** to keep one
+automatically updated local ODS copy for this editing session. Wait for
+**Copy saved**. After reloading or reopening Calc in the same browser
+profile and site, choose **Recovery…** and confirm **Restore**. The document
+opens as a new copy. Save it to a local file.
+
+Recovery is off by default. It stores committed edits after a short pause
+in IndexedDB. Anyone with access to the profile can read these copies.
+Stopping automatic copies keeps the last one. Choose **Delete** twice to
+remove it. Storage limits, clearing browser data and private sessions can
+make copies unavailable. Recovery omits unsent typing and undo history.
+
 ## Rename a sheet
 
 Double-click the active sheet tab, choose **Rename…** beside the tabs or
