@@ -7432,9 +7432,13 @@ fn pivot_page_selection(wb: &Workbook, source: Area, name: &str, selected: Optio
     if let Some(item) = selected {
         let matches = source.r1 < source.r2 && wb.sheets[source.sheet as usize].cols.get(column as usize).is_some_and(|col| {
             col.slice(source.r1 + 1, source.r2).1.iter()
-                .any(|cell| matches!(wb.cell_value(cell), Value::Text(text) if text.as_ref() == item))
+                .any(|cell| match wb.cell_value(cell) {
+                    Value::Text(text)=>text.as_ref()==item,
+                    Value::Num(number)=>number.is_finite() && number.to_string()==item,
+                    _=>false,
+                })
         });
-        if item.is_empty() || !matches { return Err("Choose an existing text item from the pivot page field.".into()); }
+        if item.is_empty() || !matches { return Err("Choose an existing text or numeric item from the pivot page field.".into()); }
     }
     Ok(PivotPageEdit { field: Some(crate::workbook::cell_key(source.sheet, source.r1, column)), selected: selected.map(Into::into) })
 }
@@ -8416,5 +8420,23 @@ mod elapsed_tests {
         for v in [-0.5/86400.0,0.0,0.125,1.5,-3.75] {
             assert_eq!(parse_duration(&duration(v)),Some(v));
         }
+    }
+}
+
+#[cfg(test)]
+mod numeric_page_tests {
+    use super::{Area,Workbook,pivot_page_selection};
+    #[test]
+    fn page_choice_preserves_zero_and_distinguishes_a_missing_item() {
+        let mut wb=Workbook::new();
+        for (r,input) in ["Period","0","12.5","-3"].iter().enumerate() {
+            wb.set_input(0,r as u32,0,input).unwrap();
+        }
+        let area=Area{sheet:0,r1:0,c1:0,r2:3,c2:0};
+        for name in ["0","12.5","-3"] {
+            let selected=pivot_page_selection(&wb,area,"Period",Some(name)).unwrap();
+            assert_eq!(selected.selected.as_deref(),Some(name));
+        }
+        assert!(pivot_page_selection(&wb,area,"Period",Some("9")).is_err());
     }
 }

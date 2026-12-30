@@ -3648,7 +3648,7 @@
           grandTotals.right !== preset.grandTotals.right;
         const layout = { ...preset, grandTotals, totalsChanged };
         return multiAxis || extraFields ? refreshMultiAxisPivot(layout, result, isCurrent)
-          : refreshPivotValues(layout, headers, rows, method, fields, pageName, selectedPage, isCurrent);
+          : refreshPivotValues(layout, headers, rows, method, fields, pageName, selectedPage, isCurrent,result.numericPage);
       } : null,
     }, preset ? null : async ({ mask, clauses, join, groups }) => {
       if (version !== documentVersion) return;
@@ -4296,7 +4296,9 @@
       for (let r=first; r<first+count; r++) {
         if (!filters.every(page=>{
           const value=cells.get(r*MAX_COL+page.index);
-          return value?.kind==='t' && value.text===page.selected;
+          if (pageKey(value)!==page.selected) return false;
+          if (value?.kind==='n') page.numeric=true;
+          return true;
         })) continue;
         const row=rowFields.map(c=>part(cells,r,c)), column=colFields.map(c=>part(cells,r,c));
         const y=pivotPartsKey(row), x=pivotPartsKey(column);
@@ -4433,7 +4435,7 @@
     for (const page of pages) {
       const filter=blank();
       filter[0]=text(page.name);
-      filter[1]=text(page.selected ?? '- all -');
+      filter[1]=page.numeric?'n'+page.selected:text(page.selected ?? '- all -');
       result.push(filter);
     }
     if (pages.length) result.push(blank());
@@ -4635,10 +4637,10 @@
       output.r + output.height - 1, output.c + output.width - 1, output.r + report.length - 1, output.c + width - 1));
   }
 
-  function updatePivotPagePrefix(prefix, width, preset, pageName, selectedPage) {
+  function updatePivotPagePrefix(prefix, width, preset, pageName, selectedPage, numericPage) {
     const text = value => value ? 't' + value : '';
     const pageRow = () => Array.from({ length: width }, (_, index) => index === 0 ? text(pageName)
-      : index === 1 ? text(selectedPage ?? '- all -') : '');
+      : index === 1 ? (numericPage ? 'n'+selectedPage : text(selectedPage ?? '- all -')) : '');
     if (preset.page) {
       const index = prefix.findIndex(fields => fields[0] === text(preset.page.name) && fields[1]);
       if (index < 0) throw new Error('The saved pivot page heading could not be matched.');
@@ -4673,7 +4675,7 @@
     const changedPageField = pageName !== (preset.page?.name || '');
     const changedPage = changedPageField || selectedPage !== (preset.page?.selected ?? null);
     if (changedPage) {
-      updatePivotPagePrefix(prefix, reportWidth, preset, pageName, selectedPage);
+      updatePivotPagePrefix(prefix, reportWidth, preset, pageName, selectedPage,result.numericPage);
     }
     const caption = blankRow();
     const changedValue = valueField !== preset.fields[2];
@@ -4735,7 +4737,7 @@
     return name + '\0' + mode + '\0';
   }
 
-  async function refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, current) {
+  async function refreshPivotValues(preset, headers, rows, method, fields, pageName, selectedPage, current,numericPage) {
     const { source, r, c, height, width } = preset.outputRange;
     const { header, cell } = await readPivotHead(preset.outputRange, preset.fields[0]);
     if (header === undefined) throw new Error('The saved pivot headings could not be matched.');
@@ -4769,7 +4771,7 @@
       const text = value => value ? 't' + value : '';
       const prefix = Array.from({ length: captionRow - r }, (_, row) => headers.map((_, col) => text(cell(r + row, c + col))));
       if (changedPage) {
-        updatePivotPagePrefix(prefix, headers.length, preset, pageName, selectedPage);
+        updatePivotPagePrefix(prefix, headers.length, preset, pageName, selectedPage,numericPage);
       }
       const caption = headers.map((_, index) => index === 0 ? text(measure) : index === 1 ? text(axis) : '');
       const headerFields = [text(headers[0]), ...sortedColumns.map(item => text(item.label))];
@@ -8593,10 +8595,11 @@
           const block=new Map(), count=Math.min(512,source.r+source.height-r);
           await screenCells(source.source,r,column,count,1,block,true);
           for (const item of block.values()) {
-            if (item.kind==='t' && item.text && !/[\r\n\t\0]/.test(item.text)) values.add(item.text);
+            const key=pageKey(item);
+            if (key && !/[\r\n\t\0]/.test(key)) values.add(key);
           }
         }
-        const result=[...values].sort(comparePivotLabels);
+        const result=[...values].sort(pageOrder);
         cache.set(name,result);
         return result;
       }
@@ -8766,11 +8769,12 @@
             if (!active()) return;
             for (let i=0;i<count;i++) {
               const value=data.get((r+i)*MAX_COL+column);
-              if (value?.kind==='t' && value.text && !/[\r\n\t\0]/.test(value.text)) items.add(value.text);
+              const key=pageKey(value);
+              if (key && !/[\r\n\t\0]/.test(key)) items.add(key);
             }
           }
           if (selected) items.add(selected);
-          for (const label of [...items].sort(comparePivotLabels)) pageItem.add(new Option(label,label));
+          for (const label of [...items].sort(pageOrder)) pageItem.add(new Option(label,label));
           pageItem.value=selected || '';
           loading=false;
           pageItem.disabled=false;

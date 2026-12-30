@@ -483,12 +483,16 @@ still covers cell values and basic formatting only.
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one
-field for each filter. Only rows that match every selected text item
+field for each filter. Only rows that match every selected text or numeric item
 contribute to the result. Choose **All items** to keep a heading without
 filtering that column. Use the arrows to reorder the headings or **×** to
 remove one. **Update report** applies the whole change as one undo step.
 With several page fields active, **Measures** shows their current values
 and keeps them separate from the measures. Change filters in **Page fields**.
+
+Numeric choices use the underlying number. For example, a year stored as
+2025 stays numeric in the report heading. Use plain numbers or text labels
+for the closest match with OpenOffice.
 
 Choose separate source columns with unique headings for the categories,
 measures and filters. Reports with a visible filter heading or only one
@@ -532,7 +536,7 @@ Choose **Refresh pivot** to recalculate saved reports containing more
 than one value field and up to two fields on each category axis. The Data
 field can appear at any of these levels on rows or columns. Each measure uses its own
 aggregation and totals. The existing report must have enough clear space
-to grow. Saved two-axis reports can use several text page fields
+to grow. Saved two-axis reports can use several page fields
 together. A row must match every selection. Each **All items** choice
 removes just that field’s restriction. This path supports saved outer-group
 subtotals. Each custom subtotal uses the original observations. A row

@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Select numeric pivot page items](calc/README.md#choose-pivot-page-fields)
+  and keep the selected values numeric in the report.
+
 - Check **Replace** and **Replace all** against validation rules before
   committing any matched text. A warning asks once for the whole change.
 
