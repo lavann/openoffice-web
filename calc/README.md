@@ -7,6 +7,20 @@ Choose **Open** for an ODS file. You can also open a supported XLSX workbook and
 save a separate ODS copy. See [Excel import](../ROADMAP.md#excel-import) for what
 carries over. Encrypted documents are refused.
 
+## Download an Excel copy
+
+Choose **Workbook → Excel…** to download an XLSX file without changing
+the current ODS document. The copy includes numeric and text cells,
+basic dates, times and percentages, supported formulas and cross-sheet
+references, named ranges, merges and saved pane splits. Choose **Values
+only** to export calculated results when a formula cannot be translated.
+
+Keep the ODS original for rich styles, drawings, charts, comments, filters,
+review history, validations and other advanced features. Export is limited
+to one million populated cells, 255 worksheets, 128 MiB per sheet and
+160 MiB of worksheet XML. Protected and scenario sheets require ODS.
+An XLSX file opened here still becomes a separate ODS working copy.
+
 ## Import a CSV or TSV file
 
 Choose **Open** and select a CSV, TSV or delimited TXT file. Check the field

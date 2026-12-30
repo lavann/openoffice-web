@@ -1058,7 +1058,7 @@ fn print_ref(r: &CRef, odf: bool, with_sheet: bool, names: &dyn Fn(u16) -> Strin
     print_cell(r, out);
 }
 
-fn op_str(op: Op) -> &'static str {
+pub(crate) fn op_str(op: Op) -> &'static str {
     match op {
         Op::Add => "+",
         Op::Sub => "-",

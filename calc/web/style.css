@@ -450,3 +450,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #recoveryList li span { flex: 1 1 200px; overflow-wrap: anywhere; }
 #recoveryStatus { color: #18553e; font-weight: 600; }
 @media(max-width: 400px) { .tool-card #recover { font-size: 11px; padding: 0 2px; } }
+
+@media (max-width: 390px) {
+  .tool-card[aria-labelledby=workbookTools] .tool-row { gap: 2px; }
+  .tool-card[aria-labelledby=workbookTools] .tool-row button { padding-inline: 3px; }
+  #excelDialog footer { flex-wrap: wrap; }
+}

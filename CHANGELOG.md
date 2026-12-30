@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Download an Excel copy](calc/README.md#download-an-excel-copy) with
+  supported live formulas or a separate values-only export.
 - [Review tracked ODS cell changes](calc/README.md#review-tracked-cell-changes),
   accept or reject an independent edit and undo the decision.
 - [Edit unlocked inputs](calc/README.md#inputs-on-protected-sheets) on

@@ -1,0 +1,221 @@
+//! Build a separate SpreadsheetML download without changing the ODS document.
+use crate::formula::{self, Expr, Op};
+use crate::value::{self, Fmt, Value};
+use crate::workbook::{Cell, Workbook};
+use crate::{xml, zip};
+use std::fmt::Write;
+
+const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PKG: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+
+fn quoted(name: &str) -> String { format!("'{}'!", name.replace('\'', "''")) }
+fn addr(r:u32,c:u32)->String {format!("{}{}",formula::col_name(c),r+1)}
+fn esc(value:&str)->String {
+    let mut text=String::new();
+    xml::escape(value,&mut text);
+    text
+}
+
+fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
+    match e {
+        Expr::Ref(a)|Expr::Range(a,_)=>{
+            if a.sheet>=0 {out.push_str(&quoted(&wb.sheets[a.sheet as usize].name));}
+            out.push_str(&formula::cell_text(a));
+            if let Expr::Range(_,b)=e {
+                if a.sheet!=b.sheet {return Err("Use a single sheet per Excel range.".into());}
+                out.push(':');
+                out.push_str(&formula::cell_text(b));
+            }
+        }
+        Expr::Func(f,args)=>{
+            let name=formula::func_name(*f);
+            if !matches!(name,"IF"|"IFERROR"|"AND"|"OR"|"NOT"|"TRUE"|"FALSE"|"SUM"|"AVERAGE"|"MIN"|"MAX"|
+                "COUNT"|"COUNTIF"|"COUNTIFS"|"COUNTA"|"COUNTBLANK"|"SUMIF"|"SUMIFS"|"SUMPRODUCT"|"SUBTOTAL"|
+                "PRODUCT"|"AVERAGEIF"|"AVERAGEIFS"|"ABS"|"INT"|"ROUND"|"ROUNDDOWN"|"ROUNDUP"|"MOD"|
+                "POWER"|"SQRT"|"SIGN"|"SIN"|"COS"|"TAN"|"PI"|"EXP"|"LN"|"LOG"|"LOG10"|"FACT"|
+                "VLOOKUP"|"HLOOKUP"|"MATCH"|"INDEX"|"ROW"|"COLUMN"|"ROWS"|"COLUMNS"|"CHOOSE"|
+                "LEFT"|"RIGHT"|"MID"|"LEN"|"UPPER"|"LOWER"|"TRIM"|"TEXT"|"CONCATENATE"|"REPLACE"|"SUBSTITUTE"|
+                "DATE"|"DAY"|"YEAR"|"MONTH"|"HOUR"|"MINUTE"|"SECOND"|"TIME"|"TODAY"|"NOW"|
+                "ISNUMBER"|"ISTEXT"|"ISBLANK"|"ISERROR"|"NA"|"PMT"|"PV"|"FV"|"RATE"|"NPV"|"IRR") {
+                return Err(format!("{name} has no verified Excel translation. Choose values only."));
+            }
+            out.push_str(name);
+            out.push('(');
+            for (i,arg) in args.iter().enumerate(){
+                if i>0 {out.push(',');}
+                expression(wb,arg,out)?;
+            }
+            out.push(')');
+        }
+        Expr::Bin(op,a,b)=>{
+            expression(wb,a,out)?;
+            out.push_str(match op {Op::Union=>",",Op::Intersect=>" ",_=>formula::op_str(*op)});
+            expression(wb,b,out)?;
+        }
+        Expr::RangeOp(a,b)=>{expression(wb,a,out)?;out.push(':');expression(wb,b,out)?;}
+        Expr::Neg(a)|Expr::Plus(a)|Expr::Percent(a)|Expr::Paren(a)=>{
+            match e {Expr::Neg(_)=>out.push('-'),Expr::Plus(_)=>out.push('+'),Expr::Paren(_)=>out.push('('),_=>{}}
+            expression(wb,a,out)?;
+            match e {Expr::Percent(_)=>out.push('%'),Expr::Paren(_)=>out.push(')'),_=>{}}
+        }
+        Expr::Num(_)|Expr::Str(_)|Expr::Missing=>formula::print(e,false,&|_|String::new(),out),
+        Expr::Name(n) if wb.names.iter().any(|(key,_)|key.eq_ignore_ascii_case(n))=>out.push_str(n),
+        _=>return Err("This formula needs an Excel translation. Choose values only.".into()),
+    }
+    if out.len()>8192 {return Err("An Excel formula exceeds 8,192 bytes.".into());}
+    Ok(())
+}
+
+fn worksheet(wb:&Workbook,sheet:u16,values_only:bool)->Result<String,String>{
+    let sh=&wb.sheets[sheet as usize];
+    let mut out=format!(r#"<worksheet xmlns="{NS}">"#);
+    let (down,across)=wb.pane_edits.get(&sheet).copied().unwrap_or((sh.frozen_rows,sh.frozen_columns));
+    if down+across>0 {
+        let active=if down==0 {"topRight"} else if across==0 {"bottomLeft"} else {"bottomRight"};
+        write!(out,r#"<sheetViews><sheetView workbookViewId="0"><pane xSplit="{across}" ySplit="{down}" topLeftCell="{}" activePane="{active}" state="frozen"/></sheetView></sheetViews>"#,addr(down,across)).unwrap();
+    }
+    let mut widths:Vec<_>=wb.widths.iter().filter(|((s,_),_)|*s==sheet).map(|(&(_,c),&w)|(c,w)).collect();
+    widths.sort_unstable();
+    if !widths.is_empty(){
+        out.push_str("<cols>");
+        for (c,w) in widths {
+            let i=c+1;
+            write!(out,r#"<col min="{i}" max="{i}" width="{}" customWidth="1"/>"#,(w as f64/7.0).min(255.0)).unwrap();
+        }
+        out.push_str("</cols>");
+    }
+    out.push_str("<sheetData>");
+    let mut cells=Vec::new();
+    for (c,column) in sh.cols.iter().enumerate() {
+        for (&r,cell) in column.rows.iter().zip(&column.cells) {cells.push((r,c as u32,cell));}
+    }
+    cells.sort_unstable_by_key(|&(r,c,_)|(r,c));
+    let mut last=None;
+    for (r,c,cell) in cells {
+        if last!=Some(r) {
+            if last.is_some(){out.push_str("</row>");}
+            write!(out,r#"<row r="{}">"#,r+1).unwrap();
+            last=Some(r);
+        }
+        let (fmt,body)=match cell {
+            Cell::Num(_,fmt)=>(*fmt,None),
+            Cell::Formula(id)=>{
+                let f=&wb.formulas[*id as usize];
+                if values_only {(f.fmt,None)}else{
+                    if f.src.is_some() {return Err("Unreadable formula. Choose values only.".into());}
+                    let mut source=String::new();
+                    expression(wb,&f.expr,&mut source)?;
+                    (f.fmt,Some(source))
+                }
+            }
+            _=>(Fmt::General,None),
+        };
+        let style=match fmt {Fmt::Date=>1,Fmt::Time=>2,Fmt::DateTime=>3,Fmt::Percent=>4,_=>0};
+        let value=wb.cell_value(cell);
+        let kind=match &value {
+            Value::Text(_) if body.is_some()=>"str",Value::Text(_)=>"inlineStr",
+            Value::Bool(_)=>"b",Value::Err(_)=>"e",_=>"n",
+        };
+        write!(out,r#"<c r="{}" t="{kind}" s="{style}">"#,addr(r,c)).unwrap();
+        if let Some(f)=body {write!(out,"<f>{}</f>",esc(&f)).unwrap();}
+        match value {
+            Value::Text(t)=>{
+                if t.chars().count()>32767 {return Err("An Excel text cell exceeds 32,767 characters.".into());}
+                if kind=="inlineStr" {write!(out,r#"<is><t xml:space="preserve">{}</t></is>"#,esc(&t)).unwrap();}
+                else {write!(out,"<v>{}</v>",esc(&t)).unwrap();}
+            }
+            Value::Num(mut n)=>{
+                if matches!(fmt,Fmt::Date|Fmt::DateTime) {
+                    n+=(wb.null_date-value::NULL_DATE_1899) as f64;
+                    if n<61.0 {n-=1.0;}
+                }
+                write!(out,"<v>{n}</v>").unwrap();
+            }
+            Value::Bool(b)=>write!(out,"<v>{}</v>",u8::from(b)).unwrap(),
+            Value::Err(code)=>{
+                let error=value::err_string(code);
+                let shown=match error.as_str() {"#DIV/0!"|"#N/A"|"#NAME?"|"#NUM!"|"#REF!"|"#NULL!"=>error.as_str(),_=>"#VALUE!"};
+                write!(out,"<v>{shown}</v>").unwrap();
+            }
+            Value::Empty=>{}
+        }
+        out.push_str("</c>");
+        if out.len()>128*1024*1024 {return Err("This sheet is too large for an Excel copy.".into());}
+    }
+    if last.is_some(){out.push_str("</row>");}
+    out.push_str("</sheetData>");
+    let merges=wb.merged_ranges(sheet);
+    if !merges.is_empty(){
+        write!(out,r#"<mergeCells count="{}">"#,merges.len()).unwrap();
+        for m in merges {write!(out,r#"<mergeCell ref="{}:{}"/>"#,addr(m.r1,m.c1),addr(m.r2,m.c2)).unwrap();}
+        out.push_str("</mergeCells>");
+    }
+    out.push_str("</worksheet>");
+    Ok(out)
+}
+
+pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
+    if wb.cell_count()>1_000_000 || wb.sheets.len()>255 {return Err("Export up to one million populated cells and 255 sheets.".into());}
+    if !values_only && !wb.native_arrays.is_empty(){return Err("Matrix formulas need values-only export.".into());}
+    let mut files=Vec::new();
+    let mut types=format!(r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{TYPE}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="{TYPE}.styles+xml"/>"#);
+    let root=format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#);
+    let mut links=format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#);
+    let mut book=format!(r#"<workbook xmlns="{NS}" xmlns:r="{REL}"><sheets>"#);
+    let mut total=0;
+    for (i,sh) in wb.sheets.iter().enumerate(){
+        if sh.protected || sh.scenario.is_some(){return Err("Keep protected sheets and saved scenarios in ODS.".into());}
+        if sh.name.encode_utf16().count()>31 || sh.name.contains(['[',']',':','*','?','/','\\']) || sh.name.starts_with('\'') || sh.name.ends_with('\'') {
+            return Err("Use sheet names valid in Excel, up to 31 characters.".into());
+        }
+        let n=i+1;
+        let path=format!("worksheets/sheet{n}.xml");
+        let body=worksheet(wb,i as u16,values_only)?;
+        total+=body.len();
+        if total>160*1024*1024 {return Err("This workbook is too large for an Excel copy.".into());}
+        files.push((format!("xl/{path}"),body));
+        write!(types,r#"<Override PartName="/xl/{path}" ContentType="{TYPE}.worksheet+xml"/>"#).unwrap();
+        write!(links,r#"<Relationship Id="rId{n}" Type="{REL}/worksheet" Target="{path}"/>"#).unwrap();
+        write!(book,r#"<sheet name="{}" sheetId="{n}" r:id="rId{n}"/>"#,esc(&sh.name)).unwrap();
+    }
+    book.push_str("</sheets>");
+    if !wb.names.is_empty(){
+        book.push_str("<definedNames>");
+        for (label,a) in &wb.names {
+            let absolute=|r,c|format!("{}{}{}{}","$",formula::col_name(c),"$",r+1);
+            let reference=format!("{}{}:{}",quoted(&wb.sheets[a.sheet as usize].name),absolute(a.r1,a.c1),absolute(a.r2,a.c2));
+            write!(book,r#"<definedName name="{}">{}</definedName>"#,esc(label),esc(&reference)).unwrap();
+        }
+        book.push_str("</definedNames>");
+    }
+    book.push_str("<calcPr calcId=\"0\" fullCalcOnLoad=\"1\"/></workbook>");
+    links.push_str("</Relationships>");
+    types.push_str("</Types>");
+    let styles=format!(r#"<styleSheet xmlns="{NS}"><fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#);
+    files.extend([("[Content_Types].xml".into(),types),("_rels/.rels".into(),root),
+        ("xl/workbook.xml".into(),book),("xl/_rels/workbook.xml.rels".into(),links),("xl/styles.xml".into(),styles)]);
+    Ok(zip::write(&files.iter().map(|(path,data)|(path.as_str(),data.as_bytes(),false)).collect::<Vec<_>>()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn xlsx_export_recovers_live_formulas_and_literal_text() {
+        let mut wb=Workbook::new();
+        wb.rename_sheet(0,"Sales & costs").unwrap();
+        wb.set_input(0,0,0,"8").unwrap();
+        wb.set_input(0,1,0,"'=untrusted text").unwrap();
+        wb.set_input(0,0,1,"=IF(A1>0;A1*4;0)").unwrap();
+        let data=export(&wb,false).unwrap();
+        let (mut result,_)=crate::xlsx::load(&data).unwrap();
+        assert_eq!(result.wb.input_text(0,1,0),"'=untrusted text");
+        result.wb.set_input(0,0,0,"10").unwrap();
+        assert!(matches!(result.wb.value_at(0,0,1),Value::Num(n) if n==40.0));
+        wb.set_input(0,2,0,"=BASE(32;8)").unwrap();
+        assert!(export(&wb,false).is_err());
+        assert!(export(&wb,true).is_ok());
+    }
+}
