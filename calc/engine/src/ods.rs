@@ -4492,7 +4492,7 @@ fn map_address_ordered(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
     let mut b = second.map_or(a, |(_, b)| b);
     (a.sheet, b.sheet) = (sheet as i32, sheet as i32);
     let mut changed = false;
-    let mut shifts=wb.chart_shifts.iter().peekable();
+    let mut shifts=wb.cell_shifts.iter().peekable();
     for index in 0..=moves.len() {
         if linked {
             while let Some(&&(position,shift))=shifts.peek() {
@@ -4575,7 +4575,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
                 matches!(Reader::new(&xml[tag..]).next(), Ok(Some(Ev::Start { name, .. })) if name == rule)
             }));
             if !rule_base && !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
-                let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse, linked:chart || name=="draw:notify-on-update-of-ranges" } };
+                let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse, linked:chart || matches!(name,"draw:notify-on-update-of-ranges"|"table:end-cell-address") } };
                 spots.push((start, start + len, mapping));
             }
             from = start + len;
@@ -4648,7 +4648,79 @@ fn inject(out: &mut String, start: usize, extra: &str) {
     }
 }
 
+// Detach original cell frames only when a partial edit affects their sheet.
+// Page drawings, nested annotations and repeated-cell templates stay intact.
+fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMap<u64,String>),String> {
+    let mut anchors=BTreeMap::<u64,String>::new();
+    if wb.cell_shifts.is_empty() || !xml.contains("<draw:frame") {
+        return Ok((Cow::Borrowed(xml),anchors));
+    }
+    let mut rd=Reader::new(xml);
+    let mut sheet=None;
+    let mut count=0;
+    let mut row=0u32;
+    let mut col=0u32;
+    let mut repeated=false;
+    let mut removed=Vec::new();
+    while let Some(event)=rd.next()? {
+        match event {
+            Ev::Start{name:"table:table",empty,..} => {
+                sheet=(!empty).then_some(count);
+                count+=1;
+                row=0;
+            }
+            Ev::End{name:"table:table"} => sheet=None,
+            Ev::Start{name:"table:table-row",attrs,..} if sheet.is_some() => {
+                let n=xml::attr(attrs,"table:number-rows-repeated").and_then(|x|x.parse().ok()).unwrap_or(1u32);
+                row=row.saturating_add(n);
+                repeated=n!=1;
+                col=0;
+            }
+            Ev::Start{name:"table:table-cell"|"table:covered-table-cell",attrs,empty} if sheet.is_some() => {
+                let n=xml::attr(attrs,"table:number-columns-repeated").and_then(|x|x.parse().ok()).unwrap_or(1u32);
+                let c=col;
+                col=col.saturating_add(n);
+                if empty {continue;}
+                let body=rd.pos();
+                rd.skip()?;
+                let content=element_body(xml,body,rd.pos(),false);
+                if !content.contains("<draw:frame") {continue;}
+                let s=sheet.unwrap();
+                if !wb.cell_shifts.iter().any(|(_,m)|m.op.sheet==s) {continue;}
+                if repeated || n!=1 || row==0 || row>MAX_ROW || c>=MAX_COL {
+                    return Err("Cannot safely shift a repeated drawing anchor.".into());
+                }
+                let (r,c)=wb.drawing_anchor(s,row-1,c);
+                let mut inner=Reader::new(content);
+                while let Some(child)=inner.next()? {
+                    if let Ev::Start{name,empty,..}=child {
+                        let start=content[..inner.pos()].rfind('<').ok_or("Invalid drawing tag.")?;
+                        if !empty {inner.skip()?;}
+                        if name=="draw:frame" {
+                            let raw=&content[start..inner.pos()];
+                            anchors.entry(crate::workbook::cell_key(s,r,c)).or_default().push_str(raw);
+                            removed.push((body+start,body+inner.pos()));
+                        }
+                    }
+                }
+            }
+            Ev::Start{name,empty:false,..} if SKIPPED.contains(&name) => rd.skip()?,
+            _=>{}
+        }
+    }
+    if removed.is_empty() {return Ok((Cow::Borrowed(xml),anchors));}
+    let mut stripped=String::with_capacity(xml.len());
+    let mut copied=0;
+    for (start,end) in removed {
+        stripped.push_str(&xml[copied..start]);
+        copied=end;
+    }
+    stripped.push_str(&xml[copied..]);
+    Ok((Cow::Owned(stripped),anchors))
+}
+
 struct Patch<'a> {
+    anchors:BTreeMap<u64,String>,
     wb: &'a Workbook,
     excluded: &'a [bool],
     // Per sheet: row -> column -> what to do with that cell.
@@ -4702,6 +4774,7 @@ impl<'a> Patch<'a> {
             "="
         };
         Patch {
+            anchors:BTreeMap::new(),
             wb,
             excluded,
             plan,
@@ -5173,6 +5246,7 @@ impl<'a> Patch<'a> {
         } else { (name,attrs) };
         let mut annotation = String::new();
         write_picture(self.wb,key,&mut annotation);
+        if let Some(frame)=self.anchors.get(&key) {annotation.push_str(frame);}
         let filtered;
         let inner = if let Some(comment) = self.wb.comments.get(&key) {
             filtered = update_comment(inner, comment, &mut annotation)?;
@@ -5353,7 +5427,15 @@ fn patch_content(
     excluded: &[bool],
     original_sheets: usize,
 ) -> Result<String, String> {
-    let p = Patch::new(xml, styles, wb, excluded);
+    let (clean,anchors)=shifted_drawings(xml,wb)?;
+    let xml=clean.as_ref();
+    let mut p = Patch::new(xml, styles, wb, excluded);
+    for key in anchors.keys().copied() {
+        let (s,r,c)=((key>>32) as usize,(key&0xf_ffff) as u32,((key>>20)&0xfff) as u32);
+        let rows=p.plan.get_mut(s).ok_or("A drawing lost its worksheet.")?;
+        rows.entry(r).or_default().entry(c).or_insert(Mode::Metadata);
+    }
+    p.anchors=anchors;
     let mut out = String::with_capacity(xml.len() + 4096);
     let mut rd = Reader::new(xml);
     let mut copied = 0usize;
@@ -5750,7 +5832,7 @@ fn chart_after_line_changes(wb: &Workbook, data: Vec<u8>) -> Vec<u8> {
             .map(|s|s.into_owned().into_bytes());
         renamed.unwrap_or(data)
     };
-    if wb.structure_changed() || !wb.chart_shifts.is_empty() {
+    if wb.structure_changed() || !wb.cell_shifts.is_empty() {
         if let Ok(Cow::Owned(text)) = std::str::from_utf8(&data).map(|xml| rewrite_addresses(xml, wb, true)) {
             return text.into_bytes();
         }
@@ -7570,7 +7652,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let excluded = result_exclusions(wb, false);
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let titles = rename_sheet_parts(xml,wb,false,false)?;
-    let xml = if moved || !wb.chart_shifts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
+    let xml = if moved || !wb.cell_shifts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
     let content = save_review(content,wb)?;
     let content = patch_names(content, wb)?;
@@ -7643,7 +7725,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 xml.into_bytes()
             }
             // Embedded charts keep the addresses of their data in their own content.
-            _ if name.ends_with("/content.xml") && (moved || !wb.chart_shifts.is_empty() || !wb.original_titles.is_empty() || wb.chart_changes.contains_key(name)) => {
+            _ if name.ends_with("/content.xml") && (moved || !wb.cell_shifts.is_empty() || !wb.original_titles.is_empty() || wb.chart_changes.contains_key(name)) => {
                 let data = chart_after_line_changes(wb, pkg.read(name, MAX_XML)?.unwrap_or_default());
                 if let Some(change) = wb.chart_changes.get(name) {
                     apply_chart_changes(data, change, wb)?

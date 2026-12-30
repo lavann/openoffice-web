@@ -931,7 +931,7 @@ enum Step {
     Formats(Vec<(u64, Option<Option<u64>>)>),
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<CommentEdit> },
-    ShiftCharts { change:CellShift, charts:FxMap<String,ChartChanges> },
+    ShiftObjects { change:CellShift, charts:FxMap<String,ChartChanges>, pictures:BTreeMap<u64,Picture> },
     Chart { part: String, before: Option<ChartChanges> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
     Merge { redo: Option<(Area, bool)> },
@@ -1124,7 +1124,7 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, CommentEdit>,
     // Position in the whole-line edit log at which the partial edit occurred.
-    pub(crate) chart_shifts: Vec<(usize,CellShift)>,
+    pub(crate) cell_shifts: Vec<(usize,CellShift)>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub(crate) dde_values: BTreeMap<(String,String,String,u8), Value>,
     pub(crate) pivot_lookups: Vec<(String,Area,[String;3])>,
@@ -1258,7 +1258,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
-            chart_shifts: Vec::new(),
+            cell_shifts: Vec::new(),
             chart_changes: FxMap::default(),
             dde_values: BTreeMap::new(),
             pivot_lookups: Vec::new(),
@@ -1671,6 +1671,26 @@ impl Workbook {
         }
         self.rebuild_deps();
         self.recalc_all()
+    }
+
+    // Original cell-anchored drawings follow the interleaved operations.
+    // An object on a deleted cell stays with the replacement cell.
+    pub(crate) fn drawing_anchor(&self, sheet:u16, mut r:u32, mut c:u32) -> (u32,u32) {
+        let mut shifts=self.cell_shifts.iter().peekable();
+        for index in 0..=self.line_ops.len() {
+            while let Some(&&(position,shift))=shifts.peek() {
+                if position!=index { break; }
+                shifts.next();
+                if !shift.includes(Area{sheet,r1:r,r2:r,c1:c,c2:c}) {continue;}
+                let n=if shift.op.rows {&mut r} else {&mut c};
+                *n=shift.op.index(*n).unwrap_or(shift.op.at);
+            }
+            if let Some(op)=self.line_ops.get(index).filter(|line|line.sheet==sheet) {
+                let n=if op.rows {&mut r} else {&mut c};
+                *n=op.index(*n).unwrap_or(op.at);
+            }
+        }
+        (r,c)
     }
 
     pub fn named(&self, name: &str) -> Option<Area> {
@@ -3882,11 +3902,12 @@ impl Workbook {
                 };
                 (Step::Width { key, before: previous }, 0)
             }
-            Step::ShiftCharts {change, charts} => {
-                if direction<0 {self.chart_shifts.pop();}
-                else {self.chart_shifts.push((self.line_ops.len(),change));}
+            Step::ShiftObjects {change, charts, pictures} => {
+                if direction<0 {self.cell_shifts.pop();}
+                else {self.cell_shifts.push((self.line_ops.len(),change));}
                 let charts=std::mem::replace(&mut self.chart_changes,charts);
-                (Step::ShiftCharts {change,charts},0)
+                let pictures=std::mem::replace(&mut self.pictures,pictures);
+                (Step::ShiftObjects {change,charts,pictures},0)
             }
             Step::Chart { part, before } => {
                 let previous = match before {
@@ -4973,10 +4994,20 @@ impl Workbook {
         for c in c1..=band.c2 {
             for r in r1..=band.r2 {
                 let key=cell_key(sheet,r,c);
-                if self.comments.contains_key(&key) || self.validations.contains_key(&key) || self.pictures.contains_key(&key) {
-                    return Err("The shift crosses a comment, validation rule or picture.".into());
+                if self.comments.contains_key(&key) || self.validations.contains_key(&key) {
+                    return Err("The shift crosses a comment or validation rule.".into());
                 }
             }
+        }
+        let mut pictures=BTreeMap::new();
+        for (&key,pic) in &self.pictures {
+            let owner=(key>>32) as u16;
+            let r=(key&0xf_ffff) as u32;
+            let c=((key>>20)&0xfff) as u32;
+            let target=if shift.includes(Area{sheet:owner,r1:r,r2:r,c1:c,c2:c}) {
+                op.key(key).ok_or("The shift would remove a picture anchor.")?
+            } else {key};
+            pictures.insert(target,pic.clone());
         }
         let mut charts=self.chart_changes.clone();
         for chart in charts.values_mut() {
@@ -5024,8 +5055,9 @@ impl Workbook {
             }
         }
         let before=std::mem::replace(&mut self.chart_changes,charts);
-        self.chart_shifts.push((self.line_ops.len(),shift));
-        if self.tracking {self.shift_history.push(Step::ShiftCharts {change:shift,charts:before});}
+        self.cell_shifts.push((self.line_ops.len(),shift));
+        let pictures=std::mem::replace(&mut self.pictures,pictures);
+        if self.tracking {self.shift_history.push(Step::ShiftObjects {change:shift,charts:before,pictures});}
         self.rewrite_formulas(Some(band),&follow);
         self.wipe(band);
         self.drop_at(sheet,r1,c1,&moved,&|expr,_,_| {

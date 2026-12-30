@@ -36,6 +36,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Move cell-anchored pictures](calc/README.md#move-pictures-with-their-cells)
+  through partial shifts and whole-row or column edits.
+
 - Keep [linked chart ranges](calc/README.md#insert-and-delete-individual-cells)
   in step with individual cell shifts and whole-row and column changes.
 

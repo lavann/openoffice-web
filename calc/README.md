@@ -328,6 +328,14 @@ The wizard handles 24 series with up to 500 points each on one sheet.
 | Radar | Categories and one or more series |
 | Candlestick | Categories and four series in open, low, high and close order |
 
+## Move pictures with their cells
+
+An image anchored to a cell follows insertions and deletions in the
+affected strip. The worksheet view and saved ODS use the same edit order,
+including whole rows and columns. Undo and redo restore the anchor. A
+new picture must keep its anchor cell until saved. Repeated drawing
+templates may need a simpler layout before moving cells.
+
 ## Insert an image
 
 Select a cell and choose **Cells → Image…** to preview a local PNG or JPEG
