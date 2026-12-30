@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Reduce repeated screen-reader feedback](calc/README.md#screen-reader-announcements)
+  and avoid doubling punctuation in comments or validation guidance.
+
 - Finish validation updates before announcing success. Preserve the next
   address when the user moves directly to another rule.
 

@@ -239,6 +239,16 @@ resolved dynamic ranges. It reports when there are more than 128 links.
 Arrows connect visible cells on the current worksheet. Unresolved external
 references and arbitrary chains are outside this view.
 
+## Screen-reader announcements
+
+Grid navigation exposes the active cell, including its address, formula,
+selection, validation guidance and lock state. A stable live region
+announces navigation, edits and selection changes. Input guidance is
+normally spoken through the active cell once. If your reader skips
+guidance, turn on **View → Extra cell announcements**. This preference
+lasts for the current tab. Switching it on can cause repeated speech on
+readers that already follow the grid focus.
+
 ## Keyboard navigation
 
 **Ctrl+O**, **Ctrl+S**, **Ctrl+P**, **Ctrl+F** and **Ctrl+H** work from
