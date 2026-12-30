@@ -7765,14 +7765,18 @@ fn save_page_fields(xml:String,wb:&Workbook)->Result<String,String>{
         let pos=slot.ok_or("This pivot has no fields.")?;
         fields.insert_str(pos,&chosen.concat());
         let a=edit.area;
-        let header=a.r1+if pages.is_empty(){0}else{pages.len() as u32+1};
+        // OpenOffice puts the optional Filter button ahead of page fields.
+        // A single spacer separates all buttons from the result header.
+        let button_rows=pages.len() as u32+u32::from(!matches!(
+            xml::attr(attrs,"table:show-filter-button").as_deref(),Some("false"|"0")));
+        let header=a.r1+button_rows+u32::from(button_rows!=0);
         let mut buttons=Vec::new();
         let mut button=|r,c|{
             let mut cell=String::new();
             address(wb,&Area{r1:r,r2:r,c1:c,c2:c,..a},&mut cell);
             buttons.push(cell);
         };
-        for i in 0..pages.len() as u32 {button(a.r1+i,a.c1);}
+        for i in 0..button_rows {button(a.r1+i,a.c1);}
         for i in 0..rows {button(header+cols,a.c1+i);}
         for i in 0..cols {button(header,a.c1+rows+i);}
         out.push_str(&xml[saved..start]);
@@ -7876,8 +7880,10 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         }
         let mut buttons=Vec::new();
         let a=edit.area;
-        let header=a.r1+if page_count>0 {page_count+1}else{0};
-        for offset in 0..page_count {
+        let button_rows=page_count+u32::from(!matches!(
+            xml::attr(attrs,"table:show-filter-button").as_deref(),Some("false"|"0")));
+        let header=a.r1+button_rows+u32::from(button_rows!=0);
+        for offset in 0..button_rows {
             let mut cell=String::new();
             address(wb,&Area{r1:a.r1+offset,r2:a.r1+offset,c2:a.c1,..a},&mut cell);
             buttons.push(cell);
