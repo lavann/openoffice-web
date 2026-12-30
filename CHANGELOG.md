@@ -39,6 +39,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Paste Special with filtered selections](calc/README.md#paste-special)
+  supports calculated values, arithmetic, links and transposition.
+
 - [Paste into visible rows of a filtered selection](calc/README.md#paste-into-filtered-rows)
   while preserving excluded rows and relative references.
 

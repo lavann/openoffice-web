@@ -154,15 +154,17 @@ commands Ctrl+D and Ctrl+R still copy down or right.
 
 ## Paste special
 
-Copy an unfiltered block with **Ctrl+C**. Move to the destination and use
+Copy a block with **Ctrl+C**. Move to the destination and use
 **Ctrl+Shift+V** or **Clipboard → Paste special**. Choose calculated values,
 absolute links, or an arithmetic operation. Turn on **Transpose** to switch
 rows and columns or **Skip empty cells** to retain destination data.
 
 This uses the most recent copy in the same workbook. It preserves destination
 formatting. Arithmetic accepts numbers or blank destinations. The whole
-operation can be undone once. Use ordinary Paste for cut cells, filtered rows
-or external clipboard data. Paste Special is limited to 100,000 cells without
+operation can be undone once. A filtered source contributes only its
+visible rows. For filtered destinations, select exactly the visible rows
+needed for one block. Links point to the original physical rows even after
+transposition. Use ordinary Paste for cut cells or external clipboard data. Paste Special is limited to 100,000 cells without
 merges or destination validation rules.
 
 ## Find across worksheets

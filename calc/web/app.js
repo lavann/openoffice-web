@@ -2573,24 +2573,39 @@
     await finishEdit();
     const from = clip;
     if (!from || from.cut) return say('Copy a range with Ctrl+C first.', true);
-    if (from.rowMask?.includes('0')) return say('Use ordinary Paste for a filtered selection.', true);
-    const owner = sheet, version = documentVersion;
-    const { r1, c1 } = box();
-    const rows = from.r2 - from.r1 + 1, cols = from.c2 - from.c1 + 1;
+    const owner = sheet, version = documentVersion, request=activeRequest;
+    const { r1, c1, r2:last } = box();
+    const rows = from.rowMask ? from.rowMask.replaceAll('0','').length : from.r2 - from.r1 + 1;
+    const cols = from.c2 - from.c1 + 1;
+    const limit = Math.min(MAX_ROW-1,Math.max(last,r1+rows-1,r1+cols-1));
+    const {text:mask}=await call('wb_copy_row_mask',owner,r1,limit);
+    if (request!==activeRequest || version!==documentVersion || owner!==sheet || from!==clip) return;
+
     const address = (r,c) => colName(c) + (r+1);
     const where = (s,r,c,y,x) => info.sheets[s].name + '.' + address(r,c) +
       (r === y && c === x ? '' : ':' + address(y,x));
     $('pasteForm').reset();
     say('Choose how to paste the copied selection.');
-    const target = () => $('pasteTranspose').checked
-      ? [r1 + cols - 1, c1 + rows - 1] : [r1 + rows - 1, c1 + cols - 1];
+    const target = () => {
+      const transpose=$('pasteTranspose').checked;
+      const h=transpose ? cols : rows, w=transpose ? rows : cols;
+      const filtered=mask.slice(0,Math.max(h,last-r1+1)).includes('0');
+      const visible=[];
+      if (filtered) {
+        for (let r=r1;r<=last;r++) if (mask[r-r1]==='1') visible.push(r);
+      }
+      return [filtered ? last : r1+h-1,c1+w-1,filtered ? visible : null,h];
+    };
     const update = () => {
-      const [r2,c2] = target();
+      const [r2,c2,visible,height] = target();
       const outside = r2 >= MAX_ROW || c2 >= MAX_COL || rows*cols > 100000;
+      const incomplete=visible && visible.length!==height;
       $('pasteRange').textContent = where(from.sheet,from.r1,from.c1,from.r2,from.c2) + ' → ' +
-        (outside ? 'Outside the paste limits' : where(owner,r1,c1,r2,c2));
-      $('pasteIssue').textContent = outside ? 'Choose up to 100,000 cells within the sheet.' : '';
-      $('pasteApply').disabled = outside;
+        (outside ? 'Outside the paste limits' : where(owner,r1,c1,r2,c2)) +
+        (visible || from.rowMask ? ' · ' + rows + ' source rows · filtered rows skipped' : '');
+      $('pasteIssue').textContent = outside ? 'Choose up to 100,000 cells within the sheet.' :
+        incomplete ? 'Select exactly ' + height + ' visible destination rows.' : '';
+      $('pasteApply').disabled = outside || !!incomplete;
       $('pasteHint').textContent = [
         'Replace the destination with calculated values. Keep its formatting.',
         'Create absolute references to the original cells.',
@@ -2604,7 +2619,7 @@
     update();
     $('pasteForm').onsubmit = async e => {
       e.preventDefault();
-      const [r2,c2] = target(), mode = Number(pasteMode.value);
+      const [r2,c2,visible] = target(), mode = Number(pasteMode.value);
       const transpose = Number($('pasteTranspose').checked), skip = Number($('pasteSkip').checked);
       const apply = $('pasteApply');
       if (apply.disabled) return;
@@ -2613,14 +2628,15 @@
         const value = await call('wb_copy', from.sheet, from.r1, from.c1, from.r2, from.c2);
         if (version !== documentVersion || owner !== sheet || !pasteDialog.open) return;
         if (value.text !== from.engineText) throw new Error('The source changed. Copy the cells again.');
-        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+        const targets=visible || Array.from({length:r2-r1+1},(_,i)=>r1+i);
+        for (const r of targets) for (let c = c1; c <= c2; c++) {
           if (cellDetails(r,c).validation) throw new Error('The destination contains validation rules. Nothing changed.');
         }
         // Announce completion only after restoring the final selection and
         // focus. An early success can overwrite a newly typed destination.
         const start = performance.now();
-        const { result, text } = await call('wb_paste_special',
-          from.sheet,from.r1,from.c1,from.r2,from.c2,owner,r1,c1,mode,transpose,skip);
+        const { result, text } = await send('wb_paste_special_rows', enc.encode(from.rowMask || ''),
+          from.sheet,from.r1,from.c1,from.r2,from.c2,owner,r1,c1,r2,mode,transpose,skip);
         if (result < 0) throw new Error(text);
         if (version !== documentVersion || owner !== sheet) return;
         await refresh();
