@@ -945,10 +945,11 @@
   }
 
   // Check the input before the spreadsheet interprets it.
-  function validationError(rule, input, directEntry = false) {
+  function validationError(rule, input, directEntry = false, literal = false) {
     if (!(rule?.stop || (directEntry && rule?.advice)) || (!input && rule.allowEmpty)) return '';
     const error = rule.message || 'Value must satisfy ' + rule.rule;
-    if (input.startsWith('=')) {
+    if (literal && input && /cell-content-is-(?:whole-number|decimal-number|date|time)\(\)/.test(rule.rule)) return error;
+    if (!literal && input.startsWith('=')) {
       const requiresNumber = /cell-content-is-(?:whole|decimal)-number\(\)/.test(rule.rule);
       return directEntry && requiresNumber ? error : '';
     }
@@ -2813,19 +2814,22 @@
     const rules=[];
     function reject(message) {
       if (action!=='Paste') message=message.replace('Nothing was pasted.','Nothing changed.');
-      if (special && action==='Paste') $('pasteIssue').textContent=message;
+      if (special?.records) $('findProblem').textContent=message;
+      else if (special && action==='Paste') $('pasteIssue').textContent=message;
       else say(message,true);
       return false;
     }
     for (let dy=0; dy<inputs.length; dy++) {
-      const fields = inputs[dy].split('\t');
+      const record=special?.records?.[dy];
+      const fields = record ? [record[2]] : inputs[dy].split('\t');
       for (let dx=0; dx<fields.length; dx++) {
-        const r=destinationRows ? destinationRows[dy] : b.r1+dy, c=b.c1+dx, entry=fields[dx];
+        const r=record ? record[0] : destinationRows ? destinationRows[dy] : b.r1+dy;
+        const c=record ? record[1] : b.c1+dx, entry=fields[dx];
         if (special?.touched?.[dy*fields.length+dx]==='0') continue;
         const rule=cellDetails(r,c).validation;
         if (!rule || (!rule.stop && !rule.advice) || (!entry && rule.allowEmpty)) continue;
         const origin=validationBase(rule) || {r,c};
-        let reason=validationError(rule,entry,true);
+        let reason=validationError(rule,entry,true,!!record);
         const predicate=customValidation(rule);
         const source=validityRange(rule,r,c,true);
         const bounds=validityWorkbookBounds(rule);
@@ -2861,7 +2865,7 @@
       const current = () => version === documentVersion && owner === sheet && request === activeRequest && !editing;
       const checks = rules;
       {
-        const payload = [inputs.join('\n')+'\n'];
+        const payload = [special?.records ? '' : inputs.join('\n')+'\n'];
         let length = text.length;
         for (const {r,c,rule,origin,extra,args} of checks) {
           const header = [r,c,origin.r,origin.c,Number(rule.allowEmpty),...extra].join(',');
@@ -2887,7 +2891,8 @@
           const reason = validityFailureMessage(first.rule,first.reason);
           if (rejected) return reject(address + ': ' + reason + ' Nothing was pasted.',true);
           const message = address + ': ' + reason + ' ' + failed.length +
-            (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. '+action+' the whole selection?';
+            (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. '+
+            (special?.records ? 'Apply the replacements?' : action+' the whole selection?');
           if (!await askValidation(first.rule,message) || !current()) return;
         }
       }
@@ -5524,15 +5529,41 @@
     const list = await loadMatches();
     if (!list?.length || (!all && matchIndex < 0)) return;
     const selected = all ? list : [list[matchIndex]];
-    if (selected.some(([r,c]) => cellDetails(r,c).validation)) {
-      $('findProblem').textContent = 'The matches include validated cells. Edit those individually or narrow the selection.';
-      return;
-    }
+    const checked=selected.some(([r,c])=>cellDetails(r,c).validation);
     const [[row,col]] = selected;
     const { r1,c1,r2,c2 } = all ? matchRange() : {r1:row,c1:col,r2:row,c2:col};
-    const data = enc.encode(queryText.value + '\0' + $('replacement').value);
+    const replacement=$('replacement').value, query=queryText.value;
+    if (query.includes('\0') || replacement.includes('\0')) {
+      $('findProblem').textContent='A search or replacement cannot contain a null character.';
+      return;
+    }
+    const request=findRequest,owner=sheet,version=documentVersion,index=matchIndex;
+    const current=()=>request===findRequest && version===documentVersion && owner===sheet &&
+      findDialog.open && index===matchIndex && queryText.value===query && $('replacement').value===replacement;
+    const source=query+'\0'+replacement, data=enc.encode(source), args=[owner,r1,c1,r2,c2,matchOptions()];
+    $('findProblem').textContent='';
     $('replaceOne').disabled = $('replaceAll').disabled = true;
-    const reply = await send('wb_replace_text', data, sheet, r1, c1, r2, c2, matchOptions());
+    if (checked) {
+      let accepted=false;
+      try {
+        const candidate=await send('wb_replacement_preview',data.slice(),...args);
+        if (!current()) return;
+        if (candidate.result<0) throw new Error(candidate.text);
+        const records=JSON.parse(candidate.text);
+        if (records.length!==candidate.result || records.some(([r,c,v])=>r<r1 || r>r2 || c<c1 || c>c2 || typeof v!=='string'))
+          throw new Error('The complete replacement could not be checked.');
+        const special={records,test:payload=>send('wb_replacement_preview',enc.encode(source+'\0'+payload),...args)};
+        accepted=await validateTransfer('',records,{r1,c1,r2,c2},null,null,special,'Replace') && current();
+      } catch(error) { $('findProblem').textContent=error.message; }
+      finally {
+        if (!accepted && findDialog.open && request===findRequest) {
+          $('replaceAll').disabled=false;
+          $('replaceOne').disabled=matchIndex<0;
+        }
+      }
+      if (!accepted) return;
+    }
+    const reply = await send('wb_replace_text', data, ...args);
     clearMatches();
     if (reply.result < 0) { $('findProblem').textContent = reply.text; return; }
     await refresh();

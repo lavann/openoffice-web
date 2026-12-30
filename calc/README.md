@@ -730,7 +730,9 @@ A selected range limits the search until you clear **Selection only**.
 
 Ctrl+H opens text replacement. **Replace all** changes literal text cells as
 one undoable edit. A replacement starting with an equals sign stays text.
-Numbers, formulas and validated cells need individual edits. Narrow the
+Numbers and formulas need individual edits. Replace checks literal text
+against the destination rules, including a list or a formula that changes
+during the same replacement. One Stop failure rejects all changes. Narrow the
 range if there are more than 100,000 matches.
 
 ## Consolidate ranges

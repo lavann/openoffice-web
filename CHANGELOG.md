@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Check **Replace** and **Replace all** against validation rules before
+  committing any matched text. A warning asks once for the whole change.
+
 - [Expose invalid data in the focused cell and Cell details](calc/README.md#review-invalid-data)
   without requiring a visual marker.
 

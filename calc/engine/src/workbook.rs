@@ -2960,7 +2960,7 @@ impl Workbook {
 
     // Only literal text is replaceable. Preflight the entire batch before
     // writing. A replacement beginning with '=' must never become a formula.
-    pub fn replace_text(&mut self, area: Area, needle: &str, value: &str, options: u32) -> Result<usize, String> {
+    pub(crate) fn replacement_updates(&self, area:Area,needle:&str,value:&str,options:u32)->Result<Vec<(u32,u32,String)>,String>{
         if options & 8 != 0 { return Err("Calculated results are read-only in Find.".into()); }
         self.check_editable(area.sheet, area.r1, area.c1)?;
         self.check_editable(area.sheet, area.r2, area.c2)?;
@@ -2987,6 +2987,11 @@ impl Workbook {
             if total > 32 << 20 { return Err("Replace a smaller selection at a time.".into()); }
             updates.push((row,col,next));
         }
+        Ok(updates)
+    }
+
+    pub fn replace_text(&mut self,area:Area,needle:&str,value:&str,options:u32)->Result<usize,String>{
+        let updates=self.replacement_updates(area,needle,value,options)?;
         let count = updates.len();
         for (row,col,next) in updates {
             self.record(area.sheet,row,col);
@@ -3109,6 +3114,27 @@ impl Workbook {
             }
         }
         if !projected {trial.finish_edit();}
+        trial.check_projected_inputs(sheet,&inputs,checks)
+    }
+
+    pub(crate) fn check_replacements(&self,area:Area,needle:&str,value:&str,options:u32,
+        checks:&[(u32,u32,bool,PasteRule<'_>)])->Result<Vec<u8>,String>{
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+            return Err("Batch validation supports up to 250,000 populated cells.".into());
+        }
+        let mut trial=self.calculation_copy();
+        trial.replace_text(area,needle,value,options)?;
+        let candidates=checks.iter().map(|(r,c,_,_)|{
+            if !area.contains(*r,*c) {return Err("The validation range changed.".to_string());}
+            Ok(((*r,*c),trial.input_text(area.sheet,*r,*c)))
+        }).collect::<Result<Vec<_>,String>>()?;
+        let inputs=candidates.iter().map(|(key,text)|(*key,text.as_str())).collect();
+        trial.check_projected_inputs(area.sheet,&inputs,checks)
+    }
+
+    fn check_projected_inputs(&self,sheet:u16,inputs:&BTreeMap<(u32,u32),&str>,
+        checks:&[(u32,u32,bool,PasteRule<'_>)])->Result<Vec<u8>,String>{
+        let trial=self;
         let mut flags=Vec::with_capacity(checks.len());
         let mut lists=std::collections::BTreeMap::new();
         let mut budget=1_000_000u64;
