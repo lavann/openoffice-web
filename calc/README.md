@@ -263,6 +263,13 @@ Position and size** to enter millimetres, including when panes are frozen.
 Undo restores the previous position and size. Cell-anchored charts keep their
 original anchors and are excluded from these controls.
 
+## Cycle reference anchors
+
+While editing a formula, place the cursor in a reference or select a
+range in the formula bar or cell editor. Press **Shift+F4** or **F4**
+to cycle A1 → $A$1 → A$1 → $A1 → A1. The draft stays open for further
+editing. Quotes, sheet names, function names and unrelated cells are kept.
+
 ## Enter a formula
 
 Select a column of numbers or the blank cell below it and choose **Σ**

@@ -25,6 +25,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Cycle formula references](calc/README.md#cycle-reference-anchors)
+  between absolute, mixed and relative addresses with Shift+F4.
+
 - [Return to the previous selection on each sheet](calc/README.md#switch-sheets-and-return-to-your-place)
   and jump to a qualified address from the keyboard.
 
