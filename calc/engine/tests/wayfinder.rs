@@ -6303,3 +6303,23 @@ fn d212_partial_shifts_keep_linked_chart_vectors_in_order_with_whole_rows() {
     let object=zip.read("HartChart1/content.xml",1<<20).unwrap().unwrap();
     assert!(String::from_utf8(object).unwrap().contains("Sheet1.B4:.B6"));
 }
+
+#[test]
+fn d212_partial_and_whole_line_edits_relocate_existing_cell_drawings_once() {
+    use calc_engine::workbook::LineOp;
+    let bytes=package(r#"<office:document-content><office:body><office:spreadsheet><table:table table:name="Sheet1"><table:table-row/><table:table-row><table:table-cell/><table:table-cell><draw:frame draw:name="Logo"><draw:image xlink:href="Pictures/logo.png"/></draw:frame></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#);
+    let mut wb=ods::load(&bytes).unwrap().wb;
+    let base=ods::Original{package:bytes,sheets:1};
+    let b1=Area{sheet:0,r1:0,r2:0,c1:1,c2:1};
+    wb.shift_cells(b1,true,true).unwrap();
+    wb.edit_lines(LineOp{sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
+    wb.shift_cells(Area{r1:3,r2:3,c1:0,c2:0,..b1},false,true).unwrap();
+    let out=ods::save_patched(&mut wb,&base).unwrap();
+    let part=zip::Zip::open(&out).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+    let xml=String::from_utf8(part).unwrap();
+    assert_eq!(xml.matches("draw:name=\"Logo\"").count(),1);
+    assert_eq!(xml.matches("Pictures/logo.png").count(),1);
+    wb.undo().unwrap();
+    wb.redo().unwrap();
+    assert_eq!(ods::save_patched(&mut wb,&base).unwrap(),out);
+}

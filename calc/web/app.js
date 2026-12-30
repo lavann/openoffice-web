@@ -5744,11 +5744,32 @@
     return { categories, series };
   }
 
+  function drawingAnchor(frame) {
+    if (frame.row===undefined || frame.column===undefined) return [0,0];
+    let r=frame.row, c=frame.column, pos=0;
+    const partial=info.cellShifts || [];
+    const move = (vertical,at,n,insert) => {
+      const value=vertical ? r : c;
+      if (value<at) return;
+      const next=insert ? value+n : Math.max(at,value-n);
+      if (vertical) r=next; else c=next;
+    };
+    for (let i=0; i<=info.lineOps.length; i++) {
+      while (pos<partial.length && partial[pos][0]===i) {
+        const [,owner,vertical,at,n,insert,first,last]=partial[pos++];
+        const axis=vertical ? c : r;
+        if (sheet===owner && first<=axis && axis<=last) move(vertical,at,n,insert);
+      }
+      const line=info.lineOps[i];
+      if (line && line[0]===sheet) move(...line.slice(1));
+    }
+    return [r,c];
+  }
+
   function paintPicture(picture,rr,cc) {
     const f=picture.placement;
     if (!f) return;
-    const anchor = (n,rows) => n===undefined ? 0 : picture.current ? n : mapSpan(n,n+1,rows)?.[0];
-    const r=anchor(f.row,true), c=anchor(f.column,false);
+    const [r,c]=picture.current ? [f.row,f.column] : drawingAnchor(f);
     if (r===undefined || c===undefined) return;
     const x=cc.edge+columnEdges[c]-columnEdges[cc.begin]+f.x;
     const y=rr.edge+rowOffset(r)-rowOffset(rr.begin)+f.y;
@@ -5809,8 +5830,7 @@
 
   function paintSheetChart(object, rows, columns) {
     const frame = object.placement;
-    const anchorRow = frame.row === undefined ? 0 : mapSpan(frame.row, frame.row + 1, true)?.[0];
-    const anchorColumn = frame.column === undefined ? 0 : mapSpan(frame.column, frame.column + 1, false)?.[0];
+    const [anchorRow,anchorColumn] = drawingAnchor(frame);
     if (anchorRow === undefined || anchorColumn === undefined) return;
     const x = columns.edge + columnEdges[anchorColumn] - columnEdges[columns.begin] + frame.x;
     const y = rows.edge + rowOffset(anchorRow) - rowOffset(rows.begin) + frame.y;

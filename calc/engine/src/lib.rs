@@ -579,6 +579,15 @@ pub extern "C" fn wb_info() {
         }
         s.push_str(&format!(",\"nullDate\":{},\"lineOps\":", wb.null_date));
         json_line_ops(&wb, &mut s);
+        if !wb.cell_shifts.is_empty() {
+            s.push_str(",\"cellShifts\":[");
+            for (i,(index,shift)) in wb.cell_shifts.iter().enumerate() {
+                if i>0 {s.push(',');}
+                let op=shift.op;
+                s.push_str(&format!("[{index},{},{},{},{},{},{},{}]",op.sheet,op.rows,op.at,op.n,op.insert,shift.first,shift.last));
+            }
+            s.push(']');
+        }
         s.push_str(",\"comments\":{");
         for (i, (key, comment)) in wb.comments.iter().enumerate() {
             if i > 0 {
