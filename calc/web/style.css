@@ -426,6 +426,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .author .primary:disabled { opacity: .45; }
 .author fieldset { border: 1px solid #d9e3dd; border-radius: 9px; min-width: 0; margin: 0; padding: 10px 12px; }
 .author legend { color: #196247; font-weight: 650; }
+#codeBox select { width:100%; min-width:0; box-sizing:border-box; }
 #codeBox input { width: 100%; font-family: monospace; }
 #codeBox p { margin: 4px 0 8px; font-size: 12px; }
 #codeError { color: #9b2d18; }
