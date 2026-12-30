@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose multiple subtotal functions](calc/README.md#show-multiple-measures)
+  on either pivot axis, reorder them and save them in ODS.
+
 - [Refresh custom subtotals in multi-measure pivots](calc/README.md#refresh-nested-reports-with-multiple-measures).
   Each outer field can supply several calculations in the saved order.
 
