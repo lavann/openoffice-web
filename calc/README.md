@@ -387,7 +387,9 @@ items** to retain the heading or **No page filter** to remove it. Use
 **Subtotal each row group** or **Subtotal each column group** when
 that axis contains two categories. Each subtotal uses the measure’s
 own calculation on the original rows. Automatic group totals are separate
-from grand totals. Under **Sort groups by measure**, choose a measure
+from grand totals. Select **Total at bottom** and **Total at right**
+independently. Changing either option keeps the group subtotals and page
+selection. Under **Sort groups by measure**, choose a measure
 and direction for each category. Outer groups rank by their total and
 members rank within each group. Choose **Field order** to clear a measure
 sort. Custom subtotals and filter headings are still restricted. Use **Undo** to reverse a layout change. The

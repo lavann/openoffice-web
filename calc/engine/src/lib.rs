@@ -1587,7 +1587,12 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let mut page=None;
         let mut subtotals=None;
         let mut sorting=None;
+        let mut totals=None;
         while let Some(method)=parts.next() {
+            if method=="totals" {
+                totals=Some(workbook::PivotGrandTotals::parse(parts.next().ok_or("Missing total setting.")?)?);
+                continue;
+            }
             if method=="sorting" {
                 let mut order=[0i8;4];
                 for field in &mut order {
@@ -1615,9 +1620,15 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
             measures.push((field,function));
         }
         sync_now(&mut wb);
-        ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
+        let changed=ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
             area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
-            &measures,across!=0,page,subtotals,sorting,data)
+            &measures,across!=0,page,subtotals,sorting,data)?;
+        if let Some(totals)=totals {
+            let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
+            edit.totals=Some(totals);
+            if let Some(created)=&mut edit.created {created.totals=totals;}
+        }
+        Ok(changed)
     })))
 }
 

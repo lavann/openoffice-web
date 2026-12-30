@@ -145,6 +145,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #formula { flex: 1; font-family: Consolas, "Cascadia Mono", monospace !important; }
 #editMeasures { flex: none; border: 0; min-height: 16px; padding: 0 4px; background: transparent; color: #196247; }
 #measureDialog { width: min(480px, 94vw); }
+.measureTotals { display:flex; flex-wrap:wrap; gap:4px 16px; margin:10px 0; }
 #measureSorting { margin:12px 0; }
 #measureSorting summary { cursor:pointer; color:#145b42; font-weight:600; }
 #measureSortFields label { display:grid; gap:6px; grid-template-columns:minmax(0,1fr) minmax(0,1.8fr); align-items:center; overflow-wrap:anywhere; margin:8px 0; }

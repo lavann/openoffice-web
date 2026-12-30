@@ -43,6 +43,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Change multi-measure grand totals](calc/README.md#show-multiple-measures)
+  without removing page selections or category subtotals.
+
 - [Sort nested pivot groups by measure](calc/README.md#show-multiple-measures).
   Rows and columns can each rank their groups and members independently.
 
