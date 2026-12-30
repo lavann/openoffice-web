@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Open pivot filters from the worksheet](calc/README.md#choose-pivot-page-fields)
+  by double-clicking a heading or pressing Alt+Down.
+
 - [Show or hide the OpenOffice Filter heading](calc/README.md#keep-the-filter-heading)
   in the pivot page editor and save the choice in ODS.
 
