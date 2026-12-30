@@ -242,6 +242,13 @@ resolved dynamic ranges. It reports when there are more than 128 links.
 Arrows connect visible cells on the current worksheet. Unresolved external
 references and arbitrary chains are outside this view.
 
+## Compare payment schedules
+
+Enter rates in B1:B3 and type `=PMT(B1:B3;12;1000)` in an empty cell.
+Press **Ctrl+Shift+Enter** to calculate a payment for each rate. Leave
+room for the results below the formula. Editing a rate updates the block.
+PV, FV, NPER, RATE, IPMT, PPMT and ISPMT also support array inputs.
+
 ## Read cell details
 
 Select a cell and press **Ctrl+Alt+I** or choose **Details** in the formula

@@ -6516,3 +6516,45 @@ fn d212_filtered_cut_rewrites_links_to_visible_cells_but_refuses_split_ranges() 
     assert_eq!(wb.input_text(0,11,0),"=C8");
     assert_eq!(show(&wb,"E4"),"");
 }
+
+#[test]
+fn s13_annuity_arrays_follow_periods_rates_and_each_formula_dependency() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","1"),("A2","2"),("A3","3"),("B1","0.01"),("B2","0.02"),("B3","0.03")] {
+        set(&mut wb,a,v);
+    }
+    for (i,f) in ["=PV(B1:B3;12;-100)","=FV(B1:B3;12;-100)","=PMT(B1:B3;12;1000)",
+        "=IPMT(0.01;A1:A3;12;1000)","=PPMT(0.01;A1:A3;12;1000)","=NPER(B1:B3;-100;1000)",
+        "=RATE(12;-100;A1:A3*300)","=ISPMT(0.01;A1:A3;12;1000)"].iter().enumerate() {
+        wb.fill_matrix(0,0,2+i as u32,f).unwrap();
+    }
+    for (a,n) in [("C2",1057.5341220917),("D3",1419.2029561539),("E1",-88.8487886783),
+        ("F2",-9.2115121132),("G2",-79.6372765651),("H3",12.066623709),("I1",-1.8548684352824116),("I3",0.0472956594),("J3",-7.5)] {
+        let (r,c)=at(a);
+        assert!(matches!(wb.value_at(0,r,c),Value::Num(v) if (v-n).abs()<1e-8),"{a} {}",show(&wb,a));
+    }
+    set(&mut wb,"B2","0");
+    assert_eq!(wb.value_at(0,1,2),Value::Num(1200.0));
+    wb.undo().unwrap();
+    let reopened=ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.differing,0);
+    assert_eq!(reopened.wb.value_at(0,2,9),Value::Num(-7.5));
+}
+
+#[test]
+fn s13_rate_can_cross_the_negative_unit_boundary_with_integer_periods() {
+    let mut wb=Workbook::new();
+    for (formula,expected) in [
+        ("=RATE(6;-100;120)",-1.8242434214460057),
+        ("=RATE(8;-100;150)",-1.8471248758961076),
+        ("=RATE(11;-100;300)",0.317243478876159),
+        ("=RATE(12;-100;300;0;0;0.5)",0.32159222651368147),
+        ("=RATE(12;-100;300;0;1)",-1.0),
+        ("=RATE(12;-100;300;-50)",-1.9022244482309512),
+        ("=RATE(24;100;-300)",-1.9234036250792443),
+    ] {
+        set(&mut wb,"B1",formula);
+        assert!(matches!(wb.value_at(0,0,1),Value::Num(n) if (n-expected).abs()<1e-8),
+            "{formula} {}",show(&wb,"B1"));
+    }
+}
