@@ -419,7 +419,9 @@ const CalcDisplay = (() => {
             fieldValueSort.size || [...rows,...columns].some(item => fieldSubtotals.get(name(item))?.length) ||
             !['false','0'].includes(attr(table,'table','show-filter-button'))) return [];
       }
-      if (measures.length > 1 && (pages.length || !rowAxis || !columnAxis
+      if (measures.length > 1 && (pages.length && (dataFirst || fieldValueSort.size ||
+        [...rows,...columns].some(item => fieldSubtotals.get(name(item))?.length) ||
+        !['false','0'].includes(attr(table,'table','show-filter-button'))) || !rowAxis || !columnAxis
         || !['row', 'column'].includes(dataAxis))) return [];
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
