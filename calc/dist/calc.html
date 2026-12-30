@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-LBlPePro7rRlSZ/kbMFJlmbAKnKKMmdEIhUp/ha3Sfc=' 'wasm-unsafe-eval'; style-src 'sha256-LaMIrFIdT1SENl4z3LbN7p32oLf7MBiy3STirjNYlhc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-aZP2YncGSHn+pmgzVs5MXewvMMosgLSmc8XExdlmhXU=' 'wasm-unsafe-eval'; style-src 'sha256-LaMIrFIdT1SENl4z3LbN7p32oLf7MBiy3STirjNYlhc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1328,7 +1328,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
     <div id="codeBox" hidden>
       <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
-      <p>Try 00000, 0.0%, DD/MM/YYYY, HH:MM or 0.00E+00. Put literal text in quotes.</p>
+      <p>Try 00000, 0.0%, # ?/?, DD/MM/YYYY, HH:MM or 0.00E+00. Put literal text in quotes.</p>
+      <p id="fractionNote" role="status" hidden>OpenOffice 4.1.17 may replace the fixed denominator with a variable one. The stored number stays the same.</p>
       <p role="status" id="codeError"></p>
     </div>
     <div class="format-sample"><span id="formatSample"></span></div>
@@ -1946,6 +1947,26 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       for (let i = start; i < parts.length;) {
         const rest = tokens.slice(i);
         if (parts[i].text !== undefined) { text += parts[i++].text; continue; }
+        // Fractions need a single ODF number:fraction term. Keeping the
+        // whole-part attribute absent distinguishes an improper fraction.
+        const fraction=/^(?:([#0]+) +)?(\?+)\/(\?+|[1-9][0-9]*)/.exec(rest);
+        if (fraction) {
+          if (numeric || date || time || percent) fail('Use one fraction in a numeric section.');
+          const [,integer,numerator,denominator]=fraction;
+          if (numerator.length>5 || denominator.length>5 || (integer?.length || 0)>20)
+            fail('Use up to five numerator and denominator places.');
+          flush();
+          const fields={
+            'number:min-numerator-digits':numerator.length,
+            'number:min-denominator-digits':denominator.length,
+          };
+          if (integer) fields['number:min-integer-digits']=integer.replace(/#/g,'').length;
+          if (!denominator.startsWith('?')) fields['number:denominator-value']=Number(denominator);
+          node.append(make('number:fraction',fields));
+          i+=fraction[0].length;
+          numeric=true;
+          continue;
+        }
         const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?/i.exec(rest);
         if (number) {
           if (numeric) fail('Only one number is allowed in each section.');
@@ -1994,7 +2015,8 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
   function previewCode(code, value, epoch) {
     const { data, extra } = compileCode('preview', code);
     const map = new Map([data, ...extra].map(n => [attr(n,'style','name'),readFormat(n)]));
-    return formatValue(map, 'preview', String(value), 'n', String(value), epoch);
+    const fixed=[...map.values()].some(fmt=>fmt.terms.some(term=>term.type==='fraction' && term.denominator));
+    return {...formatValue(map,'preview',String(value),'n',String(value),epoch),fixed};
   }
 
   const family = 'table-cell:';
@@ -9141,6 +9163,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       $('codeBox').hidden = !custom;
       fields.code.disabled = !custom;
       $('codeError').textContent = '';
+      $('fractionNote').hidden=true;
       $('applyFormat').disabled = false;
       fields.currency.disabled = category !== 'currency';
       fields.digits.disabled = !['number', 'grouped', 'percent', 'currency'].includes(category);
@@ -9158,6 +9181,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           const result = display.catalog.previewCode(fields.code.value, raw ? Number(raw) : value, info.nullDate);
           sample.textContent = result.text;
           codeInk = result.foreground;
+          $('fractionNote').hidden=!result.fixed;
         } catch (error) {
           sample.textContent = '';
           $('codeError').textContent = error.message;

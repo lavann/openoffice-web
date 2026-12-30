@@ -4899,6 +4899,7 @@
       $('codeBox').hidden = !custom;
       fields.code.disabled = !custom;
       $('codeError').textContent = '';
+      $('fractionNote').hidden=true;
       $('applyFormat').disabled = false;
       fields.currency.disabled = category !== 'currency';
       fields.digits.disabled = !['number', 'grouped', 'percent', 'currency'].includes(category);
@@ -4916,6 +4917,7 @@
           const result = display.catalog.previewCode(fields.code.value, raw ? Number(raw) : value, info.nullDate);
           sample.textContent = result.text;
           codeInk = result.foreground;
+          $('fractionNote').hidden=!result.fixed;
         } catch (error) {
           sample.textContent = '';
           $('codeError').textContent = error.message;

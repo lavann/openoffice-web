@@ -86,6 +86,26 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       for (let i = start; i < parts.length;) {
         const rest = tokens.slice(i);
         if (parts[i].text !== undefined) { text += parts[i++].text; continue; }
+        // Fractions need a single ODF number:fraction term. Keeping the
+        // whole-part attribute absent distinguishes an improper fraction.
+        const fraction=/^(?:([#0]+) +)?(\?+)\/(\?+|[1-9][0-9]*)/.exec(rest);
+        if (fraction) {
+          if (numeric || date || time || percent) fail('Use one fraction in a numeric section.');
+          const [,integer,numerator,denominator]=fraction;
+          if (numerator.length>5 || denominator.length>5 || (integer?.length || 0)>20)
+            fail('Use up to five numerator and denominator places.');
+          flush();
+          const fields={
+            'number:min-numerator-digits':numerator.length,
+            'number:min-denominator-digits':denominator.length,
+          };
+          if (integer) fields['number:min-integer-digits']=integer.replace(/#/g,'').length;
+          if (!denominator.startsWith('?')) fields['number:denominator-value']=Number(denominator);
+          node.append(make('number:fraction',fields));
+          i+=fraction[0].length;
+          numeric=true;
+          continue;
+        }
         const number = /^(#,##0|#*0+|#+)(?:\.(0{1,15}))?(?:E\+(0{1,6}))?/i.exec(rest);
         if (number) {
           if (numeric) fail('Only one number is allowed in each section.');
@@ -134,7 +154,8 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
   function previewCode(code, value, epoch) {
     const { data, extra } = compileCode('preview', code);
     const map = new Map([data, ...extra].map(n => [attr(n,'style','name'),readFormat(n)]));
-    return formatValue(map, 'preview', String(value), 'n', String(value), epoch);
+    const fixed=[...map.values()].some(fmt=>fmt.terms.some(term=>term.type==='fraction' && term.denominator));
+    return {...formatValue(map,'preview',String(value),'n',String(value),epoch),fixed};
   }
 
   const family = 'table-cell:';
