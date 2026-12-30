@@ -971,6 +971,12 @@ reopen the review to check the same range again. A new selection sets a
 new range. The review checks visible cells, including required blanks, in
 a block of up to 100,000 cells. It counts unsupported rules separately.
 
+Select **Save report as ODS** to keep a separate snapshot. It records
+the worksheet, range, checked and unavailable counts and invalid entries
+in row order. Values, reasons and rules are text. A missing value stays
+blank. Line breaks and tabs appear as ↵ and ⇥. No formulas run in the
+report and the original worksheet stays open.
+
 Select a cell and press **Ctrl+Alt+I** to check that one value. The
 dialog distinguishes invalid entries, values within the rule and rules
 that cannot be checked. Screen readers get the invalid state while

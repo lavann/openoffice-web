@@ -3639,11 +3639,7 @@
         : method?.chart !== undefined ? await send('wb_export_chart', bytes, method.chart)
         : await send('wb_export_table', bytes);
       if (!reply.result) throw new Error(reply.text);
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(new Blob([reply.bytes], { type: MIME }));
-      link.download = method?.chart !== undefined ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      downloadTable(reply.bytes,method?.chart !== undefined ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods');
     }, preset && {
       indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, page, multiAxis,
       availableFields: preset.createdSource
@@ -7825,6 +7821,14 @@
     dialog.showModal();
   });
 
+  function downloadTable(bytes,name) {
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([bytes],{type:MIME}));
+    link.download=name;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  }
+
   async function reviewInvalid() {
     await finishEdit();
     if (!info || editing || document.querySelector('dialog[open]')) return;
@@ -7838,12 +7842,14 @@
       : invalidRanges.get(owner) || 'A1:'+cellLabel(Math.max(r1,tab.rows-1),Math.max(c1,tab.cols-1));
     range.value=initial;
     $('invalidSheet').textContent=tab.name+' · Review visible cells, including required blanks.';
-    let request=0,results=[];
+    const report=$('invalidExport');
+    let request=0,results=[],summary=null;
     const current=id=>request===id && version===documentVersion && owner===sheet && dialog.open && range.oninput===reset;
     function reset() {
       request++;
       results=[];
-      scan.disabled=go.disabled=true;
+      summary=null;
+      report.disabled=scan.disabled=go.disabled=true;
       label.hidden=true;
       list.replaceChildren();
       reason.textContent=status.textContent='';
@@ -7885,19 +7891,21 @@
           for (const key of invalid) {
             const row=Math.floor(key/MAX_COL),col=key%MAX_COL;
             const rule=cellDetails(row,col).validation;
-            const value=cells.get(key)?.text || 'Blank';
-            hits.push({key,row,col,value,reason:rule.message || rule.rule});
+            const value=cells.get(key)?.text ?? '';
+            hits.push({key,row,col,value,reason:rule.message || rule.rule,rule:rule.rule});
           }
         }
         if (!current(id)) return;
         invalidRanges.set(owner,address);
         results=hits.sort((a,b)=>a.key-b.key);
+        summary={address,...audit};
+        report.disabled=false;
         status.textContent=results.length+' invalid · '+audit.checked+' cells with rules checked'+
           (audit.skipped?' · '+audit.skipped+' checks unavailable':'');
         label.hidden=!results.length;
         const options=document.createDocumentFragment();
         for (const hit of results) {
-          options.append(new Option(cellLabel(hit.row,hit.col)+' · '+hit.value.slice(0,160),String(hit.key)));
+          options.append(new Option(cellLabel(hit.row,hit.col)+' · '+(hit.value || 'Blank').slice(0,160),String(hit.key)));
         }
         list.replaceChildren(options);
         if (results.length) list.selectedIndex=0;
@@ -7906,6 +7914,32 @@
         if (current(id)) {status.textContent=error.message;status.classList.add('error');}
       } finally {if (current(id)) scan.disabled=false;}
     }
+    report.onclick=async()=>{
+      const id=request;
+      if (!summary || !current(id) || report.disabled) return;
+      report.disabled=true;
+      try {
+        // The table writer treats a 't' field as literal text, including
+        // user-entered strings beginning with a formula prefix.
+        const text=value=>value ? 't'+String(value).replace(/\r\n?|\n/g,' ↵ ').replace(/\t/g,' ⇥ ') : '';
+        const lines=[
+          ['Sheet','Visible range','Checked','Invalid','Unavailable'].map(text),
+          [text(tab.name),text(summary.address),'n'+summary.checked,'n'+results.length,'n'+summary.skipped],
+          [],
+          ['Cell','Value','Reason','Rule'].map(text),
+        ];
+        for (const hit of results) {
+          lines.push([cellLabel(hit.row,hit.col),hit.value,hit.reason,hit.rule].map(text));
+        }
+        const bytes=enc.encode(lines.map(row=>row.join('\t')).join('\n'));
+        const reply=await send('wb_export_table',bytes);
+        if (!current(id)) return;
+        if (!reply.result) throw new Error(reply.text);
+        downloadTable(reply.bytes,'Validation report.ods');
+      } catch(error) {
+        if (current(id)) {status.textContent=error.message;status.classList.add('error');}
+      } finally {if (current(id)) report.disabled=false;}
+    };
     function jump() {
       const hit=results[list.selectedIndex];
       if (!hit || !current(request)) return;

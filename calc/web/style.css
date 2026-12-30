@@ -626,6 +626,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #reviewInvalid svg { display:block; }
 #reviewInvalid:hover { background:#dbede3; }
 #invalidReview { width:min(490px,94vw); }
+#invalidReview footer { flex-wrap:wrap; }
 #invalidReview .review-range { display:flex; align-items:end; flex-wrap:wrap; gap:9px; }
 #invalidReview .review-range label { display:grid; flex:1; gap:4px; min-width:110px; }
 #invalidRange, #invalidResults { width:100%; min-width:0; box-sizing:border-box; }
