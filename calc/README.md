@@ -112,6 +112,18 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Inspect a pivot total
+
+In **Analyse**, choose a row group, pivot column and value field. Select
+an underlined amount to inspect the underlying records in source order.
+Active filters and page selections apply. Choose **Save details as ODS** for
+a separate snapshot or **Back to pivot** to continue. The view pages through
+100 records at a time and limits retained results to one million fields.
+
+In the North/Q1 example, OpenOffice read the two exported rows and
+refreshed the pivot total to 15. The separate native drill-down API
+returned an empty list, so that API comparison remains unresolved.
+
 ## Move or resize a chart
 
 For a page-anchored chart, drag its title strip to move it or its lower-right

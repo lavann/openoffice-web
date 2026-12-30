@@ -622,6 +622,15 @@
     <div><button value="cancel">Cancel</button> <button id="applySubtotals" value="insert">Insert subtotal rows</button></div>
   </form>
 </dialog>
+<dialog class="author" id="pivotDetails" aria-labelledby="detailTitle">
+  <h2 id="detailTitle">Source records</h2>
+  <p id="detailStatus" aria-live="polite"></p>
+  <div class="text-grid"><table id="detailRows"></table></div>
+  <footer><button type="button" id="detailClose">Back to pivot</button>
+    <button type="button" id="detailPrev">Previous</button>
+    <button type="button" id="detailNext">Next</button>
+    <button type="button" class="primary" id="detailSave">Save details as ODS</button></footer>
+</dialog>
 <dialog id="analysis" aria-labelledby="analysisTitle">
   <form method="dialog"><strong id="analysisTitle">Analyse selection</strong><button>Close</button></form>
   <div class="controls">
