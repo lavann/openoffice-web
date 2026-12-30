@@ -7805,7 +7805,7 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         let mut rd=Reader::new(content);
         let mut saved=0;
         let (mut rows,mut cols)=(0u32,0u32);
-        let mut page=false;
+        let mut page_count=0;
         let mut data_slot=None;
         while let Some(ev)=rd.next()? {
             let Ev::Start{name:"table:data-pilot-field",attrs,empty}=ev else {continue};
@@ -7814,7 +7814,7 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             let layout=xml::attr(attrs,"table:is-data-layout-field").as_deref()==Some("true");
             let role=xml::attr(attrs,"table:orientation").unwrap_or_default();
             let title=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
-            if !layout && role=="page" {page=true;continue;}
+            if !layout && role=="page" {page_count+=1;continue;}
             if !layout && (role=="row" || role=="column") {
                 let level=if role=="row" {rows}else{cols};
                 if (role=="column")==*across && edit.measure_position.map(u32::from)==Some(level) {
@@ -7868,10 +7868,10 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         cols+=u32::from(*across);
         let mut buttons=Vec::new();
         let a=edit.area;
-        let header=a.r1+if page {2}else{0};
-        if page {
+        let header=a.r1+if page_count>0 {page_count+1}else{0};
+        for offset in 0..page_count {
             let mut cell=String::new();
-            address(wb,&Area{r2:a.r1,c2:a.c1,..a},&mut cell);
+            address(wb,&Area{r1:a.r1+offset,r2:a.r1+offset,c2:a.c1,..a},&mut cell);
             buttons.push(cell);
         }
         for i in 0..rows+cols {

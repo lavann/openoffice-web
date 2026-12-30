@@ -242,6 +242,7 @@
   <form id="measureForm">
     <h2 id="measureTitle">Pivot measures</h2>
     <p id="measureSource"></p>
+    <div class="measureLayout">
     <label>Show measures
       <select id="measureOrientation">
         <option value="row">Down rows</option><option value="column">Across columns</option>
@@ -254,6 +255,8 @@
         <option value="middle">Between categories</option>
       </select>
     </label>
+    </div>
+    <p id="measureActivePages" hidden></p>
     <label id="measurePageLabel">Page field
       <select id="measurePage"></select>
     </label>
