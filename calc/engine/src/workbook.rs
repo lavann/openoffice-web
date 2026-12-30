@@ -868,6 +868,7 @@ enum Step {
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
+    Frame { key: (u16,String), before: Option<[u32;4]> },
     RenameSheet { sheet: u16, name: String },
     RangeName { name: String, previous: Option<Area>, changed: bool },
     StyleDefinition { name: String, before: Option<String> },
@@ -1036,6 +1037,7 @@ pub struct Workbook {
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
     pub merge_edits: Vec<(Area, bool)>,
     pub print_areas: BTreeMap<u16, Option<Area>>,
+    pub frame_edits: BTreeMap<(u16,String),[u32;4]>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
@@ -1135,6 +1137,7 @@ impl Workbook {
             imported_notes: FxMap::default(),
             merge_edits: Vec::new(),
             print_areas: BTreeMap::new(),
+            frame_edits: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
             widths: FxMap::default(),
             heights: FxMap::default(),
@@ -2918,6 +2921,27 @@ impl Workbook {
 
     // A pane change is a view setting. Undoing the first edit restores the
     // document's original settings, including ordinary non-frozen splits.
+    // Positions and sizes use hundredths of a millimetre, as in the native view.
+    pub fn place_frame(&mut self, sheet:u16, path:&str, geometry:[u32;4]) -> Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let path=path.strip_prefix("./").unwrap_or(path);
+        if path.is_empty() || path.contains([':', '\\','\0']) || path.split('/').any(|part| matches!(part,""|"."|"..")) {
+            return Err("Choose a local object.".into());
+        }
+        let [x,y,w,h]=geometry;
+        if x>1_000_000 || y>1_000_000 || !(1200..=200_000).contains(&w) || !(1600..=200_000).contains(&h) {
+            return Err("Use positive dimensions of at least 12 × 16 mm and at most 2,000 mm.".into());
+        }
+        let key=(sheet,path.to_owned());
+        let before=self.frame_edits.insert(key.clone(),geometry);
+        if before!=Some(geometry) {
+            self.undo.push(Step::Frame {key,before});
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+            self.redo.clear();
+        }
+        Ok(0)
+    }
+
     pub fn freeze_panes(&mut self, sheet: u16, rows: u32, columns: u32) -> Result<usize, String> {
         self.check_editable(sheet, rows, columns)?;
         let before = self.pane_edits.insert(sheet, (rows, columns));
@@ -3031,6 +3055,13 @@ impl Workbook {
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::Frame { key,before } => {
+                let previous=match before {
+                    Some(value)=>self.frame_edits.insert(key.clone(),value),
+                    None=>self.frame_edits.remove(&key),
+                };
+                (Step::Frame {key,before:previous},0)
             }
             Step::RenameSheet { sheet,name } => {
                 let old=self.sheets[sheet as usize].name.clone();

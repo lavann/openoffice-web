@@ -1545,6 +1545,8 @@
       e.preventDefault();
       return;
     }
+    const hit=frameHit(e);
+    if (hit) { e.preventDefault(); frameDrag=hit; return; }
     if (at.edge >= 0) { resizing = { c: at.edge, x: at.x, w: W(at.edge) }; e.preventDefault(); return; }
     if (at.colHead && at.rowHead) sel = { r: 0, c: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1 };
     else if (at.colHead) sel = { r: 0, c: at.c, r2: MAX_ROW - 1, c2: at.c };
@@ -1554,6 +1556,7 @@
     requestDraw();
   });
   window.addEventListener('mousemove', e => {
+    if (frameDrag) { drawFrameGuide(e); return; }
     if (resizing) {
       const x = e.clientX - scroller.getBoundingClientRect().left;
       widths.set(sheet + ':' + resizing.c, clamp(Math.round(resizing.w + x - resizing.x), 24, 800));
@@ -1571,6 +1574,12 @@
     if (at && (at.r !== sel.r2 || at.c !== sel.c2)) select(at.r, at.c, true, false);
   });
   window.addEventListener('mouseup', () => {
+    if (frameDrag) {
+      const {obj,owner,version,values}=frameDrag;
+      cancelFrameDrag();
+      if (values && version===documentVersion && sheet===owner) savePlacement(obj,owner,values);
+      return;
+    }
     dragging = false;
     if (resizing) {
       const { c, w } = resizing;
@@ -2959,12 +2968,67 @@
     return prefix + first + (first === last ? '' : ':' + last);
   }
 
+  const mmToPixel = 96 / 25.4;
+  const frameKey = path => path.replace(/^\.\//,'');
+  function placedObject(object,index) {
+    const next = info.frameEdits?.find(([owner,path]) => owner===index && path===frameKey(object.path));
+    if (!next) return object;
+    const [x,y,width,height] = next[2].map(n => n*mmToPixel/100);
+    return { ...object, placement:{x,y,width,height} };
+  }
+  function savePlacement(object, owner, values) {
+    return run('Changed position and size', () => send('wb_place_frame',enc.encode(object.path),owner,...values));
+  }
+
+  // The title strip moves the object. Dragging the corner changes its size.
+  // Commit once on release. The guide itself never mutates workbook state.
+  let frameDrag = null;
+  const frameGuide = document.createElement('div');
+  frameGuide.id='frameGuide';
+  frameGuide.hidden=true;
+  $('gridwrap').append(frameGuide);
+  function frameHit(e) {
+    if (editing || !info || info.sheets[sheet].protected || freezeRows || freezeCols) return;
+    const b=scroller.getBoundingClientRect();
+    const x=e.clientX-b.left, y=e.clientY-b.top;
+    if (x<headW || y<HEAD_H) return;
+    for (const obj of chartObjects(sheet).reverse()) {
+      const f=obj.placement;
+      if (!f || f.row!==undefined || !sheetChartImages.get(obj.path)?.image) continue;
+      const left=headW+f.x-scrollX(), top=HEAD_H+f.y-scrollY();
+      const dx=x-left, dy=y-top;
+      if (dx<0 || dy<0 || dx>f.width || dy>f.height) continue;
+      const size=dx>=f.width-16 && dy>=f.height-16;
+      if (size || dy<28) return { obj, size, left, top, owner:sheet, version:documentVersion, x:e.clientX, y:e.clientY };
+      return;
+    }
+  }
+  function drawFrameGuide(e) {
+    const drag=frameDrag, f=drag.obj.placement;
+    const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+    const x=clamp(f.x+(drag.size?0:dx),0,10000*mmToPixel);
+    const y=clamp(f.y+(drag.size?0:dy),0,10000*mmToPixel);
+    const width=clamp(f.width+(drag.size?dx:0),12*mmToPixel,2000*mmToPixel);
+    const height=clamp(f.height+(drag.size?dy:0),16*mmToPixel,2000*mmToPixel);
+    drag.values=[x,y,width,height].map(n=>Math.round(n*100/mmToPixel));
+    Object.assign(frameGuide.style,{ left:(drag.left+x-f.x)+'px', top:(drag.top+y-f.y)+'px', width:width+'px',height:height+'px' });
+    frameGuide.hidden=false;
+  }
+  function cancelFrameDrag() { frameGuide.hidden=true; frameDrag=null; }
+  window.addEventListener('blur',cancelFrameDrag);
+  window.addEventListener('keydown', e => { if (e.key==='Escape' && frameDrag) cancelFrameDrag(); });
+  scroller.addEventListener('mousemove', e => {
+    if (frameDrag || resizing || dragging) return;
+    const hit=frameHit(e);
+    scroller.style.cursor=hit ? hit.size ? 'nwse-resize' : 'move' : '';
+  });
+
   function chartObjects(index) {
     const authored = info.insertedCharts.filter(([target]) => target === index).map(([, path, title, geometry]) => {
       const [x, y, width, height] = geometry.map(millimetres => millimetres * 96 / 25.4);
       return { path, name: title || 'Chart ' + path.slice('HartChart'.length), placement: { x, y, width, height } };
     });
-    return [...(display?.sheets[index]?.objects || []), ...authored];
+    return [...(display?.sheets[index]?.objects || []), ...authored].map(object=>placedObject(object,index));
   }
 
   // A format edit affects only the selected cells, independently of their input.
@@ -3944,6 +4008,10 @@
     ctx.strokeStyle = '#aab4c2';
     ctx.lineWidth = 1;
     ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+    if (frame.row===undefined && !info.sheets[sheet].protected) {
+      ctx.fillStyle='#658372';
+      ctx.fillRect(x+width-9,y+height-9,7,7);
+    }
     ctx.drawImage(current.image, x + 4, y + 30, width - 8, height - 53);
     ctx.fillStyle = '#263140';
     ctx.font = '600 15px system-ui';
@@ -4555,6 +4623,8 @@
     await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
     const status = $('chartStatus'), objects = chartObjects(sheet);
+    const frameInputs = ['frameX','frameY','frameWidth','frameHeight'].map($);
+    $('chartPosition').open = false;
     const chartSheet = sheet;
     const editTools = $('chartEditTools');
     const titleTools = $('chartTitleTools'), titleInput = $('chartTitleText');
@@ -4576,6 +4646,7 @@
       const current = ++request;
       bars.replaceChildren();
       editTools.hidden = true;
+      $('chartPosition').hidden = true;
       titleInput.value = '';
       status.textContent = 'Reading data\u2026';
       try {
@@ -4585,6 +4656,13 @@
         if (current !== request) return;
         $('chartTitle').textContent = chart.title || object.name || 'Chart data';
         const protectedSheet = info.sheets[chartSheet].protected;
+        const placement = placedObject(object,chartSheet).placement;
+        $('chartPosition').hidden = protectedSheet || !placement || placement.row!==undefined;
+        if (!$('chartPosition').hidden) {
+          [placement.x,placement.y,placement.width,placement.height].forEach((n,i) => {
+            frameInputs[i].value = (n/mmToPixel).toFixed(2);
+          });
+        }
         titleTools.hidden = !chart.titleEditable || protectedSheet;
         kindTools.hidden = !chart.kindEditable || protectedSheet;
         axesTools.hidden = !chart.axesEditable || protectedSheet;
@@ -4728,6 +4806,14 @@
       } catch (error) {
         if (current === request) status.textContent = error.message;
       }
+    };
+    $('chartGeometry').onsubmit = async event => {
+      event.preventDefault();
+      if ($('chartPosition').hidden || chartSheet!==sheet) return;
+      const values = frameInputs.map(field=>Math.round(field.valueAsNumber*100));
+      const result = await savePlacement(objects[Number(choice.value)],chartSheet,values);
+      if (result>=0) dialog.close();
+      else status.textContent=msg.textContent;
     };
     $('chartEditForm').onsubmit = async event => {
       event.preventDefault();

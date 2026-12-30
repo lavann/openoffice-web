@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Added [chart positioning and sizing](calc/README.md#move-or-resize-a-chart)
+  with a drag preview and exact measurements in millimetres.
 - [Rename sheets](calc/README.md#rename-a-sheet) from the tab strip. The edit
   preserves linked references and supports undo.
 - [Named ranges](calc/README.md#named-ranges) can be defined, retargeted,

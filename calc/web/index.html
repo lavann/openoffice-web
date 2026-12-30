@@ -432,6 +432,16 @@
 <dialog id="chartDialog" aria-labelledby="chartTitle">
   <form method="dialog"><strong id="chartTitle">Chart data</strong><button>Close</button></form>
   <label>Embedded object <select id="chartChoice"></select></label>
+  <details id="chartPosition" hidden>
+    <summary>Position and size</summary>
+    <form id="chartGeometry">
+      <label>Left (mm)<input id="frameX" type="number" min="0" max="10000" step="0.01" required></label>
+      <label>Top (mm)<input id="frameY" type="number" min="0" max="10000" step="0.01" required></label>
+      <label>Width (mm)<input id="frameWidth" type="number" min="12" max="2000" step="0.01" required></label>
+      <label>Height (mm)<input id="frameHeight" type="number" min="16" max="2000" step="0.01" required></label>
+      <button id="frameApply">Apply position and size</button>
+    </form>
+  </details>
   <div id="chartEditTools" hidden>
     <form id="chartEditForm">
       <div id="chartTitleTools">

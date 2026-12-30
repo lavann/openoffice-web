@@ -5024,3 +5024,23 @@ fn newly_authored_range_validation_tracks_rename_and_undo() {
     wb.redo().unwrap();
     assert!(condition(&wb).contains("Inputs 2"));
 }
+
+#[test]
+fn chart_position_and_size_follow_undo_and_patch_saves() {
+    let mut wb=Workbook::new();
+    for (k,v) in [("A1","Region"),("B1","Sales"),("A2","North"),("B2","17")] {set(&mut wb,k,v);}
+    ods::insert_chart(None,&mut wb,Area{sheet:0,r1:0,c1:0,r2:1,c2:1},0,"Sales").unwrap();
+    let source=ods::save(&wb);
+    let read=|bytes:&[u8],part:&str|zip::Zip::open(bytes).unwrap().read(part,100000).unwrap().unwrap();
+    assert!(wb.place_frame(0,"HartChart1",[0,0,0,5000]).is_err());
+    wb.place_frame(0,"./HartChart1",[2500,4000,11250,7000]).unwrap();
+    let moved=ods::save(&wb);
+    assert!(String::from_utf8(read(&moved,"content.xml")).unwrap().contains("svg:width=\"112.5mm\""));
+    assert_eq!(read(&source,"HartChart1/content.xml"),read(&moved,"HartChart1/content.xml"));
+    wb.undo().unwrap();
+    assert_eq!(read(&ods::save(&wb),"content.xml"),read(&source,"content.xml"));
+    let mut existing=ods::load(&source).unwrap().wb;
+    existing.place_frame(0,"HartChart1",[2000,3000,15000,8000]).unwrap();
+    let saved=ods::save_patched(&mut existing,&ods::Original{package:source,sheets:1}).unwrap();
+    assert!(String::from_utf8(read(&saved,"content.xml")).unwrap().contains("svg:y=\"30mm\""));
+}

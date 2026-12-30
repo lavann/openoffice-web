@@ -104,6 +104,14 @@ The wizard handles 24 series with up to 500 points each on one sheet.
 | Radar | Categories and one or more series |
 | Candlestick | Categories and four series in open, low, high and close order |
 
+## Move or resize a chart
+
+For a page-anchored chart, drag its title strip to move it or its lower-right
+corner to resize it. Escape cancels a drag. You can also choose **Charts →
+Position and size** to enter millimetres, including when panes are frozen.
+Undo restores the previous position and size. Cell-anchored charts keep their
+original anchors and are excluded from these controls.
+
 ## Enter a formula
 
 Select a column of numbers or the blank cell below it and choose **Σ**

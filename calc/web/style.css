@@ -402,3 +402,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #renameForm label { display: grid; gap: 6px; }
 #tabs #renameSheet { color: #18513d; background: transparent; border-color: transparent; }
 #tabs #renameSheet:hover { background: #deede4; }
+
+#chartPosition { margin-block: 10px; border-block: 1px solid #d9e3dd; padding: 9px 0; }
+#chartPosition summary { color: #18543c; font-weight: 600; cursor: pointer; }
+#chartPosition #chartGeometry { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 12px; }
+#chartGeometry label { display: grid; gap: 4px; flex: 1 1 106px; min-width: 0; }
+#chartGeometry input { width: 100%; padding: 5px; border: 1px solid #c4d4cc; border-radius: 4px; }
+#frameGuide { position: absolute; pointer-events: none; border: 2px solid #176344; background: #19714b12; z-index: 3; }
