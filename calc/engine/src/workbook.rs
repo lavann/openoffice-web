@@ -4079,6 +4079,79 @@ impl Workbook {
 
     // Copies cells; relative references move with them. A destination that is a whole
     // multiple of the source is filled by repeating it.
+    /// Paste a copied worksheet block without changing destination formatting.
+    /// All reads and checks precede all writes, including for overlapping ranges.
+    pub fn paste_special(&mut self, src: Area, target: (u16,u32,u32), mode:u32,
+        transpose:bool, skip_empty:bool) -> Result<usize,String> {
+        let (sheet,top,left)=target;
+        if src.sheet as usize>=self.sheets.len() || src.r2<src.r1 || src.c2<src.c1 ||
+            src.r2>=MAX_ROW || src.c2>=MAX_COL || mode>5 {
+            return Err("Choose an existing source and a valid paste operation.".into());
+        }
+        let (h,w)=(src.r2-src.r1+1,src.c2-src.c1+1);
+        let (rows,cols)=if transpose {(w,h)}else{(h,w)};
+        if top.saturating_add(rows)>MAX_ROW || left.saturating_add(cols)>MAX_COL ||
+            rows as u64*cols as u64>100_000 {
+            return Err("Paste up to 100,000 cells within the worksheet.".into());
+        }
+        let dst=Area{sheet,r1:top,c1:left,r2:top+rows-1,c2:left+cols-1};
+        self.check_input_range(dst)?;
+        self.check_array_edit(dst)?;
+        if mode==1 && areas_overlap(src,dst) {
+            return Err("Paste links outside the source to avoid circular references.".into());
+        }
+        if [src,dst].iter().any(|area| self.merged_ranges(area.sheet).iter().any(|m| areas_overlap(*m,*area))) {
+            return Err("Paste Special needs unmerged source and destination cells.".into());
+        }
+        let mut writes=Vec::new();
+        for dy in 0..h {
+            for dx in 0..w {
+                let (r,c)=(src.r1+dy,src.c1+dx);
+                let (row,col)=if transpose {(top+dx,left+dy)}else{(top+dy,left+dx)};
+                if self.validations.contains_key(&cell_key(sheet,row,col)) {
+                    return Err("Choose a destination without validation rules.".into());
+                }
+                let input=self.value_at(src.sheet,r,c);
+                if skip_empty && matches!(input,Value::Empty) {continue;}
+                let change=if mode==1 {
+                    Snap::Formula{src:None,fmt:Fmt::General,expr:Expr::Ref(CRef {
+                        sheet:src.sheet as i32,row:r,col:c,
+                        flags:formula::ABS_SHEET | formula::ABS_ROW | formula::ABS_COL,
+                    })}
+                } else if mode==0 {
+                    match input {
+                        Value::Num(n)=>Snap::Value(Cell::Num(n,Fmt::General)),
+                        Value::Bool(b)=>Snap::Value(Cell::Num(u8::from(b) as f64,Fmt::Bool)),
+                        Value::Text(t)=>Snap::Value(Cell::Text(t)),
+                        Value::Empty=>Snap::Empty,
+                        Value::Err(_)=>return Err("Cannot paste a formula error as a literal value.".into()),
+                    }
+                } else {
+                    let Value::Num(x)=input else {return Err("Arithmetic needs numeric source cells.".into())};
+                    let (y,fmt)=match self.cell(sheet,row,col){
+                        Some(Cell::Num(n,fmt)) if *fmt!=Fmt::Bool=>(*n,*fmt),
+                        None=>(0.0,Fmt::General),
+                        _=>return Err("Arithmetic needs numbers or blank cells at the destination.".into()),
+                    };
+                    let result=match mode {2=>y+x,3=>y-x,4=>y*x,_=>y/x};
+                    if !result.is_finite() {return Err("Division by zero or result outside the numeric range. Nothing changed.".into());}
+                    Snap::Value(Cell::Num(result,fmt))
+                };
+                writes.push((row,col,change));
+            }
+        }
+        for (row,col,change) in writes {
+            self.record(sheet,row,col);
+            match change {
+                Snap::Empty=>self.store(sheet,row,col,None),
+                Snap::Value(cell)=>self.store(sheet,row,col,Some(cell)),
+                Snap::Formula{expr,src,fmt}=>self.put_formula(sheet,row,col,expr,src,fmt,None),
+            }
+            self.pending.push((sheet,row,col));
+        }
+        Ok(self.finish_changes(Step::Cells))
+    }
+
     pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
         self.copy_range_rows(src, dst, None)?;
         Ok(self.finish_edit())

@@ -1795,6 +1795,11 @@
       regions[(current + (e.shiftKey ? -1 : 1) + regions.length) % regions.length].focus();
       return;
     }
+    if (ctrl && e.shiftKey && e.key.toLowerCase() === 'v' && clip && !clip.cut) {
+      e.preventDefault();
+      openPasteSpecial();
+      return;
+    }
     if (ctrl && e.key.toLowerCase() === 'p') { e.preventDefault(); openPrint(); return; }
     if (ctrl && ['f', 'h'].includes(e.key.toLowerCase())) {
       e.preventDefault();
@@ -1914,9 +1919,72 @@
       }
     }
     if (request !== activeRequest) return;
+    $('pasteSpecial').hidden = cut;
     clip = { ...data, text, rowMask, cut };
     say(cut ? 'Cut: the cells move when you paste.' : 'Copied.');
   }
+  const pasteDialog = $('pasteDialog'), pasteMode = $('pasteMode');
+  async function openPasteSpecial() {
+    await finishEdit();
+    const from = clip;
+    if (!from || from.cut) return say('Copy a range with Ctrl+C first.', true);
+    if (from.rowMask?.includes('0')) return say('Use ordinary Paste for a filtered selection.', true);
+    const owner = sheet, version = documentVersion;
+    const { r1, c1 } = box();
+    const rows = from.r2 - from.r1 + 1, cols = from.c2 - from.c1 + 1;
+    const address = (r,c) => colName(c) + (r+1);
+    const where = (s,r,c,y,x) => info.sheets[s].name + '.' + address(r,c) +
+      (r === y && c === x ? '' : ':' + address(y,x));
+    $('pasteForm').reset();
+    const target = () => $('pasteTranspose').checked
+      ? [r1 + cols - 1, c1 + rows - 1] : [r1 + rows - 1, c1 + cols - 1];
+    const update = () => {
+      const [r2,c2] = target();
+      const outside = r2 >= MAX_ROW || c2 >= MAX_COL || rows*cols > 100000;
+      $('pasteRange').textContent = where(from.sheet,from.r1,from.c1,from.r2,from.c2) + ' → ' +
+        (outside ? 'Outside the paste limits' : where(owner,r1,c1,r2,c2));
+      $('pasteIssue').textContent = outside ? 'Choose up to 100,000 cells within the sheet.' : '';
+      $('pasteApply').disabled = outside;
+      $('pasteHint').textContent = [
+        'Replace the destination with calculated values. Keep its formatting.',
+        'Create absolute references to the original cells.',
+        'Add each copied value to the destination.',
+        'Subtract each copied value from the destination.',
+        'Multiply each destination value by the copied value.',
+        'Divide each destination value by the copied value.',
+      ][Number(pasteMode.value)];
+    };
+    $('pasteForm').oninput = update;
+    update();
+    $('pasteForm').onsubmit = async e => {
+      e.preventDefault();
+      const [r2,c2] = target(), mode = Number(pasteMode.value);
+      const transpose = Number($('pasteTranspose').checked), skip = Number($('pasteSkip').checked);
+      const apply = $('pasteApply');
+      if (apply.disabled) return;
+      apply.disabled = true;
+      try {
+        const value = await call('wb_copy', from.sheet, from.r1, from.c1, from.r2, from.c2);
+        if (version !== documentVersion || owner !== sheet || !pasteDialog.open) return;
+        if (value.text !== from.engineText) throw new Error('The source changed. Copy the cells again.');
+        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+          if (cellDetails(r,c).validation) throw new Error('The destination contains validation rules. Nothing changed.');
+        }
+        const n = await run('Pasted special', () => call('wb_paste_special',
+          from.sheet,from.r1,from.c1,from.r2,from.c2,owner,r1,c1,mode,transpose,skip));
+        if (n < 0) throw new Error(msg.textContent);
+        pasteDialog.close();
+        select(r1,c1,false,true);
+        if (r2 !== r1 || c2 !== c1) select(r2,c2,true,true);
+        scroller.focus();
+      } catch (error) { $('pasteIssue').textContent = error.message; }
+      finally { apply.disabled = false; }
+    };
+    pasteDialog.showModal();
+    pasteMode.focus();
+  }
+  $('pasteSpecial').onclick = openPasteSpecial;
+  $('pasteCancel').onclick = () => pasteDialog.close();
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
@@ -2093,6 +2161,7 @@
     fileName = name;
     fileHandle = null;
     clip = null;
+    $('pasteSpecial').hidden = true;
     markInvalid = false;
     $('markInvalid').setAttribute('aria-pressed', 'false');
     widths.clear();

@@ -5579,3 +5579,25 @@ fn nonlinear_trends_reach_the_plot_and_each_series(){
     }
     assert!(ods::preview_chart(&book,area,1,&["Bad","","","tlph","1","0"].join("\0")).is_err());
 }
+
+#[test]
+fn paste_special_stages_overlaps_and_checks_every_destination(){
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","3"),("A2","=A1*4"),("A3","0"),("B1","10"),("B2","20"),("B3","30")] {set(&mut wb,a,v);}
+    let src=Area{sheet:0,r1:0,c1:0,r2:2,c2:0};
+    let history=wb.history();
+    assert!(wb.paste_special(src,(0,0,1),5,false,false).is_err());
+    assert_eq!(wb.history(),history);
+    assert_eq!(show(&wb,"B1"),"10");
+    wb.paste_special(src,(0,1,0),0,false,false).unwrap();
+    assert_eq!(show(&wb,"A3"),"12");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A2"),"12");
+    wb.paste_special(src,(0,3,0),1,true,false).unwrap();
+    set(&mut wb,"A1","4");
+    assert_eq!(show(&wb,"B4"),"16");
+    assert!(wb.paste_special(src,(0,1,0),1,false,false).is_err());
+    set(&mut wb,"C1","'=1+2");
+    wb.paste_special(Area{c1:2,c2:2,r2:0,..src},(0,5,1),0,false,false).unwrap();
+    assert_eq!(show(&wb,"B6"),"=1+2");
+}

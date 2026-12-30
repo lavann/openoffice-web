@@ -19,6 +19,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Paste special](calc/README.md#paste-special) with calculated values, linked
+  references, transpose, skip-empty handling or numeric operations.
+
 - Fit [logarithmic, exponential and power trendlines](calc/README.md#fit-a-chart-trendline)
   on column and line charts, with equations and sample counts.
 
