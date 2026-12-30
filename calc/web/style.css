@@ -361,6 +361,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 }
 #inputHelp[hidden], #inputHelp :empty { display: none; }
 #inputHelpText { white-space: pre-wrap; }
+#validationCopyBox { padding:7px 10px; border:1px solid #c3cdd3; border-radius:5px; }
+#validationCopyBox summary { color:#145b42; cursor:pointer; }
+#validationCopyBox label { display:inline-block; margin:8px 7px 0 0; }
+#validationCopySource { width:90px; }
+#validationCopyNote { margin:5px 0 0; overflow-wrap:anywhere; }
 #validationHelp { padding: 8px 10px; border: 1px solid #c3cdd3; border-radius: 4px; }
 #validationHelp summary { cursor: pointer; }
 #validationHelp label { display: block; margin-top: 6px; }

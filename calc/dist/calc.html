@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-PxEeoOSY8LbV0UFwJDs3GjFCbNdUx8O8qUzRvn52fKk=' 'wasm-unsafe-eval'; style-src 'sha256-DQYBsBkiIVuzd5Capk1+qE0UeZmQ4WljUa11XO/ihN0='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SuPG0ZvzgI8y4ct0u1tvVBwNTaShXlCCrSGoB6KHl/c=' 'wasm-unsafe-eval'; style-src 'sha256-vnVufKvjJGdMKAf/JXeNGESCNwGrOphE0skUUBD7W4M='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -368,6 +368,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 }
 #inputHelp[hidden], #inputHelp :empty { display: none; }
 #inputHelpText { white-space: pre-wrap; }
+#validationCopyBox { padding:7px 10px; border:1px solid #c3cdd3; border-radius:5px; }
+#validationCopyBox summary { color:#145b42; cursor:pointer; }
+#validationCopyBox label { display:inline-block; margin:8px 7px 0 0; }
+#validationCopySource { width:90px; }
+#validationCopyNote { margin:5px 0 0; overflow-wrap:anywhere; }
 #validationHelp { padding: 8px 10px; border: 1px solid #c3cdd3; border-radius: 4px; }
 #validationHelp summary { cursor: pointer; }
 #validationHelp label { display: block; margin-top: 6px; }
@@ -1655,6 +1660,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 <dialog id="validationDialog" aria-labelledby="validationTitle">
   <form method="dialog" id="validationForm">
     <strong id="validationTitle">Data validation</strong>
+    <details id="validationCopyBox">
+      <summary>Copy a rule from another cell</summary>
+      <label>Source cell <input id="validationCopySource" maxlength="12" autocomplete="off" spellcheck="false" placeholder="B2"></label>
+      <button id="validationLoad" type="button">Load rule</button>
+      <p id="validationCopyNote" role="status"></p>
+    </details>
     <label>Allow <select id="validationType">
       <option value="whole">Whole numbers</option>
       <option value="decimal">Decimal numbers</option>
@@ -12256,8 +12267,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return low && high ? {operator:'between',bound:low.bound,upper:high.bound} : null;
   }
 
-  $('validation').addEventListener('click', async () => {
-    await finishEdit();
+  let validationLoadId=0;
+  $('validation').addEventListener('click',()=>editValidation());
+  async function editValidation(source=null) {
+    const loadId=++validationLoadId;
+    if (!source) await finishEdit();
     const dialog = $('validationDialog'), type = $('validationType'), list = $('validationList');
     const min = $('validationMin'), max = $('validationMax'), status = $('validationStatus');
     const comparison = $('validationComparison');
@@ -12275,7 +12289,27 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const firstDate = $('validationFirstDate'), lastDate = $('validationLastDate');
     const firstTime = $('validationFirstTime'), lastTime = $('validationLastTime');
     const range = box(), target = sheet, version = documentVersion;
-    const current = cellDetails(sel.r, sel.c).validation;
+    const current = source ? cellDetails(source.r,source.c).validation : cellDetails(sel.r, sel.c).validation;
+    const copyBox=$('validationCopyBox'),copyCell=$('validationCopySource');
+    const load=$('validationLoad'),copyNote=$('validationCopyNote');
+    if (!source) {
+      copyBox.open=false;
+      copyCell.value='';
+      copyNote.textContent='';
+      load.disabled=false;
+    }
+    if (source) {
+      if (!current) throw new Error('This cell has no validation rule.');
+      if (!customValidation(current) && !numericValidationCriteria(current.rule) &&
+          !textLengthCriteria(current.rule) && !current.entries?.length &&
+          !validityRangeAddress(current.rule) && !validityListName(current.rule)) {
+        throw new Error('This rule cannot be edited here.');
+      }
+      const listSource=validityRangeAddress(current.rule);
+      if (isRelativeList(listSource) && !validityRange(current,range.r1,range.c1,true)) {
+        throw new Error('The copied list would refer outside the worksheet.');
+      }
+    }
     allowEmpty.checked = current?.allowEmpty ?? true;
     listDisplay.value = current?.listDisplay || 'unsorted';
     alertMode.value = current?.mode || 'stop';
@@ -12313,7 +12347,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const [minimum, maximum] = workbookLimits
       ? await Promise.all(workbookLimits.values.map(limit => validationBoundLabel(limit, base, range)))
       : [limits?.[1] || '', limits?.[2] || ''];
-    if (version !== documentVersion || target !== sheet) return;
+    if (version !== documentVersion || target !== sheet || loadId!==validationLoadId || (source && !dialog.open)) return;
     min.value = length ? (maximumLength() ? '' : length.values[0]) : minimum;
     max.value = length ? (maximumLength() ? length.values[0] : length.values[1]) : maximum;
     firstDate.value = dates?.first.iso || '';
@@ -12495,9 +12529,30 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       await refresh();
       if (target === sheet && version === documentVersion) say(rule ? 'Applied validation.' : 'Removed validation.');
     };
+    load.onclick=async()=>{
+      if (load.disabled) return;
+      const addr=copyCell.value.trim();
+      try {
+        if (!/^\$?[a-z]{1,3}\$?[1-9]\d*$/i.test(addr)) throw new Error('Enter one cell on this sheet, such as B2.');
+        const cell=localRange(addr,target);
+        load.disabled=true;
+        $('validationForm').inert=true;
+        await editValidation(cell);
+        if (!dialog.open || target!==sheet || version!==documentVersion) return;
+        copyNote.textContent='Loaded '+addr.toUpperCase()+'. Relative references follow the destination. Review the settings and choose Apply.';
+      } catch(error) {copyNote.textContent=error.message;}
+      finally {
+        $('validationForm').inert=false;
+        load.disabled=false;
+        if (dialog.open) copyCell.focus();
+      }
+    };
+    copyCell.onkeydown=e=>{
+      if (e.key==='Enter') {e.preventDefault();e.stopPropagation();load.click();}
+    };
     say('Editing validation for ' + nameBox.value + '.');
-    dialog.showModal();
-  });
+    if (!dialog.open) dialog.showModal();
+  }
 
   // Measure the same formatted text as the grid in bounded batches. Canvas
   // measurements are in CSS pixels, independent of the current sheet zoom.

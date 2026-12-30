@@ -920,9 +920,17 @@ cell follows its actual destination row. A formula range that would split
 across filtered rows prevents the move. Use Copy when the source itself
 contains filtered rows. Manual row hiding is separate from filtering.
 
+## Copy a validation rule
+
+Select the destination and open **Validation → Copy a rule from another
+cell**. Enter an address on this sheet and choose **Load rule**. Review
+the translated limits, list or formula, guidance and error settings.
+**Apply** copies the rule to the selection without moving values, formulas
+or formatting. **Cancel** leaves the destination unchanged.
+
 ## Review invalid data
 
-Select a range and choose **Cells → Review** or press **Ctrl+Alt+V**.
+Select a range and choose the **Review invalid data** icon in **Cells** or press **Ctrl+Alt+V**.
 Choose a result and press **Enter** to jump to it. Correct the value and
 reopen the review to check the same range again. A new selection sets a
 new range. The review checks visible cells, including required blanks, in

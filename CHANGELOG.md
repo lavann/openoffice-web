@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Copy a validation rule from another cell](calc/README.md#copy-a-validation-rule)
+  without replacing the contents of the destination.
+
 - [Turn a simple validation formula into a numeric rule](calc/README.md#share-a-numeric-comparison-with-openoffice)
   for sharing with OpenOffice. Preview the comparison before applying it.
 
