@@ -5306,3 +5306,27 @@ fn financial_quotes_and_schedules_recalculate() {
     set(&mut wb,"B2","=FVSCHEDULE(100;{0.1;0.2})");
     assert_eq!(show(&wb,"B2"),"132");
 }
+
+#[test]
+fn normal_probability_roundtrip_and_tails() {
+    let mut wb=Workbook::new();
+    for (expr,expected) in [
+        ("=NORMDIST(10;10;2;1)",0.5),("=NORMSINV(0.975)",1.959963984540054),
+        ("=NORMSDIST(-8)",6.22096057427178e-16),("=ERFC(5)",1.537459794428035e-12),
+        ("=LOGINV(LOGNORMDIST(2;0;1);0;1)",2.0),("=WEIBULL(3;2;3;1)",1.0-(-1.0f64).exp())
+    ] {
+        set(&mut wb,"A1",expr);
+        let calc_engine::value::Value::Num(value)=wb.value_at(0,0,0) else {panic!("{expr}")};
+        assert!((value-expected).abs()<expected.abs()*1e-12,"{expr} = {value}");
+    }
+}
+
+#[test]
+fn standard_normal_uses_openformula_legacy_tokens() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","=NORMSINV(NORMSDIST(1))");
+    let data=ods::save(&wb);
+    let xml=zip::Zip::open(&data).unwrap().read("content.xml",100000).unwrap().unwrap();
+    assert!(String::from_utf8(xml).unwrap().contains("LEGACY.NORMSINV(LEGACY.NORMSDIST("));
+    assert_eq!(ods::load(&data).unwrap().wb.input_text(0,0,0),"=NORMSINV(NORMSDIST(1))");
+}

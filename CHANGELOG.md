@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Calculate normal and lognormal probabilities and quantiles, error functions,
+  confidence intervals, exponential distributions and Weibull distributions.
 - Calculate fractional dollar quotes, investment returns, discounted securities,
   Treasury bills, simple loan interest and scheduled future values.
 - Calculate AVERAGEA, MINA, MAXA, STDEVA, STDEVPA, VARA, VARPA and
