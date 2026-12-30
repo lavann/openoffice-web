@@ -307,6 +307,18 @@ Undo removes the result in one step. Use 2–32 same-size ranges and at most
 10,000 results from 100,000 source cells. This combines by position.
 It does not match row or column labels.
 
+## Refresh a linked ODS range
+
+In a workbook with a saved area link, choose **Linked data → Refresh range**.
+Check the source range and destination, select a local ODS file and choose
+**Read file and refresh**. Only the calculated values move into the destination.
+Undo restores the previous values. The source file must be chosen again
+for each refresh. No embedded URL is opened.
+
+This handles fixed-size ranges of up to 100,000 cells from one local ODS
+up to 32 MiB. Use a destination without structural edits, merges, formulas
+or validations. Automatic updates, DDE and remote URL retrieval stay off.
+
 ## Review tracked cell changes
 
 Open an ODS workbook with pending cell edits. **Review → Changes**

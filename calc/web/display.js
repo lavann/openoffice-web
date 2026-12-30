@@ -135,7 +135,7 @@ const CalcDisplay = (() => {
   async function readSheet(table, pause) {
     const rows = [], columns = [], merges = [], rowStyles = [];
     const cellCharts = new Map();
-    const objects = [], pictures = [];
+    const objects = [], pictures = [], links = [];
     for (const node of [...all(table, 'draw', 'object'), ...all(table, 'draw', 'image')]) {
       const image = is(node,'draw','image');
       const frame = node.parentElement;
@@ -193,6 +193,16 @@ const CalcDisplay = (() => {
               }
             }
             const next = Math.min(maxCols, c + repeat(cell, 'columns', maxCols));
+            const link = elements(cell).find(part => is(part, 'table', 'cell-range-source'));
+            if (link && end === rowIndex + 1 && next === c + 1) {
+              const name = attr(link, 'table', 'name');
+              const height = Number(attr(link, 'table', 'last-row-spanned') || 1);
+              const width = Number(attr(link, 'table', 'last-column-spanned') || 1);
+              if (name && Number.isInteger(height) && Number.isInteger(width) && height > 0 && width > 0 &&
+                  rowIndex + height <= maxRows && c + width <= maxCols && width * height <= 100000) {
+                links.push({ name, r: rowIndex, c, height, width });
+              }
+            }
             const style = attr(cell, 'table', 'style-name');
             const validation = attr(cell, 'table', 'content-validation-name');
             const code = attr(cell, 'office', 'currency');
@@ -236,7 +246,7 @@ const CalcDisplay = (() => {
       }
     }
     await readEntries(table);
-    return { name: attr(table, 'table', 'name'), printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects, pictures };
+    return { name: attr(table, 'table', 'name'), printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects, pictures, links };
   }
 
   function readFreeze(settings) {

@@ -14,6 +14,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Refresh a saved linked range](calc/README.md#refresh-a-linked-ods-range)
+  using a local workbook chosen for that one update.
 - [Download an Excel copy](calc/README.md#download-an-excel-copy) with
   supported live formulas or a separate values-only export.
 - [Review tracked ODS cell changes](calc/README.md#review-tracked-cell-changes),

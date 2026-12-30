@@ -239,6 +239,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .swatch input::-webkit-color-swatch-wrapper { padding: 0; }
 .swatch input::-webkit-color-swatch { border: 1px solid #0002; }
 .author { padding: 20px; border: 1px solid #c4d4cc; border-radius: 14px; color: #20362c; width: min(610px, 95vw); max-height: 94dvh; box-shadow: 0 12px 50px #122b2130; }
+#areaChoice, #areaFile { max-width: 100%; display: block; margin-top: 5px; }
+#areaForm footer { flex-wrap: wrap; }
 #reviewChoice { max-width: 100%; }
 #reviewDetails { color: #446459; overflow-wrap: anywhere; }
 #reviewValues { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; padding: 12px; background: #f3f7f5; }

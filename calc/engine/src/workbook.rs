@@ -1217,6 +1217,47 @@ impl Workbook {
         self.sheets.iter().position(|s| s.name.to_lowercase() == lower).map(|i| i as u16)
     }
 
+    // Explicitly selected local workbook. Snapshot results only, never formula
+    // text or a new link. Stage the complete transfer before the first write.
+    pub fn refresh_link(&mut self, dest:Area, from:&Workbook, source:Area) -> Result<usize,String> {
+        self.check_editable(dest.sheet,dest.r2,dest.c2)?;
+        self.check_array_edit(dest)?;
+        if source.r2<source.r1 || source.c2<source.c1 || dest.r2<dest.r1 || dest.c2<dest.c1
+            || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.sheet as usize>=from.sheets.len()
+            || dest.r2-dest.r1!=source.r2-source.r1 || dest.c2-dest.c1!=source.c2-source.c1 {
+            return Err("The source and destination must have the same dimensions.".into());
+        }
+        let count=u64::from(dest.r2-dest.r1+1)*u64::from(dest.c2-dest.c1+1);
+        if count>100_000 || self.merged_ranges(dest.sheet).iter().any(|m|areas_overlap(*m,dest))
+            || self.line_ops.iter().any(|op|op.sheet==dest.sheet) {
+            return Err("Refresh up to 100,000 unmerged cells before structural edits.".into());
+        }
+        let mut values=Vec::with_capacity(count as usize);
+        for r in 0..=source.r2-source.r1 {
+            for c in 0..=source.c2-source.c1 {
+                let (row,col)=(dest.r1+r,dest.c1+c);
+                if matches!(self.cell(dest.sheet,row,col),Some(Cell::Formula(_))) {
+                    return Err("The linked destination contains formulas. Nothing changed.".into());
+                }
+                let input=from.value_at(source.sheet,source.r1+r,source.c1+c);
+                let cell=match input {
+                    Value::Num(n) if n.is_finite()=>Some(Cell::Num(n,Fmt::General)),
+                    Value::Bool(b)=>Some(Cell::Num(if b {1.0}else{0.0},Fmt::Bool)),
+                    Value::Text(t)=>Some(Cell::Text(t)),
+                    Value::Empty=>None,
+                    _=>return Err("The linked range contains an error. Nothing changed.".into()),
+                };
+                values.push((row,col,cell));
+            }
+        }
+        for (row,col,cell) in values {
+            self.record(dest.sheet,row,col);
+            self.store(dest.sheet,row,col,cell);
+            self.pending.push((dest.sheet,row,col));
+        }
+        Ok(self.finish_changes(Step::Cells))
+    }
+
     pub fn review_edit(&mut self, index: usize, accept: bool) -> Result<usize,String> {
         let record = self.tracked_edits.get(index).ok_or("No such pending change.")?;
         let (sheet,row,col) = (record.sheet,record.row,record.col);
