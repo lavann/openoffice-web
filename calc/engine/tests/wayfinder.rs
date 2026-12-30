@@ -5440,3 +5440,14 @@ fn integer_order_bessel_values_and_recurrence() {
         assert!((v-expected).abs()<1e-11,"{expr} = {v}");
     }
 }
+
+#[test]
+fn units_and_currency_are_distinct_and_thai_text_is_typed(){
+    let mut wb=Workbook::new();
+    for (expr,expected) in [(r#"=CONVERT_ADD(2;"km";"m")"#,"2000"),
+        (r#"=CONVERT(1;"EUR";"DEM")"#,"1.95583"),(r#"=EUROCONVERT(1;"EUR";"DEM")"#,"1.96"),
+        (r#"=CONVERT_ADD(5;"kg";"m")"#,"Err:502"),("=BAHTTEXT(-21)","ลบยี่สิบเอ็ดบาทถ้วน")] {
+        set(&mut wb,"A1",expr);
+        assert_eq!(show(&wb,"A1"),expected,"{expr}");
+    }
+}

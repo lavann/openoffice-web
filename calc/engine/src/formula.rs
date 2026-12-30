@@ -68,6 +68,8 @@ funcs! {
     HypGeomDist => "HYPGEOMDIST", NegBinomDist => "NEGBINOMDIST", Poisson => "POISSON",
     Prob => "PROB", Multinomial => "MULTINOMIAL", SeriesSum => "SERIESSUM",
     ChiTest => "CHITEST", FTest => "FTEST", TTest => "TTEST", ZTest => "ZTEST",
+    Convert => "CONVERT", ConvertAdd => "CONVERT_ADD", EuroConvert => "EUROCONVERT",
+    BahtText => "BAHTTEXT",
     BesselI => "BESSELI", BesselJ => "BESSELJ", BesselK => "BESSELK", BesselY => "BESSELY",
     Gamma => "GAMMA", GammaLn => "GAMMALN", GammaDist => "GAMMADIST", GammaInv => "GAMMAINV",
     ChiDist => "CHIDIST", ChiInv => "CHIINV", ChiSqDist => "CHISQDIST", ChiSqInv => "CHISQINV",
@@ -192,6 +194,9 @@ pub fn func_by_name(upper: &str) -> Option<F> {
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETBESSELJ" => Some(F::BesselJ),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETBESSELK" => Some(F::BesselK),
         "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETBESSELY" => Some(F::BesselY),
+        "ORG.OPENOFFICE.CONVERT" => Some(F::Convert),
+        "COM.MICROSOFT.BAHTTEXT" => Some(F::BahtText),
+        "COM.SUN.STAR.SHEET.ADDIN.ANALYSIS.GETCONVERT" => Some(F::ConvertAdd),
         "LEGACY.NORMSDIST" => Some(F::NormSDist),
         "LEGACY.NORMSINV" => Some(F::NormSInv),
         "ZGZ" => Some(F::Rri),
@@ -990,6 +995,8 @@ impl<'a> Parser<'a> {
             let upper = word.to_ascii_uppercase();
             let function = if self.odf && upper == "ISOWEEKNUM" {
                 Some(F::WeekNum)
+            } else if self.odf && upper == "CONVERT" {
+                Some(F::ConvertAdd)
             } else if self.odf && upper == "DURATION" {
                 Some(F::BondDuration)
             } else if self.odf && upper == "WEEKNUM" {
@@ -1243,9 +1250,12 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
         Expr::Func(F::Years, args) if odf => print_call("ORG.OPENOFFICE.YEARS", args, odf, names, out),
         Expr::Func(F::ErrorType, args) if odf => print_call("ORG.OPENOFFICE.ERRORTYPE", args, odf, names, out),
         Expr::Func(F::Rot13, args) if odf => print_call("ORG.OPENOFFICE.ROT13", args, odf, names, out),
+        Expr::Func(F::Convert, args) if odf => print_call("ORG.OPENOFFICE.CONVERT", args, odf, names, out),
+        Expr::Func(F::BahtText, args) if odf => print_call("COM.MICROSOFT.BAHTTEXT", args, odf, names, out),
         Expr::Func(F::NormSDist, args) if odf => print_call("LEGACY.NORMSDIST", args, odf, names, out),
         Expr::Func(F::NormSInv, args) if odf => print_call("LEGACY.NORMSINV", args, odf, names, out),
         Expr::Func(F::Rri, args) if odf => print_call("ZGZ", args, odf, names, out),
+        Expr::Func(F::ConvertAdd, args) if odf => print_call("CONVERT", args, odf, names, out),
         Expr::Func(F::Duration, args) if odf => print_call("PDURATION", args, odf, names, out),
         Expr::Func(F::BondDuration, args) if odf => print_call("DURATION", args, odf, names, out),
         Expr::Func(F::WeekNumAdd, args) if odf => print_call("WEEKNUM", args, odf, names, out),

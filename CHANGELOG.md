@@ -18,6 +18,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Convert ASCII and katakana widths, extract byte-oriented text, apply ROT13,
   and create formatted text with FIXED and US-dollar DOLLAR.
+- Convert supported engineering units and fixed euro currencies using
+  separate CONVERT and CONVERT_ADD paths, plus EUROCONVERT and BAHTTEXT.
 - Evaluate the four integer-order Bessel functions using bounded series and
   integral evaluation for orders through 512 and absolute arguments through 4,096.
 - Calculate coupon schedules, bond prices and yields, duration, accrued
