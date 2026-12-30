@@ -84,9 +84,11 @@ Deleting a complete scenario range is refused.
 [Individual cell shifts](../calc/README.md#insert-and-delete-individual-cells)
 move the selected strip and its references. A range spanning unaffected
 rows or columns keeps its address. The implementation caps the strip at
-100,000 cells, refuses several structured overlaps and does not remap chart
-source definitions. Use whole rows or columns when these objects depend
-on the moved cells.
+100,000 cells and refuses several structured overlaps. Tested shifts move
+workbook names, chart labels, categories and series ranges, and
+[cell-anchored pictures](../calc/README.md#move-pictures-with-their-cells).
+A newly inserted picture needs its anchor until saved. Repeated drawing
+templates and moves that would split a range still need care.
 
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
@@ -327,8 +329,14 @@ text page field before their first save. Configure the axes before choosing
 the page filter. Changes to totals and fields undo with the report.
 [Go to](../calc/README.md#locate-a-pivot-report) selects a report on its
 worksheet. On-screen borders and total emphasis do not replace explicit
-cell formatting. Arbitrary nesting, new multi-measure designs and exact
-visual matching remain open.
+cell formatting.
+
+[Multiple measures](../calc/README.md#show-multiple-measures) can appear
+inside up to two category fields on each axis. Use two to eight distinct
+source fields. The native check covered two measures, with Data innermost
+on rows or columns. Combining this editor with page filters, subtotals,
+filter headings, value sorting or interleaved Data still needs work.
+Exact visual matching remains open.
 
 ## Charts
 
@@ -441,8 +449,10 @@ trip.
 [Validation previews](../calc/README.md#paste-into-validated-cells)
 check the proposed block before writing, including recalculated values,
 live bounds and list entries. A regular worksheet copy preserves translated
-formulas. Cut, filtered transfers and Paste Special into validated areas
-have restrictions. The [value picker](../calc/README.md#choose-an-allowed-value)
+formulas. Copying a filtered block into validated cells skips filtered
+rows before checking the values. For [filtered destinations](../calc/README.md#paste-into-filtered-rows)
+select enough visible rows for whole blocks. Cut and Paste Special into
+validated areas remain restricted. The [value picker](../calc/README.md#choose-an-allowed-value)
 filters suggestions and preserves formula-like text. Selection guidance
 and error alerts have separate visibility settings.
 

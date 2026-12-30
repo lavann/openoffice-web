@@ -30,9 +30,10 @@ scenario authoring, formula view and calculation previews.
 The [structural editing, pivot and validation checks](docs/calc-workflows.md#structural-editing-pivot-layouts-and-validation)
 cover individual cell shifts, moving scenario inputs, nested pivot layouts,
 saved grand totals, page filters, and worksheet copies into validated cells.
-The next checks are how these features combine with named ranges, chart
-sources, multiple pivot measures, cut and filtered transfers, and screen
-readers. Keep the original 80 examples separate from desktop parity.
+The [next comparisons](docs/calc-workflows.md#dependent-objects-measures-and-filtered-selections)
+cover moving names, chart sources and pictures, combining measures on
+nested axes, pasting through filters and spoken input guidance. These
+extend the original 80 examples. Desktop parity is still open.
 
 ## Stages
 
@@ -74,11 +75,12 @@ stored values, recalculation differences and exclusions for each dated build.
 | Area | What remains | Tested behaviour |
 | --- | --- | --- |
 | Display | Broader custom number formats and desktop layout fidelity | [Formatting and conditional rules](docs/calc-compatibility.md#display-and-formatting) |
-| Editing | Shifts through chart sources, named ranges and other dependent objects. Saving with unparsed formulas | [Structural edits](docs/calc-compatibility.md#structural-edits) |
+| Editing | Repeated drawing templates, structured overlaps and saving with unparsed formulas | [Structural edits](docs/calc-compatibility.md#structural-edits) |
 | Calculation | More array expressions, computed addresses and iteration cases | [Formulas](docs/calc-compatibility.md#formulas-and-arrays) · [Iteration](docs/calc-compatibility.md#iteration) |
-| Data | Nested multi-measure authoring, filtered transfers and native custom validation interoperability | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
+| Data | Combining measures with subtotals and page filters, cut into validated ranges and native custom validation | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
 | Charts | Broader per-point editing beyond fill colour and further trendline options | [Linked charts](docs/calc-compatibility.md#charts) |
 | Files | Wider Excel workbook support and encrypted documents | [Excel import](#excel-import) |
+| Accessibility | More readers, listening tests and repeated speech on grid re-entry | [Orca results](docs/calc-workflows.md#screen-reader-verification) |
 | Performance | Synchronous XML parsing and broader browser coverage | [Browser measurements](docs/calc-compatibility.md#browser-performance) |
 
 ## Excel import
