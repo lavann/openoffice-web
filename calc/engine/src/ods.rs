@@ -6192,10 +6192,15 @@ pub fn set_chart_kind<'a>(original: impl Into<Option<&'a Original>>, wb: &mut Wo
 
 pub fn set_point_fill(original:Option<&Original>, wb:&mut Workbook, sheet:u16, object:&str,
     series:u32, point:u32, fill:&str) -> Result<usize,String> {
+    set_point_appearance(original,wb,sheet,object,series,point,fill,None)
+}
+
+pub fn set_point_appearance(original:Option<&Original>,wb:&mut Workbook,sheet:u16,object:&str,
+    series:u32,point:u32,fill:&str,border:Option<(&str,u32)>)->Result<usize,String>{
     wb.check_editable(sheet,0,0)?;
-    if fill.len()!=7 || !fill.starts_with('#') || !fill[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Choose an RGB colour.".into());
-    }
+    let rgb=|s:&str|s.len()==7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    if !rgb(fill) || border.is_some_and(|(c,_)| !rgb(c)) {return Err("Choose an RGB colour.".into());}
+    if border.is_some_and(|(_,width)|width>500) {return Err("Choose an outline up to 5 mm wide.".into());}
     let part=chart_part(object).ok_or("Invalid local chart path.")?;
     let bytes=read_chart(original,wb,object)?;
     let chart=read_linked_chart(&bytes)?;
@@ -6210,8 +6215,11 @@ pub fn set_point_fill(original:Option<&Original>, wb:&mut Workbook, sheet:u16, o
     }
     let mut test=ChartChanges::default();
     test.point_fills.insert((series,point),fill.to_string());
+    if let Some((colour,width))=border {
+        test.point_borders.insert((series,point),(colour.to_owned(),width));
+    }
     apply_point_fills(chart.xml.to_string(),&test)?;
-    wb.set_point_fill(part,series,point,fill);
+    wb.set_point_appearance(part,series,point,fill,border);
     Ok(0)
 }
 
@@ -6257,6 +6265,67 @@ fn point_body(body:&str, point:u32, style:&str) -> Result<String,String> {
     Ok(out)
 }
 
+fn point_style_key(body:&str,point:u32)->Result<Option<String>,String>{
+    let mut rd=Reader::new(body);
+    let mut next=0u32;
+    while let Some(event)=rd.next()? {
+        if let Ev::Start{name,attrs,empty}=event {
+            if name=="chart:data-point" {
+                next=next.saturating_add(xml::attr(attrs,"chart:repeated").and_then(|n|n.parse().ok()).unwrap_or(1));
+                if point<next {return Ok(xml::attr(attrs,"chart:style-name").map(|v|v.into_owned()));}
+            }
+            if !empty {rd.skip()?;}
+        }
+    }
+    Ok(None)
+}
+
+fn point_style_body(xml:&str,old:Option<&str>,fill:&str,border:Option<&(String,u32)>)->Result<String,String>{
+    let mut original="";
+    if let Some(style)=old {
+        let mut rd=Reader::new(xml);
+        while let Some(event)=rd.next()? {
+            if let Ev::Start{name:"style:style",attrs,empty}=event {
+                let begin=rd.pos();
+                if !empty {rd.skip()?;}
+                if xml::attr(attrs,"style:name").as_deref()==Some(style) {
+                    original=element_body(xml,begin,rd.pos(),empty);
+                    break;
+                }
+            }
+        }
+    }
+    let mut out=String::new();
+    let mut reader=Reader::new(original);
+    let mut attrs="";
+    let mut tail=original.len();
+    while let Some(event)=reader.next()? {
+        if let Ev::Start{name:"style:graphic-properties",attrs:a,empty}=event {
+            if !empty {return Err("This chart point has nested graphic properties.".into());}
+            let start=original[..reader.pos()].rfind('<').ok_or("Missing graphic style.")?;
+            out.push_str(&original[..start]);
+            tail=reader.pos();
+            attrs=a;
+            break;
+        }
+    }
+    if attrs.is_empty() && tail==original.len() && out.is_empty() && !original.contains("<style:graphic-properties") {
+        out.push_str(original);
+    }
+    start_tag("style:graphic-properties",attrs,&|key|matches!(key,"xmlns:draw"|"xmlns:svg"|"draw:fill"|"draw:fill-color")
+        || border.is_some() && matches!(key,"draw:stroke"|"svg:stroke-color"|"svg:stroke-width"|"draw:stroke-dash"),&mut out);
+    out.push_str(r#" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" draw:fill="solid""#);
+    attr("draw:fill-color",fill,&mut out);
+    if let Some((colour,width))=border {
+        attr("draw:stroke",if *width==0 {"none"}else{"solid"},&mut out);
+        attr("svg:stroke-color",colour,&mut out);
+        attr("svg:stroke-width",&format!("{}mm",*width as f64/100.0),&mut out);
+    }
+    out.push_str("/>");
+    out.push_str(&original[tail..]);
+    Ok(out)
+}
+
 fn apply_point_fills(xml:String,change:&ChartChanges)->Result<String,String>{
     if change.point_fills.is_empty(){return Ok(xml);}
     let chart=read_linked_chart(xml.as_bytes())?;
@@ -6268,12 +6337,17 @@ fn apply_point_fills(xml:String,change:&ChartChanges)->Result<String,String>{
         let inner=element_body(chart.xml,tag.open_end,tag.end,tag.empty);
         let mut body=inner.to_string();
         for (&(_,point),fill) in change.point_fills.range((n,0)..=(n,u32::MAX)) {
-            let name=names.entry(fill).or_insert_with(||{
+            let border=change.point_borders.get(&(n,point));
+            let old=point_style_key(inner,point)?;
+            let key=(fill,border,old.clone());
+            if !names.contains_key(&key) {
                 let mut name=format!("HartFill{}",&fill[1..]);
-                while chart.xml.contains(&name) {name.push('_');}
-                styles.push_str(&format!(r#"<style:style style:name="{name}" style:family="chart"><style:graphic-properties xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:fill="solid" draw:fill-color="{fill}"/></style:style>"#));
-                name
-            });
+                while chart.xml.contains(&name) || styles.contains(&name) {name.push('_');}
+                let properties=point_style_body(chart.xml,old.as_deref(),fill,border)?;
+                styles.push_str(&format!(r#"<style:style style:name="{name}" style:family="chart">{properties}</style:style>"#));
+                names.insert(key.clone(),name);
+            }
+            let name=&names[&key];
             body=point_body(&body,point,name)?;
         }
         if body!=inner {
@@ -8098,5 +8172,21 @@ mod chart_template_tests {
         assert!(!movable_template(&frame.replace("./Object%201","https://example.invalid/object")).unwrap());
         assert!(!movable_template(&frame.replace("draw:object ","draw:object-ole ")).unwrap());
         assert!(!movable_template(&frame.replace("draw:notify-on-update-of-ranges","draw:name")).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod chart_outline_tests {
+    use super::{point_style_body,point_style_key};
+    #[test]
+    fn point_outlines_keep_the_label_and_unrelated_graphic_settings() {
+        let run=r#"<chart:data-point chart:repeated="2"/><chart:data-point chart:style-name="p"/>"#;
+        assert_eq!(point_style_key(run,1).unwrap(),None);
+        let name=point_style_key(run,2).unwrap();
+        let source=r#"<style:style style:name="p"><style:chart-properties chart:data-label-number="value"/><style:graphic-properties draw:opacity="80%" svg:stroke-width="1mm"/></style:style>"#;
+        let xml=point_style_body(source,name.as_deref(),"#102030",Some(&("#123456".into(),85))).unwrap();
+        assert!(xml.contains("data-label-number=\"value\"") && xml.contains("opacity=\"80%\""));
+        assert_eq!(xml.matches("stroke-width").count(),1);
+        assert!(xml.contains("stroke-width=\"0.85mm\"") && xml.contains("stroke-color=\"#123456\""));
     }
 }

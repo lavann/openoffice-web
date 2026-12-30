@@ -2035,12 +2035,19 @@ pub unsafe extern "C" fn wb_chart_xml(ptr: *const u8, len: usize) -> i32 {
 /// The buffer contains the UTF-8 chart path and RGB colour on separate lines.
 #[no_mangle]
 pub unsafe extern "C" fn wb_point_fill(sheet:u32,series:u32,point:u32,ptr:*const u8,len:usize)->i32 {
-    let Some((path,fill))=input(ptr,len).split_once('\n') else {
+    let Some((path,settings))=input(ptr,len).split_once('\n') else {
         return count_or_error(Err("Choose a chart and a colour.".into()));
     };
     count_or_error(ORIGINAL.with(|original| {
         let sheet=u16::try_from(sheet).map_err(|_|"No such sheet.")?;
-        WB.with(|wb| ods::set_point_fill(original.borrow().as_ref(), &mut wb.borrow_mut(), sheet,path,series,point,fill))
+        let mut parts=settings.split('\n');
+        let fill=parts.next().unwrap_or_default();
+        let border=match (parts.next(),parts.next(),parts.next()) {
+            (None,None,None)=>None,
+            (Some(colour),Some(width),None)=>Some((colour,width.parse::<u32>().map_err(|_|"Choose a valid outline width.")?)),
+            _=>return Err("Invalid chart point options.".into()),
+        };
+        WB.with(|wb| ods::set_point_appearance(original.borrow().as_ref(), &mut wb.borrow_mut(), sheet,path,series,point,fill,border))
     }))
 }
 

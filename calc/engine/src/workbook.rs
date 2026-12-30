@@ -1055,6 +1055,7 @@ pub(crate) struct ChartChanges {
     pub source: Option<Area>,
     pub data_range: Option<Area>,
     pub point_fills: BTreeMap<(u32,u32), String>,
+    pub point_borders: BTreeMap<(u32,u32),(String,u32)>,
     pub series_ranges: BTreeMap<u32, ChartSeriesRange>,
     pub options: Option<ChartOptions>,
     pub series_layout: Option<ChartSeriesLayout>,
@@ -2684,9 +2685,12 @@ impl Workbook {
         inverse
     }
 
-    pub(crate) fn set_point_fill(&mut self, part: String, series:u32, point:u32, fill:&str) {
+    pub(crate) fn set_point_appearance(&mut self,part:String,series:u32,point:u32,fill:&str,border:Option<(&str,u32)>) {
         self.edit_chart(part, |change| {
             change.point_fills.insert((series,point), fill.to_owned());
+            if let Some((colour,width))=border {
+                change.point_borders.insert((series,point),(colour.to_owned(),width));
+            }
         });
     }
 
