@@ -9,11 +9,14 @@ reference. The documentation supplies the workflows and supporting evidence.
 
 ## Workflow coverage
 
-[71 of 80 selected workflows](docs/calc-workflows.md) have demonstrated examples
+[78 of 80 selected workflows](docs/calc-workflows.md) have demonstrated examples
 as of 30 December 2026. The checklist links recent changes to their native
 comparisons and records the remaining gaps. The score covers equally weighted
 tasks. Function coverage, file compatibility, visual fidelity and accessibility
-need separate checks.
+need separate checks. Two checklist items remain open, covering actual
+screen-reader use and comprehensive formula verification. The
+[function inventory](docs/calc-workflows.md#names-still-unmatched) lists
+101 unmatched names from the OpenOffice reference installation.
 
 ## Stages
 
