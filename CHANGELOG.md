@@ -45,6 +45,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Display fractional seconds](calc/README.md#show-elapsed-time)
+  in custom clock and elapsed-time codes.
+
 - [Show thousands, millions or billions](calc/README.md#display-large-numbers-in-thousands-or-millions)
   using trailing commas in custom number formats.
 

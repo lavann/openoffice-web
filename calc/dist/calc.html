@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uNDiMGSgyFw817uILvrWwYsfXKlpjfTJG3Sm6qbU6Ks=' 'wasm-unsafe-eval'; style-src 'sha256-DpnSIBKCjP7Ge9Eh4S7pgCLFl2UBpa4sqG/5hEyiooc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-B032VOkIqxEtH+5uUSeOrtOoBPOiP+MuqnAQ8iaiK7k=' 'wasm-unsafe-eval'; style-src 'sha256-DpnSIBKCjP7Ge9Eh4S7pgCLFl2UBpa4sqG/5hEyiooc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1332,7 +1332,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <h2 id="formatTitle">Format cells <small id="formatRange"></small></h2>
     <div id="codeBox" hidden>
       <label>Format code <input name="code" maxlength="256" type="text" spellcheck="false" autocomplete="off" placeholder='#,##0.00 "kg"'></label>
-      <p>Try 00000, 0.0%, 0.0,, "M", # ?/?, DD/MM/YYYY, HH:MM, [HH]:MM:SS or 0.00E+00. Put literal text in quotes.</p>
+      <p>Try 00000, 0.0%, 0.0,, "M", # ?/?, DD/MM/YYYY, HH:MM, [HH]:MM:SS.000 or 0.00E+00. Put literal text in quotes.</p>
       <p id="fractionNote" role="status" hidden>OpenOffice 4.1.17 may replace the fixed denominator with a variable one. The stored number stays the same.</p>
       <p role="status" id="codeError"></p>
     </div>
@@ -1955,7 +1955,8 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
             (/^S/i.test(elapsed[1]) && /[MS]/i.test(rest))) fail('Put the largest elapsed unit first.');
       }
       const percent = pattern.includes('%');
-      if ((date || time) && /[0#%]/.test(pattern)) fail('Use date and clock fields separately from number placeholders.');
+      const clockPattern=pattern.replace(/(?:\[S{1,2}\]|S{1,2})\.0{1,6}(?!0)/gi,'S');
+      if ((date || time) && /[0#%]/.test(clockPattern)) fail('Use up to six decimal places after seconds. Keep other numeric placeholders separate.');
       const type = date ? 'date' : time ? 'time' : percent ? 'percentage' : 'number';
       const node = make('number:' + type + '-style', { 'style:name': name + (index ? '_' + index : '') });
       if (elapsed) set(node,'number:truncate-on-overflow','false');
@@ -1977,9 +1978,12 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
         if (elapsed && i===start) {
           const unit=elapsed[1].toUpperCase();
           const field={H:'hours',M:'minutes',S:'seconds'}[unit[0]];
-          node.append(make('number:'+field,{'number:style':unit.length===2?'long':'short'}));
+          const digits=field==='seconds' && /^\.(0{1,6})/.exec(rest.slice(elapsed[0].length));
+          const properties={'number:style':unit.length===2?'long':'short'};
+          if (digits) properties['number:decimal-places']=digits[1].length;
+          node.append(make('number:'+field,properties));
           clock=true;
-          i+=elapsed[0].length;
+          i+=elapsed[0].length+(digits?digits[0].length:0);
           continue;
         }
         if (parts[i].text !== undefined) { text += parts[i++].text; continue; }
@@ -2033,8 +2037,10 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
           const attrs = {};
           if (initial !== 'A') attrs['number:style'] = (initial === 'Y' || unit.length > 2 ? unit.length === 4 : unit.length === 2) ? 'long' : 'short';
           if (field === 'month' && unit.length >= 3) attrs['number:textual'] = true;
+          const digits=field==='seconds' && /^\.(0{1,6})/.exec(rest.slice(unit.length));
+          if (digits) attrs['number:decimal-places']=digits[1].length;
           node.append(make('number:' + field, attrs));
-          i += unit.length;
+          i += unit.length+(digits?digits[0].length:0);
           continue;
         }
         if (!/^[ %£€$¥:+/().\-]/.test(rest)) fail('Quote literal text. Use 0 for decimals, for example #,##0.00 "kg".');
