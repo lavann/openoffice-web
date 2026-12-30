@@ -1160,14 +1160,21 @@
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
     if (comment) label.push('Comment ' + comment);
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
-    const cell = $('activeRow').firstElementChild;
     const id = 'cell-' + sheet + '-' + r + '-' + c;
+    // Chromium and AT-SPI may retain the physical indices of a reused
+    // accessible object. Build a new row with its final coordinates before
+    // exposing it. Keep the same object for edits and selection extensions.
+    const previous = $('activeRow');
+    const moved = previous.firstElementChild.id !== id;
+    const row = moved ? previous.cloneNode(true) : previous;
+    const cell = row.firstElementChild;
     scroller.setAttribute('aria-label', info.sheets[sheet].name + ' worksheet');
-    $('activeRow').setAttribute('aria-rowindex', String(r + 1));
+    row.setAttribute('aria-rowindex', String(r + 1));
     cell.id = id;
     cell.setAttribute('aria-colindex', String(c + 1));
     cell.setAttribute('aria-label', label.join('. '));
     cell.setAttribute('aria-readonly', String(cellLocked()));
+    if (moved) previous.replaceWith(row);
     scroller.setAttribute('aria-activedescendant', id);
     announceCell(label.join('. '));
   }

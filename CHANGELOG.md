@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Refresh the accessible grid coordinates when moving between cells so
+  returning from the sheet tabs retains the active column and row.
+
 - Restore keyboard focus after in-cell editing and announce the current
   address, value, formula, selection and locked state to screen readers.
 - Keep a pending F2 edit from appending a replacement to the old value
