@@ -1475,8 +1475,24 @@ pub unsafe extern "C" fn wb_check_range_members(
 /// Returns usable validation list choices as display labels and editable values.
 #[no_mangle]
 pub extern "C" fn wb_range_list_choices(sheet: u32, source: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i32 {
+    list_suggestions(sheet, area(source, r1, c1, r2, c2), "", 500)
+}
+
+/// Search the full live range on demand. One extra match tells the picker
+/// when to ask for a narrower search, without building a million options.
+///
+/// # Safety
+/// The query must be a readable UTF-8 buffer of len bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_range_list_search(sheet: u32, source: u32, r1: u32, c1: u32,
+    r2: u32, c2: u32, ptr: *const u8, len: usize) -> i32
+{
+    list_suggestions(sheet, area(source, r1, c1, r2, c2), input(ptr, len), 10_001)
+}
+
+fn list_suggestions(sheet: u32, source: Area, term: &str, limit: usize) -> i32 {
     count_or_error(WB.with(|w| {
-        let choices = w.borrow().range_list_choices(sheet as u16, area(source, r1, c1, r2, c2))?;
+        let choices = w.borrow().range_list_choices(sheet as u16, source, term, limit)?;
         let mut text = String::from("[");
         for (index, (input, label)) in choices.iter().enumerate() {
             if index > 0 { text.push(','); }

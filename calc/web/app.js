@@ -1522,7 +1522,10 @@
   $('inspectCell').onclick=inspectCell;
   $('cellInfoClose').onclick=()=>cellInfo.close();
   cellInfo.onclose=()=>{
-    if (document.activeElement!==scroller) scroller.focus();
+    // The close event can arrive after the next keyboard action. Keep
+    // focus if the user has already moved to the name box or another tool.
+    const active=document.activeElement;
+    if (active===document.body || active===$('inspectCell')) scroller.focus();
   };
 
   const summaryNames = ['Sum','Numbers','Average','Minimum','Maximum','Populated cells','Errors'];
@@ -3979,24 +3982,83 @@
   function chooseAllowed() {
     if (!info || editing || $('pickAllowed').hidden || cellLocked() || allowedDialog.open) return;
     const version=documentVersion, owner=sheet, {r,c}=sel, request=activeRequest;
-    const fixed = !!cellDetails(r,c).validation?.entries?.length;
+    const validation=cellDetails(r,c).validation;
+    const fixed=!!validation?.entries?.length;
     const source = Array.from($('allowedValues').options);
     if (!source.length) return;
     $('allowedTitle').textContent = 'Choose a value for ' + cellLabel(r,c);
     const filter = $('allowedFilter');
     filter.value = '';
-    filter.oninput = () => {
-      const needle = filter.value.toLocaleLowerCase();
-      const found = source.filter(item => item.label.toLocaleLowerCase().includes(needle));
-      choices.replaceChildren(...found.map(item => new Option(item.label,item.value)));
-      const current = found.findIndex(o => o.value===fbar.value);
-      choices.selectedIndex = current >= 0 ? current : found.length ? 0 : -1;
-      $('allowedApply').disabled = !found.length;
-      $('allowedCount').textContent = found.length + ' of ' + source.length +
-        (source.length===500 && !fixed ? ' suggestions. Type other entries directly.' : ' choices');
+    const range=!fixed && source.length===500 && validityRange(validation,r,c,true);
+    const paging=$('allowedPaging'), previous=$('allowedPrevious'), next=$('allowedNext');
+    const count=$('allowedCount'), apply=$('allowedApply');
+    let offset=0, results=[], generation=0, limited=false, timer;
+    function render() {
+      const page=results.slice(offset,offset+500);
+      choices.replaceChildren(...page.map(item=>new Option(item.label,item.value)));
+      const current=page.findIndex(o=>o.value===fbar.value);
+      choices.selectedIndex=current>=0 ? current : page.length ? 0 : -1;
+      apply.disabled=!page.length;
+      paging.hidden=results.length<=500;
+      previous.disabled=offset===0;
+      next.disabled=offset+500>=results.length;
+      const shown=results.length ? (offset+1)+'–'+(offset+page.length)+' of '+results.length : '0';
+      count.textContent=shown+' choices'+(limited ? '. More matches available. Refine your search.' : '');
+    }
+    function step(amount) {
+      offset+=amount;
+      render();
+      choices.focus();
+    }
+    previous.onclick=()=>step(-500);
+    next.onclick=()=>step(500);
+    async function search(term, id) {
+      const active=()=>id===generation && request===activeRequest && version===documentVersion &&
+        allowedDialog.open && allowedDialog.onclose===cancel;
+      if (!active()) return;
+      try {
+        const response=await send('wb_range_list_search',enc.encode(term),owner,range.source,range.r,range.c,
+          range.r+range.height-1,range.c+range.width-1);
+        if (!active()) return;
+        if (response.result<0) throw new Error(response.text);
+        const items=JSON.parse(response.text);
+        limited=items.length>10000;
+        if (limited) items.length=10000;
+        sortChoices(items,validation);
+        results=items.map(([value,label])=>({value,label}));
+        render();
+      } catch(error) {
+        if (active()) count.textContent=error.message;
+      }
+    }
+    function cancel() {
+      clearTimeout(timer);
+      generation++;
+    }
+    allowedDialog.onclose=cancel;
+    filter.oninput=()=>{
+      cancel();
+      offset=0;
+      const term=filter.value, id=generation;
+      if (range) {
+        choices.replaceChildren();
+        paging.hidden=apply.disabled=true;
+        count.textContent='Searching the source range…';
+        timer=setTimeout(()=>search(term,id),term ? 100 : 0);
+      } else {
+        const needle=term.toLocaleLowerCase();
+        results=source.filter(item=>item.label.toLocaleLowerCase().includes(needle));
+        render();
+      }
     };
     filter.oninput();
     filter.onkeydown = e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        allowedDialog.close();
+        return;
+      }
       if (e.key === 'ArrowDown') { e.preventDefault(); choices.focus(); }
     };
     $('allowedForm').onsubmit = async e => {
@@ -4022,6 +4084,12 @@
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); $('allowedForm').requestSubmit(); }
   };
 
+  function sortChoices(options,validation) {
+    if (validation.listDisplay!=='sorted-ascending') return;
+    const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+    options.sort((a,b)=>collator.compare(a[1],b[1]));
+  }
+
   function showValidationChoices(validation, row, column, request) {
     const list = $('allowedValues');
     list.replaceChildren();
@@ -4029,10 +4097,7 @@
     if (!validation || validation.listDisplay === 'no') return;
     const populate = options => {
       if (request !== activeRequest) return;
-      if (validation.listDisplay === 'sorted-ascending') {
-        const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-        options.sort((a, b) => collator.compare(a[1], b[1]));
-      }
+      sortChoices(options,validation);
       list.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
       $('pickAllowed').hidden = !options.length || cellLocked();
 

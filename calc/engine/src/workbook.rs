@@ -2301,11 +2301,16 @@ impl Workbook {
         Ok(self.range_list_cells(list)?.map(|cell| self.cell_value(cell)))
     }
 
-    pub(crate) fn range_list_choices(&self, sheet: u16, list: Area) -> Result<Vec<(String, String)>, String> {
+    pub(crate) fn range_list_choices(&self, sheet: u16, list: Area, query: &str, limit: usize)
+        -> Result<Vec<(String, String)>, String>
+    {
+        let needle = query.to_lowercase();
         self.sheets.get(sheet as usize).ok_or("The target sheet is missing.")?;
         let mut seen = std::collections::HashSet::new();
         Ok(self.range_list_cells(list)?.filter_map(|cell| {
             let value = self.cell_value(cell);
+            let label = self.display_cell(cell).0;
+            if !needle.is_empty() && !label.to_lowercase().contains(&needle) { return None; }
             let key = RangeListValue::from(value.clone())?;
             if !seen.insert(key) { return None; }
             let input = match value {
@@ -2319,8 +2324,8 @@ impl Workbook {
                 }
                 _ => return None,
             };
-            Some((input, self.display_cell(cell).0))
-        }).take(500).collect())
+            Some((input, label))
+        }).take(limit).collect())
     }
 
     pub(crate) fn check_range_list_members(&self, sheet: u16, list: Area, targets: &[(u32, u32)])
@@ -6565,5 +6570,31 @@ impl Workbook {
 
     pub fn cell_count(&self) -> usize {
         self.sheets.iter().map(|s| s.cols.iter().map(|c| c.rows.len()).sum::<usize>()).sum()
+    }
+}
+
+#[cfg(test)]
+mod list_search_tests {
+    use super::{Area, Workbook};
+
+    #[test]
+    fn search_filters_before_limiting_and_keeps_editable_types() {
+        let mut book = Workbook::new();
+        for row in 0..501 {
+            book.set_input(0, row, 0, &format!("Order {row}")).unwrap();
+        }
+        for (i, entry) in ["Umeå", "UMEÅ", "'=1+1", "0", "'0"].iter().enumerate() {
+            book.set_input(0, 501 + i as u32, 0, entry).unwrap();
+        }
+        let source = Area { sheet: 0, r1: 0, c1: 0, r2: 505, c2: 0 };
+        let choices = |term, n| book.range_list_choices(0, source, term, n).unwrap();
+        assert_eq!(choices("", 500).len(), 500);
+        assert_eq!(choices("Å", 500), [("Umeå".into(), "Umeå".into())]);
+        assert_eq!(choices("1+1", 1)[0].0, "'=1+1");
+        let all = choices("", 10001);
+        assert_eq!(all.len(), 505);
+        assert_eq!(all[503].0, "0");
+        assert_eq!(all[504].0, "'0");
+        assert!(choices("missing", 1).is_empty());
     }
 }

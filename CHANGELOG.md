@@ -48,6 +48,10 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Search [live validation lists](calc/README.md#choose-an-allowed-value)
+  beyond the first 500 suggestions and browse matching items by page.
+  Closing the validation details no longer interrupts the next address entry.
+
 - [Preview how many rows match pivot page filters](calc/README.md#choose-pivot-page-fields)
   and clear all selections together without removing the fields.
 
