@@ -572,6 +572,12 @@ pub extern "C" fn wb_info() {
             s.push_str(if comment.preserve_metadata { ",true]" } else { ",false]" });
         }
         s.push('}');
+        s.push_str(",\"columnVisibility\":[");
+        for (i,((sheet,col),hidden)) in wb.column_visibility.iter().enumerate(){
+            if i>0 {s.push(',');}
+            s.push_str(&format!("[{sheet},{col},{hidden}]"));
+        }
+        s.push(']');
         s.push_str(",\"widths\":[");
         for (i, ((sheet, col), width)) in wb.widths.iter().enumerate() {
             if i > 0 {
@@ -824,6 +830,11 @@ pub extern "C" fn wb_print_area(sheet:u32, r1:u32, c1:u32, r2:u32, c2:u32, set:u
 #[no_mangle]
 pub extern "C" fn wb_freeze(sheet: u32, rows: u32, columns: u32) -> i32 {
     count_or_error(WB.with(|wb| wb.borrow_mut().freeze_panes(sheet as u16, rows, columns)))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_column_visibility(sheet:u32,first:u32,last:u32,hidden:u32)->i32{
+    count_or_error(WB.with(|w| w.borrow_mut().set_column_visibility(sheet as u16,first,last,hidden!=0)))
 }
 
 #[no_mangle]

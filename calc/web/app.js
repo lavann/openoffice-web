@@ -222,11 +222,21 @@
     });
   }
 
+  let columnVisibility = new Map();
+  function isHiddenColumn(index, col, original) {
+    return columnVisibility.get(index + ':' + col) ?? display?.columnHidden(index, original) ?? false;
+  }
+  function visibleColumn(col, direction) {
+    const start = clamp(col, 0, MAX_COL - 1);
+    for (let c = start; c >= 0 && c < MAX_COL; c += direction) if (W(c)) return c;
+    for (let c = start - direction; c >= 0 && c < MAX_COL; c -= direction) if (W(c)) return c;
+    return start;
+  }
   function updateWidths() {
     widthSheet = sheet;
     for (let c = 0; c < MAX_COL; c++) {
       const original = originalIndex(c, false);
-      const hidden = display?.columnHidden(sheet, original);
+      const hidden = isHiddenColumn(sheet, c, original);
       const saved = display?.widthAt(sheet, original);
       columnEdges[c + 1] = columnEdges[c] + (hidden ? 0 : widths.get(sheet + ':' + c) ?? saved ?? COL_W);
     }
@@ -364,6 +374,7 @@
     for (const item of pictureCache.values()) item.bitmap?.close();
     pictureCache.clear();
     sheetChartImages.clear();
+    columnVisibility = new Map((info.columnVisibility || []).map(([s,c,hidden]) => [s + ':' + c, hidden]));
     if (sheet >= info.sheets.length) sheet = 0;
     if (info.sheets[sheet].scenario) sheet = info.sheets[sheet].scenario.base;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
@@ -425,6 +436,7 @@
     $('unfreeze').disabled = info.sheets[sheet].protected || !(freezeRows || freezeCols);
     $('unfreeze').title = freezeRows || freezeCols
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
+    $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('refreshPivot').hidden = !pivots.length;
     $('consolidate').disabled = info.sheets[sheet].protected;
@@ -1533,8 +1545,9 @@
     refresh();
     if (move) {
       const merge = mergeAt(r, c);
+      const column = c + (move[1] > 0 ? merge?.across || 1 : move[1]);
       select(r + (move[0] > 0 ? merge?.down || 1 : move[0]),
-        c + (move[1] > 0 ? merge?.across || 1 : move[1]), false, true);
+        move[1] ? visibleColumn(column, Math.sign(move[1])) : column, false, true);
     }
   }
 
@@ -1826,14 +1839,14 @@
     switch (e.key) {
       case 'ArrowDown': return go(nextVisibleRow(Math.min(MAX_ROW - 1, ctrl ? Math.max(used.rows - 1, 0) : below), 1), c);
       case 'ArrowUp': return go(nextVisibleRow(Math.max(0, ctrl ? 0 : r - 1), -1), c);
-      case 'ArrowRight': return go(r, ctrl ? Math.max(used.cols - 1, 0) : right);
-      case 'ArrowLeft': return go(r, ctrl ? 0 : c - 1);
+      case 'ArrowRight': return go(r, visibleColumn(ctrl ? Math.max(used.cols - 1, 0) : right, 1));
+      case 'ArrowLeft': return go(r, visibleColumn(ctrl ? 0 : c - 1, -1));
       case 'PageDown': return go(r + fullRows(), c);
       case 'PageUp': return go(r - fullRows(), c);
-      case 'Home': return go(ctrl ? 0 : r, 0);
+      case 'Home': return go(ctrl ? 0 : r, visibleColumn(0, 1));
       case 'End': return go(ctrl ? Math.max(used.rows - 1, 0) : r, Math.max(used.cols - 1, 0));
       case 'Enter': e.preventDefault(); return select(e.shiftKey ? sel.r - 1 : below, sel.c, false, true);
-      case 'Tab': e.preventDefault(); return select(sel.r, e.shiftKey ? sel.c - 1 : right, false, true);
+      case 'Tab': e.preventDefault(); return select(sel.r, visibleColumn(e.shiftKey ? sel.c - 1 : right, e.shiftKey ? -1 : 1), false, true);
       case 'F2': e.preventDefault(); return startEdit(null, false);
       case 'Delete': case 'Backspace': e.preventDefault(); return clearSelection();
     }
@@ -3883,7 +3896,7 @@
         page.append(heading, table);
         const columns = [];
         for (let c=a.c1; c<=a.c2; c++) {
-          const hidden = index === sheet ? !W(c) : display?.columnHidden(index, originalIndex(c, false, true, changes));
+          const hidden = index === sheet ? !W(c) : isHiddenColumn(index, c, originalIndex(c, false, true, changes));
           if (!hidden) columns.push(c);
         }
         for (let r=a.r1; r<=a.r2; r++) {
@@ -6229,6 +6242,23 @@
     };
     dialog.showModal();
   });
+
+  for (const [button, hidden] of [['hideColumns', true], ['showColumns', false]]) {
+    $(button).onclick = async () => {
+      await finishEdit();
+      const { c1, c2 } = box(), owner = sheet, version = documentVersion;
+      if (hidden && !Array.from({ length: MAX_COL }, (_,c) => c)
+        .some(c => (c < c1 || c > c2) && W(c))) return say('Keep at least one column visible.', true);
+      const response = await call('wb_column_visibility', owner, c1, c2, Number(hidden));
+      if (version !== documentVersion || owner !== sheet) return;
+      if (response.result < 0) return say(response.text, true);
+      await refresh();
+      if (version !== documentVersion || owner !== sheet) return;
+      select(sel.r, hidden ? visibleColumn(c1, 1) : c1, false, true);
+      scroller.focus();
+      say((hidden ? 'Hid columns ' : 'Showed columns ') + colName(c1) + (c1 === c2 ? '' : '–' + colName(c2)) + '.');
+    };
+  }
 
   for (const [button, hidden] of [['hideRows', true], ['showRows', false]]) {
     $(button).addEventListener('click', async () => {
