@@ -5513,3 +5513,30 @@ fn cached_dde_reads_exact_keys_and_does_not_resolve_external_requests(){
     set(&mut wb,"A2",r#"=DDE("Sample";"Local";"Absent")"#);
     assert_eq!(show(&wb,"A2"),"#N/A");
 }
+
+#[test]
+fn portable_bessel_preserves_live_inputs_without_replacing_the_workbook(){
+    use calc_engine::portable;
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","1");
+    set(&mut wb,"B1","=BESSELK(A1;0)");
+    set(&mut wb,"C1","=B1*2");
+    set(&mut wb,"D1","=ROUND(BESSELK(A1*2;2);8)");
+    let history=wb.history();
+    let data=portable::export(ods::save(&wb)).unwrap();
+    assert_eq!(wb.history(),history);
+    assert_eq!(wb.input_text(0,0,1),"=BESSELK(A1;0)");
+    let mut copy=ods::load(&data).unwrap().wb;
+    assert_eq!(copy.sheets.len(),2);
+    for x in ["0.5","1","3.5","12","60"] {
+        set(&mut wb,"A1",x);
+        set(&mut copy,"A1",x);
+        for c in 1..=3 {
+            let calc_engine::value::Value::Num(before)=wb.value_at(0,0,c) else {panic!("source")};
+            let calc_engine::value::Value::Num(after)=copy.value_at(0,0,c) else {panic!("copy")};
+            assert!((before-after).abs()<1e-10*before.abs().max(1.0),"{x} {c} {before} {after}");
+        }
+    }
+    set(&mut wb,"E1","=SHEETS()");
+    assert!(portable::export(ods::save(&wb)).is_err());
+}

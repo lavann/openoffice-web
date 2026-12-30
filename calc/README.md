@@ -7,6 +7,19 @@ Choose **Open** for an ODS file. You can also open a supported XLSX workbook and
 save a separate ODS copy. See [Excel import](../ROADMAP.md#excel-import) for what
 carries over. Encrypted documents are refused.
 
+## OpenOffice copy
+
+When a workbook uses BESSELK, choose **Compatibility → OpenOffice copy**.
+The download contains live formulas on a separate HartCalculations sheet.
+Keep that sheet in the copy. Your editing session and ordinary Save retain
+the original functions. The copy uses a numerical integral for arguments
+from 0.000001 to 100 and integer orders 0 to 50. Other inputs fall back
+to the receiving application's BESSELK.
+
+Export checks the converted results before downloading. It refuses
+unstable inputs, protected or array destinations, workbooks using SHEETS()
+without a reference, and more than 200 converted calls.
+
 ## Download an Excel copy
 
 Choose **Workbook → Excel…** to download an XLSX file without changing

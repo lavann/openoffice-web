@@ -1,5 +1,6 @@
 pub mod delimited;
 mod complex;
+pub mod portable;
 mod probability;
 pub mod eval;
 pub mod formula;
@@ -331,8 +332,6 @@ fn populate_table(book: &mut Workbook, sheet: u16, data: &str) -> Result<(), Str
     Ok(())
 }
 
-/// Writes the workbook as an .ods file into the output buffer. A workbook opened from a
-/// file is saved into a copy of that file, so its formatting and other parts are kept.
 /// Download an independent Excel copy, preserving the ODS working state.
 #[no_mangle]
 pub extern "C" fn wb_xlsx(values_only:u32)->i32 {
@@ -342,15 +341,29 @@ pub extern "C" fn wb_xlsx(values_only:u32)->i32 {
     }
 }
 
-/// Returns 1 with the file bytes, or 0 with a message.
-#[no_mangle]
-pub extern "C" fn wb_save() -> i32 {
-    let result = WB.with(|w| {
+fn ods_bytes() -> Result<Vec<u8>, String> {
+    WB.with(|w| {
         ORIGINAL.with(|o| match o.borrow().as_ref() {
             Some(original) => ods::save_patched(&mut w.borrow_mut(), original),
             None => Ok(ods::save(&w.borrow())),
         })
-    });
+    })
+}
+
+/// Normal save preserves the original formulas.
+#[no_mangle]
+pub extern "C" fn wb_save() -> i32 {
+    save_result(ods_bytes())
+}
+
+/// The compatibility export uses an isolated workbook loaded from the saved package.
+#[no_mangle]
+pub extern "C" fn wb_compatible_copy() -> i32 {
+    save_result(ods_bytes().and_then(portable::export))
+}
+
+fn save_result(result:Result<Vec<u8>,String>)->i32 {
+
     match result {
         Ok(bytes) => {
             out(bytes);
@@ -516,6 +529,7 @@ pub extern "C" fn wb_info() {
             s.push('}');
         }
         s.push_str(&format!("],\"cells\":{},\"formulas\":{}", wb.cell_count(), wb.formula_count()));
+        if portable::needs_copy(&wb) {s.push_str(",\"portableCopy\":true");}
         if !wb.tracked_edits.is_empty() {
             s.push_str(",\"changes\":[");
             let mut comma=false;

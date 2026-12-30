@@ -371,6 +371,7 @@
     const pending = info.changes?.length || 0;
     $('reviewChanges').hidden = !pending;
     $('reviewChanges').textContent = 'Changes (' + pending + ')';
+    $('compatibleCopy').hidden = !info.portableCopy;
     $('scenarioPicker').hidden = !info.sheets.some(item => item.scenario?.base === sheet);
     $('scenarioPicker').disabled = info.sheets[sheet].protected;
     if (!resizing) {
@@ -2233,6 +2234,38 @@
     if (xlsx) note += ' Save this working copy as ODS.';
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
+
+  const compatibleDialog = $('compatibleDialog');
+  $('compatibleCopy').onclick = async () => {
+    await finishEdit();
+    $('compatibleStatus').textContent = '';
+    compatibleDialog.showModal();
+  };
+  $('compatibleCancel').onclick = () => compatibleDialog.close();
+  $('compatibleForm').onsubmit = async event => {
+    event.preventDefault();
+    const button = $('compatibleDownload'), status = $('compatibleStatus');
+    if (button.disabled) return;
+    const version = documentVersion;
+    button.disabled = true;
+    status.textContent = 'Checking the recalculated copy…';
+    try {
+      const { result, text, bytes } = await call('wb_compatible_copy');
+      if (version !== documentVersion || !compatibleDialog.open) return;
+      if (!result) { status.textContent = text; return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([bytes], { type: MIME }));
+      a.download = fileName.replace(/\.ods$/i, '') + '-openoffice.ods';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      compatibleDialog.close();
+      say('Downloaded OpenOffice copy ' + a.download + '.');
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
 
   const excelDialog = $('excelDialog');
   $('excelCopy').onclick = async () => {
