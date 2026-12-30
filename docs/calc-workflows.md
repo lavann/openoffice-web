@@ -161,6 +161,90 @@ report in OpenOffice. Check the order of both labels and totals. Change
 one amount and one unit count, refresh again and confirm that each field
 keeps its own calculation. Repeat with **Across columns** selected.
 
+### Validated transfers, pivot combinations and accessibility
+
+On 30 December 2026 the next comparisons used the same independent
+OpenOffice 4.1.17 installation. Wayfinder S12–13 and D146, D212 and
+D451–452 inform the editing and validation checks. The browser enforces
+its own entry rules. Native file readback verifies the saved results,
+separately from native clipboard commands.
+
+| Change | Evidence |
+| --- | --- |
+| [#274](https://github.com/lavann/openoffice-web/pull/274) · Validate a cut | A rejected move left both ends intact. The accepted move preserved the whole-number rule. OpenOffice recalculated a dependent formula from 25 to 28 |
+| [#275](https://github.com/lavann/openoffice-web/pull/275) · Validate Paste Special | The native application reopened 8, 80, 9 and 90 across a filtered selection. A skipped 123 remained. A link changed to 19 while a pasted value stayed 7 |
+| [#276](https://github.com/lavann/openoffice-web/pull/276) · Combine a text page field and multiple measures | Four refreshed grids matched cell for cell. Two edits changed the respective filtered totals by 10 and 7 and the unfiltered total by 17 |
+| [#277](https://github.com/lavann/openoffice-web/pull/277) · Group subtotals | Five complete grids matched. Average Units increased from 4.5 to 4.75. Group totals, grand totals and page filtering remained independent |
+| [#278](https://github.com/lavann/openoffice-web/pull/278) · Repeated pictures | One 6 × 3 mm picture followed the first column of the last repeated row. Splitting the template and shifting a row retained six numeric cells. Native formula repeats behaved differently and need separate testing |
+| [#279](https://github.com/lavann/openoffice-web/pull/279) · Alternative text | Native reopen and resave kept the title and description through a B2 to C2 move |
+| [#280](https://github.com/lavann/openoffice-web/pull/280) · Cell details | Ctrl+Alt+I opened a readable dialog with value, formula and picture text. Escape restored the selection. The 320-pixel test covered a nested pivot and selection statistics |
+| [#281](https://github.com/lavann/openoffice-web/pull/281) · Image announcements | Orca 46.1 on Chromium announced the picture once on entry and once after closing the dialog. The earlier build repeated it twice each time |
+| [#282](https://github.com/lavann/openoffice-web/pull/282) · Cut into visible rows | OpenOffice read back both skipped row pairs and recalculated linked results from 10 and 14 to 14 and 22. See the native command difference below |
+| [#283](https://github.com/lavann/openoffice-web/pull/283) · Sort groups by measure | Three grids matched after refresh, including sorting the outer and inner fields independently and changing the first group through a source edit |
+| [#284](https://github.com/lavann/openoffice-web/pull/284) · Control grand totals | The four combinations yielded reports of 11 × 6, 13 × 6, 11 × 7 and 13 × 7 cells. The flags and values also matched in a sorted 9 × 14 report |
+| [#285](https://github.com/lavann/openoffice-web/pull/285) · Place measures within a hierarchy | Native refresh retained all values and labels with Data before or between categories, along both axes. Units changed from 18 to 20 in all four |
+| [#286](https://github.com/lavann/openoffice-web/pull/286) · Repeated chart templates | One chart moved from D9 to E10. Changing B6 updated the last point to 31 in OpenOffice |
+| [#287](https://github.com/lavann/openoffice-web/pull/287) · Data point outlines | Column and bar charts retained the selected 0.85 mm solid border. Setting the width to zero removed it |
+| [#288](https://github.com/lavann/openoffice-web/pull/288) · Data point labels | Both native label flags, the neighbouring point and the border matched in five variants. The browser rendered South 9 and later South 21 |
+| [#289](https://github.com/lavann/openoffice-web/pull/289) · Payment arrays | Eight functions over three rows agreed before and after an edit. The first native comparison chose a different RATE root. The corrected calculation matches the tested guess and period cases |
+| [#290](https://github.com/lavann/openoffice-web/pull/290) · Text conversion | The first and edited workbooks each matched 24 native results, including text and number types |
+| [#291](https://github.com/lavann/openoffice-web/pull/291) · Calendar arrays | The 54 results in each version agreed. Changing the year to 2028 produced 29 days in February and 366 in the year |
+| [#292](https://github.com/lavann/openoffice-web/pull/292) · Numeric arrays | All 33 results matched in each version. Changing a source to 6 returned 720, the text 0110 and the number 6 |
+| [#293](https://github.com/lavann/openoffice-web/pull/293) · Probability arrays | OpenOffice recalculated 51 results in both versions within the numeric tolerance. The tested inverse pairs followed source edits |
+| [#294](https://github.com/lavann/openoffice-web/pull/294) · Conditional array calculations | Paired region and group criteria, computed thresholds and live edits produced the same 24 values in each version |
+| [#295](https://github.com/lavann/openoffice-web/pull/295) · Select an array | Keyboard, formula bar and Cell details selected a six-cell formula block. Native readback identified the same block and recalculated its final value to 24 |
+| [#296](https://github.com/lavann/openoffice-web/pull/296) · Edit an array | The enlarged and shortened blocks kept their formulas. Editing the same input changed linked totals from 24 to 44 and 15 to 40 |
+| [#297](https://github.com/lavann/openoffice-web/pull/297) · Fraction codes | Mixed and improper values opened correctly. OpenOffice changed a fixed denominator to a variable one, showing 3/4 for 6/8. The format editor warns about this difference |
+| [#298](https://github.com/lavann/openoffice-web/pull/298) · Elapsed time | An initial negative duration lost its sign. The corrected ODS reopened at −30:00 and a total changed from 72 to 96 hours |
+| [#299](https://github.com/lavann/openoffice-web/pull/299) · Fit columns | OpenOffice read back the two saved widths as 51.86 and 8.73 mm. Its own optimal widths were 54.75 and 8.82 mm |
+| [#300](https://github.com/lavann/openoffice-web/pull/300) · Fit rows | The saved heights were 26.46 and 5.29 mm. OpenOffice’s independent fit chose 24.22 mm for the wrapped row |
+| [#301](https://github.com/lavann/openoffice-web/pull/301) · Scaled numbers | A first test reversed the scale factor. Native styles use a divisor of 1,000 for thousands. Five corrected displays matched, including a grouped total and a negative section |
+| [#302](https://github.com/lavann/openoffice-web/pull/302) · Fractional seconds | Five examples agreed, including a minute rollover and −01.375. The edited sum displayed 24:01:03.625 |
+| [#303](https://github.com/lavann/openoffice-web/pull/303) · Custom format examples | All 13 examples passed the browser preview check. Native Calc read five saved masks and recalculated the numeric formula |
+
+The six array checks above use the existing scalar calculations in
+additional contexts. They do not add names to the 398-function reference
+list. We compared the values exported by the browser with the native
+application after a full recalculation. Text comparisons were exact.
+For numbers the tolerance was 10⁻⁸ times the larger of 1 and the
+absolute expected value. There were 210 results in each of two versions.
+
+**RATE can have multiple solutions.** With 12 payments of −100 and an
+initial balance of 300, the first implementation returned about 0.32159.
+Native Calc chose about −1.85487 with its default guess. Iterating on the
+rate itself permits that solution. With a guess of 0.5 both choose the
+positive root. The solver still uses the scaled method for the ordinary
+branch. These are calculation checks.
+
+**Filtered move behaviour differs.** In the native clipboard test, moving
+H7:I8 to the visible rows of M2:N5 moved both input rows and adjusted
+the formulas inside them. A separate reference to I8 still pointed at
+the cleared source. Hart Office follows each moved cell and refuses to
+split a rectangular reference across hidden rows. The saved file
+recalculated correctly in OpenOffice. With an occupied filtered target
+the native headless paste left existing data unchanged, including when
+the source changed. Interactive overwrite prompts remain unverified.
+
+#### Try the new workflows
+
+[Open Calc](https://office.harten.io/apps/calc/) and select a cell.
+Press **Ctrl+Alt+I** to inspect its formula and value. The dialog also
+shows comments, validation guidance, picture descriptions and selection
+totals where available. Press **Escape** to return to the grid.
+
+![Cell Details shows a calculated value, its formula and an image description](screenshots/calc-cell-details.png)
+
+For a nested pivot, choose **Pivots → Measures**. Try ranking the outer
+groups by Sales and their members by Units. Editing a source value and
+refreshing the pivot can change the ordering at either level.
+
+![Pivot measures editor with separate row and column totals and measure-based sorting](screenshots/calc-pivot-measures.png)
+
+Use **Ctrl+1 → Custom code** to [preview format examples](../calc/README.md#start-from-a-format-example).
+See [conditional arrays](../calc/README.md#summarise-a-range-for-several-criteria),
+[editing a complete array](../calc/README.md#select-an-array-formula) and
+[reading cell information](../calc/README.md#read-cell-details).
+
 ## Formula evidence
 
 The browser engine recognises **398 of 398** names in the Apache
