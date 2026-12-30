@@ -276,6 +276,13 @@ neighbouring value or another array. Undo restores the previous formula
 and its whole range. Delete clears the full selection in one undoable
 step. Clearing only part of a native array is blocked.
 
+## Show elapsed time
+
+For durations longer than a day, use **Format Cells → Custom code**.
+Enter `[HH]:MM:SS` for total hours, `[MM]:SS` for total minutes or
+`[SS]` for total seconds. A value of 1.5 days displays as 36:00:00,
+2160:00 or 129600. An ordinary clock code still wraps at midnight.
+
 ## Display fractions
 
 Open **Format Cells** with **Ctrl+1**, choose **Custom code** and enter

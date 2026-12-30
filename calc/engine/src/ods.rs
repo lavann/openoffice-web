@@ -288,7 +288,8 @@ fn parse_date(s: &str) -> Option<i64> {
 
 // ISO 8601 duration as written for time cells, e.g. PT12H30M15.5S.
 fn parse_duration(s: &str) -> Option<f64> {
-    let mut rest = s.strip_prefix("PT")?;
+    let (sign,body)=s.strip_prefix('-').map_or((1.0,s),|body|(-1.0,body));
+    let mut rest = body.strip_prefix("PT")?;
     let mut secs = 0.0;
     for (unit, scale) in [('H', 3600.0), ('M', 60.0), ('S', 1.0)] {
         if let Some(i) = rest.find(unit) {
@@ -297,7 +298,7 @@ fn parse_duration(s: &str) -> Option<f64> {
         }
     }
     if rest.is_empty() && secs.is_finite() {
-        Some(secs / 86400.0)
+        Some(sign * secs / 86400.0)
     } else {
         None
     }
@@ -969,7 +970,8 @@ fn duration(serial: f64) -> String {
     let whole = total.floor() as i64;
     let fraction = if total.is_finite() { total.fract() } else { 0.0 };
     let seconds = (whole % 60) as f64 + fraction;
-    format!("PT{:02}H{:02}M{seconds:02}S", whole / 3600, (whole / 60) % 60)
+    let sign=if serial<0.0 {"-"} else {""};
+    format!("{sign}PT{:02}H{:02}M{seconds:02}S", whole / 3600, (whole / 60) % 60)
 }
 
 fn style_attr(wanted: bool, name: &str, out: &mut String) {
@@ -8232,5 +8234,18 @@ mod point_label_tests {
         let inherited=point_label_properties(&value,4).unwrap();
         assert!(!inherited.contains("chart:data-label-"));
         assert!(inherited.contains("cuboid") && inherited.contains("1mm"));
+    }
+}
+
+#[cfg(test)]
+mod elapsed_tests {
+    use super::{duration,parse_duration};
+    #[test]
+    fn retain_negative_elapsed_time_and_fractional_seconds() {
+        assert_eq!(duration(-1.25),"-PT30H00M00S");
+        assert_eq!(parse_duration("-PT30H00M00S"),Some(-1.25));
+        for v in [-0.5/86400.0,0.0,0.125,1.5,-3.75] {
+            assert_eq!(parse_duration(&duration(v)),Some(v));
+        }
     }
 }

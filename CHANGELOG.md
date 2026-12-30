@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Preserve the sign of negative ODS time values across save and reopen.
+
 - Reduce duplicate image descriptions when navigating with a screen reader.
   [Extra announcements](calc/README.md#screen-reader-announcements)
   are still available for readers that need them.
@@ -42,6 +44,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
   Previously pressing Ctrl+O from a sheet button could miss the workbook picker.
 
 ### Added
+
+- [Show elapsed hours, minutes and seconds](calc/README.md#show-elapsed-time)
+  without wrapping at midnight.
 
 - [Enter custom fraction formats](calc/README.md#display-fractions)
   for mixed numbers, improper fractions and fixed denominators.
