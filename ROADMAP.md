@@ -25,10 +25,14 @@ It cannot establish full desktop parity.
 
 [Further checks](docs/calc-workflows.md#further-checks-after-the-80-examples)
 cover formula tracing, zoom, display options, label-based consolidation,
-scenario authoring, formula view and calculation previews. The next
-compatibility checks should cover more combinations of commands, file
-round trips, accessibility and larger workbooks. Keep direct numerical
-agreement separate from command coverage and visual fidelity.
+scenario authoring, formula view and calculation previews.
+
+The [structural editing, pivot and validation checks](docs/calc-workflows.md#structural-editing-pivot-layouts-and-validation)
+cover individual cell shifts, moving scenario inputs, nested pivot layouts,
+saved grand totals, page filters, and worksheet copies into validated cells.
+The next checks are how these features combine with named ranges, chart
+sources, multiple pivot measures, cut and filtered transfers, and screen
+readers. Keep the original 80 examples separate from desktop parity.
 
 ## Stages
 
@@ -70,9 +74,9 @@ stored values, recalculation differences and exclusions for each dated build.
 | Area | What remains | Tested behaviour |
 | --- | --- | --- |
 | Display | Broader custom number formats and desktop layout fidelity | [Formatting and conditional rules](docs/calc-compatibility.md#display-and-formatting) |
-| Editing | Saving after structural edits when formulas cannot be parsed | [Structural edits](docs/calc-compatibility.md#structural-edits) |
+| Editing | Shifts through chart sources, named ranges and other dependent objects. Saving with unparsed formulas | [Structural edits](docs/calc-compatibility.md#structural-edits) |
 | Calculation | More array expressions, computed addresses and iteration cases | [Formulas](docs/calc-compatibility.md#formulas-and-arrays) · [Iteration](docs/calc-compatibility.md#iteration) |
-| Data | Additional pivot layouts and general formula-based validation | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
+| Data | Nested multi-measure authoring, filtered transfers and native custom validation interoperability | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
 | Charts | Broader per-point editing beyond fill colour and further trendline options | [Linked charts](docs/calc-compatibility.md#charts) |
 | Files | Wider Excel workbook support and encrypted documents | [Excel import](#excel-import) |
 | Performance | Synchronous XML parsing and broader browser coverage | [Browser measurements](docs/calc-compatibility.md#browser-performance) |
