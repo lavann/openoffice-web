@@ -1754,11 +1754,13 @@
     separator.onchange = encoding.onchange = show;
     $('textCancel').onclick = () => dialog.close();
     dialog.onclose = () => {
+      if (dialog.open) return;
       request++;
       source = null;
       $('textForm').onsubmit = separator.onchange = encoding.onchange = null;
       preview.replaceChildren();
-      scroller.focus();
+      // Close is queued. Respect a new selection or edit made after Cancel.
+      if (!editing && (document.activeElement === document.body || document.activeElement === $('open'))) scroller.focus();
     };
     $('textForm').onsubmit = async event => {
       event.preventDefault();
