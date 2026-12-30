@@ -5274,3 +5274,17 @@ fn approved_literal_writes_are_atomic_and_never_execute_text() {
     assert_eq!(show(&wb,"A2"),"");
     assert_eq!(show(&wb,"B2"),"0");
 }
+
+#[test]
+fn mixed_statistics_count_text_as_zero_and_skip_blanks() {
+    let mut wb=Workbook::new();
+    for (a,x) in [("A1","3"),("A2","label"),("A3","6"),("B1","=AVERAGEA(A1:A4)"),("B2","=VARPA(A1:A4)"),
+                  ("B3","=SUMXMY2({1;2;3};{3;2;1})")] {set(&mut wb,a,x);}
+    assert_eq!(show(&wb,"B1"),"3");
+    assert_eq!(show(&wb,"B2"),"6");
+    assert_eq!(show(&wb,"B3"),"8");
+    set(&mut wb,"C1","=SUMXMY2(A1:A3;B1:B2)");
+    assert_eq!(show(&wb,"C1"),"#VALUE!");
+    set(&mut wb,"A2","12");
+    assert_eq!(show(&wb,"B1"),"7");
+}

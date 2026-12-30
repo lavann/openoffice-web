@@ -2452,7 +2452,8 @@ impl<'a> Ctx<'a> {
             }
         }
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP
-            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew | Gcd | Lcm)
+            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew | Gcd | Lcm
+            | AverageA | MinA | MaxA | VarA | VarPA | StDevA | StDevPA)
             && a.iter().any(|e| matches!(unwrapped(e), Expr::Bin(Op::Union, _, _)))
         {
             let mut references = Vec::new();
@@ -2464,7 +2465,8 @@ impl<'a> Ctx<'a> {
         // Scalar aggregates consume each sheet of a 3D range and every entry of
         // a constant array. Other functions retain their own argument semantics.
         if matches!(f, Sum | Product | Average | Min | Max | Count | CountA | SumSq | Median | StDev | StDevP | Var | VarP
-            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew | Gcd | Lcm)
+            | AveDev | DevSq | GeoMean | HarMean | Mode | Kurt | Skew | Gcd | Lcm
+            | AverageA | MinA | MaxA | VarA | VarPA | StDevA | StDevPA)
             && a.iter().any(|e| Self::is_matrix_expression(e)
                 || matches!(e, Expr::Range(x, y) if x.sheet != y.sheet)
                 || matches!(e, Expr::Name(name) if self.wb.name_last_sheet.contains_key(&name.to_uppercase())))
@@ -3230,6 +3232,67 @@ impl<'a> Ctx<'a> {
                 if sigma == 0.0 { return Err(err::DIV_ZERO); }
                 if sigma < 0.0 { return Err(err::ILLEGAL_ARGUMENT); }
                 num((x - mean)/sigma)
+            }
+            AverageA | MinA | MaxA | StDevA | StDevPA | VarA | VarPA => {
+                argc(a,1,255)?;
+                // Empty references are absent observations. Text in a populated
+                // reference contributes zero, and logical values contribute 0 or 1.
+                let mut n=0usize;
+                let (mut low,mut high)=(f64::INFINITY,f64::NEG_INFINITY);
+                let (mut mean,mut squares)=(0.0,0.0);
+                let mut push=|v:Value|->Result<(),u16> {
+                    let x=match v {
+                        Value::Empty=>return Ok(()),
+                        Value::Text(_)=>0.0,
+                        Value::Num(x)=>x,
+                        Value::Bool(b)=>if b {1.0} else {0.0},
+                        Value::Err(e)=>return Err(e),
+                    };
+                    n+=1;
+                    low=low.min(x);
+                    high=high.max(x);
+                    let delta=x-mean;
+                    mean+=delta/(n as f64);
+                    squares+=delta*(x-mean);
+                    Ok(())
+                };
+                for arg in a {
+                    if let Some(matrix)=self.matrix(arg)? {
+                        for v in matrix.into_iter().flatten(){push(v)?;}
+                    } else {
+                        match self.eval(arg) {
+                            Arg::V(v)=>push(v)?,
+                            Arg::R(area)=>self.each_cell(&area,&mut |_,_,cell|push(self.wb.cell_value(cell)))?,
+                        }
+                    }
+                }
+                if matches!(f,MinA|MaxA){return num(if n==0 {0.0} else if f==MinA {low} else {high});}
+                let correction=usize::from(matches!(f,StDevA|VarA));
+                if n<=correction {return Err(err::DIV_ZERO);}
+                if f==AverageA {return num(mean);}
+                let variance=squares/((n-correction) as f64);
+                num(if matches!(f,StDevA|StDevPA){variance.sqrt()}else{variance})
+            }
+            SumX2MY2 | SumX2PY2 | SumXMY2 => {
+                argc(a,2,2)?;
+                let left=self.statistic_values(&a[0])?;
+                let right=self.statistic_values(&a[1])?;
+                if left.len()!=right.len() || left.iter().zip(&right).any(|(x,y)|x.len()!=y.len()) {
+                    return Err(err::NO_VALUE);
+                }
+                let numeric=|v:Value|match v {
+                    Value::Num(x)=>Ok(Some(x)),
+                    Value::Bool(b)=>Ok(Some(if b {1.0} else {0.0})),
+                    Value::Err(code)=>Err(code),
+                    _=>Ok(None),
+                };
+                let mut total=0.0;
+                for (x,y) in left.into_iter().flatten().zip(right.into_iter().flatten()) {
+                    if let (Some(x),Some(y))=(numeric(x)?,numeric(y)?) {
+                        total+=match f {SumX2MY2=>x*x-y*y,SumX2PY2=>x*x+y*y,_=>(x-y)*(x-y)};
+                    }
+                }
+                num(total)
             }
             Median | StDev | StDevP | Var | VarP => {
                 let mut v = self.nums(a)?;
