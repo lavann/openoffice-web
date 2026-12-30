@@ -887,8 +887,8 @@ dependents. A Stop failure names the cell and rejects the entire paste.
 A warning or information alert offers one decision for the whole paste.
 Ordinary worksheet copies check the translated formulas and keep them
 as formulas. A filtered copy checks the projected visible rows, keeping
-references relative to the rows they originally came from. Use Copy rather
-than Cut when the destination is validated.
+references relative to the rows they originally came from. Cut and Paste
+Special also check the proposed values before committing.
 Hart Office reopens this rule. Apache OpenOffice 4.1.17 calculated the
 same comparison on the test cells but imported the validation as **Any**.
 Do not rely on that version to enforce a custom rule.
@@ -907,6 +907,14 @@ visible destination rows outside the source. Each reference to a moved
 cell follows its actual destination row. A formula range that would split
 across filtered rows prevents the move. Use Copy when the source itself
 contains filtered rows. Manual row hiding is separate from filtering.
+
+## Fill validated cells
+
+Use **Ctrl+D** to fill down or **Ctrl+R** to fill right. A single row or
+column uses the preceding row or column as its source. For a larger
+selection, the first row or column supplies the pattern. A Stop failure
+keeps the whole destination unchanged. A warning or information alert
+offers one decision for the selection. Filling down skips filtered rows.
 
 ## Paste into validated cells
 

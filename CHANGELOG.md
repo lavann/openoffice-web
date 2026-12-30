@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Check validation before Fill Down and Fill Right](calc/README.md#fill-validated-cells)
+  so a failed Stop rule leaves the whole destination unchanged.
+
 - Preserve the sign of negative ODS time values across save and reopen.
 
 - Reduce duplicate image descriptions when navigating with a screen reader.
