@@ -353,6 +353,65 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     update();
   };
 
+  let detailsFor = null;
+  // Re-read just the contributing records on demand. Avoid retaining a second
+  // copy of the input table while grouping a large worksheet.
+  async function drillInto(detail, index, title) {
+    const panel=$('pivotDetails'), data=$('detailRows'), description=$('detailStatus');
+    const run=generation;
+    const chosen=detail.columns[index];
+    const records=[];
+    let current=0, count=0;
+    const limit=Math.max(1,Math.floor(1000000/Math.max(1,headings.length)));
+    const draw = () => {
+      data.replaceChildren();
+      const header=data.insertRow();
+      for (const label of headings) {
+        const cell=document.createElement('th');
+        cell.textContent=label;
+        header.append(cell);
+      }
+      for (const fields of records.slice(current,current+100)) {
+        const tr=data.insertRow();
+        for (const field of fields) tr.insertCell().textContent=field.text;
+      }
+      $('detailPrev').disabled=current===0;
+      $('detailNext').disabled=current+100>=records.length;
+      description.textContent=count+' source '+(count===1?'row':'rows')+(count ? ' · showing '+(current+1)+'–'+Math.min(current+100,records.length) : '')
+        +(count>records.length?' · filter further to export all matches.':'');
+      $('detailSave').disabled=!count || count>records.length;
+    };
+    $('detailTitle').textContent=title;
+    description.textContent='Reading source rows…';
+    data.replaceChildren();
+    for(const key of ['detailPrev','detailNext','detailSave']) $(key).disabled=true;
+    $('detailPrev').onclick=()=>{current-=100;draw();};
+    $('detailNext').onclick=()=>{current+=100;draw();};
+    $('detailClose').onclick=()=>panel.close();
+    $('detailSave').onclick=async()=>{
+      const encode=text=>'t'+text.replace(/[\r\n\t\f]/g,' ');
+      const lines=[headings.map(encode).join('\t')];
+      for (const row of records) lines.push(row.map(c=>c.number===null ? encode(c.text) : 'n'+c.number).join('\t'));
+      try { await saveOds(lines.join('\n')); }
+      catch(error) { description.textContent=error.message; }
+    };
+    panel.onclose=()=>{records.length=0;data.replaceChildren();};
+    panel.showModal();
+    let scanned=0;
+    for await (const row of readRows(detail.fullText)) {
+      if (run!==generation || !panel.open) return;
+      if (++scanned%4096===0) await new Promise(requestAnimationFrame);
+      if (!detail.matches(row)) continue;
+      const key = detail.axes ? pivotPartsKey(detail.axes.rows.map(i=>row[i])) : row[detail.group].text;
+      const category = detail.axes ? pivotPartsKey(detail.axes.columns.map(i=>row[i])) : row[detail.pivot].text;
+      if (detail.rows && !detail.rows.has(key)) continue;
+      if (chosen && !chosen.has(category)) continue;
+      count++;
+      if (count<=limit) records.push(row);
+    }
+    if (run===generation && panel.open) draw();
+  }
+
   function render() {
     table.replaceChildren();
     const grouped = group.value !== '-1' && pivot.value === '-1';
@@ -364,7 +423,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     for (const fields of output.slice(page * size, (page + 1) * size)) {
       const row = table.insertRow();
-      for (const field of fields) row.insertCell().textContent = field;
+      const detail=detailsFor?.get(fields);
+      fields.forEach((field,i)=>{
+        const cell=row.insertCell();
+        if (!detail || i<rowFieldCount || field==='') {cell.textContent=field;return;}
+        const button=document.createElement('button');
+        const title=[...fields.slice(0,rowFieldCount),headers[i]].join(' / ')+' · '+field;
+        button.type='button';
+        button.className='pivot-detail';
+        button.textContent=field;
+        button.title='Show source records for '+title;
+        button.onclick=()=>drillInto(detail,i-rowFieldCount,title);
+        cell.append(button);
+      });
       if (grouped) {
         const chart = row.insertCell();
         chart.className = 'chart';
@@ -430,7 +501,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const groupParts = multiAxis && new Map(), categoryParts = multiAxis && new Map();
     let scanned = 0, matched = 0;
     const numbers = new Map();
-    const fullText = conditions.some(({ comparison, query }) => textFilter(comparison.value) && query.value);
+    const fullText = grouped || conditions.some(({ comparison, query }) => textFilter(comparison.value) && query.value);
     for await (const row of readRows(fullText)) {
       if (++scanned % 4096 === 0) {
         status.textContent = 'Reading ' + scanned.toLocaleString() + ' rows…';
@@ -554,6 +625,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (shown !== '#VALUE!') largest = Math.max(largest, Math.abs(Number(shown)));
       return shown;
     };
+    const details=new WeakMap();
+    const drill = grouped && pivotIndex>=0 ? {
+      fullText, axes:multiAxis, group:groupIndex, pivot:pivotIndex,
+      matches: row=>matchesRow(row) && (selectedPage===null || (row[pageIndex]?.kind==='t' && row[pageIndex].text===selectedPage)),
+      columns:shownColumns.map(col=>new Set(multiAxis ? col.keys || [col.key] : [col])),
+    } : null;
     for (const row of axisRows || orderedGroups) {
       const subtotalRow = multiAxis && row.keys;
       const rowMethod = subtotalRow && row.method;
@@ -578,6 +655,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         fields.push(showAggregate(stats, rowMethod || columnMethod || method));
       }
       if (rowTotal) fields.push(showAggregate(rowTotal, rowMethod || method));
+      if (drill) details.set(fields,{...drill,rows:new Set(multiAxis ? row.keys || [row.key] : [row[0]])});
       rows.push(fields);
     }
     if (columnTotals && groups.size) {
@@ -590,6 +668,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
         row.push(showAggregate(grand));
       }
+      if (drill) details.set(row,{...drill,rows:null});
       rows.push(row);
     }
     headers = grouped ? [headings[groupIndex], ...(pivotIndex < 0
@@ -597,6 +676,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (multiAxis) headers = [...multiAxis.rows.map(index => headings[index]),
       ...axisColumns.map(column => column.keys ? column.parts[0].text : column.parts.map(part => part.text).join(' / '))];
     if (totals?.right) headers.push(totals.rightLabel || 'Total Result');
+    detailsFor=details;
     output = rows;
     numericValues = numbers;
     page = 0;
