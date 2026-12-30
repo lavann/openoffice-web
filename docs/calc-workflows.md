@@ -122,7 +122,7 @@ tested files and operations. They do not increase the 80-item checklist.
 | [#265](https://github.com/lavann/openoffice-web/pull/265) | [Refresh nested measures](../calc/README.md#refresh-nested-reports-with-multiple-measures) | Reused native table XML in test packages. Refresh matched all cells in A1:H11 and A1:L8. Source edits changed totals from 55 and 20 to 62 and 21 |
 | [#266](https://github.com/lavann/openoffice-web/pull/266) | [Choose measures](../calc/README.md#show-multiple-measures) | Four reports matched after native refresh. Sales and Units totalled 45 and 18. Averaging Units gave 4.5 |
 | [#267](https://github.com/lavann/openoffice-web/pull/267) | Copy visible rows into validated cells | Native copy skipped hidden rows, adjusted relative formulas and kept the whole-number rule in the saved file |
-| [#268](https://github.com/lavann/openoffice-web/pull/268) | [Paste into filtered rows](../calc/README.md#paste-into-filtered-rows) | Native paste into a clear selection populated rows 2 and 4. A separate test preserved filled hidden rows. The first native command with occupied visible cells made no change, so overwrite behaviour remains unverified |
+| [#268](https://github.com/lavann/openoffice-web/pull/268) | [Paste into filtered rows](../calc/README.md#paste-into-filtered-rows) | Native paste into an empty block populated rows 2 and 4. With values in hidden rows, the first command left the visible rows empty. See the [two trials](#filtered-paste-comparison) below |
 | [#269](https://github.com/lavann/openoffice-web/pull/269) | [Navigate cells with guidance](../calc/README.md#screen-reader-announcements) | Orca spoke each initial prompt once and still read formula results, selection and coordinates. Re-entry can repeat a cell |
 | [#270](https://github.com/lavann/openoffice-web/pull/270) | [Paste Special through filters](../calc/README.md#paste-special) | Native reopen showed 23, 70, 47 and 90, with both hidden values unchanged. Editing B4 changed its transposed link from 7 to 13. The pasted value stayed 14. This checks the file and recalculation only |
 | [#271](https://github.com/lavann/openoffice-web/pull/271) | Reorder measures by keyboard or pointer | Average Units preceded Sum Sales on both axes. Native refresh preserved the reports and an edit changed 4.5 and 45 to 4.75 and 52. Orca announced "Units moved to position 1 of 2" and focus returned to the first value field |
@@ -131,6 +131,35 @@ The engine passed 249 Rust tests. In 44 regression workbooks, 199,079
 values were compared, with four existing DGET differences and 319
 exclusions. The 14 generated workbooks in the OpenOffice profile matched
 the earlier native inputs byte for byte.
+
+#### Filtered paste comparison
+
+In the browser, copying two rows into E2:F5 with rows 3 and 5 filtered
+out updated rows 2 and 4. After a further text paste and save, OpenOffice
+read E2:F5 as (20, 40), (88, 777), (40, 80), (99, 888). The second and
+fourth pairs are the original hidden cells.
+
+For a separate native clipboard check we copied H7:I8 to K2:L5.
+
+- With 123 in K3 and 456 in K5, the first headless paste left K2 and K4
+  blank. The hidden values remained in place.
+- Starting with K2:L5 empty populated K2:L2 and K4:L4 with (3, 6) and
+  (7, 14). L4 contained `=K4*2`. Setting K3 and K5 afterwards and
+  repeating the same copy preserved 123 and 456. Since the source had
+  not changed, that last check cannot prove a second write occurred.
+
+Whether native Calc overwrites a prefilled filtered selection still needs
+an interactive comparison. The browser file readback and native clipboard
+checks answer different questions.
+
+#### Reproduce the measure check
+
+Place Region and Team on rows and Quarter and Channel on columns. Use
+Sales (Sum) and Units (Average). In **Pivots → Measures**, move Units up
+and choose **Update report**. Save and reopen, then refresh the same
+report in OpenOffice. Check the order of both labels and totals. Change
+one amount and one unit count, refresh again and confirm that each field
+keeps its own calculation. Repeat with **Across columns** selected.
 
 ## Formula evidence
 
