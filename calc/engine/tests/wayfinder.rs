@@ -7247,3 +7247,22 @@ fn sparse_shift_limits_are_local_to_the_affected_columns_or_rows() {
     assert_eq!(show(&book,"A2"),"8");
     assert_eq!(typed(&book,"D1"),"=A2+1");
 }
+
+#[test]
+fn logical_array_functions_keep_boolean_results_and_refresh_each_member() {
+    let mut wb=Workbook::new();
+    for (a,value) in [("A1","0"),("A2","1"),("A3","2.75"),("A4","-3")] {set(&mut wb,a,value);}
+    for (i,f) in ["=NOT(A1:A4)","=ISEVEN(A1:A4)","=ISODD(A1:A4)","=NOT(A1:A4>1)"].iter().enumerate(){
+        wb.fill_matrix(0,0,i as u32+1,f).unwrap();
+    }
+    for (a,v) in [("B1","TRUE"),("B2","FALSE"),("C3","TRUE"),("D4","TRUE"),("E3","FALSE")] {
+        assert_eq!(show(&wb,a),v,"{a}");
+    }
+    set(&mut wb,"A2","4");
+    assert_eq!(show(&wb,"C2"),"TRUE");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C2"),"FALSE");
+    let mut reopened=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut reopened,"A4","2");
+    assert_eq!(show(&reopened,"D4"),"FALSE");
+}

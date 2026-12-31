@@ -135,6 +135,9 @@ column, row or rectangle from worksheet ranges or matrices. Explicit INDIRECT an
 arrays follow their computed worksheet ranges as address selectors and referenced values
 change.
 
+`NOT`, `ISEVEN` and `ISODD` return logical values for each member of
+an explicit array. The integer tests truncate the fractional part.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests

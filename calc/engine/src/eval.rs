@@ -1681,7 +1681,7 @@ impl<'a> Ctx<'a> {
 
     fn array_information_predicate(function: F) -> bool {
         matches!(function, F::IsNumber | F::IsText | F::IsNonText | F::IsBlank
-            | F::IsError | F::IsErr | F::IsNa)
+            | F::IsError | F::IsErr | F::IsNa | F::Not | F::IsEven | F::IsOdd)
     }
 
     pub(crate) fn native_matrix_format(expr: &Expr) -> Fmt {

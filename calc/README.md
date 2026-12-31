@@ -409,6 +409,13 @@ resolved dynamic ranges. It reports when there are more than 128 links.
 Arrows connect visible cells on the current worksheet. Unresolved external
 references and arbitrary chains are outside this view.
 
+## Check each number in an array
+
+Enter `=ISEVEN(A1:A4)` in a blank cell and press **Ctrl+Shift+Enter**.
+Each row shows TRUE or FALSE. `ISODD` tests odd numbers and `NOT`
+reverses a logical result. For example, `=NOT(B1:B4>2)` checks each
+comparison separately. Leave space below the first cell for the results.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a
