@@ -974,6 +974,16 @@ Stopping automatic copies keeps the last one. Choose **Delete** twice to
 remove it. Storage limits, clearing browser data and private sessions can
 make copies unavailable. Recovery omits unsent typing and undo history.
 
+## Insert sheets
+
+Use **+** beside the sheet tabs to add a blank worksheet. To name it
+immediately or add several sheets, choose **Insert…**. A batch uses
+automatic names and opens its first new sheet. Sheets are appended
+at the end. The workbook limit of 256 includes scenario sheets.
+
+One Undo removes the insertion after any later edits have been undone.
+Redo brings the sheets back. Imported sheets are outside this history.
+
 ## Rename a sheet
 
 Double-click the active sheet tab, choose **Rename…** beside the tabs or

@@ -344,6 +344,35 @@
     return Math.max(1, n);
   };
 
+  async function appendSheets() {
+    const version=documentVersion;
+    await finishEdit();
+    if (version!==documentVersion || editing) return;
+    const dialog=$('appendDialog'), count=$('appendCount'), name=$('appendName');
+    const issue=$('appendIssue'), submit=$('appendSubmit');
+    $('appendForm').reset();
+    issue.textContent='';
+    name.disabled=false;
+    count.oninput=()=>{ name.disabled=count.valueAsNumber!==1; issue.textContent=''; };
+    $('appendCancel').onclick=()=>dialog.close();
+    $('appendForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (submit.disabled || version!==documentVersion) return;
+      const number=count.valueAsNumber;
+      submit.disabled=true;
+      try {
+        const reply=await send('wb_append_sheets',enc.encode(number===1?name.value:''),number);
+        if (version!==documentVersion) return;
+        if (reply.result<0) { issue.textContent=reply.text; return; }
+        dialog.close();
+        await activateSheet(reply.result);
+        say(number===1?'Inserted '+info.sheets[reply.result].name+'.':'Inserted '+number+' sheets.');
+      } finally { submit.disabled=false; }
+    };
+    dialog.showModal();
+    name.focus();
+  }
+
   async function renameSheet(index) {
     await finishEdit();
     const current = info.sheets[index], version = documentVersion;
@@ -526,7 +555,17 @@
     pictureCache.clear();
     sheetChartImages.clear();
     columnVisibility = new Map((info.columnVisibility || []).map(([s,c,hidden]) => [s + ':' + c, hidden]));
-    if (sheet >= info.sheets.length) sheet = 0;
+    // Undo can remove newly appended tabs. Do not copy from an expired
+    // sheet or reuse its viewport if another sheet gets the same index.
+    for (const index of sheetViews.keys()) if (index>=info.sheets.length) sheetViews.delete(index);
+    if (clip && clip.sheet>=info.sheets.length) clip=null;
+    if (sheet >= info.sheets.length) {
+      sheet = info.sheets.length-1;
+      while (sheet>0 && info.sheets[sheet].scenario) sheet--;
+      top=left=0;
+      sel={r:0,c:0,r2:0,c2:0};
+      zoomSheet(100,false);
+    }
     if (info.sheets[sheet].scenario) sheet = info.sheets[sheet].scenario.base;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
@@ -583,6 +622,13 @@
     rename.onclick = () => renameSheet(sheet);
     tabs.append(rename);
     tabs.querySelector('.active')?.scrollIntoView({ block:'nearest', inline:'nearest' });
+    const insert = document.createElement('button');
+    insert.type = 'button';
+    insert.id = 'appendSheets';
+    insert.textContent = 'Insert…';
+    insert.title = 'Insert sheets';
+    insert.onclick = appendSheets;
+    tabs.append(insert);
     const add = document.createElement('button');
     add.type = 'button';
     add.textContent = '+';

@@ -3192,7 +3192,15 @@ pub unsafe extern "C" fn wb_rename_sheet(sheet:u32,ptr:*const u8,len:usize) -> i
 
 #[no_mangle]
 pub extern "C" fn wb_add_sheet() -> i32 {
-    WB.with(|w| w.borrow_mut().add_default_sheet()).map(|i| i as i32).unwrap_or(-1)
+    count_or_error(WB.with(|w| w.borrow_mut().append_blank_sheets(1, "")))
+}
+
+/// Append one named sheet or a batch with generated names.
+/// # Safety
+/// The buffer must contain len readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_append_sheets(count: u32, ptr: *const u8, len: usize) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().append_blank_sheets(count as usize, input(ptr, len))))
 }
 
 #[no_mangle]

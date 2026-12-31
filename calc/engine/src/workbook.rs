@@ -937,6 +937,7 @@ enum Step {
         ranges: Vec<(u16,Vec<Area>)>,
         removed: Vec<(usize,u32,u32,Cell)>,
     },
+    AppendedSheets { first: usize, removed: Vec<Sheet> },
     Capture(Option<Box<Sheet>>),
     Cells(Vec<Change>),
     Group(Vec<Step>),
@@ -1611,13 +1612,18 @@ impl Workbook {
         Ok(1)
     }
 
-    pub fn rename_sheet(&mut self, sheet:u16, name:&str) -> Result<usize,String> {
-        self.check_editable(sheet,0,0)?;
-        let name = name.trim();
+    fn validate_sheet_name(name: &str) -> Result<(), String> {
         if name.is_empty() || name.chars().count()>255 || name.starts_with('\'') || name.ends_with('\'')
             || name.chars().any(|ch| ch.is_control() || "[]:*?/\\".contains(ch) || matches!(ch,'\u{fffe}'|'\u{ffff}')) {
             return Err("Enter a valid sheet name without brackets, slashes, colon, star or question mark.".into());
         }
+        Ok(())
+    }
+
+    pub fn rename_sheet(&mut self, sheet:u16, name:&str) -> Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let name = name.trim();
+        Self::validate_sheet_name(name)?;
         if self.sheet_index(name).is_some_and(|at|at!=sheet) || self.captures.iter().any(|s|s.name.to_lowercase()==name.to_lowercase()) {
             return Err("Another sheet already has this name.".into());
         }
@@ -1669,6 +1675,33 @@ impl Workbook {
         }
         self.sheets.push(Sheet::new(name));
         Ok(self.sheets.len() as u16 - 1)
+    }
+
+    // Only user-initiated appends belong in history. Importers use add_sheet
+    // or add_default_sheet directly while constructing the original document.
+    pub fn append_blank_sheets(&mut self, count: usize, name: &str) -> Result<usize, String> {
+        let first = self.sheets.len();
+        let name = name.trim();
+        if count == 0 || count > MAX_SHEETS.saturating_sub(first + self.captures.len()) {
+            return Err(format!("Choose at least one sheet and keep the workbook within {MAX_SHEETS} sheets."));
+        }
+        if !name.is_empty() {
+            if count != 1 {
+                return Err("Enter a name only when adding one sheet.".into());
+            }
+            Self::validate_sheet_name(name)?;
+            self.add_sheet(name)?;
+        } else {
+            // Capacity was checked for the entire batch. Generated names skip
+            // both worksheet and scenario titles.
+            for _ in 0..count {
+                self.add_default_sheet()?;
+            }
+        }
+        self.undo.push(Step::AppendedSheets { first, removed: Vec::new() });
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        Ok(first)
     }
 
     pub fn add_default_sheet(&mut self) -> Result<u16, String> {
@@ -4090,6 +4123,15 @@ impl Workbook {
             }
             Step::ScenarioPositions { op, ranges, removed } => {
                 (self.move_scenario_positions(op.inverse(), ranges, removed),0)
+            }
+            Step::AppendedSheets { first, removed } => {
+                let inverse = if removed.is_empty() {
+                    self.sheets.split_off(first)
+                } else {
+                    self.sheets.extend(removed);
+                    Vec::new()
+                };
+                (Step::AppendedSheets { first, removed: inverse }, self.recalc_all())
             }
             Step::Capture(before) => {
                 let redo = if let Some(saved) = before {

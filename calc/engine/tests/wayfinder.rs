@@ -6825,3 +6825,38 @@ fn text_to_columns_preserves_literal_fields_and_checks_the_entire_destination() 
         assert!(split_column(&book, input, ',', false).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn sheet_append_is_atomic_and_does_not_consume_the_previous_cell_edit() {
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "7");
+    for (n, name) in [(0, ""), (256, ""), (1, "Sheet1"), (1, "bad/name"), (2, "ambiguous")] {
+        assert!(wb.append_blank_sheets(n, name).is_err());
+        assert_eq!(wb.sheets.len(), 1);
+    }
+    assert_eq!(wb.append_blank_sheets(1, "Costs 2026").unwrap(), 1);
+    wb.set_input(1, 0, 0, "=Sheet1.A1+2").unwrap();
+    assert_eq!(wb.input_text(1, 0, 0), "=Sheet1.A1+2");
+    wb.undo().unwrap();
+    wb.undo().unwrap();
+    assert_eq!(wb.sheets.len(), 1);
+    assert_eq!(show(&wb, "A1"), "7");
+    wb.redo().unwrap();
+    wb.redo().unwrap();
+    assert_eq!(wb.sheets[1].name, "Costs 2026");
+    assert_eq!(wb.display_cell(wb.cell(1, 0, 0).unwrap()).0, "9");
+    assert_eq!(wb.append_blank_sheets(2, "").unwrap(), 2);
+    assert_eq!(wb.sheets[3].name, "Sheet4");
+    wb.undo().unwrap();
+    assert_eq!(wb.sheets.len(), 2);
+    assert!(wb.append_blank_sheets(1, "costs 2026").is_err());
+    wb.redo().unwrap();
+    assert_eq!(wb.sheets.len(), 4);
+    wb.undo().unwrap();
+    wb.append_blank_sheets(1, "Summary").unwrap();
+    assert!(wb.redo().is_none());
+    let reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(reopened.sheets.len(), 3);
+    assert_eq!(reopened.sheets[2].name, "Summary");
+    assert_eq!(reopened.display_cell(reopened.cell(1, 0, 0).unwrap()).0, "9");
+}
