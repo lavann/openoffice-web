@@ -4695,6 +4695,47 @@
       bucket.set(key,total);
       return Number.isFinite(total)?'n'+Number(total.toPrecision(15)):'e#VALUE!';
     }
+    // Match a peer on the selected dimension. Preserve the complete
+    // parent and descendant labels and each subtotal's calculation slot.
+    const comparisons=measures.map(({view,base,itemType,itemName})=>{
+      if (!view?.startsWith('member-')) return null;
+      const down=axes.rows.includes(base), level=(down?axes.rows:axes.columns).indexOf(base);
+      if (level<0) throw new Error('Keep the comparison category or choose a different one in Measures.');
+      const peers=new Map(), groups=new Map();
+      let nameFound=false;
+      for (const item of down?ys:xs) {
+        if (item.groupLevel<level || item.parts.collapsedAt<level) continue;
+        const parts=item.parts.slice(0,item.groupLevel===undefined?item.parts.length:item.groupLevel+1);
+        const [member]=parts.splice(level,1);
+        const prefix=item.groupLabel===undefined?'leaf':item.groupLevel+':'+item.slot;
+        const key=prefix+pivotPartsKey(parts);
+        if (!groups.has(key)) groups.set(key,[]);
+        groups.get(key).push(item);
+        if (member.text===itemName) nameFound=true;
+      }
+      if (itemType==='named' && (!itemName || !nameFound)) throw new Error('Enter the exact name of a visible comparison item.');
+      for (const group of groups.values()) {
+        const named=itemType==='named' && group.find(item=>item.parts[level].text===itemName);
+        group.forEach((item,j)=>{
+          const peer=itemType==='named'?named:group[j+(itemType==='next'?1:-1)];
+          if (peer || itemType==='named') peers.set(item,peer);
+        });
+      }
+      return {down,peers};
+    });
+    function compareResult(track,row,column,i,shown) {
+      const {down,peers}=track, item=down?row:column;
+      if (!peers.has(item)) return '';
+      const peer=peers.get(item), {view,method}=measures[i];
+      if (item===peer && view!=='member-percentage') return '';
+      const y=down?peer:row, x=down?column:peer;
+      const previous=peer && (y ? (x?y.columns.get(x.key):y.totals) : x.totals);
+      const prior=previous ? pivotResult(previous[i],y?.subtotal || x?.subtotal || method,true) : 0;
+      const value=Number(shown || 0), reference=Number(prior || 0);
+      const change=view==='member-difference'?value-reference:
+        view==='member-percentage'?value/reference:(value-reference)/reference;
+      return Number.isFinite(change)?(view==='member-difference'?'n':'p')+Number(change.toPrecision(15)):'e#VALUE!';
+    }
     const number=(stats,i,row,column)=>{
       const rowMethod=row?.subtotal, columnMethod=column?.subtotal;
       // Explicit subtotal functions intersect only at matching positions
@@ -4703,6 +4744,7 @@
           (rowMethod!==columnMethod || row.slot!==column.slot)) return '';
       const {method,view}=measures[i];
       const shown=stats ? pivotResult(stats[i],rowMethod || columnMethod || method,true) : '';
+      if (comparisons[i]) return compareResult(comparisons[i],row,column,i,shown);
       if (running[i]) return cumulative(running[i],row,column,shown);
       if (shown==='' || shown==='#VALUE!') return shown ? 'e'+shown : '';
       if (!view) return 'n'+String(Number(shown.toPrecision(15)));
@@ -9059,7 +9101,7 @@
       const selection = info.pivotMeasures?.find(([name])=>name===pivot.name);
       if (!selection) return pivot;
       const layout = effectiveAxes(pivot);
-      return { ...layout, measures:selection[2].map(([name,index,view,base])=>({name,method:pivotMethods[index],view,base})),
+      return { ...layout, measures:selection[2].map(([name,index,view,base,itemType,itemName])=>({name,method:pivotMethods[index],view,base,itemType,itemName})),
         dataAxis:selection[1]?'column':'row',dataFirst:false, editedMeasures:true,
         measureSubtotals:selection[3],measureOrder:selection[4],dataPosition:selection[5] };
     });
@@ -9091,7 +9133,8 @@
     const end=r+result.length-1,last=c+result[0].length-1;
     if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
     const report=result.map(row=>row.join('\t')).join('\n');
-    const data=enc.encode([pivot.name,...settings,'views',measures.map(m=>m.view || '').join(','),'reference-fields',...measures.map(m=>m.base || ''),'position',String(dataPosition),'totals',totalMode,'axis-sorting',String(rowSlots),String(sorting.length-rowSlots),...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+    const data=enc.encode([pivot.name,...settings,'views',measures.map(m=>m.view || '').join(','),'reference-fields',...measures.map(m=>m.base || ''),
+      'reference-items',...measures.flatMap(m=>[m.itemType || 'previous',m.itemName || '']),'position',String(dataPosition),'totals',totalMode,'axis-sorting',String(rowSlots),String(sorting.length-rowSlots),...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
     const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
       source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
     if (reply.result<0) throw new Error(reply.text);
@@ -9823,12 +9866,14 @@
       measureAxis.onchange=()=>fillPositions(placement.value);
       measureRows.replaceChildren();
       const entries=()=>Array.from(measureRows.children, row=>({
-        name:row.children[0].value, method:row.children[1].value, view:row.dataset.view, base:row.dataset.base,
+        name:row.children[0].value, method:row.children[1].value, view:row.dataset.view, base:row.dataset.base, itemType:row.dataset.itemType, itemName:row.dataset.itemName,
       }));
       const displays=$('measureDisplays');
       $('measureViews').open=saved.some(m=>m.view);
       const modes=[['','Normal'],['row-percentage','% of row'],['column-percentage','% of column'],
-        ['total-percentage','% of grand total'],['index','Index'],['running-total','Running total']];
+        ['total-percentage','% of grand total'],['index','Index'],['running-total','Running total'],
+        ['member-difference','Difference from'],['member-percentage','% of item'],
+        ['member-percentage-difference','% change from']];
       function syncViews(selected) {
         displays.replaceChildren();
         selected.forEach((entry,i)=>{
@@ -9845,15 +9890,30 @@
           }
           control.append('Base category',field);
           if (categories.includes(entry.base)) field.value=entry.base;
+          const itemKind=document.createElement('select'), itemName=document.createElement('input');
+          const compared=document.createElement('label'), named=document.createElement('label');
+          itemKind.id='compareItem'+i;
+          itemName.id='compareName'+i;
+          itemKind.append(new Option('Previous item','previous'),new Option('Next item','next'),new Option('Named item','named'));
+          itemKind.value=entry.itemType || 'previous';
+          itemName.value=entry.itemName || '';
+          itemName.autocomplete='off';
+          compared.append('Compare with',itemKind);
+          named.append('Item name',itemName);
           const changeView=()=>{
             const data=measureRows.children[i].dataset;
             data.view=choice.value;
-            control.hidden=choice.value!=='running-total';
+            const comparison=choice.value.startsWith('member-');
+            control.hidden=choice.value!=='running-total' && !comparison;
+            compared.hidden=!comparison;
+            named.hidden=!comparison || itemKind.value!=='named';
             data.base=control.hidden?'':field.value;
+            data.itemType=compared.hidden?'previous':itemKind.value;
+            data.itemName=named.hidden?'':itemName.value;
           };
-          choice.onchange=field.onchange=changeView;
+          choice.onchange=field.onchange=itemKind.onchange=itemName.oninput=changeView;
           changeView();
-          displays.append(label,control);
+          displays.append(label,control,compared,named);
         });
       }
       const sortBox=$('measureSortFields'), order=measureOrder(pivot);
@@ -9957,6 +10017,8 @@
         field.onchange=method.onchange=sync;
         row.dataset.view=item?.view || '';
         row.dataset.base=item?.base || '';
+        row.dataset.itemType=item?.itemType || 'previous';
+        row.dataset.itemName=item?.itemName || '';
         row.append(field,method,actions);
         measureRows.append(row);
       }

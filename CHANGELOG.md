@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Compare pivot items](calc/README.md#compare-pivot-items) by amount,
+  percentage or percentage change, with a saved base item.
+
 - [Calculate pivot running totals](calc/README.md#show-a-pivot-running-total)
   across a selected category and keep that choice on reopening.
 
