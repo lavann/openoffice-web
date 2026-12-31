@@ -9895,6 +9895,21 @@
     const render = () => {
       const groups = info.rowOutlines.filter(group => group[0] === source && !group[7]).sort((a, b) => a[2] - b[2] || a[4] - b[4]);
       $('clearRowOutlines').disabled = !groups.length;
+      const depths = $('outlineDepth');
+      depths.replaceChildren();
+      depths.hidden = !groups.length;
+      const max = groups.reduce((n,g) => Math.max(n,g[4]),0);
+      for (let level=0; groups.length && level<=max; level++) {
+        const name = level === 0 ? 'Summary' : level === max ? 'All details' : 'Level ' + (level+1);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.level = level;
+        button.textContent = name;
+        button.setAttribute('aria-pressed',String(groups.every(g => g[6] === (g[4] === level+1))));
+        button.onclick = () => changeOutline('Showing ' + name.toLowerCase(),
+          () => call('wb_show_row_level',source,level), () => depths.children[level]);
+        depths.append(button);
+      }
       const items = groups.map(([, index, start, end, level, , collapsed]) => {
         const item = document.createElement('li'), button = document.createElement('button'), remove = document.createElement('button');
         const verb = collapsed ? 'Expand' : 'Collapse';
