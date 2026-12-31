@@ -513,6 +513,15 @@ select the output. To rename it, type a unique name and choose
 **Rename**. Undo and Redo apply to a rename. The name is saved with
 the pivot, including when you change its layout before saving.
 
+## Include new source rows
+
+In **Pivots → Reports**, expand **Source range**. **Go to source**
+selects the original worksheet range. To include appended records, enter
+the new last row number and choose **Update range**. You can also use
+a smaller number to exclude later records. The report refreshes with
+the same heading row, columns, category settings and filters. Undo
+restores the range and report together. This applies to two-axis pivots.
+
 ## Keep a pivot as ordinary cells
 
 In **Pivots → Reports**, choose the report. Expand **Keep as ordinary

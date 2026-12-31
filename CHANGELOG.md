@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Change the last source row](calc/README.md#include-new-source-rows)
+  and refresh an existing pivot without rebuilding its layout.
+
 - [Remove a pivot and keep its cells](calc/README.md#keep-a-pivot-as-ordinary-cells)
   while other reports continue to refresh.
 

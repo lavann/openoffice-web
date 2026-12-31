@@ -4797,7 +4797,7 @@
       const view=reportAt(sel.r,sel.c);
       if (!view) throw new Error('Select a value in a two-axis pivot report.');
       const pivot=effectiveAxes(workbookPivots()[reportViews.indexOf(view)]);
-      const input=pivot.createdSource || currentLocalRange(pivot.source);
+      const input=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
       const version=documentVersion, request=activeRequest;
       const current=()=>version===documentVersion && request===activeRequest && sheet===view.source;
       const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
@@ -9085,6 +9085,11 @@
     const detached=new Set(info.detachedPivots);
     return [...(display?.pivots || []), ...authored].filter(pivot=>!detached.has(pivot.name)).map(pivot => {
       pivot={...pivot,title:titles.get(pivot.name) || pivot.name};
+      const extent=info.pivotSources?.find(([key])=>key===pivot.name);
+      if (extent) {
+        const [,source,r,c,bottom,right]=extent;
+        pivot={...pivot,sourceOverride:{source,r,c,height:bottom-r+1,width:right-c+1}};
+      }
       for (const [name,field,...members] of info.pivotMembers || []) {
         if (name===pivot.name && field) pivot=withPivotItems(pivot,field,members);
       }
@@ -9177,14 +9182,33 @@
           !title?'Enter a report name.':'';
         rename.disabled=!!status.textContent || title===current.title;
       }
+      const lastRow=$('reportLast'), rangePanel=$('reportRangePanel'), extend=$('reportExtend');
+      const visit=$('reportVisit');
+      let selectedSource;
+      function checkRange(){
+        const end=lastRow.valueAsNumber;
+        extend.disabled=!selectedSource || field.disabled || owner().singleAxis || !lastRow.checkValidity() ||
+          !Number.isInteger(end) || end===selectedSource.r+selectedSource.height;
+      }
+      lastRow.oninput=checkRange;
+      lastRow.onkeydown=event=>{
+        if (event.key==='Enter') {event.preventDefault();if (!extend.disabled) extend.click();}
+      };
       function show(){
         const pivot=effectiveAxes(owner()), output=reportViews[Number(choice.value)];
         const area=(source,r,c,last,right)=>info.sheets[source].name+' · '+cellLabel(r,c)+':'+cellLabel(last,right);
         details.replaceChildren();
         try {
-          const data=pivot.createdSource || currentLocalRange(pivot.source);
+          const data=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
           description('Source',area(data.source,data.r,data.c,data.r+data.height-1,data.c+data.width-1));
-        } catch {description('Source','Unavailable');}
+          selectedSource=data;
+        } catch {description('Source','Unavailable');selectedSource=null;}
+        rangePanel.open=false;
+        rangePanel.hidden=!selectedSource;
+        if (selectedSource) {
+          lastRow.min=String(selectedSource.r+2);
+          lastRow.value=String(selectedSource.r+selectedSource.height);
+        }
         if (output) description('Report',area(output.source,output.r,output.c,output.bottom,output.right));
         const {rows,columns}=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
         description('Rows',rows.join(' / ') || 'None');
@@ -9197,6 +9221,8 @@
         field.value=pivot.title;
         field.disabled=!output || info.sheets[output.source].protected;
         locate.disabled=!output;
+        lastRow.disabled=field.disabled || !!pivot.singleAxis;
+        checkRange();
         $('detachPivotPanel').open=false;
         $('detachPivot').disabled=field.disabled;
         validate();
@@ -9208,6 +9234,39 @@
       choice.onchange=show;
       field.oninput=validate;
       locate.onclick=()=>{selectCurrent();reportsDialog.close();selectReport(false);};
+      visit.onclick=async()=>{
+        if (!selectedSource) return;
+        selectCurrent();
+        reportsDialog.close();
+        await jumpToName(selectedSource);
+      };
+      extend.onclick=async()=>{
+        if (extend.disabled || !selectedSource || !reportsDialog.open || version!==documentVersion) return;
+        const pivot=effectiveAxes(owner()), output=reportViews[Number(choice.value)];
+        const source={...selectedSource,height:lastRow.valueAsNumber-selectedSource.r};
+        const current=()=>version===documentVersion && reportsDialog.open;
+        const form=$('reportsForm');
+        form.inert=true;
+        status.textContent='Checking source range…';
+        try {
+          const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+          const result=await measureReport({...pivot,measures},source,current);
+          if (!result || !current()) return;
+          const {source:target,r:y,c:x,bottom,right}=output;
+          const end=y+result.length-1,last=x+result[0].length-1;
+          if (end>=MAX_ROW || last>=MAX_COL) throw new Error('The report would extend outside the sheet.');
+          const input=enc.encode(pivot.name+'\0'+result.map(row=>row.join('\t')).join('\n'));
+          const reply=await send('wb_pivot_last_row',input,source.source,source.r,source.c,
+            source.r+source.height-1,source.c+source.width-1,target,y,x,bottom,right,end,last);
+          if (reply.result<0) throw new Error(reply.text);
+          selectCurrent();
+          reportsDialog.close();
+          await refresh();
+          scroller.focus();
+          say('Updated pivot source through row '+(source.r+source.height)+'.');
+        } catch(e){status.textContent=e.message;}
+        finally {form.inert=false;checkRange();}
+      };
       $('detachPivot').onclick=async()=>{
         const button=$('detachPivot'), pivot=owner();
         if (button.disabled || version!==documentVersion) return;
@@ -9251,7 +9310,7 @@
       const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
       if (!output || pivot.singleAxis || info.sheets[output.source].protected)
         throw new Error('Choose an editable two-axis report.');
-      const source=pivot.createdSource || currentLocalRange(pivot.source);
+      const source=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
       const {r,c,width,height}=source, cells=new Map();
       await screenCells(source.source,r,c,1,width,cells,true);
       if (version!==documentVersion || document.querySelector('dialog[open]')) return;
@@ -9396,7 +9455,7 @@
       const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
       if (!output || pivot.singleAxis || info.sheets[output.source].protected)
         throw new Error('Choose an editable two-axis report.');
-      const source=pivot.createdSource || currentLocalRange(pivot.source);
+      const source=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
       const {r,c,width,height}=source, cells=new Map();
       await screenCells(source.source,r,c,1,width,cells,true);
       if (version!==documentVersion || document.querySelector('dialog[open]')) return;
@@ -9550,7 +9609,7 @@
       const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
       if (!output || pivot.singleAxis || info.sheets[output.source].protected)
         throw new Error('Choose an editable two-axis pivot.');
-      const input=pivot.createdSource || currentLocalRange(pivot.source);
+      const input=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
       const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
       const reserved=new Set([...activePages(pivot).map(page=>page.name),...measures.map(m=>m.name)]);
       const cells=new Map();
@@ -9679,7 +9738,7 @@
         throw new Error('Choose an editable two-axis report.');
       }
       const pivot=effectiveAxes(entry);
-      const source=pivot.createdSource || currentLocalRange(pivot.source);
+      const source=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
       const cells=new Map();
       await screenCells(source.source,source.r,source.c,1,source.width,cells,true);
       if (version!==documentVersion || document.querySelector('dialog[open]')) return;
@@ -9884,7 +9943,7 @@
       $('measureBottom').checked=pivot.grandTotals.bottom;
       $('measureRight').checked=pivot.grandTotals.right;
       const readSubtotals=configureSubtotals(pivot,axes);
-      const source=pivot.createdSource || currentLocalRange(pivot.source);
+      const source=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
       const cells=new Map();
       await screenCells(source.source,source.r,source.c,1,source.width,cells,true);
       if (version!==documentVersion) return;
@@ -10166,7 +10225,7 @@
       const request = refreshRequest;
       const pivot = workbookPivots()[Number($('pivots').value)];
       if (!pivot) return;
-      const { source, r, c, height, width } = pivot.createdSource || currentLocalRange(pivot.source);
+      const { source, r, c, height, width } = pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
       const range = { r1: r, c1: c, r2: r + height - 1, c2: c + width - 1 };
       const edited = info.resizedPivots?.find(([name]) => name === pivot.name);
       let outputRange = pivot.target && (edited ? {
