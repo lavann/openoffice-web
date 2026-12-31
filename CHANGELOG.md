@@ -125,6 +125,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Use row 1 validation for new leading rows](calc/README.md#validation-on-inserted-lines)
+  and leave a new first column unconstrained.
 - [Preserve validity rules in inserted rows and columns](calc/README.md#validation-on-inserted-lines)
   on save and reopen, including cells that still have no value.
 - [Keep comments on their original cells](calc/README.md#comments-after-inserting-rows-or-columns)

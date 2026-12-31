@@ -5838,8 +5838,12 @@ fn patch_content(
                 }
                 for piece in pieces {
                     match piece {
-                        // An inserted row is formatted like the row above it.
-                        Piece::New { at: r, n } => p.moved_rows(above.0, above.1, s, None, r, n, true, BTreeMap::new(), &mut out)?,
+                        // A leading insertion inherits the first stored row's
+                        // cell properties. Values and notes stay with the original.
+                        Piece::New { at: r, n } => {
+                            let template = if r==0 { inner } else { above.1 };
+                            p.moved_rows(above.0, template, s, None, r, n, true, BTreeMap::new(), &mut out)?;
+                        }
                         Piece::Kept { orig, at: r, n } => {
                             p.moved_rows(attrs, inner, s, Some(orig), r, n, false, std::mem::take(&mut adrift), &mut out)?;
                             above = (attrs, inner);

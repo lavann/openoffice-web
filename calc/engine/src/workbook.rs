@@ -472,10 +472,16 @@ impl LineOp {
         }
     }
 
-    fn preceding_rule(&self, key: u64) -> bool {
-        if !self.insert || self.at == 0 || (key >> 32) as u16 != self.sheet { return false; }
+    // At row zero Calc uses the first existing row. At column zero
+    // it has no source. A moved row-zero rule is now at index n.
+    fn lends_rule(&self, key: u64, moved: bool) -> bool {
+        if !self.insert || (key >> 32) as u16 != self.sheet { return false; }
         let index = if self.rows { key & 0xf_ffff } else { (key >> 20) & 0xfff };
-        index + 1 == self.at as u64
+        if self.at == 0 {
+            self.rows && index == if moved { u64::from(self.n) } else { 0 }
+        } else {
+            index + 1 == u64::from(self.at)
+        }
     }
 
     fn key(&self, key: u64) -> Option<u64> {
@@ -4640,8 +4646,8 @@ impl Workbook {
             return Err(format!("There are no such {}.", what));
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
-        if op.insert && op.at > 0 {
-            let count = self.validations.keys().filter(|key| op.preceding_rule(**key)).count() as u64;
+        if op.insert {
+            let count = self.validations.keys().filter(|key| op.lends_rule(**key,false)).count() as u64;
             if count * u64::from(op.n) > 100_000 {
                 return Err("Insert fewer lines to keep inherited validation within 100,000 cells.".into());
             }
@@ -4723,14 +4729,15 @@ impl Workbook {
         // Reuse the preceding cell's rule after translating list references.
         // An empty override matters too, as it suppresses an imported rule.
         // Undo and redo restore their existing snapshots without expanding.
-        if op.insert && op.at > 0 {
+        if op.insert {
             let sources: Vec<_> = self.validations.iter()
-                .filter(|(key,_)| op.preceding_rule(**key))
+                .filter(|(key,_)| op.lends_rule(**key,true))
                 .map(|(&key,rule)| (key,rule.clone())).collect();
             let stride = if op.rows { 1 } else { 1 << 20 };
             for (key,rule) in sources {
-                for i in 1..=op.n {
-                    self.validations.insert(key + u64::from(i)*stride,rule.clone());
+                let first = if op.at==0 { key-u64::from(op.n) } else { key+stride };
+                for i in 0..op.n {
+                    self.validations.insert(first + u64::from(i)*stride,rule.clone());
                 }
             }
         }
