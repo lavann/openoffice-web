@@ -2941,6 +2941,33 @@ impl Workbook {
                 if text.starts_with('=') {return Err(unsupported());}
                 let result=if let Some(result)=self.fixed_group_check(sheet,row,col,text,rule) {
                     result
+                } else if let Some(expr)=rule.condition.strip_prefix("is-true-formula(")
+                    .and_then(|s|s.strip_suffix(')')) {
+                    if text.is_empty() && rule.allow_empty {continue;}
+                    let imported=assigned.original_name.is_some();
+                    if imported && (rule.base.is_none() || !self.line_ops.is_empty() ||
+                        !self.cell_shifts.is_empty() || !self.range_cuts.is_empty()) {
+                        return Err(unsupported());
+                    }
+                    if rule.base.is_some_and(|(origin,_,_)|origin!=sheet) {return Err(unsupported());}
+                    if trial.is_none() {
+                        let mut proposed=self.grouped_trial()?;
+                        for &target in sheets {proposed.set_deferred(target,row,col,text)?;}
+                        proposed.finish_edit();
+                        trial=Some(proposed);
+                    }
+                    let origin=rule.base.map_or((row,col),|(_,r,c)|(r,c));
+                    let current;
+                    let expr=if imported {
+                        current=crate::ods::renamed_formula(expr,self);
+                        &current
+                    } else {expr};
+                    let proposed=trial.as_ref().unwrap();
+                    if proposed.live_formulas().any(|f|f.expr.is_volatile()) {
+                        return Err("Use separate entry when validation depends on changing formulas.".into());
+                    }
+                    if proposed.predicate_holds(area,expr,origin)? {Ok(())}
+                    else {Err("The validation formula must return TRUE.".into())}
                 } else if let Some(list)=self.group_list_range(&rule.condition,assigned.original_name.is_some()) {
                     if sheets.contains(&list.sheet) && list.contains(row,col) {
                         return Err(format!("{} uses a list containing a group destination. Edit it separately.",sh.name));
@@ -2959,7 +2986,7 @@ impl Workbook {
                 if let Err(reason)=result {
                     if rule.alert==ValidationAlert::Stop || !matches!(reason.as_str(),
                         "Enter a number within the allowed bounds." | "Enter a value from the allowed list." |
-                        "Enter a value from the allowed range.") {
+                        "Enter a value from the allowed range." | "The validation formula must return TRUE.") {
                         return Err(self.group_issue(sheet,rule,&reason));
                     }
                     let warning=rule.alert==ValidationAlert::Warning;
