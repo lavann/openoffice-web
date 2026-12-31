@@ -369,6 +369,22 @@ and formatting remain local to the active sheet. If any destination is
 locked, filtered out, merged, covered by an array or has validation, edit
 it separately. No sheet changes if one of these checks fails.
 
+### Fill sheets from a source range
+
+1. On the source sheet select the cells to copy. Ctrl-click the other tabs or
+   choose **Sheets → Select sheets**. Leave the source sheet active.
+2. Choose **Fill sheets** above the formula bar or from the Fill menu.
+   Check the source address and the list of destinations.
+3. Leave **Values only** selected to freeze results or choose **Contents
+   including formulas** to keep formulas. Choose **Skip empty cells** to keep existing entries
+   under source blanks. Confirm with **Fill sheets**.
+
+Unqualified references use each destination sheet. Explicit sheet names
+stay as written. The whole fill is one undo step. The limit is 100,000
+destination cells in total. Group editing restrictions apply, even to
+skipped destinations. Source arrays, merged cells and filtered rows are
+excluded. This action leaves comments and style assignments in place.
+
 ## Group rows from summary formulas
 
 Select the data and its totals together and choose **Rows → Row outlines

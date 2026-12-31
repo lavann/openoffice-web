@@ -1701,6 +1701,21 @@ fn selected_sheets(ids:&str) -> Result<Vec<u16>,String> {
     ids.split(',').map(|id|id.parse().map_err(|_|"Invalid worksheet selection.".to_owned())).collect()
 }
 
+/// Fill the same rectangle on a set of other sheets.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_fill_sheets(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    values:u32,skip_empty:u32,ptr:*const u8,len:usize)->i32 {
+    let ids=input(ptr,len);
+    count_or_error(WB.with(|w|{
+        let targets=selected_sheets(ids)?;
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.fill_sheets(area(sheet,r1,c1,r2,c2),&targets,values!=0,skip_empty!=0)
+    }))
+}
+
 /// Enter the same text in the same cell of the selected worksheets.
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.

@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 84 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 121 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 421 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 122 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 420 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -105,7 +105,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Data | Capture and switch eligible saved scenarios | `index.html#scenarioPicker` | `ScenarioManager` |
 | P | Data | Solve a single target with a changing cell | `index.html#goalSeek` | `GoalSeekDialog` |
 | P | Data | Constrained solver within local search limits | `index.html#solver` | `SolverDialog` |
-| M | Transfer | Filling across sheets | — | `FillTable` |
+| P | Transfer | Fill selected tabs with contents or values, optionally skipping blanks. Arithmetic and format transfer remain. | `app.js#fillSelectedSheets` | `FillTable` |
 | P | Structure | Append named or numbered blank sheets. Placement before an existing sheet remains open | `app.js#appendSheets` | `Insert` |
 | P | Structure | Hide or restore an ODS sheet. Inherited visibility and Excel interchange remain open | `index.html#manageTabs` | `Hide` |
 | P | Structure | Hide or restore an ODS sheet. Inherited visibility and Excel interchange remain open | `index.html#manageTabs` | `Show` |
