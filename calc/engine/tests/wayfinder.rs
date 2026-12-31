@@ -8163,3 +8163,33 @@ fn trace_errors_stop_at_cycles_and_bound_large_fan_in() {
     assert_eq!(links.len(),128);
     assert!(more);
 }
+
+#[test]
+fn trace_levels_expand_retract_and_handle_branching() {
+    let mut wb=Workbook::new();
+    for (a,f) in [("A1","3"),("B1","=A1+1"),("C1","=B1*2"),("D1","=C1+1"),("E1","=C1*4")] {
+        set(&mut wb,a,f);
+    }
+    for (down,col,counts) in [(false,3,[0,1,2,3]),(true,0,[0,1,2,4])] {
+        for depth in [1,2,3,2,1,0] {
+            let (links,more)=wb.trace_levels(0,0,col,down,depth);
+            assert!(!more);
+            assert_eq!(links.len(),counts[depth as usize]);
+        }
+    }
+    assert_eq!(show(&wb,"E1"),"32");
+}
+
+#[test]
+fn trace_levels_reach_formula_members_of_a_large_range_and_stop_at_a_cycle() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","3");
+    set(&mut wb,"B1048576","=A1+2");
+    set(&mut wb,"C1","=SUM(B1:B1048576)");
+    let (links,more)=wb.trace_levels(0,0,2,false,3);
+    assert_eq!(links.len(),2);
+    assert!(!more);
+    assert_eq!(links[1],(ar("B1048576:B1048576"),ar("A1:A1")));
+    set(&mut wb,"A1","=C1");
+    assert_eq!(wb.trace_levels(0,0,2,false,32).0.len(),3);
+}

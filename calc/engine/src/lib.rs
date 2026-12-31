@@ -2572,6 +2572,21 @@ pub extern "C" fn wb_error_links(sheet:u32,row:u32,col:u32) {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_trace_levels(sheet:u32,row:u32,col:u32,downstream:u32,depth:u32) {
+    WB.with(|w| {
+        let (links,more)=w.borrow().trace_levels(sheet as u16,row,col,downstream!=0,depth);
+        let mut json=format!("{{\"more\":{more},\"links\":[");
+        for (i,(parent,a)) in links.iter().enumerate() {
+            if i>0 {json.push(',');}
+            json.push_str(&format!("[{},{},{},{},{},{},{},{}]",a.sheet,a.r1,a.c1,a.r2,a.c2,
+                parent.sheet,parent.r1,parent.c1));
+        }
+        json.push_str("]}");
+        out(json.into_bytes());
+    });
+}
+
+#[no_mangle]
 pub extern "C" fn wb_formula_links(sheet: u32, row: u32, col: u32, downstream: u32) {
     WB.with(|w| {
         let (links, more) = w.borrow().formula_links(sheet as u16, row, col, downstream != 0);

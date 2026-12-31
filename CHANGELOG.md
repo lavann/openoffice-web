@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Expand or remove trace arrows](calc/README.md#expand-or-remove-trace-arrows)
+  one level at a time for both precedents and dependents.
 - [Trace formula errors](calc/README.md#trace-a-formula-error) through failing
   range members and inspect the referenced inputs.
 - [Recalculate formulas manually](calc/README.md#recalculate-formulas-manually)
