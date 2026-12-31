@@ -617,7 +617,7 @@
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
     display?.catalog.syncNamed(info.styleDefinitions);
-    info.hasCustomValidation=Object.values(info.validations || {}).some(v=>(Array.isArray(v)?v[0]:v).startsWith('is-true-formula('));
+    info.hasCustomValidation=Object.values(info.validations || {}).some(v=>!v?.original && (Array.isArray(v)?v[0]:v).startsWith('is-true-formula('));
     info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
       [name.toUpperCase(), { source, r, c, height: r2 - r + 1, width: c2 - c + 1 }]));
     for (const item of pictureCache.values()) item.bitmap?.close();
@@ -1066,7 +1066,9 @@
     const details = display?.details(sheet, originalIndex(r,true,true,ops,true), originalIndex(c,false,true));
     const authored = info.validations?.[key];
     let validation = details?.validation;
-    if (authored !== undefined) {
+    if (authored?.original) {
+      validation=display?.validationByName(authored.original);
+    } else if (authored !== undefined) {
       const [rule, mode = 'stop', title, message, base, allowEmpty = true, listDisplay = 'unsorted',
         showHelp = false, helpTitle = '', helpText = ''] =
         Array.isArray(authored) ? authored : [authored];
@@ -11079,9 +11081,8 @@
         return;
       }
       for (let r=r1; r<=bottom; r++) for (let c=c1; c<=last; c++) {
-        const details = cellDetails(r,c);
-        if (mergeAt(r,c) || details.validation) {
-          issue.textContent = 'The shift crosses a merge or validation rule at ' + cellLabel(r,c) + '.';
+        if (mergeAt(r,c)) {
+          issue.textContent = 'The shift crosses a merge at ' + cellLabel(r,c) + '.';
           return;
         }
       }

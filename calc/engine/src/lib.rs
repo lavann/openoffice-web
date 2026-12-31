@@ -683,7 +683,11 @@ pub extern "C" fn wb_info() {
             }
             json_string(&key.to_string(), &mut s);
             s.push(':');
-            if rule.is_default() || rule.condition.is_empty() {
+            if let Some(name)=&rule.original_name {
+                s.push_str("{\"original\":");
+                json_string(name,&mut s);
+                s.push('}');
+            } else if rule.is_default() || rule.condition.is_empty() {
                 json_string(&rule.condition, &mut s);
             } else {
                 s.push('[');
@@ -1426,6 +1430,7 @@ pub unsafe extern "C" fn wb_numeric_validation(
         return count_or_error(Err("Invalid validation alert.".into()));
     };
     let rule = ValidationRule {
+        original_name: None,
         condition: (*condition).into(), alert, title: (*title).into(), message: (*message).into(),
         base: Some((sheet as u16, r1.min(r2), c1.min(c2))),
         show_help: options & SHOW_HELP != 0,

@@ -6158,6 +6158,9 @@ fn d212_shift_preflight_is_atomic_for_protected_regions_and_arrays() {
     set(&mut wb,"A1","7");
     let a=Area{sheet:0,r1:0,c1:0,r2:0,c2:0};
     wb.set_validation(a,"cell-content-is-whole-number() and cell-content-is-between(1,10)").unwrap();
+    // A rule now moves with a cell. An off-sheet rule still refuses
+    // the entire shift before values or history change.
+    wb.set_validation(ar("AMJ1:AMJ1"),"cell-content-is-between(1,5)").unwrap();
     let history=wb.history();
     assert!(wb.shift_cells(a,false,true).is_err());
     assert_eq!(wb.history(),history);
@@ -7131,4 +7134,32 @@ fn leading_rows_inherit_validity_but_leading_columns_do_not() {
     assert_eq!(wb.validations.len(),2);
     wb.redo().unwrap();
     assert_eq!(wb.validations.len(),6);
+}
+
+#[test]
+fn validity_moves_with_shifted_cells_and_reuses_the_original_definition() {
+    use calc_engine::workbook::cell_key;
+    let mut wb=Workbook::new();
+    let rule="cell-content-is-whole-number() and cell-content-is-between(1,10)";
+    wb.set_validation(ar("A1:A3"),rule).unwrap();
+    wb.set_validation(ar("A20:A20"),rule).unwrap();
+    set(&mut wb,"A1","2");
+    set(&mut wb,"A2","4");
+    let original=ods::Original{package:ods::save(&wb),sheets:1};
+    wb.shift_cells(ar("A2:A2"),true,true).unwrap();
+    for r in [0,1,2,3,20] {
+        assert_eq!(wb.validations[&cell_key(0,r,0)].condition,rule);
+    }
+    wb.undo().unwrap();
+    assert_eq!(wb.validations.len(),4);
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"A3"),"4");
+    let mut input=ods::load(&original.package).unwrap().wb;
+    input.shift_cells(ar("A2:A2"),true,true).unwrap();
+    input.shift_cells(ar("A3:A3"),false,true).unwrap();
+    let saved=ods::save_patched(&mut input,&original).unwrap();
+    let xml=String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",1<<20).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("<table:content-validation ").count(),1);
+    assert_eq!(xml.matches("table:content-validation-name=").count(),5);
+    assert_eq!(show(&ods::load(&saved).unwrap().wb,"B3"),"4");
 }
