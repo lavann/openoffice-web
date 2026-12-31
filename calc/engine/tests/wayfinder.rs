@@ -6923,3 +6923,21 @@ fn change_case_keeps_formula_like_text_literal_and_recalculates_dependants() {
     assert!(book.change_case(area,0).is_err());
     assert_eq!(show(&book,"A1"),"mIXED");
 }
+
+#[test]
+fn capitalization_uses_word_or_sentence_boundaries_without_changing_punctuation() {
+    let mut book = Workbook::new();
+    let original = "  aMY’s TWO-WAY BIKE! nEXT stop?";
+    set(&mut book, "A1", original);
+    let cell = ar("A1:A1");
+    book.change_case(cell, 3).unwrap();
+    assert_eq!(show(&book,"A1"),"  Amy’s Two-Way Bike! Next Stop?");
+    book.undo().unwrap();
+    book.change_case(cell, 4).unwrap();
+    assert_eq!(show(&book,"A1"),"  Amy’s two-way bike! Next stop?");
+    book.undo().unwrap();
+    assert_eq!(show(&book,"A1"),original);
+    set(&mut book,"A1","abc 23AB. ÉCOLE!");
+    book.change_case(cell,4).unwrap();
+    assert_eq!(show(&book,"A1"),"Abc 23ab. École!");
+}
