@@ -9141,3 +9141,64 @@ fn imported_print_titles_move_instead_of_expanding_on_a_leading_insertion() {
     assert_eq!(show(&opened,"B2"),"Title");
     assert_eq!(show(&opened,"E6"),"Last");
 }
+
+#[test]
+fn manual_page_breaks_split_repeated_lines_and_restore_on_undo() {
+    use calc_engine::workbook::LineOp;
+    let mut w=Workbook::new();
+    set(&mut w,"A1","Start");
+    set(&mut w,"G10","Finish");
+    let output=|w:&Workbook|String::from_utf8(zip::Zip::open(&ods::save(w)).unwrap()
+        .read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert!(w.set_page_break(0,true,0,true).is_err());
+    assert!(w.set_page_break(0,false,7,true).is_err());
+    w.set_page_break(0,true,3,true).unwrap();
+    w.set_page_break(0,true,5,true).unwrap();
+    w.set_page_break(0,false,3,true).unwrap();
+    let xml=output(&w);
+    assert_eq!(xml.matches("fo:break-before=\"page\"").count(),3);
+    assert_eq!(show(&ods::load(&ods::save(&w)).unwrap().wb,"G10"),"Finish");
+    w.edit_lines(LineOp{sheet:0,rows:true,at:3,n:1,insert:true}).unwrap();
+    assert!(output(&w).contains("ow_break_1_1_4"));
+    w.undo().unwrap();
+    assert_eq!(output(&w),xml);
+    w.set_page_break(0,false,3,false).unwrap();
+    assert_eq!(output(&w).matches("fo:break-before=\"page\"").count(),2);
+    w.undo().unwrap();
+    assert_eq!(output(&w),xml);
+    w.redo().unwrap();
+    assert!(output(&w).contains("fo:break-before=\"auto\""));
+}
+
+#[test]
+fn page_break_styles_keep_existing_row_height_and_other_formatting() {
+    let xml=sheet_xml(r#"<table:table-row table:style-name="size" table:number-rows-repeated="3"><table:table-cell office:value-type="string"><text:p>X</text:p></table:table-cell></table:table-row>"#)
+        .replace("<office:body>",r##"<office:automatic-styles><style:style style:name="size" style:family="table-row"><style:table-row-properties style:row-height="1cm" fo:background-color="#123456"/></style:style></office:automatic-styles><office:body>"##);
+    let bytes=package(&xml);
+    let mut w=ods::load(&bytes).unwrap().wb;
+    w.set_page_break(0,true,1,true).unwrap();
+    let saved=ods::save_patched(&mut w,&ods::Original{package:bytes,sheets:1}).unwrap();
+    let out=String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert_eq!(out.matches("style:row-height=\"1cm\"").count(),2);
+    assert_eq!(out.matches("#123456").count(),2);
+    assert_eq!(show(&ods::load(&saved).unwrap().wb,"A3"),"X");
+}
+
+#[test]
+fn inserted_rows_do_not_clone_the_manual_page_break_on_the_previous_row() {
+    use calc_engine::workbook::LineOp;
+    let mut w=Workbook::new();
+    set(&mut w,"A1","Start");
+    set(&mut w,"E8","End");
+    w.set_page_break(0,true,3,true).unwrap();
+    w.set_page_break(0,false,2,true).unwrap();
+    let bytes=ods::save(&w);
+    let mut copy=ods::load(&bytes).unwrap().wb;
+    copy.edit_lines(LineOp{sheet:0,rows:true,at:4,n:2,insert:true}).unwrap();
+    copy.edit_lines(LineOp{sheet:0,rows:false,at:2,n:2,insert:true}).unwrap();
+    let saved=ods::save_patched(&mut copy,&ods::Original{package:bytes,sheets:1}).unwrap();
+    let out=String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert_eq!(out.matches("table:style-name=\"ow_break_1_1_3\"").count(),1);
+    assert_eq!(out.matches("table:style-name=\"ow_break_1_0_2\"").count(),1);
+    assert_eq!(show(&ods::load(&saved).unwrap().wb,"G10"),"End");
+}

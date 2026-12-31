@@ -538,6 +538,7 @@
     </select>
     <button id="printSet" type="button">Set selection as print area</button>
     <button id="printAdd" type="button">Add selection to print ranges</button>
+    <button id="printBreaks" type="button" aria-haspopup="dialog">Page breaks…</button>
     <button id="printTitles" type="button" aria-haspopup="dialog">Repeat headings…</button>
     <button id="printEdit" type="button" aria-haspopup="dialog">Edit print ranges…</button>
     <button id="printClear" type="button">Clear print area</button>
@@ -547,6 +548,16 @@
   <p id="printIssue" class="form-error" role="alert"></p>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="breakDialog" aria-labelledby="breakTitle">
+  <form method="dialog">
+    <h2 id="breakTitle">Manual page breaks</h2>
+    <p id="breakTarget"></p>
+    <div class="checks"><button id="rowBreak" type="button"></button><button id="columnBreak" type="button"></button></div>
+    <p>Choose a cell in the sheet before opening Print. A break starts a new section before its row or column. The browser can split long sections again.</p>
+    <p id="breakIssue" role="status"></p>
+    <footer><button id="breakDone">Done</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="titlesDialog" aria-labelledby="titlesHeading">
   <form id="titlesForm">

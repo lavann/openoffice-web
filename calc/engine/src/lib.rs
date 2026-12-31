@@ -693,6 +693,12 @@ pub extern "C" fn wb_info() {
             }
         }
         s.push('}');
+        s.push_str(",\"pageBreaks\":[");
+        for (i,((sheet,rows,at),enabled)) in wb.page_breaks.iter().enumerate() {
+            if i>0 {s.push(',');}
+            s.push_str(&format!("[{sheet},{rows},{at},{enabled}]"));
+        }
+        s.push(']');
         s.push_str(",\"columnVisibility\":[");
         for (i,((sheet,col),hidden)) in wb.column_display().iter().enumerate(){
             if i>0 {s.push(',');}
@@ -1175,6 +1181,11 @@ pub unsafe extern "C" fn wb_print_areas(sheet:u32,ptr:*const u8,len:usize)->i32 
         }
         w.borrow_mut().set_print_areas(sheet as u16,&areas)
     }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_page_break(sheet:u32,rows:u32,at:u32,enabled:u32)->i32 {
+    count_or_error(WB.with(|w|w.borrow_mut().set_page_break(sheet.min(u16::MAX as u32) as u16,rows!=0,at,enabled!=0)))
 }
 
 #[no_mangle]

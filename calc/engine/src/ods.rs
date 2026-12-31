@@ -2766,6 +2766,140 @@ impl DisplayRow {
     }
 }
 
+// Never mutate a shared source style. Clone just the attributes and
+// properties of the edited line, changing only its leading page break.
+fn break_style(name:&str,rows:bool,enabled:bool,source:Option<(&str,&str)>,out:&mut String)->Result<(),String>{
+    let family=if rows {"table-row"} else {"table-column"};
+    let property=if rows {"style:table-row-properties"} else {"style:table-column-properties"};
+    let (attrs,inner)=source.unwrap_or(("",""));
+    start_tag("style:style",attrs,&|k|matches!(k,"style:name"|"style:family"),out);
+    attr("style:name",name,out);
+    attr("style:family",family,out);
+    out.push('>');
+    let write=|attrs:&str,body:&str,out:&mut String|{
+        start_tag(property,attrs,&|k|matches!(k,"fo:break-before"|"xmlns:fo"),out);
+        attr("xmlns:fo","urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",out);
+        attr("fo:break-before",if enabled {"page"} else {"auto"},out);
+        if body.is_empty() {out.push_str("/>");}
+        else {out.push('>');out.push_str(body);out.push_str(&format!("</{property}>"));}
+    };
+    let mut rd=Reader::new(inner);
+    loop {
+        let pos=rd.pos();
+        let Some(ev)=rd.next()? else {write("","",out);out.push_str(inner);break;};
+        if let Ev::Start{name,attrs,empty}=ev {
+            if name!=property {continue;}
+            out.push_str(&inner[..pos]);
+            let start=rd.pos();
+            if !empty {rd.skip()?;}
+            write(attrs,element_body(inner,start,rd.pos(),empty),out);
+            out.push_str(&inner[rd.pos()..]);
+            break;
+        }
+    }
+    out.push_str("</style:style>");
+    Ok(())
+}
+
+fn apply_page_breaks(xml:String,styles:&str,wb:&Workbook)->Result<String,String>{
+    // Inserted lines inherit dimensions and formatting, but not manual
+    // breaks. A repeated declaration may span old and new lines.
+    let mut inserted=BTreeMap::new();
+    if xml.contains("break-before") || styles.contains("break-before") {
+        for op in wb.line_ops().iter().filter(|op|op.insert) {
+            inserted.entry((op.sheet,op.rows)).or_insert_with(|| {
+                let mut spans=Vec::new();
+                let mut start=0;
+                for run in layout(wb.line_ops(),op.sheet,op.rows) {
+                    if let Run::New(n)=run {spans.push((start,start+n));}
+                    start+=run.len();
+                }
+                spans
+            });
+        }
+    }
+    if wb.page_breaks.is_empty() && inserted.is_empty(){return Ok(xml);}
+    let head=xml.split_once("<office:body").map_or(&xml[..],|v|v.0);
+    let row_styles=style_templates(&[styles,head],"table-row")?;
+    let col_styles=style_templates(&[styles,head],"table-column")?;
+    let mut prefix=String::from("ow_break_");
+    while xml.contains(&prefix) || styles.contains(&prefix){prefix.push('_');}
+    let mut defs=String::new();
+    let mut out=String::with_capacity(xml.len());
+    let mut rd=Reader::new(&xml);
+    let mut copied=0;
+    let mut offsets=[0u32;2];
+    let mut sheet=0u16;
+    let mut inside=false;
+    loop {
+        let pos=rd.pos();
+        let Some(event)=rd.next()? else {break;};
+        match event {
+            Ev::Start{name:"table:table",empty,..}=>{
+                sheet+=1;
+                inside=!empty;
+                offsets=[0,0];
+            }
+            Ev::End{name:"table:table"}=>inside=false,
+            Ev::Start{name,attrs,empty} if inside && matches!(name,"table:table-row"|"table:table-column")=>{
+                let rows=name=="table:table-row";
+                let repeat=if rows {"table:number-rows-repeated"} else {"table:number-columns-repeated"};
+                let body=rd.pos();
+                if !empty {rd.skip()?;}
+                let begin=offsets[rows as usize];
+                let end=begin.saturating_add(xml::attr(attrs,repeat).and_then(|n|n.parse::<u32>().ok()).unwrap_or(1).max(1));
+                offsets[rows as usize]=end;
+                let part=|count:u32,style:Option<&str>,out:&mut String|{
+                    if count==0 {return;}
+                    start_tag(name,attrs,&|k|k==repeat || (style.is_some() && k=="table:style-name"),out);
+                    if let Some(value)=style {attr("table:style-name",value,out);}
+                    repeat_attr(repeat,count,out);
+                    if empty {out.push_str("/>");}
+                    else {out.push('>');out.push_str(&xml[body..rd.pos()]);}
+                };
+                let mut edges=Vec::new();
+                let owner=sheet-1;
+                for (&(_,_,index),_) in wb.page_breaks.range((owner,rows,begin)..(owner,rows,end)) {
+                    edges.extend([index,index+1]);
+                }
+                let templates=if rows {&row_styles} else {&col_styles};
+                let template=xml::attr(attrs,"table:style-name").and_then(|id|templates.get(id.as_ref()).copied());
+                let bands=inserted.get(&(owner,rows)).filter(|_|template.is_some_and(|(_,body)|body.contains("break-before")));
+                if let Some(spans)=bands {
+                    let first=spans.partition_point(|&(_,b)|b<=begin);
+                    for &(a,b) in &spans[first..] {
+                        if a>=end {break;}
+                        edges.extend([a.max(begin),b.min(end)]);
+                    }
+                }
+                if edges.is_empty() {continue;}
+                edges.extend([begin,end]);
+                edges.sort_unstable();
+                edges.dedup();
+                out.push_str(&xml[copied..pos]);
+                for pair in edges.windows(2) {
+                    let (index,n)=(pair[0],pair[1]-pair[0]);
+                    let extra=bands.is_some_and(|spans|{
+                        let i=spans.partition_point(|&(_,end)|end<=index);
+                        spans.get(i).is_some_and(|&(start,_)|start<=index)
+                    });
+                    if let Some(enabled)=wb.page_breaks.get(&(owner,rows,index)).copied().or_else(||extra.then_some(false)) {
+                        let label=format!("{prefix}{}_{}_{}",sheet,rows as u8,index);
+                        break_style(&label,rows,enabled,template,&mut defs)?;
+                        part(n,Some(&label),&mut out);
+                    } else {part(n,None,&mut out);}
+                }
+                copied=rd.pos();
+            }
+            Ev::Start{name,empty:false,..} if SKIPPED.contains(&name)=>rd.skip()?,
+            _=>{}
+        }
+    }
+    out.push_str(&xml[copied..]);
+    add_automatic_styles(&mut out,&defs);
+    Ok(out)
+}
+
 // Split repeated declarations at print title boundaries without expanding the sheet.
 fn apply_print_titles(mut xml:String,wb:&Workbook)->Result<String,String> {
     for rows in [false,true] {
@@ -3725,6 +3859,7 @@ pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let content = apply_widths(content_xml(wb), wb)?;
     let content = apply_row_layout(content, "", wb)?;
     let content = apply_print_titles(content,wb)?;
+    let content = apply_page_breaks(content,"",wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;
     let content = apply_filter_output_settings(content, wb)?;
@@ -9180,6 +9315,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     let content = apply_widths(content, wb)?;
     let content = apply_row_layout(content, styles, wb)?;
     let content = apply_print_titles(content,wb)?;
+    let content = apply_page_breaks(content,styles,wb)?;
     let content = apply_pivot_targets(content, wb)?;
     let content = apply_created_pivots(content, wb)?;
     let content = save_measure_fields(content,wb)?;
