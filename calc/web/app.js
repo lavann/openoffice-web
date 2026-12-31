@@ -344,6 +344,46 @@
     return Math.max(1, n);
   };
 
+  const visibleTab=item=>item && !item.scenario && !item.hiddenTab;
+  $('manageTabs').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    if (editing || version!==documentVersion) return;
+    const dialog=$('tabsDialog'), choice=$('tabChoice'), apply=$('tabsApply'), issue=$('tabIssue');
+    choice.replaceChildren();
+    info.sheets.forEach((item,i)=>{
+      if (!item.scenario) choice.add(new Option(item.name+(item.hiddenTab?' (hidden)':''),String(i)));
+    });
+    choice.value=String(sheet);
+    choice.onchange=()=>{
+      const hidden=info.sheets[Number(choice.value)].hiddenTab;
+      apply.textContent=hidden?'Show sheet':'Hide sheet';
+      apply.disabled=!hidden && info.sheets.filter(visibleTab).length===1;
+      issue.textContent=apply.disabled?'Keep at least one worksheet visible.':'';
+    };
+    choice.onchange();
+    $('tabsCancel').onclick=()=>dialog.close();
+    $('tabsForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || version!==documentVersion) return;
+      const index=Number(choice.value), target=info.sheets[index];
+      const hide=!target.hiddenTab;
+      apply.disabled=true;
+      try {
+        const result=await call('wb_sheet_visibility',index,Number(hide));
+        if (version!==documentVersion) return;
+        if (result.result<0) { issue.textContent=result.text; return; }
+        dialog.close();
+        await refresh();
+        if (!hide && sheet!==index) await activateSheet(index);
+        scroller.focus();
+        say((hide?'Hidden ':'Shown ')+target.name+'.');
+      } finally { apply.disabled=false; }
+    };
+    dialog.showModal();
+    choice.focus();
+  };
+
   async function appendSheets() {
     const version=documentVersion;
     await finishEdit();
@@ -521,6 +561,7 @@
   async function activateSheet(index, focusTab = false) {
     const version = documentVersion;
     await finishEdit();
+    if (info.sheets[index]?.hiddenTab) return say('Show the worksheet in Sheets first.',true);
     if (version !== documentVersion || index < 0 || info.sheets[index]?.scenario) return;
     if (sheet !== index) {
       rememberSheet();
@@ -546,7 +587,7 @@
 
   function adjacentSheet(index, direction, focusTab = false) {
     for (let i = index + direction; i >= 0 && i < info.sheets.length; i += direction) {
-      if (!info.sheets[i].scenario) return activateSheet(i,focusTab);
+      if (visibleTab(info.sheets[i])) return activateSheet(i,focusTab);
     }
   }
 
@@ -571,12 +612,21 @@
     if (clip && clip.sheet>=info.sheets.length) clip=null;
     if (sheet >= info.sheets.length) {
       sheet = info.sheets.length-1;
-      while (sheet>0 && info.sheets[sheet].scenario) sheet--;
+      while (sheet>0 && !visibleTab(info.sheets[sheet])) sheet--;
       top=left=0;
       sel={r:0,c:0,r2:0,c2:0};
       zoomSheet(100,false);
     }
     if (info.sheets[sheet].scenario) sheet = info.sheets[sheet].scenario.base;
+    if (!visibleTab(info.sheets[sheet])) {
+      rememberSheet();
+      const next=info.sheets.findIndex((item,i)=>i>sheet && visibleTab(item));
+      sheet=next<0 ? info.sheets.findIndex(visibleTab) : next;
+      top=left=0;
+      sel={r:0,c:0,r2:0,c2:0};
+      zoomSheet(100,false);
+    }
+    $('manageTabs').hidden=info.sheets.filter(item=>!item.scenario).length<2;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
@@ -596,7 +646,7 @@
     updateDisplay();
     tabs.replaceChildren();
     info.sheets.forEach((s, i) => {
-      if (s.scenario) return;
+      if (!visibleTab(s)) return;
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = s.name + (s.protected ? ' (protected)' : '');
@@ -1777,13 +1827,13 @@
     targets = links;
     for (const [index, area] of links.entries()) {
       const item = new Option(traceAddress(area), String(index));
-      item.disabled = !!info.sheets[area[0]].scenario;
+      item.disabled = !visibleTab(info.sheets[area[0]]);
       traceSelect.add(item);
     }
     const label = downstream ? 'dependents' : 'precedents';
     $('traceCount').textContent = more ? 'First 128 ' + label :
       links.length ? links.length + ' linked ' + (links.length === 1 ? 'range' : 'ranges') : 'No direct ' + label;
-    const first = links.findIndex(a => !info.sheets[a[0]].scenario);
+    const first = links.findIndex(a => visibleTab(info.sheets[a[0]]));
     traceSelect.selectedIndex = first;
     traceSelect.disabled = $('traceFollow').disabled = first < 0;
     requestDraw();
@@ -1807,7 +1857,7 @@
   }
   async function visitTrace(back) {
     const selected = back ? visits.pop() : targets[traceSelect.selectedIndex];
-    if (!selected || info.sheets[selected[0]]?.scenario) return;
+    if (!selected || !visibleTab(info.sheets[selected[0]])) return;
     if (!back) {
       visits.push([sheet,sel.r,sel.c,sel.r2,sel.c2]);
       if (visits.length > 64) visits.shift();
@@ -1967,7 +2017,7 @@
       const qualified = /^\$?(?:'((?:[^']|'')+)'|([^:!'$]+))[.!](\$?[a-z]+\$?[1-9]\d*(?::\.?\$?[a-z]+\$?[1-9]\d*)?)$/i.exec(typed);
       if (qualified) {
         const title = qualified[1]?.replaceAll("''", "'") || qualified[2];
-        const source = info.sheets.findIndex(item => !item.scenario && item.name.toUpperCase() === title.toUpperCase());
+        const source = info.sheets.findIndex(item => visibleTab(item) && item.name.toUpperCase() === title.toUpperCase());
         try {
           if (source < 0) throw new Error('No visible worksheet named ' + title + '.');
           const range = localRange(qualified[3],source);
@@ -4004,7 +4054,7 @@
       return;
     }
     const readRows = fullText => readAnalysisRows(source, range, fullText);
-    const copySheets = info.sheets.flatMap(({ name, protected: locked }, index) => locked ? [] : [{ name, index }]);
+    const copySheets = info.sheets.flatMap((item,index)=>!visibleTab(item) || item.protected ? [] : [{name:item.name,index}]);
     return openAnalysis(headings, readRows, $, async (data, method) => {
       const bytes = enc.encode(data);
       const reply = typeof method === 'number' ? await send('wb_export_pivot', bytes, method)
@@ -6201,7 +6251,7 @@
     const list = $('printSheets');
     list.replaceChildren();
     info.sheets.forEach((current,i) => {
-      if (current.scenario) return;
+      if (!visibleTab(current)) return;
       const label = document.createElement('label'), input = document.createElement('input');
       input.type = 'checkbox';
       input.value = i;
@@ -6259,7 +6309,7 @@
     const request = ++findRequest;
     const { r1, c1, r2, c2 } = matchRange();
     const all = $('findSheets').checked;
-    const sources = all ? info.sheets.flatMap((item,i) => item.scenario ? [] : [i]) : [sheet];
+    const sources = all ? info.sheets.flatMap((item,i) => visibleTab(item) ? [i] : []) : [sheet];
     const needle = enc.encode(queryText.value), options = matchOptions();
     const results = [];
     for (const source of sources) {
@@ -6360,7 +6410,7 @@
   function openSearch(replacing) {
     if (editing || !info) return;
     $('findSheets').checked = false;
-    $('findSheets').disabled = !info.sheets.some((item,i) => !item.scenario && i !== sheet);
+    $('findSheets').disabled = !info.sheets.some((item,i) => visibleTab(item) && i !== sheet);
     searchBox = box();
     $('findSelection').checked = searchBox.r1 !== searchBox.r2 || searchBox.c1 !== searchBox.c2;
     $('findSelection').disabled = !$('findSelection').checked;

@@ -807,6 +807,17 @@
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="tabsDialog" aria-labelledby="tabsTitle">
+  <form id="tabsForm">
+    <h2 id="tabsTitle">Show or hide sheets</h2>
+    <label for="tabChoice">Worksheet</label>
+    <select id="tabChoice" aria-label="Worksheet visibility"></select>
+    <p id="tabHint">Hidden sheets still supply formulas. Hiding a sheet does not protect its data.</p>
+    <p id="tabIssue" role="alert" class="form-error"></p>
+    <footer><button type="button" id="tabsCancel">Cancel</button>
+      <button id="tabsApply" type="submit" class="primary">Hide sheet</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="appendDialog" aria-labelledby="appendTitle">
   <form id="appendForm">
     <h2 id="appendTitle">Insert sheets</h2>
@@ -1421,6 +1432,7 @@
 </dialog>
 <div id="sheetStrip">
   <nav id="tabs" aria-label="Sheets"></nav>
+  <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" hidden>Sheets…</button>
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
 </div>
 <footer id="status">

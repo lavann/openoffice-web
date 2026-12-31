@@ -6941,3 +6941,35 @@ fn capitalization_uses_word_or_sentence_boundaries_without_changing_punctuation(
     book.change_case(cell,4).unwrap();
     assert_eq!(show(&book,"A1"),"Abc 23ab. École!");
 }
+
+#[test]
+fn sheet_visibility_preserves_shared_styles_and_formula_indices() {
+    let body = r#"<office:document-content><office:automatic-styles>
+        <style:style style:name="shared" style:family="table" style:master-page-name="Custom">
+        <style:table-properties style:writing-mode="lr-tb" table:display="true"/></style:style>
+        </office:automatic-styles><office:body><office:spreadsheet>
+        <table:table table:name="Inputs" table:style-name="shared"><table:table-row><table:table-cell office:value-type="float" office:value="8"/></table:table-row></table:table>
+        <table:table table:name="Report" table:style-name="shared"><table:table-row><table:table-cell table:formula="of:=[Inputs.A1]+1" office:value-type="float" office:value="9"/></table:table-row></table:table>
+        </office:spreadsheet></office:body></office:document-content>"#;
+    let original = ods::Original { package: package(body), sheets: 2 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    assert!(wb.set_tab_hidden(0,true).is_ok());
+    assert!(wb.set_tab_hidden(1,true).is_err());
+    wb.undo().unwrap();
+    assert!(!wb.sheets[0].tab_hidden);
+    wb.redo().unwrap();
+    let bytes = ods::save_patched(&mut wb,&original).unwrap();
+    let saved = zip::Zip::open(&bytes).unwrap().read("content.xml",1<<20).unwrap().unwrap();
+    assert_eq!(String::from_utf8(saved).unwrap().matches("style:master-page-name=\"Custom\"").count(),2);
+    let mut copy = ods::load(&bytes).unwrap().wb;
+    assert!(copy.sheets[0].tab_hidden && !copy.sheets[1].tab_hidden);
+    assert_eq!(copy.display_cell(copy.cell(1,0,0).unwrap()).0,"9");
+    copy.set_tab_hidden(0,false).unwrap();
+    let again = ods::save_patched(&mut copy,&ods::Original{ package:bytes, sheets:2 }).unwrap();
+    assert!(!ods::load(&again).unwrap().wb.sheets[0].tab_hidden);
+    let protected = body.replace("<office:spreadsheet>",r#"<office:spreadsheet table:structure-protected="true">"#);
+    let mut locked = ods::load(&package(&protected)).unwrap().wb;
+    assert!(locked.set_tab_hidden(0,true).is_err());
+    assert!(locked.append_blank_sheets(1,"").is_err());
+    assert!(locked.rename_sheet(1,"Budget").is_err());
+}
