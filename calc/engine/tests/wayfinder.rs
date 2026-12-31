@@ -7111,3 +7111,24 @@ fn d212_notes_follow_partial_and_whole_line_edits_without_copying() {
     copy.undo().unwrap();
     assert!(xml(&mut copy).contains("Revised"));
 }
+
+#[test]
+fn leading_rows_inherit_validity_but_leading_columns_do_not() {
+    use calc_engine::workbook::{LineOp,cell_key};
+    let mut wb=Workbook::new();
+    wb.set_validation(ar("A1:B1"),"cell-content-is-between(1,10)").unwrap();
+    wb.comment(0,0,0,"Keep with A1").unwrap();
+    wb.edit_lines(LineOp{sheet:0,rows:true,at:0,n:2,insert:true}).unwrap();
+    assert_eq!(wb.validations.len(),6);
+    assert_eq!(wb.comments.len(),1);
+    assert!(wb.comments.contains_key(&cell_key(0,2,0)));
+    wb.edit_lines(LineOp{sheet:0,rows:false,at:0,n:1,insert:true}).unwrap();
+    assert_eq!(wb.validations.len(),6);
+    assert!(!wb.validations.contains_key(&cell_key(0,0,0)));
+    assert!(wb.validations.contains_key(&cell_key(0,0,1)));
+    wb.undo().unwrap();
+    wb.undo().unwrap();
+    assert_eq!(wb.validations.len(),2);
+    wb.redo().unwrap();
+    assert_eq!(wb.validations.len(),6);
+}

@@ -122,13 +122,13 @@
 
   // Read original coordinates for formatting after an insert/delete. Inserted rows inherit
   // from above, while column widths inherit from the column being pushed to the right.
-  function originalIndex(index, rows, useLeft = rows, changes = ops) {
+  function originalIndex(index, rows, useLeft = rows, changes = ops, inheritFirst = false) {
     for (let i = changes.length - 1; i >= 0; i--) {
       const [, axis, at, count, insert] = changes[i];
       if (axis !== rows || index < at) continue;
       if (!insert) index += count;
       else if (index >= at + count) index -= count;
-      else if (useLeft) index = at - 1;
+      else if (useLeft) index = at===0 && inheritFirst ? 0 : at-1;
       if (index < 0) return -1;
     }
     return index;
@@ -1063,7 +1063,7 @@
 
   function cellDetails(r, c) {
     const key = sheet * 2 ** 32 + c * MAX_ROW + r;
-    const details = display?.details(sheet, originalIndex(r, true), originalIndex(c, false, true));
+    const details = display?.details(sheet, originalIndex(r,true,true,ops,true), originalIndex(c,false,true));
     const authored = info.validations?.[key];
     let validation = details?.validation;
     if (authored !== undefined) {

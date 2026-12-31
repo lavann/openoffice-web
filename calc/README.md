@@ -180,8 +180,9 @@ the same comment positions you will see after saving and reopening.
 ## Validation on inserted lines
 
 An inserted row inherits the validity rules immediately above it. An inserted
-column inherits those on its left. A blank line at the top or far left has no
-predecessor. A new rule on an inserted cell takes precedence. Undo and Redo
+column inherits those on its left. When inserting above row 1, the first
+row supplies the rules. A new first column starts without a rule.
+A new rule on an inserted cell takes precedence. Undo and Redo
 restore the inherited settings. The editor refuses a single operation creating
 more than 100,000 copies of rules authored in this session.
 
