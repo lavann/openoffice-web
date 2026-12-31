@@ -4588,6 +4588,36 @@ impl Workbook {
     }
 
     // Only overrides are stored. An empty override removes the original annotation.
+    /// Present the same note locations as the grid, including edits that
+    /// override a saved note. Never expand repeated sheet blocks for a menu.
+    pub fn navigation_notes(&self) -> (Vec<(u16,u32,u32,String)>,bool) {
+        let mut notes=BTreeMap::new();
+        let mut partial=false;
+        for (index,sh) in self.sheets.iter().enumerate() {
+            if sh.tab_hidden || sh.scenario.is_some() {continue;}
+            let owner=index as u16;
+            for original in &sh.imported_notes {
+                if !original.is_cell() {partial=true;continue;}
+                let Some((r,c))=self.note_anchor(owner,original.r1,original.c1) else {continue;};
+                if self.comments.contains_key(&cell_key(owner,r,c)) {continue;}
+                if let Some(note)=sh.saved_notes.get(&cell_key(owner,original.r1,original.c1)) {
+                    if !note.text.is_empty() {notes.insert((owner,r,c),note.text.as_str());}
+                } else {partial=true;}
+            }
+        }
+        for (&key,note) in &self.comments {
+            let owner=(key>>32) as u16;
+            let Some(sh)=self.sheets.get(owner as usize) else {continue;};
+            if !sh.tab_hidden && sh.scenario.is_none() && !note.text.is_empty() {
+                notes.insert((owner,(key&0xfffff) as u32,((key>>20)&0xfff) as u32),note.text.as_str());
+            }
+        }
+        partial|=notes.len()>5000;
+        let entries=notes.into_iter().take(5000).map(|((s,r,c),text)|
+            (s,r,c,text.chars().take(100).collect())).collect();
+        (entries,partial)
+    }
+
     pub fn comment(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
         self.check_editable(sheet, row, col)?;
         if text.len() > 65535 {

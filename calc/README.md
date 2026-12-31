@@ -345,10 +345,15 @@ before any values change. Choose a continuous destination instead.
 ## Find a worksheet or range
 
 Press **F5** from the grid or choose **Sheets → Navigator**. Search for a
-worksheet, workbook range name or saved print range. Press Down to focus
+worksheet, workbook range name, comment or saved print range. Press Down to focus
 the list, then Enter to go to that item. The grid receives focus and
 range targets are selected. Navigating clears a worksheet group.
 Hidden and scenario tabs are omitted. The list shows the first 500 matches.
+
+Search for words in a comment to select its cell, including cells with
+no value. The first 100 characters of up to 5,000 comments on visible
+sheets are searchable. Repeated annotation blocks are omitted and
+Navigator warns when results are incomplete.
 
 ## Print separate ranges on a worksheet
 

@@ -149,7 +149,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `InputLineVisible` |
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `StatusBarVisible` |
 | M | View | Visibility and window layout controls | — | `FullScreen` `NormalViewMode` `Repaint` `SplitWindow` |
-| P | View | Search sheets, workbook names and print ranges. Object types and docking remain. | `app.js#openNavigator` | `Navigator` |
+| P | View | Search sheets, workbook names, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
 | P | Print | Edit, remove and reorder local A1 rectangles. Repeat rows and columns remain. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |

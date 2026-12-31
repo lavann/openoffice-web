@@ -2310,6 +2310,11 @@
     }
     info.sheets.forEach((s,i)=>add('Sheets',s.name,i));
     for (const [name,...area] of info.namedRanges||[]) add('Names',name,...area);
+    const notes=await call('wb_navigation_notes');
+    if (version!==documentVersion || editing || dialog.open) return;
+    for (const [source,r,c,text] of notes.result<0 ? [] : JSON.parse(notes.text)) {
+      add('Comments',text.replace(/\s+/g,' '),source,r,c);
+    }
     let skipped=0;
     info.sheets.forEach((item,i)=>{
       if (!visibleTab(item)) return;
@@ -2335,7 +2340,8 @@
       list.selectedIndex=count?0:-1;
       $('navGo').disabled=!count;
       $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
-        int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'');
+        int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'')+
+        (notes.result?' Some comments are omitted.':'');
     }
     search.value='';
     search.oninput=update;
@@ -2365,7 +2371,10 @@
     $('tabsDialog').close();
     openNavigator();
   };
-  $('navDialog').addEventListener('close',()=>{if (!editing) scroller.focus();});
+  $('navDialog').addEventListener('close',()=>{
+    // A queued close event can arrive after typing has begun in the name box.
+    if (!editing && document.activeElement===document.body) scroller.focus();
+  });
 
   function selectRangeName() {
     const value = rangeChoice.value;
