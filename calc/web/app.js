@@ -3450,7 +3450,10 @@
       if (values && version===documentVersion && sheet===owner) savePlacement(obj,owner,values);
       return;
     }
-    if (dragging) requestDraw();
+    if (dragging) {
+      requestDraw();
+      if (paintSource) paintSelection();
+    }
     dragging = false;
     if (resizing) {
       const { c, w } = resizing;
@@ -3651,6 +3654,14 @@
     if (e.shiftKey && !ctrl && !e.altKey && (e.key === 'F7' || e.key === 'F5')) {
       e.preventDefault();
       traceShow(e.key === 'F5');
+      return;
+    }
+    if (paintSource && !ctrl && !e.shiftKey && !e.altKey && (e.key==='Escape' || e.key==='Enter')) {
+      e.preventDefault();
+      if (e.key==='Escape') {
+        stopPainting();
+        say('Format painting cancelled.');
+      } else paintSelection();
       return;
     }
     if (e.key === 'Escape' && !traceBar.hidden) {
@@ -4307,6 +4318,7 @@
 
   async function reset(name) {
     lastSearch = null;
+    stopPainting();
     sheetViews.clear();
     setBars('both');
     setHeadings(true);
@@ -6843,6 +6855,64 @@
     for (const key of ['Bold', 'Italic', 'Underline']) $('quick' + key).setAttribute('aria-pressed', f[key.toLowerCase()]);
     for (const el of $('formatCard').querySelectorAll('input, button, select')) el.disabled = info.sheets[sheet].protected;
   }
+  let paintSource=null;
+  function stopPainting() {
+    paintSource=null;
+    $('paintFormat').setAttribute('aria-pressed','false');
+    $('paintFormat').textContent='Paint format';
+    scroller.classList.remove('painting');
+  }
+  $('paintFormat').onclick=async()=>{
+    if (paintSource) return paintSelection();
+    const version=documentVersion, owner=sheet;
+    await finishEdit();
+    if (sheet!==owner || version!==documentVersion || editing) return;
+    const {r,c}=sel, source=display || await CalcDisplay.load('','','');
+    const cells=new Map();
+    await screenCells(owner,r,c,1,1,cells);
+    if (version!==documentVersion || sheet!==owner || r!==sel.r || c!==sel.c) return;
+    display=source;
+    const base=cellStyleName(r,c,cells.get(r*MAX_COL+c)?.origin);
+    if (source.catalog.rules(base).length)
+      return say('Choose a source without conditional formatting.',true);
+    try {
+      const style=source.catalog.register(source.catalog.derive(base,{}));
+      paintSource={version,style};
+      $('paintFormat').setAttribute('aria-pressed','true');
+      $('paintFormat').textContent='Apply format';
+      scroller.classList.add('painting');
+      scroller.focus();
+      say('Format from '+cellLabel(r,c)+'. Drag over cells or select a range and press Enter. Escape cancels.');
+    } catch(error) {say(error.message,true);}
+  };
+  async function paintSelection() {
+    if (!paintSource) return;
+    const {version,style}=paintSource;
+    stopPainting();
+    if (version!==documentVersion) return;
+    const {r1,c1,r2,c2}=box(),owner=sheet;
+    const count=(r2-r1+1)*(c2-c1+1);
+    if (count>100000 || info.sheets[owner].protected)
+      return say('Choose up to 100,000 cells on an unprotected sheet.',true);
+    const cells=new Map();
+    await screenCells(owner,r1,c1,r2-r1+1,c2-c1+1,cells);
+    if (version!==documentVersion || owner!==sheet) return;
+    const checked=new Set();
+    for (let r=r1;r<=r2;r++) for (let c=c1;c<=c2;c++) {
+      const base=cellStyleName(r,c,cells.get(r*MAX_COL+c)?.origin);
+      if (checked.has(base)) continue;
+      checked.add(base);
+      if (display.catalog.rules(base).length)
+        return say('The destination contains conditional formatting. The selection is unchanged.',true);
+    }
+    const payload=enc.encode('0,'.repeat(count-1)+'0\0'+style);
+    const result=await send('wb_format',payload,owner,r1,c1,r2,c2);
+    if (result.result<0) return say(result.text,true);
+    await refresh();
+    say('Painted '+int(count)+(count===1?' cell.':' cells.'));
+    if (document.activeElement===$('paintFormat')) scroller.focus();
+  }
+
   async function applyFormat(patch, area = box()) {
     const { r1, c1, r2, c2 } = area, target = sheet, version = documentVersion;
     if ((r2 - r1 + 1) * (c2 - c1 + 1) > 100000) {

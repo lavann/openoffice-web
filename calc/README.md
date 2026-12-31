@@ -1984,6 +1984,15 @@ Volatile or unsupported dependencies, invalid input and failure to converge
 produce a diagnostic. The search can find one local solution. It cannot prove
 that a function has no solution.
 
+## Paint a cell format
+
+Select a source cell and choose **Paint format**. Drag across the
+destination or use the keyboard to select a rectangle and press Enter.
+With a range entered in the address box, choose **Apply format**.
+Escape in the grid cancels. Undo restores all destination formats
+together. The values, formulas and validation rules stay in place.
+Cells with conditional formatting require the rules editor.
+
 ## Filter and analyse
 
 - **Analyse** groups values and applies text, numeric or empty-cell criteria.
