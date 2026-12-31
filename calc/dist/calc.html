@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-4gyneg6y6I9tdjiUZFA9eWQno4dcyOaa+S8siIVVGko=' 'wasm-unsafe-eval'; style-src 'sha256-U+N1WWYFr7l9oS2rYku891yvhhteThteia6Hkt90VS8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-4DRdECZ+ywszSB1CSZ420oWHmlm238f5UGKKdkZhFd8=' 'wasm-unsafe-eval'; style-src 'sha256-eRYUkxfwvny2XZQ80F6GoMkmDTjv0b24RKp08NLgQjY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -546,7 +546,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationAdviceMessage { white-space: pre-wrap; }
 
 #quickFont { width: 114px; }
-#formatCard button[aria-pressed="true"] { background: #d5eddf; color: #134f3a; border-color: #94c4ad; }
+:is(#formatCard,#alignmentCard) button[aria-pressed="true"] { background: #d5eddf; color: #134f3a; border-color: #94c4ad; }
 .swatch { position: relative; display: grid; place-content: center; padding: 0 6px 4px; min-width: 28px; border: 1px solid #dfe6e2; border-radius: 5px; }
 .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 19px 3px 2px; border: none; background: transparent; cursor: pointer; }
 .swatch input::-webkit-color-swatch-wrapper { padding: 0; }
@@ -977,6 +977,18 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
         <button id="decLess" type="button" title="Fewer decimal places" aria-label="Fewer decimal places">.0−</button>
         <button id="decMore" type="button" title="More decimal places" aria-label="More decimal places">.0+</button>
         <button id="formatCells" type="button" title="Format cells (Ctrl+1)">Cells…</button>
+      </div>
+    </div>
+    <div class="tool-card" role="group" aria-labelledby="alignmentTools" id="alignmentCard">
+      <span class="tool-label" id="alignmentTools">Alignment</span>
+      <div class="tool-row">
+        <button id="alignLeft" type="button" aria-pressed="false">Left</button>
+        <button id="alignCentre" type="button" aria-pressed="false">Centre</button>
+        <button id="alignRight" type="button" aria-pressed="false">Right</button>
+      </div>
+      <div class="tool-row">
+        <button id="indentLess" type="button" aria-label="Decrease indent" title="Decrease indent">← Indent</button>
+        <button id="indentMore" type="button" aria-label="Increase indent" title="Increase indent">Indent →</button>
       </div>
     </div>
     <div class="tool-card two-up" role="group" aria-labelledby="cellsTools">
@@ -3144,10 +3156,20 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       set(cell(), 'fo:border', patch.border === 'all' ? '0.75pt solid ' + patch.edge : 'none');
       if (patch.border === 'bottom') set(cell(), 'fo:border-bottom', '0.75pt solid ' + patch.edge);
     }
+    if (patch.indentStep) {
+      // Work in points so repeated steps avoid accumulating pixel rounding.
+      const original=resolve('table-cell',base)?.indent || 0;
+      const points=Math.max(0,Math.min(900,Math.round(original*75)/100+10*patch.indentStep));
+      set(part('paragraph-properties'),'fo:margin-left',points+'pt');
+    }
     if (patch.align) {
       set(cell(), 'style:text-align-source', patch.align === 'auto' ? 'value-type' : 'fix');
       if (patch.align === 'auto') part('paragraph-properties').removeAttributeNS(ns.fo, 'text-align');
-      else set(part('paragraph-properties'), 'fo:text-align', patch.align);
+      else {
+        // OpenOffice reads the ODF logical values for cell paragraphs.
+        const alignment=({left:'start',right:'end'})[patch.align] || patch.align;
+        set(part('paragraph-properties'),'fo:text-align',alignment);
+      }
     }
     if (patch.vertical) set(cell(), 'style:vertical-align', patch.vertical);
     if ('rotation' in patch) set(cell(), 'style:rotation-angle', (Number(patch.rotation) + 360) % 360);
@@ -3354,6 +3376,8 @@ const CalcDisplay = (() => {
         if (underline || lineType==='none') props.underline=underline!=='none' && lineType!=='none';
         if (strike) props.strike = strike !== 'none';
       } else if (is(part, 'style', 'paragraph-properties')) {
+        const indent=measure(attr(part,'fo','margin-left'));
+        if (Number.isFinite(indent)) props.indent=Math.max(0,indent);
         const align = attr(part, 'fo', 'text-align');
         if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
       } else if (is(part, 'style', 'map')) {
@@ -7292,17 +7316,18 @@ function calcPreviewPdf(container, options={}) {
     const wrapped = kind === 't' && appearance.wrap;
     const fit = appearance.shrinkToFit && !wrapped && !appearance.rotation && !shown.includes('\n');
     const inset = wrapped ? 2 : 5;
+    const indent=align==='left'?Math.min(Math.max(0,cw-inset),appearance.indent || 0):0;
     if (fit) {
-      const width = ctx.measureText(shown).width, available = Math.max(1, cw - inset * 2);
+      const width = ctx.measureText(shown).width, available = Math.max(1, cw - inset * 2 - indent);
       if (width > available) {
         fontSize = Math.max(1, fontSize * (available / width));
         ctx.font = `${fontStyle} ${fontSize}px ${family}`;
       }
     }
-    if (kind === 'n' && ctx.measureText(shown).width > cw - 8) shown = '###';
-    const tx = align === 'left' ? x + inset : align === 'right' ? x + cw - inset : x + cw / 2;
+    if (kind === 'n' && ctx.measureText(shown).width > cw - 8 - indent) shown = '###';
+    const tx = align === 'left' ? x + inset + indent : align === 'right' ? x + cw - inset : x + cw / 2;
     const step = Math.ceil(fontSize * 1.18);
-    const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
+    const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset - indent), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
     const textHeight = lines.length * step;
     const vertical = appearance.vertical || (wrapped || fit ? 'bottom' : 'middle');
     const firstY = vertical === 'top' ? y + 2 + step / 2
@@ -12730,10 +12755,25 @@ function calcPreviewPdf(container, options={}) {
     if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(value))) el.add(new Option(String(value)));
     el.value = value;
   }
+  const alignmentButtons={alignLeft:'left',alignCentre:'center',alignRight:'right'};
+  for (const [id,align] of Object.entries(alignmentButtons)) {
+    $(id).onclick=async()=>{
+      if (await applyFormat({align})) scroller.focus();
+    };
+  }
+  for (const [id,indentStep] of [['indentLess',-1],['indentMore',1]]) {
+    $(id).onclick=async()=>{
+      if (await applyFormat({align:'left',indentStep})) scroller.focus();
+    };
+  }
   function syncFormat() {
     const f = currentFormat();
     for (const key of ['Font', 'Size', 'Ink', 'Fill']) chooseField($('quick' + key), f[key.toLowerCase()]);
     for (const key of ['Bold', 'Italic', 'Underline']) $('quick' + key).setAttribute('aria-pressed', f[key.toLowerCase()]);
+    for (const [id,align] of Object.entries(alignmentButtons))
+      $(id).setAttribute('aria-pressed',String(f.align===align));
+    for (const button of $('alignmentCard').querySelectorAll('button'))
+      button.disabled=info.sheets[sheet].protected;
     for (const el of $('formatCard').querySelectorAll('input, button, select')) el.disabled = info.sheets[sheet].protected;
   }
   let paintSource=null;
