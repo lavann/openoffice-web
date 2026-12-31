@@ -326,6 +326,99 @@ The Hart Office calculation setting still has six differences. Custom validation
 that cannot be expressed by a native rule, broader pivot layouts and
 screen reader coverage remain open. See the [compatibility notes](calc-compatibility.md).
 
+### Deeper pivots and validation round trips
+
+[Open Calc](https://office.harten.io/apps/calc/) · [Tested implementation](https://github.com/lavann/openoffice-web/commit/97c9833c7c7d058b58da4a7e0b8ec97d63ff8a78) · [User guide](../calc/README.md#manage-pivot-reports)
+
+On 31 December 2026 we extended the existing 80-workflow checklist
+with additional cases. The examples use synthetic inputs. Browser
+checks exercise the interface. Apache OpenOffice 4.1.17 on a dedicated
+Sweden Central VM independently reads the saved documents, refreshes
+the pivots and recalculates changed inputs.
+
+#### Check an alert that used to change
+
+In the earlier example, a whole-number Stop rule had no message. After
+saving and reopening, the exported validation report showed a generic
+message at C7. D7 still had the correct rule. The writer now keeps the
+message empty. The two 40-cell reports matched in OpenOffice. Separate
+cells checked an explicitly typed copy of the former default, a blank
+warning and a multiline message. Existing text stays intact.
+
+#### Inspect the source of an average
+
+Choose **Pivots → Layout** to order categories. An example used Area,
+Team and City on rows and Year, Channel and Month on columns. Another
+added Rep as a fourth row level. The North/Red average of 10 came from
+sales of 10, 24, 2 and 4. The South/Red average of 7.5 used different
+records. The exported North/Red rows matched the source in OpenOffice.
+
+Select a pivot result and use **Ctrl+Alt+P** for actions on that report.
+Use **Ctrl+Alt+I** for the calculation and **Alt+Down** for source records.
+
+![Report actions, hierarchy and source addresses for a selected pivot](screenshots/calc-pivot-report-actions.png)
+
+#### Restrict the source and verify changes
+
+The example below includes North sales of at least 9, plus any 2026
+record. Four rows total 44. Raising the threshold to 15 leaves three
+rows totalling 34. Clearing the filter returns 60. The saved condition
+operators, source range and complete result grids were checked separately.
+
+![Grouped pivot source filter with a count of matching records](screenshots/calc-pivot-source-filter.png)
+
+A hidden team reduced sales from 60 to 55. A collapsed region kept its
+five records and total of 45. Top and Bottom tests included tied cutoffs
+and different winners under each parent. A snapshot test left one result
+at 60 while the other pivot refreshed to 66.
+
+#### Follow the individual changes
+
+| Pull request | Change |
+| --- | --- |
+| [#335](https://github.com/lavann/openoffice-web/pull/335) | Keep validation messages stable across ODS save and reopen |
+| [#336](https://github.com/lavann/openoffice-web/pull/336) | Refresh saved pivots with deeper row and column hierarchies |
+| [#337](https://github.com/lavann/openoffice-web/pull/337) | Calculate subtotals at intermediate pivot levels |
+| [#338](https://github.com/lavann/openoffice-web/pull/338) | Refresh pivot measures placed between deeper categories |
+| [#339](https://github.com/lavann/openoffice-web/pull/339) | Edit measure placement and sorting across deep pivot hierarchies |
+| [#340](https://github.com/lavann/openoffice-web/pull/340) | Edit subtotal functions separately at each pivot level |
+| [#341](https://github.com/lavann/openoffice-web/pull/341) | Build and rearrange pivot hierarchies on the worksheet |
+| [#342](https://github.com/lavann/openoffice-web/pull/342) | Apply saved source filters before grouping pivot records |
+| [#343](https://github.com/lavann/openoffice-web/pull/343) | Create and edit grouped source filters in Calc pivots |
+| [#344](https://github.com/lavann/openoffice-web/pull/344) | Calculate product, counts and statistics in pivot value fields |
+| [#345](https://github.com/lavann/openoffice-web/pull/345) | Compare different calculations of the same pivot value |
+| [#346](https://github.com/lavann/openoffice-web/pull/346) | Refresh hidden and collapsed categories in saved pivots |
+| [#347](https://github.com/lavann/openoffice-web/pull/347) | Show, hide and collapse pivot categories from the item editor |
+| [#348](https://github.com/lavann/openoffice-web/pull/348) | Order individual pivot items from the keyboard or pointer |
+| [#349](https://github.com/lavann/openoffice-web/pull/349) | Show pivot measures as percentages and indexes |
+| [#350](https://github.com/lavann/openoffice-web/pull/350) | Choose a running total category for each pivot measure |
+| [#351](https://github.com/lavann/openoffice-web/pull/351) | Compare pivot values to the previous, next or named item |
+| [#352](https://github.com/lavann/openoffice-web/pull/352) | Manage and rename pivot reports without rebuilding the sheet |
+| [#353](https://github.com/lavann/openoffice-web/pull/353) | Keep selected pivot results as ordinary worksheet cells |
+| [#354](https://github.com/lavann/openoffice-web/pull/354) | Extend or shorten a pivot source and refresh it in one step |
+| [#355](https://github.com/lavann/openoffice-web/pull/355) | Refresh saved Top and Bottom limits in nested pivot reports |
+| [#356](https://github.com/lavann/openoffice-web/pull/356) | Set and remove ranked pivot limits in the item editor |
+| [#357](https://github.com/lavann/openoffice-web/pull/357) | Open pivot actions for the focused report with Ctrl+Alt+P |
+| [#358](https://github.com/lavann/openoffice-web/pull/358) | Inspect saved pivot values by double-click or Alt+Down |
+| [#359](https://github.com/lavann/openoffice-web/pull/359) | Explain pivot results in Cell details and open their source rows |
+
+#### Limits of the comparison
+
+The first native intermediate-subtotal check found five blank intersections
+that the browser filled. Explicit functions must match in both calculation
+and position. The corrected six grids agreed across 1,695 cells.
+
+OpenOffice 4.1.17 uses an error label in some saved pivot cells. Its own
+saved file reopened with the label as text and a native refresh produced
+error 519. We recorded these type transitions separately and checked the
+visible labels and refreshed error codes.
+
+The 44-workbook regression still has four DGET differences against cached
+values and 319 exclusions. A separate replay exercised 398 function names.
+The 14 files matched the earlier native input bytes for the 826 deterministic
+examples. This reused that comparison. Six differences remain with the Hart
+Office calculation setting. See the [remaining limitations](calc-compatibility.md).
+
 ## Formula evidence
 
 The browser engine recognises **398 of 398** names in the Apache

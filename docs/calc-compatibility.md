@@ -332,23 +332,36 @@ the page filter. Changes to totals and fields undo with the report.
 worksheet. On-screen borders and total emphasis do not replace explicit
 cell formatting.
 
-[Multiple measures](../calc/README.md#show-multiple-measures) can appear
-before, between or inside up to two category fields on each axis. Use
-one to eight distinct value fields. Native refresh checked one and two
-measures, ordered custom subtotals and independent grand totals in selected
-combinations. [Page fields](../calc/README.md#choose-pivot-page-fields)
-combine text and numeric choices. Three fields were exercised on a
-single-value report and two on a multi-value report. OpenOffice agreed on
-the result grids and the location of the visible Filter heading and buttons.
+[Layout](../calc/README.md#build-a-pivot-hierarchy) adds, removes,
+reorders and swaps categories. Checks include four row levels, three
+column levels and Data between categories. Each parent can have its own
+ordered calculations. At an intersection of explicit subtotals, the
+calculation and position must match. With automatic subtotals the other
+axis supplies the calculation.
 
-[Source rows](../calc/README.md#inspect-a-pivot-total) checks a saved report
-against a fresh grouping before opening the contributing rows. Values and
-filtered exports were compared with the original records and refreshed
-native totals. Direct native drill-down API equivalence remains unverified.
-Custom source-filter expressions, more than two category levels per axis,
-ambiguous mixtures of text and numeric labels, renamed subtotal captions
-and exact visual parity remain open. Alt+Down on a page heading opens
-the page editor. The complete desktop Filter menu remains unavailable.
+[Measures](../calc/README.md#show-multiple-measures) supports up to eight
+field and calculation pairs using eleven methods. The same field may
+supply different calculations. A sort by a repeated field uses its first
+calculation. [Running totals](../calc/README.md#show-a-pivot-running-total),
+[percentages and index](../calc/README.md#show-pivot-percentages-and-indexes)
+and [item comparisons](../calc/README.md#compare-pivot-items) use the
+displayed category paths. Source rows show records in the selected
+group, including for comparisons with another group. They do not list
+every record used for a denominator or an earlier period.
+
+[Source filters](../calc/README.md#filter-the-pivot-source) include
+text equality, numeric comparisons and AND groups joined by OR.
+[Items](../calc/README.md#refresh-hidden-and-collapsed-categories)
+can be ordered, hidden or collapsed. Top and Bottom limits retain ties.
+The separate page selectors combine with the source filter.
+[Reports](../calc/README.md#manage-pivot-reports) offers a way to rename
+a report, include more source rows and keep the current output as cells.
+
+The native checks cover specific examples, including recalculation after
+edits, ODS metadata and selected screen widths. The complete desktop filter
+menu, more complex filter expressions, grouped dates, different locales,
+external data sources and every combination of ranking and grouping remain
+open. Direct native drill-down API equivalence remains unverified.
 
 ## Charts
 
@@ -475,6 +488,11 @@ searches beyond the 500 inline suggestions. It displays 500 matches per page
 and requests a narrower search above 10,000 results. Formula-like labels
 remain text. The visibility settings for selection guidance and error
 alerts are independent.
+
+An omitted validation alert now remains empty after an ODS round trip.
+The review uses the rule as its reason. A literal message stays literal,
+including a message matching earlier default wording. Existing documents
+with that message cannot identify who supplied it.
 
 In OpenOffice 4.1.17 a custom predicate loaded as Any. We also assigned
 a CUSTOM rule through the native controller, saved in that application
