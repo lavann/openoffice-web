@@ -416,10 +416,19 @@
       result.set(Number(row) * MAX_COL + Number(col), text);
     }
   }
+  function setBars(layout) {
+    $('fbar').hidden=layout==='status' || layout==='none';
+    const status=layout==='both' || layout==='status';
+    $('status').classList.toggle('collapsed',!status);
+    $('tabViewOptions').hidden=status;
+  }
+  $('tabViewOptions').onclick=()=>$('viewOptions').click();
   const viewDialog = $('viewDialog');
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
+    const hasStatus=$('tabViewOptions').hidden;
+    $('visibleBars').value=$('fbar').hidden ? (hasStatus?'status':'none') : (hasStatus?'both':'formula');
     $('showHeaders').checked = !!headH;
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
@@ -433,6 +442,7 @@
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    setBars($('visibleBars').value);
     if ($('showHeaders').checked !== !!headH) {
       setHeadings($('showHeaders').checked);
       layout();
@@ -2346,6 +2356,7 @@
     editor.hidden = true;
     fbar.value = text;
     editTouched = true;
+    $('fbar').hidden=false;
     fbar.focus();
     fbar.setSelectionRange(start, end);
   }
@@ -2845,7 +2856,7 @@
     }
     if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
       e.preventDefault();
-      const regions = [scroller, $('tabs').querySelector('.active'), $('new'), nameBox].filter(Boolean);
+      const regions = [scroller, $('tabs').querySelector('.active'), $('new'), !$('fbar').hidden && nameBox].filter(Boolean);
       const current = el?.closest('#tabs') ? 1 : el?.closest('#toolStrip') ? 2 : regions.indexOf(el);
       regions[(current + (e.shiftKey ? -1 : 1) + regions.length) % regions.length].focus();
       return;
@@ -2865,6 +2876,7 @@
     if (ctrl && e.key === 'F3') { e.preventDefault(); openNames(); return; }
     if (ctrl && e.shiftKey && !e.altKey && e.key === 'F5') {
       e.preventDefault();
+      $('fbar').hidden=false;
       nameBox.focus();
       nameBox.select();
       return;
@@ -2872,6 +2884,7 @@
     if (ctrl && e.shiftKey && !e.altKey && e.key === 'F2') {
       e.preventDefault();
       if (cellLocked()) return say('This cell is protected. Choose an unlocked input.',true);
+      $('fbar').hidden=false;
       fbar.focus();
       fbar.setSelectionRange(fbar.value.length,fbar.value.length);
       return;
@@ -3459,6 +3472,7 @@
 
   async function reset(name) {
     sheetViews.clear();
+    setBars('both');
     setHeadings(true);
     highlightValues=false;
     displayExpressions(false);

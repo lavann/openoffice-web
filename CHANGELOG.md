@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show or hide the formula and status bars](calc/README.md#choose-which-bars-to-show)
+  without losing access to worksheet display settings.
 - [Move directly to the name box or formula bar](calc/README.md#focus-the-address-or-formula-bar)
   with Ctrl+Shift+F5 or Ctrl+Shift+F2.
 - [Tab through unlocked inputs](calc/README.md#inputs-on-protected-sheets)

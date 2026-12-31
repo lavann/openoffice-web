@@ -252,6 +252,14 @@ bar during the session. Results include hidden rows and columns.
 Text, logical values and errors are counted as populated but excluded
 from numeric calculations. An empty range has no average or extrema.
 
+## Choose which bars to show
+
+Choose **View → Visible bars** to show the formula bar, status bar, both
+or neither. View remains available beside the sheet tabs while the status
+bar is hidden. Errors still appear. F6 skips the hidden address box.
+Ctrl+Shift+F5 and Ctrl+Shift+F2 reveal the formula bar when you need it.
+Opening a workbook restores both bars.
+
 ## Hide row and column headings
 
 In **View**, clear **Show row and column headings** and choose **Apply**.

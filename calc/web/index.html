@@ -453,6 +453,15 @@
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">
   <form id="viewForm">
     <h2 id="viewTitle">Worksheet display</h2>
+    <label>Visible bars
+      <select id="visibleBars" aria-label="Visible bars">
+        <option value="both">Formula and status bars</option>
+        <option value="formula">Formula bar only</option>
+        <option value="status">Status bar only</option>
+        <option value="none">Hide both bars</option>
+      </select>
+    </label>
+    <p>When you hide the status bar, View moves beside the sheet tabs.</p>
     <label><input id="showHeaders" type="checkbox"> Show row and column headings in this session</label>
     <label><input id="showGrid" type="checkbox"> Show gridlines</label>
     <label><input id="showZeros" type="checkbox"> Show zero values</label>
@@ -1389,7 +1398,10 @@
     <button id="copyFilterResults" type="button">Copy matching rows</button>
   </div>
 </dialog>
-<nav id="tabs" aria-label="Sheets"></nav>
+<div id="sheetStrip">
+  <nav id="tabs" aria-label="Sheets"></nav>
+  <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
+</div>
 <footer id="status">
   <span id="msg">Loading&hellip;</span>
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
