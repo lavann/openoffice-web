@@ -72,17 +72,18 @@ stored values, recalculation differences and exclusions for each dated build.
 
 ## Known gaps today
 
-[The latest workflow comparisons](docs/calc-workflows.md#pivot-records-and-validation)
-cover custom subtotals, multiple page fields, navigation from totals to
-source records and validation while editing. These extend the original
-80 examples. Their scope is narrower than complete Calc compatibility.
+[The latest workflow comparisons](docs/calc-workflows.md#deeper-pivots-and-validation-round-trips)
+cover validation after reopening, deeper pivot hierarchies, source
+filters, item limits, relative measures and report management. These
+extend the original 80 examples. Complete desktop compatibility remains
+a separate goal.
 
 | Area | What remains | Tested behaviour |
 | --- | --- | --- |
 | Display | Broader custom number formats and desktop layout fidelity | [Formatting and conditional rules](docs/calc-compatibility.md#display-and-formatting) |
 | Editing | Other embedded drawing types, structured overlaps and saving with unparsed formulas | [Structural edits](docs/calc-compatibility.md#structural-edits) |
 | Calculation | More array expressions, computed addresses and iteration cases | [Formulas](docs/calc-compatibility.md#formulas-and-arrays) · [Iteration](docs/calc-compatibility.md#iteration) |
-| Data | Pivot source filter expressions, deeper hierarchies, moves that split ranges and arbitrary custom validation in OpenOffice | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
+| Data | Additional pivot layouts, filter operators and grouped dates, moves that split ranges and arbitrary custom validation in OpenOffice | [Filters](docs/calc-compatibility.md#filters) · [Pivots](docs/calc-compatibility.md#pivot-tables) · [Validation](docs/calc-compatibility.md#validation-and-comments) |
 | Charts | Point styles beyond fill, outline and labels, and further trendline options | [Linked charts](docs/calc-compatibility.md#charts) |
 | Files | Wider Excel workbook support and encrypted documents | [Excel import](#excel-import) |
 | Accessibility | More readers, listening tests and repeated speech on grid re-entry | [Orca results](docs/calc-workflows.md#screen-reader-verification) |
