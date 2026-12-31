@@ -731,6 +731,7 @@
     for (const item of pictureCache.values()) item.bitmap?.close();
     pictureCache.clear();
     sheetChartImages.clear();
+    manualBreaks=new Map(info.pageBreaks.map(([owner,rows,at,enabled])=>[[owner,rows,at].join('/'),enabled]));
     columnVisibility = new Map((info.columnVisibility || []).map(([s,c,hidden]) => [s + ':' + c, hidden]));
     // Undo can remove newly appended tabs. Do not copy from an expired
     // sheet or reuse its viewport if another sheet gets the same index.
@@ -7006,7 +7007,10 @@
     };
   }
 
+  let manualBreaks=new Map();
   function printBreakBefore(index,position,rows,changes) {
+    const edited=manualBreaks.get([index,rows,position].join('/'));
+    if (edited!==undefined) return edited;
     let source=position;
     for (let i=changes.length-1;i>=0;i--) {
       const [,axis,at,count,insert]=changes[i];
@@ -7138,6 +7142,7 @@
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
+    $('printBreaks').disabled=info.sheets[sheet].protected;
     $('printTitles').disabled=info.sheets[sheet].protected;
     $('printEdit').disabled=info.sheets[sheet].protected;
     $('printAdd').disabled = info.sheets[sheet].protected;
@@ -7179,6 +7184,42 @@
     say(set==='add' ? 'Added print range.' : set ? 'Print area set.' : 'Print area cleared.');
     await renderPrint();
   }
+  $('printBreaks').onclick=()=>{
+    const owner=sheet, version=documentVersion, {r,c}=sel;
+    const changes=info.lineOps.filter(op=>op[0]===owner);
+    const dialog=$('breakDialog'), issue=$('breakIssue');
+    let busy=false;
+    $('breakTarget').textContent=info.sheets[owner].name+' · '+cellLabel(r,c);
+    issue.textContent='';
+    function drawButtons() {
+      for (const rows of [true,false]) {
+        const button=$(rows?'rowBreak':'columnBreak');
+        const at=rows?r:c, title=rows?'row '+(r+1):'column '+colName(c);
+        const existing=printBreakBefore(owner,at,rows,changes);
+        button.textContent=(existing?'Remove':'Insert')+' break before '+title;
+        button.disabled=at===0 || (!existing && at>=(rows?info.sheets[owner].rows:info.sheets[owner].cols));
+        button.onclick=async()=>{
+          if (busy || version!==documentVersion || owner!==sheet) return;
+          busy=true;
+          try {
+            const result=await call('wb_page_break',owner,Number(rows),at,Number(!existing));
+            if (result.result<0) { issue.textContent=result.text; return; }
+            if (version!==documentVersion) return;
+            await refresh();
+            if (!printDialog.open || version!==documentVersion) return;
+            drawButtons();
+            await renderPrint();
+            issue.textContent=(existing?'Removed':'Inserted')+' break before '+title+'.';
+            say(issue.textContent);
+            if (dialog.open) button.focus();
+          } finally {busy=false;}
+        };
+      }
+    }
+    drawButtons();
+    dialog.showModal();
+  };
+
   $('printTitles').onclick=()=>{
     const owner=sheet, version=documentVersion, area=box();
     const dialog=$('titlesDialog'), issue=$('titlesIssue'), apply=$('titlesApply');

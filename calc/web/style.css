@@ -739,6 +739,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #printSheets[hidden] { display: none; }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#breakDialog { width:min(29rem,94vw); }
+#breakDialog .checks button { flex:auto; min-height:36px; }
+#breakTarget { overflow-wrap:anywhere; }
 #titlesDialog { width:min(26rem,94vw); }
 #titlesForm > label { display:block; margin:12px 0 5px; }
 #titlesForm > div { display:flex; flex-wrap:wrap; gap:6px; }

@@ -369,6 +369,16 @@ Navigator warns when results are incomplete.
 
 ## Preview saved page breaks
 
+To add a break, select a cell inside the used area and choose
+**Print → Page breaks**. Insert a break before the current row or
+column. The same button removes an existing break. Each change can be
+undone. Save as ODS and reopen to verify the page boundaries.
+
+Recheck page boundaries after inserting columns. In a native 4.1.17
+comparison, inserting a column to the right of a break moved the
+break one column further right. This build keeps the break attached
+to its original column in that case.
+
 Open an ODS document with manual breaks before rows or columns. In
 **Print**, each break inside a range starts a new section. Calc orders
 the sections down the sheet first, then across. Saved headings repeat
@@ -417,7 +427,7 @@ not remove their contents from the workbook.
 
 For a saved list choose the sheets option in preview. Use a selection to
 preview just one rectangle. The limits are 256 ranges per sheet, 1,000
-ranges per preview, 25,000 cells in total and 48 columns per rectangle.
+ranges per preview, 25,000 cells in total and 48 columns per printed section.
 The browser controls physical pagination within a range.
 
 ## Complete a column label
@@ -1588,10 +1598,13 @@ or **Selected sheets**, check the preview and choose **Print…** for the
 browser print dialog. **Set selection as print area** saves one rectangle
 for this sheet in ODS. **Clear print area** restores the used cells.
 
-The preview is for cell values and basic formatting, up to 25,000 cells and
-48 columns per selected range. It does not reproduce desktop page styles,
-multiple print areas on one sheet, charts or drawings. Other selected sheets
-can differ in row visibility and conditional formatting.
+The preview shows cell values and basic formatting. You can
+[add separate print ranges](#print-separate-ranges-on-a-worksheet),
+[repeat headings](#preview-repeated-headings) and
+[split sections at manual breaks](#preview-saved-page-breaks). Each sheet
+uses its own row visibility. Preview supports 25,000 cells in total and
+up to 48 columns per section, including headings. Conditional formatting
+on other sheets can differ. Page styles, charts and drawings are omitted.
 
 ## Recover an interrupted workbook
 

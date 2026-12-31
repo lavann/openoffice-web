@@ -899,6 +899,7 @@ pub(crate) enum NumericValidationComparison {
     Between, Outside, Equal, Different, Less, AtMost, Greater, AtLeast,
 }
 
+pub(crate) type PageBreaks=BTreeMap<(u16,bool,u32),bool>;
 pub(crate) type PrintBands=BTreeMap<(u16,bool),Option<(u32,u32)>>;
 
 impl NumericValidationComparison {
@@ -1169,6 +1170,7 @@ impl SubtotalSettings {
 
 // One undoable step.
 enum Step {
+    PageBreak { key:(u16,bool,u32), before:Option<bool> },
     PrintTitles(PrintBands),
     Calculation(Option<IterationSettings>, MatchOptions, bool),
     CalculationProfile(bool),
@@ -1220,7 +1222,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>>, extra_print_areas: BTreeMap<u16,Vec<Area>>, column_groups:Vec<RowOutline>, print_titles:PrintBands },
+    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>>, extra_print_areas: BTreeMap<u16,Vec<Area>>, column_groups:Vec<RowOutline>, print_titles:PrintBands, page_breaks:PageBreaks },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -1438,6 +1440,7 @@ pub struct Workbook {
     pub(crate) imported_hidden_columns: FxMap<(u16, u32), ()>,
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
     pub merge_edits: Vec<(Area, bool)>,
+    pub(crate) page_breaks:PageBreaks,
     pub(crate) print_titles:PrintBands,
     pub print_areas: BTreeMap<u16, Option<Area>>,
     pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
@@ -1586,6 +1589,7 @@ impl Workbook {
             imported_hidden_columns: FxMap::default(),
             imported_notes: FxMap::default(),
             merge_edits: Vec::new(),
+            page_breaks:BTreeMap::new(),
             print_titles:BTreeMap::new(),
             print_areas: BTreeMap::new(),
             extra_print_areas: BTreeMap::new(),
@@ -4702,6 +4706,23 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn set_page_break(&mut self,sheet:u16,rows:bool,index:u32,enabled:bool)->Result<usize,String> {
+        self.check_editable(sheet,if rows {index} else {0},if rows {0} else {index})?;
+        if index==0 { return Err("Choose a row or column after the first.".into()); }
+        let extent=self.sheets[sheet as usize].extent();
+        if enabled && index>=if rows {extent.0} else {extent.1} {
+            return Err("Choose a break inside the used cells.".into());
+        }
+        let key=(sheet,rows,index);
+        let before=self.page_breaks.insert(key,enabled);
+        if before!=Some(enabled) {
+            self.undo.push(Step::PageBreak{key,before});
+            self.redo.clear();
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        }
+        Ok(0)
+    }
+
     /// Only changed axes get overrides. None in the map explicitly removes
     /// an imported band. A missing key preserves the package declaration.
     pub fn set_print_titles(&mut self,sheet:u16,rows:Option<(u32,u32)>,cols:Option<(u32,u32)>)
@@ -5223,6 +5244,13 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::FilterOutput { changes: inverse, before: previous }, self.recalc())
             }
+            Step::PageBreak {key,before}=>{
+                let next=match before {
+                    Some(enabled)=>self.page_breaks.insert(key,enabled),
+                    None=>self.page_breaks.remove(&key),
+                };
+                (Step::PageBreak {key,before:next},0)
+            }
             Step::PrintTitles(before) => {
                 (Step::PrintTitles(std::mem::replace(&mut self.print_titles,before)),0)
             }
@@ -5452,7 +5480,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups, print_titles } => {
+            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups, print_titles, page_breaks } => {
                 let current_comments = self.comments.clone();
                 let current_columns = self.column_visibility.clone();
                 let current_widths = self.widths.clone();
@@ -5468,6 +5496,7 @@ impl Workbook {
                 let current_merges = self.merge_edits.clone();
                 let current_arrays = self.native_arrays.clone();
                 let current_print_areas = self.print_areas.clone();
+                let current_page_breaks=std::mem::take(&mut self.page_breaks);
                 let current_print_titles=std::mem::take(&mut self.print_titles);
                 let current_column_groups=self.column_outlines.clone();
                 let current_extra=std::mem::take(&mut self.extra_print_areas);
@@ -5493,6 +5522,7 @@ impl Workbook {
                 self.merge_edits = merge_edits;
                 self.native_arrays = arrays;
                 self.print_areas = print_areas;
+                self.page_breaks=page_breaks;
                 self.print_titles=print_titles;
                 self.column_outlines=column_groups;
                 self.extra_print_areas=extra_print_areas;
@@ -5502,7 +5532,7 @@ impl Workbook {
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas, extra_print_areas:current_extra, column_groups:current_column_groups, print_titles:current_print_titles }, self.recalc_moved())
+                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas, extra_print_areas:current_extra, column_groups:current_column_groups, print_titles:current_print_titles, page_breaks:current_page_breaks }, self.recalc_moved())
             }
         }
     }
@@ -5770,6 +5800,7 @@ impl Workbook {
         let merge_edits = self.merge_edits.clone();
         let arrays = self.native_arrays.clone();
         let print_areas = self.print_areas.clone();
+        let page_breaks=self.page_breaks.clone();
         let print_titles=self.print_titles.clone();
         let column_groups=self.column_outlines.clone();
         let extra_print_areas=self.extra_print_areas.clone();
@@ -5792,7 +5823,7 @@ impl Workbook {
         if self.tracking {
             self.line_ops.push(op);
         }
-        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups, print_titles }
+        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups, print_titles, page_breaks }
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -5876,6 +5907,10 @@ impl Workbook {
             follow(a);
             true
         });
+        self.page_breaks=std::mem::take(&mut self.page_breaks).into_iter().filter_map(|((sheet,rows,pos),state)| {
+            let index=if sheet==op.sheet && rows==op.rows {op.index(pos)?} else {pos};
+            (index>0).then_some(((sheet,rows,index),state))
+        }).collect();
         // A package may wrap an insertion placed before the first header.
         // Track the original interval before moving it, just like a new title.
         let axis=op.rows as usize;
