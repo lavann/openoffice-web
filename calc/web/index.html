@@ -546,6 +546,15 @@
   <div class="checks" id="printSheets"></div>
   <p>Selected sheets use their saved print ranges or the used cells. Saved titles repeat before later ranges. This preview prints cell values and basic formatting. Charts, drawings and page styles are omitted. Choose paper and PDF options in your browser.</p>
   <p id="printIssue" class="form-error" role="alert"></p>
+  <div id="printNavigation" role="group" aria-label="Navigate print sections" hidden>
+    <button type="button" id="printFirst">First</button>
+    <button type="button" id="printPrevious">Previous</button>
+    <label for="printDestination">Section</label>
+    <select id="printDestination" aria-label="Print section"></select>
+    <button type="button" id="printNext">Next</button>
+    <button type="button" id="printLast">Last</button>
+    <span id="printPosition" role="status"></span>
+  </div>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
 </dialog>

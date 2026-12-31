@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 90 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 125 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 411 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 129 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 407 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -157,7 +157,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
 | S | Print | Insert or remove a manual break before a row or column inside the used area | `index.html#printBreaks` | `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` |
 | M | Print | Page setup, headers and footers | — | `EditHeaderAndFooter` `Margins` `PageFormatDialog` `PagebreakMode` `ScalingFactor` |
-| M | Print | Paginated preview controls and native PDF export | — | `FirstPage` `LastPage` `NextPage` `PreviousPage` `ExportDirectToPDF` `ExportToPDF` |
+| P | Print | Navigate manual preview sections. A section may include several physical pages. | `app.js#choosePrintSection` | `FirstPage` `LastPage` `NextPage` `PreviousPage` |
+| M | Print | Native PDF export | — | `ExportDirectToPDF` `ExportToPDF` |
 | M | Format | Additional text and paragraph controls | — | `CommonAlignJustified` `DecrementIndent` `IncrementIndent` `SubScript` `SuperScript` `UnderlineDouble` `FontDialog` `CenterPara` `LeftPara` `RightPara` `JustifyPara` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
 | M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` `FormatPaintbrush` |
 | M | Data | Database ranges, header filters, advanced criteria, multiple operations and currency conversion | — | `DataFilterAutoFilter` `DataFilterHideAutoFilter` `DataFilterSpecialFilter` `DefineDBName` `SelectDB` `TableOperationDialog` `EuroConverter` |

@@ -367,6 +367,14 @@ no value. The first 100 characters of up to 5,000 comments on visible
 sheets are searchable. Repeated annotation blocks are omitted and
 Navigator warns when results are incomplete.
 
+## Navigate print preview
+
+When preview has several sections, choose a worksheet and address from
+the **Section** list or use **First**, **Previous**, **Next** and **Last**.
+The selected section has an outline. Printing includes every section
+in the preview. A section represents one range between manual page
+breaks and can span several sheets of paper.
+
 ## Preview saved page breaks
 
 To add a break, select a cell inside the used area and choose

@@ -7042,8 +7042,47 @@
     return parts;
   }
 
+  function choosePrintSection(position,scroll=true) {
+    const pages=printContent.children, list=$('printDestination');
+    if (position<0 || position>=pages.length || pages.length<2) return;
+    const active=pages[position];
+    printContent.querySelector('.current-print-section')?.classList.remove('current-print-section');
+    active.classList.add('current-print-section');
+    list.selectedIndex=position;
+    $('printFirst').disabled=$('printPrevious').disabled=position===0;
+    $('printLast').disabled=$('printNext').disabled=position===pages.length-1;
+    $('printPosition').textContent=(position+1)+' / '+pages.length;
+    if (scroll) {
+      const delta=active.getBoundingClientRect().top-printContent.getBoundingClientRect().top;
+      printContent.scrollTop+=delta-12;
+      printContent.scrollLeft=0;
+      if (document.activeElement===document.body || document.activeElement?.disabled) list.focus({preventScroll:true});
+      // On a narrow screen the preview itself can be below the dialog fold.
+      const container=printDialog.getBoundingClientRect();
+      const nav=$('printNavigation').getBoundingClientRect();
+      const target=active.getBoundingClientRect();
+      if (target.top<container.top || target.bottom>container.bottom-12) {
+        printDialog.scrollTop+=nav.top-container.top-15;
+      }
+    }
+  }
+
+  function setupPrintNavigation() {
+    const labels=Array.from(printContent.children,(section,i)=>new Option((i+1)+' · '+section.querySelector('h3').textContent,String(i)));
+    $('printDestination').replaceChildren(...labels);
+    $('printNavigation').hidden=labels.length<2;
+    printContent.scrollTop=printContent.scrollLeft=0;
+    if (labels.length>1) choosePrintSection(0,false);
+  }
+  $('printDestination').onchange=event=>choosePrintSection(event.target.selectedIndex);
+  $('printFirst').onclick=()=>choosePrintSection(0);
+  $('printPrevious').onclick=()=>choosePrintSection($('printDestination').selectedIndex-1);
+  $('printNext').onclick=()=>choosePrintSection($('printDestination').selectedIndex+1);
+  $('printLast').onclick=()=>choosePrintSection(printContent.children.length-1);
+
   async function renderPrint() {
     const request = ++printRequest;
+    $('printNavigation').hidden=true;
     const selectOnly = $('printScope').value === 'selection';
     $('printSheets').hidden = selectOnly;
     $('printNow').disabled = true;
@@ -7120,6 +7159,7 @@
         pages.append(page);
       }
       printContent.append(pages);
+      setupPrintNavigation();
       $('printNow').disabled = false;
     } catch (error) {
       if (request === printRequest) $('printIssue').textContent = error.message;
@@ -7157,6 +7197,8 @@
   $('printNow').onclick = () => window.print();
   printDialog.onclose = () => {
     printRequest++;
+    $('printDestination').replaceChildren();
+    $('printNavigation').hidden=true;
     printContent.replaceChildren();
     if (document.activeElement !== nameBox) scroller.focus();
   };

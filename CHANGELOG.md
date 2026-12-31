@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Navigate print preview](calc/README.md#navigate-print-preview) by worksheet and range, or step through manual sections.
 - [Insert and remove page breaks](calc/README.md#preview-saved-page-breaks) before rows and columns from Print. Save the boundaries in ODS.
 - [Preview manual ODS page breaks](calc/README.md#preview-saved-page-breaks) with repeated headings in the printed sections.
 - [Set and remove repeated headings](calc/README.md#preview-repeated-headings) using row numbers, column letters or the current selection.
