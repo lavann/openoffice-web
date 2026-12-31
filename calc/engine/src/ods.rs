@@ -2132,6 +2132,12 @@ fn print_range_attr(wb: &Workbook, sheet: usize, out: &mut String) {
     if let Some(Some(range)) = wb.print_areas.get(&(sheet as u16)) {
         let mut target = String::new();
         address(wb, range, &mut target);
+        if let Some(extra)=wb.extra_print_areas.get(&(sheet as u16)) {
+            for a in extra {
+                target.push(' ');
+                address(wb,a,&mut target);
+            }
+        }
         attr("table:print-ranges", &target, out);
         attr("table:print", "true", out);
     }

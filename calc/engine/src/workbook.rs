@@ -1143,7 +1143,7 @@ enum Step {
     PivotName { key: String, before: Option<String> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
     Merge { redo: Option<(Area, bool)> },
-    PrintArea { sheet: u16, before: Option<Option<Area>> },
+    PrintArea { sheet: u16, before: Option<Option<Area>>, extra: Vec<Area> },
     Panes { sheet: u16, before: Option<(u32, u32)> },
     ColumnVisibility(Vec<((u16,u32),Option<bool>)>),
     Width { key: (u16, u32), before: Option<u32> },
@@ -1151,7 +1151,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>> },
+    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>>, extra_print_areas: BTreeMap<u16,Vec<Area>> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -1369,6 +1369,7 @@ pub struct Workbook {
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
     pub merge_edits: Vec<(Area, bool)>,
     pub print_areas: BTreeMap<u16, Option<Area>>,
+    pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
     pub pictures: BTreeMap<u64,Picture>,
     pub frame_edits: BTreeMap<(u16,String),[u32;4]>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
@@ -1513,6 +1514,7 @@ impl Workbook {
             imported_notes: FxMap::default(),
             merge_edits: Vec::new(),
             print_areas: BTreeMap::new(),
+            extra_print_areas: BTreeMap::new(),
             pictures: BTreeMap::new(),
             frame_edits: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
@@ -4420,14 +4422,26 @@ impl Workbook {
     }
 
     pub fn set_print_area(&mut self, sheet: u16, area: Option<Area>) -> Result<usize, String> {
-        self.check_editable(sheet, 0, 0)?;
-        if let Some(a) = area {
+        self.set_print_areas(sheet,area.as_slice())
+    }
+
+    /// Keep the original single-range contract and order every additional
+    /// rectangle after the first. An empty slice explicitly clears the list.
+    pub fn set_print_areas(&mut self,sheet:u16,areas:&[Area])->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        if areas.len()>256 {return Err("Choose up to 256 print ranges.".into());}
+        for (i,a) in areas.iter().enumerate() {
             if a.sheet != sheet || a.r1 > a.r2 || a.c1 > a.c2 { return Err("Choose a local print area.".into()); }
             self.check_editable(sheet, a.r2, a.c2)?;
+            if areas[..i].contains(a) {return Err("This print range is already in the list.".into());}
         }
-        let before = self.print_areas.insert(sheet, area);
-        if before != Some(area) {
-            self.undo.push(Step::PrintArea {sheet,before});
+        let area=areas.first().copied();
+        let before=self.print_areas.insert(sheet,area);
+        let extra=self.extra_print_areas.remove(&sheet).unwrap_or_default();
+        let following=areas.get(1..).unwrap_or_default();
+        if !following.is_empty() {self.extra_print_areas.insert(sheet,following.to_vec());}
+        if before!=Some(area) || extra!=following {
+            self.undo.push(Step::PrintArea {sheet,before,extra});
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
         }
@@ -4795,12 +4809,14 @@ impl Workbook {
                     else { self.merge_edits.pop() };
                 (Step::Merge {redo},0)
             }
-            Step::PrintArea { sheet, before } => {
+            Step::PrintArea { sheet, before, extra } => {
+                let old=self.extra_print_areas.remove(&sheet).unwrap_or_default();
+                if !extra.is_empty() {self.extra_print_areas.insert(sheet,extra);}
                 let previous = match before {
                     Some(range) => self.print_areas.insert(sheet, range),
                     None => self.print_areas.remove(&sheet),
                 };
-                (Step::PrintArea { sheet, before: previous }, 0)
+                (Step::PrintArea { sheet, before: previous, extra:old }, 0)
             }
             Step::Panes { sheet, before } => {
                 let previous = match before {
@@ -4927,7 +4943,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas } => {
+            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas } => {
                 let current_comments = self.comments.clone();
                 let current_columns = self.column_visibility.clone();
                 let current_widths = self.widths.clone();
@@ -4943,6 +4959,7 @@ impl Workbook {
                 let current_merges = self.merge_edits.clone();
                 let current_arrays = self.native_arrays.clone();
                 let current_print_areas = self.print_areas.clone();
+                let current_extra=std::mem::take(&mut self.extra_print_areas);
                 let current_outputs = self.filter_outputs.clone();
                 let back = op.inverse();
                 let now = (self.edited.clone(), self.style_from.clone());
@@ -4965,13 +4982,14 @@ impl Workbook {
                 self.merge_edits = merge_edits;
                 self.native_arrays = arrays;
                 self.print_areas = print_areas;
+                self.extra_print_areas=extra_print_areas;
                 self.filter_outputs = outputs;
                 if direction < 0 {
                     self.line_ops.pop();
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas }, self.recalc_moved())
+                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas, extra_print_areas:current_extra }, self.recalc_moved())
             }
         }
     }
@@ -5239,6 +5257,7 @@ impl Workbook {
         let merge_edits = self.merge_edits.clone();
         let arrays = self.native_arrays.clone();
         let print_areas = self.print_areas.clone();
+        let extra_print_areas=self.extra_print_areas.clone();
         let restore = self.do_lines(op);
         // Reuse the preceding cell's rule after translating list references.
         // An empty override matters too, as it suppresses an imported rule.
@@ -5258,7 +5277,7 @@ impl Workbook {
         if self.tracking {
             self.line_ops.push(op);
         }
-        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas }
+        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas }
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -5343,11 +5362,15 @@ impl Workbook {
             true
         });
         if let Some(range) = self.print_areas.get_mut(&op.sheet) {
-            *range = range.and_then(|mut a| {
+            let rest=self.extra_print_areas.remove(&op.sheet).unwrap_or_default();
+            let mut remaining=range.take().into_iter().chain(rest).filter_map(|mut a| {
                 if op.rows { op.span(a.r1, a.r2)?; } else { op.span(a.c1, a.c2)?; }
                 follow(&mut a);
                 Some(a)
             });
+            *range=remaining.next();
+            let tail:Vec<_>=remaining.collect();
+            if !tail.is_empty() { self.extra_print_areas.insert(op.sheet,tail); }
         }
         // A matrix has a fixed size, even when its last cell is at the
         // worksheet limit. Only intact blocks survive a line deletion.

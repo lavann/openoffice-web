@@ -567,6 +567,14 @@ pub extern "C" fn wb_info() {
                     s.push_str(",\"printArea\":null");
                 }
             }
+            if let Some(extra)=wb.extra_print_areas.get(&(i as u16)) {
+                s.push_str(",\"extraPrintAreas\":[");
+                for (j,a) in extra.iter().enumerate() {
+                    if j!=0 {s.push(',');}
+                    s.push_str(&format!("[{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
+                }
+                s.push(']');
+            }
             if let Some((rows,cols)) = wb.pane_edits.get(&(i as u16)) {
                 s.push_str(&format!(",\"paneEdit\":{{\"rows\":{rows},\"cols\":{cols}}}"));
             }
@@ -1136,6 +1144,24 @@ pub unsafe extern "C" fn wb_comment(sheet: u32, row: u32, col: u32, ptr: *const 
 #[no_mangle]
 pub extern "C" fn wb_merge(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,add:u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().merge_cells(area(sheet,r1,c1,r2,c2),add!=0)))
+}
+
+/// Set ordered local print rectangles as one change.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_print_areas(sheet:u32,ptr:*const u8,len:usize)->i32 {
+    let payload=input(ptr,len);
+    count_or_error(WB.with(|w|{
+        let mut areas=Vec::new();
+        for row in payload.lines() {
+            let fields=row.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>()
+                .map_err(|_|"Invalid print range.")?;
+            let [r1,c1,r2,c2]=fields[..] else {return Err("Choose a rectangular print range.".into());};
+            areas.push(area(sheet,r1,c1,r2,c2));
+        }
+        w.borrow_mut().set_print_areas(sheet as u16,&areas)
+    }))
 }
 
 #[no_mangle]

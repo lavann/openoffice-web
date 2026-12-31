@@ -4774,8 +4774,8 @@
     return { source, r, c, height, width };
   }
 
-  function currentLocalRange(address) {
-    const { source, r, c, height, width } = localRange(address);
+  function currentLocalRange(address, defaultSheet=sheet) {
+    const { source, r, c, height, width } = localRange(address,defaultSheet);
     const changes = info.lineOps.filter(([sheetIndex]) => sheetIndex === source);
     const rows = mapSpan(r, r + height, true, changes), cols = mapSpan(c, c + width, false, changes);
     if (!rows || !cols) throw new Error('The referenced range no longer exists.');
@@ -6808,19 +6808,33 @@
   // Each print preview is a fresh, read-only snapshot of the selected sheets.
   const printDialog = $('sheetPrint'), printContent = $('printContent');
   let printRequest = 0;
-  function savedPrintArea(index) {
-    const current = info.sheets[index];
+  function savedPrintAreas(index) {
+    const current=info.sheets[index];
     if ('printArea' in current) {
-      if (!current.printArea) return null;
-      const [r1,c1,r2,c2] = current.printArea;
-      return { r1,c1,r2,c2 };
+      if (!current.printArea) return [];
+      return [current.printArea,...(current.extraPrintAreas||[])].map(([r1,c1,r2,c2])=>({r1,c1,r2,c2}));
     }
-    const saved = display?.sheets[index]?.printArea;
-    if (!saved) return null;
-    if (saved.split(':').length > 2) throw new Error('This sheet has several print ranges. Select a rectangle to preview instead.');
-    const { source, r, c, height, width } = currentLocalRange(saved);
-    if (source !== index) throw new Error('The saved print area references a different sheet.');
-    return { r1:r, c1:c, r2:r+height-1, c2:c+width-1 };
+    const saved=display?.sheets[index]?.printArea?.trim();
+    if (!saved) return [];
+    // ODF separates ranges with spaces outside quoted sheet titles.
+    const addresses=[];
+    let quoted=false, start=0;
+    for (let i=0;i<saved.length;i++) {
+      if (saved[i]==="'") quoted=!quoted;
+      if (!quoted && /\s/.test(saved[i])) {
+        if (i>start) addresses.push(saved.slice(start,i));
+        start=i+1;
+      }
+    }
+    if (quoted) throw new Error('The print range has an incomplete sheet name.');
+    addresses.push(saved.slice(start));
+    if (addresses.length>256) throw new Error('Preview supports up to 256 print ranges per sheet.');
+    return addresses.map(address=>{
+      if (address.split(':').length>2) throw new Error('Check the saved print ranges.');
+      const {source,r,c,height,width}=currentLocalRange(address,index);
+      if (source!==index) throw new Error('The saved print area references a different sheet.');
+      return { r1:r,c1:c,r2:r+height-1,c2:c+width-1 };
+    });
   }
 
   async function renderPrint() {
@@ -6835,10 +6849,16 @@
     try {
       if (!sheets.length) throw new Error('Select a sheet to preview.');
       let count = 0;
+      const ranges=[];
       for (const index of sheets) {
+        const current=info.sheets[index];
+        const areas=selectOnly ? [box()] : savedPrintAreas(index);
+        if (!areas.length) areas.push({ r1:0,c1:0,r2:Math.max(0,current.rows-1),c2:Math.max(0,current.cols-1) });
+        for (const area of areas) ranges.push([index,area]);
+        if (ranges.length>1000) throw new Error('Preview up to 1,000 ranges at once.');
+      }
+      for (const [index,a] of ranges) {
         const current = info.sheets[index], changes = info.lineOps.filter(op => op[0] === index);
-        const a = selectOnly ? box() : savedPrintArea(index) ||
-          { r1:0, c1:0, r2:Math.max(0,current.rows-1), c2:Math.max(0,current.cols-1) };
         const height = a.r2-a.r1+1, width = a.c2-a.c1+1;
         count += height * width;
         if (count > 25000 || width > 48) throw new Error('Choose a smaller range. Preview supports up to 25,000 cells and 48 columns.');
@@ -6901,6 +6921,7 @@
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
+    $('printAdd').disabled = info.sheets[sheet].protected;
     $('printSet').disabled = info.sheets[sheet].protected;
     $('printClear').disabled = info.sheets[sheet].protected;
     printDialog.showModal();
@@ -6917,14 +6938,25 @@
   };
   async function changePrintArea(set) {
     const { r1,c1,r2,c2 } = box();
-    const result = await call('wb_print_area', sheet,r1,c1,r2,c2,Number(set));
+    let result;
+    if (set==='add') {
+      try {
+        const ranges=[...savedPrintAreas(sheet),{r1,c1,r2,c2}];
+        const text=ranges.map(a=>[a.r1,a.c1,a.r2,a.c2].join(',')).join('\n');
+        result=await send('wb_print_areas',enc.encode(text),sheet);
+      } catch (error) {
+        $('printIssue').textContent=error.message;
+        return;
+      }
+    } else result=await call('wb_print_area',sheet,r1,c1,r2,c2,Number(set));
     if (result.result < 0) { $('printIssue').textContent = result.text; return; }
     await refresh();
     $('printScope').value = 'sheets';
     for (const input of $('printSheets').querySelectorAll('input')) input.checked = Number(input.value) === sheet;
-    say(set ? 'Print area set.' : 'Print area cleared.');
+    say(set==='add' ? 'Added print range.' : set ? 'Print area set.' : 'Print area cleared.');
     await renderPrint();
   }
+  $('printAdd').onclick = () => changePrintArea('add');
   $('printSet').onclick = () => changePrintArea(true);
   $('printClear').onclick = () => changePrintArea(false);
 
