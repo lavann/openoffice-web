@@ -206,6 +206,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Keep hidden rows and collapsed groups out of print preview and PDF output
+  when another sheet is active.
 - [Move chart data with Cut](calc/README.md#move-chart-data-with-cut)
   without detaching the series from its source cells.
 - [Move dropdown sources into filtered rows](calc/README.md#move-dropdown-sources-into-filtered-rows)
