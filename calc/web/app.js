@@ -6921,6 +6921,7 @@
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
+    $('printEdit').disabled=info.sheets[sheet].protected;
     $('printAdd').disabled = info.sheets[sheet].protected;
     $('printSet').disabled = info.sheets[sheet].protected;
     $('printClear').disabled = info.sheets[sheet].protected;
@@ -6936,14 +6937,18 @@
     printContent.replaceChildren();
     if (document.activeElement !== nameBox) scroller.focus();
   };
+  function writePrintRanges(owner,areas) {
+    const text=areas.map(a=>[a.r1,a.c1,a.r2,a.c2].join(',')).join('\n');
+    return send('wb_print_areas',enc.encode(text),owner);
+  }
+
   async function changePrintArea(set) {
     const { r1,c1,r2,c2 } = box();
     let result;
     if (set==='add') {
       try {
         const ranges=[...savedPrintAreas(sheet),{r1,c1,r2,c2}];
-        const text=ranges.map(a=>[a.r1,a.c1,a.r2,a.c2].join(',')).join('\n');
-        result=await send('wb_print_areas',enc.encode(text),sheet);
+        result=await writePrintRanges(sheet,ranges);
       } catch (error) {
         $('printIssue').textContent=error.message;
         return;
@@ -6956,6 +6961,46 @@
     say(set==='add' ? 'Added print range.' : set ? 'Print area set.' : 'Print area cleared.');
     await renderPrint();
   }
+  $('printEdit').onclick=()=>{
+    const owner=sheet, version=documentVersion;
+    const dialog=$('printRangesDialog'), input=$('printRangesInput'), issue=$('printRangesIssue');
+    const apply=$('printRangesApply');
+    $('printRangesLabel').textContent='Ranges on '+info.sheets[owner].name;
+    issue.textContent='';
+    const title=(row,col)=>colName(col)+(row+1);
+    try {
+      input.value=savedPrintAreas(owner).map(a=>title(a.r1,a.c1)+':'+title(a.r2,a.c2)).join('\n');
+    } catch (error) { $('printIssue').textContent=error.message; return; }
+    $('printRangesCancel').onclick=()=>dialog.close();
+    $('printRangesForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || version!==documentVersion || owner!==sheet) return;
+      apply.disabled=true;
+      try {
+        const areas=[];
+        for (const [i,line] of input.value.split('\n').entries()) {
+          const ref=line.trim();
+          if (!ref) continue;
+          if (!/^\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?$/.test(ref))
+            throw new Error('Line '+(i+1)+' needs a local address such as A1:D12.');
+          const {r,c,width,height}=localRange(ref,owner);
+          areas.push({r1:r,c1:c,r2:r+height-1,c2:c+width-1});
+        }
+        if (!areas.length) throw new Error('Enter a range or use Clear print area in preview.');
+        const result=await writePrintRanges(owner,areas);
+        if (result.result<0) throw new Error(result.text);
+        dialog.close();
+        await refresh();
+        $('printScope').value='sheets';
+        for (const el of $('printSheets').querySelectorAll('input')) el.checked=Number(el.value)===owner;
+        await renderPrint();
+        say('Updated print ranges for '+info.sheets[owner].name+'.');
+      } catch (error) { issue.textContent=error.message; }
+      finally { apply.disabled=false; }
+    };
+    dialog.showModal();
+    input.focus();
+  };
   $('printAdd').onclick = () => changePrintArea('add');
   $('printSet').onclick = () => changePrintArea(true);
   $('printClear').onclick = () => changePrintArea(false);

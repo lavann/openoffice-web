@@ -350,6 +350,11 @@ Add selection to print ranges**. Each rectangle starts a new printed page
 in the order you added it. **Clear print area** removes the whole list.
 Undo restores it. Saving as ODS keeps the list for the next session.
 
+To change the order, choose **Edit print ranges** and rearrange the
+lines. Each line describes one local rectangle, for example `A1:D12`.
+Replace an address, add lines or delete one, then choose **Apply ranges**.
+Cancel leaves the saved list unchanged.
+
 For a saved list choose the sheets option in preview. Use a selection to
 preview just one rectangle. The limits are 256 ranges per sheet, 1,000
 ranges per preview, 25,000 cells in total and 48 columns per rectangle.

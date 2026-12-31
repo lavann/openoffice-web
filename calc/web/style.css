@@ -721,6 +721,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #printSheets[hidden] { display: none; }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#printRangesDialog { width:min(25rem,94vw); }
+#printRangesInput { box-sizing:border-box; width:100%; font:1rem/1.5 monospace; padding:7px; resize:vertical; }
 #printContent section { background: white; padding: 20px; min-width: 100%; width: max-content; }
 #printContent section + section { margin-top: 12px; }
 #printContent h3 { margin: 0 0 12px; }
