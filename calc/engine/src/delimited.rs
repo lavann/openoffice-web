@@ -74,6 +74,22 @@ fn parse(input: &str, separator: char, mut emit: impl FnMut(u32,u32,&str,bool)) 
 // Prepare the exact rectangular input that validation and paste will use.
 // Parse each cell separately so an open quote cannot consume the next row.
 pub fn split_column(book: &Workbook, source: Area, sep: char, text_only: bool) -> Result<String, String> {
+    split_rows(book, source, sep, &[], text_only)
+}
+
+pub fn split_fixed(book: &Workbook, source: Area, positions: &str, text_only: bool) -> Result<String,String> {
+    let mut ends = Vec::new();
+    for field in positions.split(',') {
+        let n = field.trim().parse::<usize>().map_err(|_| "Enter character positions such as 3, 6.")?;
+        if n <= ends.last().copied().unwrap_or(0) || n >= 32_767 || ends.len() >= MAX_COL as usize - 1 {
+            return Err("Enter increasing positions between 1 and 32,766.".into());
+        }
+        ends.push(n);
+    }
+    split_rows(book, source, '\0', &ends, text_only)
+}
+
+fn split_rows(book: &Workbook, source: Area, sep: char, ends: &[usize], text_only: bool) -> Result<String,String> {
     let Area { sheet, r1, r2, c1, c2 } = source;
     if c1 != c2 || r1 > r2 || r2 >= MAX_ROW || c1 >= MAX_COL || r2 - r1 >= 100_000 {
         return Err("Select one column of up to 100,000 text cells.".into());
@@ -102,13 +118,30 @@ pub fn split_column(book: &Workbook, source: Area, sep: char, text_only: bool) -
                 if value.starts_with('\u{feff}') {
                     return Err(format!("Remove the byte-order mark in row {} first.", row + 1));
                 }
-                parse(value, sep, |_, _, field, quoted| {
+                let mut push = |field: &str, quoted: bool| {
                     fields.push(match field_value(field, quoted, !text_only) {
                         Some(Cell::Num(n, _)) => n.to_string(),
                         Some(_) => format!("'{field}"),
                         None => String::new(),
                     });
-                }).map_err(|e| format!("Row {}. {}", row + 1, e))?;
+                };
+                if ends.is_empty() {
+                    parse(value, sep, |_,_,field,quoted| push(field,quoted))
+                        .map_err(|e| format!("Row {}. {}", row + 1, e))?;
+                } else {
+                    // Character offsets are independent of the UTF-8 byte length.
+                    // Short records are padded only after the output width is known.
+                    let mut begin = 0;
+                    let mut cuts = ends.iter().copied().peekable();
+                    for (index,(byte,_)) in value.char_indices().enumerate() {
+                        if cuts.peek()==Some(&index) {
+                            push(&value[begin..byte],false);
+                            begin=byte;
+                            cuts.next();
+                        }
+                    }
+                    push(&value[begin..],false);
+                }
                 if fields.iter().any(|field| field.contains('\t')) {
                     return Err(format!("A quoted field contains a tab in row {}.", row + 1));
                 }
@@ -120,6 +153,9 @@ pub fn split_column(book: &Workbook, source: Area, sep: char, text_only: bool) -
             return Err("Split into up to 100,000 cells at a time.".into());
         }
         records.push(fields);
+    }
+    if !ends.is_empty() && width <= ends.len() {
+        return Err("The last split must leave text in at least one row.".into());
     }
     if width < 2 {
         return Err("No matching separator. Choose another separator or range.".into());

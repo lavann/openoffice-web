@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Split fixed-width text](calc/README.md#fixed-width) at character
+  positions with a preview and one Undo.
 - [Colour sheet tabs](calc/README.md#colour-a-sheet-tab) and keep their
   colours in ODS files, including on hidden worksheets.
 - [Hide and show worksheets](calc/README.md#hide-and-show-sheets) while

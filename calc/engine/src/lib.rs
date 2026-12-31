@@ -250,6 +250,17 @@ pub extern "C" fn wb_split_column(sheet: u32, r1: u32, col: u32, r2: u32, separa
     }))
 }
 
+/// # Safety
+/// The input must contain len UTF-8 bytes of comma-separated split positions.
+#[no_mangle]
+pub unsafe extern "C" fn wb_split_fixed(sheet:u32,r1:u32,col:u32,r2:u32,text_only:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| {
+        let text = delimited::split_fixed(&w.borrow(),area(sheet,r1,col,r2,col),input(ptr,len),text_only!=0)?;
+        out(text.into_bytes());
+        Ok(1)
+    }))
+}
+
 /// Import only after validating all records. A NUL separates column choices
 /// from the source text. A parsing failure preserves the previous document.
 /// # Safety

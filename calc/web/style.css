@@ -641,6 +641,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #caseMode { flex:1; }
 #splitColumn { min-height: 15px; border: 0; padding: 0 4px; font-size: 12px; font-weight: 550; color: #196247; background: transparent; }
 #splitColumn:hover { text-decoration: underline; }
+#fixedControls { margin-top:12px; }
+#fixedPositions { width:100%; margin-top:4px; }
 #splitDialog, #textImport { width: min(780px, 94vw); }
 #textFile { overflow-wrap: anywhere; }
 .text-settings { display: flex; flex-wrap: wrap; gap: 12px; }
