@@ -189,6 +189,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Move chart data with Cut](calc/README.md#move-chart-data-with-cut)
+  without detaching the series from its source cells.
 - [Move dropdown sources into filtered rows](calc/README.md#move-dropdown-sources-into-filtered-rows)
   without admitting hidden items or detaching the existing lists.
 - [Keep dropdowns linked after Cut](calc/README.md#keep-dropdowns-linked-after-cut)

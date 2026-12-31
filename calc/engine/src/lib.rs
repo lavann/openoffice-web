@@ -790,7 +790,7 @@ pub extern "C" fn wb_info() {
         s.push(']');
         s.push_str(",\"insertedCharts\":[");
         let mut charts: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| {
-            Some((change.source?, path.strip_suffix("/content.xml")?, change.title.as_deref()))
+            Some((change.placement.unwrap_or(change.source?), path.strip_suffix("/content.xml")?, change.title.as_deref()))
         }).collect();
         charts.sort_unstable_by_key(|(source, path, _)| (source.sheet, *path));
         let mut chart_sheet = None;

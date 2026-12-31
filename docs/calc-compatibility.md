@@ -154,6 +154,12 @@ A range spanning hidden output rows would also admit the hidden values,
 so that move is refused. Named, relative and indirect sources have their
 own limits.
 
+[Moving chart data](../calc/README.md#move-chart-data-with-cut)
+updates fully contained chart ranges on an ordinary rectangular cut.
+Partial data ranges, discontiguous moves and embedded data tables are
+outside this check. A cut of the source cells does not transfer the frame
+to a different worksheet.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be

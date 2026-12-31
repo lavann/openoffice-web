@@ -342,6 +342,13 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Move chart data with Cut
+
+Select the full data table or an entire series and press **Ctrl+X**.
+Paste at the new location. The chart stays on its worksheet. Its values,
+labels and categories follow the cells you moved. Check the links in
+**Charts** and edit a value in the new location to see the change.
+
 ## Copy a range with blank edges
 
 If a selected rectangle ends in blank cells, **Copy** and **Cut** keep
