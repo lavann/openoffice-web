@@ -144,6 +144,9 @@ can return an entire chosen range. Unused branches are skipped.
 `LARGE`, `SMALL`, `QUARTILE`, `PERCENTILE` and `PERCENTRANK` can
 return an array for a range of selectors. The data range stays fixed.
 
+`ROW` and `COLUMN` produce a vertical and a horizontal vector respectively
+when entered as array formulas with a single worksheet range.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests

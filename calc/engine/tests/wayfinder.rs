@@ -7314,3 +7314,22 @@ fn order_statistics_accept_selector_arrays_without_slicing_the_population() {
     assert_eq!(show(&saved,"C1"),"90");
     assert_eq!(show(&saved,"F4"),"90");
 }
+
+#[test]
+fn row_and_column_native_arrays_use_single_axes_and_broadcast_crosswise() {
+    let mut book=Workbook::new();
+    set(&mut book,"A1","10");
+    book.fill_matrix(0,0,5,"=ROW(B2:D4)").unwrap();
+    book.fill_matrix(0,0,10,"=COLUMN(B2:D4)").unwrap();
+    book.fill_matrix(0,0,15,"=ROW(B2:D4)+COLUMN(B2:D4)").unwrap();
+    book.fill_matrix(0,0,20,"=ROW(B2:D4)+A1").unwrap();
+    for (at,v) in [("F1","2"),("F3","4"),("G1",""),("K1","2"),("M1","4"),("K2",""),
+        ("P1","4"),("P3","6"),("R1","6"),("R3","8"),("U3","14")] {
+        assert_eq!(show(&book,at),v,"{at}");
+    }
+    let mut saved=ods::load(&ods::save(&book)).unwrap().wb;
+    set(&mut saved,"A1","20");
+    assert_eq!(show(&saved,"U2"),"23");
+    saved.undo().unwrap();
+    assert_eq!(show(&saved,"U2"),"13");
+}
