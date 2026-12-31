@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Split text into columns](calc/README.md#split-text-into-columns) with
+  a preview, checks for occupied cells and one-step undo.
 - [Hide row and column headings](calc/README.md#hide-row-and-column-headings)
   in View without changing the worksheet or its print settings.
 - [Highlight values](calc/README.md#highlight-values) with Ctrl+F8 or

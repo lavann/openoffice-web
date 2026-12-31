@@ -9,8 +9,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 61 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 99 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 466 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 100 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 465 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -104,7 +104,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Transfer | Filling across sheets | — | `FillTable` |
 | M | Structure | Sheet management, appearance, visibility and selection | — | `Insert` `InsertSheetFromFile` `Move` `Remove` `SelectTables` `SetTabBgColor` `Hide` `Show` `SheetRightToLeft` `JumpToNextTableSel` `JumpToPrevTableSel` |
 | M | Structure | Generate or clear outlines as a set | — | `AutoOutline` `ClearOutline` |
-| M | Entry | Automatic entry and transformation | — | `AutoComplete` `AutoCorrectDlg` `DataSelect` `TextToColumns` |
+| P | Data | Delimited text with a preview and protected neighbouring data. No fixed-width splitting | `index.html#splitColumn` | `TextToColumns` |
+| M | Entry | Automatic entry and transformation | — | `AutoComplete` `AutoCorrectDlg` `DataSelect` |
 | M | Entry | Case and script conversions | — | `ChangeCaseToFullWidth` `ChangeCaseToHalfWidth` `ChangeCaseToHiragana` `ChangeCaseToKatakana` `ChangeCaseToLower` `ChangeCaseToSentenceCase` `ChangeCaseToTitleCase` `ChangeCaseToToggleCase` `ChangeCaseToUpper` `ChineseConversion` `HangulHanjaConversion` |
 | M | Entry | Special characters and direction marks | — | `InsertHardHyphen` `InsertLRM` `InsertNonBreakingSpace` `InsertRLM` `InsertSoftHyphen` `InsertSymbol` `InsertZWNBSP` `InsertZWSP` |
 | M | Entry | Spellcheck, hyphenation and thesaurus | — | `SpellDialog` `SpellOnline` `Hyphenate` `ThesaurusDialog` |
