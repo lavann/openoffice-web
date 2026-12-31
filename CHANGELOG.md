@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Shift intact array formulas](calc/README.md#shift-an-entire-array-formula)
+  with their dependants while protecting the array boundary.
 - [Match text in formulas](calc/README.md#match-text-in-formulas) with case,
   whole-cell and pattern options for the workbook.
 - [Calculate circular references](calc/README.md#calculate-circular-references)

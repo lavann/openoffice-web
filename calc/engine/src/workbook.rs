@@ -5944,7 +5944,27 @@ impl Workbook {
         }
         // Structural objects can extend beyond the final populated cell.
         let strip=if vertical {Area{r2:MAX_ROW-1,..selection}} else {Area{c2:MAX_COL-1,..selection}};
-        self.check_array_edit(strip)?;
+        // A cell shift can translate a complete matrix, but cannot split it.
+        // Check even blank matrix members before changing any document state.
+        let mut array_moves = Vec::new();
+        for (index, array) in self.native_arrays.iter().enumerate() {
+            let a = array.area;
+            if !areas_overlap(a, strip) { continue; }
+            let (first, last) = if vertical { (a.r1, a.r2) } else { (a.c1, a.c2) };
+            if !array.evaluated || !shift.includes(a) || first < op.at
+                || (!insert && first < op.at + op.n) || op.index(last).is_none()
+            {
+                return Err("This shift would split or remove a native array formula.".into());
+            }
+            let next = shift.map(a).ok_or("The shifted array would leave the worksheet.")?;
+            if next.r2 - next.r1 != a.r2 - a.r1 || next.c2 - next.c1 != a.c2 - a.c1 {
+                return Err("This shift would resize a native array formula.".into());
+            }
+            array_moves.push((index, next));
+        }
+        if !array_moves.is_empty() && self.filter_outputs.iter().any(|output| output.automatic) {
+            return Err("Turn off automatic filter copies before shifting array formulas.".into());
+        }
         if self.unreadable_formulas()>0 {
             return Err("Some formulas cannot be updated safely. Nothing was shifted.".into());
         }
@@ -6067,7 +6087,11 @@ impl Workbook {
                 if fc.live && fc.state==CLEAN { fc.state=DIRTY; self.dirty.push(id as u32); }
             }
         }
-        Ok(self.finish_edit())
+        let previous = (!array_moves.is_empty()).then(|| self.native_arrays.clone());
+        for (index, next) in array_moves {
+            self.native_arrays[index].area = next;
+        }
+        Ok(self.finish_cells(previous))
     }
 
     // Moves cells within a sheet. References to the moved cells follow them, wherever

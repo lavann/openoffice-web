@@ -7583,3 +7583,60 @@ fn match_options_preserve_foreign_attributes_and_work_without_a_settings_element
         }
     }
 }
+
+#[test]
+fn shift_intact_array_and_dependants_but_never_split_the_block() {
+    let mut wb = Workbook::new();
+    for (cell,value) in [("A1","10"),("B1","11"),("A2","20"),("B2","21")] {
+        set(&mut wb, cell, value);
+    }
+    wb.fill_matrix(0,2,2,"=A1:B2*2").unwrap();
+    set(&mut wb,"H6","=SUM(C3:D4)");
+    let down = Area {sheet:0,r1:1,r2:1,c1:2,c2:3};
+    let right = Area {sheet:0,r1:3,r2:4,c1:1,c2:1};
+    let prior = wb.history();
+    for (bad,insert) in [(Area{c2:2,..down},true),(Area{r1:3,r2:3,..down},true),
+        (Area{r2:2,..down},false),(Area{r1:2,r2:3,..down},false)] {
+        assert!(wb.shift_cells(bad,true,insert).is_err());
+        assert_eq!(show(&wb,"D4"),"42");
+        assert_eq!(wb.history(),prior);
+    }
+    wb.shift_cells(down,true,true).unwrap();
+    assert_eq!(show(&wb,"C3"),"");
+    assert_eq!(show(&wb,"D5"),"42");
+    wb.shift_cells(right,false,true).unwrap();
+    assert_eq!(show(&wb,"E5"),"42");
+    assert!(wb.set_input(0,4,4,"5").is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"D5"),"42");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"D4"),"42");
+    assert!(wb.set_input(0,2,2,"5").is_err());
+    wb.redo().unwrap();
+    wb.redo().unwrap();
+    let mut saved = ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut saved,"A1","15");
+    assert_eq!(show(&saved,"D4"),"30");
+    assert_eq!(show(&saved,"H6"),"134");
+    saved.shift_cells(right,false,false).unwrap();
+    saved.shift_cells(down,true,false).unwrap();
+    assert_eq!(show(&saved,"C3"),"30");
+    assert_eq!(show(&saved,"D4"),"42");
+    assert_eq!(show(&saved,"H6"),"134");
+}
+
+#[test]
+fn shifting_a_matrix_and_its_inputs_updates_both_ranges() {
+    let mut wb = Workbook::new();
+    set(&mut wb,"B1","5");
+    set(&mut wb,"B2","7");
+    wb.fill_matrix(0,3,1,"=B1:B2+1").unwrap();
+    set(&mut wb,"F1","=SUM(B4:B5)");
+    wb.shift_cells(Area{sheet:0,r1:0,r2:0,c1:1,c2:1},true,true).unwrap();
+    set(&mut wb,"B3","13");
+    assert_eq!(show(&wb,"B6"),"14");
+    assert_eq!(show(&wb,"F1"),"20");
+    wb.undo().unwrap();
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"F1"),"14");
+}
