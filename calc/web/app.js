@@ -3056,7 +3056,7 @@
     const rules=[];
     function reject(message) {
       if (action!=='Paste') message=message.replace('Nothing was pasted.','Nothing changed.');
-      if (special?.records) $('findProblem').textContent=message;
+      if (special?.records && action==='Replace') $('findProblem').textContent=message;
       else if (special && action==='Paste') $('pasteIssue').textContent=message;
       else say(message,true);
       return false;
@@ -3134,7 +3134,7 @@
           if (rejected) return reject(address + ': ' + reason + ' Nothing was pasted.',true);
           const message = address + ': ' + reason + ' ' + failed.length +
             (failed.length===1 ? ' cell has' : ' cells have') + ' a validation alert. '+
-            (special?.records ? 'Apply the replacements?' : action+' the whole selection?');
+            (special?.records ? (action==='Replace'?'Apply the replacements?':'Apply the case changes?') : action+' the whole selection?');
           if (!await askValidation(first.rule,message) || !current()) return;
         }
       }
@@ -3499,6 +3499,60 @@
     await refresh();
     scroller.focus();
   }
+
+  $('caseText').onclick=async()=>{
+    await finishEdit();
+    if (editing || !info) return;
+    const dialog=$('caseDialog'), apply=$('caseApply'), mode=$('caseMode');
+    const summary=$('caseSummary'), table=$('casePreview'), issue=$('caseIssue');
+    const b=box(), owner=sheet, version=documentVersion, request=activeRequest;
+    const current=()=>owner===sheet && version===documentVersion && request===activeRequest && !editing;
+    let sequence=0, proposal;
+    async function update() {
+      const id=++sequence;
+      const args=[owner,b.r1,b.c1,b.r2,b.c2,Number(mode.value)];
+      apply.disabled=true;
+      proposal=null;
+      table.replaceChildren();
+      summary.textContent=issue.textContent='';
+      const result=await send('wb_case_preview',new Uint8Array(),...args);
+      if (id!==sequence || !dialog.open || !current()) return;
+      if (result.result<0) { issue.textContent=result.text; return; }
+      const records=JSON.parse(result.text);
+      if (!records.length) { summary.textContent='No text would change in '+nameBox.value+'.'; return; }
+      summary.textContent=nameBox.value+' · '+int(records.length)+' changed cell'+(records.length===1?'':'s')+
+        (records.length>6?' · First six shown.':'');
+      for (const [r,c,text] of records.slice(0,6)) {
+        const row=table.insertRow(), heading=document.createElement('th');
+        heading.scope='row';
+        heading.textContent=cellLabel(r,c);
+        row.append(heading);
+        row.insertCell().textContent=text.length>150?text.slice(0,150)+'…':text;
+      }
+      proposal={args,records};
+      apply.disabled=false;
+    }
+    mode.value='0';
+    mode.onchange=update;
+    $('caseCancel').onclick=()=>dialog.close();
+    dialog.onclose=()=>{ sequence++; if (document.activeElement===$('caseText')) scroller.focus(); };
+    $('caseForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (!current() || !proposal || apply.disabled) return;
+      apply.disabled=true;
+      const {args,records}=proposal;
+      dialog.close();
+      const special={records,test:payload=>send('wb_case_preview',enc.encode(payload),...args)};
+      if (!await validateTransfer('',records,b,null,null,special,'Change case') || !current()) return;
+      const result=await call('wb_change_case',...args);
+      if (result.result<0) return say(result.text,true);
+      await refresh();
+      say('Changed case in '+int(result.result)+' cell'+(result.result===1?'':'s')+'.');
+    };
+    dialog.showModal();
+    mode.focus();
+    await update();
+  };
 
   $('splitColumn').onclick = async () => {
     await finishEdit();

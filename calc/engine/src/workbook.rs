@@ -3095,8 +3095,62 @@ impl Workbook {
         Ok(updates)
     }
 
+    // Change only literal text. Formula source and displayed formula results
+    // must not be rewritten, even when a result looks exactly like a label.
+    pub(crate) fn case_updates(&self, area: Area, mode: u32) -> Result<Vec<(u32,u32,String)>, String> {
+        self.check_editable(area.sheet, area.r1, area.c1)?;
+        self.check_editable(area.sheet, area.r2, area.c2)?;
+        if mode > 2 || area.r1 > area.r2 || area.c1 > area.c2 {
+            return Err("Choose a case and a valid cell range.".into());
+        }
+        let mut updates = Vec::new();
+        let mut bytes = 0;
+        let columns = &self.sheets[area.sheet as usize].cols;
+        for (i, column) in columns.iter().enumerate().take(area.c2 as usize + 1).skip(area.c1 as usize) {
+            let col = i as u32;
+            let (rows, cells) = column.slice(area.r1, area.r2);
+            for (&row, cell) in rows.iter().zip(cells) {
+                let Cell::Text(old) = cell else { continue };
+                let next = match mode {
+                    0 => old.to_uppercase(),
+                    1 => old.to_lowercase(),
+                    _ => {
+                        let mut text = String::with_capacity(old.len());
+                        for ch in old.chars() {
+                            if ch.is_uppercase() { text.extend(ch.to_lowercase()); }
+                            else if ch.is_lowercase() { text.extend(ch.to_uppercase()); }
+                            else { text.push(ch); }
+                        }
+                        text
+                    }
+                };
+                if next == old.as_ref() { continue; }
+                self.check_array_edit(Area { sheet:area.sheet, r1:row, r2:row, c1:col, c2:col })?;
+                if next.encode_utf16().count() > 32_767 {
+                    return Err(format!("{}{} would exceed 32,767 characters.",formula::col_name(col),row + 1));
+                }
+                bytes += next.len();
+                if bytes > 16 << 20 || updates.len() >= 100_000 {
+                    return Err("Change up to 100,000 text cells and 16 MiB at a time.".into());
+                }
+                updates.push((row,col,next));
+            }
+        }
+        updates.sort_unstable_by_key(|(r,c,_)| (*r,*c));
+        Ok(updates)
+    }
+
+    pub fn change_case(&mut self, area: Area, mode: u32) -> Result<usize,String> {
+        let updates = self.case_updates(area,mode)?;
+        Ok(self.apply_text_updates(area,updates))
+    }
+
     pub fn replace_text(&mut self,area:Area,needle:&str,value:&str,options:u32)->Result<usize,String>{
         let updates=self.replacement_updates(area,needle,value,options)?;
+        Ok(self.apply_text_updates(area,updates))
+    }
+
+    fn apply_text_updates(&mut self,area:Area,updates:Vec<(u32,u32,String)>)->usize {
         let count = updates.len();
         for (row,col,next) in updates {
             self.record(area.sheet,row,col);
@@ -3105,7 +3159,7 @@ impl Workbook {
             self.pending.push((area.sheet,row,col));
         }
         if count > 0 { self.finish_edit(); }
-        Ok(count)
+        count
     }
 
     fn calculation_copy(&self) -> Workbook {
@@ -3222,13 +3276,13 @@ impl Workbook {
         trial.check_projected_inputs(sheet,&inputs,checks)
     }
 
-    pub(crate) fn check_replacements(&self,area:Area,needle:&str,value:&str,options:u32,
+    pub(crate) fn check_text_updates(&self,area:Area,updates:Vec<(u32,u32,String)>,
         checks:&[(u32,u32,bool,PasteRule<'_>)])->Result<Vec<u8>,String>{
         if self.cell_count()>250_000 || self.formulas.len()>250_000 {
             return Err("Batch validation supports up to 250,000 populated cells.".into());
         }
         let mut trial=self.calculation_copy();
-        trial.replace_text(area,needle,value,options)?;
+        trial.apply_text_updates(area,updates);
         let candidates=checks.iter().map(|(r,c,_,_)|{
             if !area.contains(*r,*c) {return Err("The validation range changed.".to_string());}
             Ok(((*r,*c),trial.input_text(area.sheet,*r,*c)))
