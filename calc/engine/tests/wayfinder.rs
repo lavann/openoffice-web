@@ -7684,3 +7684,48 @@ fn cut_surrounding_cells_preserves_several_arrays_and_rejects_a_matrix_destinati
     set(&mut wb,"A2","9");
     assert_eq!(show(&wb,"F8"),"27");
 }
+
+#[test]
+fn copy_matrix_formulas_into_independent_tiles_and_keep_their_extent_on_reopen() {
+    let mut wb = Workbook::new();
+    for (a,v) in [("A1","10"),("A2","20"),("B1","11"),("B2","21"),
+                  ("D1","3"),("D2","5"),("E1","4"),("E2","6"),
+                  ("F1","7"),("F2","8"),("G1","9"),("G2","10")] {set(&mut wb,a,v);}
+    wb.fill_matrix(0,2,2,"=A1:B2*2").unwrap();
+    let before = wb.history();
+    assert!(wb.copy_range(ar("C3:D4"),ar("AMJ4:AMJ4")).is_err());
+    assert!(wb.copy_range(ar("C3:C4"),ar("F3:F4")).is_err());
+    assert_eq!(wb.history(), before);
+    wb.copy_range(ar("C3:D4"),ar("F3:I4")).unwrap();
+    assert_eq!(show(&wb,"F3"),"6");
+    assert_eq!(show(&wb,"G4"),"12");
+    assert_eq!(show(&wb,"I4"),"20");
+    assert!(wb.set_input(0,3,8,"0").is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"F3"),"");
+    assert_eq!(show(&wb,"I4"),"");
+    wb.redo().unwrap();
+    let mut again = ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut again,"D1","12");
+    assert_eq!(show(&again,"C3"),"20");
+    assert_eq!(show(&again,"F3"),"24");
+    assert_eq!(show(&again,"H3"),"14");
+    assert!(again.set_input(0,2,6,"0").is_err());
+}
+
+#[test]
+fn copy_matrix_to_another_sheet_uses_local_and_absolute_inputs() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    set(&mut wb,"A1","3");
+    set(&mut wb,"A2","4");
+    wb.set_input(1,0,0,"10").unwrap();
+    wb.set_input(1,1,0,"11").unwrap();
+    wb.fill_matrix(0,2,2,"=$A$1:$A$2+1").unwrap();
+    let mut to = ar("F3:F4");
+    to.sheet=1;
+    wb.copy_range(ar("C3:C4"),to).unwrap();
+    assert_eq!(wb.value_at(1,2,5), Value::Num(11.0));
+    assert_eq!(wb.value_at(1,3,5), Value::Num(12.0));
+    assert_eq!(show(&wb,"C3"),"4");
+}
