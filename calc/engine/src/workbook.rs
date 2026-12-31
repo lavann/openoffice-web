@@ -3111,12 +3111,12 @@ impl Workbook {
                 } else if let Some(result)=self.fixed_group_check(sheet,row,col,text,rule) {
                     result
                 } else if let Some((kind,comparison))=rule.condition.split_once(" and ")
-                    .filter(|(kind,_)|kind.starts_with("cell-content-is-") && kind.ends_with("-number()")) {
-                    let whole=match kind.trim() {
-                        "cell-content-is-whole-number()"=>true,
-                        "cell-content-is-decimal-number()"=>false,
-                        _=>return Err(unsupported()),
-                    };
+                    .filter(|(kind,_)|matches!(kind.trim(),"cell-content-is-whole-number()" |
+                        "cell-content-is-decimal-number()" | "cell-content-is-date()" | "cell-content-is-time()")) {
+                    let kind=kind.trim();
+                    let date=kind=="cell-content-is-date()";
+                    let time=kind=="cell-content-is-time()";
+                    let whole=kind=="cell-content-is-whole-number()";
                     let (op,first,last)=ValidationRule::comparison_parts(comparison).ok_or_else(unsupported)?;
                     if text.is_empty() && rule.allow_empty {continue;}
                     let (owner,br,bc)=rule.base.ok_or_else(unsupported)?;
@@ -3137,9 +3137,24 @@ impl Workbook {
                     };
                     let first=bound(first)?;
                     let last=if last.is_empty() {None} else {Some(bound(last)?)};
-                    if matches!(self.classify(sheet,text),Input::Num(n,_) if
-                        (!whole || n.fract()==0.0) && op.accepts(n,first,last)) {Ok(())}
-                    else {Err("Enter a number within the allowed bounds.".into())}
+                    let failure=if date {"Enter a date within the allowed bounds."}
+                        else if time {"Enter a time within the allowed bounds."}
+                        else {"Enter a number within the allowed bounds."};
+                    let valid=match self.classify(sheet,text) {
+                        Input::Num(n,format)=>{
+                            let shape=if date {
+                                matches!(format,Fmt::Date) && text.len()==10 && text.trim()==text
+                            } else if time {
+                                let parts=text.split(':').collect::<Vec<_>>();
+                                matches!(format,Fmt::Time) && n>=0. && n<1. && (2..=3).contains(&parts.len()) &&
+                                    parts.iter().enumerate().all(|(i,s)|s.bytes().all(|b|b.is_ascii_digit()) &&
+                                        (s.len()==2 || i==0 && s.len()==1))
+                            } else {!whole || n.fract()==0.0};
+                            shape && op.accepts(n,first,last)
+                        }
+                        _=>false,
+                    };
+                    if valid {Ok(())} else {Err(failure.into())}
                 } else if let Some(expr)=rule.condition.strip_prefix("is-true-formula(")
                     .and_then(|s|s.strip_suffix(')')) {
                     if text.is_empty() && rule.allow_empty {continue;}
@@ -3184,6 +3199,7 @@ impl Workbook {
                 } else {return Err(unsupported());};
                 if let Err(reason)=result {
                     if rule.alert==ValidationAlert::Stop || !matches!(reason.as_str(),
+                        "Enter a date within the allowed bounds." | "Enter a time within the allowed bounds." |
                         "Enter a number within the allowed bounds." | "Enter a value from the allowed list." |
                         "Enter a value from the allowed range." | "Enter text of an allowed length." |
                         "The validation formula must return TRUE.") {
