@@ -647,6 +647,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #summary .pivot-detail { padding: 1px 4px; border: none; background: transparent; color: #175d45; text-decoration: underline; text-underline-offset: 3px; font-variant-numeric: tabular-nums; }
 #summary .pivot-detail:hover { background: #e6f3e9; }
 #pivotDetails { width:min(760px,94vw); }
+#detailFilterLabel { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#detailFilter { flex:1; min-width:110px; max-width:100%; }
 #pivotDetails footer { flex-wrap: wrap; }
 #detailClose { margin-right:auto; }
 #detailRows { width:100%; border-collapse:collapse; }

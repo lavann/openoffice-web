@@ -635,6 +635,12 @@ is the worksheet row even when a page filter has skipped other rows.
 **Go to** returns to the selected pivot. The row numbers are navigation
 controls and are omitted from the exported data.
 
+Type part of a cell value in **Find in source rows** to narrow the list
+across all pages. Row numbers still refer to the original worksheet.
+**Save matches as ODS** exports just those rows. Clear the search to
+restore all matching records. Search and export require a complete
+record set within the viewer’s one-million-field limit.
+
 In **Analyse**, choose a row group, pivot column and value field. Select
 an underlined amount to inspect the underlying records in source order.
 Active filters and page selections apply. Choose **Save details as ODS** for
