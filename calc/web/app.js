@@ -597,7 +597,7 @@
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
-    $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
+    $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
     pivotMenu.onchange=()=>{
       const view=reportViews[Number(pivotMenu.value)];
       $('goPivot').disabled=!view;
@@ -4351,7 +4351,7 @@
     return pivot.pageFields?.length>1 ? pivot.pageFields : pivot.page ? [pivot.page] : [];
   }
 
-  async function measureReport(pivot, input, current) {
+  async function measureReport(pivot, input, current, detail=null) {
     const axes = pivot.multiAxis || { rows:[pivot.fields[0]], columns:[pivot.fields[1]] };
     const { measures, grandTotals:{right,bottom} } = pivot;
     const multiple=measures.length>1;
@@ -4540,6 +4540,31 @@
       columnItems.forEach(({parts},i)=>header[left.length+i]=parts[level]);
       result.push(header);
     }
+    if (detail) {
+      const y=rowItems[detail.row-result.length], x=columnItems[detail.col-left.length];
+      if (!y || !x) throw new Error('Select a value inside the pivot first.');
+      const matches=(item,fields,cells,r)=>{
+        if (!item) return true;
+        const label=fields.map(c=>part(cells,r,c));
+        return item.groupLabel!==undefined ? samePivotPart(item.parts[0],label[0]) : pivotPartsKey(label)===item.key;
+      };
+      detail.headings=names;
+      detail.measure=namesOfValues[across?x.index:y.index];
+      // Read the matching rows in source order. This second pass avoids
+      // storing every original row in the grouping and subtotal objects.
+      detail.readRows=async function*(){
+        for (let start=input.r+1;start<input.r+input.height;start+=256) {
+          const cells=new Map(), count=Math.min(256,input.r+input.height-start);
+          await screenCells(input.source,start,input.c,count,input.width,cells,true);
+          if (!current() || !$('pivotDetails').open) return;
+          for (let r=start;r<start+count;r++) {
+            if (!filters.every(p=>pageKey(cells.get(r*MAX_COL+p.index))===p.selected)) continue;
+            if (!matches(y.item,rowFields,cells,r) || !matches(x.item,colFields,cells,r)) continue;
+            yield names.map((_,i)=>part(cells,r,input.c+i));
+          }
+        }
+      };
+    }
     const number=(stats,i,rowMethod,columnMethod)=>{
       if (!stats || (rowMethod && columnMethod && rowMethod!==columnMethod)) return '';
       const shown=pivotResult(stats[i],rowMethod || columnMethod || measures[i].method);
@@ -4555,6 +4580,59 @@
     }
     return result;
   }
+
+  // Never use a new grouping to explain stale totals on the worksheet.
+  async function confirmPivotGrid(view,expected,current) {
+    const width=view.right-view.c+1, height=view.bottom-view.r+1;
+    if (expected.length!==height || expected[0].length!==width) return false;
+    const batch=Math.max(1,Math.floor(8192/width));
+    for (let start=0;start<height;start+=batch) {
+      const cells=new Map(), n=Math.min(batch,height-start);
+      await screenCells(view.source,view.r+start,view.c,n,width,cells,true);
+      if (!current()) return false;
+      for (let y=start;y<start+n;y++) for (let x=0;x<width;x++) {
+        const cell=cells.get((y+view.r)*MAX_COL+view.c+x), field=expected[y][x];
+        if (field.startsWith('n')) {
+          const a=Number(field.slice(1)), b=Number(cell?.raw);
+          if (cell?.kind!=='n' || !Number.isFinite(b) || Math.abs(a-b)>1e-10*Math.max(1,Math.abs(a))) return false;
+        } else if ((cell?.text || '')!==field.slice(1)) return false;
+      }
+    }
+    return true;
+  }
+
+  $('pivotRecords').onclick=async()=>{
+    const button=$('pivotRecords');
+    if (button.disabled) return;
+    button.disabled=true;
+    try {
+      await finishEdit();
+      const view=reportAt(sel.r,sel.c);
+      if (!view) throw new Error('Select a value in a two-axis pivot report.');
+      const pivot=effectiveAxes(workbookPivots()[reportViews.indexOf(view)]);
+      const input=pivot.createdSource || currentLocalRange(pivot.source);
+      const version=documentVersion, request=activeRequest;
+      const current=()=>version===documentVersion && request===activeRequest && sheet===view.source;
+      const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+      const detail={row:sel.r-view.r,col:sel.c-view.c,columns:[],matches:()=>true,preselected:true};
+      say('Checking the pivot against the current source…');
+      const expected=await measureReport({...pivot,measures},input,current,detail);
+      if (!current() || !expected) return;
+      const valid=await confirmPivotGrid(view,expected,current);
+      if (!current()) return;
+      if (!valid) throw new Error('Refresh the pivot before inspecting its source rows.');
+      if (!expected[detail.row][detail.col]) throw new Error('Choose a non-empty pivot result.');
+      const title=pivot.name+' · '+cellLabel(sel.r,sel.c)+' · '+detail.measure;
+      const save=async data=>{
+        const reply=await send('wb_export_table',enc.encode(data));
+        if (!reply.result) throw new Error(reply.text);
+        downloadTable(reply.bytes,'Pivot source rows.ods');
+      };
+      say('Source rows for '+title);
+      await showPivotRecords(detail.headings,detail.readRows,$,save,detail,0,title,current);
+    } catch(error) {reportError(error);}
+    finally {button.disabled=false;}
+  };
 
   async function refreshNestedMeasures(pivot,input,output,current) {
     const result=await measureReport(pivot,input,current);
