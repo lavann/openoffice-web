@@ -203,7 +203,11 @@ const filterRowKey = row => JSON.stringify(row.map(cell => cell.text));
 async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,isCurrent) {
   const panel=$('pivotDetails'), data=$('detailRows'), description=$('detailStatus');
   const chosen=detail.columns[index];
-  const records=[];
+  const records=[], filter=$('detailFilter');
+  let matches=records;
+  filter.disabled=true;
+  filter.value='';
+  $('detailSave').textContent='Save details as ODS';
   let current=0, count=0;
   const limit=Math.max(1,Math.floor(1000000/Math.max(1,headings.length)));
   const draw = () => {
@@ -219,7 +223,7 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
       cell.textContent=label;
       header.append(cell);
     }
-    for (const fields of records.slice(current,current+100)) {
+    for (const fields of matches.slice(current,current+100)) {
       const tr=data.insertRow();
       if (detail.openRow) {
         const th=document.createElement('th'), button=document.createElement('button');
@@ -240,10 +244,14 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
       for (const field of fields) tr.insertCell().textContent=field.text;
     }
     $('detailPrev').disabled=current===0;
-    $('detailNext').disabled=current+100>=records.length;
-    description.textContent=count+' source '+(count===1?'row':'rows')+(count ? ' · showing '+(current+1)+'–'+Math.min(current+100,records.length) : '')
-      +(count>records.length?' · filter further to export all matches.':'');
-    $('detailSave').disabled=!count || count>records.length;
+    $('detailNext').disabled=current+100>=matches.length;
+    const partial=count>records.length, filtered=matches!==records;
+    const shown=matches.length;
+    description.textContent=(filtered ? shown+' of ' : '')+count+' source '+(count===1?'row':'rows')+
+      (shown ? ' · showing '+(current+1)+'–'+Math.min(current+100,shown) : '')+
+      (partial?' · first '+records.length+' retained. Narrow the report to search or export.':'');
+    $('detailSave').textContent=filtered?'Save matches as ODS':'Save details as ODS';
+    $('detailSave').disabled=!shown || partial;
   };
   $('detailTitle').textContent=title;
   description.textContent='Reading source rows…';
@@ -255,11 +263,18 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
   $('detailSave').onclick=async()=>{
     const encode=text=>'t'+text.replace(/[\r\n\t\f]/g,' ');
     const lines=[headings.map(encode).join('\t')];
-    for (const row of records) lines.push(row.map(c=>c.number===null ? encode(c.text) : 'n'+c.number).join('\t'));
+    for (const row of matches) lines.push(row.map(c=>c.number===null ? encode(c.text) : 'n'+c.number).join('\t'));
     try { await saveOds(lines.join('\n')); }
     catch(error) { description.textContent=error.message; }
   };
-  panel.onclose=()=>{records.length=0;data.replaceChildren();};
+  filter.oninput=()=>{
+    if (filter.disabled || !isCurrent()) return;
+    const needle=filter.value.trim().toLocaleLowerCase();
+    matches=needle ? records.filter(row=>row.some(field=>field.text.toLocaleLowerCase().includes(needle))) : records;
+    current=0;
+    draw();
+  };
+  panel.onclose=()=>{matches=[];records.length=0;data.replaceChildren();};
   panel.showModal();
   let scanned=0;
   for await (const row of readRows(detail.fullText)) {
@@ -275,7 +290,10 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
     count++;
     if (count<=limit) records.push(row);
   }
-  if (isCurrent() && panel.open) draw();
+  if (isCurrent() && panel.open) {
+    filter.disabled=!count || count>records.length;
+    draw();
+  }
 }
 
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot) {
