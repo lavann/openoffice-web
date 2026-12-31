@@ -245,6 +245,87 @@ See [conditional arrays](../calc/README.md#summarise-a-range-for-several-criteri
 [editing a complete array](../calc/README.md#select-an-array-formula) and
 [reading cell information](../calc/README.md#read-cell-details).
 
+### Pivot records and validation
+
+[Open Calc](https://office.harten.io/apps/calc/) · [Source for this set of checks](https://github.com/lavann/openoffice-web/commit/455a4080f18821a22c676f7c9b4547487170277d)
+
+On 30–31 December 2026 we tested the following changes with synthetic
+workbooks in Chromium and Apache OpenOffice 4.1.17. The browser checks
+covered editing and navigation. The native checks covered saved documents,
+recalculated values, report grids and selected formatting. These checks
+extend the existing 80 workflows without changing the denominator.
+
+#### Trace a subtotal
+
+A two-measure report gave a North subtotal of **39** for three sales of
+10, 24 and 5. After the first amount changed to 16, Calc requested a
+refresh before showing the records again. The exported records matched
+the original worksheet in OpenOffice and the refreshed subtotal was **45**.
+
+In another example, search found four Beta records among 205 sales. The
+source row numbers led back to the original worksheet. OpenOffice confirmed
+the four exported records and the grand total of 21,115.
+
+![Four matching records, their original row numbers and the export control](screenshots/calc-source-records.png)
+
+#### Check the data before changing it
+
+Seven cells in a visible range had rules. The review found four invalid
+entries, including a required blank and a calculated result. The exported
+report stored formula-like values as text. The source workbook retained
+its live formula and OpenOffice recalculated it to 16.
+
+![Review invalid data shows four issues and the selected rule](screenshots/calc-validation-report.png)
+
+#### Follow the individual changes
+
+| Change | Example checked |
+| --- | --- |
+| [#305](https://github.com/lavann/openoffice-web/pull/305) | Refresh saved row and column subtotal calculations using the original source observations. Crossing different explicit calculations leaves a blank. |
+| [#306](https://github.com/lavann/openoffice-web/pull/306) | Choose several calculations, change their order and remove individual calculations. The same methods survived a native refresh. |
+| [#307](https://github.com/lavann/openoffice-web/pull/307) | Refresh saved multi-page reports using the intersection of their page selections. |
+| [#308](https://github.com/lavann/openoffice-web/pull/308) | Add, move, change and remove page fields with the keyboard or pointer. |
+| [#309](https://github.com/lavann/openoffice-web/pull/309) | Keep several page choices when changing measure order or orientation. |
+| [#310](https://github.com/lavann/openoffice-web/pull/310) | Check Fill Down and Fill Right against supported validation rules before writing. |
+| [#311](https://github.com/lavann/openoffice-web/pull/311) | Check the fill handle proposal, including advisory messages, before changing the selection. |
+| [#312](https://github.com/lavann/openoffice-web/pull/312) | Review a visible range for invalid values, including missing required entries, then jump to the chosen cell. |
+| [#313](https://github.com/lavann/openoffice-web/pull/313) | Offer a native decimal rule for simple numeric comparisons. Conversion requires an explicit choice. |
+| [#314](https://github.com/lavann/openoffice-web/pull/314) | Copy validation settings and translate relative references for a new target. |
+| [#315](https://github.com/lavann/openoffice-web/pull/315) | Expose an invalid cell to accessibility tools and distinguish a failed rule from an unavailable check. |
+| [#316](https://github.com/lavann/openoffice-web/pull/316) | Check proposed replacements and recalculated dependants before committing the edit. |
+| [#317](https://github.com/lavann/openoffice-web/pull/317) | Keep numeric page selections, including zero, through save, reopen and refresh. |
+| [#318](https://github.com/lavann/openoffice-web/pull/318) | Remove the second value without losing nested subtotals. Return to a two-value layout. |
+| [#319](https://github.com/lavann/openoffice-web/pull/319) | Preview matching source rows for three page fields and clear all selections without removing their headings. |
+| [#320](https://github.com/lavann/openoffice-web/pull/320) | Search a 10,101-cell source beyond the inline suggestions. A separate 1,005-cell example retained its list and selected values in OpenOffice. |
+| [#321](https://github.com/lavann/openoffice-web/pull/321) | Offer native text length rules for supported LEN comparisons. OpenOffice confirmed the operators on five cells. |
+| [#322](https://github.com/lavann/openoffice-web/pull/322) | Emphasise every grand total in a multi-measure report and identify the measure on the active cell. |
+| [#323](https://github.com/lavann/openoffice-web/pull/323) | Widen just the necessary report columns. OpenOffice read all four sampled widths within one pixel. |
+| [#324](https://github.com/lavann/openoffice-web/pull/324) | Export invalid entries as text in an ODS report alongside check counts. The source formula remained live. |
+| [#325](https://github.com/lavann/openoffice-web/pull/325) | Offer native list rules for complete OR expressions with quoted labels, including embedded quotes and semicolons. |
+| [#326](https://github.com/lavann/openoffice-web/pull/326) | Identify group subtotals by row and column, including the names at a blank intersection. |
+| [#327](https://github.com/lavann/openoffice-web/pull/327) | Preserve a visible Filter heading, the blank line and button addresses in nested or multi-page reports. |
+| [#328](https://github.com/lavann/openoffice-web/pull/328) | Show or hide the Filter heading with undo and redo. Native refresh matched all 440 cells across three reports. |
+| [#329](https://github.com/lavann/openoffice-web/pull/329) | Open a specific page item with Alt+Down or a double-click, including on a new unsaved report. |
+| [#330](https://github.com/lavann/openoffice-web/pull/330) | Inspect the records behind a saved result. A stale report was rejected before a refresh changed its subtotal from 39 to 45. |
+| [#331](https://github.com/lavann/openoffice-web/pull/331) | Navigate from a filtered result to worksheet row 3. The original record, snapshot and refreshed report agreed after an edit. |
+| [#332](https://github.com/lavann/openoffice-web/pull/332) | Find four matches across 205 records in three pages. OpenOffice confirmed the exported rows and the original total of 21,115. |
+| [#333](https://github.com/lavann/openoffice-web/pull/333) | Use the active cell to announce pivot results. Keep optional extra announcements available in View. |
+
+The Orca speech log on the Sweden test machine captured the North and Q1
+subtotal names together at F8 and the Sales grand total at J18. Each
+appeared once in the revised sample, compared with twice in the first
+sample. Other navigation attempts missed some target cells. These are
+speech logs from selected paths, with listening tests and checks on other
+screen readers still outstanding.
+
+The calculation comparison remained separate. The workbook set had
+199,079 comparisons, four saved DGET differences and 319 exclusions.
+The 14 example workbooks matched the inputs of the earlier 826-row native
+recalculation byte for byte. This is a replay of the earlier comparison.
+The Hart Office calculation setting still has six differences. Custom validation
+that cannot be expressed by a native rule, broader pivot layouts and
+screen reader coverage remain open. See the [compatibility notes](calc-compatibility.md).
+
 ## Formula evidence
 
 The browser engine recognises **398 of 398** names in the Apache
