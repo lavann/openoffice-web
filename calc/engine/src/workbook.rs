@@ -1070,7 +1070,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>> },
+    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -4497,7 +4497,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas } => {
+            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas } => {
                 let current_comments = self.comments.clone();
                 let current_columns = self.column_visibility.clone();
                 let current_widths = self.widths.clone();
@@ -4511,6 +4511,7 @@ impl Workbook {
                 let current_outlines = self.row_outlines.clone();
                 let current_pictures = self.pictures.clone();
                 let current_merges = self.merge_edits.clone();
+                let current_arrays = self.native_arrays.clone();
                 let current_print_areas = self.print_areas.clone();
                 let current_outputs = self.filter_outputs.clone();
                 let back = op.inverse();
@@ -4532,6 +4533,7 @@ impl Workbook {
                 self.row_outlines = outlines;
                 self.pictures = pictures;
                 self.merge_edits = merge_edits;
+                self.native_arrays = arrays;
                 self.print_areas = print_areas;
                 self.filter_outputs = outputs;
                 if direction < 0 {
@@ -4539,7 +4541,7 @@ impl Workbook {
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas }, self.recalc_moved())
+                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas }, self.recalc_moved())
             }
         }
     }
@@ -4756,10 +4758,11 @@ impl Workbook {
             if op.insert {
                 (first < op.at && op.at <= last) || op.index(last).is_none()
             } else {
-                op.at <= last && first < op.at + op.n
+                let covered = op.at <= first && last < op.at + op.n;
+                op.at <= last && first < op.at + op.n && (!covered || !array.evaluated)
             }
         }) {
-            return Err("This row or column change would split or remove a native array formula.".into());
+            return Err("Select whole supported blocks. This change would split a native array formula or remove one that cannot be recalculated.".into());
         }
         if self.chart_changes.values().filter(|change| change.series_layout.is_none())
             .filter_map(|change| change.source.or(change.data_range))
@@ -4804,6 +4807,7 @@ impl Workbook {
         let outputs = self.filter_outputs.clone();
         let pictures = self.pictures.clone();
         let merge_edits = self.merge_edits.clone();
+        let arrays = self.native_arrays.clone();
         let print_areas = self.print_areas.clone();
         let restore = self.do_lines(op);
         // Reuse the preceding cell's rule after translating list references.
@@ -4824,7 +4828,7 @@ impl Workbook {
         if self.tracking {
             self.line_ops.push(op);
         }
-        Step::Lines { op, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas }
+        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas }
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -4915,7 +4919,16 @@ impl Workbook {
                 Some(a)
             });
         }
-        self.native_arrays.iter_mut().for_each(|array| follow(&mut array.area));
+        // A matrix has a fixed size, even when its last cell is at the
+        // worksheet limit. Only intact blocks survive a line deletion.
+        self.native_arrays.retain_mut(|array| {
+            let a = &mut array.area;
+            if a.sheet != op.sheet { return true; }
+            let (first, last) = if op.rows { (&mut a.r1, &mut a.r2) } else { (&mut a.c1, &mut a.c2) };
+            let (Some(lo), Some(hi)) = (op.index(*first), op.index(*last)) else { return false; };
+            (*first, *last) = (lo, hi);
+            true
+        });
         self.names.iter_mut().for_each(|(_, a)| follow(a));
         self.name_index.values_mut().for_each(follow);
         for edit in self.resized_pivots.values_mut() {
@@ -5995,16 +6008,20 @@ impl Workbook {
             let a = array.area;
             if !areas_overlap(a, strip) { continue; }
             let (first, last) = if vertical { (a.r1, a.r2) } else { (a.c1, a.c2) };
+            if !insert && array.evaluated && shift.includes(a) && first >= op.at && last < op.at+op.n {
+                array_moves.push((index, None));
+                continue;
+            }
             if !array.evaluated || !shift.includes(a) || first < op.at
                 || (!insert && first < op.at + op.n) || op.index(last).is_none()
             {
-                return Err("This shift would split or remove a native array formula.".into());
+                return Err("The shift would split a native array formula or affect a block that cannot move safely.".into());
             }
             let next = shift.map(a).ok_or("The shifted array would leave the worksheet.")?;
             if next.r2 - next.r1 != a.r2 - a.r1 || next.c2 - next.c1 != a.c2 - a.c1 {
                 return Err("This shift would resize a native array formula.".into());
             }
-            array_moves.push((index, next));
+            array_moves.push((index, Some(next)));
         }
         if !array_moves.is_empty() && self.filter_outputs.iter().any(|output| output.automatic) {
             return Err("Turn off automatic filter copies before shifting array formulas.".into());
@@ -6132,8 +6149,10 @@ impl Workbook {
             }
         }
         let previous = (!array_moves.is_empty()).then(|| self.native_arrays.clone());
-        for (index, next) in array_moves {
-            self.native_arrays[index].area = next;
+        // Reverse index order keeps the unprocessed positions valid.
+        for (index, next) in array_moves.into_iter().rev() {
+            if let Some(area) = next { self.native_arrays[index].area = area; }
+            else { self.native_arrays.swap_remove(index); }
         }
         Ok(self.finish_cells(previous))
     }
