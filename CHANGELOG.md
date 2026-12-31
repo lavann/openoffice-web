@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Check each number in an array](calc/README.md#check-each-number-in-an-array)
+  with NOT, ISEVEN and ISODD in live array formulas.
 - [Shift cells with validity rules](calc/README.md#move-validation-with-shifted-cells)
   instead of stopping at the first input rule. Preserve the rule through undo and ODS reopen.
 - [Move existing and newly written comments](calc/README.md#move-comments-with-shifted-cells)
