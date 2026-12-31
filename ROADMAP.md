@@ -7,6 +7,15 @@ workflow. Full Apache OpenOffice compatibility is still in progress.
 The [Wayfinder specification](README.md#inputs) is the primary product
 reference. The documentation supplies the workflows and supporting evidence.
 
+## Offline feature inventory
+
+[Compare the 650 recorded commands](docs/calc-inventory.md), including
+keyboard-only actions, with current browser routes. File filters,
+settings and unconfirmed registry entries have separate checks. Prioritise
+safe editing and lossless saves, then calculation, analysis, display,
+printing, interchange, review and accessibility. Confirm behaviour with
+native comparisons and fresh offline workbooks.
+
 ## Workflow coverage
 
 [80 of 80 selected workflows](docs/calc-workflows.md) have demonstrated

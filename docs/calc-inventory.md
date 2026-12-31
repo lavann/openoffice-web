@@ -1,0 +1,176 @@
+# Calc offline feature inventory
+
+[Open Calc](https://office.harten.io/apps/calc/) · [Roadmap](../ROADMAP.md) · [User guide](../calc/README.md) · [Selected workflow checks](calc-workflows.md) · [Compatibility](calc-compatibility.md)
+
+## What is left?
+
+The original 80 examples cover important journeys. They do not cover every menu, keyboard command, import format or dialog option. This broader comparison starts from **650 distinct command IDs** observed in Apache OpenOffice Calc 4.1.17 on 31 December 2026. A command may have several entry points. Some require a particular document, selection or mode.
+
+| State | Commands | How to read the result |
+| --- | ---: | --- |
+| S | 60 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| P | 96 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 470 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
+
+These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
+
+## How to verify this inventory
+
+Run `node calc/validate/ui-inventory.mjs` from the repository root. Add a command ID as an argument to inspect its native entry points and current assessment. The check requires a unique assessment for every captured ID, checks referenced source markers and verifies the counts. It does not execute a UI test.
+
+The [reference data](../calc/validate/openoffice-4.1.17-ui.json) contains command ID, label and access paths. To repeat the capture, open a blank spreadsheet in the English reference installation with a fresh profile, macro execution disabled and no link updates. Inspect the running document through UNO.
+
+1. Ask `ModuleUIConfigurationManagerSupplier` for the spreadsheet document module. Walk the menubar and every toolbar returned by `getUIElementsInfo`. Follow nested item containers, skip separators and retain leaf command URLs. Resolve labels with `UICommandDescription`. The nine menus contributed 240 IDs. The 32 toolbars added 350 more.
+2. Read the module's shortcut manager and `GlobalAcceleratorConfiguration` with `getAllKeyEvents` and `getCommandByKeyEvent`. The 101 module and 28 global bindings added 60 distinct IDs. The capture stores modifier and key codes in that order. Strip only the leading `.uno:` when joining IDs. Keep command arguments.
+3. Cross-check `UICommandDescription.getElementNames()`. Of 993 registered descriptions, 345 had no matching entry point above. They appear in `registryOnly` for triage. They may include shared, internal, dynamic or context-specific commands.
+4. Read `FilterFactory` for the spreadsheet document service. Record its name, display title and flags. Read property names from the document, first sheet, A1, controller, first page style and global sheet settings.
+
+The [Wayfinder Specification](../wayfinder/harten-specification-92a64fb4f39849a4838b45d5a722b19c.pdf#page=12), pp. 12–13, describes calculation and reference updates. The [Documentation](../wayfinder/harten-documentation-92a64fb4f39849a4838b45d5a722b19c.pdf#page=146), pp. 146, 200, 212 and 451–452, informs editing and validation. These are the product inputs. The installed application supplies comparison evidence.
+
+## Assessment by task
+
+Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it. The [workflow checklist](calc-workflows.md#checklist) records demonstrated examples. An asterisk after a dot expands to all captured presets for that one family. Form controls, drawing controls and sheet commands can have similar names but different meanings.
+
+| State | Area | Action or remaining work | Source marker | Reference commands |
+| --- | --- | --- | --- | --- |
+| S | Workbook | New ODS workbook | `index.html#new` | `AddDirect` |
+| P | Workbook | Open local files in the supported formats below | `index.html#open` | `Open` |
+| P | Workbook | Save through the browser file picker or download an ODS copy | `index.html#save` | `Save` `SaveAs` |
+| P | Workbook | Selected Excel features and OpenOffice copy | `index.html#excelCopy` | `ExportTo` |
+| P | Workbook | Inspect tracked cell changes and accept or reject supported edits | `index.html#reviewChanges` | `ShowChanges` `AcceptChanges` |
+| P | Workbook | Local restricted example language. No execution of arbitrary Basic | `index.html#macroEditor` | `RunMacro` |
+| P | Workbook | Manual refresh from a supplied local ODS source | `index.html#areaRefresh` | `EditLinks` |
+| S | History | Reverse and replay a recorded edit | `index.html#undo` | `Undo` `Redo` |
+| P | Transfer | Cell blocks, including formula translation and validation. Some protected and filtered cases restricted | `app.js#validateTransfer` | `Cut` `Copy` `Paste` |
+| P | Transfer | Select supported cell contents, transpose and skip blanks | `index.html#pasteSpecial` | `PasteSpecial` `InsertContents` |
+| P | Transfer | Fill from selection edge with validation. Restricted mixed content and special ranges | `app.js#function fill(` | `FillDown` `FillRight` |
+| P | Transfer | Drag to extend common series. No full series dialog | `index.html#fillGrip` | `FillSeries` |
+| P | Transfer | Clear selected cells. Subsets of contents and structure are restricted | `app.js#clearSelection` | `Delete` `ClearContents` |
+| P | Search | Find and replace across sheets or in selection | `index.html#findCells` | `SearchDialog` `FindText` `vnd.sun.star.findbar:FocusToFindbar` |
+| P | Search | Previous and next inside the dialog | `index.html#findNext` | `DownSearch` `UpSearch` |
+| S | Selection | Whole sheet, row or column | `app.js#selectBlock` | `SelectAll` `SelectRow` `SelectColumn` |
+| S | Selection | Select the surrounding block | `app.js#wb_region` | `SelectData` |
+| S | Selection | Select a saved array via keyboard or formula bar | `app.js#selectMatrix` | `SelectArrayFormula` |
+| S | Navigation | Arrow keys, extending a selection and moving to the sheet start | `app.js#nextVisibleRow` | `GoDown` `GoUp` `GoLeft` `GoRight` `GoDownSel` `GoUpSel` `GoLeftSel` `GoRightSel` `GoToStart` `GoToStartSel` `GoToStartOfRow` `GoToStartOfRowSel` |
+| P | Navigation | Page movement and end positions use the current viewport and used range | `app.js#fullRows` | `GoDownBlock` `GoDownBlockSel` `GoUpBlock` `GoUpBlockSel` `GoToEndOfRow` `GoToEndOfRowSel` `GoToEndOfData` `GoToEndOfDataSel` |
+| S | Navigation | Move and extend to contiguous block boundaries | `app.js#jumpData` | `GoDownToEndOfData` `GoDownToEndOfDataSel` `GoUpToStartOfData` `GoUpToStartOfDataSel` `GoLeftToStartOfData` `GoLeftToStartOfDataSel` `GoRightToEndOfData` `GoRightToEndOfDataSel` |
+| S | Navigation | Switch one sheet with Ctrl and Page Up or Down | `app.js#adjacentSheet` | `JumpToPrevTable` `JumpToNextTable` |
+| P | Entry | F2 cell editing and the formula bar | `app.js#startEdit` | `SetInputMode` `FocusInputLine` |
+| P | Entry | Name box through focus traversal | `app.js#nameBox` | `FocusCellAddress` |
+| S | Entry | Cycle reference anchors while editing | `app.js#F4` | `ToggleRelative` |
+| P | Entry | Search, inspect and insert a function | `index.html#functionPicker` | `FunctionDialog` `FunctionBox` |
+| S | Calculation | Normal and forced recalculation | `app.js#recalculate(` | `Calculate` `CalculateHard` |
+| P | Calculation | Manage named ranges. Scope and expression restrictions apply | `index.html#rangeNames` | `DefineName` |
+| P | Calculation | Trace and follow dependencies. No full detective toolbar | `index.html#traceStart` | `ShowPrecedents` `ShowDependents` |
+| S | Calculation | Clear the active trace | `app.js#traceHide` | `ClearArrows` |
+| P | Structure | Insert or remove a block with safety checks | `index.html#shiftCells` | `InsertCell` `DeleteCell` `InsertCellsDown` `InsertCellsRight` `InsCellsCtrl` |
+| P | Structure | Whole row or column changes subject to reference and object safety | `index.html#insRow` | `InsertRows` `DeleteRows` `InsertColumns` `DeleteColumns` |
+| P | Structure | Rename sheets and update supported references | `index.html#renameApply` | `RenameTable` |
+| P | Structure | Merge and split eligible rectangles | `index.html#mergeCells` | `ToggleMergeCells` |
+| S | Structure | Set row height and column width | `index.html#resizeRow` | `RowHeight` `ColumnWidth` |
+| P | Structure | Fit to measured text with browser font metrics | `index.html#sizeFit` | `SetOptimalRowHeight` `SetOptimalColumnWidth` |
+| S | Structure | Hide or restore selected rows and columns | `index.html#hideRows` | `HideRow` `ShowRow` `HideColumn` `ShowColumn` |
+| P | Structure | Row outlines, including collapse and expand | `index.html#rowOutlines` | `Group` `Ungroup` `HideDetail` `ShowDetail` |
+| S | View | Freeze rows and columns at the selected cell or unfreeze | `index.html#freeze` | `FreezePanes` |
+| S | View | Change magnification including fit to selection | `index.html#zoomPercent` | `Zoom` `ZoomIn` `ZoomOut` |
+| S | View | Show expressions on unprotected sheets | `index.html#showFormulas` | `ToggleFormula` |
+| P | Print | Preview selection or sheets in browser, use browser print dialog | `index.html#printCells` | `Print` `PrintPreview` `ClosePreview` |
+| P | Print | Set or clear a print rectangle | `index.html#printSet` | `DefinePrintArea` `DeletePrintArea` |
+| S | Format | Bold, italic and single underline for cell text | `index.html#quickBold` | `Bold` `Italic` `Underline` |
+| S | Format | Set font, size, colours and horizontal alignment on a range | `index.html#formatCells` | `CharFontName` `FontHeight` `BackgroundColor` `Color` `CommonAlignHorizontalDefault` `CommonAlignLeft` `CommonAlignHorizontalCenter` `CommonAlignRight` `CommonAlignTop` `CommonAlignVerticalCenter` `CommonAlignBottom` |
+| P | Format | Cell formatting dialog and supported border presets | `index.html#formatCells` | `FormatCellDialog` `SetBorderStyle` |
+| P | Format | Common number formats and decimal precision using dialog or toolbar | `index.html#quickCurrency` | `NumberFormatCurrency` `NumberFormatDate` `NumberFormatDecDecimals` `NumberFormatDecimal` `NumberFormatIncDecimals` `NumberFormatPercent` `NumberFormatScientific` `NumberFormatStandard` |
+| P | Format | Create, edit and apply shared cell styles | `index.html#cellStyles` | `StyleApply` `StyleCatalog` |
+| S | Format | Clear direct formatting without clearing values | `index.html#clearFormat` | `ResetAttributes` |
+| P | Format | Ordered conditional rules with supported styles and expressions | `index.html#editRules` | `ConditionalFormatDialog` |
+| P | Review | Supported validity criteria, help and alerts | `index.html#validation` | `Validation` |
+| P | Review | Review invalid inputs using the supported criteria | `index.html#markInvalid` | `ShowInvalid` |
+| P | Review | Cell notes with attribution | `index.html#comment` | `InsertAnnotation` |
+| P | Objects | Insert a local PNG or JPEG and anchor it to a cell | `index.html#picture` | `InsertGraphic` `SetAnchorToCell` |
+| P | Objects | Create and edit supported chart families | `index.html#insertChart` | `InsertObjectChart` `DrawChart` |
+| P | Objects | Resize and relocate a chart | `index.html#frameApply` | `TransformDialog` |
+| P | Data | Sort rows by supported keys and options | `index.html#sortOptions` | `DataSort` `SortAscending` `SortDescending` |
+| P | Data | Filter rows with supported conditions and clear an applied filter | `index.html#applyGridFilter` | `DataFilterStandardFilter` `DataFilterRemoveFilter` |
+| P | Data | Refresh copied filtered results | `index.html#refreshFilterOutput` | `DataAreaRefresh` |
+| P | Data | Subtotal grouping with supported aggregations | `index.html#subtotals` | `DataSubTotals` |
+| P | Data | Consolidate local ranges | `index.html#consolidate` | `DataConsolidate` |
+| P | Data | Build and refresh linked reports, inspect measures and source rows | `index.html#insertPivot` | `DataDataPilotRun` `RecalcPivotTable` |
+| P | Data | Detach report definition while retaining its displayed cells | `index.html#detachPivot` | `DeletePivotTable` |
+| P | Data | Capture and switch eligible saved scenarios | `index.html#scenarioPicker` | `ScenarioManager` |
+| P | Data | Solve a single target with a changing cell | `index.html#goalSeek` | `GoalSeekDialog` |
+| P | Data | Constrained solver within local search limits | `index.html#solver` | `SolverDialog` |
+| M | Transfer | Reverse fill and filling across sheets | — | `FillLeft` `FillUp` `FillTable` |
+| M | Structure | Sheet management, appearance, visibility and selection | — | `Insert` `InsertSheetFromFile` `Move` `Remove` `SelectTables` `SetTabBgColor` `Hide` `Show` `SheetRightToLeft` `JumpToNextTableSel` `JumpToPrevTableSel` |
+| M | Structure | Generate or clear outlines as a set | — | `AutoOutline` `ClearOutline` |
+| M | Entry | Automatic entry and transformation | — | `AutoComplete` `AutoCorrectDlg` `DataSelect` `TextToColumns` |
+| M | Entry | Case and script conversions | — | `ChangeCaseToFullWidth` `ChangeCaseToHalfWidth` `ChangeCaseToHiragana` `ChangeCaseToKatakana` `ChangeCaseToLower` `ChangeCaseToSentenceCase` `ChangeCaseToTitleCase` `ChangeCaseToToggleCase` `ChangeCaseToUpper` `ChineseConversion` `HangulHanjaConversion` |
+| M | Entry | Special characters and direction marks | — | `InsertHardHyphen` `InsertLRM` `InsertNonBreakingSpace` `InsertRLM` `InsertSoftHyphen` `InsertSymbol` `InsertZWNBSP` `InsertZWSP` |
+| M | Entry | Spellcheck, hyphenation and thesaurus | — | `SpellDialog` `SpellOnline` `Hyphenate` `ThesaurusDialog` |
+| M | Navigation | Protected ranges, selection modes and other keyboard targets | — | `GoToCurrentCell` `JumpToNextUnprotected` `JumpToPreviousUnprotected` `StatusSelectionModeExp` `StatusSelectionModeExt` `Deselect` `ToggleControlFocus` |
+| M | History | Repeat last command or search, cancel command | — | `Repeat` `RepeatSearch` `Cancel` |
+| M | Calculation | Detective modes, selective trace removal and refresh | — | `AuditingFillMode` `AutoRefreshArrows` `ClearArrowDependents` `ClearArrowPrecedents` `RefreshArrows` `ShowErrors` |
+| M | Calculation | Auto-calculate switch, labels and names from headings | — | `AutomaticCalculation` `CreateNames` `DefineLabelRange` `InsertName` |
+| M | View | Visibility and window layout controls | — | `FullScreen` `InputLineVisible` `NormalViewMode` `Repaint` `SplitWindow` `StatusBarVisible` `ViewRowColumnHeaders` `ViewValueHighlighting` |
+| M | View | Navigator, sidebar, toolbar layout and preferences | — | `Navigator` `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
+| M | Print | Page setup, multiple areas, breaks, headers and footers | — | `AddPrintArea` `EditPrintArea` `EditHeaderAndFooter` `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` `Margins` `PageFormatDialog` `PagebreakMode` `ScalingFactor` |
+| M | Print | Paginated preview controls and native PDF export | — | `FirstPage` `LastPage` `NextPage` `PreviousPage` `ExportDirectToPDF` `ExportToPDF` |
+| M | Format | Additional text and paragraph controls | — | `CommonAlignJustified` `DecrementIndent` `IncrementIndent` `SubScript` `SuperScript` `UnderlineDouble` `FontDialog` `CenterPara` `LeftPara` `RightPara` `JustifyPara` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
+| M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` `FormatPaintbrush` |
+| M | Data | Database ranges, header filters, advanced criteria, multiple operations and currency conversion | — | `DataFilterAutoFilter` `DataFilterHideAutoFilter` `DataFilterSpecialFilter` `DefineDBName` `SelectDB` `TableOperationDialog` `EuroConverter` |
+| M | Review | Password and protection authoring, change tracking, comparing and merging | — | `Protect` `ToolProtectionDocument` `CommentChange` `CompareDocuments` `MergeDocuments` `ProtectTraceChangeMode` `TraceChangeMode` |
+| M | Workbook | Templates and new document choices | — | `NewDoc` `OpenTemplate` `Organizer` `SaveAsTemplate` `AutoPilotMenu` |
+| M | Workbook | File management and metadata | — | `CloseDoc` `EditDoc` `OpenReadOnly` `RecentFileList` `Reload` `SaveAll` `SetDocumentProperties` `VersionDialog` `WebHtml` |
+| M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |
+| M | Workbook | Local macro authoring and events | — | `BasicBreak` `MacroDialog` `MacroOrganizer?TabId:short=1` `MacroRecorder` `ScriptOrganizer` `TableEvents` |
+| M | Help | Built-in help and product information | — | `About` `ExtendedHelp` `HelpIndex` |
+| M | Objects | Object insertion tools and gallery | — | `InsertCtrl` `InsObjCtrl` `InsertDraw` `Gallery` `InsertObjectStarMath` |
+| M | Objects | Object selection, grouping and positioning | — | `AlignBlock` `AlignBottom` `AlignCenter` `AlignDown` `AlignHorizontalCenter` `AlignLeft` `AlignMiddle` `AlignRight` `AlignTop` `AlignUp` `AlignVCenter` `BringToFront` `EnterGroup` `FormatGroup` `FormatUngroup` `LeaveGroup` `ObjectAlign` `ObjectAlignLeft` `ObjectAlignRight` `ObjectBackOne` `ObjectForwardOne` `ObjectMenue` `ObjectMirrorHorizontal` `ObjectMirrorVertical` `SelectObject` `SendToBack` `SetAnchorToPage` `SetObjectToBackground` `SetObjectToForeground` `ToggleAnchorType` `ToggleObjectBezierMode` `ToggleObjectRotateMode` |
+| M | Objects | Drawing, text boxes and geometry | — | `Arc` `Bezier_Unfilled` `CircleCut` `DrawCaption` `DrawText` `Ellipse` `Freeline_Unfilled` `Line` `Pie` `Polygon_Unfilled` `Rect` `TextAttributes` `Text_Marquee` `VerticalCaption` `VerticalText` |
+| M | Objects | Line and area tools | — | `FillShadow` `FillStyle` `FormatArea` `FormatLine` `FrameLineColor` `LineEndStyle` `LineStyle` `LineWidth` `XLineColor` `XLineStyle` |
+| M | Objects | Shape families and their individual presets | — | `ArrowShapes` `ArrowShapes.*` `BasicShapes` `BasicShapes.*` `CalloutShapes` `CalloutShapes.*` `FlowChartShapes` `FlowChartShapes.*` `StarShapes` `StarShapes.*` `SymbolShapes` `SymbolShapes.*` |
+| M | Objects | Fontwork and its presets | — | `FontworkAlignmentFloater` `FontworkCharacterSpacingFloater` `FontworkGalleryFloater` `FontworkSameLetterHeights` `FontworkShapeType` `FontworkShapeType.*` |
+| M | Objects | Extrusion controls | — | `Extrusion3DColor` `ExtrusionDepthFloater` `ExtrusionDirectionFloater` `ExtrusionLightingFloater` `ExtrusionSurfaceFloater` `ExtrusionTiltDown` `ExtrusionTiltLeft` `ExtrusionTiltRight` `ExtrusionTiltUp` `ExtrusionToggle` |
+| M | Objects | Picture adjustments and filters | — | `GrafAttrCrop` `GrafBlue` `GrafContrast` `GrafGamma` `GrafGreen` `GrafLuminance` `GrafMode` `GrafRed` `GrafTransparence` `GraphicFilterInvert` `GraphicFilterMosaic` `GraphicFilterPopart` `GraphicFilterPoster` `GraphicFilterRelief` `GraphicFilterRemoveNoise` `GraphicFilterSepia` `GraphicFilterSharpen` `GraphicFilterSmooth` `GraphicFilterSobel` `GraphicFilterSolarize` `GraphicFilterToolbox` `ImageMapDialog` |
+| M | Objects | Multimedia insertion and playback | — | `AVMediaPlayer` `AVMediaToolBox` `InsertAVMedia` `InsertSound` `InsertVideo` |
+| M | Forms | Controls and form design | — | `AddField` `AutoControlFocus` `CheckBox` `ComboBox` `ControlProperties` `CurrencyField` `DateField` `Edit` `FileControl` `FormDesignTools` `FormProperties` `FormattedField` `Grid` `GridUse` `GridVisible` `GroupBox` `HelplinesMove` `ImageControl` `Imagebutton` `Label` `ListBox` `MoreControls` `NavigationBar` `NumericField` `PatternField` `Pushbutton` `RadioButton` `ScrollBar` `ShowFmExplorer` `SpinButton` `SwitchControlDesignMode` `TabDialog` `TimeField` `UseWizards` |
+| M | Forms | Form filtering and record navigation | — | `AbsoluteRecord` `AutoFilter` `DeleteRecord` `FirstRecord` `FormFilter` `FormFilterExecute` `FormFilterExit` `FormFilterNavigator` `FormFiltered` `LastRecord` `NewRecord` `NextRecord` `OrderCrit` `PrevRecord` `RecFromText` `RecSave` `RecSearch` `RecText` `RecTotal` `RecUndo` `Refresh` `RefreshFormControl` `RemoveFilterSort` `SortDown` `Sortup` `ViewFormAsGrid` |
+| B | Desktop | Operating system and window integration | — | `CloseWin` `NewWindow` `PrintDefault` `PrinterSetup` `Quit` `ShowImeStatusWindow` |
+| B | Desktop | Installed providers, executable plug-ins, trust stores and arbitrary embedded objects | — | `AddressBookSource` `InsertObject` `InsertObjectFloatingFrame` `InsertPlugin` `MacroSignature` `OpenXMLFilterSettings` `PlugInsActive` `Signature` `ViewDataSourceBrowser` `service:com.sun.star.deployment.ui.PackageManagerDialog` |
+| B | Network | Remote, shared or mail workflows need a local alternative | — | `HelpSupport` `MoreDictionaries` `OpenUrl` `SendMail` `SendMailDocAsMS` `SendMailDocAsOOo` `SendMailDocAsPDF` `ShareDocument` |
+
+## File families
+
+The 30 filter registrations include versions, templates and import-only adapters. A browser print dialog with a PDF destination does not demonstrate the native PDF exporter.
+
+| Native filters | Count | Current evidence and next check |
+| --- | ---: | --- |
+| ODF Spreadsheet | 1 | Partial. [ODS editing and preservation](calc-compatibility.md) cover a subset of content. Check unrecognised objects on structural edits. |
+| Microsoft Excel 2007 XML workbook | 1 | Partial. [Import and export](../calc/README.md#download-an-excel-copy) use a separate working copy. Check styles, charts, formulas and names independently. |
+| Text CSV | 1 | Partial. [Delimited import](../calc/README.md#import-a-csv-or-tsv-file) and selected output paths. Check full sheet export, escaping, encodings and locale. |
+| PDF | 1 | Direct export missing. Check paginated layout separately from browser printing. |
+| ODF, legacy XML and Excel templates | 7 | No verified template lifecycle. Check opening an untitled copy and saving a new template separately. |
+| Excel 4, 5, 95, 97, 2003 XML, 2007 Binary and Pocket Excel | 7 | No equivalent established for these adapters. Check read and write direction per registration. |
+| HTML, Web Page Query, XHTML, RTF | 4 | Unconfirmed local exchange. Remote queries require an offline alternative. |
+| dBASE, DIF, SYLK, Lotus, Quattro Pro, OpenOffice XML, UOF and UOF2 | 8 | Unconfirmed. Check each local adapter with independent fixtures. |
+
+## Options and contextual behaviour
+
+The 387 property names include aliases, technical metadata and read-only values. They are leads for tests rather than 387 separate user features.
+
+| Surface | Properties | Evidence and remaining checks |
+| --- | ---: | --- |
+| Global settings | 18 | Selection statistics and print scope have local controls. Compare entry direction, reference expansion, overwrite warnings, autocomplete, units, user lists, print metrics and application defaults. |
+| View | 29 | Gridlines, zero values, formula display and zoom have controls. Audit header, scrollbar, tab, object, outline, note, drawing, anchor, page-break and spelling visibility, grid colour, value highlighting and zoom persistence. |
+| Document | 41 | Check calculation defaults, iteration, date system, matching, links, named ranges, revision and protection state. |
+| Sheet | 104 | Check visibility, tab colour, ranges, print settings, validation, outlines and protected ranges across reopen. |
+| Cell | 90 | Check text runs, scripts, borders, padding, style inheritance, alignment, number formats and conditional display. |
+| Page style | 105 | Check paper size, margins, scaling, page order, headers, footers, backgrounds and printed objects. |
+
+## Finish criteria
+
+- Resolve the unconfirmed registry entries, context menus, dynamic lists, dialog choices and keyboard conflicts. Compare file operations in both directions where supported. Keep unavailable platform integrations explicit.
+- For each eligible workflow, demonstrate the action in the browser and compare the same input with OpenOffice. Include refusal cases, undo, redo, recalculation, save and reopen when relevant. Check that unrelated workbook content survives.
+- Verify keyboard reachability, screen-reader output, layouts, rendering and responsiveness separately. Exercise fresh workbooks with the network blocked. Record the release and live result for each working change.
+
+A source marker is a route for investigation. Neither an ID match nor a successful recount certifies behaviour.

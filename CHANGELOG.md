@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Calc offline feature inventory](docs/calc-inventory.md) maps the reference
+  menus, toolbars and keyboard commands to browser actions and records gaps.
+  Run `node calc/validate/ui-inventory.mjs FillUp` to look up a command.
 - [Explain a pivot result in Cell details](calc/README.md#understand-a-pivot-result)
   and open its source rows without leaving the keyboard.
 
