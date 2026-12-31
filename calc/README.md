@@ -435,6 +435,12 @@ Use **Ctrl+Shift+Enter** with `=ROW(B2:D4)` to return 2, 3 and 4 down a column.
 `=COLUMN(B2:D4)` returns them across a row. Add the two expressions in one
 array formula to get a three-by-three block from 4 through 8.
 
+## Calculate a depreciation schedule
+
+Place period numbers in A1:A4. In a blank column enter
+`=DDB(2000;20;10;A1:A4)` with **Ctrl+Shift+Enter**. Each row uses its
+own period. `SLN`, `SYD`, `DB` and `VDB` can also use array inputs.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a
