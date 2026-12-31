@@ -325,8 +325,8 @@ supported saved layout. Subtotal and grand averages use the source counts, and n
 labels stay numeric.
 
 New reports can [swap their axes](../calc/README.md#rearrange-a-pivot),
-use an unused measure, add a second field on either axis and filter by one
-text page field before their first save. Configure the axes before choosing
+choose a different measure, add a second field on either axis and filter by one
+or more page fields before their first save. Configure the axes before choosing
 the page filter. Changes to totals and fields undo with the report.
 [Go to](../calc/README.md#locate-a-pivot-report) selects a report on its
 worksheet. On-screen borders and total emphasis do not replace explicit
@@ -334,11 +334,21 @@ cell formatting.
 
 [Multiple measures](../calc/README.md#show-multiple-measures) can appear
 before, between or inside up to two category fields on each axis. Use
-two to eight distinct source fields. Native refresh checked two measures
-in both orientations with sorting by measure, one text page field,
-automatic subtotals and independent grand totals in selected combinations.
-Multiple page fields, custom subtotals, visible filter headings and exact
-visual matching remain open.
+one to eight distinct value fields. Native refresh checked one and two
+measures, ordered custom subtotals and independent grand totals in selected
+combinations. [Page fields](../calc/README.md#choose-pivot-page-fields)
+combine text and numeric choices. Three fields were exercised on a
+single-value report and two on a multi-value report. OpenOffice agreed on
+the result grids and the location of the visible Filter heading and buttons.
+
+[Source rows](../calc/README.md#inspect-a-pivot-total) checks a saved report
+against a fresh grouping before opening the contributing rows. Values and
+filtered exports were compared with the original records and refreshed
+native totals. Direct native drill-down API equivalence remains unverified.
+Custom source-filter expressions, more than two category levels per axis,
+ambiguous mixtures of text and numeric labels, renamed subtotal captions
+and exact visual parity remain open. Alt+Down on a page heading opens
+the page editor. The complete desktop Filter menu remains unavailable.
 
 ## Charts
 
@@ -461,14 +471,28 @@ check the proposed values before writing. A cut requires an unfiltered
 source and one complete visible destination block. A range that would
 span hidden rows prevents the move. Skipped blanks in Paste Special do
 not cause validation alerts. The [value picker](../calc/README.md#choose-an-allowed-value)
-filters suggestions and preserves formula-like text. Selection guidance
-and error alerts have separate visibility settings.
+searches beyond the 500 inline suggestions. It displays 500 matches per page
+and requests a narrower search above 10,000 results. Formula-like labels
+remain text. The visibility settings for selection guidance and error
+alerts are independent.
 
 In OpenOffice 4.1.17 a custom predicate loaded as Any. We also assigned
 a CUSTOM rule through the native controller, saved in that application
 and reopened there. It again returned Any. This limits native enforcement
 even when direct predicate calculations match. Use a supported numeric or
 list rule for native enforcement when it expresses the required condition.
+
+[Review invalid data](../calc/README.md#review-invalid-data) checks a
+visible range of up to 100,000 cells and can export a separate ODS. Empty
+required cells are included and checks that could not run are counted
+separately. Fill, drag and replacement previews check supported rules
+before writing. The native checks cover the saved rules, values and
+calculations. Matching every desktop paste interaction remains unverified.
+
+Simple numeric comparisons, comparisons on text length and lists of text
+equalities have explicit conversion options in the validation editor.
+Review each proposed rule. Other custom formulas can still reopen as Any
+in OpenOffice 4.1.17.
 
 ## Browser performance
 
