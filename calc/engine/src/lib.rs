@@ -2554,6 +2554,24 @@ pub extern "C" fn wb_function_names() {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_error_links(sheet:u32,row:u32,col:u32) {
+    WB.with(|w| {
+        let wb = w.borrow();
+        let pending = wb.calculation_pending();
+        let error = matches!(wb.value_at(sheet as u16,row,col),value::Value::Err(_));
+        let (links,more) = if pending { (Vec::new(),false) } else { wb.error_links(sheet as u16,row,col) };
+        let mut json = format!("{{\"more\":{more},\"pending\":{pending},\"error\":{error},\"links\":[");
+        for (i,(parent,a)) in links.iter().enumerate() {
+            if i>0 {json.push(',');}
+            json.push_str(&format!("[{},{},{},{},{},{},{},{}]",a.sheet,a.r1,a.c1,a.r2,a.c2,
+                parent.sheet,parent.r1,parent.c1));
+        }
+        json.push_str("]}");
+        out(json.into_bytes());
+    });
+}
+
+#[no_mangle]
 pub extern "C" fn wb_formula_links(sheet: u32, row: u32, col: u32, downstream: u32) {
     WB.with(|w| {
         let (links, more) = w.borrow().formula_links(sheet as u16, row, col, downstream != 0);

@@ -7174,6 +7174,55 @@ impl Workbook {
         (results, !complete)
     }
 
+    /// Error-valued inputs can lie inside an aggregate range. Follow only
+    /// those members until the first failing operation, then show its inputs.
+    /// Limit occupied cells inspected, edges returned and repeated traversal.
+    pub fn error_links(&self, sheet:u16, row:u32, col:u32) -> (Vec<(Area, Area)>, bool) {
+        if !matches!(self.value_at(sheet,row,col), Value::Err(_)) {return (Vec::new(),false);}
+        let mut queue = std::collections::VecDeque::from([(sheet,row,col)]);
+        let mut visited = BTreeSet::new();
+        let mut links = Vec::new();
+        let mut scanned = 0;
+        let mut more = false;
+        while let Some((s,r,c)) = queue.pop_front() {
+            if !visited.insert((s,r,c)) {continue;}
+            let from = Area{sheet:s,r1:r,r2:r,c1:c,c2:c};
+            let (inputs, capped) = self.formula_links(s,r,c,false);
+            more |= capped;
+            let mut failures = BTreeSet::new();
+            for area in &inputs {
+                let Some(tab) = self.sheets.get(area.sheet as usize) else { continue; };
+                for col in area.c1..=area.c2 {
+                    let Some(column) = tab.cols.get(col as usize) else {break;};
+                    let (rows,cells) = column.slice(area.r1,area.r2);
+                    for (&row,cell) in rows.iter().zip(cells) {
+                        scanned += 1;
+                        if scanned > 100_000 {return (links,true);}
+                        if matches!(self.cell_value(cell),Value::Err(_)) {
+                            failures.insert((area.sheet,row,col));
+                            if failures.len()>128 {break;}
+                        }
+                    }
+                    if failures.len()>128 {break;}
+                }
+                if failures.len()>128 {break;}
+            }
+            if failures.is_empty() {
+                for input in inputs {
+                    if links.len()>=128 {return (links,true);}
+                    links.push((from,input));
+                }
+            } else {
+                for (sheet,r,c) in failures {
+                    if links.len()>=128 {return (links,true);}
+                    links.push((from,Area{sheet,r1:r,r2:r,c1:c,c2:c}));
+                    queue.push_back((sheet,r,c));
+                }
+            }
+        }
+        (links,more)
+    }
+
     // Dirty-state handling: marks every formula that depends on a changed cell.
     fn propagate(&mut self) {
         let Workbook { sheets, formulas, cell_deps, pending, dirty, .. } = self;

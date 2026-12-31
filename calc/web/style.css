@@ -286,6 +286,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   background: white; padding: 4px 8px;
 }
 #traceBar button[aria-pressed="true"] { background: #235b89; color: white; border-color: #235b89; }
+#traceErrors[aria-pressed="true"] { background:#a52b21; border-color:#a52b21; }
 #traceLinks { min-width: 95px; max-width: 320px; flex: 1; }
 #traceClose { margin-left: auto; }
 @media (max-width: 660px) {
