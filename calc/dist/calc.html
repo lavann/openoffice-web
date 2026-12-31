@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-7FSMCccL+UbS4yMdt/WxUUHTWGKEBbQQSEXkE/NbHEQ=' 'wasm-unsafe-eval'; style-src 'sha256-Fdomw0v2RlvVomp6wHmVb3dw+TWrbK9u74kmnJ+yfDs='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-oWtJssOe+cnoN3v2FfU0+XUtcb00uiYbsYolK7oBI30=' 'wasm-unsafe-eval'; style-src 'sha256-Fdomw0v2RlvVomp6wHmVb3dw+TWrbK9u74kmnJ+yfDs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -5333,6 +5333,33 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return end > start && start < limit ? [start, Math.min(end, limit)] : null;
   }
 
+  // Print can include sheets that are not displayed. Resolve their row
+  // state with the same rules as the grid without switching the active tab.
+  function worksheetRows(owner,changes) {
+    const visibility = (info.rowVisibility || []).filter(edit => edit[0] === owner);
+    const outlines = (info.rowOutlines || []).filter(group => group[0] === owner);
+    const filter = info.gridFilters?.find(entry => entry[0] === owner);
+    const heights = new Map((info.rowHeights || []).filter(entry => entry[0] === owner)
+      .map(([, row, height]) => [row, height]));
+    function heightAt(row) {
+      const override = visibility.findLast(edit => edit[1] <= row && row < edit[2]);
+      const original = originalIndex(row,true,true,changes);
+      const previousFilter = filter?.[5];
+      const inPreviousFilter = previousFilter && previousFilter[0] <= row && row < previousFilter[1];
+      const matches = filter?.[2][row - filter[1]] ?? (inPreviousFilter ? '1' : undefined);
+      const coveringOutlines = outlines.filter(([, , start, end]) => start <= row && row < end);
+      const hiddenByOutline = coveringOutlines.some(group => group[6]);
+      const outlineExpanded = !hiddenByOutline && coveringOutlines.some(group => group[5]);
+      const originallyFiltered = display?.rowIsFiltered(owner, original);
+      const reveal = override?.[3] === false || (matches === '1' && originallyFiltered)
+        || (outlineExpanded && !originallyFiltered);
+      const savedHeight = display?.rowHeightAt(owner, original, reveal);
+      return matches === '0' || hiddenByOutline || override?.[3] || savedHeight === 0
+        ? 0 : heights.get(row) ?? savedHeight ?? ROW_H;
+    }
+    return {visibility,outlines,filter,heights,heightAt};
+  }
+
   function updateDisplay() {
     const next = info.lineOps.filter(op => op[0] === sheet);
     if (widthSheet === sheet && JSON.stringify(next) === JSON.stringify(ops)) return;
@@ -5359,11 +5386,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }));
     updateWidths();
     const rowOps = ops.filter(op => op[1]);
-    const visibility = (info.rowVisibility || []).filter(edit => edit[0] === sheet);
-    const outlines = (info.rowOutlines || []).filter(group => group[0] === sheet);
-    const filter = info.gridFilters?.find(entry => entry[0] === sheet);
-    const heights = new Map((info.rowHeights || []).filter(entry => entry[0] === sheet)
-      .map(([, row, height]) => [row, height]));
+    const {visibility,outlines,filter,heights,heightAt}=worksheetRows(sheet,ops);
     const signature = JSON.stringify([rowOps, visibility, outlines, filter, Array.from(heights)]);
     if (rowMetricsDisplay === display && rowMetricsSheet === sheet && rowMetricsOps === signature) return;
     rowMetricsDisplay = display;
@@ -5389,20 +5412,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     boundaries = [...new Set([0, ...boundaries])].filter(row => row < MAX_ROW).sort((a, b) => a - b);
     let offset = 0;
     rowMetrics = boundaries.map((row, i) => {
-      const override = visibility.findLast(edit => edit[1] <= row && row < edit[2]);
-      const original = originalIndex(row, true);
-      const previousFilter = filter?.[5];
-      const inPreviousFilter = previousFilter && previousFilter[0] <= row && row < previousFilter[1];
-      const matches = filter?.[2][row - filter[1]] ?? (inPreviousFilter ? '1' : undefined);
-      const coveringOutlines = outlines.filter(([, , start, end]) => start <= row && row < end);
-      const hiddenByOutline = coveringOutlines.some(group => group[6]);
-      const outlineExpanded = !hiddenByOutline && coveringOutlines.some(group => group[5]);
-      const originallyFiltered = display?.rowIsFiltered(sheet, original);
-      const reveal = override?.[3] === false || (matches === '1' && originallyFiltered)
-        || (outlineExpanded && !originallyFiltered);
-      const savedHeight = display?.rowHeightAt(sheet, original, reveal);
-      const height = matches === '0' || hiddenByOutline || override?.[3] || savedHeight === 0
-        ? 0 : heights.get(row) ?? savedHeight ?? ROW_H;
+      const height=heightAt(row);
       const segment = { row, height, offset };
       offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
       return segment;
@@ -12038,6 +12048,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         for (const area of areas) ranges.push([index,area]);
         if (ranges.length>1000) throw new Error('Preview up to 1,000 ranges at once.');
       }
+      const rowResolvers=new Map([[sheet,rowHeight]]);
       for (const [index,a] of ranges) {
         const current = info.sheets[index], changes = info.lineOps.filter(op => op[0] === index);
         const height = a.r2-a.r1+1, width = a.c2-a.c1+1;
@@ -12060,8 +12071,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           const hidden = index === sheet ? !W(c) : isHiddenColumn(index, c, originalIndex(c, false, true, changes));
           if (!hidden) columns.push(c);
         }
+        if (!rowResolvers.has(index)) rowResolvers.set(index,worksheetRows(index,changes).heightAt);
+        const heightAt=rowResolvers.get(index);
         for (let r=a.r1; r<=a.r2; r++) {
-          if (index === sheet && !rowHeight(r)) continue;
+          if (!heightAt(r)) continue;
           const row = table.insertRow();
           for (const c of columns) {
             const key = r*MAX_COL+c, cell = cells.get(key);
