@@ -1692,6 +1692,7 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
+            | Expr::Func(F::Row | F::Column, _)
             | Expr::Func(F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank, _)
             | Expr::Func(F::If | F::Choose | F::Index | F::Indirect | F::Offset | F::CountIf | F::SumIf |
                 F::AverageIf | F::CountIfs | F::SumIfs | F::AverageIfs, _) => true,
@@ -1869,6 +1870,19 @@ impl<'a> Ctx<'a> {
 
     pub(crate) fn native_matrix(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
         if let Expr::Func(function, args) = expr {
+            if matches!(function,F::Row | F::Column) {
+                argc(args,0,1)?;
+                if let Some(arg)=args.first().filter(|arg|!matches!(arg,Expr::Missing)) {
+                    // The shape is one axis of the reference. Do not expand
+                    // the Cartesian product or read the cells themselves.
+                    let area=self.range(arg)?;
+                    if *function==F::Row {
+                        if area.r2-area.r1>=1_000_000 {return Err(err::ILLEGAL_ARGUMENT);}
+                        return Ok((area.r1..=area.r2).map(|r|vec![Value::Num(f64::from(r)+1.0)]).collect());
+                    }
+                    return Ok(vec![(area.c1..=area.c2).map(|c|Value::Num(f64::from(c)+1.0)).collect()]);
+                }
+            }
             if matches!(function,F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank) {
                 argc(args,2,2)?;
                 let mut data=self.nums(&args[..1])?;

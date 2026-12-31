@@ -429,6 +429,12 @@ Enter `=QUARTILE(A1:A5;B1:B4)` in a blank cell with **Ctrl+Shift+Enter**.
 The four results use the same five inputs. `LARGE`, `SMALL`, `PERCENTILE`
 and `PERCENTRANK` also accept an array as the second argument.
 
+## Return row and column numbers as arrays
+
+Use **Ctrl+Shift+Enter** with `=ROW(B2:D4)` to return 2, 3 and 4 down a column.
+`=COLUMN(B2:D4)` returns them across a row. Add the two expressions in one
+array formula to get a three-by-three block from 4 through 8.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a
