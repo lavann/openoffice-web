@@ -4641,6 +4641,11 @@ fn map_address(entry: &str, wb: &Workbook, moves: &[LineOp], collapse: bool) -> 
 }
 
 fn map_address_ordered(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool, linked:bool) -> Option<String> {
+    map_address_history(entry,wb,moves,collapse,if linked { &wb.cell_shifts } else { &[] })
+}
+
+fn map_address_history(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
+                       partial:&[(usize,crate::workbook::CellShift)]) -> Option<String> {
     let parts = split_outside_quotes(entry, ':');
     if parts.len() > 2 {
         return None;
@@ -4668,9 +4673,9 @@ fn map_address_ordered(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
     let mut b = second.map_or(a, |(_, b)| b);
     (a.sheet, b.sheet) = (sheet as i32, sheet as i32);
     let mut changed = false;
-    let mut shifts=wb.cell_shifts.iter().peekable();
+    let mut shifts=partial.iter().peekable();
     for index in 0..=moves.len() {
-        if linked {
+        if !partial.is_empty() {
             while let Some(&&(position,shift))=shifts.peek() {
                 if position!=index {break;}
                 shifts.next();
@@ -4698,7 +4703,16 @@ fn map_address_ordered(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
     if !changed {
         return None;
     }
-    let mut out = format!("{}{}", &parts[0][..dot1], formula::cell_text(&a));
+    let mut out = String::new();
+    if a.flags & (formula::BAD_ROW | formula::BAD_COL) != 0 {
+        // Once a reference is broken, Calc displays the sheet token
+        // verbatim. Keep required quotes but remove redundant ones.
+        formula::sheet_prefix(&wb.sheets[sheet as usize].name,parts[0].starts_with('$'),&mut out);
+        out.push('.');
+    } else {
+        out.push_str(&parts[0][..dot1]);
+    }
+    out.push_str(&formula::cell_text(&a));
     if let Some((dot2, _)) = second {
         out.push(':');
         out.push_str(&parts[1][..dot2]);
@@ -4708,11 +4722,18 @@ fn map_address_ordered(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
 }
 
 pub(crate) fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineOp]) -> Option<String> {
+    map_list_edits(condition,wb,moves,&[])
+}
+
+// A saved list follows interleaved edits. Newly authored lists already
+// use current coordinates, so only the new operation applies to them.
+pub(crate) fn map_list_edits(condition:&str, wb:&Workbook, moves:&[LineOp],
+                             partial:&[(usize,crate::workbook::CellShift)]) -> Option<String> {
     let expression = condition.strip_prefix("of:").or_else(|| condition.strip_prefix("oooc:"))
         .unwrap_or(condition);
     let argument = expression.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
     let range = argument.strip_prefix('[')?.strip_suffix(']')?;
-    let moved = map_address(range, wb, moves, false)?;
+    let moved = map_address_history(range,wb,moves,false,partial)?;
     let prefix = &condition[..condition.len() - expression.len()];
     Some(format!("{prefix}cell-content-is-in-list([{moved}])"))
 }
@@ -4773,7 +4794,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
                 joined.join(" ")
             }
             Mapping::ValidationCondition => {
-                let Some(moved) = map_validation_list(&value, wb, wb.line_ops()) else { continue };
+                let Some(moved) = map_list_edits(&value,wb,wb.line_ops(),&wb.cell_shifts) else { continue };
                 moved
             }
         };

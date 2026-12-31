@@ -1123,7 +1123,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn sheet_prefix(name: &str, abs: bool, out: &mut String) {
+pub(crate) fn sheet_prefix(name: &str, abs: bool, out: &mut String) {
     if abs {
         out.push('$');
     }

@@ -5819,6 +5819,24 @@ impl Workbook {
                 }
             }
         }
+        // A list can be attached to an unrelated cell on another sheet.
+        // Translate each distinct definition once, after resolving moved
+        // assignments so a displaced source cell cannot overwrite a target.
+        let mut mapped=FxMap::<Rc<ValidationRule>,Option<Rc<ValidationRule>>>::default();
+        let mut follow=|rule:&Rc<ValidationRule>| {
+            mapped.entry(rule.clone()).or_insert_with(|| {
+                crate::ods::map_list_edits(&rule.condition,self,&[],&[(0,shift)])
+                    .map(|condition|Rc::new(ValidationRule{condition,..(**rule).clone()}))
+            }).clone()
+        };
+        for rule in updates.values_mut() {
+            if let Some(revised)=follow(rule) { *rule=revised; }
+        }
+        for (&key,rule) in &self.validations {
+            if !updates.contains_key(&key) {
+                if let Some(revised)=follow(rule) {updates.insert(key,revised);}
+            }
+        }
         if updates.len()>100_000 {return Err(limit.into());}
         Ok(updates)
     }

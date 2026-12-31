@@ -127,6 +127,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Update allowed lists after a cell shift](calc/README.md#move-validation-with-shifted-cells)
+  so inserted choices are included and surviving entries stay available.
 - [Stop insertions that would lose comments](calc/README.md#comments-at-the-sheet-boundary)
   at the end of a worksheet, including notes on otherwise blank cells.
 - [Use row 1 validation for new leading rows](calc/README.md#validation-on-inserted-lines)
