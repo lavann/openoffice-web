@@ -784,7 +784,9 @@ whole worksheet and save with it. One **Undo** restores the previous widths.
 ## Inspect a pivot total
 
 For a saved two-axis report, select a populated result and choose
-**Pivots → Source rows**. This includes group subtotals and grand totals.
+**Pivots → Source rows**. You can also double-click an amount or press
+**Alt+Down** on it. This includes group subtotals and grand totals.
+Press **Escape** to return to the grid. Use **F2** to edit a cell.
 Page fields apply together. Before showing records Calc compares the
 current grouping with the worksheet. If a source edit changed the report,
 refresh it first. Layouts that do not match the calculated grid are

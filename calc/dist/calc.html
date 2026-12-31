@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-lNfv8hM56FnbPW0imb3db7IM+YwN7/+MrFgP0HpFGOQ=' 'wasm-unsafe-eval'; style-src 'sha256-1gh+ot77f4FRV3Vd+Y/BO7bsEVXu6FJXRCMkxNucYUY='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Zh7bIe+qH/r7B6/xPwtuIMPiUE17LT9I8+saZ7KkGBs=' 'wasm-unsafe-eval'; style-src 'sha256-1gh+ot77f4FRV3Vd+Y/BO7bsEVXu6FJXRCMkxNucYUY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -872,7 +872,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
         <button id="editAxes" type="button" hidden aria-haspopup="dialog" title="Choose and reorder row and column fields">Layout…</button>
         <button id="pivotItems" type="button" hidden aria-haspopup="dialog" title="Show, hide or collapse pivot items">Items…</button>
         <button id="pivotCriteria" type="button" hidden aria-haspopup="dialog" title="Filter source records before grouping">Filter…</button>
-        <button id="pivotRecords" type="button" hidden aria-haspopup="dialog" title="Inspect the source rows of the selected pivot result">Source rows</button>
+        <button id="pivotRecords" type="button" hidden aria-haspopup="dialog" title="Inspect the source rows of the selected pivot result (Alt+Down)" aria-keyshortcuts="Alt+ArrowDown">Source rows</button>
         <select id="pivots" aria-label="Workbook pivots" hidden></select>
       </div>
       <div class="tool-row">
@@ -6180,6 +6180,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const filter=pivotPageAt(report,r,c);
       if (filter!==null && !info.sheets[sheet].protected)
         label.push((filter<0?'Filter heading':'Page field '+(filter+1))+'. Alt+Down to change pivot filters');
+      if (value && pivotValueAt(report,r,c)) label.push('Alt+Down for source rows');
       for (const caption of subtotalLabelsAt(report,r,c,cells)) label.push('Subtotal '+caption);
     }
     if (comment) label.push('Comment ' + comment);
@@ -7250,7 +7251,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (r>=0 && rowHeight(r)>0 && Math.abs(rowY(r)+rowHeight(r)-y)<=4) sizeRows(r,true);
       return;
     }
-    if (at && !at.colHead && !at.rowHead && !openPageAt(at.r,at.c)) startEdit(null, false);
+    if (at && !at.colHead && !at.rowHead && !openPivotCell(at.r,at.c)) startEdit(null, false);
   });
 
   function clearSelection() {
@@ -7453,7 +7454,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       chooseAllowed();
       return;
     }
-    if (e.altKey && !ctrl && e.key==='ArrowDown' && openPageAt(sel.r,sel.c)) {
+    if (e.altKey && !ctrl && e.key==='ArrowDown' && openPivotCell(sel.r,sel.c)) {
       e.preventDefault();
       return;
     }
@@ -14584,6 +14585,21 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (!view || !view.framed || row<view.r || row>=view.top-1 || col<view.c || col>view.c+1) return null;
     if (view.showFilter && row===view.r) return col===view.c ? -1 : null;
     return row-view.r-Number(!!view.showFilter);
+  }
+
+  function pivotValueAt(view,row,col) {
+    return !!view && row>(view.header ?? view.top+view.depth) && col>=view.c+view.levels;
+  }
+
+  function openPivotCell(row,col) {
+    if (openPageAt(row,col)) return true;
+    const view=reportAt(row,col);
+    if (editing || !pivotValueAt(view,row,col)) return false;
+    if (sel.r!==row || sel.c!==col) select(row,col,false,true);
+    $('pivots').value=String(reportViews.indexOf(view));
+    $('pivots').onchange();
+    $('pivotRecords').click();
+    return true;
   }
 
   function openPageAt(row,col) {

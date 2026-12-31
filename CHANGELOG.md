@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Inspect a pivot result directly](calc/README.md#inspect-a-pivot-total)
+  by double-clicking its value or pressing Alt+Down.
+
 - [Open the current pivot’s actions](calc/README.md#manage-pivot-reports)
   with Ctrl+Alt+P, including when a sheet has several reports.
 
