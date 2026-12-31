@@ -8726,3 +8726,37 @@ fn grouped_numeric_rules_distinguish_strict_edges_and_reject_unknown_bounds() {
     w.set_validation(ar("A1:A1"),"cell-content-is-whole-number() and cell-content()>[.B1]").unwrap();
     assert!(w.set_group_input(&[0,1],0,0,"7").is_err());
 }
+
+#[test]
+fn grouped_literal_choices_check_every_cell_including_punctuation_after_reopen() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(2,"").unwrap();
+    let a=ar("A1:A1");
+    wb.set_validation(Area{sheet:1,..a},r#"cell-content-is-in-list("North";"A;B";"D,E";"Say ""Yes""";"3")"#).unwrap();
+    wb.set_validation(Area{sheet:2,..a},r#"cell-content-is-in-list("South";"A;B";"D,E";"Say ""Yes""";"3")"#).unwrap();
+    let mut opened=ods::load(&ods::save(&wb)).unwrap().wb;
+    for w in [&mut wb,&mut opened] {
+        for label in ["A;B","D,E","3.0",r#"Say "Yes""#] {
+            w.set_group_input(&[0,1,2],0,0,label).unwrap();
+        }
+        for value in ["North","South","A","B","E","=3"] {
+            assert!(w.set_group_input(&[0,1,2],0,0,value).is_err());
+            for s in 0..3 {assert_eq!(w.input_text(s,0,0),r#"Say "Yes""#);}
+        }
+        w.undo().unwrap();
+        for s in 0..3 {assert_eq!(w.input_text(s,0,0),"3");}
+        w.redo().unwrap();
+        for s in 0..3 {assert_eq!(w.input_text(s,0,0),r#"Say "Yes""#);}
+    }
+}
+
+#[test]
+fn grouped_entry_never_interprets_a_nonliteral_list_as_a_label() {
+    let mut w=Workbook::new();
+    w.append_blank_sheets(1,"").unwrap();
+    for label in ["Allowed","[.A2:.A4]"] {
+        w.set_validation(ar("A1:A1"),&format!("cell-content-is-in-list({label})")).unwrap();
+        assert!(w.set_group_input(&[0,1],0,0,label).is_err());
+        assert!(w.cell(1,0,0).is_none());
+    }
+}

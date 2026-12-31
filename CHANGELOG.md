@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Check every worksheet’s [list of allowed entries](calc/README.md#type-across-sheets) before committing a grouped edit.
 - Check whole and decimal Stop rules on [grouped worksheet entries](calc/README.md#type-across-sheets), including after reopening.
 - [Select pivot reports and their source cells](calc/README.md#find-a-worksheet-or-range) from Navigator.
 - [Work in full screen](calc/README.md#work-in-full-screen) with a keyboard-accessible exit beside the tabs.
