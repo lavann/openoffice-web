@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Jump to an original worksheet row](calc/README.md#inspect-a-pivot-total)
+  from the matching records behind a saved pivot result.
+
 - [Inspect the records behind a saved pivot result](calc/README.md#inspect-a-pivot-total)
   and save the matching rows as a separate ODS.
 
