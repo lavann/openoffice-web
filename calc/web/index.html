@@ -127,6 +127,7 @@
     <div class="tool-card" role="group" aria-labelledby="filtersTools">
       <span class="tool-label" id="filtersTools">Filters</span>
       <div class="tool-row">
+        <button id="autoFilter" type="button" aria-haspopup="dialog">AutoFilter…</button>
         <button id="defineDatabase" type="button" aria-haspopup="dialog">Database range…</button>
       </div>
       <div class="tool-row">
@@ -486,6 +487,19 @@
   <button type="button" id="detailsRecords" hidden>Inspect source rows</button>
   <button type="button" id="detailsArray" hidden>Select entire array</button>
   <footer><button type="button" class="primary" id="cellInfoClose" autofocus>Close</button></footer>
+</dialog>
+<dialog class="author" id="autoDialog" aria-labelledby="autoTitle">
+  <form id="autoForm">
+    <h2 id="autoTitle">AutoFilter</h2>
+    <p id="autoRange"></p>
+    <label>Column <select id="autoColumn"></select></label>
+    <label>Search values <input type="search" id="autoSearch" autocomplete="off"></label>
+    <label>Show <select id="autoValues" size="8"></select></label>
+    <p id="autoStatus" role="status"></p>
+    <p>Choose one value. Applying replaces this table’s current condition. Use Analyse for multiple conditions.</p>
+    <footer><button id="autoCancel" type="button">Cancel</button>
+      <button id="autoApply" type="submit" class="primary">Apply</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="databaseDialog" aria-labelledby="databaseTitle">
   <form id="databaseForm">

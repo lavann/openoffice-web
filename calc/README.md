@@ -1983,6 +1983,13 @@ that a function has no solution.
 
 - **Analyse** groups values and applies text, numeric or empty-cell criteria.
   **Apply filter to sheet** hides other rows and updates `SUBTOTAL`.
+  For a single condition, select a table including its headings and
+  choose **AutoFilter**. Pick a column and a value, or choose **Empty**
+  or **Not empty**. Search narrows lists over 500 choices. The picker
+  handles up to 100,000 data rows. On an active heading, **Alt+Down**
+  opens the picker again. Choose **All rows** to remove the filter.
+  Use Analyse for multiple conditions.
+
   **Clear grid filter** restores filtered rows. Copying skips filtered rows.
 - **Remember destination on save** retains a copied filter’s settings.
   **Refresh filter output** reapplies them. **Unique rows only** compares
