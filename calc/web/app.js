@@ -9082,7 +9082,8 @@
     });
     authored.sort((left, right) => comparePivotLabels(left.name, right.name));
     const titles=new Map(info.pivotNames);
-    return [...(display?.pivots || []), ...authored].map(pivot => {
+    const detached=new Set(info.detachedPivots);
+    return [...(display?.pivots || []), ...authored].filter(pivot=>!detached.has(pivot.name)).map(pivot => {
       pivot={...pivot,title:titles.get(pivot.name) || pivot.name};
       for (const [name,field,...members] of info.pivotMembers || []) {
         if (name===pivot.name && field) pivot=withPivotItems(pivot,field,members);
@@ -9196,6 +9197,8 @@
         field.value=pivot.title;
         field.disabled=!output || info.sheets[output.source].protected;
         locate.disabled=!output;
+        $('detachPivotPanel').open=false;
+        $('detachPivot').disabled=field.disabled;
         validate();
       }
       function selectCurrent(){
@@ -9205,6 +9208,19 @@
       choice.onchange=show;
       field.oninput=validate;
       locate.onclick=()=>{selectCurrent();reportsDialog.close();selectReport(false);};
+      $('detachPivot').onclick=async()=>{
+        const button=$('detachPivot'), pivot=owner();
+        if (button.disabled || version!==documentVersion) return;
+        button.disabled=true;
+        try {
+          const reply=await send('wb_detach_pivot',enc.encode(pivot.name));
+          if (reply.result<0) throw new Error(reply.text);
+          reportsDialog.close();
+          await refresh();
+          scroller.focus();
+          say('Removed pivot '+pivot.title+'. Kept its cells.');
+        } catch(error){status.textContent=error.message;button.disabled=false;}
+      };
       $('reportsForm').onsubmit=async event=>{
         event.preventDefault();
         if (rename.disabled || version!==documentVersion) return;

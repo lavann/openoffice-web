@@ -7494,6 +7494,9 @@ pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name:
 fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &str, target: Area, inserting: bool)
     -> Result<(), String>
 {
+    if inserting && wb.detached_pivots.keys().any(|key|key.eq_ignore_ascii_case(name)) {
+        return Err("Save and reopen the sheet before reusing that report name.".into());
+    }
     if inserting && wb.pivot_names.values().any(|label|label.to_lowercase()==name.to_lowercase()) {
         return Err("A pivot with that name already exists.".into());
     }
@@ -7507,6 +7510,15 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
         Ok(())
     };
     visit_pivot_targets(original,wb,check)
+}
+
+pub(crate) fn detach_pivot(original:Option<&Original>,wb:&mut Workbook,key:&str)->Result<usize,String>{
+    let mut target=None;
+    visit_pivot_targets(original,wb,|name,area|{
+        if name==key {target=area;}
+        Ok(())
+    })?;
+    wb.detach_pivot(target.ok_or("The report has no editable target.")?.sheet,key)
 }
 
 pub(crate) fn rename_pivot(original:Option<&Original>,wb:&mut Workbook,key:&str,title:&str)->Result<usize,String>{
@@ -7541,7 +7553,7 @@ fn visit_pivot_targets(original:Option<&Original>,wb:&Workbook,
         match event {
             Ev::Start { name: "table:data-pilot-table", attrs, .. } => {
                 let Some(existing) = xml::attr(attrs, "table:name") else { continue };
-                if wb.resized_pivots.contains_key(existing.as_ref()) { continue; }
+                if wb.resized_pivots.contains_key(existing.as_ref()) || wb.detached_pivots.contains_key(existing.as_ref()) { continue; }
                 let area = xml::attr(attrs, "table:target-range-address").and_then(|raw| {
                     let moved = map_address(&raw, wb, wb.line_ops(), true);
                     let (begin, end) = formula::parse_odf_address(moved.as_deref().unwrap_or(&raw), &|sheet| wb.sheet_index(sheet))?;
@@ -8054,13 +8066,20 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
 
 // Apply display names last so earlier edits always find their original key.
 fn save_pivot_names(xml:String,wb:&Workbook) -> Result<String,String> {
-    if wb.pivot_names.is_empty(){return Ok(xml);}
+    if wb.pivot_names.is_empty() && wb.detached_pivots.is_empty(){return Ok(xml);}
     let mut reader=Reader::new(&xml);
     let mut out=String::with_capacity(xml.len());
     let mut from=0;
     while let Some(ev)=reader.next()? {
         let Ev::Start{name:"table:data-pilot-table",attrs,empty}=ev else {continue};
         let key=xml::attr(attrs,"table:name").unwrap_or_default();
+        if wb.detached_pivots.contains_key(key.as_ref()) {
+            let start=xml[..reader.pos()].rfind('<').ok_or("Invalid pivot header.")?;
+            out.push_str(&xml[from..start]);
+            if !empty {reader.skip()?;}
+            from=reader.pos();
+            continue;
+        }
         let Some(title)=wb.pivot_names.get(key.as_ref()) else {continue};
         let start=xml[..reader.pos()].rfind('<').ok_or("Invalid pivot header.")?;
         out.push_str(&xml[from..start]);

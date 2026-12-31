@@ -513,6 +513,14 @@ select the output. To rename it, type a unique name and choose
 **Rename**. Undo and Redo apply to a rename. The name is saved with
 the pivot, including when you change its layout before saving.
 
+## Keep a pivot as ordinary cells
+
+In **Pivots → Reports**, choose the report. Expand **Keep as ordinary
+cells**, then select **Remove pivot and keep cells**. The existing cells
+remain editable. They stop following the pivot source. Other reports
+keep their definitions. Choose **Undo** to restore this report. Save and
+reopen before reusing its old name.
+
 ## Build a pivot hierarchy
 
 Choose **Pivots → Layout** on an existing two-axis report, including

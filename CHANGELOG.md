@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Remove a pivot and keep its cells](calc/README.md#keep-a-pivot-as-ordinary-cells)
+  while other reports continue to refresh.
+
 - [Inspect and rename pivot reports](calc/README.md#manage-pivot-reports)
   without changing their source data or output cells.
 

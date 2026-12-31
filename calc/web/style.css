@@ -189,6 +189,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #reportsInfo { display:grid; grid-template-columns: auto minmax(0,1fr); gap:7px 14px; }
 #reportsInfo dd { margin:0; overflow-wrap:anywhere; }
 #reportsInfo dt { font-weight:600; color:#165238; }
+#detachPivotPanel { margin:12px 0; }
+#detachPivotPanel summary { cursor:pointer; color:#235643; }
+#detachPivot { white-space:normal; }
 #reportsStatus { color:#922018; overflow-wrap:anywhere; }
 #itemsDialog { width:min(500px,94vw); }
 #itemsDialog footer { flex-wrap:wrap; }
