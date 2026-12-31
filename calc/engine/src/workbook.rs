@@ -4176,6 +4176,19 @@ impl Workbook {
         Ok(self.recalc_subtotals())
     }
 
+    // Resolve a manual hide at current coordinates. Filter visibility is
+    // recomputed separately, and outline membership follows its own span.
+    fn manual_hide_at(&self, sheet:u16, mut row:u32)->bool {
+        if let Some(value)=self.override_row_hidden(sheet,row) {return value;}
+        for op in self.line_ops.iter().rev().filter(|op|op.sheet==sheet && op.rows) {
+            let Some(original)=op.inverse().index(row) else {return false;};
+            row=original;
+        }
+        let runs=&self.sheets[sheet as usize].hidden;
+        let i=runs.partition_point(|(_,end,_)| *end<=row);
+        runs.get(i).is_some_and(|&(start,end,filtered)|start<=row && row<end && !filtered)
+    }
+
     pub(crate) fn override_row_hidden(&self, sheet: u16, row: u32) -> Option<bool> {
         self.row_visibility.iter().rev().find(|edit| edit.sheet == sheet && edit.start <= row && row < edit.end)
             .map(|edit| edit.hidden)
@@ -5471,6 +5484,15 @@ impl Workbook {
             }).collect();
         }
         if op.rows {
+            // Native insertion borrows the displaced row's visibility, not
+            // the preceding row's style. At the top new rows are visible.
+            let inserted=if op.insert {
+                let target=self.manual_hide_at(op.sheet,op.at);
+                let previous=op.at>0 && self.manual_hide_at(op.sheet,op.at-1);
+                (target || previous).then_some(RowVisibility {
+                    sheet:op.sheet,start:op.at,end:op.at+op.n,hidden:op.at>0 && target,
+                })
+            } else {None};
             self.row_visibility.retain_mut(|edit| {
                 if edit.sheet != op.sheet {
                     return true;
@@ -5483,6 +5505,7 @@ impl Workbook {
                     false
                 }
             });
+            if let Some(edit)=inserted {self.row_visibility.push(edit);}
             self.row_outlines.retain_mut(|group| {
                 if group.sheet != op.sheet { return true; }
                 let Some((start, end)) = op.span(group.start, group.end - 1) else { return false };
