@@ -553,7 +553,7 @@ impl FilterCriteria {
         &self.clauses[0].query
     }
 
-    fn validate(first_col: u32, last_col: u32, clauses: &[FilterClause]) -> Result<(), String> {
+    pub(crate) fn validate(first_col: u32, last_col: u32, clauses: &[FilterClause]) -> Result<(), String> {
         if first_col > last_col || last_col >= MAX_COL || clauses.is_empty() {
             return Err("Invalid filter criteria.".into());
         }
@@ -855,6 +855,8 @@ pub(crate) struct PivotEdit {
     pub preserve_axis_fields: bool,
     pub secondary_fields: Option<[Option<u64>; 2]>,
     pub measures: Option<(bool,Vec<(u64,u32)>)>,
+    // An empty clause set removes a saved filter. None preserves the input.
+    pub source_filter: Option<(u16, FilterCriteria)>,
     pub axis_fields: Option<[Vec<u64>; 2]>,
     pub measure_subtotals: Option<PivotSubtotals>,
     // Column offset followed by the signed one-based measure index per
@@ -2644,6 +2646,7 @@ impl Workbook {
         let preserve_axis_fields = preserve_axis_fields.or_else(|| current.map(|edit| edit.preserve_axis_fields)).unwrap_or(false);
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
         let created = current.and_then(|edit| edit.created.clone());
+        let source_filter = current.and_then(|edit| edit.source_filter.clone());
         let axis_fields = current.and_then(|edit| edit.axis_fields.clone());
         let measures = current.and_then(|edit| edit.measures.clone());
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals.clone());
@@ -2652,7 +2655,7 @@ impl Workbook {
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, axis_fields, measure_subtotals, measure_sorts, measure_position, show_filter,
+            totals, measures, source_filter, axis_fields, measure_subtotals, measure_sorts, measure_position, show_filter,
             area: new, method, fields, page, page_fields, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
@@ -4291,6 +4294,10 @@ impl Workbook {
             return Err(format!("There are no such {}.", what));
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
+        if !op.rows && self.resized_pivots.values().any(|p| p.source_filter.as_ref().is_some_and(|(sheet,filter)|
+            *sheet == op.sheet && filter.clauses.iter().filter_map(|c| c.field).any(|col| op.index(col).is_none()))) {
+            return Err("This change would remove a filtered pivot column.".into());
+        }
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
             .chain(pivot.secondary_fields.into_iter().flatten().flatten())
             .chain(pivot.axis_fields.iter().flatten().flatten().copied())
@@ -4468,6 +4475,17 @@ impl Workbook {
             if let Some(fields) = &mut edit.secondary_fields {
                 for key in fields.iter_mut().flatten() {
                     *key = op.key(*key).expect("pivot header removal was checked");
+                }
+            }
+            if let Some((sheet,filter)) = &mut edit.source_filter {
+                if *sheet==op.sheet && !op.rows && !filter.clauses.is_empty() {
+                    if let Some((a,b))=op.span(filter.first_col,filter.last_col) {
+                        filter.first_col=a;
+                        filter.last_col=b;
+                    }
+                    for clause in &mut filter.clauses {
+                        clause.field=clause.field.and_then(|col|op.index(col));
+                    }
                 }
             }
             for key in edit.axis_fields.iter_mut().flatten().flatten() {

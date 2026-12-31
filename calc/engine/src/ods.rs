@@ -3340,6 +3340,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
     let content = apply_created_pivots(content, wb)?;
     let content = save_measure_fields(content,wb)?;
     let content = save_page_fields(content,wb)?;
+    let content = save_pivot_filters(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
@@ -8001,6 +8002,54 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
     Ok(out)
 }
 
+// Only the filter element inside the selected pivot source is replaced.
+// A worksheet database filter and other pivot sources remain independent.
+fn save_pivot_filters(xml:String,wb:&Workbook)->Result<String,String> {
+    if !wb.resized_pivots.values().any(|edit|edit.source_filter.is_some()) {return Ok(xml);}
+    let mut rd=Reader::new(&xml);
+    let mut out=String::with_capacity(xml.len());
+    let mut copied=0;
+    let mut active=None;
+    while let Some(ev)=rd.next()? {
+        match ev {
+            Ev::Start{name:"table:data-pilot-table",attrs,empty:false}=>{
+                let name=xml::attr(attrs,"table:name").unwrap_or_default();
+                active=wb.resized_pivots.get(name.as_ref()).and_then(|edit|edit.source_filter.as_ref());
+            }
+            Ev::End{name:"table:data-pilot-table"}=>active=None,
+            Ev::Start{name:"table:source-cell-range",attrs,empty} if active.is_some()=>{
+                let (_,criteria)=active.take().unwrap();
+                let body=rd.pos();
+                let start=xml[..body].rfind('<').ok_or("Invalid pivot source.")?;
+                if !empty {rd.skip()?;}
+                let saved=element_body(&xml,body,rd.pos(),empty);
+                out.push_str(&xml[copied..start]);
+                start_tag("table:source-cell-range",attrs,&|_|false,&mut out);
+                out.push('>');
+                let mut fields=Reader::new(saved);
+                let mut from=0;
+                while let Some(item)=fields.next()? {
+                    if let Ev::Start{name:"table:filter",empty,..}=item {
+                        let index=saved[..fields.pos()].rfind('<').ok_or("Invalid pivot filter.")?;
+                        out.push_str(&saved[from..index]);
+                        if !empty {fields.skip()?;}
+                        from=fields.pos();
+                    }
+                }
+                if !criteria.clauses.is_empty() {
+                    out.push_str(&filter_condition_xml(criteria,None,false,false));
+                }
+                out.push_str(&saved[from..]);
+                out.push_str("</table:source-cell-range>");
+                copied=rd.pos();
+            }
+            _=>{}
+        }
+    }
+    out.push_str(&xml[copied..]);
+    Ok(out)
+}
+
 fn apply_created_pivots(mut xml: String, wb: &Workbook) -> Result<String, String> {
     let mut definitions = String::new();
     let mut pivots: Vec<_> = wb.resized_pivots.iter().filter_map(|(name, edit)| Some((name, edit, edit.created.as_ref()?))).collect();
@@ -8302,6 +8351,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = apply_created_pivots(content, wb)?;
     let content = save_measure_fields(content,wb)?;
     let content = save_page_fields(content,wb)?;
+    let content = save_pivot_filters(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;
