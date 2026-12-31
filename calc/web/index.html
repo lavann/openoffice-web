@@ -133,6 +133,7 @@
       </div>
       <div class="tool-row">
         <button id="editAxes" type="button" hidden aria-haspopup="dialog" title="Choose and reorder row and column fields">Layout…</button>
+        <button id="pivotItems" type="button" hidden aria-haspopup="dialog" title="Show, hide or collapse pivot items">Items…</button>
         <button id="pivotCriteria" type="button" hidden aria-haspopup="dialog" title="Filter source records before grouping">Filter…</button>
         <button id="pivotRecords" type="button" hidden aria-haspopup="dialog" title="Inspect the source rows of the selected pivot result">Source rows</button>
         <select id="pivots" aria-label="Workbook pivots" hidden></select>
@@ -234,6 +235,27 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="itemsDialog" aria-labelledby="itemsTitle">
+  <form id="itemsForm">
+    <h2 id="itemsTitle">Pivot items</h2>
+    <p id="itemsSource"></p>
+    <label>Category <select id="itemsField"></select></label>
+    <p>Hidden items are excluded. Collapsed groups keep their totals. Apply one category at a time.</p>
+    <label>Find items <input type="search" id="itemsSearch" autocomplete="off"></label>
+    <div id="itemsRows"></div>
+    <div class="criteria-tools">
+      <button id="itemsPrevious" type="button">Previous</button>
+      <button id="itemsNext" type="button">Next</button>
+      <button id="itemsAll" type="button">Show all</button>
+      <button id="itemsReset" type="button">Reset</button>
+    </div>
+    <p id="itemsStatus" role="status"></p>
+    <footer>
+      <button type="button" id="itemsCancel">Cancel</button>
+      <button type="submit" id="itemsApply" class="primary">Update report</button>
+    </footer>
+  </form>
+</dialog>
 <dialog class="author" id="criteriaDialog" aria-labelledby="criteriaTitle">
   <form id="criteriaForm">
     <h2 id="criteriaTitle">Pivot source filter</h2>

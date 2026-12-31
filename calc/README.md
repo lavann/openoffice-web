@@ -551,6 +551,12 @@ An automatic subtotal follows the calculation on the other axis.
 
 ## Refresh hidden and collapsed categories
 
+Open **Pivots → Items** and choose a row or column category. Set each
+item to **Visible**, **Hidden** or, for a parent category, **Collapsed**.
+Use **Find items** to search across the list. Select **Update report**
+to apply the changes for one category. **Reset** restores its previous
+settings. **Show all** makes every item in that category visible.
+
 A hidden pivot item excludes matching records. A collapsed parent keeps
 the records in its total while hiding their lower categories. Choose
 **Source rows** on the parent amount to inspect the contributing rows.
