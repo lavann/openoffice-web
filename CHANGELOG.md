@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Find comments](calc/README.md#find-a-worksheet-or-range) in Navigator and select the current cell after edits and moves.
 - [Open Navigator](calc/README.md#find-a-worksheet-or-range) with F5 to search visible sheets, named ranges and print ranges.
 - Edit and reorder [saved print ranges](calc/README.md#print-separate-ranges-on-a-worksheet) from preview.
 - [Print separate ranges](calc/README.md#print-separate-ranges-on-a-worksheet)

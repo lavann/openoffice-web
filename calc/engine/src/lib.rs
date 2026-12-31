@@ -2686,6 +2686,23 @@ pub extern "C" fn wb_formula_links(sheet: u32, row: u32, col: u32, downstream: u
 }
 
 #[no_mangle]
+pub extern "C" fn wb_navigation_notes()->i32 {
+    WB.with(|w|{
+        let (notes,partial)=w.borrow().navigation_notes();
+        let mut s=String::from("[");
+        for (index,(sheet,r,c,text)) in notes.iter().enumerate() {
+            if index>0 {s.push(',');}
+            s.push_str(&format!("[{sheet},{r},{c},"));
+            json_string(text,&mut s);
+            s.push(']');
+        }
+        s.push(']');
+        out(s.into_bytes());
+        i32::from(partial)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn wb_column_choices(sheet:u32,row:u32,col:u32)->i32 {
     count_or_error(WB.with(|w| {
         let wb=w.borrow();

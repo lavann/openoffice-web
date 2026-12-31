@@ -8602,3 +8602,23 @@ fn inserted_rows_inherit_manual_hiding_from_the_displaced_row_except_at_the_top(
         }
     }
 }
+
+#[test]
+fn navigation_notes_resolve_current_addresses_and_ignore_deleted_and_hidden_notes() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    wb.add_sheet("More").unwrap();
+    wb.comment(1,0,0,"Hidden later").unwrap();
+    wb.comment(0,3,4,"Replace").unwrap();
+    wb.comment(0,1,5,"First").unwrap();
+    let saved=ods::save(&wb);
+    let mut opened=ods::load(&saved).unwrap().wb;
+    assert_eq!(opened.navigation_notes().0,vec![(0,1,5,"First".into()),(0,3,4,"Replace".into()),(1,0,0,"Hidden later".into())]);
+    opened.comment(0,3,4,"After").unwrap();
+    opened.comment(0,1,5,"").unwrap();
+    opened.set_tab_hidden(1,true).unwrap();
+    opened.edit_lines(LineOp{sheet:0,rows:true,at:2,n:2,insert:true}).unwrap();
+    assert_eq!(opened.navigation_notes(),(vec![(0,5,4,"After".into())],false));
+    opened.undo().unwrap();
+    assert_eq!(opened.navigation_notes().0,vec![(0,3,4,"After".into())]);
+}
