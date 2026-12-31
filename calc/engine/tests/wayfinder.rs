@@ -7481,3 +7481,59 @@ fn distribution_arrays_reuse_scalar_rules_and_report_member_errors() {
     set(&mut reopened, "A2", "4");
     assert!(matches!(reopened.value_at(0, 1, 2), Value::Num(p) if (p - (-2.0_f64).exp()).abs() < 1e-10));
 }
+
+#[test]
+fn iteration_setting_is_one_reversible_recalculation_and_validates_before_change() {
+    use calc_engine::workbook::IterationSettings;
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "=(B1+10)/2");
+    set(&mut wb, "B1", "=A1/2");
+    set(&mut wb, "C1", "=A1+B1");
+    assert_eq!(show(&wb, "C1"), "Err:522");
+    let enabled = Some(IterationSettings { steps: 200, tolerance: 1e-9 });
+    let history = wb.history();
+    assert!(wb.set_iteration(enabled).unwrap() >= 3);
+    assert!(matches!(wb.value_at(0, 0, 2), Value::Num(x) if (x-10.0).abs() < 1e-7));
+    assert_eq!(wb.set_iteration(enabled).unwrap(), 0);
+    assert_eq!(wb.history().0, history.0+1);
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "A1"), "Err:522");
+    for (steps, tolerance) in [(0,0.1),(10001,0.1),(4,-1.0),(4,f64::NAN),(4,f64::INFINITY)] {
+        assert!(wb.set_iteration(Some(IterationSettings { steps, tolerance })).is_err());
+    }
+    wb.redo().unwrap();
+    let reopened = ods::load(&ods::save(&wb)).unwrap();
+    assert_eq!(reopened.wb.iteration, enabled);
+    wb.set_iteration(None).unwrap();
+    assert_eq!(show(&wb, "B1"), "Err:522");
+}
+
+#[test]
+fn imported_iteration_edits_preserve_other_calculation_settings() {
+    use calc_engine::workbook::IterationSettings;
+    for settings in [
+        "",
+        r#"<table:calculation-settings table:case-sensitive="false"/>"#,
+        r#"<table:calculation-settings table:case-sensitive="false"><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>"#,
+        r#"<table:calculation-settings table:case-sensitive="false"><!--keep--><table:iteration table:status="enable" table:steps="4" ext:a="1"></table:iteration></table:calculation-settings>"#,
+    ] {
+        let body = sheet_xml("<table:table-row/>").replace("<table:table ", &format!("{settings}<table:table "));
+        let original = ods::Original { package: package(&body), sheets: 1 };
+        let mut wb = ods::load(&original.package).unwrap().wb;
+        let old = (wb.iteration,wb.case_sensitive,wb.null_date);
+        let next = Some(IterationSettings { steps: 220, tolerance: 0.005 });
+        wb.set_iteration(next).unwrap();
+        let saved = ods::save_patched(&mut wb, &original).unwrap();
+        let reopened = ods::load(&saved).unwrap().wb;
+        assert_eq!((reopened.iteration,reopened.case_sensitive,reopened.null_date), (next,old.1,old.2));
+        let bytes = zip::Zip::open(&saved).unwrap().read("content.xml",1_000_000).unwrap().unwrap();
+        let xml = String::from_utf8(bytes).unwrap();
+        assert_eq!(xml.matches("<table:iteration ").count(),1);
+        if settings.contains("ext:a") { assert!(xml.contains("<!--keep-->") && xml.contains("ext:a=\"1\"")); }
+        wb.undo().unwrap();
+        assert_eq!(ods::load(&ods::save_patched(&mut wb,&original).unwrap()).unwrap().wb.iteration, old.0);
+        wb.redo().unwrap();
+        wb.set_iteration(None).unwrap();
+        assert!(ods::load(&ods::save_patched(&mut wb,&original).unwrap()).unwrap().wb.iteration.is_none());
+    }
+}

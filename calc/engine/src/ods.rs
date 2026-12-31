@@ -925,6 +925,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
     if wb.sheets.iter().all(|sh| sh.tab_hidden || sh.scenario.is_some()) {
         return Err("This file has no visible worksheet.".into());
     }
+    wb.loaded_iteration = wb.iteration;
     Ok(Loaded { wb, compared, differing, unsupported })
 }
 
@@ -2462,11 +2463,7 @@ fn content_xml(wb: &Workbook) -> String {
     attr("table:date-value", &format!("{:04}-{:02}-{:02}", y, m, d), &mut out);
     out.push_str("/>");
     if let Some(iteration) = wb.iteration {
-        out.push_str("<table:iteration");
-        attr("table:status", "enable", &mut out);
-        attr("table:steps", &iteration.steps.to_string(), &mut out);
-        attr("table:maximum-difference", &iteration.tolerance.to_string(), &mut out);
-        out.push_str("/>");
+        write_iteration("", true, Some(iteration), &mut out);
     }
     out.push_str("</table:calculation-settings>");
 
@@ -8727,6 +8724,72 @@ fn set_root_media_type(manifest: &mut String, media_type: &str) -> Result<(), St
 }
 
 // Saves into a copy of the original package, patching cells and authored document changes.
+fn write_iteration(attrs: &str, empty: bool, settings: Option<IterationSettings>, out: &mut String) {
+    start_tag("table:iteration", attrs, &|k| matches!(k,
+        "table:status" | "table:steps" | "table:maximum-difference"), out);
+    attr("table:status", if settings.is_some() { "enable" } else { "disable" }, out);
+    if let Some(value) = settings {
+        attr("table:steps", &value.steps.to_string(), out);
+        attr("table:maximum-difference", &value.tolerance.to_string(), out);
+    }
+    out.push_str(if empty { "/>" } else { ">" });
+}
+
+// Patch only the affected opening tag. Keep null dates, other options,
+// comments, extension attributes and the rest of the original XML intact.
+fn patch_calculation_settings(mut content: String, wb: &Workbook) -> Result<String, String> {
+    if wb.iteration == wb.loaded_iteration { return Ok(content); }
+    let mut reader = Reader::new(&content);
+    let mut spreadsheet = None;
+    let mut replacement = String::new();
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name, attrs, empty } = event else { continue; };
+        let end = reader.pos();
+        let start = end - attrs.len() - name.len() - if empty { 3 } else { 2 };
+        match name {
+            "office:spreadsheet" if !empty => spreadsheet = Some(end),
+            "table:calculation-settings" if spreadsheet.is_some() => {
+                if empty {
+                    start_tag(name, attrs, &|_| false, &mut replacement);
+                    replacement.push('>');
+                    write_iteration("", true, wb.iteration, &mut replacement);
+                    replacement.push_str("</table:calculation-settings>");
+                    content.replace_range(start..end, &replacement);
+                    return Ok(content);
+                }
+                while let Some(child) = reader.next()? {
+                    match child {
+                        Ev::Start { name: "table:iteration", attrs, empty } => {
+                            let end = reader.pos();
+                            let start = end - attrs.len() - "table:iteration".len() - if empty { 3 } else { 2 };
+                            write_iteration(attrs, empty, wb.iteration, &mut replacement);
+                            content.replace_range(start..end, &replacement);
+                            return Ok(content);
+                        }
+                        Ev::Start { empty: false, .. } => reader.skip()?,
+                        Ev::End { name: "table:calculation-settings" } => {
+                            let at = content[..reader.pos()].rfind('<').ok_or("Missing settings end tag.")?;
+                            write_iteration("", true, wb.iteration, &mut replacement);
+                            content.insert_str(at, &replacement);
+                            return Ok(content);
+                        }
+                        _ => {}
+                    }
+                }
+                return Err("The workbook calculation settings are incomplete.".into());
+            }
+            "table:table" if spreadsheet.is_some() => break,
+            _ => {}
+        }
+    }
+    let at = spreadsheet.ok_or("Missing spreadsheet for calculation settings.")?;
+    replacement.push_str("<table:calculation-settings>");
+    write_iteration("", true, wb.iteration, &mut replacement);
+    replacement.push_str("</table:calculation-settings>");
+    content.insert_str(at, &replacement);
+    Ok(content)
+}
+
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
     save_patched_as(wb, original, false)
 }
@@ -8753,6 +8816,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     let titles = rename_sheet_parts(xml,wb,false,false)?;
     let xml = if moved || !wb.cell_shifts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
+    let content = patch_calculation_settings(content, wb)?;
     let content = save_review(content,wb)?;
     let content = patch_names(content, wb)?;
     let content = apply_widths(content, wb)?;

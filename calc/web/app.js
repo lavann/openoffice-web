@@ -650,6 +650,8 @@
     const pending = info.changes?.length || 0;
     $('reviewChanges').hidden = !pending;
     $('reviewChanges').textContent = 'Changes (' + pending + ')';
+    if (info.iteration) $('calcSettings').setAttribute('aria-description', 'Iteration enabled');
+    else $('calcSettings').removeAttribute('aria-description');
     $('calculationProfile').hidden = !info.portableCopy && !info.openOffice417;
     $('calculationProfile').textContent = info.openOffice417 ? 'OpenOffice 4.1.17…' : 'Calculation…';
     $('compatibleCopy').hidden = !info.portableCopy;
@@ -3996,6 +3998,33 @@
     if (xlsx) note += ' Save this working copy as ODS.';
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
+
+  const calcSettingsDialog = $('calcSettingsDialog');
+  function updateIterationControls() {
+    const off = $('iterationMode').value === 'off';
+    $('iterationSteps').disabled = off;
+    $('iterationChange').disabled = off;
+  }
+  $('iterationMode').onchange = updateIterationControls;
+  $('calcSettings').onclick = async () => {
+    await finishEdit();
+    $('iterationMode').value = info.iteration ? 'on' : 'off';
+    $('iterationSteps').value = info.iteration?.steps ?? 100;
+    $('iterationChange').value = info.iteration?.tolerance ?? 0.001;
+    updateIterationControls();
+    calcSettingsDialog.showModal();
+  };
+  $('calcSettingsCancel').onclick = () => calcSettingsDialog.close();
+  $('calcSettingsForm').onsubmit = async event => {
+    event.preventDefault();
+    const enabled = $('iterationMode').value === 'on';
+    const steps = $('iterationSteps').valueAsNumber;
+    const tolerance = $('iterationChange').valueAsNumber;
+    calcSettingsDialog.close();
+    await run(enabled ? 'Iteration enabled' : 'Iteration disabled',
+      () => call('wb_set_iteration', Number(enabled), steps, tolerance));
+    scroller.focus();
+  };
 
   const profileDialog = $('profileDialog');
   $('calculationProfile').onclick = async () => {

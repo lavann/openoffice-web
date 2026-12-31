@@ -254,7 +254,11 @@ fixture.
 
 ## Iteration
 
-Imported iteration settings run circular formulas through direct references and computed
+Choose [Workbook → Options](../calc/README.md#calculate-circular-references)
+to edit the step limit and minimum change or turn iteration off. The
+setting applies to the whole workbook and defaults to off in a new file.
+
+Saved iteration settings run circular formulas through direct references and computed
 addresses whose selectors use fixed references, including literal `INDIRECT` addresses and
 fixed `OFFSET` displacements within selector formulas. Acyclic selector formulas can also
 read from changing `INDIRECT` or `OFFSET` addresses.

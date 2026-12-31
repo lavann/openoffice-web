@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Calculate circular references](calc/README.md#calculate-circular-references)
+  with a workbook step limit and minimum change. Undo the setting or save it in ODS.
 - [Calculate probabilities for a range](calc/README.md#calculate-probabilities-for-a-range)
   with ten distribution and inverse functions in live array formulas.
 - [Join text across matching rows](calc/README.md#join-text-across-matching-rows)
