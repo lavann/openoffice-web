@@ -454,6 +454,13 @@ The highest value is first. Equal values share a rank and the next rank
 skips those positions. Add `;1` before the closing parenthesis for ascending
 order or use a range of flags to choose the direction row by row.
 
+## Forecast several points from one series
+
+Enter `=FORECAST(A1:A5+1;B1:B5;A1:A5)` with **Ctrl+Shift+Enter**.
+The first argument supplies the points to estimate. The known y and x
+ranges stay fixed across the results. Edit an observation to recalculate
+the entire forecast.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a

@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Forecast several points from one series](calc/README.md#forecast-several-points-from-one-series)
+  with a range of target values in a FORECAST array.
 - [Rank a range with ties](calc/README.md#rank-a-range-with-ties)
   in ascending, descending or mixed order using an array formula.
 - [Convert a column between number bases](calc/README.md#convert-a-column-between-number-bases)

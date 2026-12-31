@@ -7399,3 +7399,26 @@ fn rank_arrays_share_ties_and_support_per_row_order_and_missing_keys() {
     set(&mut saved,"B2","1");
     assert_eq!(show(&saved,"D2"),"2");
 }
+
+#[test]
+fn forecast_array_uses_one_model_for_all_targets_and_refreshes_the_fit() {
+    let mut wb=Workbook::new();
+    for i in 0..5 {
+        wb.set_input(0,i,0,&(i+1).to_string()).unwrap();
+        wb.set_input(0,i,1,&(i*3+5).to_string()).unwrap();
+    }
+    wb.fill_matrix(0,0,2,"=FORECAST(A1:A5+1;B1:B5;A1:A5)").unwrap();
+    assert_eq!(show(&wb,"C1"),"8");
+    assert_eq!(show(&wb,"C5"),"20");
+    set(&mut wb,"B5","22");
+    assert_eq!(show(&wb,"C5"),"24");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C5"),"20");
+    let mut copy=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut copy,"B5","22");
+    assert_eq!(show(&copy,"C3"),"16");
+    set(&mut copy,"E1","5");
+    set(&mut copy,"E2","5");
+    copy.fill_matrix(0,0,5,"=FORECAST(A1:A5;B1:B2;E1:E2)").unwrap();
+    for r in 0..5 {assert!(matches!(copy.value_at(0,r,5),Value::Err(_)));}
+}
