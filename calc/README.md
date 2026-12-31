@@ -252,6 +252,14 @@ A distant value elsewhere can stay at the last row or column without
 blocking the edit. Values in the path still have to fit on the sheet.
 The 100,000-cell limit applies to the affected rectangle, including gaps.
 
+## Shift an entire array formula
+
+Use **Shift cells** to insert space above a complete array or to its left.
+For example, if C3:D4 contains an array, select C2:D2 and shift down.
+The array moves to C4:D5 and formulas using the block follow it. Deleting
+C2:D2 with a shift up moves it back. A shift across only one column of
+that block is refused. Undo and redo include the whole move.
+
 ## Insert and delete individual cells
 
 Select a rectangle and choose **Rows → Shift cells**. Insert blank cells

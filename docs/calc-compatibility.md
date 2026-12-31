@@ -91,6 +91,11 @@ A newly inserted picture needs its anchor until saved. Repeated image and linked
 first column of the last repeated row. Other embedded objects and moves
 that would split a formula range still need care.
 
+[Intact array formulas](../calc/README.md#shift-an-entire-array-formula)
+move when the shifted strip covers the entire width or height of the
+block. Splits, removals, unevaluated arrays and moves of an array while
+automatic filter copies are active are refused.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be
