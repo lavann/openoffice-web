@@ -556,7 +556,29 @@
     <span id="printPosition" role="status"></span>
   </div>
   <div id="printContent"></div>
-  <footer><button type="button" id="printCancel">Close</button><button type="button" id="directPdf" title="Download as PDF using all the previewed sections">Download PDF</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+  <footer><button type="button" id="printCancel">Close</button><button type="button" id="pdfOptions" aria-haspopup="dialog">PDF options…</button><button type="button" id="directPdf" title="Download as PDF using all the previewed sections">Download PDF</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="pdfDialog" aria-labelledby="pdfTitle">
+  <form id="pdfForm">
+    <h2 id="pdfTitle">Export PDF</h2>
+    <label>Paper<select id="pdfPaper">
+      <option value="a4">A4</option>
+      <option value="letter">Letter</option>
+      <option value="legal">Legal</option>
+    </select></label>
+    <label><input type="checkbox" id="pdfLandscape"> Landscape</label>
+    <label>Pages<input id="pdfPages" type="text" maxlength="256" placeholder="All pages" autocomplete="off"></label>
+    <p>Leave blank for all pages. Enter numbers such as 1, 3-5 for a subset. A long preview section can span several pages.</p>
+    <fieldset>
+      <legend>Include</legend>
+      <label><input type="checkbox" id="pdfGrid" checked> Grid lines</label>
+      <label><input type="checkbox" id="pdfLabels" checked> Sheet names and cell addresses</label>
+      <label><input type="checkbox" id="pdfNumbers" checked> Original page numbers</label>
+    </fieldset>
+    <p id="pdfIssue" class="form-error" role="alert"></p>
+    <footer><button type="button" id="pdfCancel">Cancel</button>
+      <button type="submit" id="pdfApply" class="primary">Export PDF</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="breakDialog" aria-labelledby="breakTitle">
   <form method="dialog">

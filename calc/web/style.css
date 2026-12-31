@@ -752,6 +752,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#pdfDialog { width:min(25rem,94vw); }
+#pdfForm label { display:flex; gap:8px; align-items:center; margin-block:9px; }
+#pdfForm > label select, #pdfPages { flex:1; min-width:0; }
+#sheetPrint > footer { flex-wrap:wrap; gap:6px; }
 #breakDialog { width:min(29rem,94vw); }
 #breakDialog .checks button { flex:auto; min-height:36px; }
 #breakTarget { overflow-wrap:anywhere; }
