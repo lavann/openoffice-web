@@ -2897,6 +2897,26 @@ impl Workbook {
         Ok(())
     }
 
+    fn grouped_trial(&self)->Result<Self,String> {
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+            return Err("Edit validated cells separately in this large workbook.".into());
+        }
+        if self.live_formulas().any(|f|f.expr.is_volatile()) {
+            return Err("Use values or edit these cells separately when formulas can change during validation.".into());
+        }
+        Ok(self.calculation_copy())
+    }
+
+    fn group_result(&self,sheet:u16,r:u32,c:u32)->Result<String,String> {
+        match self.value_at(sheet,r,c) {
+            Value::Empty=>Ok(String::new()),
+            Value::Num(n) if n.is_finite()=>Ok(n.to_string()),
+            Value::Text(text)=>Ok(format!("'{text}")),
+            _=>Err(format!("Check the formula result at {}.{}{} before filling.",self.sheets[sheet as usize].name,
+                formula::col_name(c),r+1)),
+        }
+    }
+
     /// Copy contents at identical coordinates. Snapshot values once, including
     /// blanks, so no destination can influence a later one during the fill.
     pub fn fill_sheets(&mut self, src:Area, targets:&[u16], values:bool, skip_empty:bool) -> Result<usize,String> {
@@ -2940,6 +2960,7 @@ impl Workbook {
         if cells.is_empty() { return Err("No non-empty source cells to fill.".into()); }
         // The snapshot already excludes skipped blanks and, for a values
         // fill, contains the actual results. Validate exactly these writes.
+        let mut trial=None;
         for (sheet,rules) in checks {
             for (dr,dc,snap) in &cells {
                 let (r,c)=(src.r1+*dr,src.c1+*dc);
@@ -2950,7 +2971,15 @@ impl Workbook {
                     Snap::Value(Cell::Num(_,Fmt::Bool))=>return Err("Fill a validated boolean separately.".into()),
                     Snap::Value(Cell::Num(n,_))=>n.to_string(),
                     Snap::Value(Cell::Text(label))=>format!("'{label}"),
-                    _=>return Err("Choose Values only for formulas in validated cells.".into()),
+                    Snap::Formula{src:None,..}=>{
+                        if trial.is_none() {
+                            let mut proposed=self.grouped_trial()?;
+                            proposed.apply_sheet_fill(src,targets,&cells);
+                            trial=Some(proposed);
+                        }
+                        trial.as_ref().unwrap().group_result(sheet,r,c)?
+                    }
+                    _=>return Err("Choose Values only for this formula in a validated cell.".into()),
                 };
                 let result=self.fixed_group_check(sheet,r,c,&input,rule)
                     .ok_or_else(||format!("{} needs a separate validation check.",self.sheets[sheet as usize].name))?;
@@ -2959,14 +2988,18 @@ impl Workbook {
                 }
             }
         }
+        Ok(self.apply_sheet_fill(src,targets,&cells))
+    }
+
+    fn apply_sheet_fill(&mut self,src:Area,targets:&[u16],cells:&[(u32,u32,Snap)])->usize {
         let sheet_count=self.sheets.len() as i32;
         for &sheet in targets {
             let offset=i32::from(sheet)-i32::from(src.sheet);
-            self.drop_at(sheet,src.r1,src.c1,&cells,&|expr,_,_|{
+            self.drop_at(sheet,src.r1,src.c1,cells,&|expr,_,_|{
                 formula::copied(expr,0,0,offset,sheet_count)
             });
         }
-        Ok(self.finish_edit())
+        self.finish_edit()
     }
 
     /// Each unqualified formula binds to its own worksheet. Check every

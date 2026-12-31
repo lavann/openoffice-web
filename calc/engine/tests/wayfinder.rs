@@ -8812,7 +8812,9 @@ fn validated_fill_checks_frozen_results_and_typed_text_before_any_change() {
     wb.set_validation(Area{sheet:2,..ar("A1:A1")},"cell-content-is-whole-number() and cell-content-is-between(1,5)").unwrap();
     wb.set_validation(Area{sheet:1,..ar("B1:B1")},r#"cell-content-is-in-list("Old";"New")"#).unwrap();
     let block=ar("A1:B1");
-    assert!(wb.fill_sheets(block,&[1,2],false,false).is_err());
+    wb.fill_sheets(block,&[1,2],false,false).unwrap();
+    assert_eq!(wb.input_text(2,0,0),"=2+3");
+    wb.undo().unwrap();
     wb.fill_sheets(block,&[1,2],true,false).unwrap();
     for s in [1,2] {
         assert_eq!(wb.input_text(s,0,0),"5");
@@ -8838,4 +8840,43 @@ fn skipped_blanks_leave_unsupported_validation_untouched() {
     assert!(wb.fill_sheets(ar("A1:B1"),&[1],true,false).is_err());
     wb.fill_sheets(ar("A1:B1"),&[1],true,true).unwrap();
     assert_eq!(wb.input_text(1,0,1),"keep");
+}
+
+#[test]
+fn validated_formula_fill_checks_the_target_value_and_commits_once() {
+    let mut w=Workbook::new();
+    w.append_blank_sheets(2,"").unwrap();
+    for (sheet,input) in [(0,"1"),(1,"2"),(2,"4")] {
+        w.set_input(sheet,0,0,input).unwrap();
+    }
+    set(&mut w,"B1","=A1*2");
+    w.set_validation(Area{sheet:2,..ar("B1:B1")},"cell-content-is-whole-number() and cell-content()<=6").unwrap();
+    let copy=|w:&mut Workbook|w.fill_sheets(ar("B1:B1"),&[1,2],false,false);
+    assert!(copy(&mut w).is_err());
+    assert!(w.cell(1,0,1).is_none());
+    w.set_input(2,0,0,"3").unwrap();
+    copy(&mut w).unwrap();
+    assert_eq!(w.display_cell(w.cell(2,0,1).unwrap()).0,"6");
+    w.undo().unwrap();
+    assert!(w.cell(1,0,1).is_none());
+    w.redo().unwrap();
+    w.set_input(1,0,0,"8").unwrap();
+    assert_eq!(w.display_cell(w.cell(1,0,1).unwrap()).0,"16");
+    for bad in ["=1/0","=RAND()","=99"] {
+        set(&mut w,"B1",bad);
+        assert!(copy(&mut w).is_err());
+        assert_eq!(w.input_text(1,0,1),"=A1*2");
+    }
+}
+
+#[test]
+fn validated_formula_fill_uses_both_new_cells_even_if_previous_values_disagree() {
+    let mut w=Workbook::new();
+    w.append_blank_sheets(2,"").unwrap();
+    w.set_input(2,0,0,"99").unwrap();
+    set(&mut w,"A1","2");
+    set(&mut w,"B1","=A1+1");
+    w.set_validation(Area{sheet:2,..ar("B1:B1")},"cell-content-is-whole-number() and cell-content()=3").unwrap();
+    w.fill_sheets(ar("A1:B1"),&[1,2],false,false).unwrap();
+    assert_eq!(w.display_cell(w.cell(2,0,1).unwrap()).0,"3");
 }

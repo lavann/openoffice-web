@@ -474,8 +474,14 @@ stays fixed. An offset outside the workbook returns a reference error. The whole
 destination cells in total. Values can fill cells with fixed numeric limits or
 typed Stop lists. If any value fails, the alert names the sheet and cell.
 All destinations remain unchanged. Skipping blanks preserves the cells
-under those blanks. Use **Values only** when the source formula would
-otherwise occupy a validated cell. Source arrays, merged cells and filtered rows are
+under those blanks.
+
+When you include formulas, Calc tests the result on each destination.
+For example, filling `=A1*2` into B1 can produce a different number on
+each sheet. If one result exceeds a fixed limit, no sheet changes.
+The preview requires a stable calculation within the grouped entry size
+limits. Choose **Values only** to keep a calculated result instead.
+Source arrays, merged cells and filtered rows are
 excluded. This action leaves comments and style assignments in place.
 
 ## Group rows from summary formulas
