@@ -1165,6 +1165,29 @@ pub unsafe extern "C" fn wb_validation(
     count_or_error(WB.with(|w| w.borrow_mut().set_validation(area(sheet, r1, c1, r2, c2), condition)))
 }
 
+#[no_mangle]
+pub extern "C" fn wb_heading_names(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,side:u32,apply:u32) -> i32 {
+    let target = area(sheet,r1,c1,r2,c2);
+    count_or_error(WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        if apply != 0 {
+            sync_now(&mut wb);
+            return wb.create_heading_names(target, side);
+        }
+        let entries = wb.heading_names(target, side)?;
+        let mut body = String::from("[");
+        for (i,(name,a)) in entries.iter().enumerate() {
+            if i>0 {body.push(',');}
+            body.push('[');
+            json_string(name,&mut body);
+            body.push_str(&format!(",{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
+        }
+        body.push(']');
+        out(body.into_bytes());
+        Ok(entries.len())
+    }))
+}
+
 /// Set, retarget or delete a workbook-scoped range.
 /// # Safety
 /// The UTF-8 name occupies len readable bytes.

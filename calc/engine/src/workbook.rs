@@ -1061,6 +1061,7 @@ enum Step {
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
     RenameSheet { sheet: u16, name: String },
     ShiftNames(Vec<(String,Area,bool)>),
+    HeadingNames { names:Vec<(String,Area,bool)>, remove:bool },
     RangeName { name: String, previous: Option<Area>, changed: bool },
     StyleDefinition { name: String, before: Option<String> },
     Formats(Vec<(u64, Option<Option<u64>>)>),
@@ -1882,9 +1883,7 @@ impl Workbook {
         }
     }
 
-    // Change a workbook-scoped rectangle. Expressions and sheet-local names
-    // remain in their original package and cannot be mistaken for these.
-    pub fn set_range_name(&mut self, name: &str, next: Option<Area>) -> Result<usize,String> {
+    fn check_range_name(&self, name: &str) -> Result<String, String> {
         let key = name.to_uppercase();
         if name.is_empty() || name.len()>255 || !name.chars().next().is_some_and(|c| c=='_' || c.is_alphabetic())
             || !name.chars().all(|c| c=='_' || c.is_alphanumeric()) || formula::parse_cell(name).is_some()
@@ -1894,6 +1893,82 @@ impl Workbook {
         if self.name_last_sheet.contains_key(&key) || self.unsupported_names.contains(&key) || self.scoped_names.contains(&key) {
             return Err("This name is reserved by a local, multi-sheet or formula definition.".into());
         }
+        Ok(key)
+    }
+
+    // Derive complete rectangles from one edge. Validate the entire batch
+    // before registering a name or changing the history.
+    pub fn heading_names(&self, a: Area, side: u32) -> Result<Vec<(String, Area)>, String> {
+        if side > 3 || a.r1 > a.r2 || a.c1 > a.c2 {
+            return Err("Select a rectangular range and one heading edge.".into());
+        }
+        self.check_editable(a.sheet, a.r2, a.c2)?;
+        let horizontal = side < 2;
+        if (horizontal && a.r1 == a.r2) || (!horizontal && a.c1 == a.c2) {
+            return Err("Include both headings and data in the selection.".into());
+        }
+        let count = if horizontal {a.c2-a.c1+1} else {a.r2-a.r1+1};
+        if count > 1024 { return Err("Choose at most 1,024 headings at once.".into()); }
+        let mut names = Vec::new();
+        let mut seen = BTreeSet::new();
+        for i in 0..count {
+            let (r,c,range) = match side {
+                0 => (a.r1, a.c1+i, Area{r1:a.r1+1, c1:a.c1+i, c2:a.c1+i, ..a}),
+                1 => (a.r2, a.c1+i, Area{r2:a.r2-1, c1:a.c1+i, c2:a.c1+i, ..a}),
+                2 => (a.r1+i, a.c1, Area{c1:a.c1+1, r1:a.r1+i, r2:a.r1+i, ..a}),
+                _ => (a.r1+i, a.c2, Area{c2:a.c2-1, r1:a.r1+i, r2:a.r1+i, ..a}),
+            };
+            let label = match self.value_at(a.sheet,r,c) {
+                Value::Empty => continue,
+                Value::Text(label) if label.trim().is_empty() => continue,
+                Value::Text(label) => label,
+                _ => return Err(format!("Use text for the heading at {}{}.",formula::col_name(c),r+1)),
+            };
+            let mut name: String = label.chars().map(|ch| if ch.is_alphanumeric() {ch} else {'_'}).collect();
+            if name.starts_with(char::is_numeric) || formula::parse_cell(&name).is_some() {name.insert(0,'_');}
+            let key = self.check_range_name(&name)?;
+            if !seen.insert(key.clone()) {return Err(format!("More than one heading gives the name {name}."));}
+            if self.name_index.contains_key(&key) {return Err(format!("{name} already exists. Rename the heading first."));}
+            names.push((name,range));
+        }
+        if names.is_empty() {return Err("No text headings found on this edge.".into());}
+        Ok(names)
+    }
+
+    pub fn create_heading_names(&mut self, a: Area, side: u32) -> Result<usize, String> {
+        let names: Vec<_> = self.heading_names(a,side)?.into_iter().map(|(name,range)| {
+            let edited = self.edited_names.contains(&name.to_uppercase());
+            (name,range,edited)
+        }).collect();
+        let count = self.apply_heading_names(&names,false);
+        self.undo.push(Step::HeadingNames {names, remove:true});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(count)
+    }
+
+    fn apply_heading_names(&mut self, names:&[(String,Area,bool)], remove:bool) -> usize {
+        if remove {
+            let keys: BTreeSet<_> = names.iter().map(|(name,_,_)|name.to_uppercase()).collect();
+            self.names.retain(|(name,_)| !keys.contains(&name.to_uppercase()));
+            for (name,_,edited) in names {
+                let key = name.to_uppercase();
+                self.name_index.remove(&key);
+                if !edited {self.edited_names.remove(&key);}
+            }
+        } else {
+            for (name,range,_) in names {
+                self.define_name(name,*range);
+                self.edited_names.insert(name.to_uppercase());
+            }
+        }
+        self.rebind_names()
+    }
+
+    // Change a workbook-scoped rectangle. Expressions and sheet-local names
+    // remain in their original package and cannot be mistaken for these.
+    pub fn set_range_name(&mut self, name: &str, next: Option<Area>) -> Result<usize,String> {
+        let key = self.check_range_name(name)?;
         let before = self.named(name);
         if before.is_none() && next.is_none() { return Err("Choose an existing range name.".into()); }
         for area in before.into_iter().chain(next) {
@@ -1917,6 +1992,10 @@ impl Workbook {
         self.names.retain(|(n,_)| n.to_uppercase()!=key);
         self.name_index.remove(&key);
         if let Some(range)=next { self.define_name(name,range); }
+        self.rebind_names()
+    }
+
+    fn rebind_names(&mut self) -> usize {
         for i in 0..self.formulas.len() {
             if self.formulas[i].live {
                 let missing = self.has_undefined_name(&self.formulas[i].expr);
@@ -4344,6 +4423,10 @@ impl Workbook {
                 self.swap_shifted_names(&mut saved);
                 self.rebuild_deps();
                 (Step::ShiftNames(saved),self.recalc_moved())
+            }
+            Step::HeadingNames {names,remove} => {
+                let n = self.apply_heading_names(&names,remove);
+                (Step::HeadingNames {names,remove:!remove},n)
             }
             Step::RangeName { name,previous,changed } => {
                 let current=self.named(&name);

@@ -2183,6 +2183,68 @@
     rangeDialog.showModal();
     $('rangeLabel').focus();
   }
+  const headingDialog = $('headingDialog');
+  let headingTicket = 0;
+  $('fromHeadings').onclick = () => {
+    const { r1,c1,r2,c2 } = box();
+    const owner = sheet, version = documentVersion;
+    const edge = $('headingEdge'), apply = $('headingApply'), status = $('headingStatus');
+    const request = commit => call('wb_heading_names',owner,r1,c1,r2,c2,Number(edge.value),Number(commit));
+    const current = () => headingDialog.open && sheet === owner && version === documentVersion;
+    async function preview() {
+      const ticket = ++headingTicket;
+      apply.disabled = true;
+      status.textContent = 'Checking the selection…';
+      $('headingRows').replaceChildren();
+      const reply = await request(false);
+      if (!current() || ticket !== headingTicket) return;
+      status.toggleAttribute('data-error', reply.result < 0);
+      if (reply.result < 0) { status.textContent = reply.text; return; }
+      const names = JSON.parse(reply.text);
+      const rows = document.createDocumentFragment();
+      for (const [name,r,c,lastRow,lastCol] of names) {
+        const row = document.createElement('tr');
+        const first = cellLabel(r,c), end = cellLabel(lastRow,lastCol);
+        for (const text of [name, first === end ? first : first + ':' + end]) {
+          const cell = document.createElement('td');
+          cell.textContent = text;
+          row.append(cell);
+        }
+        rows.append(row);
+      }
+      $('headingRows').replaceChildren(rows);
+      status.textContent = names.length === 1 ? '1 name ready' : int(names.length) + ' names ready';
+      apply.disabled = false;
+    }
+    rangeDialog.close();
+    $('headingSource').textContent = traceAddress([owner,r1,c1,r2,c2]);
+    edge.value = r1 === r2 ? '2' : '0';
+    edge.onchange = preview;
+    $('headingForm').onsubmit = async event => {
+      event.preventDefault();
+      if (!current() || apply.disabled) return;
+      apply.disabled = edge.disabled = true;
+      try {
+        const reply = await request(true);
+        if (!current()) return;
+        if (reply.result < 0) {
+          status.dataset.error = '';
+          status.textContent = reply.text;
+          return;
+        }
+        const count = $('headingRows').childElementCount;
+        headingDialog.close();
+        await refresh();
+        say('Created ' + int(count) + (count === 1 ? ' name.' : ' names.') + ' Recalculated ' + int(reply.result) + ' formulas.');
+        scroller.focus();
+      } finally { edge.disabled = false; }
+    };
+    headingDialog.showModal();
+    edge.focus();
+    preview();
+  };
+  $('headingClose').onclick = () => headingDialog.close();
+  headingDialog.onclose = () => { headingTicket++; scroller.focus(); };
   $('rangeNames').onclick = openNames;
   rangeChoice.onchange = selectRangeName;
   $('rangeClose').onclick = () => rangeDialog.close();

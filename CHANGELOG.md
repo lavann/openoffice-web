@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Create names from headings](calc/README.md#create-names-from-headings)
+  on any edge of a selection. Preview the ranges and undo the batch in one step.
 - [Copy cells with validation](calc/README.md#copy-cells-with-validation)
   after checking the incoming data against the previous destination rules.
 - [Cut cells with validation](calc/README.md#cut-cells-with-validation)

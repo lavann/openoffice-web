@@ -8012,3 +8012,45 @@ fn filtered_copy_preserves_the_rule_on_a_hidden_destination() {
     assert!(wb.copy_range(ar("A1:A2"),ar("C1048576:C1048576")).is_err());
     assert_eq!(history,wb.history());
 }
+
+#[test]
+fn heading_names_bind_dependants_in_one_step_and_round_trip() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","Unit Cost"),("B1","A1"),("D1","2026 year"),("A2","4"),("A3","7"),
+                  ("F1","=SUM(Unit_Cost)")] {set(&mut wb,a,v);}
+    let before=wb.history();
+    let plan=wb.heading_names(ar("A1:D3"),0).unwrap();
+    assert_eq!(plan.len(),3);
+    assert_eq!(plan[1].0,"_A1");
+    assert_eq!(plan[2].0,"_2026_year");
+    assert_eq!(wb.history(),before);
+    wb.create_heading_names(ar("A1:D3"),0).unwrap();
+    assert_eq!(show(&wb,"F1"),"11");
+    assert_eq!(wb.history().0,before.0+1);
+    assert_eq!(wb.named("Unit_Cost"),Some(ar("A2:A3")));
+    assert!(wb.create_heading_names(ar("A1:B3"),0).is_err());
+    wb.undo().unwrap();
+    assert!(wb.named("Unit_Cost").is_none());
+    assert_eq!(show(&wb,"F1"),"#NAME?");
+    wb.redo().unwrap();
+    let mut loaded=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut loaded,"A3","12");
+    assert_eq!(show(&loaded,"F1"),"16");
+}
+
+#[test]
+fn headings_on_other_edges_and_collisions_are_checked_before_writes() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"B2","North");
+    set(&mut wb,"B3","north");
+    let before=wb.history();
+    assert!(wb.create_heading_names(ar("B2:D3"),2).is_err());
+    assert_eq!(wb.history(),before);
+    assert!(wb.named("North").is_none());
+    set(&mut wb,"B3","South");
+    assert_eq!(wb.heading_names(ar("B2:D3"),2).unwrap()[1].1,ar("C3:D3"));
+    assert_eq!(wb.heading_names(ar("A2:B3"),3).unwrap()[0].1,ar("A2:A2"));
+    assert_eq!(wb.heading_names(ar("B1:B2"),1).unwrap()[0].1,ar("B1:B1"));
+    assert!(wb.heading_names(ar("B2:B2"),1).is_err());
+    assert!(wb.heading_names(ar("C1:D3"),0).is_err());
+}
