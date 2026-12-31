@@ -919,6 +919,14 @@ select an existing reference in the formula bar and drag a replacement.
 The purple outline shows the current operand. Your formula stays in its
 original cell. Escape discards the draft.
 
+## Focus the address or formula bar
+
+From the grid, press **Ctrl+Shift+F5** to select the name box. Type
+a cell or range address and press Enter. **Ctrl+Shift+F2** puts the
+cursor at the end of the current cell's formula or value. Edit the line
+and press Enter to accept or Escape to cancel. **Ctrl+F2** still opens
+the function picker. Some browsers reserve keyboard shortcuts.
+
 ## Cycle reference anchors
 
 While editing a formula, place the cursor in a reference or select a
