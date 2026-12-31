@@ -2295,6 +2295,78 @@
     showActive();
     requestDraw();
   }
+  async function openNavigator() {
+    const version=documentVersion;
+    await finishEdit();
+    if (version!==documentVersion || editing) return;
+    const dialog=$('navDialog'), list=$('navResults'), search=$('navSearch');
+    const items=[];
+    function add(category,label,source,r,c,r2=r,c2=c) {
+      if (!visibleTab(info.sheets[source])) return;
+      const target=r==null ? null : {source,r,c,height:r2-r+1,width:c2-c+1};
+      const location=target ? ' · '+info.sheets[source].name+' · '+cellLabel(r,c)+
+        (r!==r2 || c!==c2 ? ':'+cellLabel(r2,c2) : '') : '';
+      items.push({category, label:label+location, source, target});
+    }
+    info.sheets.forEach((s,i)=>add('Sheets',s.name,i));
+    for (const [name,...area] of info.namedRanges||[]) add('Names',name,...area);
+    let skipped=0;
+    info.sheets.forEach((item,i)=>{
+      if (!visibleTab(item)) return;
+      try {
+        savedPrintAreas(i).forEach(({r1,c1,r2,c2},j)=>add('Print ranges','Range '+(j+1),i,r1,c1,r2,c2));
+      } catch { skipped++; }
+    });
+    function update() {
+      const match=search.value.toLowerCase().trim();
+      list.replaceChildren();
+      let group, count=0;
+      items.forEach(({category,label},i)=>{
+        if (!(category+' '+label).toLowerCase().includes(match)) return;
+        count++;
+        if (count>500) return;
+        if (group?.label!==category) {
+          group=document.createElement('optgroup');
+          group.label=category;
+          list.append(group);
+        }
+        group.append(new Option(label,String(i)));
+      });
+      list.selectedIndex=count?0:-1;
+      $('navGo').disabled=!count;
+      $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
+        int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'');
+    }
+    search.value='';
+    search.oninput=update;
+    search.onkeydown=event=>{
+      if (event.key==='ArrowDown' && list.options.length) { event.preventDefault(); list.focus(); }
+    };
+    list.ondblclick=()=>$('navGo').click();
+    list.onkeydown=event=>{
+      if (event.key==='Enter') { event.preventDefault(); $('navGo').click(); }
+    };
+    $('navCancel').onclick=()=>dialog.close();
+    $('navForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (version!==documentVersion || list.selectedIndex<0) return;
+      const item=items[Number(list.value)];
+      dialog.close();
+      await activateSheet(item.source);
+      if (version!==documentVersion || sheet!==item.source) return;
+      if (item.target) await jumpToName(item.target);
+      say('Navigated to '+item.label+'.');
+    };
+    update();
+    dialog.showModal();
+    search.focus();
+  }
+  $('openNavigator').onclick=()=>{
+    $('tabsDialog').close();
+    openNavigator();
+  };
+  $('navDialog').addEventListener('close',()=>{if (!editing) scroller.focus();});
+
   function selectRangeName() {
     const value = rangeChoice.value;
     const range = info.namedRangeIndex.get(value.toUpperCase());
@@ -3349,6 +3421,11 @@
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (e.key==='F5' && !ctrl && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      openNavigator();
+      return;
+    }
     if (ctrl && !e.altKey && !e.shiftKey && (e.key==='/' || e.key==='Divide')) {
       e.preventDefault();
       selectMatrix();

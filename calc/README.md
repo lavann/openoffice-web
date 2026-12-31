@@ -342,6 +342,14 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Find a worksheet or range
+
+Press **F5** from the grid or choose **Sheets → Navigator**. Search for a
+worksheet, workbook range name or saved print range. Press Down to focus
+the list, then Enter to go to that item. The grid receives focus and
+range targets are selected. Navigating clears a worksheet group.
+Hidden and scenario tabs are omitted. The list shows the first 500 matches.
+
 ## Print separate ranges on a worksheet
 
 Select the first rectangle, open **Print** and choose **Set selection as

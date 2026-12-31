@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ydwcAqDUBkQ0xu22Jyt/xAQ4t+glaEYShtII69Zr6sw=' 'wasm-unsafe-eval'; style-src 'sha256-Fdomw0v2RlvVomp6wHmVb3dw+TWrbK9u74kmnJ+yfDs='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-F/3OgHIhL40WQ+c1h38gsL7k5JmcHw5Nxz9Hqm3BnR4=' 'wasm-unsafe-eval'; style-src 'sha256-f9301MnJ41zTRvDpe7bSTvAlcvDGGXCT5AtEDjFCd9s='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -341,6 +341,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #tabs button.group-tab { background:#d8eee4; color:#124b36; border-color:#6eac93; }
 #tabs button.group-tab.active { background:white; border-top:3px solid #196247; }
 #tabs .group-tab::before { content:'✓ '; }
+#navDialog { width:min(29rem,94vw); }
+#navForm > label { display:block; margin-top:10px; margin-bottom:4px; }
+#navSearch, #navResults { box-sizing:border-box; width:100%; max-width:100%; }
+#navResults { height:min(15rem,38dvh); padding:4px; }
+#navResults option { padding:5px; }
+#navStatus { min-height:1.3em; }
 #pickTabs { width:min(25rem,94vw); }
 #pickList { max-height:35dvh; overflow:auto; margin-bottom:10px; }
 #pickList label { display:flex; gap:6px; align-items:center; overflow-wrap:anywhere; padding:4px; }
@@ -1779,6 +1785,18 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="navDialog" aria-labelledby="navTitle">
+  <form id="navForm">
+    <h2 id="navTitle">Navigator</h2>
+    <label for="navSearch">Search this workbook</label>
+    <input type="search" id="navSearch" placeholder="Sheet, name or range" autocomplete="off">
+    <label for="navResults">Destinations</label>
+    <select id="navResults" size="9"></select>
+    <p role="status" id="navStatus"></p>
+    <footer><button type="button" id="navCancel">Cancel</button>
+      <button type="submit" id="navGo" class="primary">Go to</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="pickTabs" aria-labelledby="pickTitle">
   <form id="pickForm">
     <h2 id="pickTitle">Select sheets</h2>
@@ -1796,6 +1814,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 <dialog class="author" id="tabsDialog" aria-labelledby="tabsTitle">
   <form id="tabsForm">
     <h2 id="tabsTitle">Worksheet tabs</h2>
+    <button type="button" id="openNavigator" aria-haspopup="dialog" aria-keyshortcuts="F5">Navigator…</button>
     <button type="button" id="selectTabs" aria-haspopup="dialog">Select sheets…</button>
     <label for="tabChoice">Worksheet</label>
     <select id="tabChoice" aria-label="Worksheet visibility"></select>
@@ -7476,6 +7495,78 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     showActive();
     requestDraw();
   }
+  async function openNavigator() {
+    const version=documentVersion;
+    await finishEdit();
+    if (version!==documentVersion || editing) return;
+    const dialog=$('navDialog'), list=$('navResults'), search=$('navSearch');
+    const items=[];
+    function add(category,label,source,r,c,r2=r,c2=c) {
+      if (!visibleTab(info.sheets[source])) return;
+      const target=r==null ? null : {source,r,c,height:r2-r+1,width:c2-c+1};
+      const location=target ? ' · '+info.sheets[source].name+' · '+cellLabel(r,c)+
+        (r!==r2 || c!==c2 ? ':'+cellLabel(r2,c2) : '') : '';
+      items.push({category, label:label+location, source, target});
+    }
+    info.sheets.forEach((s,i)=>add('Sheets',s.name,i));
+    for (const [name,...area] of info.namedRanges||[]) add('Names',name,...area);
+    let skipped=0;
+    info.sheets.forEach((item,i)=>{
+      if (!visibleTab(item)) return;
+      try {
+        savedPrintAreas(i).forEach(({r1,c1,r2,c2},j)=>add('Print ranges','Range '+(j+1),i,r1,c1,r2,c2));
+      } catch { skipped++; }
+    });
+    function update() {
+      const match=search.value.toLowerCase().trim();
+      list.replaceChildren();
+      let group, count=0;
+      items.forEach(({category,label},i)=>{
+        if (!(category+' '+label).toLowerCase().includes(match)) return;
+        count++;
+        if (count>500) return;
+        if (group?.label!==category) {
+          group=document.createElement('optgroup');
+          group.label=category;
+          list.append(group);
+        }
+        group.append(new Option(label,String(i)));
+      });
+      list.selectedIndex=count?0:-1;
+      $('navGo').disabled=!count;
+      $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
+        int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'');
+    }
+    search.value='';
+    search.oninput=update;
+    search.onkeydown=event=>{
+      if (event.key==='ArrowDown' && list.options.length) { event.preventDefault(); list.focus(); }
+    };
+    list.ondblclick=()=>$('navGo').click();
+    list.onkeydown=event=>{
+      if (event.key==='Enter') { event.preventDefault(); $('navGo').click(); }
+    };
+    $('navCancel').onclick=()=>dialog.close();
+    $('navForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (version!==documentVersion || list.selectedIndex<0) return;
+      const item=items[Number(list.value)];
+      dialog.close();
+      await activateSheet(item.source);
+      if (version!==documentVersion || sheet!==item.source) return;
+      if (item.target) await jumpToName(item.target);
+      say('Navigated to '+item.label+'.');
+    };
+    update();
+    dialog.showModal();
+    search.focus();
+  }
+  $('openNavigator').onclick=()=>{
+    $('tabsDialog').close();
+    openNavigator();
+  };
+  $('navDialog').addEventListener('close',()=>{if (!editing) scroller.focus();});
+
   function selectRangeName() {
     const value = rangeChoice.value;
     const range = info.namedRangeIndex.get(value.toUpperCase());
@@ -8530,6 +8621,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (e.key==='F5' && !ctrl && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      openNavigator();
+      return;
+    }
     if (ctrl && !e.altKey && !e.shiftKey && (e.key==='/' || e.key==='Divide')) {
       e.preventDefault();
       selectMatrix();
