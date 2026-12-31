@@ -7288,3 +7288,29 @@ fn choose_matrix_selects_only_the_requested_cell_or_branch() {
     assert!(matches!(saved.value_at(0,1,2),Value::Err(_)));
     assert_eq!(show(&saved,"C1"),"East");
 }
+
+#[test]
+fn order_statistics_accept_selector_arrays_without_slicing_the_population() {
+    let mut wb=Workbook::new();
+    for (i,v) in ["40","10","30","50","20"].iter().enumerate(){
+        wb.set_input(0,i as u32,0,v).unwrap();
+    }
+    for (i,v) in ["1","2","3","4"].iter().enumerate(){
+        wb.set_input(0,i as u32,1,v).unwrap();
+    }
+    for (col,f) in ["=LARGE(A1:A5;B1:B4)","=SMALL(A1:A5;B1:B4)","=QUARTILE(A1:A5;B1:B4)",
+                    "=PERCENTILE(A1:A5;B1:B4/4)","=PERCENTRANK(A1:A5;B1:B4*10)"].iter().enumerate(){
+        wb.fill_matrix(0,0,col as u32+2,f).unwrap();
+    }
+    for (a,v) in [("C1","50"),("D2","20"),("E4","50"),("F3","40"),("G2","0.25")] {
+        assert_eq!(show(&wb,a),v,"{a}");
+    }
+    set(&mut wb,"B2","9");
+    assert!(matches!(wb.value_at(0,1,2),Value::Err(_)));
+    assert_eq!(show(&wb,"C3"),"30");
+    wb.undo().unwrap();
+    let mut saved=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut saved,"A4","90");
+    assert_eq!(show(&saved,"C1"),"90");
+    assert_eq!(show(&saved,"F4"),"90");
+}

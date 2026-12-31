@@ -422,6 +422,13 @@ Enter `=CHOOSE(A1:A4;B1:B4;"Later";"Hold")` with **Ctrl+Shift+Enter**.
 A row with 1 in column A uses its own value in B. The rows with 2 and 3
 show Later and Hold. Changing the selector updates that row.
 
+## Compare several percentiles
+
+Put numbers in A1:A5 and the selectors 1, 2, 3 and 4 in B1:B4.
+Enter `=QUARTILE(A1:A5;B1:B4)` in a blank cell with **Ctrl+Shift+Enter**.
+The four results use the same five inputs. `LARGE`, `SMALL`, `PERCENTILE`
+and `PERCENTRANK` also accept an array as the second argument.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a

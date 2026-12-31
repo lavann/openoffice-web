@@ -597,6 +597,32 @@ fn working_days_between(first: i64, last: i64, holidays: &[i64]) -> i64 {
     weekday_count - (high - low) as i64
 }
 
+// The population is fixed for every selector. Callers sort it once.
+fn ordered_sample(function:F, data:&[f64], selector:f64) -> Result<f64,u16> {
+    if matches!(function,F::Small | F::Large) {
+        let k=selector.floor();
+        if k<1.0 || k>data.len() as f64 {return Err(err::ILLEGAL_ARGUMENT);}
+        let i=k as usize-1;
+        return Ok(if function==F::Small {data[i]} else {data[data.len()-1-i]});
+    }
+    if data.is_empty() {return Err(err::NO_VALUE);}
+    let last=data.len()-1;
+    if function==F::PercentRank {
+        if selector<data[0] || selector>data[last] {return Err(err::NO_VALUE);}
+        if last==0 {return Ok(1.0);}
+        let i=data.partition_point(|&x|x<selector);
+        let rank=if data[i]==selector {i as f64} else {
+            (i-1) as f64 + (selector-data[i-1])/(data[i]-data[i-1])
+        };
+        return Ok(rank/last as f64);
+    }
+    let fraction=if function==F::Quartile {selector.floor()/4.0} else {selector};
+    if !(0.0..=1.0).contains(&fraction) {return Err(err::ILLEGAL_ARGUMENT);}
+    let position=fraction*last as f64;
+    let left=position.floor() as usize;
+    finite(data[left]+position.fract()*(data[position.ceil() as usize]-data[left]))
+}
+
 fn matrix_item(values: &[Vec<Value>], row: usize, col: usize) -> Value {
     matrix_value_at(values, row, col).cloned().unwrap_or(Value::Err(err::NA))
 }
@@ -1666,6 +1692,7 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
+            | Expr::Func(F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank, _)
             | Expr::Func(F::If | F::Choose | F::Index | F::Indirect | F::Offset | F::CountIf | F::SumIf |
                 F::AverageIf | F::CountIfs | F::SumIfs | F::AverageIfs, _) => true,
             Expr::Func(function, _) => Self::array_cell_arity(*function).is_some()
@@ -1842,6 +1869,19 @@ impl<'a> Ctx<'a> {
 
     pub(crate) fn native_matrix(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
         if let Expr::Func(function, args) = expr {
+            if matches!(function,F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank) {
+                argc(args,2,2)?;
+                let mut data=self.nums(&args[..1])?;
+                data.sort_by(f64::total_cmp);
+                let mut keys=self.native_matrix(&args[1])?;
+                for key in keys.iter_mut().flatten() {
+                    *key=match self.to_num(key).and_then(|n|ordered_sample(*function,&data,n)) {
+                        Ok(result)=>Value::Num(result),
+                        Err(code)=>Value::Err(code),
+                    };
+                }
+                return Ok(keys);
+            }
             if matches!(function,F::CountIf|F::SumIf|F::AverageIf|F::CountIfs|F::SumIfs|F::AverageIfs) {
                 return self.native_criteria(*function,args);
             }
@@ -4029,27 +4069,13 @@ impl<'a> Ctx<'a> {
                 if data.is_empty() { return Err(err::NO_VALUE); }
                 data.sort_by(f64::total_cmp);
                 let t = self.num(&a[1])?;
-                let last = data.len()-1;
                 if f == TrimMean {
                     if !(0.0..1.0).contains(&t) { return Err(err::ILLEGAL_ARGUMENT); }
                     let skip = (data.len() as f64 * t / 2.0).floor() as usize;
                     let kept = &data[skip..data.len()-skip];
                     return num(kept.iter().sum::<f64>() / kept.len() as f64);
                 }
-                if f == PercentRank {
-                    if t < data[0] || t > data[last] { return Err(err::NO_VALUE); }
-                    if last == 0 { return num(1.0); }
-                    let i = data.partition_point(|&x| x < t);
-                    let rank = if data[i] == t { i as f64 } else {
-                        (i-1) as f64 + (t-data[i-1]) / (data[i]-data[i-1])
-                    };
-                    return num(rank / last as f64);
-                }
-                let p = if f == Quartile { t.floor()/4.0 } else { t };
-                if !(0.0..=1.0).contains(&p) { return Err(err::ILLEGAL_ARGUMENT); }
-                let pos = p * last as f64;
-                let i = pos.floor() as usize;
-                num(data[i] + pos.fract() * (data[pos.ceil() as usize] - data[i]))
+                num(ordered_sample(f,&data,t)?)
             }
             BinomDist | CritBinom | BinomialRange => {
                 let range=f==BinomialRange;
@@ -4491,13 +4517,9 @@ impl<'a> Ctx<'a> {
             Large | Small => {
                 argc(a, 2, 2)?;
                 let mut v = self.nums(&a[..1])?;
-                let k = self.num(&a[1])?.floor();
-                if k < 1.0 || k > v.len() as f64 {
-                    return Err(err::ILLEGAL_ARGUMENT);
-                }
-                v.sort_by(|x, y| x.partial_cmp(y).unwrap_or(Ordering::Equal));
-                let i = k as usize - 1;
-                num(if f == Small { v[i] } else { v[v.len() - 1 - i] })
+                let k = self.num(&a[1])?;
+                v.sort_by(f64::total_cmp);
+                num(ordered_sample(f,&v,k)?)
             }
             If => {
                 argc(a, 1, 3)?;
