@@ -953,6 +953,7 @@ enum Step {
     Comment { key: u64, before: Option<CommentEdit> },
     ShiftObjects { change:CellShift, charts:FxMap<String,ChartChanges>, pictures:BTreeMap<u64,Picture> },
     Chart { part: String, before: Option<ChartChanges> },
+    DetachPivot { key: String, old: Option<Box<PivotEdit>> },
     PivotName { key: String, before: Option<String> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
     Merge { redo: Option<(Area, bool)> },
@@ -1154,6 +1155,7 @@ pub struct Workbook {
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub(crate) dde_values: BTreeMap<(String,String,String,u8), Value>,
     pub(crate) pivot_lookups: Vec<(String,Area,[String;3])>,
+    pub(crate) detached_pivots: FxMap<String, ()>,
     pub(crate) pivot_names: FxMap<String, String>,
     pub(crate) resized_pivots: FxMap<String, PivotEdit>,
     pub(crate) imported_appearances: Vec<Option<ImportedAppearance>>,
@@ -1289,6 +1291,7 @@ impl Workbook {
             chart_changes: FxMap::default(),
             dde_values: BTreeMap::new(),
             pivot_lookups: Vec::new(),
+            detached_pivots: FxMap::default(),
             pivot_names: FxMap::default(),
             resized_pivots: FxMap::default(),
             imported_appearances: Vec::new(),
@@ -1576,6 +1579,17 @@ impl Workbook {
             std::mem::swap(&mut case.active, flag);
         }
         Ok(self.finish_changes(|changes| Step::Scenario { flags, changes }))
+    }
+
+    pub(crate) fn detach_pivot(&mut self, sheet:u16, key:&str) -> Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        if self.detached_pivots.contains_key(key) {return Err("This report is already detached.".into());}
+        let old=self.resized_pivots.remove(key).map(Box::new);
+        self.detached_pivots.insert(key.to_owned(),());
+        self.undo.push(Step::DetachPivot {key:key.to_owned(),old});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(1)
     }
 
     pub(crate) fn set_pivot_name(&mut self, sheet:u16, key:&str, title:&str) -> Result<usize,String> {
@@ -4120,6 +4134,16 @@ impl Workbook {
                     None => self.comments.remove(&key),
                 };
                 (Step::Comment { key, before: previous }, 0)
+            }
+            Step::DetachPivot{key,old}=>{
+                let inverse=if self.detached_pivots.remove(&key).is_some(){
+                    if let Some(edit)=old {self.resized_pivots.insert(key.clone(),*edit);}
+                    None
+                } else {
+                    self.detached_pivots.insert(key.clone(),());
+                    self.resized_pivots.remove(&key).map(Box::new)
+                };
+                (Step::DetachPivot{key,old:inverse},1)
             }
             Step::PivotName{key,before}=>{
                 let previous=match before {

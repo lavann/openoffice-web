@@ -827,6 +827,12 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!(",{groups:?}]"));
         }
         s.push(']');
+        s.push_str(",\"detachedPivots\":[");
+        for (i,name) in wb.detached_pivots.keys().enumerate() {
+            if i>0 {s.push(',');}
+            json_string(name,&mut s);
+        }
+        s.push(']');
         s.push_str(",\"pivotNames\":[");
         for (i,(name,title)) in wb.pivot_names.iter().enumerate() {
             if i>0 {s.push(',');}
@@ -3082,6 +3088,15 @@ pub unsafe extern "C" fn wb_rename_pivot(ptr:*const u8,len:usize)->i32 {
     count_or_error(ORIGINAL.with(|o| WB.with(|w| {
         let (key,title)=input(ptr,len).split_once('\0').ok_or("Choose a pivot name.")?;
         ods::rename_pivot(o.borrow().as_ref(),&mut w.borrow_mut(),key,title.trim())
+    })))
+}
+
+/// # Safety
+/// The input contains the existing pivot name as len readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_detach_pivot(ptr:*const u8,len:usize) -> i32 {
+    count_or_error(ORIGINAL.with(|o| WB.with(|w| {
+        ods::detach_pivot(o.borrow().as_ref(),&mut w.borrow_mut(),input(ptr,len))
     })))
 }
 
