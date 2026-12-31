@@ -486,6 +486,8 @@
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">
   <form id="viewForm">
     <h2 id="viewTitle">Worksheet display</h2>
+    <button id="fullView" type="button" aria-keyshortcuts="Control+Shift+J">Full screen</button>
+    <p id="fullNote">Hide the toolbar and give the sheet more room. Press Esc to leave full screen.</p>
     <label>Visible bars
       <select id="visibleBars" aria-label="Visible bars">
         <option value="both">Formula and status bars</option>
@@ -1663,6 +1665,7 @@
   </div>
 </dialog>
 <div id="sheetStrip">
+  <button type="button" id="leaveFull" hidden aria-label="Exit full screen" title="Exit full screen (Esc)">Exit full screen</button>
   <nav id="tabs" aria-label="Sheets"></nav>
   <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" aria-description="Select sheets, set tab colours or change visibility" hidden>Sheets…</button>
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>

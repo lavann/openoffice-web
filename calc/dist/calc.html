@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-0Mm/5HuJLy6swDH9v3I4rAMs8vLSJwwS3th+p7yrVr8=' 'wasm-unsafe-eval'; style-src 'sha256-f9301MnJ41zTRvDpe7bSTvAlcvDGGXCT5AtEDjFCd9s='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Kv4jY/GiHE+XQqzCvqyRkRFpuarjd6imdknkN0CU3eA=' 'wasm-unsafe-eval'; style-src 'sha256-ANfRb+TpAjXigxsTLimLK6h5CiYdKSL2v/qADQK8dFg='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -332,6 +332,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   color:#513a0e; background:#fff4d6; border-bottom:1px solid #deb968; font-size:12px;
 }
 #groupEntry button { flex:none; padding:2px 7px; background:#fff; border-color:#b5944c; }
+html:fullscreen #bar { display:none; }
+#leaveFull { flex:none; color:#fff; background:#195a42; border:1px solid #103c2c; border-radius:0; }
+@media(max-width:570px) {
+  #leaveFull { max-width:76px; padding:2px 5px; white-space:normal; }
+}
 #sheetStrip { display:flex; align-items:stretch; background:#f5f5f5; }
 #sheetStrip #tabs { flex:1; min-width:0; }
 #tabColours { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:12px 0; border:1px solid #d6e0d9; border-radius:6px; }
@@ -1344,6 +1349,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">
   <form id="viewForm">
     <h2 id="viewTitle">Worksheet display</h2>
+    <button id="fullView" type="button" aria-keyshortcuts="Control+Shift+J">Full screen</button>
+    <p id="fullNote">Hide the toolbar and give the sheet more room. Press Esc to leave full screen.</p>
     <label>Visible bars
       <select id="visibleBars" aria-label="Visible bars">
         <option value="both">Formula and status bars</option>
@@ -2521,6 +2528,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   </div>
 </dialog>
 <div id="sheetStrip">
+  <button type="button" id="leaveFull" hidden aria-label="Exit full screen" title="Exit full screen (Esc)">Exit full screen</button>
   <nav id="tabs" aria-label="Sheets"></nav>
   <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" aria-description="Select sheets, set tab colours or change visibility" hidden>Sheets…</button>
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
@@ -5750,9 +5758,42 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   $('tabViewOptions').onclick=()=>$('viewOptions').click();
   const viewDialog = $('viewDialog');
+  const inFullView=()=>document.fullscreenElement===document.documentElement;
+  function fullViewControls() {
+    const active=inFullView();
+    $('leaveFull').hidden=!active;
+    $('fullView').textContent=active?'Exit full screen':'Full screen';
+    $('fullView').disabled=!active && !document.fullscreenEnabled;
+    $('fullNote').textContent=active?'Use Esc or Exit full screen to restore the toolbar.':
+      document.fullscreenEnabled?'Hide the toolbar and give the sheet more room. Press Esc to leave full screen.':
+      'This browser does not allow full screen here.';
+  }
+  async function toggleFullView() {
+    if (editing || !info) return;
+    if (viewDialog.open) viewDialog.close();
+    try {
+      if (inFullView()) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      say('The browser could not switch full screen. Check your browser settings.',true);
+    }
+    fullViewControls();
+    if (!editing && (document.activeElement===document.body || document.activeElement===$('leaveFull'))) scroller.focus();
+  }
+  $('fullView').onclick=$('leaveFull').onclick=toggleFullView;
+  document.addEventListener('fullscreenchange',()=>{
+    fullViewControls();
+    if (info) {
+      layout();
+      ensureVisible(sel.r,sel.c);
+      // A late browser event must not pull focus out of a new edit.
+      if (!editing && document.activeElement===document.body && !document.querySelector('dialog[open]')) scroller.focus();
+    }
+  });
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
+    fullViewControls();
     const hasStatus=$('tabViewOptions').hidden;
     $('visibleBars').value=$('fbar').hidden ? (hasStatus?'status':'none') : (hasStatus?'both':'formula');
     $('showHeaders').checked = !!headH;
@@ -8630,6 +8671,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase()==='j') {
+      e.preventDefault();
+      toggleFullView();
+      return;
+    }
     if (e.key==='F5' && !ctrl && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       openNavigator();
@@ -8680,7 +8726,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
       e.preventDefault();
-      const regions = [scroller, $('tabs').querySelector('.active'), $('new'), !$('fbar').hidden && nameBox].filter(Boolean);
+      const regions = [scroller, $('tabs').querySelector('.active'), inFullView() ? $('leaveFull') : $('new'), !$('fbar').hidden && nameBox].filter(Boolean);
       const current = el?.closest('#tabs') ? 1 : el?.closest('#toolStrip') ? 2 : regions.indexOf(el);
       regions[(current + (e.shiftKey ? -1 : 1) + regions.length) % regions.length].focus();
       return;

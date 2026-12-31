@@ -325,6 +325,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   color:#513a0e; background:#fff4d6; border-bottom:1px solid #deb968; font-size:12px;
 }
 #groupEntry button { flex:none; padding:2px 7px; background:#fff; border-color:#b5944c; }
+html:fullscreen #bar { display:none; }
+#leaveFull { flex:none; color:#fff; background:#195a42; border:1px solid #103c2c; border-radius:0; }
+@media(max-width:570px) {
+  #leaveFull { max-width:76px; padding:2px 5px; white-space:normal; }
+}
 #sheetStrip { display:flex; align-items:stretch; background:#f5f5f5; }
 #sheetStrip #tabs { flex:1; min-width:0; }
 #tabColours { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:12px 0; border:1px solid #d6e0d9; border-radius:6px; }
