@@ -382,6 +382,12 @@ pages keep their original order and numbering. Omitted pages and their
 content streams are removed from the file. The options apply only to
 this download.
 
+To see manual page breaks as you edit, choose **View → Worksheet view
+→ Manual page breaks**. Dashed blue lines mark each boundary. The active
+cell description includes breaks before its row or column. Choose
+**Normal** to hide the lines. New workbooks and reopened files use
+Normal. This view excludes automatic printer breaks and dragging.
+
 Use **Print → Page setup** to save A4, Letter or Legal paper,
 orientation, margins, scale and page order on the active worksheet.
 Sheets sharing the original page style keep their settings. Undo restores

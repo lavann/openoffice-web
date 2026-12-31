@@ -10,9 +10,9 @@ The original 80 examples cover important journeys. They do not cover every menu,
 
 | State | Commands | How to read the result |
 | --- | ---: | --- |
-| S | 90 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 134 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 402 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| P | 135 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 400 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -150,7 +150,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `InputLineVisible` |
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `StatusBarVisible` |
 | S | View | Enter full screen and return to the previous layout where the browser allows it | `app.js#toggleFullView` | `FullScreen` |
-| M | View | Visibility and window layout controls | — | `NormalViewMode` `Repaint` `SplitWindow` |
+| S | View | Return to the normal worksheet view after viewing manual breaks. | `index.html#pageView` | `NormalViewMode` |
+| M | View | Refresh and split window controls | — | `Repaint` `SplitWindow` |
 | P | View | Search sheets, workbook names, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
 | P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
@@ -158,7 +159,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Print | Insert or remove a manual break before a row or column inside the used area | `index.html#printBreaks` | `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` |
 | P | Print | Save millimetre margins and percentage scale per sheet and reuse them in PDF options. Fit-to-page modes remain open. | `index.html#pdfLayout` | `Margins` `ScalingFactor` |
 | P | Print | Set paper, orientation, margins, percentage scale and page order on the active sheet. Custom paper and shared style editing remain open. | `index.html#printSetup` | `PageFormatDialog` |
-| M | Print | Headers and page break view | — | `EditHeaderAndFooter` `PagebreakMode` |
+| P | Print | View and announce manual page breaks. Automatic breaks and dragging remain open. | `index.html#pageView` | `PagebreakMode` |
+| M | Print | Headers and footers | — | `EditHeaderAndFooter` |
 | P | Print | Navigate manual preview sections. A section may include several physical pages. | `app.js#choosePrintSection` | `FirstPage` `LastPage` `NextPage` `PreviousPage` |
 | P | Print | Direct searchable PDF of previewed cell values. Local Unicode labels and basic table layout. Complex scripts need checks. | `index.html#directPdf` | `ExportDirectToPDF` |
 | P | Print | Export selected PDF pages, paper, orientation, grid and labels. Advanced options remain. | `index.html#pdfOptions` | `ExportToPDF` |

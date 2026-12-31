@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - Shift local validation lists from each saved base cell for grouped entry and sheet fills. Preserve fixed rows and columns.
+- Show manual page breaks in the worksheet and announce their row and column boundaries in the active cell description.
 - Check text length across selected sheets when typing and when filling values into cells with Stop rules.
 - Evaluate grouped custom validation formulas against the proposed values on all selected sheets before writing.
 - Resolve Warning and Information messages for grouped numeric and list entries before committing any change.
