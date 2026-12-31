@@ -549,7 +549,7 @@ No sheet changes if one of these checks fails.
 
 For a grouped entry, Calc checks **Stop**, **Warning** and
 **Information** rules for whole or decimal
-numbers with fixed limits and for typed lists on every selected sheet.
+numbers with fixed or formula limits and for typed lists on every selected sheet.
 A Stop on any sheet blocks the whole edit. If only advisory checks
 fail, each prompt names its worksheet. Answer **Yes** to each one
 to accept the entry. **No** or Escape leaves every sheet unchanged.
@@ -557,6 +557,12 @@ Undo reverses the entire entry at once. For example, if one sheet accepts
 2–8 and another accepts whole numbers up to 5, entering 4 succeeds
 and entering 6 or 4.5 leaves every sheet unchanged. Use a single sheet
 for other rules or for entering formulas into validated cells.
+
+For a whole-number rule on A1:A5, try **Between** with **1** and
+**=MAX(2;B1)**. Group entry in A3 uses the B3 limit on each sheet.
+The check uses the proposed values together. An unsupported limit,
+missing origin or volatile calculation blocks the group entry. Fill
+across sheets still requires fixed numeric limits.
 
 For **Text length**, the group checks the length of the entered text,
 including spaces. OpenOffice counts UTF-16 units, so a supplementary
