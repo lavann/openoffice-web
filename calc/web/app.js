@@ -1413,6 +1413,46 @@
     return r < r1 || c < c1 || r > r2 || c > c2;
   }
 
+  // On protected sheets Tab visits unlocked inputs in row order. Compare
+  // runs, not cells. A repeated row can represent the entire sheet.
+  function tabInput(r,c,direction) {
+    const sheetInfo=info.sheets[sheet];
+    if (!sheetInfo.protected) return false;
+    const forward=direction>0;
+    const visible=new Int32Array(MAX_COL);
+    let column=-1;
+    for (let i=forward?MAX_COL-1:0; i>=0 && i<MAX_COL; i-=direction) {
+      if (W(i)) column=i;
+      visible[i]=column;
+    }
+    let best=null;
+    for (let pass=0;pass<2 && !best;pass++) {
+      const from=pass ? (forward?-1:MAX_ROW) : r;
+      for (const [r1,c1,r2,c2] of sheetInfo.unlocked || []) {
+        if (forward ? r2<from : r1>from) continue;
+        const edge=forward?c1:c2;
+        const first=visible[edge];
+        if (first<c1 || first>c2) continue;
+        let row=forward ? Math.max(from,r1) : Math.min(from,r2);
+        let col=first;
+        if (row===from) {
+          const start=forward?Math.max(c+1,c1):Math.min(c-1,c2);
+          const candidate=visible[start];
+          if (candidate>=c1 && candidate<=c2) col=candidate;
+          else row+=direction;
+        }
+        if (row<r1 || row>r2) continue;
+        if (!rowHeight(row)) { row=nextVisibleRow(row,direction); col=first; }
+        if (row<r1 || row>r2 || !rowHeight(row)) continue;
+        const index=row*MAX_COL+col;
+        if (!best || direction*(index-best.index)<0) best={row,col,index};
+      }
+    }
+    if (!best) say('No visible unlocked inputs on this sheet.',true);
+    else select(best.row,best.col,false,true);
+    return true;
+  }
+
   let speechTimer;
   let spokenSheet;
   let extraSpeech = false, openingCell = true;
@@ -2213,6 +2253,7 @@
     refresh();
     if (move) {
       const merge = mergeAt(r, c);
+      if (move[1] && tabInput(r,c,Math.sign(move[1]))) return;
       const column = c + (move[1] > 0 ? merge?.across || 1 : move[1]);
       select(r + (move[0] > 0 ? merge?.down || 1 : move[0]),
         move[1] ? visibleColumn(column, Math.sign(move[1])) : column, false, true);
@@ -2882,7 +2923,13 @@
       case 'Home': return go(ctrl ? 0 : r, visibleColumn(0, 1));
       case 'End': return go(ctrl ? Math.max(used.rows - 1, 0) : r, Math.max(used.cols - 1, 0));
       case 'Enter': e.preventDefault(); return select(e.shiftKey ? sel.r - 1 : below, sel.c, false, true);
-      case 'Tab': e.preventDefault(); return select(sel.r, visibleColumn(e.shiftKey ? sel.c - 1 : right, e.shiftKey ? -1 : 1), false, true);
+      case 'Tab': {
+        e.preventDefault();
+        const direction=e.shiftKey ? -1 : 1;
+        if (!tabInput(sel.r,sel.c,direction))
+          select(sel.r, visibleColumn(e.shiftKey ? sel.c - 1 : right,direction), false, true);
+        return;
+      }
       case 'F2': e.preventDefault(); return startEdit(null, false);
       case 'Delete': case 'Backspace': e.preventDefault(); return clearSelection();
     }
