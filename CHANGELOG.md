@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Download a searchable PDF offline](calc/README.md#download-a-pdf-offline) from the print preview, with repeated headings and manual section breaks.
 - [Navigate print preview](calc/README.md#navigate-print-preview) by worksheet and range, or step through manual sections.
 - [Insert and remove page breaks](calc/README.md#preview-saved-page-breaks) before rows and columns from Print. Save the boundaries in ODS.
 - [Preview manual ODS page breaks](calc/README.md#preview-saved-page-breaks) with repeated headings in the printed sections.
