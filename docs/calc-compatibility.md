@@ -145,8 +145,14 @@ large validity spans remain. This does not apply to Paste Special.
 
 [Dropdowns follow the source](../calc/README.md#keep-dropdowns-linked-after-cut)
 for supported absolute list addresses. The move can cross worksheets.
-Relative expressions, noncontiguous filtered destinations and other
-formula-based validation rules have separate limits.
+Relative expressions and other formula-based validation rules have
+separate limits.
+
+[Filtered moves](../calc/README.md#move-dropdown-sources-into-filtered-rows)
+can relocate supported absolute list sources as intact rectangles.
+A range spanning hidden output rows would also admit the hidden values,
+so that move is refused. Named, relative and indirect sources have their
+own limits.
 
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
