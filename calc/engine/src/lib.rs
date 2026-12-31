@@ -2956,7 +2956,15 @@ pub extern "C" fn wb_copy(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) {
         let wb = w.borrow();
         let Some(sh) = wb.sheets.get(a.sheet as usize) else { return };
         let (used_rows, used_cols) = sh.extent();
-        let (last_row, last_col) = (a.r2.min(used_rows.max(a.r1 + 1) - 1), a.c2.min(used_cols.max(a.c1 + 1) - 1));
+        // Match prepareCopy: trailing blank cells in an explicit rectangle
+        // can hold comments, validation or a format. Keep their TSV fields.
+        // Continue bounding complete lines and large selections by usage.
+        let exact = a.r2 < formula::MAX_ROW && a.c2 < formula::MAX_COL
+            && a.c2-a.c1+1 < formula::MAX_COL
+            && u64::from(a.r2-a.r1+1)*u64::from(a.c2-a.c1+1) <= 100_000;
+        let (last_row, last_col) = if exact { (a.r2,a.c2) } else {
+            (a.r2.min(used_rows.max(a.r1 + 1) - 1), a.c2.min(used_cols.max(a.c1 + 1) - 1))
+        };
         for r in a.r1..=last_row {
             for c in a.c1..=last_col {
                 if c > a.c1 {

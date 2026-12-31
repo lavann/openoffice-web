@@ -3436,7 +3436,11 @@
   async function prepareCopy() {
     const request = activeRequest;
     const b = box(), source = sheet, used = info.sheets[source];
-    const range = { ...b, r2: Math.min(b.r2, Math.max(used.rows - 1, b.r1)),
+    // Match wb_copy. A blank edge can carry a note or validation even
+    // when it lies outside the extent of the populated cells.
+    const width = b.c2 - b.c1 + 1;
+    const exact = width < MAX_COL && width * (b.r2 - b.r1 + 1) <= 100000;
+    const range = exact ? b : { ...b, r2: Math.min(b.r2, Math.max(used.rows - 1, b.r1)),
       c2: Math.min(b.c2, Math.max(used.cols - 1, b.c1)) };
     const filtered = info.gridFilters?.some(([index, , , active]) => index === source && active)
       || display?.sheets[source]?.rowStyles.some(run => run.filtered);

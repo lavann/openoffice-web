@@ -327,6 +327,17 @@ You can include blank cells or select an exact multiple of the source
 to make several copies. An empty source without a comment clears an old
 comment at the matching destination. Edit any copied comment independently.
 
+## Copy a range with blank edges
+
+If a selected rectangle ends in blank cells, **Copy** and **Cut** keep
+their place in the block. For example, select A1:B4 to include a comment
+at B4 even if only A1 contains a value. Pasting elsewhere transfers
+the full rectangle and can clear previous destination contents.
+
+Explicit rectangles up to 100,000 cells keep their blank edges. Whole
+rows, whole columns and larger selections still use the populated extent.
+Check the destination before using these larger selections.
+
 ## Cut cells with validation
 
 Cut a range with **Ctrl+X** and paste with **Ctrl+V**. Calc first

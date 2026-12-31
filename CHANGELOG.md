@@ -189,6 +189,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Keep blank edges of copied ranges](calc/README.md#copy-a-range-with-blank-edges)
+  so selected comments and validation rules travel with the whole rectangle.
 - Keep focus in the address box when a named range dialog finishes closing.
 - [Respect the ADDRESS reference style](calc/README.md#build-a-cell-address)
   including R1C1 offsets, mixed anchors and quoted worksheet names.

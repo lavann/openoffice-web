@@ -8236,3 +8236,20 @@ fn character_width_conversion_only_changes_recognised_pairs() {
     saved.undo().unwrap();
     assert_eq!(show(&saved,"A2"),"漢字＋あいう②🙂");
 }
+
+#[test]
+fn clipboard_keeps_trailing_fields_but_still_bounds_whole_lines() {
+    use calc_engine::{wb_new,wb_copy,wb_set,out_ptr,out_len};
+    let read = |r,c,r2,c2| {
+        wb_copy(0,r,c,r2,c2);
+        unsafe {String::from_utf8(std::slice::from_raw_parts(out_ptr(),out_len()).to_vec()).unwrap()}
+    };
+    wb_new();
+    unsafe {wb_set(0,0,0,b"x".as_ptr(),1);}
+    assert_eq!(read(0,0,2,2),"x\t\t\n\t\t\n\t\t\n");
+    assert_eq!(read(4,3,5,4),"\t\n\t\n");
+    assert_eq!(read(0,0,0,1023),"x\n");
+    assert_eq!(read(0,0,1048575,0),"x\n");
+    assert_eq!(read(0,0,999,99).len(),100_001);
+    assert_eq!(read(0,0,1000,99),"x\n");
+}
