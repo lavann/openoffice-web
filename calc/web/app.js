@@ -3637,45 +3637,79 @@
     const dialog=$('splitDialog'), apply=$('splitApply'), preview=$('splitPreview');
     const separator=$('splitSeparator'), types=$('splitTypes'), issue=$('splitIssue');
     const cuts=$('fixedPositions');
-    const prepare=()=>separator.value==='fixed'
-      ? send('wb_split_fixed',enc.encode(cuts.value),owner,b.r1,b.c1,b.r2,Number(types.value))
-      : call('wb_split_column',owner,b.r1,b.c1,b.r2,Number(separator.value),Number(types.value));
-    let token=0, prepared;
-    async function update() {
+    const choices=new Map();
+    let token=0, prepared, offset=0;
+    function settings() {
+      const key=separator.value;
+      if (!choices.has(key)) choices.set(key,[]);
+      return choices.get(key);
+    }
+    function prepare(project=true) {
+      const modes=Array.from(settings(),v=>v||'.').join('');
+      return send('wb_split_fields',enc.encode(modes+'\0'+cuts.value),owner,b.r1,b.c1,b.r2,
+        separator.value==='fixed'?0:Number(separator.value),Number(types.value),Number(project));
+    }
+    async function update(focusField) {
       const id=++token;
       apply.disabled=true;
       prepared=null;
       issue.textContent=$('splitSize').textContent='';
       preview.replaceChildren();
+      $('fieldPages').hidden=true;
       $('fixedControls').hidden=separator.value!=='fixed';
+      const sample=await prepare(false);
+      if (token!==id || !dialog.open || !current()) return;
+      if (sample.result<0) { issue.textContent=sample.text; return; }
+      const rows=sample.text.split('\n').map(line=>line.split('\t')), columns=rows[0].length;
+      const modes=settings();
+      if (offset>=columns) offset=0;
+      const limit=Math.min(columns,offset+12);
+      $('fieldPages').hidden=columns<=12;
+      $('fieldsShowing').textContent=(offset+1)+'–'+limit+' of '+columns;
+      $('fieldsPrev').disabled=offset===0;
+      $('fieldsNext').disabled=limit===columns;
+      const heading=preview.insertRow();
+      let restore;
+      for (let n=offset;n<limit;n++) {
+        const th=document.createElement('th'), select=document.createElement('select');
+        th.scope='col';
+        th.textContent='Field '+(n+1);
+        select.setAttribute('aria-label','Type of field '+(n+1));
+        for (const [value,title] of [['.','Default'],['n','Auto'],['t','Text'],['-','Skip']])
+          select.add(new Option(title,value));
+        select.value=modes[n]||'.';
+        select.onchange=()=>{ modes[n]=select.value; update(n); };
+        if (n===focusField) restore=select;
+        th.append(select);
+        heading.append(th);
+      }
+      for (const values of rows) {
+        const row=preview.insertRow();
+        for (let n=offset;n<limit;n++) {
+          const cell=row.insertCell();
+          if (modes[n]==='-') cell.className='skip-field';
+          cell.textContent=values[n].replace(/^'/,'').slice(0,120);
+        }
+      }
+      restore?.focus();
       const reply=await prepare();
       if (token!==id || !dialog.open || !current()) return;
       if (reply.result<0) { issue.textContent=reply.text; return; }
       const lines=reply.text.split('\n'), width=lines[0].split('\t').length;
       const end=cellLabel(b.r2,b.c1+width-1);
       $('splitSize').textContent=cellLabel(b.r1,b.c1)+':'+end+' · '+int(lines.length)+' rows · '+
-        int(width)+' columns. Preview shows up to 8 rows and 12 columns.';
-      const row=preview.insertRow();
-      for (let c=0;c<Math.min(12,width);c++) {
-        const th=document.createElement('th');
-        th.scope='col';
-        th.textContent=colName(b.c1+c);
-        row.append(th);
-      }
-      for (const line of lines.slice(0,8)) {
-        const row=preview.insertRow();
-        for (const field of line.split('\t').slice(0,12)) {
-          row.insertCell().textContent=field.replace(/^'/,'').slice(0,120);
-        }
-      }
+        int(width)+' columns. Preview shows up to 8 rows and 12 fields at a time.';
       prepared={text:reply.text,lines,width};
       apply.disabled=false;
     }
+    $('fieldsPrev').onclick=()=>{ offset-=12; update(offset); };
+    $('fieldsNext').onclick=()=>{ offset+=12; update(offset); };
     separator.value='44';
     types.value='0';
     cuts.value='';
-    cuts.oninput=separator.onchange=types.onchange=update;
-    $('splitRange').textContent='Source '+nameBox.value+'. The first field replaces the source text.';
+    cuts.oninput=separator.onchange=()=>{offset=0; update();};
+    types.onchange=()=>update();
+    $('splitRange').textContent='Source '+nameBox.value+'. The first kept field replaces the source text.';
     $('splitCancel').onclick=()=>dialog.close();
     dialog.onclose=()=>{ token++; if (document.activeElement===$('splitColumn')) scroller.focus(); };
     $('splitForm').onsubmit=async event=>{
@@ -3690,8 +3724,8 @@
       const {text,lines,width}=proposal;
       const dest={...b,c2:b.c1+width-1};
       if (!await validateTransfer(text,lines,dest,null,null,null,'Split') || !current()) return;
-      const result=await run('Split text into '+width+' columns',
-        ()=>send('wb_paste',enc.encode(text),owner,b.r1,b.c1));
+      const result=await run('Split text into '+width+(width===1?' column':' columns'),
+        ()=>send('wb_paste_exact',enc.encode(text),owner,b.r1,b.c1));
       if (result>=0 && owner===sheet && version===documentVersion) selectBlock(b.r1,b.c1,b.r2,dest.c2);
     };
     dialog.showModal();

@@ -74,10 +74,15 @@ fn parse(input: &str, separator: char, mut emit: impl FnMut(u32,u32,&str,bool)) 
 // Prepare the exact rectangular input that validation and paste will use.
 // Parse each cell separately so an open quote cannot consume the next row.
 pub fn split_column(book: &Workbook, source: Area, sep: char, text_only: bool) -> Result<String, String> {
-    split_rows(book, source, sep, &[], text_only)
+    split_rows(book, source, sep, &[], text_only, &[], true)
 }
 
 pub fn split_fixed(book: &Workbook, source: Area, positions: &str, text_only: bool) -> Result<String,String> {
+    let ends = breaks(positions)?;
+    split_rows(book, source, '\0', &ends, text_only, &[], true)
+}
+
+fn breaks(positions: &str) -> Result<Vec<usize>,String> {
     let mut ends = Vec::new();
     for field in positions.split(',') {
         let n = field.trim().parse::<usize>().map_err(|_| "Enter character positions such as 3, 6.")?;
@@ -86,10 +91,22 @@ pub fn split_fixed(book: &Workbook, source: Area, positions: &str, text_only: bo
         }
         ends.push(n);
     }
-    split_rows(book, source, '\0', &ends, text_only)
+    Ok(ends)
 }
 
-fn split_rows(book: &Workbook, source: Area, sep: char, ends: &[usize], text_only: bool) -> Result<String,String> {
+// Preview retains all original columns for editing. The final projection
+// packs kept fields first, then checks the exact write area.
+pub fn split_fields(book:&Workbook, source:Area, sep:char, positions:&str, text_only:bool,
+                    modes:&str, project:bool) -> Result<String,String> {
+    if modes.len() > MAX_COL as usize || !modes.bytes().all(|b| matches!(b,b'n'|b't'|b'-'|b'.')) {
+        return Err("Choose valid column types.".into());
+    }
+    let ends = if sep == '\0' { breaks(positions)? } else { Vec::new() };
+    split_rows(book,source,sep,&ends,text_only,modes.as_bytes(),project)
+}
+
+fn split_rows(book: &Workbook, source: Area, sep: char, ends: &[usize], text_only: bool,
+              modes:&[u8], project:bool) -> Result<String,String> {
     let Area { sheet, r1, r2, c1, c2 } = source;
     if c1 != c2 || r1 > r2 || r2 >= MAX_ROW || c1 >= MAX_COL || r2 - r1 >= 100_000 {
         return Err("Select one column of up to 100,000 text cells.".into());
@@ -119,7 +136,12 @@ fn split_rows(book: &Workbook, source: Area, sep: char, ends: &[usize], text_onl
                     return Err(format!("Remove the byte-order mark in row {} first.", row + 1));
                 }
                 let mut push = |field: &str, quoted: bool| {
-                    fields.push(match field_value(field, quoted, !text_only) {
+                    let numeric = match modes.get(fields.len()) {
+                        Some(b'n') => true,
+                        Some(b't' | b'-') => false,
+                        _ => !text_only,
+                    };
+                    fields.push(match field_value(field, quoted, numeric) {
                         Some(Cell::Num(n, _)) => n.to_string(),
                         Some(_) => format!("'{field}"),
                         None => String::new(),
@@ -159,6 +181,27 @@ fn split_rows(book: &Workbook, source: Area, sep: char, ends: &[usize], text_onl
     }
     if width < 2 {
         return Err("No matching separator. Choose another separator or range.".into());
+    }
+    if !project {
+        let mut preview = Vec::new();
+        for mut row in records.into_iter().take(8) {
+            row.resize(width,String::new());
+            preview.push(row.join("\t"));
+        }
+        return Ok(preview.join("\n"));
+    }
+    let kept = (0..width).filter(|&index| modes.get(index)!=Some(&b'-')).count();
+    if kept==0 { return Err("Keep at least one column.".into()); }
+    if kept<width {
+        for row in &mut records {
+            let mut index=0;
+            row.retain(|_| {
+                let keep=modes.get(index)!=Some(&b'-');
+                index+=1;
+                keep
+            });
+        }
+        width=kept;
     }
     let dest = Area { c2: c1 + width as u32 - 1, ..source };
     if dest.c2 >= MAX_COL {

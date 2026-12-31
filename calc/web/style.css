@@ -641,6 +641,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #caseMode { flex:1; }
 #splitColumn { min-height: 15px; border: 0; padding: 0 4px; font-size: 12px; font-weight: 550; color: #196247; background: transparent; }
 #splitColumn:hover { text-decoration: underline; }
+#splitPreview select { display:block; min-width:95px; margin-top:5px; }
+#splitPreview .skip-field { color:#63676c; background:#f1f2f4; text-decoration:line-through; }
+#fieldPages:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }
 #fixedControls { margin-top:12px; }
 #fixedPositions { width:100%; margin-top:4px; }
 #splitDialog, #textImport { width: min(780px, 94vw); }
