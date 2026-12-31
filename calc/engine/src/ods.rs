@@ -787,7 +787,13 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                     });
                     if !empty {rd.skip()?;}
                 }
+                "table:table-columns" | "table:table-header-columns" if sheet.is_some()=>{
+                    wb.sheets[sheet.unwrap() as usize].structured_columns=true;
+                }
                 "table:table-column-group" if sheet.is_some()=>{
+                    if empty || xml::attrs(attrs).any(|(key,_)|key!="table:display") {
+                        wb.sheets[sheet.unwrap() as usize].structured_columns=true;
+                    }
                     if !empty {
                         let collapsed=matches!(xml::attr(attrs,"table:display").as_deref(),Some("false"|"0"));
                         col_stack.push(wb.column_outlines.len());
@@ -800,6 +806,9 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                 "table:table-column" if sheet.is_some() => {
                     let n=xml::attr(attrs,"table:number-columns-repeated")
                         .and_then(|v|v.parse::<u32>().ok()).unwrap_or(1).max(1);
+                    if !empty || col_cursor.saturating_add(n)>MAX_COL {
+                        wb.sheets[sheet.unwrap() as usize].structured_columns=true;
+                    }
                     col_cursor=col_cursor.saturating_add(n).min(MAX_COL);
                     if !wb.sheets[sheet.unwrap() as usize].protected {
                         if !empty {rd.skip()?;}
@@ -2741,8 +2750,19 @@ impl DisplayRow {
 // visibility and all unaffected columns remain as written by the normal save path.
 fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
     let visibility_edits=wb.column_display();
+    // Recreate outline boundaries on edited sheets only. The source must
+    // contain plain column declarations and unadorned outline wrappers.
+    let rebuild:std::collections::BTreeSet<_>=wb.column_outlines.iter()
+        .filter(|g|g.authored || g.removed).map(|g|g.sheet).collect();
+    let mut opens:BTreeMap<(u16,u32),Vec<_>>=BTreeMap::new();
+    let mut closes:BTreeMap<(u16,u32),usize>=BTreeMap::new();
+    for g in wb.column_outlines.iter().filter(|g|rebuild.contains(&g.sheet) && !g.removed) {
+        opens.entry((g.sheet,g.start)).or_default().push(g);
+        *closes.entry((g.sheet,g.end)).or_default()+=1;
+    }
+    for groups in opens.values_mut() { groups.sort_by_key(|g|g.level); }
     let mut group_index=0u32;
-    if wb.widths.is_empty() && wb.imported_hidden_columns.is_empty() && visibility_edits.is_empty() {
+    if rebuild.is_empty() && wb.widths.is_empty() && wb.imported_hidden_columns.is_empty() && visibility_edits.is_empty() {
         return Ok(xml);
     }
     let mut prefix = String::from("ow_width_");
@@ -2760,13 +2780,20 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
     let mut declarations = |sheet: u16, start: u32, end: u32, attrs: &str, out: &mut String| {
         let mut c = start;
         while c < end {
+            if let Some(groups)=opens.get(&(sheet,c)) {
+                for group in groups {
+                    out.push_str("<table:table-column-group");
+                    if group.collapsed {attr("table:display","false",out);}
+                    out.push('>');
+                }
+            }
             let size = wb.widths.get(&(sheet, c));
             let visibility=|index| visibility_edits.get(&(sheet,index)).copied()
                 .or_else(||wb.imported_hidden_columns.contains_key(&(sheet,index)).then_some(true));
             let hidden=visibility(c);
             let mut next = c + 1;
             while next < end && wb.widths.get(&(sheet, next)) == size
-                && visibility(next) == hidden {
+                && visibility(next)==hidden && !opens.contains_key(&(sheet,next)) && !closes.contains_key(&(sheet,next)) {
                 next += 1;
             }
             start_tag("table:table-column", attrs, &|key| {
@@ -2787,6 +2814,9 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
             }
             repeat_attr("table:number-columns-repeated", next - c, out);
             out.push_str("/>");
+            for _ in 0..closes.get(&(sheet,next)).copied().unwrap_or(0) {
+                out.push_str("</table:table-column-group>");
+            }
             c = next;
         }
     };
@@ -2799,8 +2829,17 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
                 group_index=0;
                 last = wb.widths.keys().chain(wb.imported_hidden_columns.keys()).chain(visibility_edits.keys())
                     .filter(|(s, _)| *s == sheet).map(|(_, c)| *c + 1).max().unwrap_or(0);
+                if rebuild.contains(&sheet) {
+                    last=last.max(wb.column_outlines.iter().filter(|g|g.sheet==sheet && !g.removed)
+                        .map(|g|g.end).max().unwrap_or(1));
+                }
                 in_columns = !empty && last > 0;
                 sheet += 1;
+            }
+            Ev::Start {name:"table:table-column-group",..} | Ev::End {name:"table:table-column-group"}
+                    if in_columns && rebuild.contains(&(sheet-1)) => {
+                output.push_str(&xml[copied..start]);
+                copied=reader.pos();
             }
             Ev::Start {name:"table:table-column-group",attrs,empty} if in_columns => {
                 if !empty {
@@ -2818,7 +2857,7 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
             Ev::Start { name: "table:table-column", attrs, empty } if in_columns => {
                 let n = xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1u32).max(1);
                 let end = column.saturating_add(n);
-                if (column..end.min(last)).any(|c| wb.widths.contains_key(&(sheet - 1, c))
+                if rebuild.contains(&(sheet-1)) || (column..end.min(last)).any(|c| wb.widths.contains_key(&(sheet - 1, c))
                     || wb.imported_hidden_columns.contains_key(&(sheet - 1, c)) || visibility_edits.contains_key(&(sheet - 1, c))) {
                     if !empty {
                         reader.skip()?;

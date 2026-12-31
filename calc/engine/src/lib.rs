@@ -1565,6 +1565,11 @@ pub extern "C" fn wb_clear_row_outlines(sheet:u32) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_group_columns(sheet:u32,first:u32,end:u32)->i32 {
+    count_or_error(WB.with(|w|w.borrow_mut().group_columns(sheet.min(u16::MAX as u32) as u16,first,end)))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_column_level(sheet:u32,depth:u32)->i32 {
     count_or_error(WB.with(|w|w.borrow_mut().show_column_level(sheet.min(u16::MAX as u32) as u16,depth as usize)))
 }

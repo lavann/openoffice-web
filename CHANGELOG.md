@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Group selected columns](calc/README.md#expand-and-collapse-column-groups) with nested ODS ranges and undo.
 - Choose [column detail levels](calc/README.md#expand-and-collapse-column-groups) or expand a single group and its children together.
 - [Expand or collapse saved column groups](calc/README.md#expand-and-collapse-column-groups) without changing row outlines.
 - Check [Fill sheets](calc/README.md#fill-sheets-from-a-source-range) against named and range-based lists after applying all proposed changes in a preview.
