@@ -325,6 +325,12 @@ end back into view after scrolling, keeping the range selected.
 Unmodified Backspace and Delete still clear cells. Inside a text editor,
 Backspace keeps its normal editing behaviour.
 
+## Edit the last row
+
+Use the name box to go to **AMJ1048576**, the bottom-right cell. Press F2
+to edit in the grid. The worksheet scrolls far enough to expose the cell
+and its editor, including when headings are hidden or panes are frozen.
+
 ## Navigate a data block
 
 Use **Ctrl+Arrow** to move to the end of a populated run. At the end of
