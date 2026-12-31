@@ -363,8 +363,8 @@ const CalcDisplay = (() => {
       const pages = select('page');
       const singleAxis = values.length === 1 && !pages.length && rows.length + columns.length === 1
         ? (rows.length ? 'row' : 'column') : null;
-      if ((!singleAxis && (!rows.length || !columns.length)) || rows.length > 2
-        || columns.length > 2 || !values.length) return [];
+      if ((!singleAxis && (!rows.length || !columns.length)) || !values.length) return [];
+      const deep=rows.length>2 || columns.length>2;
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
       const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
@@ -426,6 +426,8 @@ const CalcDisplay = (() => {
         return levels?.length && (fields.length!==2 || i!==0 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
+      if (deep && (unsupportedSubtotal || measures.length>1 &&
+          dataPosition!==0 && dataPosition!==dataFields.length)) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];

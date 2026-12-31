@@ -7,6 +7,11 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ## 2026-12-31
 
+### Added
+
+- [Refresh deeper pivot hierarchies](calc/README.md#refresh-deeper-pivots)
+  with several row and column levels and multiple page selections.
+
 ### Fixed
 
 - [Validation review](calc/README.md#review-invalid-data) keeps empty messages
