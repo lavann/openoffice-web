@@ -657,6 +657,14 @@ pub extern "C" fn wb_info() {
             !wb.scoped_names.contains(&key) && !wb.name_last_sheet.contains_key(&key)
         }).count();
         s.push_str(&format!(",\"nameListCount\":{count}"));
+        s.push_str(",\"localDatabases\":[");
+        for (i,(name,a,headers)) in wb.local_database_ranges().enumerate() {
+            if i>0 {s.push(',');}
+            s.push('[');
+            json_string(name,&mut s);
+            s.push_str(&format!(",{},{},{},{},{},{}]",a.sheet,a.r1,a.c1,a.r2,a.c2,headers));
+        }
+        s.push(']');
         if !wb.names.is_empty() {
             s.push_str(",\"namedRanges\":[");
             let ranges = wb.names.iter().filter_map(|(name, _)| {
@@ -1283,6 +1291,14 @@ pub extern "C" fn wb_paste_name_list(sheet:u32,row:u32,col:u32)->i32 {
         sync_now(&mut wb);
         wb.paste_name_list(u16::try_from(sheet).map_err(|_|"Choose a worksheet.")?,row,col)
     }))
+}
+
+/// Define a local, named ODS database rectangle.
+/// # Safety
+/// The UTF-8 name occupies len readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_define_database(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,headings:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().define_database(input(ptr,len),area(sheet,r1,c1,r2,c2),headings!=0)))
 }
 
 /// Set, retarget or delete a workbook-scoped range.

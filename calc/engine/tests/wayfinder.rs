@@ -9365,3 +9365,30 @@ fn grouped_whole_bounds_shift_nested_arguments_and_refuse_unsupported_operands()
         assert_eq!(blocked.input_text(1,1,0),"");
     }
 }
+
+#[test]
+fn database_definitions_follow_only_new_edits_and_survive_save() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","Label");
+    set(&mut wb,"B2","12");
+    wb.edit_lines(calc_engine::workbook::LineOp{sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
+    assert!(wb.define_database("A2",ar("A2:B3"),true).is_err());
+    wb.define_database("Orders",ar("A2:B3"),true).unwrap();
+    assert!(wb.define_database("orders",ar("A2:B3"),false).is_err());
+    assert!(wb.set_range_name("ORDERS",Some(ar("A2:B3"))).is_err());
+    wb.edit_lines(calc_engine::workbook::LineOp{sheet:0,rows:true,at:0,n:1,insert:true}).unwrap();
+    let bytes=ods::save(&wb);
+    let read=|data:&[u8]|String::from_utf8(zip::Zip::open(data).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    assert!(read(&bytes).contains("$A$3:.$B$4"));
+    wb.undo().unwrap();
+    assert!(read(&ods::save(&wb)).contains("$A$2:.$B$3"));
+    wb.undo().unwrap();
+    assert!(!read(&ods::save(&wb)).contains("table:database-range"));
+    wb.redo().unwrap();
+    assert!(read(&ods::save(&wb)).contains("Orders"));
+    let mut reopened=ods::load(&bytes).unwrap().wb;
+    assert!(reopened.define_database("Orders",ar("A1:B4"),true).is_err());
+    reopened.define_database("Lines",ar("A3:B4"),false).unwrap();
+    let saved=ods::save_patched(&mut reopened,&ods::Original{package:bytes,sheets:1}).unwrap();
+    assert_eq!(read(&saved).matches("<table:database-range ").count(),2);
+}

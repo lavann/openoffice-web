@@ -365,6 +365,13 @@ to inspect the input cells. Only local, visible destinations are listed.
 Search for words in a comment to select its cell, including cells with
 no value. The first 100 characters of up to 5,000 comments on visible
 sheets are searchable. Repeated annotation blocks are omitted and
+Select a rectangle and choose **Filters → Database range**. Enter a
+new name, choose whether the first row contains headings and select
+**Define**. Save as ODS to keep it. Undo removes the new definition
+without changing any cells. Existing database descriptors are preserved.
+This command creates a local database range. Use workbook names for
+formula references.
+
 Search **Database ranges** or the database name to select its saved
 rectangle on a visible sheet. This uses the local ODS cells. It never
 opens a connection or runs an external query.

@@ -1271,6 +1271,7 @@ enum Step {
     RenameSheet { sheet: u16, name: String },
     ShiftNames(Vec<(String,Area,bool)>),
     HeadingNames { names:Vec<(String,Area,bool)>, remove:bool },
+    DatabaseRange { key:String, previous:Option<LocalDatabase> },
     RangeName { name: String, previous: Option<Area>, changed: bool },
     StyleDefinition { name: String, before: Option<String> },
     Formats(Vec<(u64, Option<Option<u64>>)>),
@@ -1449,6 +1450,14 @@ pub(crate) enum PasteRule<'a> {
     Invalid,
 }
 
+#[derive(Clone)]
+struct LocalDatabase {
+    name: String,
+    source: Area,
+    headings: bool,
+    history: (usize,usize,usize),
+}
+
 pub struct Workbook {
     pub structure_protected: bool,
     pub openoffice_417: bool,
@@ -1529,6 +1538,7 @@ pub struct Workbook {
     pub(crate) automatic_filter_blocked: bool,
     pub(crate) browser_filter_refresh: bool,
     pub(crate) pending_filter_outputs: Vec<FilterOutput>,
+    local_databases: BTreeMap<String,LocalDatabase>,
     pub(crate) database_range_names: Vec<String>,
     pub(crate) subtotal_settings: Vec<SubtotalSettings>,
     pub(crate) user_styles: BTreeMap<String,String>,
@@ -1678,6 +1688,7 @@ impl Workbook {
             automatic_filter_blocked: false,
             browser_filter_refresh: false,
             pending_filter_outputs: Vec::new(),
+            local_databases:BTreeMap::new(),
             database_range_names: Vec::new(),
             subtotal_settings: Vec::new(),
             user_styles: BTreeMap::new(),
@@ -2160,6 +2171,9 @@ impl Workbook {
             || matches!(key.as_str(),"TRUE" | "FALSE") || formula::func_by_name(&key).is_some() {
             return Err("Start with a letter or underscore. Avoid cell addresses and function names.".into());
         }
+        if self.local_databases.contains_key(&key) || self.database_range_names.iter().any(|n|n.to_uppercase()==key) {
+            return Err("This name is already used by a database range.".into());
+        }
         if self.name_last_sheet.contains_key(&key) || self.unsupported_names.contains(&key) || self.scoped_names.contains(&key) {
             return Err("This name is reserved by a local, multi-sheet or formula definition.".into());
         }
@@ -2276,6 +2290,59 @@ impl Workbook {
             }
         }
         Ok(self.finish_edit())
+    }
+
+    /// Resolve only the moves made after the definition. The edit log and
+    /// history cursor already follow undo and redo for cells and lines.
+    pub(crate) fn local_database_ranges(&self)->impl Iterator<Item=(&str,Area,bool)> {
+        self.local_databases.values().filter_map(move |db| {
+            let (lines,mut shifts,mut cuts)=db.history;
+            let mut area=db.source;
+            for i in lines..=self.line_ops.len() {
+                loop {
+                    while let Some(m)=self.range_cuts.get(cuts).filter(|m|m.after==i+shifts) {
+                        cuts+=1;
+                        if m.source.sheet==area.sheet && m.source.contains(area.r1,area.c1) &&
+                            m.source.contains(area.r2,area.c2) {
+                            area=Area {sheet:m.target.sheet,
+                                r1:m.target.r1+(area.r1-m.source.r1),r2:m.target.r1+(area.r2-m.source.r1),
+                                c1:m.target.c1+(area.c1-m.source.c1),c2:m.target.c1+(area.c2-m.source.c1)};
+                        }
+                    }
+                    let Some((at,shift))=self.cell_shifts.get(shifts) else {break;};
+                    if *at!=i {break;}
+                    shifts+=1;
+                    area=shift.map(area)?;
+                }
+                if let Some(op)=self.line_ops.get(i).filter(|op|op.sheet==area.sheet) {
+                    if op.rows {(area.r1,area.r2)=op.span(area.r1,area.r2)?;}
+                    else {(area.c1,area.c2)=op.span(area.c1,area.c2)?;}
+                }
+            }
+            Some((db.name.as_str(),area,db.headings))
+        })
+    }
+
+    pub fn define_database(&mut self,name:&str,source:Area,headings:bool)->Result<usize,String> {
+        self.check_editable(source.sheet,source.r1,source.c1)?;
+        self.check_editable(source.sheet,source.r2,source.c2)?;
+        if source.r1>source.r2 || source.c1>source.c2 || (headings && source.r1==source.r2) {
+            return Err("Select a rectangle with at least one data row.".into());
+        }
+        if self.structure_protected || self.sheets[source.sheet as usize].scenario.is_some() {
+            return Err("Choose a worksheet in an unprotected workbook.".into());
+        }
+        let key=self.check_range_name(name)?;
+        if self.named(name).is_some() || self.grid_filters.values().any(|f|f.criteria.as_ref().is_some_and(|c|c.name.to_uppercase()==key)) {
+            return Err("Choose a name unused by workbook names and database ranges.".into());
+        }
+        if self.local_databases.len()>=1024 {return Err("Save and reopen before defining more database ranges.".into());}
+        let history=(self.line_ops.len(),self.cell_shifts.len(),self.range_cuts.len());
+        self.local_databases.insert(key.clone(),LocalDatabase{name:name.to_owned(),source,headings,history});
+        self.undo.push(Step::DatabaseRange {key,previous:None});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(1)
     }
 
     // Change a workbook-scoped rectangle. Expressions and sheet-local names
@@ -4603,7 +4670,7 @@ impl Workbook {
                 let stem = format!("HartOffice_Filter_{}", sheet as u32 + 1);
                 let mut name = stem.clone();
                 let mut suffix = 2;
-                while self.database_range_names.contains(&name) {
+                while self.database_range_names.contains(&name) || self.local_databases.contains_key(&name.to_uppercase()) {
                     name = format!("{stem}_{suffix}");
                     suffix += 1;
                 }
@@ -5531,6 +5598,13 @@ impl Workbook {
             Step::HeadingNames {names,remove} => {
                 let n = self.apply_heading_names(&names,remove);
                 (Step::HeadingNames {names,remove:!remove},n)
+            }
+            Step::DatabaseRange {key,previous} => {
+                let old=match previous {
+                    Some(definition)=>self.local_databases.insert(key.clone(),definition),
+                    None=>self.local_databases.remove(&key),
+                };
+                (Step::DatabaseRange{key,previous:old},0)
             }
             Step::RangeName { name,previous,changed } => {
                 let current=self.named(&name);

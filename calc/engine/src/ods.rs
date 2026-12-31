@@ -1533,6 +1533,36 @@ fn database_area(attrs: &str, wb: &Workbook) -> Option<Area> {
     wb.area(&start, &end, start.sheet as u16)
 }
 
+fn insert_local_databases(mut content:String,wb:&Workbook)->Result<String,String> {
+    let mut entries=String::new();
+    for (name,source,headings) in wb.local_database_ranges() {
+        let mut target=String::new();
+        address(wb,&source,&mut target);
+        entries.push_str("<table:database-range");
+        attr("table:name",name,&mut entries);
+        attr("table:target-range-address",&target,&mut entries);
+        attr("table:contains-header",if headings {"true"} else {"false"},&mut entries);
+        entries.push_str("/>");
+    }
+    if entries.is_empty() {return Ok(content);}
+    if let Some(pos)=content.find("</table:database-ranges>") {
+        content.insert_str(pos,&entries);
+    } else {
+        let section=format!("<table:database-ranges>{entries}</table:database-ranges>");
+        let empty="<table:database-ranges/>";
+        if let Some(pos)=content.find(empty) {
+            content.replace_range(pos..pos+empty.len(),&section);
+        } else if content.contains("<table:database-ranges") {
+            return Err("This database range container cannot be extended safely.".into());
+        } else {
+            let at=content.find("<table:data-pilot-tables").or_else(||content.rfind("</office:spreadsheet>"))
+                .ok_or("Spreadsheet body missing")?;
+            content.insert_str(at,&section);
+        }
+    }
+    Ok(content)
+}
+
 fn is_plain_database_range(attrs: &str, inner: &str) -> bool {
     inner.trim().is_empty() && xml::attrs(attrs).all(|(key, _)| key == "table:target-range-address" || key.starts_with("xmlns"))
 }
@@ -4076,6 +4106,7 @@ pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
     let content = apply_tab_styles(content,"",wb,true)?;
+    let content = insert_local_databases(content,wb)?;
     let content = insert_captures(content,wb)?;
     let settings = frozen_view_settings(wb);
     Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb), template, &page_definitions("",wb)?))
@@ -9551,6 +9582,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
         Some(page_definitions(styles,wb)?)
     } else {None};
     let content = apply_tab_styles(content,styles,wb,false)?;
+    let content = insert_local_databases(content,wb)?;
     let content = insert_captures(content,wb)?;
     let mut patched = Some(content.into_bytes());
     if (!charts.is_empty() || !wb.pictures.is_empty()) && !pkg.names().any(|name| name == "META-INF/manifest.xml") {

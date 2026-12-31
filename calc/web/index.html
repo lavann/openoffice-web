@@ -127,6 +127,9 @@
     <div class="tool-card" role="group" aria-labelledby="filtersTools">
       <span class="tool-label" id="filtersTools">Filters</span>
       <div class="tool-row">
+        <button id="defineDatabase" type="button" aria-haspopup="dialog">Database range…</button>
+      </div>
+      <div class="tool-row">
         <button id="clearGridFilter" type="button" hidden>Clear grid filter</button>
       </div>
       <div class="tool-row">
@@ -483,6 +486,18 @@
   <button type="button" id="detailsRecords" hidden>Inspect source rows</button>
   <button type="button" id="detailsArray" hidden>Select entire array</button>
   <footer><button type="button" class="primary" id="cellInfoClose" autofocus>Close</button></footer>
+</dialog>
+<dialog class="author" id="databaseDialog" aria-labelledby="databaseTitle">
+  <form id="databaseForm">
+    <h2 id="databaseTitle">Define database range</h2>
+    <p id="databaseAddress"></p>
+    <label>Name <input id="databaseName" maxlength="255" autocomplete="off" required></label>
+    <label><input id="databaseHeader" type="checkbox" checked> First row contains headings</label>
+    <p>Use F5 to find the range by name. The data stays in this workbook.</p>
+    <p id="databaseIssue" class="form-error" role="alert"></p>
+    <footer><button id="databaseCancel" type="button">Cancel</button>
+      <button id="databaseApply" type="submit" class="primary">Define</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">
   <form id="viewForm">
