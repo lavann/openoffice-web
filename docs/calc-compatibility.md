@@ -159,6 +159,9 @@ population once and applies the same tie tolerance as the scalar function.
 `FORECAST` can project a range of target points using one paired fit.
 The inputs must have matching shapes and nonconstant known x values.
 
+`CONCATENATE` joins corresponding array members using the same text
+conversion and scalar expansion as the `&` operator.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests

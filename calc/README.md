@@ -461,6 +461,12 @@ The first argument supplies the points to estimate. The known y and x
 ranges stay fixed across the results. Edit an observation to recalculate
 the entire forecast.
 
+## Join text across matching rows
+
+Enter `=CONCATENATE(A1:A4;"-";B1:B4)` with **Ctrl+Shift+Enter**.
+The separator is reused for each pair. Changing a source value
+updates its joined label without flattening the other rows.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a

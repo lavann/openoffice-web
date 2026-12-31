@@ -1698,6 +1698,7 @@ impl<'a> Ctx<'a> {
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
             | Expr::Func(F::Row | F::Column, _)
+            | Expr::Func(F::Concatenate, _)
             | Expr::Func(F::Forecast, _)
             | Expr::Func(F::Rank, _)
             | Expr::Func(F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank, _)
@@ -1882,6 +1883,27 @@ impl<'a> Ctx<'a> {
         Ok(result)
     }
 
+    fn native_pair(&self, op:Op, left:&[Vec<Value>], right:&[Vec<Value>]) -> Result<Vec<Vec<Value>>,u16> {
+        let rows = left.len().max(right.len());
+        let cols = left[0].len().max(right[0].len());
+        if rows.saturating_mul(cols) > 1_000_000 {
+            return Err(err::ILLEGAL_ARGUMENT);
+        }
+        Ok((0..rows).map(|row| (0..cols).map(|col| {
+            let a = matrix_item(left, row, col);
+            let b = matrix_item(right, row, col);
+            let result = match op {
+                Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow =>
+                    self.to_num(&a).and_then(|a| self.to_num(&b)
+                        .and_then(|b| self.arithmetic(op, a, b))).map(Value::Num),
+                Op::Concat => self.to_text(&a).and_then(|a| self.to_text(&b)
+                    .and_then(|b| concatenate_text(&a, &b))),
+                _ => self.compare(&a, &b, self.wb.case_sensitive).map(|order| Value::Bool(op_holds(op, order))),
+            };
+            result.unwrap_or_else(Value::Err)
+        }).collect()).collect())
+    }
+
     pub(crate) fn native_matrix(&self, expr: &Expr) -> Result<Vec<Vec<Value>>, u16> {
         if let Expr::Func(function, args) = expr {
             if matches!(function,F::Row | F::Column) {
@@ -1896,6 +1918,17 @@ impl<'a> Ctx<'a> {
                     }
                     return Ok(vec![(area.c1..=area.c2).map(|c|Value::Num(f64::from(c)+1.0)).collect()]);
                 }
+            }
+            if *function==F::Concatenate {
+                argc(args,1,255)?;
+                // Reuse the & operator's scalar expansion and error rules,
+                // retaining only the running result and one argument.
+                let mut result=vec![vec![Value::Text("".into())]];
+                for arg in args {
+                    let next=self.native_matrix(arg)?;
+                    result=self.native_pair(Op::Concat,&result,&next)?;
+                }
+                return Ok(result);
             }
             if *function==F::Forecast {
                 argc(args,3,3)?;
@@ -1960,24 +1993,7 @@ impl<'a> Ctx<'a> {
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge), left, right) => {
                 let left = self.native_matrix(left)?;
                 let right = self.native_matrix(right)?;
-                let rows = left.len().max(right.len());
-                let cols = left[0].len().max(right[0].len());
-                if rows.saturating_mul(cols) > 1_000_000 {
-                    return Err(err::ILLEGAL_ARGUMENT);
-                }
-                Ok((0..rows).map(|row| (0..cols).map(|col| {
-                    let a = matrix_item(&left, row, col);
-                    let b = matrix_item(&right, row, col);
-                    let result = match op {
-                        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow =>
-                            self.to_num(&a).and_then(|a| self.to_num(&b)
-                                .and_then(|b| self.arithmetic(*op, a, b))).map(Value::Num),
-                        Op::Concat => self.to_text(&a).and_then(|a| self.to_text(&b)
-                            .and_then(|b| concatenate_text(&a, &b))),
-                        _ => self.compare(&a, &b, self.wb.case_sensitive).map(|order| Value::Bool(op_holds(*op, order))),
-                    };
-                    result.unwrap_or_else(Value::Err)
-                }).collect()).collect())
+                self.native_pair(*op,&left,&right)
             }
             Expr::Func(F::Choose, args) => self.native_choose(args),
             Expr::Func(F::If, args) => self.native_if(args),

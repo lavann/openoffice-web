@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Join text across matching rows](calc/README.md#join-text-across-matching-rows)
+  with CONCATENATE in an array, including separators and nested text operations.
 - [Forecast several points from one series](calc/README.md#forecast-several-points-from-one-series)
   with a range of target values in a FORECAST array.
 - [Rank a range with ties](calc/README.md#rank-a-range-with-ties)
