@@ -1324,6 +1324,17 @@ row, then enter `=SUM(Unit_Cost)` outside the selection. The name covers
 A2:A5. Blank headings are skipped. A duplicate or reserved name stops
 the whole batch so you can correct the labels first.
 
+## Insert a name in a formula
+
+While editing `=SUM()`, put the cursor between the parentheses and press
+**Ctrl+F3** or click the arrow beside the address box. Type part of a
+workbook name. Check the worksheet and address, then press **Enter** to
+insert the name. Your formula stays open for editing. Select an existing
+argument first to replace just that argument.
+
+Outside the editor, choose **Named ranges → Insert name** to start a
+formula. Cancel leaves the cell unchanged.
+
 ## Named ranges
 
 Select cells, press Ctrl+F3 or choose the arrow beside the address box.

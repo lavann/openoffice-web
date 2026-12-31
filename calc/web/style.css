@@ -715,6 +715,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 #rangeNames { flex: 0 0 21px; background: #f2f7f4; color: #245541; padding: 0; border: 0; border-radius: 0; }
 #rangeNames:hover { background: #deebe4; }
+#insertNameForm label { display:grid; gap:5px; margin-top:10px; font-weight:600; }
+#insertNameForm :is(input, select) { box-sizing:border-box; min-width:0; width:100%; font-weight:400; }
+#insertNameList { height:auto; padding:4px; }
+#insertNameList option { padding:6px; }
+#insertNamePreview { overflow-wrap:anywhere; color:#215c48; }
 .nameActions { display:flex; flex-wrap:wrap; gap:6px; }
 .nameActions button { color:#16573a; border:1px solid #c7d5cf; background:#f4faf6; border-radius:6px; padding:6px 9px; }
 #headingDialog { width:min(470px,95vw); overflow-wrap:anywhere; }

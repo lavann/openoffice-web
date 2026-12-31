@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Dr5niy1lMln41MyYd7EM0Iz0p2aHt6laF3nstchc9NU=' 'wasm-unsafe-eval'; style-src 'sha256-TFlBv4A9xNpmqA5OvrS9ZB433k2gO60iEXE9AgwQjx4='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-xpSdjp3bFW6qSJB6UKN1EFNOywtq9+ec8+oL1PhiwNA=' 'wasm-unsafe-eval'; style-src 'sha256-h8ZshgQcOTZqt4o6o4QSwu6RgWX+/y63gsIdWGXTNyY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -722,6 +722,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 #rangeNames { flex: 0 0 21px; background: #f2f7f4; color: #245541; padding: 0; border: 0; border-radius: 0; }
 #rangeNames:hover { background: #deebe4; }
+#insertNameForm label { display:grid; gap:5px; margin-top:10px; font-weight:600; }
+#insertNameForm :is(input, select) { box-sizing:border-box; min-width:0; width:100%; font-weight:400; }
+#insertNameList { height:auto; padding:4px; }
+#insertNameList option { padding:6px; }
+#insertNamePreview { overflow-wrap:anywhere; color:#215c48; }
 .nameActions { display:flex; flex-wrap:wrap; gap:6px; }
 .nameActions button { color:#16573a; border:1px solid #c7d5cf; background:#f4faf6; border-radius:6px; padding:6px 9px; }
 #headingDialog { width:min(470px,95vw); overflow-wrap:anywhere; }
@@ -1717,6 +1722,18 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <footer><button type="button" id="renameCancel">Cancel</button><button id="renameApply" class="primary">Rename</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="insertNameDialog" aria-labelledby="insertNameTitle">
+  <form id="insertNameForm">
+    <h2 id="insertNameTitle">Insert name</h2>
+    <label>Search names
+      <input type="search" id="insertNameSearch" autocomplete="off" placeholder="Filter workbook names">
+    </label>
+    <label>Workbook names<select id="insertNameList" size="7"></select></label>
+    <p id="insertNamePreview" role="status"></p>
+    <footer><button type="button" id="insertNameCancel">Cancel</button>
+      <button id="insertNameApply" class="primary" type="submit">Insert</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="headingDialog" aria-labelledby="headingTitle">
   <form id="headingForm">
     <h2 id="headingTitle">Create names from headings</h2>
@@ -1741,7 +1758,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 <dialog id="rangeDialog" class="author" aria-labelledby="rangeTitle">
   <form id="rangeForm">
     <h2 id="rangeTitle">Named ranges</h2>
-    <div class="nameActions"><button id="fromHeadings" type="button">Create from headings…</button></div>
+    <div class="nameActions"><button id="insertName" type="button">Insert name…</button>
+      <button id="fromHeadings" type="button">Create from headings…</button></div>
     <label>Workbook names<select id="rangeChoice"></select></label>
     <label>Name<input id="rangeLabel" maxlength="255" placeholder="Sales" required autocomplete="off"></label>
     <label>Worksheet<select id="rangeSheet"></select></label>
@@ -7289,7 +7307,69 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     // A new control may already have received the next keystroke.
     if (document.activeElement === document.body) scroller.focus();
   };
-  $('rangeNames').onclick = openNames;
+  function insertWorkbookName() {
+    if (cellLocked()) return say('This cell is protected. Choose an unlocked input.', true);
+    const dialog = $('insertNameDialog'), search = $('insertNameSearch'), list = $('insertNameList');
+    const fromEditor = editing, input = editor.hidden ? fbar : editor;
+    if (fromEditor && input.readOnly) return;
+    const text = fromEditor ? input.value : '';
+    const left = fromEditor ? input.selectionStart : 0, right = fromEditor ? input.selectionEnd : 0;
+    const nested = text.startsWith('=') && left > 0;
+    const owner = sheet, version = documentVersion, source = sel.r, column = sel.c;
+    const names = (info.namedRanges || []).filter(([name]) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)).sort((a,b) => a[0].localeCompare(b[0]));
+    const preview = () => {
+      const range = info.namedRangeIndex.get(list.value.toUpperCase());
+      $('insertNameApply').disabled = !range;
+      $('insertNamePreview').textContent = range
+        ? traceAddress([range.source,range.r,range.c,range.r+range.height-1,range.c+range.width-1])
+        : names.length ? 'No matching names.' : 'Define a range name first.';
+    };
+    const filter = () => {
+      const query = search.value.toUpperCase();
+      const matches = names.filter(([name]) => name.toUpperCase().includes(query));
+      // Prefer the exact name, then a prefix, before an interior match.
+      const rank = ([name]) => name.toUpperCase() === query ? 0 : name.toUpperCase().startsWith(query) ? 1 : 2;
+      if (query) matches.sort((a,b) => rank(a) - rank(b));
+      const options = document.createDocumentFragment();
+      for (const [name] of matches) options.append(new Option(name,name));
+      list.replaceChildren(options);
+      list.selectedIndex = list.options.length ? 0 : -1;
+      preview();
+    };
+    search.value = '';
+    search.oninput = filter;
+    search.onkeydown = e => {
+      if (e.key === 'ArrowDown' && list.options.length) { e.preventDefault(); list.focus(); }
+    };
+    list.onchange = preview;
+    list.ondblclick = () => { if (list.value) $('insertNameForm').requestSubmit(); };
+    $('insertNameCancel').onclick = () => dialog.close('cancel');
+    $('insertNameForm').onsubmit = event => {
+      event.preventDefault();
+      if (list.value) dialog.close('insert');
+    };
+    dialog.returnValue = 'cancel';
+    dialog.onclose = () => {
+      if (owner !== sheet || version !== documentVersion || sel.r !== source || sel.c !== column) return;
+      if (dialog.returnValue !== 'insert' || !list.value) {
+        if (fromEditor) {input.focus(); input.setSelectionRange(left,right);}
+        else scroller.focus();
+        return;
+      }
+      const prefix = nested ? text.slice(0,left) : '=';
+      const suffix = nested ? text.slice(right) : '';
+      const first = prefix + list.value;
+      draftFormula(first + suffix, first.length);
+    };
+    filter();
+    dialog.showModal();
+    search.focus();
+  }
+  $('rangeNames').onclick = () => editing ? insertWorkbookName() : openNames();
+  $('insertName').onclick = () => {
+    rangeDialog.close();
+    insertWorkbookName();
+  };
   rangeChoice.onchange = selectRangeName;
   $('rangeClose').onclick = () => rangeDialog.close();
   rangeDialog.onclose = () => {
@@ -7554,6 +7634,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   function editKey(e) {
+    if (e.key === 'F3' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      insertWorkbookName();
+      return;
+    }
     if (e.key === 'F4' && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       e.stopPropagation();

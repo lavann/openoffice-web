@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Insert a name in a formula](calc/README.md#insert-a-name-in-a-formula)
+  at the cursor with a searchable list and address preview.
 - [Create names from headings](calc/README.md#create-names-from-headings)
   on any edge of a selection. Preview the ranges and undo the batch in one step.
 - [Copy cells with validation](calc/README.md#copy-cells-with-validation)
