@@ -4398,6 +4398,32 @@
     return pivot.pageFields?.length>1 ? pivot.pageFields : pivot.page ? [pivot.page] : [];
   }
 
+  async function pivotSourceMask(pivot,input,current) {
+    if (!pivot.sourceFilter) return null;
+    const {clauses,sizes}=pivot.sourceFilter;
+    const matches=analysisFilter(clauses,'groups',sizes);
+    if (!matches || clauses.some(clause=>clause.field>=input.width))
+      throw new Error('The pivot source filter does not match its source range.');
+    const mask=new Uint8Array(input.height-1);
+    const fields=[...new Set(clauses.map(c=>c.field))];
+    const first=Math.min(...fields), width=Math.max(...fields)-first+1;
+    const row=Array(input.width);
+    for (let offset=0;offset<mask.length;offset+=256) {
+      const start=input.r+offset+1, count=Math.min(256,mask.length-offset);
+      const cells=new Map();
+      await screenCells(input.source,start,input.c+first,count,width,cells,true);
+      if (!current()) return null;
+      for (let i=0;i<count;i++) {
+        for (const col of fields) {
+          const cell=cells.get((start+i)*MAX_COL+input.c+col);
+          row[col]={kind:cell?.kind,text:cell?.text || '',number:cell?.kind==='n'?Number(cell.raw):null};
+        }
+        mask[offset+i]=Number(matches(row));
+      }
+    }
+    return mask;
+  }
+
   async function measureReport(pivot, input, current, detail=null) {
     const axes = pivot.multiAxis || { rows:[pivot.fields[0]], columns:[pivot.fields[1]] };
     const { measures, grandTotals:{right,bottom} } = pivot;
@@ -4418,6 +4444,8 @@
         new Set(pages.map(page=>page.index)).size!==pages.length)
       throw new Error('Choose separate source columns for each page field.');
     const filters=pages.filter(page=>page.selected!=null);
+    const sourceMask=await pivotSourceMask(pivot,input,current);
+    if (!current()) return;
     const fresh=()=>measures.map(emptyPivotStats);
     const groups=new Map(), columns=new Map();
     const part=(cells,r,c)=>{
@@ -4429,6 +4457,7 @@
       await screenCells(input.source,first,input.c,count,input.width,cells,true);
       if (!current()) return;
       for (let r=first; r<first+count; r++) {
+        if (sourceMask && !sourceMask[r-input.r-1]) continue;
         if (!filters.every(page=>{
           const value=cells.get(r*MAX_COL+page.index);
           if (pageKey(value)!==page.selected) return false;
@@ -4509,7 +4538,8 @@
       }
       return {key,totals};
     });
-    if (pages.length && !ys.length) throw new Error('No source rows match the selected page. Choose another item.');
+    if (!ys.length && (pages.length || sourceMask))
+      throw new Error('No source rows match these pivot filters. Check the source values or page items.');
     const width = rowFields.length+Number(multiple && !across)+(xs.length+Number(right))*(across?measures.length:1);
     const buttons=pages.length+Number(!!pivot.showFilter);
     const height = (buttons?buttons+2:1)+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
@@ -4607,6 +4637,7 @@
           await screenCells(input.source,start,input.c,count,input.width,cells,true);
           if (!current() || !$('pivotDetails').open) return;
           for (let r=start;r<start+count;r++) {
+            if (sourceMask && !sourceMask[r-input.r-1]) continue;
             if (!filters.every(p=>pageKey(cells.get(r*MAX_COL+p.index))===p.selected)) continue;
             if (!matches(y.item,rowFields,cells,r) || !matches(x.item,colFields,cells,r)) continue;
             const record=names.map((_,i)=>part(cells,r,input.c+i));
@@ -9154,6 +9185,9 @@
       heading.checked=!!pivot.showFilter;
       heading.disabled=false;
       $('pagesSource').textContent=pivot.name+' · '+(source.height-1)+' source rows';
+      const sourceMask=await pivotSourceMask(pivot,source,()=>version===documentVersion);
+      if (version!==documentVersion || document.querySelector('dialog[open]')) return;
+      if (sourceMask) $('pagesSource').textContent+=' · source filter active';
       const cache=new Map(), clear=$('pagesClear');
       let generation=0;
       function preview() {
@@ -9165,18 +9199,18 @@
           filters.push({codes,id:ids.get(selected)});
         }
         let matches=total;
-        if (filters.length) {
+        if (filters.length || sourceMask) {
           matches=0;
           for (let r=0;r<total;r++) {
-            if (filters.every(f=>f.codes[r]===f.id)) matches++;
+            if ((!sourceMask || sourceMask[r]) && filters.every(f=>f.codes[r]===f.id)) matches++;
           }
         }
-        const none=matches===0 && filters.length>0;
+        const none=matches===0 && (filters.length>0 || !!sourceMask);
         clear.disabled=!filters.length;
         apply.disabled=none;
         status.classList.toggle('error',none);
         status.textContent=!available.length?'No spare fields. You can still change the Filter heading.':
-          !items.length?'No filters. All rows are included.':
+          !items.length && !sourceMask?'No filters. All rows are included.':
           matches+' of '+total+' source rows match.'+(none?' Change an item or clear the selections.':'');
       }
       const current=()=>pagesDialog.open && version===documentVersion && add.onclick===append;
@@ -9574,7 +9608,7 @@
           () => version === documentVersion && request === refreshRequest);
         return;
       }
-      if (deepPivot(pivot) || activePages(pivot).length>1) {
+      if (pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
         if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
         const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
         await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,

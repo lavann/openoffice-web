@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-mfBidHVZlzKUgz/cnF25GGn58u3z4l0gkcCM+PvDKTk=' 'wasm-unsafe-eval'; style-src 'sha256-694Mz3++SfmHwE3YofhpVoOED44HjG7HSSvg2THCKqM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-NrYewFyqqo6S2MYaEm2jcaC1D3l3n+A/uOyFrQl7ErI=' 'wasm-unsafe-eval'; style-src 'sha256-694Mz3++SfmHwE3YofhpVoOED44HjG7HSSvg2THCKqM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2762,6 +2762,38 @@ const CalcDisplay = (() => {
         title: error && attr(error, 'table', 'title'),
       });
     }
+    // A supported source filter is an OR of AND groups. Reject the
+    // entire filter if even one condition cannot be represented.
+    function readPivotFilter(filter) {
+      const read=(node,name)=>attr(node,'table',name);
+      if (['false','0'].includes(read(filter,'display-duplicates')) ||
+          read(filter,'condition-source-range-address')) return null;
+      const roots=elements(filter);
+      if (roots.length!==1) return null;
+      const groups=is(roots[0],'table','filter-or') ? elements(roots[0]) : roots;
+      const sizes=[], clauses=[];
+      for (const group of groups) {
+        const entries=is(group,'table','filter-and') ? elements(group) : [group];
+        if (!entries.length) return null;
+        sizes.push(entries.length);
+        for (const condition of entries) {
+          if (!is(condition,'table','filter-condition') || elements(condition).length) return null;
+          const position=read(condition,'field-number');
+          const type=read(condition,'data-type') || 'text';
+          const op=read(condition,'operator'), query=read(condition,'value');
+          if (!/^\d+$/.test(position) || Number(position)>=maxCols) return null;
+          const field=Number(position), caseSensitive=['true','1'].includes(read(condition,'case-sensitive'));
+          let operator;
+          if (op==='empty' || op==='!empty') operator=op;
+          else if (type==='text' && op==='=' && query) operator='text-equal';
+          else if (type==='number' && ['=','!=','>','<','>=','<='].includes(op) &&
+                   query.trim() && Number.isFinite(Number(query))) operator=op;
+          else return null;
+          clauses.push({field,operator,query,caseSensitive});
+        }
+      }
+      return clauses.length ? {clauses,sizes} : null;
+    }
     const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
       const source = elements(table).find(node => is(node, 'table', 'source-cell-range'));
       if (!source) return [];
@@ -2829,13 +2861,16 @@ const CalcDisplay = (() => {
       const dataFields=dataAxis==='row'?rows:columns;
       const dataPosition=dataLayout ? dataFields.filter(f=>savedFields.indexOf(f)<savedFields.indexOf(dataLayout)).length : dataFields.length;
       const dataFirst = dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0]);
-      if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
+      if (measures.some(field => !field.name || !field.method)) return [];
+      const filters=all(source,'table','filter');
+      const sourceFilter=filters.length===1 ? readPivotFilter(filters[0]) : null;
+      if (filters.length && (!sourceFilter || singleAxis || !rowAxis || !columnAxis)) return [];
       const unsupportedSubtotal=[rows,columns].some(fields=>fields.some((field,i)=>{
         const levels=fieldSubtotals.get(name(field));
         return levels?.length && (i===fields.length-1 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
-      if (deep && unsupportedSubtotal) return [];
+      if ((deep || sourceFilter) && unsupportedSubtotal) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];
@@ -2848,7 +2883,7 @@ const CalcDisplay = (() => {
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
-        source: attr(source, 'table', 'cell-range-address'),
+        source: attr(source, 'table', 'cell-range-address'), sourceFilter,
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows.length ? name(rows[0]) : '', columns.length ? name(columns[0]) : '', name(values[0])],
@@ -8945,6 +8980,32 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return pivot.pageFields?.length>1 ? pivot.pageFields : pivot.page ? [pivot.page] : [];
   }
 
+  async function pivotSourceMask(pivot,input,current) {
+    if (!pivot.sourceFilter) return null;
+    const {clauses,sizes}=pivot.sourceFilter;
+    const matches=analysisFilter(clauses,'groups',sizes);
+    if (!matches || clauses.some(clause=>clause.field>=input.width))
+      throw new Error('The pivot source filter does not match its source range.');
+    const mask=new Uint8Array(input.height-1);
+    const fields=[...new Set(clauses.map(c=>c.field))];
+    const first=Math.min(...fields), width=Math.max(...fields)-first+1;
+    const row=Array(input.width);
+    for (let offset=0;offset<mask.length;offset+=256) {
+      const start=input.r+offset+1, count=Math.min(256,mask.length-offset);
+      const cells=new Map();
+      await screenCells(input.source,start,input.c+first,count,width,cells,true);
+      if (!current()) return null;
+      for (let i=0;i<count;i++) {
+        for (const col of fields) {
+          const cell=cells.get((start+i)*MAX_COL+input.c+col);
+          row[col]={kind:cell?.kind,text:cell?.text || '',number:cell?.kind==='n'?Number(cell.raw):null};
+        }
+        mask[offset+i]=Number(matches(row));
+      }
+    }
+    return mask;
+  }
+
   async function measureReport(pivot, input, current, detail=null) {
     const axes = pivot.multiAxis || { rows:[pivot.fields[0]], columns:[pivot.fields[1]] };
     const { measures, grandTotals:{right,bottom} } = pivot;
@@ -8965,6 +9026,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         new Set(pages.map(page=>page.index)).size!==pages.length)
       throw new Error('Choose separate source columns for each page field.');
     const filters=pages.filter(page=>page.selected!=null);
+    const sourceMask=await pivotSourceMask(pivot,input,current);
+    if (!current()) return;
     const fresh=()=>measures.map(emptyPivotStats);
     const groups=new Map(), columns=new Map();
     const part=(cells,r,c)=>{
@@ -8976,6 +9039,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       await screenCells(input.source,first,input.c,count,input.width,cells,true);
       if (!current()) return;
       for (let r=first; r<first+count; r++) {
+        if (sourceMask && !sourceMask[r-input.r-1]) continue;
         if (!filters.every(page=>{
           const value=cells.get(r*MAX_COL+page.index);
           if (pageKey(value)!==page.selected) return false;
@@ -9056,7 +9120,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       }
       return {key,totals};
     });
-    if (pages.length && !ys.length) throw new Error('No source rows match the selected page. Choose another item.');
+    if (!ys.length && (pages.length || sourceMask))
+      throw new Error('No source rows match these pivot filters. Check the source values or page items.');
     const width = rowFields.length+Number(multiple && !across)+(xs.length+Number(right))*(across?measures.length:1);
     const buttons=pages.length+Number(!!pivot.showFilter);
     const height = (buttons?buttons+2:1)+colFields.length+Number(across)+(ys.length+Number(bottom))*(across?1:measures.length);
@@ -9154,6 +9219,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           await screenCells(input.source,start,input.c,count,input.width,cells,true);
           if (!current() || !$('pivotDetails').open) return;
           for (let r=start;r<start+count;r++) {
+            if (sourceMask && !sourceMask[r-input.r-1]) continue;
             if (!filters.every(p=>pageKey(cells.get(r*MAX_COL+p.index))===p.selected)) continue;
             if (!matches(y.item,rowFields,cells,r) || !matches(x.item,colFields,cells,r)) continue;
             const record=names.map((_,i)=>part(cells,r,input.c+i));
@@ -13701,6 +13767,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       heading.checked=!!pivot.showFilter;
       heading.disabled=false;
       $('pagesSource').textContent=pivot.name+' · '+(source.height-1)+' source rows';
+      const sourceMask=await pivotSourceMask(pivot,source,()=>version===documentVersion);
+      if (version!==documentVersion || document.querySelector('dialog[open]')) return;
+      if (sourceMask) $('pagesSource').textContent+=' · source filter active';
       const cache=new Map(), clear=$('pagesClear');
       let generation=0;
       function preview() {
@@ -13712,18 +13781,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           filters.push({codes,id:ids.get(selected)});
         }
         let matches=total;
-        if (filters.length) {
+        if (filters.length || sourceMask) {
           matches=0;
           for (let r=0;r<total;r++) {
-            if (filters.every(f=>f.codes[r]===f.id)) matches++;
+            if ((!sourceMask || sourceMask[r]) && filters.every(f=>f.codes[r]===f.id)) matches++;
           }
         }
-        const none=matches===0 && filters.length>0;
+        const none=matches===0 && (filters.length>0 || !!sourceMask);
         clear.disabled=!filters.length;
         apply.disabled=none;
         status.classList.toggle('error',none);
         status.textContent=!available.length?'No spare fields. You can still change the Filter heading.':
-          !items.length?'No filters. All rows are included.':
+          !items.length && !sourceMask?'No filters. All rows are included.':
           matches+' of '+total+' source rows match.'+(none?' Change an item or clear the selections.':'');
       }
       const current=()=>pagesDialog.open && version===documentVersion && add.onclick===append;
@@ -14121,7 +14190,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           () => version === documentVersion && request === refreshRequest);
         return;
       }
-      if (deepPivot(pivot) || activePages(pivot).length>1) {
+      if (pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
         if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
         const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
         await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,
