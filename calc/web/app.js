@@ -7021,6 +7021,10 @@
     return !!display?.pageBreakBefore(index,source,rows);
   }
 
+  function sheetPageSetup(index) {
+    return info.sheets[index].pageSetup || display?.sheets[index]?.pageSetup;
+  }
+
   function printPartitions(index,area,changes) {
     const split=(first,last,rows)=>{
       const marks=[first];
@@ -7039,6 +7043,7 @@
     for (let c=1;c<cols.length;c++) for (let r=1;r<rows.length;r++) {
       parts.push({r1:rows[r-1],r2:rows[r]-1,c1:cols[c-1],c2:cols[c]-1});
     }
+    if (sheetPageSetup(index)?.across) parts.sort((a,b)=>a.r1-b.r1 || a.c1-b.c1);
     return parts;
   }
 
@@ -7216,6 +7221,26 @@
   $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
   $('pdfOptions').onclick=()=>{
     $('pdfForm').reset();
+    const indices=$('printScope').value==='selection' ? [sheet] :
+      Array.from($('printSheets').querySelectorAll('input:checked'),input=>Number(input.value));
+    const page=indices.length===1 && sheetPageSetup(indices[0]);
+    const use=$('useSheetPaper'), label=$('sheetPaperSummary');
+    use.hidden=!page?.supported;
+    label.hidden=!page;
+    if (page) {
+      label.textContent=page.supported ? info.sheets[indices[0]].name+' · '+page.paper.toUpperCase()+
+        (page.landscape?' landscape':' portrait')+' · '+page.scale+'% · '+(page.across?'across then down':'down then across')
+        : 'Use the fields below for this worksheet’s paper settings.';
+      use.onclick=()=>{
+        if (!page.supported) return;
+        $('pdfPaper').value=page.paper;
+        $('pdfLandscape').checked=page.landscape;
+        ['Left','Right','Top','Bottom'].forEach((key,i)=>$('pdf'+key).value=page.margins[i]);
+        $('pdfScale').value=page.scale;
+        $('pdfLayout').open=true;
+        $('pdfPaper').focus();
+      };
+    }
     $('pdfLayout').open=false;
     $('pdfIssue').textContent='';
     $('pdfDialog').showModal();

@@ -382,6 +382,12 @@ pages keep their original order and numbering. Omitted pages and their
 content streams are removed from the file. The options apply only to
 this download.
 
+For a single sheet with a supported ODS page layout, **Use sheet
+settings** copies the saved paper size, orientation, margins and
+percentage scale into the PDF options. It recognises A4, Letter and
+Legal. Check the fields before exporting. Manual page sections follow
+the saved page order even if you choose different paper.
+
 Open **Margins and scale** to set the four margins in millimetres.
 Content scale changes cell text and line height. Widths still fit the
 page, so a higher scale can wrap text and create additional pages.
@@ -418,7 +424,8 @@ to its original column in that case.
 
 Open an ODS document with manual breaks before rows or columns. In
 **Print**, each break inside a range starts a new section. Calc orders
-the sections down the sheet first, then across. Saved headings repeat
+the sections down the sheet first, then across, unless the saved layout
+requests across first. Saved headings repeat
 on the later sections when you print selected sheets. The browser can
 split a long section again to fit the chosen paper.
 

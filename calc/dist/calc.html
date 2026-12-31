@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-xd8Lw34wj8ADzE52nDaNzSpiihS+3S75Hk+7KDoq9z4=' 'wasm-unsafe-eval'; style-src 'sha256-9n4GQ5UDkA/xkrKHlZP4y41vHxWH33JiYf+wRt/mjTk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-/Y6ZVn60tKUOHtEYiaM7zXl4DeenIAdz+B9XBMyQmvs=' 'wasm-unsafe-eval'; style-src 'sha256-9n4GQ5UDkA/xkrKHlZP4y41vHxWH33JiYf+wRt/mjTk='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1463,6 +1463,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 <dialog class="author" id="pdfDialog" aria-labelledby="pdfTitle">
   <form id="pdfForm">
     <h2 id="pdfTitle">Export PDF</h2>
+    <button type="button" id="useSheetPaper" hidden>Use sheet settings</button>
+    <p id="sheetPaperSummary" hidden></p>
     <label>Paper<select id="pdfPaper">
       <option value="a4">A4</option>
       <option value="letter">Letter</option>
@@ -3185,6 +3187,8 @@ const CalcDisplay = (() => {
 
   function styleProperties(node, fonts) {
     const props = {};
+    const master=attr(node,'style','master-page-name');
+    if (master) props.masterPage=master;
     const format = attr(node, 'style', 'data-style-name');
     if (format) props.format = format;
     for (const part of elements(node)) {
@@ -3455,9 +3459,44 @@ const CalcDisplay = (() => {
       return style;
     }
     const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, formatValue, fonts, computed });
+    const layouts=new Map(), masters=new Map();
+    for (const xml of [styles,content]) {
+      for (const page of all(xml,'style','page-layout')) {
+        const props=elements(page).find(p=>is(p,'style','page-layout-properties'));
+        if (props) layouts.set(attr(page,'style','name'),props);
+      }
+      for (const page of all(xml,'style','master-page')) {
+        masters.set(attr(page,'style','name'),attr(page,'style','page-layout-name'));
+      }
+    }
+    function savedPage(node) {
+      const style=resolve('table',attr(node,'table','style-name'));
+      const props=layouts.get(masters.get(style.masterPage || 'Default'));
+      if (!props) return null;
+      const mm=value=>{
+        const px=measure(value);
+        return Number.isFinite(px)?Math.round(px*25.4/96*10)/10:null;
+      };
+      const w=mm(attr(props,'fo','page-width')),h=mm(attr(props,'fo','page-height'));
+      const known=[['a4',210,297],['letter',215.9,279.4],['legal',215.9,355.6]];
+      const paper=known.find(([,a,b])=>Math.abs(Math.min(w,h)-a)<0.6 && Math.abs(Math.max(w,h)-b)<0.6)?.[0];
+      const landscape=attr(props,'style','print-orientation')==='landscape' || w>h;
+      const margins=['left','right','top','bottom'].map(side=>mm(
+        attr(props,'fo','margin-'+side)||attr(props,'fo','margin')));
+      const raw=attr(props,'style','scale-to') || '100%';
+      const scale=/^[0-9]+%$/.test(raw)?parseInt(raw,10):null;
+      const across=attr(props,'style','print-page-order')==='ltr';
+      const supported=!!paper && margins.every(n=>n!==null) && scale>=10 && scale<=400 &&
+        !attr(props,'style','scale-to-pages');
+      return {paper,landscape,margins,scale,across,supported};
+    }
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
-      if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
+      if (is(node, 'table', 'table')) {
+        const data=await readSheet(node,pause);
+        data.pageSetup=savedPage(node);
+        sheetList.push(data);
+      }
     }
     const validations = new Map();
     for (const definition of all(content, 'table', 'content-validation')) {
@@ -12658,6 +12697,10 @@ function calcPreviewPdf(container, options={}) {
     return !!display?.pageBreakBefore(index,source,rows);
   }
 
+  function sheetPageSetup(index) {
+    return info.sheets[index].pageSetup || display?.sheets[index]?.pageSetup;
+  }
+
   function printPartitions(index,area,changes) {
     const split=(first,last,rows)=>{
       const marks=[first];
@@ -12676,6 +12719,7 @@ function calcPreviewPdf(container, options={}) {
     for (let c=1;c<cols.length;c++) for (let r=1;r<rows.length;r++) {
       parts.push({r1:rows[r-1],r2:rows[r]-1,c1:cols[c-1],c2:cols[c]-1});
     }
+    if (sheetPageSetup(index)?.across) parts.sort((a,b)=>a.r1-b.r1 || a.c1-b.c1);
     return parts;
   }
 
@@ -12853,6 +12897,26 @@ function calcPreviewPdf(container, options={}) {
   $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
   $('pdfOptions').onclick=()=>{
     $('pdfForm').reset();
+    const indices=$('printScope').value==='selection' ? [sheet] :
+      Array.from($('printSheets').querySelectorAll('input:checked'),input=>Number(input.value));
+    const page=indices.length===1 && sheetPageSetup(indices[0]);
+    const use=$('useSheetPaper'), label=$('sheetPaperSummary');
+    use.hidden=!page?.supported;
+    label.hidden=!page;
+    if (page) {
+      label.textContent=page.supported ? info.sheets[indices[0]].name+' · '+page.paper.toUpperCase()+
+        (page.landscape?' landscape':' portrait')+' · '+page.scale+'% · '+(page.across?'across then down':'down then across')
+        : 'Use the fields below for this worksheet’s paper settings.';
+      use.onclick=()=>{
+        if (!page.supported) return;
+        $('pdfPaper').value=page.paper;
+        $('pdfLandscape').checked=page.landscape;
+        ['Left','Right','Top','Bottom'].forEach((key,i)=>$('pdf'+key).value=page.margins[i]);
+        $('pdfScale').value=page.scale;
+        $('pdfLayout').open=true;
+        $('pdfPaper').focus();
+      };
+    }
     $('pdfLayout').open=false;
     $('pdfIssue').textContent='';
     $('pdfDialog').showModal();

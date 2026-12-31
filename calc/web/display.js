@@ -63,6 +63,8 @@ const CalcDisplay = (() => {
 
   function styleProperties(node, fonts) {
     const props = {};
+    const master=attr(node,'style','master-page-name');
+    if (master) props.masterPage=master;
     const format = attr(node, 'style', 'data-style-name');
     if (format) props.format = format;
     for (const part of elements(node)) {
@@ -333,9 +335,44 @@ const CalcDisplay = (() => {
       return style;
     }
     const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, formatValue, fonts, computed });
+    const layouts=new Map(), masters=new Map();
+    for (const xml of [styles,content]) {
+      for (const page of all(xml,'style','page-layout')) {
+        const props=elements(page).find(p=>is(p,'style','page-layout-properties'));
+        if (props) layouts.set(attr(page,'style','name'),props);
+      }
+      for (const page of all(xml,'style','master-page')) {
+        masters.set(attr(page,'style','name'),attr(page,'style','page-layout-name'));
+      }
+    }
+    function savedPage(node) {
+      const style=resolve('table',attr(node,'table','style-name'));
+      const props=layouts.get(masters.get(style.masterPage || 'Default'));
+      if (!props) return null;
+      const mm=value=>{
+        const px=measure(value);
+        return Number.isFinite(px)?Math.round(px*25.4/96*10)/10:null;
+      };
+      const w=mm(attr(props,'fo','page-width')),h=mm(attr(props,'fo','page-height'));
+      const known=[['a4',210,297],['letter',215.9,279.4],['legal',215.9,355.6]];
+      const paper=known.find(([,a,b])=>Math.abs(Math.min(w,h)-a)<0.6 && Math.abs(Math.max(w,h)-b)<0.6)?.[0];
+      const landscape=attr(props,'style','print-orientation')==='landscape' || w>h;
+      const margins=['left','right','top','bottom'].map(side=>mm(
+        attr(props,'fo','margin-'+side)||attr(props,'fo','margin')));
+      const raw=attr(props,'style','scale-to') || '100%';
+      const scale=/^[0-9]+%$/.test(raw)?parseInt(raw,10):null;
+      const across=attr(props,'style','print-page-order')==='ltr';
+      const supported=!!paper && margins.every(n=>n!==null) && scale>=10 && scale<=400 &&
+        !attr(props,'style','scale-to-pages');
+      return {paper,landscape,margins,scale,across,supported};
+    }
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
-      if (is(node, 'table', 'table')) sheetList.push(await readSheet(node, pause));
+      if (is(node, 'table', 'table')) {
+        const data=await readSheet(node,pause);
+        data.pageSetup=savedPage(node);
+        sheetList.push(data);
+      }
     }
     const validations = new Map();
     for (const definition of all(content, 'table', 'content-validation')) {
