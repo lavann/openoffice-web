@@ -96,6 +96,12 @@ move when the shifted strip covers the entire width or height of the
 block. Splits, removals, unevaluated arrays and moves of an array while
 automatic filter copies are active are refused.
 
+[Cutting a complete array](../calc/README.md#cut-and-move-array-formulas)
+moves its bounds and dependent references as one edit. A surrounding
+selection may contain several intact arrays. Partial sources, unevaluated
+arrays, filtered transfers, automatic filter copies and destinations
+overlapping another array are refused.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be

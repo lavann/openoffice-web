@@ -6154,7 +6154,23 @@ impl Workbook {
             r2: (row + (src.r2 - src.r1)).min(MAX_ROW - 1),
             c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
         };
-        self.check_array_edit(src)?;
+        // A matrix travels as a unit. Do not turn a partial selection into
+        // independently editable INDEX expressions or overwrite another array.
+        let mut arrays = Vec::new();
+        for (index, array) in self.native_arrays.iter().enumerate() {
+            let area = array.area;
+            if !areas_overlap(area, src) { continue; }
+            if !array.evaluated || !src.contains(area.r1, area.c1) || !src.contains(area.r2, area.c2) {
+                return Err("Cut the complete native array formula.".into());
+            }
+            if visible.is_some() || self.filter_outputs.iter().any(|output| output.automatic) {
+                return Err("Move array formulas outside filtered transfers and automatic filter copies.".into());
+            }
+            arrays.push((index, Area {
+                sheet: target, r1: row + (area.r1-src.r1), c1: col + (area.c1-src.c1),
+                r2: row + (area.r2-src.r1), c2: col + (area.c2-src.c1),
+            }));
+        }
         if let Some(indices)=visible {
             if (src.r1..=src.r2).any(|r|self.filtered_row(src.sheet,r)) {
                 return Err("Copy instead of cutting a filtered source.".into());
@@ -6217,7 +6233,11 @@ impl Workbook {
                 self.restyle_block(target,r,col,width,styles);
             }
         } else {self.restyle_block(target, row, col, width, &origins);}
-        Ok(self.finish_edit())
+        let previous = (!arrays.is_empty()).then(|| self.native_arrays.clone());
+        for (index, next) in arrays {
+            self.native_arrays[index].area = next;
+        }
+        Ok(self.finish_cells(previous))
     }
 
     // Passes every reference of every formula outside `skip` through `f`.
