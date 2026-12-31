@@ -2,7 +2,7 @@
 
 [Open Calc](https://office.harten.io/apps/calc/) · [Roadmap](../ROADMAP.md) · [User guide](../calc/README.md) · [Selected workflow checks](calc-workflows.md) · [Compatibility](calc-compatibility.md)
 
-[Try the fixed-width comparison and inspect the 19 feature checks](calc-offline-checks.md).
+[Try the fixed-width comparison](calc-offline-checks.md) · [Try the worksheet and print examples](calc-sheets-and-print.md)
 
 ## What is left?
 
