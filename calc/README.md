@@ -19,6 +19,18 @@ a separate .ods document, including the correct document type in the
 package and manifest. Use Template to export another .ots copy. There
 is no managed template library.
 
+## Calculate circular references
+
+Choose **Workbook → Options** beside **Recalculate all**. Turn on
+**Calculate circular references** to repeat a calculation until the result
+settles. Set the maximum steps (1 to 10,000) and a non-negative minimum
+change. Choose **Apply and recalculate**. Undo and redo include this
+workbook setting. Save as ODS to keep it.
+
+Try `=(B1+10)/2` in A1 and `=A1/2` in B1. With iteration off you see
+`Err:522`. With 200 steps and a minimum change of 0.000000001, the cells
+approach 6.667 and 3.333. Some circular calculations never converge.
+
 ## Workbook calculation
 
 When a workbook contains BESSELK, ODDFPRICE or ODDFYIELD, open

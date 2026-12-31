@@ -1023,6 +1023,7 @@ impl SubtotalSettings {
 
 // One undoable step.
 enum Step {
+    Iteration(Option<IterationSettings>),
     CalculationProfile(bool),
     DisplayOptions(Option<(bool, bool)>),
     ScenarioPositions {
@@ -1096,7 +1097,7 @@ impl Dependents {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IterationSettings {
     pub steps: u32,
     pub tolerance: f64,
@@ -1230,6 +1231,7 @@ pub struct Workbook {
     free: Vec<u32>,
     pub null_date: i64,
     pub iteration: Option<IterationSettings>,
+    pub(crate) loaded_iteration: Option<IterationSettings>,
     pub(crate) edited_names: BTreeSet<String>,
     pub(crate) scoped_names: BTreeSet<String>,
     pub names: Vec<(String, Area)>,
@@ -1368,6 +1370,7 @@ impl Workbook {
             free: Vec::new(),
             null_date: value::NULL_DATE_1899,
             iteration: None,
+            loaded_iteration: None,
             edited_names: BTreeSet::new(),
             scoped_names: BTreeSet::new(),
             names: Vec::new(),
@@ -4164,6 +4167,23 @@ impl Workbook {
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
     }
 
+    pub fn set_iteration(&mut self, next: Option<IterationSettings>) -> Result<usize, String> {
+        if let Some(settings) = next {
+            if !(1..=10_000).contains(&settings.steps) {
+                return Err("Choose between 1 and 10,000 steps.".into());
+            }
+            if !settings.tolerance.is_finite() || settings.tolerance < 0.0 {
+                return Err("Enter a non-negative minimum change.".into());
+            }
+        }
+        if self.iteration == next { return Ok(0); }
+        self.undo.push(Step::Iteration(self.iteration));
+        self.redo.clear();
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.iteration = next;
+        Ok(self.recalc_all())
+    }
+
     /// Switch the interpretation of existing formula calls, without editing their text.
     pub fn set_openoffice_417(&mut self, enabled: bool) -> usize {
         if self.openoffice_417 == enabled { return 0; }
@@ -4374,6 +4394,10 @@ impl Workbook {
             }
             Step::DisplayOptions(before) => {
                 (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before)), 0)
+            }
+            Step::Iteration(before) => {
+                let previous = std::mem::replace(&mut self.iteration, before);
+                (Step::Iteration(previous), self.recalc_all())
             }
             Step::CalculationProfile(before) => {
                 let previous = std::mem::replace(&mut self.openoffice_417, before);

@@ -131,7 +131,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 }
 @media (min-width: 1381px) and (max-width: 2000px) {
   #toolStrip { gap: 6px; padding-inline: 8px; }
-  .tool-card :is(button, select) { padding-inline: 6px; }
+  .tool-card :is(button, select) { padding-inline: 5px; }
 }
 @media (max-width: 1380px) {
   #toolStrip { gap: 5px; padding: 6px; scroll-padding-inline: 6px; }
@@ -519,6 +519,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #combineForm label { display: grid; gap: 5px; margin-top: 12px; }
 #combineSources { resize: vertical; font: inherit; border: 1px solid #c7d5cf; border-radius: 5px; padding: 8px; }
 #combineStatus { color: #9b2d18; }
+#calcSettingsForm label { display: grid; gap: 5px; font-weight: 600; min-width: 0; }
+#calcSettingsForm :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; font-weight: 400; }
+#calcSettingsForm p { color: #466055; line-height: 1.45; margin: 9px 0 13px; }
+.iterationLimits { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(132px,100%), 1fr)); }
+#calcSettingsForm input:disabled { color: #68736d; background: #f2f5f4; }
+#calcSettings[aria-description] { color: #11543b; background: #e6f4ec; border-color: #a4c4b2; }
 .author::backdrop { background: #152e274d; }
 .author h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; margin: 0 0 14px; }
 .author small { font-size: 12px; color: #26674d; border-radius: 5px; background: #e8f4ed; padding: 3px 8px; }
@@ -763,6 +769,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #recoveryList li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block: 8px; border-top: 1px solid #dce6e0; }
 #recoveryList li span { flex: 1 1 200px; overflow-wrap: anywhere; }
 #recoveryStatus { color: #18553e; font-weight: 600; }
+#calcSettings svg { display: none; }
+@media (max-width: 350px) {
+  #calcSettings span { display: none; }
+  #calcSettings svg { display: block; margin: auto; }
+}
 #templateCopy span:last-child { display:none; }
 @media (max-width:400px) {
   #templateCopy span:first-child { display:none; }

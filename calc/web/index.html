@@ -28,6 +28,7 @@
         <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
         <button id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
         <button id="recalculate" type="button" title="Recalculate every formula (Ctrl+Shift+F9)">Recalculate all</button>
+        <button id="calcSettings" type="button" title="Workbook calculation settings" aria-label="Calculation settings"><span>Options…</span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 4h3m4 0h7M1 12h8m4 0h2"/><circle cx="6" cy="4" r="2"/><circle cx="11" cy="12" r="2"/></svg></button>
       </div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="pasteLabel">
@@ -629,6 +630,32 @@
     <p id="pasteIssue" role="alert"></p>
     <footer><button type="button" id="pasteCancel">Cancel</button>
       <button type="submit" id="pasteApply" class="primary">Paste</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="calcSettingsDialog" aria-labelledby="calcSettingsTitle">
+  <form id="calcSettingsForm">
+    <h2 id="calcSettingsTitle">Calculation settings</h2>
+    <fieldset>
+      <legend>Iterative calculation</legend>
+      <label>Calculate circular references
+        <select id="iterationMode" aria-describedby="iterationHelp">
+          <option value="off">Off</option>
+          <option value="on">On</option>
+        </select>
+      </label>
+      <p id="iterationHelp">When on, Calc repeats formulas that depend on their own results until the change is small enough or the step limit is reached.</p>
+      <div class="iterationLimits">
+        <label>Maximum steps
+          <input type="number" id="iterationSteps" min="1" max="10000" step="1" required>
+        </label>
+        <label>Minimum change
+          <input type="number" id="iterationChange" min="0" step="any" required>
+        </label>
+      </div>
+    </fieldset>
+    <p>Applies to this workbook. Save as ODS to keep these settings.</p>
+    <footer><button type="button" id="calcSettingsCancel">Cancel</button>
+      <button type="submit" class="primary" id="calcSettingsApply">Apply and recalculate</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="profileDialog" aria-labelledby="profileTitle">

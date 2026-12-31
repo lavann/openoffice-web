@@ -593,6 +593,9 @@ pub extern "C" fn wb_info() {
         }
         let (grid, zeros) = wb.display_edit.unwrap_or(wb.display_options);
         s.push_str(&format!(",\"showGrid\":{grid},\"showZeros\":{zeros}"));
+        if let Some(iteration) = wb.iteration {
+            s.push_str(&format!(",\"iteration\":{{\"steps\":{},\"tolerance\":{}}}", iteration.steps, iteration.tolerance));
+        }
         if wb.openoffice_417 { s.push_str(",\"openOffice417\":true"); }
         if portable::needs_copy(&wb) {s.push_str(",\"portableCopy\":true");}
         if !wb.tracked_edits.is_empty() {
@@ -3345,6 +3348,16 @@ pub extern "C" fn wb_recalc() -> i32 {
 pub extern "C" fn wb_display_options(grid: u32, zeros: u32) -> i32 {
     WB.with(|w| w.borrow_mut().set_display_options(grid != 0, zeros != 0));
     0
+}
+
+#[no_mangle]
+pub extern "C" fn wb_set_iteration(enabled: u32, steps: u32, tolerance: f64) -> i32 {
+    WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        let settings = (enabled != 0).then_some(workbook::IterationSettings { steps, tolerance });
+        count_or_error(wb.set_iteration(settings))
+    })
 }
 
 #[no_mangle]
