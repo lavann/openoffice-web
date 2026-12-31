@@ -1109,6 +1109,12 @@ are outside this editor. Recording new changes remains open.
 
 ## Inputs on protected sheets
 
+Press **Tab** on a protected sheet to visit the next visible unlocked
+input, working from left to right and then down the rows. **Shift+Tab**
+moves backwards. At either end, navigation wraps to the other end.
+Tab also commits a valid entry before moving. Arrow keys still let you
+inspect locked cells.
+
 On a protected ODS worksheet, select an input and look for **Unlocked input**
 in the status bar. Enter text, numbers or a formula, paste tab-separated
 values, or clear an unlocked selection. A paste or deletion that includes

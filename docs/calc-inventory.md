@@ -9,8 +9,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 61 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 103 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 462 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 105 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 460 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -110,7 +110,9 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Entry | Case and script conversions | — | `ChangeCaseToFullWidth` `ChangeCaseToHalfWidth` `ChangeCaseToHiragana` `ChangeCaseToKatakana` `ChangeCaseToLower` `ChangeCaseToSentenceCase` `ChangeCaseToTitleCase` `ChangeCaseToToggleCase` `ChangeCaseToUpper` `ChineseConversion` `HangulHanjaConversion` |
 | M | Entry | Special characters and direction marks | — | `InsertHardHyphen` `InsertLRM` `InsertNonBreakingSpace` `InsertRLM` `InsertSoftHyphen` `InsertSymbol` `InsertZWNBSP` `InsertZWSP` |
 | M | Entry | Spellcheck, hyphenation and thesaurus | — | `SpellDialog` `SpellOnline` `Hyphenate` `ThesaurusDialog` |
-| M | Navigation | Protected ranges, selection modes and other keyboard targets | — | `GoToCurrentCell` `JumpToNextUnprotected` `JumpToPreviousUnprotected` `StatusSelectionModeExp` `StatusSelectionModeExt` `Deselect` `ToggleControlFocus` |
+| P | Navigation | Tab through visible declared inputs. Complex merged selections need further checks | `app.js#tabInput` | `JumpToNextUnprotected` |
+| P | Navigation | Tab through visible declared inputs. Complex merged selections need further checks | `app.js#tabInput` | `JumpToPreviousUnprotected` |
+| M | Navigation | Protected ranges, selection modes and other keyboard targets | — | `GoToCurrentCell` `StatusSelectionModeExp` `StatusSelectionModeExt` `Deselect` `ToggleControlFocus` |
 | M | History | Repeat last command or search, cancel command | — | `Repeat` `RepeatSearch` `Cancel` |
 | M | Calculation | Detective modes, selective trace removal and refresh | — | `AuditingFillMode` `AutoRefreshArrows` `ClearArrowDependents` `ClearArrowPrecedents` `RefreshArrows` `ShowErrors` |
 | M | Calculation | Auto-calculate switch, labels and names from headings | — | `AutomaticCalculation` `CreateNames` `DefineLabelRange` `InsertName` |

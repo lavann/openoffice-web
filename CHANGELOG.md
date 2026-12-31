@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Tab through unlocked inputs](calc/README.md#inputs-on-protected-sheets)
+  on protected sheets, or use Shift+Tab to go backwards.
 - [Download an OTS template](calc/README.md#create-and-use-a-spreadsheet-template)
   without changing the working document or where it saves.
 - [Insert a named sheet or several blank sheets](calc/README.md#insert-sheets).
