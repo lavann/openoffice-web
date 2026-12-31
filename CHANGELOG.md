@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose which fields to keep](calc/README.md#choose-field-types) when
+  splitting text. Preserve identifiers as text and keep amounts numeric.
 - [Split fixed-width text](calc/README.md#fixed-width) at character
   positions with a preview and one Undo.
 - [Colour sheet tabs](calc/README.md#colour-a-sheet-tab) and keep their

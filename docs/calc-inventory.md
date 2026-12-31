@@ -109,7 +109,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Structure | Set or remove an RGB tab colour on an ODS worksheet | `index.html#tabColour` | `SetTabBgColor` |
 | M | Structure | Sheet management, appearance, visibility and selection | — | `InsertSheetFromFile` `Move` `Remove` `SelectTables` `SheetRightToLeft` `JumpToNextTableSel` `JumpToPrevTableSel` |
 | M | Structure | Generate or clear outlines as a set | — | `AutoOutline` `ClearOutline` |
-| P | Data | Delimited and fixed-width text with preview and protected neighbours. Per-column formats remain open | `index.html#splitColumn` | `TextToColumns` |
+| P | Data | Delimited and fixed-width text with per-field choices. Locale-specific date detection remains open | `index.html#splitColumn` | `TextToColumns` |
 | M | Entry | Automatic entry and transformation | — | `AutoComplete` `AutoCorrectDlg` `DataSelect` |
 | P | Entry | Unicode text case with preview. Locale-specific rules remain open | `index.html#caseText` | `ChangeCaseToUpper` |
 | P | Entry | Unicode text case with preview. Locale-specific rules remain open | `index.html#caseText` | `ChangeCaseToLower` |

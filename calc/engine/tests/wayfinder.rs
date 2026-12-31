@@ -7016,3 +7016,20 @@ fn fixed_positions_count_characters_and_validate_all_breaks() {
     assert!(split_fixed(&wb,area,"3,6",false).unwrap_err().contains("C3"));
     assert_eq!(show(&wb,"C3"),"keep");
 }
+
+#[test]
+fn split_field_modes_check_only_the_projected_columns() {
+    use calc_engine::delimited::split_fields;
+    let mut wb = Workbook::new();
+    set(&mut wb,"A1","abc,742,7");
+    set(&mut wb,"A2","def,42,");
+    set(&mut wb,"C1","keep");
+    let src=ar("A1:A2");
+    let run=|modes,project| split_fields(&wb,src,',',"",false,modes,project);
+    assert_eq!(run("ntn",false).unwrap(),"'abc\t'742\t7\n'def\t'42\t");
+    assert!(run("ntn",true).unwrap_err().contains("C1"));
+    assert_eq!(run("-tn",true).unwrap(),"'742\t7\n'42\t");
+    assert_eq!(run("--n",true).unwrap(),"7\n");
+    assert!(run("---",true).is_err());
+    assert_eq!(show(&wb,"C1"),"keep");
+}

@@ -105,7 +105,16 @@ becomes **NYC**, **001** and **27**. The last field takes the remainder.
 Positions count Unicode code points, including spaces. Quotation marks
 are ordinary characters in this mode. Short rows leave empty cells.
 Switch back and forth between separators and fixed width to compare
-previews before applying. Per-column formats remain open.
+previews before applying.
+
+### Choose field types
+
+Use the selector above any preview field. **Default** follows the overall
+column type. **Auto** detects ordinary numbers and **Text** keeps the
+original characters. **Skip** leaves out the field and closes the gap.
+The first kept field replaces the source. With more than twelve fields,
+use **Next fields** to reach the others. Each separator and the fixed-width
+view remember their own choices until the dialog closes.
 
 ## Import a CSV or TSV file
 

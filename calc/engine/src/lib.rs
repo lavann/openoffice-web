@@ -261,6 +261,20 @@ pub unsafe extern "C" fn wb_split_fixed(sheet:u32,r1:u32,col:u32,r2:u32,text_onl
     }))
 }
 
+/// # Safety
+/// Input is a UTF-8 column mode string and character positions separated by NUL.
+#[no_mangle]
+pub unsafe extern "C" fn wb_split_fields(sheet:u32,r1:u32,col:u32,r2:u32,separator:u32,text_only:u32,
+    project:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| {
+        let sep=char::from_u32(separator).ok_or("Unknown separator.")?;
+        let (modes,cuts)=input(ptr,len).split_once('\0').ok_or("Missing field settings.")?;
+        let text=delimited::split_fields(&w.borrow(),area(sheet,r1,col,r2,col),sep,cuts,text_only!=0,modes,project!=0)?;
+        out(text.into_bytes());
+        Ok(1)
+    }))
+}
+
 /// Import only after validating all records. A NUL separates column choices
 /// from the source text. A parsing failure preserves the previous document.
 /// # Safety
@@ -2241,12 +2255,23 @@ fn update_pivot_results(old: Area, new: Area, input: &str, method: Option<u32>, 
 /// `ptr` must point to `len` readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_paste(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
-    let text = input(ptr, len);
+    paste_text(sheet,row,col,input(ptr,len).trim_end_matches(['\r','\n']))
+}
+
+/// Exact rectangular input, including an empty final row after skipping fields.
+/// # Safety
+/// The input buffer contains len bytes of UTF-8 text.
+#[no_mangle]
+pub unsafe extern "C" fn wb_paste_exact(sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    paste_text(sheet,row,col,input(ptr,len))
+}
+
+fn paste_text(sheet:u32,row:u32,col:u32,text:&str)->i32 {
     count_or_error(WB.with(|w| {
         let mut wb = w.borrow_mut();
         sync_now(&mut wb);
         if !wb.native_arrays.is_empty() || wb.sheets.get(sheet as usize).is_some_and(|s|s.protected) {
-            for (offset, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
+            for (offset, line) in text.split('\n').enumerate() {
                 let r = row.saturating_add(offset as u32);
                 if r >= formula::MAX_ROW || col >= formula::MAX_COL {
                     continue;
@@ -2257,7 +2282,7 @@ pub unsafe extern "C" fn wb_paste(sheet: u32, row: u32, col: u32, ptr: *const u8
             }
         }
         let mut result = Ok(());
-        'lines: for (i, line) in text.trim_end_matches(['\r', '\n']).split('\n').enumerate() {
+        'lines: for (i, line) in text.split('\n').enumerate() {
             for (k, field) in line.trim_end_matches('\r').split('\t').enumerate() {
                 let (r, c) = (row.saturating_add(i as u32), col.saturating_add(k as u32));
                 if r >= formula::MAX_ROW || c >= formula::MAX_COL {
