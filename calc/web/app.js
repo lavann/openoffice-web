@@ -597,7 +597,7 @@
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
-    $('editAxes').hidden = $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
+    $('pivotCriteria').hidden = $('editAxes').hidden = $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
     pivotMenu.onchange=()=>{
       const view=reportViews[Number(pivotMenu.value)];
       $('goPivot').disabled=!view;
@@ -8981,6 +8981,12 @@
     });
     authored.sort((left, right) => comparePivotLabels(left.name, right.name));
     return [...(display?.pivots || []), ...authored].map(pivot => {
+      const filter=info.pivotFilters?.find(([name])=>name===pivot.name);
+      if (filter) {
+        const [,base,terms,sizes]=filter;
+        const clauses=terms.map(([column,query,operator,caseSensitive])=>({field:column-base,query,operator,caseSensitive}));
+        pivot={...pivot,sourceFilter:clauses.length?{clauses,sizes}:null};
+      }
       const heading=info.pivotFilterHeadings?.find(([name])=>name===pivot.name);
       if (heading) pivot={...pivot,showFilter:heading[1]};
       const pages=info.pivotPages?.find(([name])=>name===pivot.name);
@@ -9030,6 +9036,160 @@
     await refresh();
     return true;
   }
+
+  const criteriaDialog=$('criteriaDialog');
+  $('criteriaCancel').onclick=()=>criteriaDialog.close();
+  $('pivotCriteria').onclick=async()=>{
+    try {
+      await finishEdit();
+      const version=documentVersion, index=Number($('pivots').value);
+      const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
+      if (!output || pivot.singleAxis || info.sheets[output.source].protected)
+        throw new Error('Choose an editable two-axis report.');
+      const source=pivot.createdSource || currentLocalRange(pivot.source);
+      const {r,c,width,height}=source, cells=new Map();
+      await screenCells(source.source,r,c,1,width,cells,true);
+      if (version!==documentVersion || document.querySelector('dialog[open]')) return;
+      const names=Array.from({length:width},(_,i)=>cells.get(r*MAX_COL+c+i)?.text || colName(c+i));
+      const operators=[['text-equal','Text equals'],['=','Number equals'],['!=','Number differs'],
+        ['>','Greater than'],['>=','At least'],['<','Less than'],['<=','At most'],['empty','Empty'],['!empty','Not empty']];
+      const create=()=>({field:0,operator:'text-equal',caseSensitive:false,query:''});
+      const groups=[], existing=pivot.sourceFilter;
+      let offset=0;
+      for (const n of existing?.sizes || []) {
+        groups.push(existing.clauses.slice(offset,offset+n).map(entry=>({...entry})));
+        offset+=n;
+      }
+      const root=$('criteriaGroups'), add=$('criteriaAdd'), clear=$('criteriaClear');
+      const apply=$('criteriaApply'), status=$('criteriaStatus');
+      $('criteriaSource').textContent=pivot.name+' · '+(height-1)+' source rows';
+      let generation=0,timer;
+      const current=()=>criteriaDialog.open && version===documentVersion && criteriaDialog.onclose===cancel;
+      function cancel(){clearTimeout(timer);generation++;}
+      criteriaDialog.onclose=cancel;
+      function selection(){
+        const clauses=groups.flat().map(clause=>({...clause}));
+        for (const {field,operator,query} of clauses) {
+          if (field>=width) throw new Error('Choose a source column.');
+          if (operator==='empty' || operator==='!empty') continue;
+          if (!query || /[\n\t\r\0]/.test(query)) throw new Error('Enter one value for each condition.');
+          if (operator!=='text-equal' && (!numericLiteral.test(query) || !Number.isFinite(Number(query))))
+            throw new Error('Enter a number for each numeric condition.');
+        }
+        return clauses.length ? {clauses,sizes:groups.map(group=>group.length)} : null;
+      }
+      function error(e){status.textContent=e.message;status.classList.add('error');apply.disabled=true;}
+      function preview(){
+        cancel();
+        const id=generation;
+        apply.disabled=true;
+        status.classList.remove('error');
+        let sourceFilter;
+        try {sourceFilter=selection();} catch(e){error(e);return;}
+        status.textContent='Checking source rows…';
+        const live=()=>current() && id===generation;
+        timer=setTimeout(async()=>{
+          try {
+            const mask=await pivotSourceMask({sourceFilter},source,live);
+            if (!live()) return;
+            const count=mask?mask.reduce((n,x)=>n+x,0):height-1;
+            status.textContent=count+' of '+(height-1)+' source rows before page selections.';
+            status.classList.toggle('error',!count);
+            apply.disabled=!count;
+          } catch(e){if(live()) error(e);}
+        },100);
+      }
+      function render(focusGroup,focusRow){
+        root.replaceChildren();
+        clear.disabled=!groups.length;
+        add.textContent=groups.length?'Add OR group':'Add condition';
+        groups.forEach((group,i)=>{
+          const box=document.createElement('fieldset'),legend=document.createElement('legend');
+          legend.textContent=(i?'Or group ':'Group ')+(i+1);
+          box.append(legend);
+          group.forEach((clause,j)=>{
+            const line=document.createElement('div');
+            line.className='criteria-row';
+            const label=(text,control)=>{
+              const item=document.createElement('label');
+              item.append(text,control);
+              line.append(item);
+            };
+            const field=document.createElement('select'), op=document.createElement('select');
+            const value=document.createElement('input'), remove=document.createElement('button');
+            names.forEach((name,n)=>field.add(new Option(name,String(n))));
+            field.value=String(clause.field);
+            for (const [code,name] of operators) op.add(new Option(name,code));
+            op.value=clause.operator;
+            value.value=clause.query;
+            value.maxLength=1024;
+            value.autocomplete='off';
+            value.disabled=['empty','!empty'].includes(clause.operator);
+            field.onchange=()=>{clause.field=Number(field.value);preview();};
+            value.oninput=()=>{clause.query=value.value;preview();};
+            op.onchange=()=>{
+              clause.operator=op.value;
+              value.disabled=['empty','!empty'].includes(op.value);
+              if (value.disabled) clause.query=value.value='';
+              preview();
+            };
+            label(j?'And field':'Field',field);
+            label('Condition',op);
+            label('Value',value);
+            remove.type='button';
+            remove.textContent='×';
+            remove.setAttribute('aria-label','Remove condition '+(j+1)+' from group '+(i+1));
+            remove.onclick=()=>{
+              group.splice(j,1);
+              if (!group.length) groups.splice(i,1);
+              render(Math.min(i,groups.length-1),0);
+            };
+            line.append(remove);
+            box.append(line);
+          });
+          const next=document.createElement('button');
+          next.type='button';
+          next.textContent='Add AND condition';
+          next.onclick=()=>{group.push(create());render(i,group.length-1);};
+          box.append(next);
+          root.append(box);
+        });
+        preview();
+        if (focusGroup!==undefined) (root.children[focusGroup]?.querySelectorAll('.criteria-row')[focusRow]?.querySelector('select') || add).focus();
+      }
+      add.onclick=()=>{groups.push([create()]);render(groups.length-1,0);};
+      clear.onclick=()=>{groups.length=0;render(-1,0);};
+      root.inert=add.disabled=false;
+      $('criteriaForm').onsubmit=async event=>{
+        event.preventDefault();
+        if (!current() || apply.disabled) return;
+        cancel();
+        root.inert=add.disabled=clear.disabled=apply.disabled=true;
+        try {
+          const sourceFilter=selection();
+          const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+          const result=await measureReport({...pivot,measures,sourceFilter},source,current);
+          if (!result || !current()) return;
+          const wire=sourceFilter ? [sourceFilter.sizes.join(','),...sourceFilter.clauses.map(term=>
+            [c+term.field,term.operator,term.caseSensitive,term.query].join('\t'))].join('\n') : '';
+          const data=enc.encode([pivot.name,wire,result.map(row=>row.join('\t')).join('\n')].join('\0'));
+          const {source:target,r:y,c:x,bottom,right}=output;
+          const end=y+result.length-1,last=x+result[0].length-1;
+          if (end>=MAX_ROW || last>=MAX_COL) throw new Error('The report would extend outside the sheet.');
+          const reply=await send('wb_pivot_source_filter',data,source.source,r,c,r+height-1,c+width-1,
+            target,y,x,bottom,right,end,last);
+          if (reply.result<0) throw new Error(reply.text);
+          await refresh();
+          criteriaDialog.close();
+          scroller.focus();
+          say(sourceFilter?'Updated pivot source filter.':'Cleared pivot source filter.');
+        } catch(e){error(e);}
+        finally {root.inert=add.disabled=apply.disabled=false;clear.disabled=!groups.length;}
+      };
+      criteriaDialog.showModal();
+      render();
+    } catch(e){reportError(e);}
+  };
 
   const axesDialog=$('axesDialog');
   $('axesCancel').onclick=()=>axesDialog.close();

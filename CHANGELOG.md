@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit pivot source filters](calc/README.md#filter-the-pivot-source)
+  with grouped criteria, a live row count and undo.
+
 - [Apply saved source filters](calc/README.md#keep-the-filter-heading)
   to pivot totals, page previews and the source record list.
 

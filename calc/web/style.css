@@ -182,6 +182,19 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   #measureRows > div { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   #measureRows span { grid-column: 1 / -1; justify-content: end; }
 }
+#criteriaDialog { width:min(680px,94vw); }
+#criteriaGroups fieldset { min-width:0; margin:10px 0; padding:10px; border:1px solid #ccdcd5; border-radius:6px; }
+#criteriaGroups legend { font-weight:600; color:#165238; }
+.criteria-row { display:grid; grid-template-columns:1fr 1.1fr 1fr auto; gap:6px; align-items:end; margin:6px 0; }
+.criteria-row label { display:grid; gap:4px; min-width:0; }
+.criteria-row :is(input,select) { min-width:0; width:100%; box-sizing:border-box; }
+.criteria-tools, #criteriaDialog footer { display:flex; flex-wrap:wrap; gap:8px; }
+#criteriaStatus.error { color:#922018; }
+#criteriaSource,#criteriaStatus { overflow-wrap:anywhere; }
+@media(max-width:570px) {
+  .criteria-row { grid-template-columns: minmax(0,1fr) auto; }
+  .criteria-row label:nth-child(-n+2) { grid-column:1/-1; }
+}
 #axesDialog { width:min(530px,94vw); }
 #axesSource, #axesStatus { overflow-wrap:anywhere; }
 #axesFields fieldset { min-width:0; padding:8px; margin:10px 0; border:1px solid #ccdcd5; border-radius:6px; }

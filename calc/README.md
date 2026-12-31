@@ -637,6 +637,15 @@ the report, the grand total and its measure where the total specifies
 one. Page selections appear above the report frame. This presentation
 applies to supported two-axis reports.
 
+## Filter the pivot source
+
+Choose **Pivots → Filter**. Add a condition and choose a source column,
+a comparison and an input. **Add AND condition** narrows a group.
+**Add OR group** accepts another set of matching rows. The count is
+shown before page selections. Select **Update report** to apply or
+**Clear filter** and then **Update report** to remove the filter.
+The source worksheet stays visible and unchanged.
+
 ## Keep the Filter heading
 
 In **Pivots → Page fields**, turn **Show the OpenOffice Filter heading**
