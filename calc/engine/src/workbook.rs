@@ -858,6 +858,7 @@ pub(crate) struct PivotEdit {
     pub secondary_fields: Option<[Option<u64>; 2]>,
     pub measures: Option<(bool,Vec<(u64,u32)>)>,
     // An empty clause set removes a saved filter. None preserves the input.
+    pub source_override: Option<Area>,
     pub source_filter: Option<(u16, FilterCriteria)>,
     pub member_edits: PivotMemberEdits,
     pub axis_fields: Option<[Vec<u64>; 2]>,
@@ -2690,6 +2691,7 @@ impl Workbook {
         let preserve_axis_fields = preserve_axis_fields.or_else(|| current.map(|edit| edit.preserve_axis_fields)).unwrap_or(false);
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
         let created = current.and_then(|edit| edit.created.clone());
+        let source_override = current.and_then(|edit| edit.source_override);
         let source_filter = current.and_then(|edit| edit.source_filter.clone());
         let member_edits=current.map(|edit|edit.member_edits.clone()).unwrap_or_default();
         let axis_fields = current.and_then(|edit| edit.axis_fields.clone());
@@ -2703,7 +2705,7 @@ impl Workbook {
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_bases, measure_members, measure_views, measure_position, show_filter,
+            totals, measures, source_override, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_bases, measure_members, measure_views, measure_position, show_filter,
             area: new, method, fields, page, page_fields, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
@@ -4531,6 +4533,7 @@ impl Workbook {
         self.name_index.values_mut().for_each(follow);
         for edit in self.resized_pivots.values_mut() {
             follow(&mut edit.area);
+            if let Some(source)=&mut edit.source_override {follow(source);}
             if let Some(created) = &mut edit.created {
                 follow(&mut created.source);
             }

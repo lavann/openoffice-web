@@ -809,6 +809,17 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"pivotSources\":[");
+        let mut comma=false;
+        for (key,edit) in &wb.resized_pivots {
+            let Some(a)=edit.source_override else {continue};
+            if comma {s.push(',');}
+            comma=true;
+            s.push('[');
+            json_string(key,&mut s);
+            s.push_str(&format!(",{},{},{},{},{}]",a.sheet,a.r1,a.c1,a.r2,a.c2));
+        }
+        s.push(']');
         s.push_str(",\"pivotFilters\":[");
         let mut comma=false;
         for (name,edit) in &wb.resized_pivots {
@@ -1994,6 +2005,33 @@ pub unsafe extern "C" fn wb_pivot_members(source:u32,r1:u32,c1:u32,r2:u32,c2:u32
         let edits=&mut wb.resized_pivots.get_mut(name).expect("successful pivot update").member_edits;
         edits.retain(|(old,_)|*old!=key);
         edits.push((key,items));
+        Ok(changed)
+    })))
+}
+
+/// # Safety
+/// The input contains a pivot name, NUL, then a typed result grid.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_last_row(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,sheet:u32,
+    row:u32,col:u32,old_r2:u32,old_c2:u32,new_r2:u32,new_c2:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(ORIGINAL.with(|original|WB.with(|w|{
+        let (name,data)=input(ptr,len).split_once('\0').ok_or("Missing pivot results.")?;
+        let mut wb=w.borrow_mut();
+        if source as usize>=wb.sheets.len() || sheet as usize>=wb.sheets.len() ||
+            r1>=r2 || r2>=formula::MAX_ROW || c1>c2 || c2>=formula::MAX_COL {
+            return Err("Choose a valid last source row.".into());
+        }
+        let input=area(source,r1,c1,r2,c2);
+        let footprint=area(sheet,row,col,old_r2.max(new_r2),old_c2.max(new_c2));
+        if source==sheet && input.r1<=footprint.r2 && input.r2>=row && c1<=footprint.c2 && c2>=col {
+            return Err("The report would overlap its source.".into());
+        }
+        sync_now(&mut wb);
+        let changed=ods::update_pivot(original.borrow().as_ref(),&mut wb,name,area(sheet,row,col,old_r2,old_c2),
+            area(sheet,row,col,new_r2,new_c2),data,None,None)?;
+        let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
+        edit.source_override=Some(input);
+        if let Some(created)=&mut edit.created {created.source=input;}
         Ok(changed)
     })))
 }

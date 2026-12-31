@@ -3342,6 +3342,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
     let content = save_page_fields(content,wb)?;
     let content = save_pivot_filters(content,wb)?;
     let content = save_pivot_members(content,wb)?;
+    let content = save_pivot_sources(content,wb)?;
     let content = save_pivot_names(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_chart_frames(content, &charts)?;
@@ -7217,8 +7218,8 @@ pub(crate) fn update_pivot<'a>(original: impl Into<Option<&'a Original>>, wb: &m
                     while let Some(child) = children.next()? {
                         if let Ev::Start { name, attrs, empty } = child {
                             if name == "table:source-cell-range" {
-                                source_area = xml::attr(attrs, "table:cell-range-address")
-                                    .and_then(|raw| resolve(&raw, false));
+                                source_area = wb.resized_pivots.get(table_name.as_ref()).and_then(|edit| edit.source_override)
+                                    .or_else(||xml::attr(attrs, "table:cell-range-address").and_then(|raw| resolve(&raw, false)));
                                 if method.is_none() && layout.is_none() { break; }
                             } else if name == "table:data-pilot-field"
                                 && xml::attr(attrs, "table:is-data-layout-field").as_deref() != Some("true")
@@ -8064,6 +8065,37 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
     Ok(out)
 }
 
+fn save_pivot_sources(xml:String, wb:&Workbook)->Result<String,String>{
+    if !wb.resized_pivots.values().any(|e|e.source_override.is_some()) {return Ok(xml);}
+    let mut rd=Reader::new(&xml);
+    let mut active=None;
+    let mut out=String::with_capacity(xml.len());
+    let mut from=0;
+    while let Some(event)=rd.next()? {
+        match event {
+            Ev::Start{name:"table:data-pilot-table",attrs,..}=>{
+                let key=xml::attr(attrs,"table:name").unwrap_or_default();
+                active=wb.resized_pivots.get(key.as_ref()).and_then(|edit|edit.source_override);
+            }
+            Ev::End{name:"table:data-pilot-table"}=>active=None,
+            Ev::Start{name:"table:source-cell-range",attrs,empty}=>{
+                let Some(area)=active.take() else {continue};
+                let mut range=String::new();
+                address(wb,&area,&mut range);
+                let start=xml[..rd.pos()].rfind('<').ok_or("Invalid pivot source.")?;
+                out.push_str(&xml[from..start]);
+                start_tag("table:source-cell-range",attrs,&|k|k=="table:cell-range-address",&mut out);
+                attr("table:cell-range-address",&range,&mut out);
+                out.push_str(if empty {"/>"}else{">"});
+                from=rd.pos();
+            }
+            _=>{}
+        }
+    }
+    out.push_str(&xml[from..]);
+    Ok(out)
+}
+
 // Apply display names last so earlier edits always find their original key.
 fn save_pivot_names(xml:String,wb:&Workbook) -> Result<String,String> {
     if wb.pivot_names.is_empty() && wb.detached_pivots.is_empty(){return Ok(xml);}
@@ -8488,6 +8520,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = save_page_fields(content,wb)?;
     let content = save_pivot_filters(content,wb)?;
     let content = save_pivot_members(content,wb)?;
+    let content = save_pivot_sources(content,wb)?;
     let content = save_pivot_names(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_filter_definitions(content, wb)?;

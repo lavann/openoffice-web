@@ -242,6 +242,15 @@
     <label>Report <select id="reportChoice"></select></label>
     <dl id="reportsInfo"></dl>
     <label>Report name <input id="reportName" maxlength="255" autocomplete="off" required></label>
+    <details id="reportRangePanel">
+      <summary>Source range</summary>
+      <p>Keep the same columns and heading row. Include newly added records or shorten the source by changing the last row.</p>
+      <label>Last source row <input type="number" id="reportLast" step="1" max="1048576"></label>
+      <div class="criteria-tools">
+        <button id="reportVisit" type="button">Go to source</button>
+        <button id="reportExtend" type="button">Update range</button>
+      </div>
+    </details>
     <details id="detachPivotPanel">
       <summary>Keep as ordinary cells</summary>
       <p>Remove this pivot definition and keep its current cells in place.
