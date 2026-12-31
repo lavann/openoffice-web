@@ -194,6 +194,13 @@ can still proceed when it removes every unreadable formula. Other safety
 checks still apply. You can save unrelated cell edits without moving rows
 or columns.
 
+## Move comments with shifted cells
+
+When you use **Rows → Shift cells**, comments follow the moved cells, including
+notes on otherwise empty cells. Deleting a cell deletes its comment. Undo
+restores both. Saved authors and dates are retained. A worksheet with a
+comment in a repeated row or column template still requires whole-line edits.
+
 ## Insert and delete individual cells
 
 Select a rectangle and choose **Rows → Shift cells**. Insert blank cells
@@ -207,7 +214,7 @@ a complete named range is refused. Formulas using the name recalculate
 across sheets, including after undo, redo and ODS reopen.
 
 Use up to 100,000 affected cells. The editor refuses moves across merged
-cells, native arrays, input rules and comments, or where a formula cannot
+cells, native arrays or input rules, or where a formula cannot
 be read safely. Prefer whole-row or whole-column edits for structured data
 and embedded objects. For linked charts, category, label and value ranges
 that fit inside the shifted strip follow their cells independently. A shift

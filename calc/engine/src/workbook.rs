@@ -217,6 +217,7 @@ pub struct Sheet {
     pub(crate) frozen_rows: u32,
     pub(crate) frozen_columns: u32,
     pub(crate) compact_merges: bool,
+    pub(crate) imported_notes: Vec<Area>,
     pub(crate) imported_merges: Vec<Area>,
     listeners: Vec<Listener>,
     buckets: FxMap<u64, Vec<u32>>,
@@ -240,6 +241,7 @@ impl Sheet {
             frozen_rows: 0,
             frozen_columns: 0,
             compact_merges: false,
+            imported_notes: Vec::new(),
             imported_merges: Vec::new(),
             listeners: Vec::new(),
             buckets: FxMap::default(),
@@ -371,6 +373,11 @@ impl CellShift {
     pub fn includes(self, a: Area) -> bool {
         let (start,end) = if self.op.rows {(a.c1,a.c2)} else {(a.r1,a.r2)};
         a.sheet == self.op.sheet && start >= self.first && end <= self.last
+    }
+
+    fn key(self, key: u64) -> Option<u64> {
+        let cross = if self.op.rows { (key >> 20) & 0xfff } else { key & 0xf_ffff };
+        if (self.first..=self.last).contains(&(cross as u32)) { self.op.key(key) } else { Some(key) }
     }
 
     pub fn map(self, mut a: Area) -> Option<Area> {
@@ -1027,7 +1034,8 @@ enum Step {
     Formats(Vec<(u64, Option<Option<u64>>)>),
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<CommentEdit> },
-    ShiftObjects { change:CellShift, charts:FxMap<String,ChartChanges>, pictures:BTreeMap<u64,Picture> },
+    ShiftObjects { change:CellShift, charts:FxMap<String,ChartChanges>, pictures:BTreeMap<u64,Picture>,
+        comments:Option<FxMap<u64,CommentEdit>> },
     Chart { part: String, before: Option<ChartChanges> },
     DetachPivot { key: String, old: Option<Box<PivotEdit>> },
     PivotName { key: String, before: Option<String> },
@@ -1878,7 +1886,15 @@ impl Workbook {
 
     // Original cell-anchored drawings follow the interleaved operations.
     // An object on a deleted cell stays with the replacement cell.
-    pub(crate) fn drawing_anchor(&self, sheet:u16, mut r:u32, mut c:u32) -> (u32,u32) {
+    pub(crate) fn drawing_anchor(&self, sheet:u16, r:u32, c:u32) -> (u32,u32) {
+        self.mapped_anchor(sheet,r,c,true).unwrap_or((r,c))
+    }
+
+    pub(crate) fn note_anchor(&self, sheet:u16, r:u32, c:u32) -> Option<(u32,u32)> {
+        self.mapped_anchor(sheet,r,c,false)
+    }
+
+    fn mapped_anchor(&self, sheet:u16, mut r:u32, mut c:u32, retain:bool) -> Option<(u32,u32)> {
         let mut shifts=self.cell_shifts.iter().peekable();
         for index in 0..=self.line_ops.len() {
             while let Some(&&(position,shift))=shifts.peek() {
@@ -1886,14 +1902,14 @@ impl Workbook {
                 shifts.next();
                 if !shift.includes(Area{sheet,r1:r,r2:r,c1:c,c2:c}) {continue;}
                 let n=if shift.op.rows {&mut r} else {&mut c};
-                *n=shift.op.index(*n).unwrap_or(shift.op.at);
+                *n=shift.op.index(*n).or_else(||retain.then_some(shift.op.at))?;
             }
             if let Some(op)=self.line_ops.get(index).filter(|line|line.sheet==sheet) {
                 let n=if op.rows {&mut r} else {&mut c};
-                *n=op.index(*n).unwrap_or(op.at);
+                *n=op.index(*n).or_else(||retain.then_some(op.at))?;
             }
         }
-        (r,c)
+        Some((r,c))
     }
 
     pub fn named(&self, name: &str) -> Option<Area> {
@@ -4359,12 +4375,13 @@ impl Workbook {
                 };
                 (Step::Width { key, before: previous }, 0)
             }
-            Step::ShiftObjects {change, charts, pictures} => {
+            Step::ShiftObjects {change, charts, pictures, comments} => {
                 if direction<0 {self.cell_shifts.pop();}
                 else {self.cell_shifts.push((self.line_ops.len(),change));}
                 let charts=std::mem::replace(&mut self.chart_changes,charts);
                 let pictures=std::mem::replace(&mut self.pictures,pictures);
-                (Step::ShiftObjects {change,charts,pictures},0)
+                let comments=comments.map(|saved| std::mem::replace(&mut self.comments,saved));
+                (Step::ShiftObjects {change,charts,pictures,comments},0)
             }
             Step::Chart { part, before } => {
                 let previous = match before {
@@ -5746,10 +5763,26 @@ impl Workbook {
         for c in c1..=band.c2 {
             for r in r1..=band.r2 {
                 let key=cell_key(sheet,r,c);
-                if self.comments.contains_key(&key) || self.validations.contains_key(&key) {
-                    return Err("The shift crosses a comment or validation rule.".into());
+                if self.validations.contains_key(&key) {
+                    return Err("The shift crosses a validation rule.".into());
                 }
             }
+        }
+        // Notes are metadata, and a blank annotated cell can be beyond
+        // the last populated value. Check the whole strip, not just band.
+        for original in &self.sheets[sheet as usize].imported_notes {
+            if !original.is_cell() {
+                return Err("This sheet contains repeated comments. Use whole rows or columns.".into());
+            }
+            if let Some((r,c))=self.note_anchor(sheet,original.r1,original.c1) {
+                if insert && shift.key(cell_key(sheet,r,c)).is_none() {
+                    return Err("The shift would push a comment off the sheet.".into());
+                }
+            }
+        }
+        let move_notes=self.comments.keys().any(|&key|shift.key(key)!=Some(key));
+        if insert && move_notes && self.comments.keys().any(|&key|shift.key(key).is_none()) {
+            return Err("The shift would push a comment off the sheet.".into());
         }
         let mut pictures=BTreeMap::new();
         for (&key,pic) in &self.pictures {
@@ -5809,7 +5842,11 @@ impl Workbook {
         let before=std::mem::replace(&mut self.chart_changes,charts);
         self.cell_shifts.push((self.line_ops.len(),shift));
         let pictures=std::mem::replace(&mut self.pictures,pictures);
-        if self.tracking {self.shift_history.push(Step::ShiftObjects {change:shift,charts:before,pictures});}
+        let comments=move_notes.then(|| {
+            let next=self.comments.iter().filter_map(|(&k,v)|shift.key(k).map(|to|(to,v.clone()))).collect();
+            std::mem::replace(&mut self.comments,next)
+        });
+        if self.tracking {self.shift_history.push(Step::ShiftObjects {change:shift,charts:before,pictures,comments});}
         self.rewrite_formulas(Some(band),&follow);
         self.wipe(band);
         self.drop_at(sheet,r1,c1,&moved,&|expr,_,_| {

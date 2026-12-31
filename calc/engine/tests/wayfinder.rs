@@ -7077,3 +7077,37 @@ fn inserted_lines_keep_authored_and_imported_validation_when_saved() {
     assert_eq!(wb.history(),history);
     assert_eq!(show(&wb,"A1"),"3");
 }
+
+#[test]
+fn d212_notes_follow_partial_and_whole_line_edits_without_copying() {
+    use calc_engine::workbook::{cell_key,LineOp};
+    let mut wb=Workbook::new();
+    wb.comment(0,10,2,"Empty input").unwrap();
+    wb.shift_cells(ar("C3:C4"),true,true).unwrap();
+    assert_eq!(wb.comments[&cell_key(0,12,2)].text,"Empty input");
+    wb.undo().unwrap();
+    assert!(wb.comments.contains_key(&cell_key(0,10,2)));
+    wb.redo().unwrap();
+    wb.comment(0,1048575,2,"Edge").unwrap();
+    assert!(wb.shift_cells(ar("C1:C1"),true,true).is_err());
+    let input=sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="4">
+        <office:annotation><dc:creator>Sam</dc:creator><dc:date>2026-10-01</dc:date><text:p>Original</text:p></office:annotation>
+        <text:p>4</text:p></table:table-cell></table:table-row>"#);
+    let original=ods::Original{package:package(&input),sheets:1};
+    let mut copy=ods::load(&original.package).unwrap().wb;
+    copy.shift_cells(ar("A1:A1"),true,true).unwrap();
+    copy.edit_lines(LineOp{sheet:0,rows:false,at:0,n:1,insert:true}).unwrap();
+    copy.comment(0,1,1,"Revised").unwrap();
+    let xml=|wb:&mut Workbook|{
+        let bytes=ods::save_patched(wb,&original).unwrap();
+        String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",1<<20).unwrap().unwrap()).unwrap()
+    };
+    let saved=xml(&mut copy);
+    assert_eq!(saved.matches("<office:annotation").count(),1);
+    assert!(saved.contains("<dc:creator>Sam</dc:creator>") && saved.contains("Revised"));
+    assert!(!saved.contains("Original"));
+    copy.shift_cells(ar("B2:B2"),false,false).unwrap();
+    assert!(!xml(&mut copy).contains("office:annotation"));
+    copy.undo().unwrap();
+    assert!(xml(&mut copy).contains("Revised"));
+}

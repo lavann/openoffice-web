@@ -395,12 +395,21 @@ fn build(a: &CellAttrs, text: String, null_date: i64) -> Result<Option<Data>, St
 
 // Reads the text paragraphs of a cell up to its end tag.
 fn read_cell_text(rd: &mut Reader) -> Result<String, String> {
+    read_cell_body(rd).map(|(text,_)|text)
+}
+
+fn read_cell_body(rd: &mut Reader) -> Result<(String,bool), String> {
+    let mut note=false;
     let mut depth = 1;
     let mut text = String::new();
     let mut paragraphs = 0;
     loop {
         match rd.next()?.ok_or("The document ends inside a cell.")? {
             Ev::Start { name, attrs, empty } => match name {
+                "office:annotation" if depth==1 => {
+                    note=true;
+                    if !empty { rd.skip()?; }
+                }
                 "text:p" | "text:h" => {
                     if depth == 1 {
                         if paragraphs > 0 {
@@ -439,7 +448,7 @@ fn read_cell_text(rd: &mut Reader) -> Result<String, String> {
             Ev::End { .. } => {
                 depth -= 1;
                 if depth == 0 {
-                    return Ok(text);
+                    return Ok((text,note));
                 }
             }
             Ev::Text(t) => {
@@ -571,7 +580,12 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
                         }
                     }
                 }
-                let text = if empty { String::new() } else { read_cell_text(rd)? };
+                let (text,note) = if empty { (String::new(),false) } else { read_cell_body(rd)? };
+                if note && row<MAX_ROW && col<MAX_COL {
+                    target.imported_notes.push(Area {sheet,r1:row,c1:col,
+                        r2:row.saturating_add(copies).min(MAX_ROW)-1,
+                        c2:col.saturating_add(a.repeat).min(MAX_COL)-1});
+                }
                 let displayed_number_error = if a.formula.is_none() && a.kind == Some("float") && a.value == Some("0")
                     && matches!(text.as_bytes().first(), Some(b'#' | b'E' | b'e'))
                 {
@@ -4823,9 +4837,10 @@ fn movable_template(frame:&str)->Result<bool,String> {
 // A repeated cell describes one frame, not one per expanded cell. Native
 // Calc uses the first column and last row of the run. Detach these frames
 // before a cell edit splits the run, then move each anchor exactly once.
-fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMap<u64,String>),String> {
+fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook,notes:&mut BTreeMap<u64,String>) -> Result<(Cow<'a,str>,BTreeMap<u64,String>),String> {
     let mut anchors=BTreeMap::<u64,String>::new();
-    if !xml.contains("<draw:frame") {
+    let moving_notes=!wb.cell_shifts.is_empty() && xml.contains("<office:annotation");
+    if !xml.contains("<draw:frame") && !moving_notes {
         return Ok((Cow::Borrowed(xml),anchors));
     }
     let mut rd=Reader::new(xml);
@@ -4857,7 +4872,7 @@ fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMa
                 let body=rd.pos();
                 rd.skip()?;
                 let content=element_body(xml,body,rd.pos(),false);
-                if !content.contains("<draw:frame") {continue;}
+                if !content.contains("<draw:frame") && !(moving_notes && content.contains("<office:annotation")) {continue;}
                 let s=sheet.unwrap();
                 let shifted=wb.cell_shifts.iter().any(|(_,m)|m.op.sheet==s);
                 let template=repeated || n!=1;
@@ -4865,12 +4880,20 @@ fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMa
                 if row==0 || row>MAX_ROW || c>=MAX_COL || n==0 || col>MAX_COL {
                     return Err("The drawing anchor is outside this worksheet.".into());
                 }
+                let note_target=wb.note_anchor(s,row-1,c);
                 let (r,c)=wb.drawing_anchor(s,row-1,c);
                 let mut inner=Reader::new(content);
                 while let Some(child)=inner.next()? {
                     if let Ev::Start{name,empty,..}=child {
                         let start=content[..inner.pos()].rfind('<').ok_or("Invalid drawing tag.")?;
                         if !empty {inner.skip()?;}
+                        if name=="office:annotation" && shifted && !template {
+                            if let Some((nr,nc))=note_target {
+                                notes.entry(crate::workbook::cell_key(s,nr,nc)).or_default()
+                                    .push_str(&content[start..inner.pos()]);
+                            }
+                            removed.push((body+start,body+inner.pos()));
+                        }
                         if name=="draw:frame" {
                             let raw=&content[start..inner.pos()];
                             if template && !movable_template(raw)? {
@@ -4900,6 +4923,7 @@ fn shifted_drawings<'a>(xml:&'a str,wb:&Workbook) -> Result<(Cow<'a,str>,BTreeMa
 
 struct Patch<'a> {
     anchors:BTreeMap<u64,String>,
+    notes:BTreeMap<u64,String>,
     wb: &'a Workbook,
     excluded: &'a [bool],
     // Per sheet: row -> column -> what to do with that cell.
@@ -4954,6 +4978,7 @@ impl<'a> Patch<'a> {
         };
         Patch {
             anchors:BTreeMap::new(),
+            notes:BTreeMap::new(),
             wb,
             excluded,
             plan,
@@ -5435,9 +5460,17 @@ impl<'a> Patch<'a> {
         let mut annotation = String::new();
         write_picture(self.wb,key,&mut annotation);
         if let Some(frame)=self.anchors.get(&key) {annotation.push_str(frame);}
+        let with_note;
+        let inner = if let Some(raw)=self.notes.get(&key) {
+            with_note=format!("{raw}{inner}");
+            with_note.as_str()
+        } else { inner };
         let filtered;
         let inner = if let Some(comment) = self.wb.comments.get(&key) {
-            filtered = update_comment(inner, comment, &mut annotation)?;
+            // Drawings in this cell must not suppress a newly edited note.
+            let mut edited=String::new();
+            filtered = update_comment(inner, comment, &mut edited)?;
+            annotation.push_str(&edited);
             &filtered
         } else {
             inner
@@ -5619,15 +5652,17 @@ fn patch_content(
     excluded: &[bool],
     original_sheets: usize,
 ) -> Result<String, String> {
-    let (clean,anchors)=shifted_drawings(xml,wb)?;
+    let mut notes=BTreeMap::new();
+    let (clean,anchors)=shifted_drawings(xml,wb,&mut notes)?;
     let xml=clean.as_ref();
     let mut p = Patch::new(xml, styles, wb, excluded);
-    for key in anchors.keys().copied() {
+    for key in anchors.keys().chain(notes.keys()).copied() {
         let (s,r,c)=((key>>32) as usize,(key&0xf_ffff) as u32,((key>>20)&0xfff) as u32);
         let rows=p.plan.get_mut(s).ok_or("A drawing lost its worksheet.")?;
         rows.entry(r).or_default().entry(c).or_insert(Mode::Metadata);
     }
     p.anchors=anchors;
+    p.notes=notes;
     let mut out = String::with_capacity(xml.len() + 4096);
     let mut rd = Reader::new(xml);
     let mut copied = 0usize;
@@ -8855,7 +8890,7 @@ mod repeated_picture_tests {
     #[test]
     fn repeated_cell_has_one_picture_at_the_last_row_and_first_column() {
         let xml=r#"<table:table><table:table-row table:number-rows-repeated="3"><table:table-cell/><table:table-cell table:number-columns-repeated="4"><text:p>Text</text:p><draw:frame><draw:image xlink:href="Pictures/p.png"/></draw:frame></table:table-cell></table:table-row></table:table>"#;
-        let (remaining,pictures)=shifted_drawings(xml,&Workbook::new()).unwrap();
+        let (remaining,pictures)=shifted_drawings(xml,&Workbook::new(),&mut Default::default()).unwrap();
         assert_eq!(pictures.len(),1);
         assert!(pictures[&cell_key(0,2,1)].contains("Pictures/p.png"));
         assert!(!remaining.contains("draw:frame"));
