@@ -4547,7 +4547,7 @@
     const text = value => value ? 't'+value : '';
     const blank = ()=>Array(width).fill('');
     const member = item=>Number.isFinite(item.number) ? 'n'+item.number : text(item.text);
-    const namesOfValues=measures.map(m=>m.method+' - '+m.name);
+    const namesOfValues=measures.map(m=>(subtotalLabels[m.method] || m.method)+' - '+m.name);
     const left=axes.rows.slice(), above=axes.columns.slice();
     const dimension=across ? above : left;
     const position=Math.min(pivot.dataPosition ?? dimension.length,dimension.length);
@@ -4834,7 +4834,7 @@
       const caption = dataFirst ? cell(header - 1, output.c + 1 + index * oldCategories)
         : across ? cell(header, output.c + 1 + index)
           : captions.get((header + 1 + index) * MAX_COL + output.c + 1)?.text;
-      return caption || `${measure.method} - ${measure.name}`;
+      return caption || (subtotalLabels[measure.method] || measure.method)+' - '+measure.name;
     });
     const caption = blank();
     if (across) {
@@ -4946,7 +4946,7 @@
     }
     const caption = blankRow();
     const changedValue = valueField !== preset.fields[2];
-    caption[0] = text(method === preset.method && !changedValue ? cell(captionRow, c) : method + ' - ' + valueField);
+    caption[0] = text(method === preset.method && !changedValue ? cell(captionRow, c) : (subtotalLabels[method] || method) + ' - ' + valueField);
     columnFields.forEach((field, column) => { caption[rowFieldsCount + column] = text(field); });
     const repeated = (labels, previous, level) => previous && labels.slice(0, level + 1)
       .every((value, i) => samePivotPart(value, previous[i]));
@@ -5033,7 +5033,7 @@
       || changedAxes || changedMethod || changedValue || changedPage
       || width !== headers.length || (r + height - header - 1) !== rows.length) {
       const captionRow = header > r ? header - 1 : r;
-      const measure = header > r && !changedMethod && !changedValue ? cell(captionRow, c) : method + ' - ' + fields[2];
+      const measure = header > r && !changedMethod && !changedValue ? cell(captionRow, c) : (subtotalLabels[method] || method) + ' - ' + fields[2];
       const axis = header > r && fields[1] === preset.fields[1] ? cell(captionRow, c + 1) : fields[1];
       const text = value => value ? 't' + value : '';
       const prefix = Array.from({ length: captionRow - r }, (_, row) => headers.map((_, col) => text(cell(r + row, c + col))));
@@ -8874,7 +8874,7 @@
       const names=data ? measures : [measures ? null : {name:pivot.fields[2],method:pivot.method}];
       const endings=[];
       for (const fn of functions) for (const value of names) {
-        const method=fn==='Auto' ? (data ? value.method : '') : subtotalLabels[fn] || fn;
+        const method=fn==='Auto' ? (data ? subtotalLabels[value.method] || value.method : '') : subtotalLabels[fn] || fn;
         endings.push(method ? ' '+method+(value?' - '+value.name:'') : ' Result');
       }
       return {offset,endings};
@@ -9666,7 +9666,7 @@
         const method=document.createElement('select'), remove=document.createElement('button');
         field.replaceChildren(...available.map(name=>new Option(name,name)));
         field.value=item?.name || available.find(name=>name!==pageField.value && !entries().some(m=>m.name===name));
-        method.replaceChildren(...pivotMethods.map(name=>new Option(name==='Count'?'Count numbers':name,name)));
+        method.replaceChildren(...pivotMethods.map(name=>new Option(subtotalTitle[name] || name,name)));
         method.value=item?.method || 'Sum';
         const actions=document.createElement('span');
         const up=document.createElement('button'), down=document.createElement('button');

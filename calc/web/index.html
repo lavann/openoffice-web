@@ -1229,7 +1229,10 @@
     <label id="pivotSecondColumnLabel" hidden>Second column field <select id="pivotSecondColumn"></select></label>
     <label>Value <select id="valueColumn"></select></label>
     <label>Calculate <select id="aggregate">
-      <option>Sum</option><option>Count</option><option>Average</option><option>Min</option><option>Max</option>
+      <option>Sum</option><option value="Count">Count numbers</option><option>Average</option><option>Min</option><option>Max</option>
+      <option value="Count values">Count all values</option><option>Product</option>
+      <option value="StDev">Standard deviation (sample)</option><option value="StDevP">Standard deviation (population)</option>
+      <option value="Var">Variance (sample)</option><option value="VarP">Variance (population)</option>
     </select></label>
   </div>
   <p id="analysisStatus" aria-live="polite"></p>

@@ -1,6 +1,7 @@
 'use strict';
 
-const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max'];
+const pivotMethods = ['Sum', 'Count', 'Average', 'Min', 'Max', 'Count values', 'Product',
+  'StDev', 'StDevP', 'Var', 'VarP'];
 const comparePivotLabels = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
 function comparePivotMemberOrder(left, right, order) {
@@ -80,7 +81,7 @@ function pivotValueDirection(preset, field, measure) {
 
 function pivotResult(stats, aggregation, raw = false) {
   let result = stats.total;
-  if (aggregation === 'Count') result = stats.count;
+  if (aggregation === 'Count') result = stats.count || NaN;
   if (aggregation === 'Count values') result = stats.countValues || NaN;
   if (aggregation === 'Product') result = stats.count ? stats.product : NaN;
   if (aggregation === 'Average') result = stats.total / stats.count;
@@ -975,7 +976,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const label = item => Number.isFinite(item.number) ? 'n' + item.number : text(item.text);
       const orderedColumns = [...columns].sort((left, right) => comparePivotParts([left[1]], [right[1]]));
       const orderedRows = [...rows.values()].sort((left, right) => comparePivotParts([left.label], [right.label]));
-      const caption = [text(method + ' - ' + fields[2]), text(fields[1]), ...Array(width - 2).fill('')];
+      const caption = [text((subtotalLabels[method] || method) + ' - ' + fields[2]), text(fields[1]), ...Array(width - 2).fill('')];
       const headings = [text(fields[0]), ...orderedColumns.map(([, column]) => label(column))];
       const totalLabel = text('Total Result');
       if (totals.right) headings.push(totalLabel);

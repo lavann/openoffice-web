@@ -3349,7 +3349,11 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
     Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb)))
 }
 
-const PIVOT_METHODS: [&str; 5] = ["sum", "countnums", "average", "min", "max"];
+// Append only. The browser sends the index of the selected method.
+const PIVOT_METHODS: [&str; 11] = [
+    "sum", "countnums", "average", "min", "max", "count", "product",
+    "stdev", "stdevp", "var", "varp",
+];
 
 pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
     let aggregate = PIVOT_METHODS.get(method as usize).ok_or("No such aggregation.")?;
