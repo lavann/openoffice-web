@@ -7439,3 +7439,26 @@ fn concatenate_arrays_share_operator_coercion_and_keep_text_typed() {
     set(&mut loaded,"B1","Purple");
     assert_eq!(show(&loaded,"C1"),"Purple-7");
 }
+
+#[test]
+fn address_uses_r1c1_offsets_and_escapes_sheet_names() {
+    let mut wb=Workbook::new();
+    for (expr,value) in [
+        ("=ADDRESS(2;3;1;0)","R2C3"),("=ADDRESS(2;3;2;0)","R2C[3]"),
+        ("=ADDRESS(2;3;3;0)","R[2]C3"),("=ADDRESS(2;3;4;0)","R[2]C[3]"),
+        ("=ADDRESS(0;0;4;0)","RC"),("=ADDRESS(-2;-1;4;0)","R[-2]C[-1]"),
+        ("=ADDRESS(2;3;1;0;\"North west\")","'North west'!R2C3"),
+        ("=ADDRESS(2;3;4;1;\"O'Brien\")","'O''Brien'.C2"),
+        ("=ADDRESS(2;3;1;1;\"\")","$C$2"),
+        ("=ADDRESS(2;3;8;0)","R[2]C[3]"),("=ADDRESS(2;3;9;0)","#VALUE!"),
+    ] {
+        set(&mut wb,"D4",expr);
+        assert_eq!(show(&wb,"D4"),value,"{expr}");
+    }
+    set(&mut wb,"C2","9");
+    set(&mut wb,"D4","=INDIRECT(ADDRESS(-2;-1;4;0);0)");
+    assert_eq!(show(&wb,"D4"),"9");
+    let mut saved=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut saved,"C2","15");
+    assert_eq!(show(&saved,"D4"),"15");
+}
