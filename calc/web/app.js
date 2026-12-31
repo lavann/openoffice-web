@@ -1435,6 +1435,7 @@
       const filter=pivotPageAt(report,r,c);
       if (filter!==null && !info.sheets[sheet].protected)
         label.push((filter<0?'Filter heading':'Page field '+(filter+1))+'. Alt+Down to change pivot filters');
+      if (value && pivotValueAt(report,r,c)) label.push('Alt+Down for source rows');
       for (const caption of subtotalLabelsAt(report,r,c,cells)) label.push('Subtotal '+caption);
     }
     if (comment) label.push('Comment ' + comment);
@@ -2505,7 +2506,7 @@
       if (r>=0 && rowHeight(r)>0 && Math.abs(rowY(r)+rowHeight(r)-y)<=4) sizeRows(r,true);
       return;
     }
-    if (at && !at.colHead && !at.rowHead && !openPageAt(at.r,at.c)) startEdit(null, false);
+    if (at && !at.colHead && !at.rowHead && !openPivotCell(at.r,at.c)) startEdit(null, false);
   });
 
   function clearSelection() {
@@ -2708,7 +2709,7 @@
       chooseAllowed();
       return;
     }
-    if (e.altKey && !ctrl && e.key==='ArrowDown' && openPageAt(sel.r,sel.c)) {
+    if (e.altKey && !ctrl && e.key==='ArrowDown' && openPivotCell(sel.r,sel.c)) {
       e.preventDefault();
       return;
     }
@@ -9839,6 +9840,21 @@
     if (!view || !view.framed || row<view.r || row>=view.top-1 || col<view.c || col>view.c+1) return null;
     if (view.showFilter && row===view.r) return col===view.c ? -1 : null;
     return row-view.r-Number(!!view.showFilter);
+  }
+
+  function pivotValueAt(view,row,col) {
+    return !!view && row>(view.header ?? view.top+view.depth) && col>=view.c+view.levels;
+  }
+
+  function openPivotCell(row,col) {
+    if (openPageAt(row,col)) return true;
+    const view=reportAt(row,col);
+    if (editing || !pivotValueAt(view,row,col)) return false;
+    if (sel.r!==row || sel.c!==col) select(row,col,false,true);
+    $('pivots').value=String(reportViews.indexOf(view));
+    $('pivots').onchange();
+    $('pivotRecords').click();
+    return true;
   }
 
   function openPageAt(row,col) {
