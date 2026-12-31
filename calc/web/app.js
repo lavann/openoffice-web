@@ -2637,6 +2637,11 @@
       selectMatrix();
       return;
     }
+    if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='p' && !$('pivotManager').hidden) {
+      e.preventDefault();
+      openReportManager(true);
+      return;
+    }
     if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='v') {
       e.preventDefault();
       reviewInvalid();
@@ -9221,14 +9226,17 @@
 
   const reportsDialog=$('reportsDialog');
   $('reportsCancel').onclick=()=>reportsDialog.close();
-  $('pivotManager').onclick=async()=>{
+  $('pivotManager').onclick=()=>openReportManager(false);
+  async function openReportManager(fromGrid) {
     try {
       await finishEdit();
       const version=documentVersion, pivots=workbookPivots();
       const choice=$('reportChoice'), field=$('reportName'), rename=$('reportsRename');
       const details=$('reportsInfo'), status=$('reportsStatus'), locate=$('reportsLocate');
       choice.replaceChildren(...pivots.map((pivot,i)=>new Option(pivot.title,String(i))));
-      choice.value=$('pivots').value;
+      const focused=reportViews.findIndex(view=>view && view.source===sheet &&
+        sel.r>=view.r && sel.r<=view.bottom && sel.c>=view.c && sel.c<=view.right);
+      choice.value=fromGrid && focused>=0 ? String(focused) : $('pivots').value;
       const owner=()=>pivots[Number(choice.value)];
       const description=(label,text)=>{
         const dt=document.createElement('dt'), dd=document.createElement('dd');
@@ -9283,6 +9291,29 @@
         if (pivot.sourceFilter) description('Conditions',String(pivot.sourceFilter.clauses.length));
         field.value=pivot.title;
         field.disabled=!output || info.sheets[output.source].protected;
+        const actions=$('reportActions');
+        actions.replaceChildren();
+        for (const [id,title] of [
+          ['editAxes','Layout'],['editMeasures','Measures'],['pivotItems','Items'],['editPages','Page fields'],
+          ['pivotCriteria','Filter'],['pivotRecords','Source rows'],['fitPivot','Fit report'],['refreshPivot','Refresh']
+        ]) {
+          const button=document.createElement('button');
+          button.type='button';
+          button.textContent=title;
+          button.dataset.action=id;
+          const here=Number(choice.value)===focused;
+          button.disabled=!output || (id==='pivotRecords' ? !here || !!pivot.singleAxis :
+            field.disabled || (!!pivot.singleAxis && !['fitPivot','refreshPivot'].includes(id)));
+          if (id==='pivotRecords' && !here) button.title='Select a result cell in this report first.';
+          button.onclick=()=>{
+            if (!reportsDialog.open || version!==documentVersion) return;
+            selectCurrent();
+            reportsDialog.close();
+            scroller.focus();
+            $(id).click();
+          };
+          actions.append(button);
+        }
         locate.disabled=!output;
         lastRow.disabled=field.disabled || !!pivot.singleAxis;
         checkRange();
@@ -9360,9 +9391,10 @@
       };
       show();
       reportsDialog.showModal();
-      if (!field.disabled) field.select();
+      if (fromGrid) choice.focus();
+      else if (!field.disabled) field.select();
     } catch(e){reportError(e);}
-  };
+  }
 
   const itemsDialog=$('itemsDialog');
   $('itemsCancel').onclick=()=>itemsDialog.close();

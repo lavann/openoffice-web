@@ -128,7 +128,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="pivotsTools">
       <div class="format-heading"><span class="tool-label" id="pivotsTools">Pivots</span>
-        <button id="pivotManager" type="button" hidden aria-haspopup="dialog" title="Manage pivot reports">Reports…</button>
+        <button id="pivotManager" type="button" hidden aria-haspopup="dialog" title="Manage pivot reports (Ctrl+Alt+P)" aria-keyshortcuts="Control+Alt+P">Reports…</button>
         <button id="editPages" type="button" hidden aria-haspopup="dialog">Page fields…</button>
         <button id="editMeasures" type="button" hidden>Measures…</button>
       </div>
@@ -240,6 +240,7 @@
   <form id="reportsForm">
     <h2 id="reportsTitle">Pivot reports</h2>
     <label>Report <select id="reportChoice"></select></label>
+    <div id="reportActions" role="group" aria-label="Report actions"></div>
     <dl id="reportsInfo"></dl>
     <label>Report name <input id="reportName" maxlength="255" autocomplete="off" required></label>
     <details id="reportRangePanel">
