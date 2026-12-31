@@ -252,6 +252,13 @@ A distant value elsewhere can stay at the last row or column without
 blocking the edit. Values in the path still have to fit on the sheet.
 The 100,000-cell limit applies to the affected rectangle, including gaps.
 
+## Cut and move array formulas
+
+Select the whole array, press **Ctrl+X**, select a blank destination
+and press **Ctrl+V**. You can switch sheets between those steps.
+The array keeps its input references and any formulas that use the moved
+results follow it. Pick a destination that does not overlap an array.
+
 ## Shift an entire array formula
 
 Use **Shift cells** to insert space above a complete array or to its left.

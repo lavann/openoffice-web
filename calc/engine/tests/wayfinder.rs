@@ -7640,3 +7640,47 @@ fn shifting_a_matrix_and_its_inputs_updates_both_ranges() {
     wb.undo().unwrap();
     assert_eq!(show(&wb,"F1"),"14");
 }
+
+#[test]
+fn cut_an_intact_native_array_across_sheets_and_keep_external_inputs() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    for (cell, value) in [("A1","10"),("A2","20"),("B1","11"),("B2","21")] {
+        set(&mut wb,cell,value);
+    }
+    wb.fill_matrix(0,2,2,"=A1:B2*2").unwrap();
+    set(&mut wb,"H6","=SUM(C3:D4)");
+    let prior = wb.history();
+    assert!(wb.move_range(ar("C3:D3"),1,4).is_err());
+    assert!(wb.move_range(ar("C3:D4"),3,3).is_err());
+    assert_eq!(wb.history(),prior);
+    wb.move_to_sheet(ar("C3:D4"),1,1,2).unwrap();
+    assert_eq!(wb.value_at(1,2,3),Value::Num(42.0));
+    assert!(wb.set_input(1,1,2,"99").is_err());
+    assert_eq!(show(&wb,"H6"),"124");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C3"),"20");
+    assert!(wb.set_input(0,3,3,"99").is_err());
+    wb.redo().unwrap();
+    let mut again = ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut again,"A1","15");
+    assert_eq!(again.value_at(1,1,2),Value::Num(30.0));
+    assert_eq!(show(&again,"H6"),"134");
+}
+
+#[test]
+fn cut_surrounding_cells_preserves_several_arrays_and_rejects_a_matrix_destination() {
+    let mut wb = Workbook::new();
+    set(&mut wb,"A1","5");
+    set(&mut wb,"A2","7");
+    wb.fill_matrix(0,2,2,"=A1:A2*2").unwrap();
+    wb.fill_matrix(0,2,4,"=A1:A2*3").unwrap();
+    assert!(wb.move_range(ar("C3:C4"),2,4).is_err());
+    wb.move_range(ar("B2:F5"),5,2).unwrap();
+    assert_eq!(show(&wb,"D7"),"10");
+    assert_eq!(show(&wb,"F8"),"21");
+    assert!(wb.set_input(0,6,3,"0").is_err());
+    assert!(wb.set_input(0,7,5,"0").is_err());
+    set(&mut wb,"A2","9");
+    assert_eq!(show(&wb,"F8"),"27");
+}
