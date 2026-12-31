@@ -476,6 +476,12 @@ typed Stop lists. If any value fails, the alert names the sheet and cell.
 All destinations remain unchanged. Skipping blanks preserves the cells
 under those blanks.
 
+A list can use a workbook name or a fixed range. Calc checks the
+proposed list, including changes to allowed values on a different
+destination. A list cannot validate its own cell. Across the distinct
+lists used in one fill, the preview checks up to a million populated
+source cells.
+
 When you include formulas, Calc tests the result on each destination.
 For example, filling `=A1*2` into B1 can produce a different number on
 each sheet. If one result exceeds a fixed limit, no sheet changes.
