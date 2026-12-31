@@ -3069,6 +3069,18 @@
       return;
     }
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
+    // Both reference shortcuts are navigation, never a request to clear
+    // the selected data. Text editors keep their own Backspace handling.
+    if (e.key==='Backspace' && (e.shiftKey || ctrl || e.altKey)) {
+      e.preventDefault();
+      if (e.altKey || (ctrl && e.shiftKey)) return;
+      if (e.shiftKey) select(sel.r2,sel.c2,false,true);
+      else {
+        ensureVisible(sel.r2,sel.c2);
+        showActive();
+      }
+      return;
+    }
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
     const merge = mergeAt(r, c);
     const below = merge ? merge.r + merge.down : r + 1;
