@@ -525,6 +525,18 @@ cell or range. Choose **Back** to return.
 The trace follows up to 32 levels and 128 links. It stops expanding
 previously visited cells and marks partial results at the work limit.
 
+## Refresh formula arrows
+
+The trace normally follows the selection. Choose **Auto** to hold the
+current diagram on its worksheet address. Edit a formula, then choose
+**Refresh** to rebuild the arrows for that address. The label **Held at**
+means the diagram is a snapshot and can be out of date. Choose **Held**
+to follow the current selection again.
+
+Changing worksheets or closing the trace restores automatic updates.
+Refreshing arrows does not recalculate the workbook. In manual calculation
+mode press **F9** before checking the latest results.
+
 ## Trace formulas
 
 Select a cell and choose **Trace** beside the formula bar. **Shift+F7**

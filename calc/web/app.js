@@ -1906,6 +1906,12 @@
   const traceBar = $('traceBar'), traceSelect = $('traceLinks');
   let downstream = false, tracingErrors = false, traceTicket = 0, targets = [];
   let traceDepth = 1;
+  let heldTrace = null;
+  function holdTrace(hold) {
+    heldTrace = hold ? [sheet,sel.r,sel.c] : null;
+    $('traceAuto').setAttribute('aria-pressed', String(!hold));
+    $('traceAuto').textContent = hold ? 'Held' : 'Auto';
+  }
   const visits = [];
   const cellLabel = (r,c) => colName(c) + (r + 1);
   function traceAddress([i,r,c,lastRow,lastCol]) {
@@ -1919,16 +1925,17 @@
     traceSelect.replaceChildren();
     traceSelect.disabled = $('traceFollow').disabled = true;
     $('traceBack').disabled = !visits.length;
-    $('traceSource').textContent = cellLabel(sel.r,sel.c);
+    const [owner,row,col] = heldTrace || [sheet,sel.r,sel.c];
+    $('traceSource').textContent = (heldTrace ? 'Held at ' : '') + cellLabel(row,col);
     $('traceInputs').setAttribute('aria-pressed', String(!downstream && !tracingErrors));
     $('traceOutputs').setAttribute('aria-pressed', String(downstream));
     $('traceErrors').setAttribute('aria-pressed', String(tracingErrors));
     $('traceLess').hidden = $('traceMore').hidden = tracingErrors;
     $('traceLess').disabled = traceDepth === 0;
     $('traceMore').disabled = traceDepth >= 32;
-    const reply = tracingErrors ? await call('wb_error_links',sheet,sel.r,sel.c)
-      : traceDepth === 1 ? await call('wb_formula_links',sheet,sel.r,sel.c,Number(downstream))
-      : await call('wb_trace_levels',sheet,sel.r,sel.c,Number(downstream),traceDepth);
+    const reply = tracingErrors ? await call('wb_error_links',owner,row,col)
+      : traceDepth === 1 ? await call('wb_formula_links',owner,row,col,Number(downstream))
+      : await call('wb_trace_levels',owner,row,col,Number(downstream),traceDepth);
     if (ticket !== traceTicket || traceBar.hidden) return;
     const { links, more, error, pending } = JSON.parse(reply.text);
     targets = links;
@@ -1958,6 +1965,7 @@
     requestDraw();
   }
   function traceHide() {
+    holdTrace(false);
     traceTicket++;
     traceBar.hidden = true;
     $('traceStart').setAttribute('aria-expanded','false');
@@ -1972,6 +1980,7 @@
     $('traceStart').setAttribute('aria-expanded','true');
     downstream = outputs;
     tracingErrors = errors;
+    if (heldTrace) holdTrace(true);
     traceDepth = 1;
     ensureVisible(sel.r,sel.c);
     await traceRefresh();
@@ -1988,9 +1997,18 @@
     if (owner !== sheet || version !== documentVersion || traceBar.hidden) return;
     sel = { r,c,r2,c2 };
     ensureVisible(r,c);
+    if (heldTrace) {
+      holdTrace(true);
+      await traceRefresh();
+    }
     showActive();
     scroller.focus();
   }
+  $('traceAuto').onclick = () => {
+    holdTrace(!heldTrace);
+    traceRefresh();
+  };
+  $('traceReload').onclick = () => traceRefresh();
   $('traceStart').onclick = () => traceBar.hidden ? traceShow(false) : traceHide();
   $('traceInputs').onclick = () => traceShow(false);
   $('traceMore').onclick = () => { traceDepth = Math.min(32,traceDepth+1); traceRefresh(); };
@@ -2012,7 +2030,7 @@
       const x = colX(c) + W(c)/2, y = rowY(r) + rowHeight(r)/2;
       return x >= headW && x < w && y >= headH && y < h && W(c) && rowHeight(r) ? [x,y] : null;
     };
-    const source = point(sel.r,sel.c);
+    const source = heldTrace ? point(heldTrace[1],heldTrace[2]) : point(sel.r,sel.c);
     if (!source && !tracingErrors && traceDepth === 1) return;
     ctx.save();
     clipRect(headW, headH, w-headW, h-headH);
@@ -2053,7 +2071,10 @@
   }
 
   function showActive() {
-    if (!traceBar.hidden) traceRefresh();
+    if (!traceBar.hidden) {
+      if (heldTrace && heldTrace[0] !== sheet) holdTrace(false);
+      if (!heldTrace) traceRefresh();
+    }
     const merged = mergeAt(sel.r,sel.c);
     $('mergeCells').textContent = merged ? 'Unmerge' : 'Merge cells';
     $('mergeCells').title = merged ? 'Restore the individual cells' : 'Merge the selected cells';
