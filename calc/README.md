@@ -354,8 +354,20 @@ Ctrl+Shift+Page Up or Page Down extends the group and activates the next
 visible tab. If your browser uses those shortcuts, focus a worksheet tab
 and press Shift+Left or Shift+Right. Preview starts with the selected
 sheets. Adjusting the preview leaves the tab selection unchanged.
-Cell edits still apply to the active sheet alone. Selection is view state
-and resets when you open a file.
+Selection is view state and resets when you open a file.
+
+### Type across sheets
+
+With two or more tabs selected, the banner above the formula bar tells
+you how many sheets you will edit. Enter a value, label or formula in the
+grid or formula bar. Every selected sheet receives the same input at that
+address. For example, `=A1*2` in B1 uses each sheet’s own A1. Undo and redo
+apply to the whole entry. Choose **Ungroup sheets** to stop.
+
+This applies to ordinary typing. Pasting, deleting a range, matrix entry
+and formatting remain local to the active sheet. If any destination is
+locked, filtered out, merged, covered by an array or has validation, edit
+it separately. No sheet changes if one of these checks fails.
 
 ## Group rows from summary formulas
 

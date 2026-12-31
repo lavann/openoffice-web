@@ -198,6 +198,10 @@
   </div>
   <button type="button" class="tool-scroll" id="nextTools" aria-label="Next tool groups" aria-controls="toolStrip" hidden>›</button>
 </header>
+<div id="groupEntry" hidden>
+  <strong id="groupEntryLabel"></strong>
+  <button type="button" id="ungroupTabs">Ungroup sheets</button>
+</div>
 <div id="fbar">
   <input id="name" aria-label="Cell or range address" aria-keyshortcuts="Control+Shift+F5" title="Enter a cell, range or sheet address such as Sheet2.B5 (Ctrl+Shift+F5)" spellcheck="false" autocomplete="off">
   <button type="button" id="rangeNames" title="Manage named ranges (Ctrl+F3)" aria-label="Manage named ranges">▾</button>
@@ -891,7 +895,7 @@
 <dialog class="author" id="pickTabs" aria-labelledby="pickTitle">
   <form id="pickForm">
     <h2 id="pickTitle">Select sheets</h2>
-    <p id="pickHelp">Print the selected sheets together. Cell edits apply to the active sheet only.</p>
+    <p id="pickHelp">Type once to enter the same value or formula in the selected sheets. Print preview also uses this group.</p>
     <fieldset><legend>Visible sheets</legend>
       <div id="pickList" aria-describedby="pickHelp"></div>
       <button type="button" id="pickAll">Select all</button>

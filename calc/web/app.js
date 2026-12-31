@@ -348,7 +348,10 @@
   // View state only. Never treat a hidden worksheet, scenario or expired
   // index as an implicit destination after a refresh or undo.
   let markedSheets = new Set([0]);
+  $('ungroupTabs').onclick=()=>activateSheet(sheet);
   function paintSheetMarks() {
+    $('groupEntry').hidden=markedSheets.size<2;
+    $('groupEntryLabel').textContent=markedSheets.size>1 ? 'Typing edits '+markedSheets.size+' sheets.' : '';
     for (const tab of tabs.querySelectorAll('[data-worksheet]')) {
       const pressed=markedSheets.has(Number(tab.dataset.worksheet));
       tab.classList.toggle('group-tab',pressed && markedSheets.size>1);
@@ -357,7 +360,7 @@
   }
   function showSheetMarks() {
     paintSheetMarks();
-    say(markedSheets.size>1 ? markedSheets.size+' sheets selected for printing. Edits apply to '+info.sheets[sheet].name+' only.'
+    say(markedSheets.size>1 ? markedSheets.size+' sheets selected. Typing updates all selected sheets.'
       : info.sheets[sheet].name+' selected.');
   }
   function markTab(index, event) {
@@ -2597,6 +2600,12 @@
     const { r, c } = editCell;
     const changed = text !== editInitial && !(editInitial === null && text === '');
     const validate = changed || editTouched;
+    // Group edits have to qualify every destination together. The engine
+    // refuses cells with validation until their individual checks can run.
+    if (validate && markedSheets.size>1) {
+      applyEdit(text,r,c,move,null,true);
+      return;
+    }
     const validation = validate ? cellDetails(r, c).validation : null;
     let error = validate ? validationError(validation, text, true) : '';
     const needsCheck = !error && (validation?.advice || (!changed && validation?.stop));
@@ -2663,7 +2672,10 @@
       const source = validityRange(validation, r, c);
       const bounds = validation?.stop ? validityWorkbookBounds(validation) : null;
       let edit;
-      if (source) {
+      const group=Array.from(markedSheets).sort((a,b)=>a-b);
+      if (group.length>1) {
+        edit=send('wb_set_group',enc.encode(group.join(',')+'\n'+text),r,c);
+      } else if (source) {
         edit = send('wb_set_in_range_list', enc.encode(text), sheet, r, c, source.source,
           source.r, source.c, source.r + source.height - 1, source.c + source.width - 1, Number(validation.allowEmpty));
       } else if (bounds) {
@@ -2678,6 +2690,7 @@
           const refused = error === 'Enter a value from the allowed range.' || error === 'Enter a number within the allowed bounds.';
           say(refused ? validityFailureMessage(validation, error) : error, true);
         }
+        else if (group.length>1) say('Updated '+group.length+' sheets. Recalculated '+int(result)+' formulas.');
         else say(result ? `Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.` : 'Ready.');
       });
     }

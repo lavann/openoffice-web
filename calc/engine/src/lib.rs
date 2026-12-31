@@ -1697,6 +1697,25 @@ pub unsafe extern "C" fn wb_set(sheet: u32, row: u32, col: u32, ptr: *const u8, 
     }))
 }
 
+fn selected_sheets(ids:&str) -> Result<Vec<u16>,String> {
+    ids.split(',').map(|id|id.parse().map_err(|_|"Invalid worksheet selection.".to_owned())).collect()
+}
+
+/// Enter the same text in the same cell of the selected worksheets.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_set_group(row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    let payload=input(ptr,len);
+    count_or_error(WB.with(|w|{
+        let (ids,text)=payload.split_once('\n').ok_or("Missing worksheet selection.")?;
+        let sheets=selected_sheets(ids)?;
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.set_group_input(&sheets,row,col,text)
+    }))
+}
+
 /// Enters a value present in a live local validity list.
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.
