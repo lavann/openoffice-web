@@ -527,6 +527,14 @@ a smaller number to exclude later records. The report refreshes with
 the same heading row, columns, category settings and filters. Undo
 restores the range and report together. This applies to two-axis pivots.
 
+## Understand a pivot result
+
+Select a pivot cell and press **Ctrl+Alt+I** or choose **Details**.
+The panel shows the source range, the order of the categories, the
+measure calculations and their display settings. For supported totals
+it names the subtotal groups and the grand total. Choose **Inspect
+source rows** on a populated result to see the underlying records.
+
 ## Keep a pivot as ordinary cells
 
 In **Pivots → Reports**, choose the report. Expand **Keep as ordinary

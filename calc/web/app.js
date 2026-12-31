@@ -1482,6 +1482,20 @@
 
   // Give users a stable, selectable reading surface independently of
   // how their assistive technology handles live region announcements.
+  const resultDisplays=[['','Normal'],['row-percentage','% of row'],['column-percentage','% of column'],
+        ['total-percentage','% of grand total'],['index','Index'],['running-total','Running total'],
+        ['member-difference','Difference from'],['member-percentage','% of item'],
+        ['member-percentage-difference','% change from']];
+  function measureDescription(measure) {
+    const parts=[(subtotalTitle[measure.method] || measure.method)+' · '+measure.name];
+    if (measure.view) {
+      parts.push(resultDisplays.find(([id])=>id===measure.view)?.[1] || measure.view);
+      if (measure.base) parts.push(measure.base);
+      if (measure.view.startsWith('member-'))
+        parts.push(measure.itemType==='named'?measure.itemName:measure.itemType+' item');
+    }
+    return parts.join(' · ');
+  }
   const cellInfo=$('cellInfo');
   async function inspectCell() {
     if (!info || editing || document.querySelector('dialog[open]')) return;
@@ -1522,7 +1536,42 @@
       add('Selection totals',summaryNames.map((name,i)=>name+' '+numbers[i]).join(' · '));
     }
     const report=reportViews.find(v=>v && v.source===sheet && r>=v.r && r<=v.bottom && c>=v.c && c<=v.right);
-    if (report) add('Pivot table',report.name);
+    const records=$('detailsRecords');
+    records.hidden=true;
+    if (report) {
+      add('Pivot table',report.name);
+      const pivot=effectiveAxes(workbookPivots()[reportViews.indexOf(report)]);
+      try {
+        const source=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
+        add('Source',info.sheets[source.source].name+' · '+address(source.r,source.c)+':'+
+          address(source.r+source.height-1,source.c+source.width-1));
+      } catch {add('Source','Unavailable');}
+      const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
+      if (axes.rows[0]) add('Rows',axes.rows.join(' / '));
+      if (axes.columns[0]) add('Columns',axes.columns.join(' / '));
+      const values=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+      add('Measures',values.map(measureDescription).join('\n'));
+      const pages=activePages(pivot);
+      if (pages.length) add('Page fields',pages.map(p=>p.name+' · '+(p.selected ?? 'All items')).join('\n'));
+      if (pivot.sourceFilter) add('Source filter',pivot.sourceFilter.clauses.length+(pivot.sourceFilter.clauses.length===1?' condition':' conditions'));
+      if (pivot.fieldLimits?.size) add('Limits',[...pivot.fieldLimits].map(([name,v])=>
+        name+' · '+(v.mode==='from-top'?'Top ':'Bottom ')+v.count+' by '+v.measure).join('\n'));
+      if (report.framed && pivotValueAt(report,r,c)) {
+        if (report.groups) await readSubtotalLabels(report,r,r+1,c,c+1,cells,true);
+        if (request!==activeRequest || version!==documentVersion || owner!==sheet ||
+            editing || document.querySelector('dialog[open]')) return;
+        const labels=subtotalLabelsAt(report,r,c,cells);
+        if (pivotTotalAt(report,r,c)) labels.push('Grand total');
+        if (labels.length) add('Totals',labels.join('\n'));
+        records.hidden=range || !cell?.text;
+        records.onclick=()=>{
+          if (request!==activeRequest || version!==documentVersion || owner!==sheet) return;
+          cellInfo.close();
+          scroller.focus();
+          openPivotCell(r,c);
+        };
+      }
+    }
     const {comment,validation}=cellDetails(r,c);
     if (validation) {
       const state=await validationState(r,c,cells);
@@ -10160,10 +10209,6 @@
       }));
       const displays=$('measureDisplays');
       $('measureViews').open=saved.some(m=>m.view);
-      const modes=[['','Normal'],['row-percentage','% of row'],['column-percentage','% of column'],
-        ['total-percentage','% of grand total'],['index','Index'],['running-total','Running total'],
-        ['member-difference','Difference from'],['member-percentage','% of item'],
-        ['member-percentage-difference','% change from']];
       function syncViews(selected) {
         displays.replaceChildren();
         selected.forEach((entry,i)=>{
@@ -10171,7 +10216,7 @@
           choice.id='showMeasure'+i;
           const name=(subtotalTitle[entry.method] || entry.method)+' · '+entry.name;
           label.append(name,choice);
-          for (const [code,title] of modes) choice.add(new Option(title,code));
+          for (const [code,title] of resultDisplays) choice.add(new Option(title,code));
           choice.value=entry.view || '';
           const field=document.createElement('select'), control=document.createElement('label');
           field.id='baseMeasure'+i;

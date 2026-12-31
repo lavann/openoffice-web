@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Explain a pivot result in Cell details](calc/README.md#understand-a-pivot-result)
+  and open its source rows without leaving the keyboard.
+
 - [Inspect a pivot result directly](calc/README.md#inspect-a-pivot-total)
   by double-clicking its value or pressing Alt+Down.
 
