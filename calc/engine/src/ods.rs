@@ -636,6 +636,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
         inputs.read(text)?;
     }
     let mut wb = Workbook::empty();
+    wb.has_saved_objects = text.contains("<draw:object");
     wb.openoffice_417 = profile;
     let mut rd = Reader::new(text);
     let mut pending: Vec<Pending> = Vec::new();
@@ -3834,13 +3835,14 @@ fn chart_with_layout(wb: &Workbook, change: &ChartChanges, source: Area, kind: C
 
 fn inserted_charts(wb: &Workbook) -> Result<Vec<ChartPart>, String> {
     let mut authored: Vec<_> = wb.chart_changes.iter().filter_map(|(path, change)| Some((path, change, change.source?, change.kind?))).collect();
-    authored.sort_unstable_by_key(|(path, _, area, _)| (area.sheet, path.as_str()));
+    authored.sort_unstable_by_key(|(path, change, area, _)| (change.placement.unwrap_or(*area).sheet, path.as_str()));
     let mut by_sheet = HashMap::<u16, usize>::new();
     authored.into_iter().map(|(path, change, source, kind)| {
-        let order = by_sheet.entry(source.sheet).or_default();
+        let placement = change.placement.unwrap_or(source);
+        let order = by_sheet.entry(placement.sheet).or_default();
         let name = path.trim_end_matches("/content.xml");
         let (content, ranges) = authored_chart(wb, change, source, kind)?;
-        let part = chart_part_document(path, source, content, name, *order, &ranges);
+        let part = chart_part_document(path, placement, content, name, *order, &ranges);
         *order += 1;
         Ok(part)
     }).collect()
@@ -4818,7 +4820,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
         from = end;
     }
     enum Mapping {
-        Addresses { collapse: bool, linked:bool },
+        Addresses { collapse: bool, linked:bool, chart_link:bool },
         ValidationCondition,
     }
     let mut spots = Vec::new();
@@ -4840,7 +4842,9 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
                 matches!(Reader::new(&xml[tag..]).next(), Ok(Some(Ev::Start { name, .. })) if name == rule)
             }));
             if !rule_base && !(name == "table:end-cell-address" && page_anchored.iter().any(|(a, b)| start > *a && start < *b)) {
-                let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse, linked:chart || matches!(name,"draw:notify-on-update-of-ranges"|"table:end-cell-address") } };
+                let mapping = if name == "table:condition" { Mapping::ValidationCondition } else { Mapping::Addresses { collapse,
+                    linked:chart || matches!(name,"draw:notify-on-update-of-ranges"|"table:end-cell-address"),
+                    chart_link:chart || name=="draw:notify-on-update-of-ranges" } };
                 spots.push((start, start + len, mapping));
             }
             from = start + len;
@@ -4852,9 +4856,15 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
     for (start, end, mapping) in spots {
         let value = xml::unescape(&xml[start..end]);
         let replacement = match mapping {
-            Mapping::Addresses { collapse, linked } => {
+            Mapping::Addresses { collapse, linked, chart_link } => {
                 let entries = split_outside_quotes(&value, ' ');
-                let mapped: Vec<Option<String>> = entries.iter().map(|e| map_address_ordered(e, wb, wb.line_ops(), collapse, linked)).collect();
+                let mapped: Vec<Option<String>> = entries.iter().map(|e| {
+                    if chart_link {
+                        map_address_history(e,wb,wb.line_ops(),collapse,&wb.cell_shifts,&wb.range_cuts)
+                    } else {
+                        map_address_ordered(e,wb,wb.line_ops(),collapse,linked)
+                    }
+                }).collect();
                 if mapped.iter().all(|m| m.is_none()) {
                     continue;
                 }
@@ -6175,7 +6185,7 @@ fn chart_after_line_changes(wb: &Workbook, data: Vec<u8>) -> Vec<u8> {
             .map(|s|s.into_owned().into_bytes());
         renamed.unwrap_or(data)
     };
-    if wb.structure_changed() || !wb.cell_shifts.is_empty() {
+    if wb.structure_changed() || !wb.cell_shifts.is_empty() || !wb.range_cuts.is_empty() {
         if let Ok(Cow::Owned(text)) = std::str::from_utf8(&data).map(|xml| rewrite_addresses(xml, wb, true)) {
             return text.into_bytes();
         }
@@ -9033,7 +9043,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
                 xml.into_bytes()
             }
             // Embedded charts keep the addresses of their data in their own content.
-            _ if name.ends_with("/content.xml") && (moved || !wb.cell_shifts.is_empty() || !wb.original_titles.is_empty() || wb.chart_changes.contains_key(name)) => {
+            _ if name.ends_with("/content.xml") && (moved || !wb.cell_shifts.is_empty() || !wb.range_cuts.is_empty() || !wb.original_titles.is_empty() || wb.chart_changes.contains_key(name)) => {
                 let data = chart_after_line_changes(wb, pkg.read(name, MAX_XML)?.unwrap_or_default());
                 if let Some(change) = wb.chart_changes.get(name) {
                     apply_chart_changes(data, change, wb)?

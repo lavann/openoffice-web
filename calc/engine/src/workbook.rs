@@ -1261,6 +1261,8 @@ pub(crate) struct ChartOptions {
 
 #[derive(Clone, Default)]
 pub(crate) struct ChartChanges {
+    // The original page placement is independent of a moved data source.
+    pub placement: Option<Area>,
     pub title: Option<String>,
     pub kind: Option<ChartKind>,
     pub source: Option<Area>,
@@ -1351,6 +1353,7 @@ pub struct Workbook {
     // Position in the whole-line edit log at which the partial edit occurred.
     // Imported list sources start at their saved coordinates. Replay cuts
     // between the corresponding line edits and partial cell shifts.
+    pub(crate) has_saved_objects: bool,
     pub(crate) saved_list_rules: Vec<Rc<str>>,
     pub(crate) range_cuts: Vec<RangeCut>,
     pub(crate) cell_shifts: Vec<(usize,CellShift)>,
@@ -1494,6 +1497,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
+            has_saved_objects: false,
             saved_list_rules: Vec::new(),
             range_cuts: Vec::new(),
             cell_shifts: Vec::new(),
@@ -6774,6 +6778,42 @@ impl Workbook {
         Ok(changes)
     }
 
+    fn cut_chart_ranges(&mut self, src:Area, dst:Area) {
+        for (part, chart) in &mut self.chart_changes {
+            let before = chart.clone();
+            let mut changed = false;
+            let mut follow = |area:&mut Area| {
+                if area.sheet != src.sheet || !src.contains(area.r1,area.c1) || !src.contains(area.r2,area.c2) {
+                    return;
+                }
+                *area = Area {
+                    sheet:dst.sheet, r1:dst.r1+(area.r1-src.r1), r2:dst.r1+(area.r2-src.r1),
+                    c1:dst.c1+(area.c1-src.c1), c2:dst.c1+(area.c2-src.c1),
+                };
+                changed = true;
+            };
+            for a in chart.source.iter_mut().chain(chart.data_range.iter_mut()) { follow(a); }
+            if let Some(layout) = &mut chart.series_layout {
+                follow(&mut layout.categories);
+                for series in &mut layout.series {
+                    if let Some(label) = series.label.as_mut() { follow(label); }
+                    follow(&mut series.values);
+                }
+            }
+            for ranges in chart.series_ranges.values_mut() {
+                follow(&mut ranges.label);
+                follow(&mut ranges.values);
+            }
+            if !changed { continue; }
+            if chart.source != before.source && chart.placement.is_none() {
+                chart.placement = before.source;
+            }
+            if self.tracking {
+                self.shift_history.push(Step::Chart {part:part.clone(), before:Some(before)});
+            }
+        }
+    }
+
     fn move_rows_to_sheet(&mut self,src:Area,target:u16,row:u32,col:u32,visible:Option<&[u32]>) -> Result<usize,String>{
         self.check_editable(src.sheet, src.r1, src.c1)?;
         self.check_editable(target, row, col)?;
@@ -6910,7 +6950,8 @@ impl Workbook {
                 self.restyle_block(target,r,col,width,styles);
             }
         } else {self.restyle_block(target, row, col, width, &origins);}
-        if self.tracking && !self.saved_list_rules.is_empty() {
+        if visible.is_none() {self.cut_chart_ranges(src,dst);}
+        if self.tracking && (!self.saved_list_rules.is_empty() || self.has_saved_objects) {
             for mut cut in cuts {
                 cut.after=self.line_ops.len()+self.cell_shifts.len();
                 self.range_cuts.push(cut);

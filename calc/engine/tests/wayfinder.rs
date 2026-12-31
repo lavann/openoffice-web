@@ -8337,3 +8337,31 @@ fn separate_horizontal_lists_follow_visible_rows_but_one_vertical_range_cannot_s
         }
     }
 }
+
+#[test]
+fn cutting_a_chart_source_retargets_saved_series_and_keeps_its_frame_on_the_first_sheet() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    for (a,v) in [("A1","Period"),("B1","Orders"),("A2","East"),("A3","West"),("B2","4"),("B3","8")] {
+        set(&mut wb,a,v);
+    }
+    ods::insert_chart(None,&mut wb,ar("A1:B3"),1,"Sales").unwrap();
+    let source = ods::save(&wb);
+    let original = ods::Original {package:source,sheets:2};
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    for (i,book) in [&mut wb,&mut loaded].into_iter().enumerate() {
+        let save=|b:&mut Workbook| if i==0 {ods::save(b)} else {ods::save_patched(b,&original).unwrap()};
+        let xml=|file:&[u8],part:&str| String::from_utf8(zip::Zip::open(file).unwrap()
+            .read(part,1_000_000).unwrap().unwrap()).unwrap();
+        book.move_to_sheet(ar("A1:B3"),1,2,5).unwrap();
+        let bytes=save(book);
+        let chart=xml(&bytes,"HartChart1/content.xml");
+        assert!(chart.contains("Other.G4:.G5") && chart.contains("Other.F4:.F5"),"{chart}");
+        let root=xml(&bytes,"content.xml");
+        assert!(root.find("draw:notify-on-update-of-ranges").unwrap()<root.find("table:name=\"Other\"").unwrap());
+        book.undo().unwrap();
+        assert!(xml(&save(book),"HartChart1/content.xml").contains("Sheet1.B2:.B3"));
+        book.redo().unwrap();
+        assert!(xml(&save(book),"HartChart1/content.xml").contains("Other.G4:.G5"));
+    }
+}
