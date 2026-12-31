@@ -612,6 +612,10 @@ values appear in bold. The active cell description includes the group
 on each axis, including at subtotal intersections. This uses the standard
 report captions. Renamed or translated captions may not be recognised.
 
+During navigation the focused grid cell carries pivot context. The
+additional live announcement is off by default for these cells. Choose
+**View → Extra cell announcements** if your screen reader needs it.
+
 ## Fit a pivot report
 
 Choose a report in **Pivots** and select **Fit report**. Calc goes to
