@@ -342,6 +342,19 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Print separate ranges on a worksheet
+
+Select the first rectangle, open **Print** and choose **Set selection as
+print area**. Close preview, select another rectangle and choose **Print →
+Add selection to print ranges**. Each rectangle starts a new printed page
+in the order you added it. **Clear print area** removes the whole list.
+Undo restores it. Saving as ODS keeps the list for the next session.
+
+For a saved list choose the sheets option in preview. Use a selection to
+preview just one rectangle. The limits are 256 ranges per sheet, 1,000
+ranges per preview, 25,000 cells in total and 48 columns per rectangle.
+The browser controls physical pagination within a range.
+
 ## Complete a column label
 
 Type the start of a previous label in a blank cell in the grid. Calc

@@ -8547,3 +8547,35 @@ fn fill_sheets_does_not_write_an_earlier_target_on_a_late_problem() {
     assert!(wb.cell(1,0,0).is_none());
     assert!(wb.cell(2,0,0).is_none());
 }
+
+#[test]
+fn ordered_print_ranges_follow_lines_and_undo_as_one_list() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    let a=ar("A1:B2");
+    let b=ar("E5:F6");
+    let xml=|wb:&Workbook|String::from_utf8(zip::Zip::open(&ods::save(wb)).unwrap()
+        .read("content.xml",100000).unwrap().unwrap()).unwrap();
+    wb.set_print_areas(0,&[a,b]).unwrap();
+    let saved=xml(&wb);
+    assert!(saved.contains(":.$B$2 ") && saved.contains(":.$F$6"));
+    for ranges in [vec![a,a],vec![a,Area {sheet:1,..b}],vec![a;257]] {
+        assert!(wb.set_print_areas(0,&ranges).is_err());
+        assert_eq!(saved,xml(&wb));
+    }
+    wb.edit_lines(LineOp {sheet:0,rows:true,at:0,n:2,insert:false}).unwrap();
+    assert!(!xml(&wb).contains(":.$B$2"));
+    assert!(xml(&wb).contains(":.$F$4"));
+    wb.undo().unwrap();
+    assert_eq!(saved,xml(&wb));
+    wb.redo().unwrap();
+    assert!(xml(&wb).contains(":.$F$4"));
+    wb.undo().unwrap();
+    assert_eq!(saved,xml(&wb));
+    wb.set_print_area(0,None).unwrap();
+    assert!(!xml(&wb).contains("table:print-ranges"));
+    wb.undo().unwrap();
+    assert_eq!(saved,xml(&wb));
+    wb.redo().unwrap();
+    assert!(!xml(&wb).contains("table:print-ranges"));
+}

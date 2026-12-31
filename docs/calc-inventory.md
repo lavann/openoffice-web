@@ -10,9 +10,9 @@ The original 80 examples cover important journeys. They do not cover every menu,
 
 | State | Commands | How to read the result |
 | --- | ---: | --- |
-| S | 84 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| S | 85 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
 | P | 123 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 419 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| M | 418 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -150,7 +150,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `StatusBarVisible` |
 | M | View | Visibility and window layout controls | — | `FullScreen` `NormalViewMode` `Repaint` `SplitWindow` |
 | M | View | Navigator, sidebar, toolbar layout and preferences | — | `Navigator` `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
-| M | Print | Page setup, multiple areas, breaks, headers and footers | — | `AddPrintArea` `EditPrintArea` `EditHeaderAndFooter` `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` `Margins` `PageFormatDialog` `PagebreakMode` `ScalingFactor` |
+| S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
+| M | Print | Page setup, range editing, breaks, headers and footers | — | `EditPrintArea` `EditHeaderAndFooter` `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` `Margins` `PageFormatDialog` `PagebreakMode` `ScalingFactor` |
 | M | Print | Paginated preview controls and native PDF export | — | `FirstPage` `LastPage` `NextPage` `PreviousPage` `ExportDirectToPDF` `ExportToPDF` |
 | M | Format | Additional text and paragraph controls | — | `CommonAlignJustified` `DecrementIndent` `IncrementIndent` `SubScript` `SuperScript` `UnderlineDouble` `FontDialog` `CenterPara` `LeftPara` `RightPara` `JustifyPara` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
 | M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` `FormatPaintbrush` |
