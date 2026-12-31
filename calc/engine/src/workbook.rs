@@ -961,13 +961,43 @@ pub struct ValidationRule {
 }
 
 impl ValidationRule {
-    fn reference(original_name: Option<Rc<str>>) -> Self {
+    pub(crate) fn reference(original_name: Option<Rc<str>>) -> Self {
         Self {
             original_name, condition: String::new(), alert: ValidationAlert::Stop,
             title: String::new(), message: String::new(), base: None, allow_empty: true,
             show_help: false, help_title: String::new(), help_text: String::new(),
             list_display: ValidationListDisplay::Unsorted,
         }
+    }
+
+    /// Only accept unambiguous constant limits here. Other rules must be
+    /// evaluated with their own base cell and potentially a proposed workbook.
+    fn fixed_numeric(&self)->Option<(bool,NumericValidationComparison,&str,&str)> {
+        use NumericValidationComparison::*;
+        let (kind,test)=self.condition.trim().split_once(" and ")?;
+        let whole=match kind.trim() {
+            "cell-content-is-whole-number()"=>true,
+            "cell-content-is-decimal-number()"=>false,
+            _=>return None,
+        };
+        let number=|s:&str|s.parse::<f64>().is_ok_and(f64::is_finite);
+        let test=test.trim();
+        for (name,op) in [("cell-content-is-between(",Between),("cell-content-is-not-between(",Outside)] {
+            if let Some(args)=test.strip_prefix(name).and_then(|s|s.strip_suffix(')')) {
+                let (first,last)=args.split_once([',',';'])?;
+                let (first,last)=(first.trim(),last.trim());
+                return (number(first) && number(last)).then_some((whole,op,first,last));
+            }
+        }
+        let cmp=test.strip_prefix("cell-content()")?.trim_start();
+        for (token,op) in [("<=",AtMost),(">=",AtLeast),("!=",Different),("<>",Different),
+                           ("=",Equal),("<",Less),(">",Greater)] {
+            if let Some(first)=cmp.strip_prefix(token) {
+                let first=first.trim();
+                return number(first).then_some((whole,op,first,""));
+            }
+        }
+        None
     }
 
     pub(crate) fn is_default(&self) -> bool {
@@ -1355,6 +1385,7 @@ pub struct Workbook {
     // between the corresponding line edits and partial cell shifts.
     pub(crate) has_saved_objects: bool,
     pub(crate) saved_list_rules: Vec<Rc<str>>,
+    pub(crate) saved_stop_rules: BTreeMap<String,Rc<ValidationRule>>,
     pub(crate) range_cuts: Vec<RangeCut>,
     pub(crate) cell_shifts: Vec<(usize,CellShift)>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
@@ -1500,6 +1531,7 @@ impl Workbook {
             comments: FxMap::default(),
             has_saved_objects: false,
             saved_list_rules: Vec::new(),
+            saved_stop_rules: BTreeMap::new(),
             range_cuts: Vec::new(),
             cell_shifts: Vec::new(),
             chart_changes: FxMap::default(),
@@ -2742,7 +2774,7 @@ impl Workbook {
         Ok(())
     }
 
-    fn check_group_target(&self, area: Area) -> Result<(), String> {
+    fn check_group_target(&self, area: Area, input:Option<&str>) -> Result<(), String> {
         self.check_input_range(area)?;
         let sh=&self.sheets[area.sheet as usize];
         if sh.tab_hidden || sh.scenario.is_some() {
@@ -2755,8 +2787,21 @@ impl Workbook {
         if self.merged_ranges(area.sheet).iter().any(|m|areas_overlap(area,*m)) {
             return Err(format!("{} has a merged cell here. Edit it separately.",sh.name));
         }
-        if !self.transfer_rules(area,None)?.is_empty() {
-            return Err(format!("{} has a validation rule here. Edit it separately.",sh.name));
+        for assigned in self.transfer_rules(area,None)?.values() {
+            let unsupported=||format!("{} has a validation rule here. Edit it separately.",sh.name);
+            let text=input.filter(|_|area.is_cell()).ok_or_else(unsupported)?;
+            let rule=match assigned.original_name.as_deref() {
+                Some(name)=>self.saved_stop_rules.get(name).ok_or_else(unsupported)?,
+                None=>assigned,
+            };
+            if rule.alert!=ValidationAlert::Stop || text.starts_with('=') {return Err(unsupported());}
+            let (whole,op,first,last)=rule.fixed_numeric().ok_or_else(unsupported)?;
+            if let Err(reason)=self.check_input_in_numeric_bounds(area.sheet,area.r1,area.c1,text,
+                first,last,whole,rule.allow_empty,op) {
+                let message=if rule.message.is_empty() {&reason} else {&rule.message};
+                let title=if rule.title.is_empty() {String::new()} else {format!(" — {}",rule.title)};
+                return Err(format!("{}{} — {}",sh.name,title,message));
+            }
         }
         Ok(())
     }
@@ -2779,7 +2824,7 @@ impl Workbook {
             self.merged_ranges(src.sheet).iter().any(|m|areas_overlap(*m,src)) {
             return Err("Select source cells without filtered rows or merged cells.".into());
         }
-        for &sheet in targets { self.check_group_target(Area {sheet,..src})?; }
+        for &sheet in targets { self.check_group_target(Area {sheet,..src},None)?; }
         let mut cells=Vec::new();
         for row in src.r1..=src.r2 {
             for col in src.c1..=src.c2 {
@@ -2815,7 +2860,7 @@ impl Workbook {
             return Err("Select at least two distinct sheets in tab order.".into());
         }
         for &sheet in sheets {
-            self.check_group_target(Area {sheet,r1:row,c1:col,r2:row,c2:col})?;
+            self.check_group_target(Area {sheet,r1:row,c1:col,r2:row,c2:col},Some(text))?;
         }
         for &sheet in sheets {
             self.set_deferred(sheet,row,col,text)?;
@@ -3697,6 +3742,7 @@ impl Workbook {
         trial.unsupported_names = self.unsupported_names.clone();
         trial.grid_filters = self.grid_filters.clone();
         trial.saved_list_rules = self.saved_list_rules.clone();
+        trial.saved_stop_rules = self.saved_stop_rules.clone();
         trial.original_titles = self.original_titles.clone();
         trial.range_cuts = self.range_cuts.clone();
         trial.cell_shifts = self.cell_shifts.clone();

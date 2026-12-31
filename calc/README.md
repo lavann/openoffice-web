@@ -438,8 +438,15 @@ apply to the whole entry. Choose **Ungroup sheets** to stop.
 
 This applies to ordinary typing. Pasting, deleting a range, matrix entry
 and formatting remain local to the active sheet. If any destination is
-locked, filtered out, merged, covered by an array or has validation, edit
-it separately. No sheet changes if one of these checks fails.
+locked, filtered out, merged or covered by an array, edit it separately.
+No sheet changes if one of these checks fails.
+
+For a grouped entry, Calc checks **Stop** rules for whole or decimal
+numbers with fixed limits on every selected sheet. The message names
+the sheet that rejected the value. For example, if one sheet accepts
+2–8 and another accepts whole numbers up to 5, entering 4 succeeds
+and entering 6 or 4.5 leaves every sheet unchanged. Use a single sheet
+for other rules or for entering formulas into validated cells.
 
 ### Fill sheets from a source range
 
@@ -454,8 +461,8 @@ it separately. No sheet changes if one of these checks fails.
 Unqualified references use each destination sheet. In a formula copied
 from Sheet1 to Sheet3, `Sheet1.A1` becomes `Sheet3.A1` while `$Sheet1.A1`
 stays fixed. An offset outside the workbook returns a reference error. The whole fill is one undo step. The limit is 100,000
-destination cells in total. Group editing restrictions apply, even to
-skipped destinations. Source arrays, merged cells and filtered rows are
+destination cells in total. Range fills still require unvalidated targets,
+even for skipped cells. Source arrays, merged cells and filtered rows are
 excluded. This action leaves comments and style assignments in place.
 
 ## Group rows from summary formulas
