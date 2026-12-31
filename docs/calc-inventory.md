@@ -153,7 +153,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | View | Visibility and window layout controls | — | `NormalViewMode` `Repaint` `SplitWindow` |
 | P | View | Search sheets, workbook names, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
-| P | Print | Edit, remove and reorder local A1 rectangles. Repeat rows and columns remain. | `index.html#printEdit` | `EditPrintArea` |
+| P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
 | M | Print | Page setup, breaks, headers and footers | — | `EditHeaderAndFooter` `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` `Margins` `PageFormatDialog` `PagebreakMode` `ScalingFactor` |
 | M | Print | Paginated preview controls and native PDF export | — | `FirstPage` `LastPage` `NextPage` `PreviousPage` `ExportDirectToPDF` `ExportToPDF` |

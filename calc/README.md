@@ -369,6 +369,13 @@ Navigator warns when results are incomplete.
 
 ## Preview repeated headings
 
+Under **Print → Repeat headings**, enter the rows and columns to
+repeat, for example **1:2** and **A:B**. You can also use the selected
+cells to set either field. Apply the headings and save as ODS. To remove
+a heading, clear the field and apply again. Undo restores both axes at
+once. Use headings outside groups. Extra row or column containers with
+unsupported metadata remain protected against replacement.
+
 Open a spreadsheet with saved print titles. In **Print → Selected sheets**,
 Calc includes the header rows above each later range and the header
 columns to its left. It skips intervening rows and columns. The preview

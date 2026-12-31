@@ -560,6 +560,13 @@ pub extern "C" fn wb_info() {
                 }
                 s.push(']');
             }
+            for (rows,key) in [(true,"titleRows"),(false,"titleColumns")] {
+                if let Some(band)=wb.print_titles.get(&(i as u16,rows)) {
+                    s.push_str(&format!(",\"{key}\":"));
+                    if let Some((start,end))=band {s.push_str(&format!("[{start},{end}]"));}
+                    else {s.push_str("null");}
+                }
+            }
             if let Some(area) = wb.print_areas.get(&(i as u16)) {
                 if let Some(a) = area {
                     s.push_str(&format!(",\"printArea\":[{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
@@ -1168,6 +1175,12 @@ pub unsafe extern "C" fn wb_print_areas(sheet:u32,ptr:*const u8,len:usize)->i32 
         }
         w.borrow_mut().set_print_areas(sheet as u16,&areas)
     }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_print_titles(sheet:u32,axes:u32,r1:u32,r2:u32,c1:u32,c2:u32)->i32 {
+    count_or_error(WB.with(|w|w.borrow_mut().set_print_titles(sheet.min(u16::MAX as u32) as u16,
+        (axes&1!=0).then_some((r1,r2)),(axes&2!=0).then_some((c1,c2)))))
 }
 
 #[no_mangle]

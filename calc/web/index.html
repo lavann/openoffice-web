@@ -538,6 +538,7 @@
     </select>
     <button id="printSet" type="button">Set selection as print area</button>
     <button id="printAdd" type="button">Add selection to print ranges</button>
+    <button id="printTitles" type="button" aria-haspopup="dialog">Repeat headings…</button>
     <button id="printEdit" type="button" aria-haspopup="dialog">Edit print ranges…</button>
     <button id="printClear" type="button">Clear print area</button>
   </div>
@@ -546,6 +547,22 @@
   <p id="printIssue" class="form-error" role="alert"></p>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="titlesDialog" aria-labelledby="titlesHeading">
+  <form id="titlesForm">
+    <h2 id="titlesHeading">Repeat headings</h2>
+    <p id="titlesSheet"></p>
+    <label for="repeatRows">Rows to repeat</label>
+    <div><input type="text" id="repeatRows" placeholder="1:2" maxlength="20" autocomplete="off">
+      <button id="useRepeatRows" type="button">Use selected rows</button></div>
+    <label for="repeatColumns">Columns to repeat</label>
+    <div><input type="text" id="repeatColumns" placeholder="A:B" maxlength="14" autocomplete="off">
+      <button id="useRepeatColumns" type="button">Use selected columns</button></div>
+    <p>Enter a range such as 1:2 or A:B. Leave a field blank to remove its heading. Print using Selected sheets.</p>
+    <p id="titlesIssue" class="form-error" role="alert"></p>
+    <footer><button type="button" id="titlesCancel">Cancel</button>
+      <button type="submit" id="titlesApply" class="primary">Apply headings</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="printRangesDialog" aria-labelledby="printRangesTitle">
   <form id="printRangesForm">

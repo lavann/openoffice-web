@@ -647,6 +647,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
     let mut cells = 0usize;
     let mut outline_index = 0u32;
     let mut col_stack=Vec::new();
+    let mut title_starts=[None;2];
     let mut col_cursor=0u32;
     let mut col_group_index=0u32;
     let mut outline_stack = Vec::new();
@@ -762,6 +763,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                     sh.protection_key = xml::attr(attrs, "table:protection-key").map(|k| k.into_owned());
                     row = 0;
                     outline_index = 0;
+                    title_starts=[None;2];
                     col_cursor=0;
                     col_group_index=0;
                     col_stack.clear();
@@ -787,8 +789,17 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                     });
                     if !empty {rd.skip()?;}
                 }
+                "table:table-rows" | "table:table-header-rows" if sheet.is_some()=>{
+                    if !empty && name=="table:table-header-rows" {title_starts[1]=Some(row);}
+                    if name=="table:table-rows" || !attrs.trim().is_empty() {
+                        wb.sheets[sheet.unwrap() as usize].title_containers[1]=true;
+                    }
+                }
                 "table:table-columns" | "table:table-header-columns" if sheet.is_some()=>{
-                    wb.sheets[sheet.unwrap() as usize].structured_columns=true;
+                    let target=&mut wb.sheets[sheet.unwrap() as usize];
+                    if !empty && name=="table:table-header-columns" {title_starts[0]=Some(col_cursor);}
+                    target.structured_columns=true;
+                    target.title_containers[0]=name=="table:table-columns" || !attrs.trim().is_empty() || target.title_containers[0];
                 }
                 "table:table-column-group" if sheet.is_some()=>{
                     if empty || xml::attrs(attrs).any(|(key,_)|key!="table:display") {
@@ -910,6 +921,15 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                 }
                 _ => {}
             },
+            Ev::End {name} if sheet.is_some() && matches!(name,"table:table-header-rows"|"table:table-header-columns")=>{
+                let axis=(name=="table:table-header-rows") as usize;
+                let end=if axis==1 {row.min(MAX_ROW)} else {col_cursor};
+                if let Some(start)=title_starts[axis].take().filter(|&i|i<end) {
+                    let sh=&mut wb.sheets[sheet.unwrap() as usize];
+                    if sh.original_bands[axis].is_some() {sh.title_containers[axis]=true;}
+                    sh.original_bands[axis]=Some((start,end));
+                }
+            }
             Ev::End {name:"table:table-column-group"} if sheet.is_some()=>{
                 if let Some(i)=col_stack.pop() {wb.column_outlines[i].end=col_cursor;}
             }
@@ -2746,8 +2766,96 @@ impl DisplayRow {
     }
 }
 
-// Split only column runs affected by a manual resize. The cell defaults, column
-// visibility and all unaffected columns remain as written by the normal save path.
+// Split repeated declarations at print title boundaries without expanding the sheet.
+fn apply_print_titles(mut xml:String,wb:&Workbook)->Result<String,String> {
+    for rows in [false,true] {
+        if !wb.print_titles.keys().any(|&(_,axis)|axis==rows) {continue;}
+        let (tag,repeat,wrapper)=if rows {
+            ("table:table-row","table:number-rows-repeated","table:table-header-rows")
+        } else {
+            ("table:table-column","table:number-columns-repeated","table:table-header-columns")
+        };
+        let mut out=String::with_capacity(xml.len());
+        let mut rd=Reader::new(&xml);
+        let mut copied=0;
+        let mut sheet=0u16;
+        let mut change=None;
+        let mut offset=0u32;
+        let mut insertion=None;
+        let mut boundary=false;
+        loop {
+            let pos=rd.pos();
+            let Some(event)=rd.next()? else {break;};
+            match event {
+                Ev::Start{name:"table:table",empty,..}=>{
+                    change=if empty {None} else {wb.print_titles.get(&(sheet,rows)).copied()};
+                    sheet+=1;
+                    offset=0;
+                    insertion=None;
+                    boundary=false;
+                }
+                Ev::Start{name,..} | Ev::End{name} if change.is_some() && name==wrapper=>{
+                    out.push_str(&xml[copied..pos]);
+                    copied=rd.pos();
+                }
+                Ev::Start{name,attrs,empty} if name==tag && change.is_some()=>{
+                    let inner=rd.pos();
+                    if !empty {rd.skip()?;}
+                    let count=xml::attr(attrs,repeat).and_then(|n|n.parse::<u32>().ok()).unwrap_or(1).max(1);
+                    let end=offset.saturating_add(count);
+                    if let Some(Some((first,last)))=change {
+                        if offset<last && first<end {
+                            out.push_str(&xml[copied..pos]);
+                            while offset<end {
+                                if offset==first {out.push_str(&format!("<{wrapper}>"));}
+                                let next=if offset<first {first.min(end)} else if offset<last {last.min(end)} else {end};
+                                start_tag(tag,attrs,&|key|key==repeat,&mut out);
+                                repeat_attr(repeat,next-offset,&mut out);
+                                if empty {out.push_str("/>");}
+                                else {out.push('>');out.push_str(&xml[inner..rd.pos()]);}
+                                if next==last {out.push_str(&format!("</{wrapper}>"));}
+                                offset=next;
+                            }
+                            copied=rd.pos();
+                        }
+                    }
+                    offset=end;
+                    insertion=Some(rd.pos());
+                }
+                Ev::Start{name:"table:table-row",empty,..}=>{
+                    if !rows && !boundary {insertion=Some(pos);boundary=true;}
+                    if !empty {rd.skip()?;}
+                }
+                Ev::End{name:"table:table"} if change.is_some()=>{
+                    if let Some(Some((first,last)))=change {
+                        if offset<last {
+                            let at=insertion.unwrap_or(pos).max(copied);
+                            out.push_str(&xml[copied..at]);
+                            copied=at;
+                            let blank=|n:u32,buf:&mut String| {
+                                buf.push('<');buf.push_str(tag);
+                                repeat_attr(repeat,n,buf);
+                                if rows {buf.push_str("><table:table-cell/></table:table-row>");}
+                                else {buf.push_str("/>");}
+                            };
+                            if first>offset {blank(first-offset,&mut out);}
+                            if first>=offset {out.push_str(&format!("<{wrapper}>"));}
+                            blank(last-offset.max(first),&mut out);
+                            out.push_str(&format!("</{wrapper}>"));
+                        }
+                    }
+                    change=None;
+                }
+                Ev::Start{name,empty:false,..} if SKIPPED.contains(&name)=>rd.skip()?,
+                _=>{}
+            }
+        }
+        out.push_str(&xml[copied..]);
+        xml=out;
+    }
+    Ok(xml)
+}
+
 fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
     let visibility_edits=wb.column_display();
     // Recreate outline boundaries on edited sheets only. The source must
@@ -3616,6 +3724,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
 pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let content = apply_widths(content_xml(wb), wb)?;
     let content = apply_row_layout(content, "", wb)?;
+    let content = apply_print_titles(content,wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;
     let content = apply_filter_output_settings(content, wb)?;
@@ -9070,6 +9179,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     let content = patch_names(content, wb)?;
     let content = apply_widths(content, wb)?;
     let content = apply_row_layout(content, styles, wb)?;
+    let content = apply_print_titles(content,wb)?;
     let content = apply_pivot_targets(content, wb)?;
     let content = apply_created_pivots(content, wb)?;
     let content = save_measure_fields(content,wb)?;

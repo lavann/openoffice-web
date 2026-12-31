@@ -277,6 +277,8 @@ pub struct Sheet {
     pub protection_key: Option<String>,
     pub(crate) frozen_rows: u32,
     pub(crate) frozen_columns: u32,
+    pub(crate) original_bands:[Option<(u32,u32)>;2],
+    pub(crate) title_containers:[bool;2],
     pub(crate) structured_columns:bool,
     pub(crate) compact_merges: bool,
     pub(crate) validity_spans: Vec<(Area, Rc<str>)>,
@@ -304,6 +306,8 @@ impl Sheet {
             protection_key: None,
             frozen_rows: 0,
             frozen_columns: 0,
+            original_bands:[None;2],
+            title_containers:[false;2],
             structured_columns:false,
             compact_merges: false,
             validity_spans: Vec::new(),
@@ -895,6 +899,8 @@ pub(crate) enum NumericValidationComparison {
     Between, Outside, Equal, Different, Less, AtMost, Greater, AtLeast,
 }
 
+pub(crate) type PrintBands=BTreeMap<(u16,bool),Option<(u32,u32)>>;
+
 impl NumericValidationComparison {
     pub(crate) fn from_index(index: u32) -> Option<Self> {
         Some(match index {
@@ -1163,6 +1169,7 @@ impl SubtotalSettings {
 
 // One undoable step.
 enum Step {
+    PrintTitles(PrintBands),
     Calculation(Option<IterationSettings>, MatchOptions, bool),
     CalculationProfile(bool),
     DisplayOptions(Option<(bool, bool)>),
@@ -1213,7 +1220,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>>, extra_print_areas: BTreeMap<u16,Vec<Area>>, column_groups:Vec<RowOutline> },
+    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>>, extra_print_areas: BTreeMap<u16,Vec<Area>>, column_groups:Vec<RowOutline>, print_titles:PrintBands },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -1431,6 +1438,7 @@ pub struct Workbook {
     pub(crate) imported_hidden_columns: FxMap<(u16, u32), ()>,
     pub(crate) imported_notes: FxMap<u64, ImportedNote>,
     pub merge_edits: Vec<(Area, bool)>,
+    pub(crate) print_titles:PrintBands,
     pub print_areas: BTreeMap<u16, Option<Area>>,
     pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
     pub pictures: BTreeMap<u64,Picture>,
@@ -1578,6 +1586,7 @@ impl Workbook {
             imported_hidden_columns: FxMap::default(),
             imported_notes: FxMap::default(),
             merge_edits: Vec::new(),
+            print_titles:BTreeMap::new(),
             print_areas: BTreeMap::new(),
             extra_print_areas: BTreeMap::new(),
             pictures: BTreeMap::new(),
@@ -4429,6 +4438,7 @@ impl Workbook {
         if start >= end || end > MAX_ROW {
             return Err("Select rows within the sheet to group.".into());
         }
+        self.check_title_overlap(sheet,true,start,end)?;
         let groups = || self.row_outlines.iter().filter(|group| group.sheet == sheet && !group.removed);
         let mut level = 1;
         for group in groups().filter(|group| group.start < end && start < group.end) {
@@ -4541,6 +4551,7 @@ impl Workbook {
         for g in groups.iter().filter(|g|g.sheet==sheet && !g.removed) {proposed.remove(&(g.start,g.end));}
         if proposed.is_empty() {return Err("The selection is already outlined.".into());}
         for (start,end) in proposed {
+            self.check_title_overlap(sheet,rows,start,end)?;
             groups.push(RowOutline {sheet,index,start,end,level:1,saved_collapsed:false,collapsed:false,
                 authored:true,removed:false});
             index+=1;
@@ -4691,6 +4702,45 @@ impl Workbook {
         Ok(0)
     }
 
+    /// Only changed axes get overrides. None in the map explicitly removes
+    /// an imported band. A missing key preserves the package declaration.
+    pub fn set_print_titles(&mut self,sheet:u16,rows:Option<(u32,u32)>,cols:Option<(u32,u32)>)
+        ->Result<usize,String>
+    {
+        self.check_editable(sheet,0,0)?;
+        let mut next=self.print_titles.clone();
+        for (vertical,change) in [(true,rows),(false,cols)] {
+            let Some((start,end))=change else {continue;};
+            if self.sheets[sheet as usize].title_containers[vertical as usize] {
+                return Err("This sheet has extra print title metadata. Keep the original headings.".into());
+            }
+            if (start,end)==(0,0) {next.insert((sheet,vertical),None);continue;}
+            if start>=end || end>if vertical {MAX_ROW} else {MAX_COL} {
+                return Err("Choose a print title range inside the worksheet.".into());
+            }
+            let groups=if vertical {&self.row_outlines} else {&self.column_outlines};
+            if groups.iter().any(|g|g.sheet==sheet && !g.removed && start<g.end && end>g.start) {
+                return Err("Choose headings outside the grouped rows or columns.".into());
+            }
+            next.insert((sheet,vertical),Some((start,end)));
+        }
+        if next!=self.print_titles {
+            let previous=std::mem::replace(&mut self.print_titles,next);
+            self.undo.push(Step::PrintTitles(previous));
+            self.redo.clear();
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        }
+        Ok(0)
+    }
+
+    fn check_title_overlap(&self,sheet:u16,rows:bool,start:u32,end:u32)->Result<(),String> {
+        if self.print_titles.get(&(sheet,rows)).copied().flatten()
+            .is_some_and(|(first,last)|first<end && start<last) {
+            return Err("Choose a group outside the repeating print titles.".into());
+        }
+        Ok(())
+    }
+
     pub fn set_print_area(&mut self, sheet: u16, area: Option<Area>) -> Result<usize, String> {
         self.set_print_areas(sheet,area.as_slice())
     }
@@ -4810,6 +4860,7 @@ impl Workbook {
         if self.sheets[sheet as usize].structured_columns {
             return Err("This sheet has column headers or extra group metadata. Keep its existing structure.".into());
         }
+        self.check_title_overlap(sheet,false,start,end)?;
         let mut level=1;
         let mut index=0;
         for group in self.column_outlines.iter().filter(|g|g.sheet==sheet) {
@@ -5172,6 +5223,9 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::FilterOutput { changes: inverse, before: previous }, self.recalc())
             }
+            Step::PrintTitles(before) => {
+                (Step::PrintTitles(std::mem::replace(&mut self.print_titles,before)),0)
+            }
             Step::ColumnGroups(before) => {
                 let previous=std::mem::replace(&mut self.column_outlines,before);
                 (Step::ColumnGroups(previous),0)
@@ -5398,7 +5452,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups } => {
+            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups, print_titles } => {
                 let current_comments = self.comments.clone();
                 let current_columns = self.column_visibility.clone();
                 let current_widths = self.widths.clone();
@@ -5414,6 +5468,7 @@ impl Workbook {
                 let current_merges = self.merge_edits.clone();
                 let current_arrays = self.native_arrays.clone();
                 let current_print_areas = self.print_areas.clone();
+                let current_print_titles=std::mem::take(&mut self.print_titles);
                 let current_column_groups=self.column_outlines.clone();
                 let current_extra=std::mem::take(&mut self.extra_print_areas);
                 let current_outputs = self.filter_outputs.clone();
@@ -5438,6 +5493,7 @@ impl Workbook {
                 self.merge_edits = merge_edits;
                 self.native_arrays = arrays;
                 self.print_areas = print_areas;
+                self.print_titles=print_titles;
                 self.column_outlines=column_groups;
                 self.extra_print_areas=extra_print_areas;
                 self.filter_outputs = outputs;
@@ -5446,7 +5502,7 @@ impl Workbook {
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas, extra_print_areas:current_extra, column_groups:current_column_groups }, self.recalc_moved())
+                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas, extra_print_areas:current_extra, column_groups:current_column_groups, print_titles:current_print_titles }, self.recalc_moved())
             }
         }
     }
@@ -5714,6 +5770,7 @@ impl Workbook {
         let merge_edits = self.merge_edits.clone();
         let arrays = self.native_arrays.clone();
         let print_areas = self.print_areas.clone();
+        let print_titles=self.print_titles.clone();
         let column_groups=self.column_outlines.clone();
         let extra_print_areas=self.extra_print_areas.clone();
         let restore = self.do_lines(op);
@@ -5735,7 +5792,7 @@ impl Workbook {
         if self.tracking {
             self.line_ops.push(op);
         }
-        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups }
+        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups, print_titles }
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -5819,6 +5876,18 @@ impl Workbook {
             follow(a);
             true
         });
+        // A package may wrap an insertion placed before the first header.
+        // Track the original interval before moving it, just like a new title.
+        let axis=op.rows as usize;
+        let source=&self.sheets[op.sheet as usize];
+        if !source.title_containers[axis] {
+            if let Some(band)=source.original_bands[axis] {
+                self.print_titles.entry((op.sheet,op.rows)).or_insert(Some(band));
+            }
+        }
+        if let Some(band)=self.print_titles.get_mut(&(op.sheet,op.rows)) {
+            *band=band.and_then(|(start,end)|op.span(start,end-1).map(|(first,last)|(first,last+1)));
+        }
         if let Some(range) = self.print_areas.get_mut(&op.sheet) {
             let rest=self.extra_print_areas.remove(&op.sheet).unwrap_or_default();
             let mut remaining=range.take().into_iter().chain(rest).filter_map(|mut a| {

@@ -9087,3 +9087,57 @@ fn crossing_or_disconnected_summary_columns_leave_the_sheet_untouched() {
     assert!(w.show_column_level(0,1).is_err());
     w.auto_outline_columns(ar("A1:D1")).unwrap();
 }
+
+#[test]
+fn repeat_print_titles_split_runs_and_survive_clear_and_undo() {
+    let mut w=Workbook::new();
+    set(&mut w,"A1","Header");
+    set(&mut w,"F8","Last");
+    w.set_print_titles(0,Some((0,2)),Some((0,2))).unwrap();
+    let saved=ods::save(&w);
+    let content=|bytes:&[u8]|String::from_utf8(zip::Zip::open(bytes).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert_eq!(content(&saved).matches("<table:table-header-").count(),2);
+    let mut opened=ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&opened,"F8"),"Last");
+    let source=ods::Original {package:saved,sheets:1};
+    opened.set_print_titles(0,Some((0,0)),None).unwrap();
+    let cleared=ods::save_patched(&mut opened,&source).unwrap();
+    assert_eq!(content(&cleared).matches("<table:table-header-").count(),1);
+    opened.undo().unwrap();
+    let restored=ods::save_patched(&mut opened,&source).unwrap();
+    assert_eq!(content(&restored).matches("<table:table-header-").count(),2);
+}
+
+#[test]
+fn print_title_rules_check_worksheet_bounds_before_editing_either_axis() {
+    let mut w=Workbook::new();
+    set(&mut w,"A1","A");
+    assert!(w.set_print_titles(0,Some((0,1)),Some((1,1025))).is_err());
+    assert!(w.set_print_titles(0,Some((3,1)),None).is_err());
+    w.set_print_titles(0,Some((2,5)),Some((1,5))).unwrap();
+    assert!(w.group_columns(0,1,4).is_err());
+    let mut opened=ods::load(&ods::save(&w)).unwrap().wb;
+    assert_eq!(show(&opened,"A1"),"A");
+    opened.sheets[0].protected=true;
+    assert!(opened.set_print_titles(0,Some((0,0)),None).is_err());
+}
+
+#[test]
+fn imported_print_titles_move_instead_of_expanding_on_a_leading_insertion() {
+    use calc_engine::workbook::LineOp;
+    let mut w=Workbook::new();
+    set(&mut w,"A1","Title");
+    set(&mut w,"D5","Last");
+    w.set_print_titles(0,Some((0,2)),Some((0,2))).unwrap();
+    let data=ods::save(&w);
+    let mut w=ods::load(&data).unwrap().wb;
+    let source=ods::Original{package:data,sheets:1};
+    for rows in [true,false] { w.edit_lines(LineOp{sheet:0,rows,at:0,n:1,insert:true}).unwrap(); }
+    let bytes=ods::save_patched(&mut w,&source).unwrap();
+    let text=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    assert!(text.find("<table:table-row>").unwrap()<text.find("<table:table-header-rows>").unwrap());
+    assert!(text.find("<table:table-column").unwrap()<text.find("<table:table-header-columns>").unwrap());
+    let opened=ods::load(&bytes).unwrap().wb;
+    assert_eq!(show(&opened,"B2"),"Title");
+    assert_eq!(show(&opened,"E6"),"Last");
+}
