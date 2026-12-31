@@ -4773,6 +4773,49 @@ impl Workbook {
         if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
     }
 
+    pub fn show_column_level(&mut self,sheet:u16,depth:usize)->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let max=self.column_outlines.iter().filter(|g|g.sheet==sheet && !g.removed)
+            .map(|g|g.level).max().ok_or("There are no column groups.")?;
+        if depth>max {return Err("Choose an existing outline level.".into());}
+        let previous=self.column_outlines.clone();
+        let mut changed=false;
+        for group in self.column_outlines.iter_mut().filter(|g|g.sheet==sheet && !g.removed) {
+            let collapsed=group.level==depth+1;
+            changed|=group.collapsed!=collapsed;
+            group.collapsed=collapsed;
+        }
+        if changed {self.commit_column_groups(sheet,previous)?;}
+        Ok(0)
+    }
+
+    pub fn expand_column_detail(&mut self,sheet:u16,index:u32)->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let g=self.column_outlines.iter().find(|g|g.sheet==sheet && g.index==index && !g.removed)
+            .ok_or("Choose an existing column group.")?;
+        let (first,end)=(g.start,g.end);
+        let previous=self.column_outlines.clone();
+        let mut changed=false;
+        for group in self.column_outlines.iter_mut().filter(|g|g.sheet==sheet && !g.removed &&
+                first<=g.start && g.end<=end) {
+            changed|=group.collapsed;
+            group.collapsed=false;
+        }
+        if changed { self.remember_columns(previous); }
+        Ok(0)
+    }
+
+    fn commit_column_groups(&mut self,sheet:u16,previous:Vec<RowOutline>)->Result<(),String> {
+        let view=self.column_display();
+        if (0..MAX_COL).all(|col|view.get(&(sheet,col)).copied().unwrap_or_else(||
+            self.imported_hidden_columns.contains_key(&(sheet,col)))) {
+            self.column_outlines=previous;
+            return Err("Keep at least one column visible.".into());
+        }
+        self.remember_columns(previous);
+        Ok(())
+    }
+
     pub fn set_column_outline(&mut self,sheet:u16,index:u32,collapsed:bool)->Result<usize,String> {
         self.check_editable(sheet,0,0)?;
         let previous=self.column_outlines.clone();
@@ -4780,12 +4823,7 @@ impl Workbook {
             .ok_or("This column group is no longer available.")?;
         if group.collapsed==collapsed {return Ok(0);}
         group.collapsed=collapsed;
-        if collapsed && self.column_outlines.iter().filter(|g|g.sheet==sheet && g.collapsed && !g.removed)
-            .any(|g|g.start==0 && g.end>=MAX_COL) {
-            self.column_outlines=previous;
-            return Err("Keep at least one column visible.".into());
-        }
-        self.remember_columns(previous);
+        self.commit_column_groups(sheet,previous)?;
         Ok(0)
     }
 

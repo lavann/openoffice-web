@@ -10082,7 +10082,22 @@
       } finally {busy=false;}
     }
     function render() {
-      list.replaceChildren(...groups().map(([,id,start,end,level,collapsed])=>{
+      const active=groups(), depth=$('columnDepth');
+      const max=active.reduce((m,g)=>Math.max(m,g[4]),0);
+      depth.hidden=!max;
+      depth.replaceChildren(...Array.from({length:max+1},(_,i)=>{
+        const button=document.createElement('button');
+        button.type='button';
+        const name=i===0?'Summary':i===max?'All details':'Level '+(i+1);
+        button.textContent=name;
+        const matches=active.every(g=>g[5]===(g[4]===i+1));
+        button.setAttribute('aria-pressed',String(matches));
+        button.disabled=locked;
+        button.onclick=()=>change(()=>call('wb_column_level',owner,i),'Showing '+name.toLowerCase()+'.',
+          ()=>depth.children[i]);
+        return button;
+      }));
+      list.replaceChildren(...active.map(([,id,start,end,level,collapsed])=>{
         const item=document.createElement('li'), toggle=document.createElement('button');
         item.style.paddingInlineStart=Math.min(48,(level-1)*16)+'px';
         const range=colName(start)+(end>start+1?'–'+colName(end-1):'');
@@ -10095,6 +10110,17 @@
           (collapsed?'Expanded':'Collapsed')+' columns '+range+'.',
           ()=>list.querySelector('[data-group="'+id+'"]'));
         item.append(toggle);
+        const nested=active.filter(g=>g[4]>level && start<=g[2] && g[3]<=end);
+        if (nested.length) {
+          const detail=document.createElement('button');
+          detail.type='button';
+          detail.textContent='Show detail';
+          detail.setAttribute('aria-label','Show all detail in columns '+range);
+          detail.disabled=locked || (!collapsed && !nested.some(g=>g[5]));
+          detail.onclick=()=>change(()=>call('wb_column_detail',owner,id),'Showing all detail in '+range+'.',
+            ()=>list.querySelector('[data-group="'+id+'"]'));
+          item.append(detail);
+        }
         return item;
       }));
     }

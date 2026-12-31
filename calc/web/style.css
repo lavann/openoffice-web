@@ -450,9 +450,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #columnOutlineList li { display:flex; align-items:center; gap:6px; padding:5px 0; flex-wrap:wrap; }
 #columnOutlineList li button { min-height:32px; }
 #columnOutlineStatus:empty { display:none; }
-#outlineDepth:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; margin:12px 0 4px; }
-#outlineDepth button { padding:5px 9px; min-height:30px; border:1px solid #b6c5bd; color:#234438; background:white; border-radius:5px; }
-#outlineDepth button[aria-pressed=true] { color:white; background:#196247; border-color:#196247; }
+#outlineDepth:not([hidden]), #columnDepth:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; margin:12px 0 4px; }
+#outlineDepth button, #columnDepth button { padding:5px 9px; min-height:30px; border:1px solid #b6c5bd; color:#234438; background:white; border-radius:5px; }
+#outlineDepth button[aria-pressed=true], #columnDepth button[aria-pressed=true] { color:white; background:#196247; border-color:#196247; }
 #rowOutlineDialog ul { list-style: none; padding: 0; max-height: 50vh; overflow: auto; }
 #rowOutlineDialog li { margin-block: 4px; }
 #rowOutlineDialog li button + button { margin-inline-start: 8px; }

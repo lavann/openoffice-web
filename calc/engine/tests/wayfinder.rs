@@ -8945,3 +8945,32 @@ fn open_column_groups_keep_nested_detail_and_survive_edit_history() {
     wb.sheets[0].protected=true;
     assert!(wb.set_column_outline(0,0,true).is_err());
 }
+
+#[test]
+fn column_levels_are_reversible_and_show_detail_opens_only_the_requested_subtree() {
+    let xml=sheet_xml(r#"<table:table-column-group><table:table-column/>
+        <table:table-column-group><table:table-column/></table:table-column-group>
+        </table:table-column-group><table:table-column-group><table:table-column/></table:table-column-group>
+        <table:table-row><table:table-cell/></table:table-row>"#);
+    let original=package(&xml);
+    let mut wb=ods::load(&original).unwrap().wb;
+    let source=ods::Original{package:original,sheets:1};
+    let hidden=|w:&mut Workbook|String::from_utf8(zip::Zip::open(&ods::save_patched(w,&source).unwrap())
+        .unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap().matches("table:display=\"false\"").count();
+    wb.show_column_level(0,0).unwrap();
+    assert_eq!(hidden(&mut wb),2);
+    wb.set_column_outline(0,1,true).unwrap();
+    assert_eq!(hidden(&mut wb),3);
+    wb.expand_column_detail(0,0).unwrap();
+    assert_eq!(hidden(&mut wb),1);
+    wb.undo().unwrap();
+    assert_eq!(hidden(&mut wb),3);
+    wb.show_column_level(0,1).unwrap();
+    assert_eq!(hidden(&mut wb),1);
+    wb.show_column_level(0,2).unwrap();
+    assert_eq!(hidden(&mut wb),0);
+    assert!(wb.show_column_level(0,3).is_err());
+    assert!(wb.expand_column_detail(0,999).is_err());
+    wb.undo().unwrap();
+    assert_eq!(hidden(&mut wb),1);
+}

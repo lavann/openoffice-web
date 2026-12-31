@@ -498,6 +498,11 @@ collapsed child folded. Formulas still include the hidden columns.
 The controls support undo, redo, print preview and ODS reopening.
 On protected sheets you can inspect groups without changing them.
 
+Choose **Summary** to collapse the outer groups, a numbered level to
+show intermediate details or **All details** to expand every group on
+the current sheet. **Show detail** beside a parent opens that group and
+its children together. Undo restores the previous combination.
+
 ## Group rows from summary formulas
 
 Select the data and its totals together and choose **Rows → Row outlines
