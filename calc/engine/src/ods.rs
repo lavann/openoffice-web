@@ -7562,14 +7562,14 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
     source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<crate::workbook::PivotSubtotals>,sorting:Option<(usize, Vec<i8>)>,axes:Option<[Vec<&str>;2]>,data:&str) -> Result<usize,String> {
     if !(1..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
-        return Err("Choose one to eight distinct data fields.".into());
+        return Err("Choose one to eight pivot measures.".into());
     }
     let mut measures=Vec::new();
     for &(title,method) in items {
         let col=pivot_heading_column(wb,source,title).ok_or("Choose a unique source heading for each measure.")?;
         let key=crate::workbook::cell_key(source.sheet,source.r1,col);
-        if method as usize>=PIVOT_METHODS.len() || measures.iter().any(|&(k,_)|k==key) {
-            return Err("Choose distinct data fields and a supported aggregation.".into());
+        if method as usize>=PIVOT_METHODS.len() || measures.contains(&(key,method)) {
+            return Err("Use each field and calculation pair only once.".into());
         }
         measures.push((key,method));
     }

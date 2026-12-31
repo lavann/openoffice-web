@@ -565,7 +565,10 @@ Open **Measures** to check the exact calculation.
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select one to eight
-distinct source columns and an aggregation for each. With two or more, choose **Down rows**
+measures. To compare total and average sales, use **Sales** twice,
+once with **Sum** and once with **Average**. Each calculation on a field
+must be different. When sorting groups by a repeated field, the first
+calculation supplies the order. With two or more measures choose **Down rows**
 or **Across columns**. Set **Measure position** to group results before
 the categories, between two category levels or inside each category.
 Use **↑** or **↓** beside a measure to move it
