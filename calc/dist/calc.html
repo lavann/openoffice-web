@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-9rWOvvCD3VJZvSHgAIBAhIBf9jcCxdF4E1DLBz/3zOg=' 'wasm-unsafe-eval'; style-src 'sha256-jIkJTHOiiU/+Ssq5Diq+aeHf5xNN7Ow+FLx3OS1HmQc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-OaFo4hwyF98QQP7v4uUMFGBtRGkXsfC1iHnsU2jZr3o=' 'wasm-unsafe-eval'; style-src 'sha256-pk1d64uMxAFXMom1Krs+QcAo59XGLaBBoY3woAzCWks='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -614,6 +614,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   .author footer button { padding-inline: 8px; }
 }
 
+#symbolDialog { width:min(390px,94vw); }
+#symbolForm label { display:block; margin:12px 0 4px; }
+#symbolChoice, #symbolCode { width:100%; }
+#symbolPreview { display:block; background:#edf5f0; margin-top:12px; padding:12px; font-size:18px; text-align:center; }
 #entryTools { display: flex; align-items: center; gap: 2px; padding: 2px 5px; border-right: 1px solid #dce6e1; }
 #entryTools button { padding: 1px 4px; border: 0; color: #184d39; font-size: 15px; font-weight: 600; min-width: 26px; height: 25px; }
 #entryTools button:enabled:hover { background: #e7f2ec; }
@@ -628,6 +632,17 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   #name { width: 78px; }
   #entryTools { gap: 0; padding-inline: 2px; }
   #entryTools button { min-width: 22px; padding-inline: 3px; }
+}
+
+/* Preserve typing space when the direction, list and inspection
+   controls would squeeze the formula input down to its padding. */
+@media (max-width: 480px) {
+  #fbar { flex-wrap:wrap; }
+  #fbar::after { content:""; order:1; flex-basis:100%; height:0; }
+  #fbar #name { flex:1 1 70px; }
+  #fbar #entryTools { margin-left:auto; }
+  #fbar #formula, #fbar #formula ~ button { order:2; }
+  #fbar #formula { flex:1 0 100px; }
 }
 
 #goalDialog { width: min(430px, 94vw); }
@@ -972,6 +987,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <button type="button" id="rangeNames" title="Manage named ranges (Ctrl+F3)" aria-label="Manage named ranges">▾</button>
   <div id="entryTools" role="group" aria-label="Formula tools">
     <button type="button" id="functionPicker" title="Insert function (Ctrl+F2)" aria-label="Insert function"><i>ƒx</i></button>
+    <button type="button" id="symbolPicker" aria-label="Insert special character" aria-haspopup="dialog" title="Insert special character">Ω</button>
     <button type="button" id="autoSum" title="AutoSum (Alt+=)" aria-label="AutoSum">Σ</button>
     <button type="button" id="startFormula" title="Start formula" aria-label="Start formula">=</button>
     <button type="button" id="cancelEntry" disabled title="Cancel entry (Escape)" aria-label="Cancel entry">×</button>
@@ -1637,6 +1653,35 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <p class="form-error" id="rangeProblem" role="alert"></p>
     <footer><button type="button" id="rangeClose">Close</button><button type="button" id="rangeRemove">Delete</button>
       <button type="button" id="rangeJump">Go to</button><button class="primary" id="rangeSave">Define</button></footer>
+  </form>
+</dialog>
+<dialog id="symbolDialog" class="author" aria-labelledby="symbolTitle">
+  <form id="symbolForm">
+    <h2 id="symbolTitle">Insert special character</h2>
+    <label for="symbolChoice">Common characters</label>
+    <select id="symbolChoice" aria-label="Common characters">
+      <option value="00A0">Non-breaking space</option>
+      <option value="2011">Non-breaking hyphen</option>
+      <option value="00AD">Optional hyphen</option>
+      <option value="200B">Zero-width space</option>
+      <option value="2060">Word joiner</option>
+      <option value="200E">Left-to-right mark</option>
+      <option value="200F">Right-to-left mark</option>
+      <option value="00B0">° Degree</option>
+      <option value="00B1">± Plus or minus</option>
+      <option value="00D7">× Multiplication</option>
+      <option value="20AC">€ Euro</option>
+      <option value="00A3">£ Pound</option>
+      <option value="00A9">© Copyright</option>
+      <option value="2014">— Em dash</option>
+      <option value="">Custom Unicode character</option>
+    </select>
+    <label for="symbolCode">Unicode code point</label>
+    <input id="symbolCode" aria-label="Unicode code point" maxlength="8" spellcheck="false" placeholder="U+03C0" autocomplete="off">
+    <output id="symbolPreview" for="symbolCode" dir="ltr"></output>
+    <p id="symbolIssue" class="form-error" role="alert"></p>
+    <footer><button type="button" id="symbolCancel">Cancel</button>
+      <button id="symbolApply" type="submit" class="primary">Insert</button></footer>
   </form>
 </dialog>
 <dialog id="functionDialog" class="author" aria-labelledby="functionTitle">
@@ -7320,6 +7365,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     fbar.readOnly = locked;
     $('autoSum').disabled = locked || editing;
     $('startFormula').disabled = locked || editing;
+    $('symbolPicker').disabled = locked;
     $('functionPicker').disabled = locked;
     $('acceptEntry').disabled = !editing;
     $('cancelEntry').disabled = !editing;
@@ -7347,6 +7393,57 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const start = formula.startsWith('=SUBTOTAL') ? formula.indexOf(';') + 1 : formula.indexOf('(') + 1;
     draftFormula(formula, start, formula.length - 1);
     say('Check the total range. Enter accepts it and Escape cancels.');
+  };
+
+  $('symbolPicker').onclick=async()=>{
+    if (!info || cellLocked()) return;
+    const request=activeRequest, version=documentVersion, input=editor.hidden?fbar:editor;
+    const wasEditing=editing;
+    const text=editing ? input.value : (await call('wb_input',sheet,sel.r,sel.c)).text;
+    const current=()=>version===documentVersion && request===activeRequest && editing===wasEditing;
+    if (!current()) return;
+    const left=editing?input.selectionStart:text.length, right=editing?input.selectionEnd:left;
+    const dialog=$('symbolDialog'), choice=$('symbolChoice'), code=$('symbolCode'), apply=$('symbolApply');
+    let character='';
+    function preview() {
+      const hex=code.value.trim().replace(/^U\+/i,'');
+      const n=/^[0-9A-Fa-f]{1,6}$/.test(hex) ? parseInt(hex,16) : -1;
+      const valid=n>=32 && n<=0x10ffff && !(n>=0x7f && n<0xa0) &&
+        !(n>=0xd800 && n<=0xdfff) && !(n>=0xfdd0 && n<=0xfdef) && (n&65535)<65534;
+      character=valid ? String.fromCodePoint(n) : '';
+      const label=valid ? n.toString(16).toUpperCase().padStart(4,'0') : '';
+      const index=Array.from(choice.options).findIndex(o=>o.value===label);
+      choice.selectedIndex=index<0?choice.options.length-1:index;
+      $('symbolPreview').textContent=valid ? 'U+'+label+' · '+(index<0?'':choice.options[index].text+' ')+character : '';
+      $('symbolIssue').textContent=!valid ? 'Enter a valid Unicode code point such as 03C0.'
+        : text.length-right+left+character.length>32767 ? 'This entry would be too long.' : '';
+      apply.disabled=!!$('symbolIssue').textContent;
+    }
+    choice.onchange=()=>{
+      code.value=choice.value;
+      preview();
+      if (!choice.value) code.focus();
+    };
+    code.oninput=preview;
+    $('symbolCancel').onclick=()=>dialog.close();
+    $('symbolForm').onsubmit=event=>{
+      event.preventDefault();
+      if (!apply.disabled && current()) dialog.close('insert');
+    };
+    dialog.returnValue='cancel';
+    dialog.onclose=()=>{
+      if (!current()) return;
+      if (dialog.returnValue!=='insert' || !character) {
+        if (wasEditing) { input.focus(); input.setSelectionRange(left,right); }
+        else scroller.focus();
+        return;
+      }
+      draftFormula(text.slice(0,left)+character+text.slice(right),left+character.length);
+    };
+    code.value='00A0';
+    preview();
+    dialog.showModal();
+    choice.focus();
   };
 
   const picker = $('functionDialog'), functionList = $('functionList'), functionSearch = $('functionSearch');

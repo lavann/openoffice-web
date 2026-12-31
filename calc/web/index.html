@@ -202,6 +202,7 @@
   <button type="button" id="rangeNames" title="Manage named ranges (Ctrl+F3)" aria-label="Manage named ranges">▾</button>
   <div id="entryTools" role="group" aria-label="Formula tools">
     <button type="button" id="functionPicker" title="Insert function (Ctrl+F2)" aria-label="Insert function"><i>ƒx</i></button>
+    <button type="button" id="symbolPicker" aria-label="Insert special character" aria-haspopup="dialog" title="Insert special character">Ω</button>
     <button type="button" id="autoSum" title="AutoSum (Alt+=)" aria-label="AutoSum">Σ</button>
     <button type="button" id="startFormula" title="Start formula" aria-label="Start formula">=</button>
     <button type="button" id="cancelEntry" disabled title="Cancel entry (Escape)" aria-label="Cancel entry">×</button>
@@ -867,6 +868,35 @@
     <p class="form-error" id="rangeProblem" role="alert"></p>
     <footer><button type="button" id="rangeClose">Close</button><button type="button" id="rangeRemove">Delete</button>
       <button type="button" id="rangeJump">Go to</button><button class="primary" id="rangeSave">Define</button></footer>
+  </form>
+</dialog>
+<dialog id="symbolDialog" class="author" aria-labelledby="symbolTitle">
+  <form id="symbolForm">
+    <h2 id="symbolTitle">Insert special character</h2>
+    <label for="symbolChoice">Common characters</label>
+    <select id="symbolChoice" aria-label="Common characters">
+      <option value="00A0">Non-breaking space</option>
+      <option value="2011">Non-breaking hyphen</option>
+      <option value="00AD">Optional hyphen</option>
+      <option value="200B">Zero-width space</option>
+      <option value="2060">Word joiner</option>
+      <option value="200E">Left-to-right mark</option>
+      <option value="200F">Right-to-left mark</option>
+      <option value="00B0">° Degree</option>
+      <option value="00B1">± Plus or minus</option>
+      <option value="00D7">× Multiplication</option>
+      <option value="20AC">€ Euro</option>
+      <option value="00A3">£ Pound</option>
+      <option value="00A9">© Copyright</option>
+      <option value="2014">— Em dash</option>
+      <option value="">Custom Unicode character</option>
+    </select>
+    <label for="symbolCode">Unicode code point</label>
+    <input id="symbolCode" aria-label="Unicode code point" maxlength="8" spellcheck="false" placeholder="U+03C0" autocomplete="off">
+    <output id="symbolPreview" for="symbolCode" dir="ltr"></output>
+    <p id="symbolIssue" class="form-error" role="alert"></p>
+    <footer><button type="button" id="symbolCancel">Cancel</button>
+      <button id="symbolApply" type="submit" class="primary">Insert</button></footer>
   </form>
 </dialog>
 <dialog id="functionDialog" class="author" aria-labelledby="functionTitle">

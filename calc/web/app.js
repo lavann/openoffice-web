@@ -2424,6 +2424,7 @@
     fbar.readOnly = locked;
     $('autoSum').disabled = locked || editing;
     $('startFormula').disabled = locked || editing;
+    $('symbolPicker').disabled = locked;
     $('functionPicker').disabled = locked;
     $('acceptEntry').disabled = !editing;
     $('cancelEntry').disabled = !editing;
@@ -2451,6 +2452,57 @@
     const start = formula.startsWith('=SUBTOTAL') ? formula.indexOf(';') + 1 : formula.indexOf('(') + 1;
     draftFormula(formula, start, formula.length - 1);
     say('Check the total range. Enter accepts it and Escape cancels.');
+  };
+
+  $('symbolPicker').onclick=async()=>{
+    if (!info || cellLocked()) return;
+    const request=activeRequest, version=documentVersion, input=editor.hidden?fbar:editor;
+    const wasEditing=editing;
+    const text=editing ? input.value : (await call('wb_input',sheet,sel.r,sel.c)).text;
+    const current=()=>version===documentVersion && request===activeRequest && editing===wasEditing;
+    if (!current()) return;
+    const left=editing?input.selectionStart:text.length, right=editing?input.selectionEnd:left;
+    const dialog=$('symbolDialog'), choice=$('symbolChoice'), code=$('symbolCode'), apply=$('symbolApply');
+    let character='';
+    function preview() {
+      const hex=code.value.trim().replace(/^U\+/i,'');
+      const n=/^[0-9A-Fa-f]{1,6}$/.test(hex) ? parseInt(hex,16) : -1;
+      const valid=n>=32 && n<=0x10ffff && !(n>=0x7f && n<0xa0) &&
+        !(n>=0xd800 && n<=0xdfff) && !(n>=0xfdd0 && n<=0xfdef) && (n&65535)<65534;
+      character=valid ? String.fromCodePoint(n) : '';
+      const label=valid ? n.toString(16).toUpperCase().padStart(4,'0') : '';
+      const index=Array.from(choice.options).findIndex(o=>o.value===label);
+      choice.selectedIndex=index<0?choice.options.length-1:index;
+      $('symbolPreview').textContent=valid ? 'U+'+label+' · '+(index<0?'':choice.options[index].text+' ')+character : '';
+      $('symbolIssue').textContent=!valid ? 'Enter a valid Unicode code point such as 03C0.'
+        : text.length-right+left+character.length>32767 ? 'This entry would be too long.' : '';
+      apply.disabled=!!$('symbolIssue').textContent;
+    }
+    choice.onchange=()=>{
+      code.value=choice.value;
+      preview();
+      if (!choice.value) code.focus();
+    };
+    code.oninput=preview;
+    $('symbolCancel').onclick=()=>dialog.close();
+    $('symbolForm').onsubmit=event=>{
+      event.preventDefault();
+      if (!apply.disabled && current()) dialog.close('insert');
+    };
+    dialog.returnValue='cancel';
+    dialog.onclose=()=>{
+      if (!current()) return;
+      if (dialog.returnValue!=='insert' || !character) {
+        if (wasEditing) { input.focus(); input.setSelectionRange(left,right); }
+        else scroller.focus();
+        return;
+      }
+      draftFormula(text.slice(0,left)+character+text.slice(right),left+character.length);
+    };
+    code.value='00A0';
+    preview();
+    dialog.showModal();
+    choice.focus();
   };
 
   const picker = $('functionDialog'), functionList = $('functionList'), functionSearch = $('functionSearch');
