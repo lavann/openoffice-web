@@ -215,8 +215,10 @@ A validity rule follows the cell, even for a blank input. A gap inserted
 down inherits the rule above, or the first row at the top. A gap inserted
 to the right inherits the rule on its left. In the first column that gap
 starts without a rule. An edit affecting more than 100,000 bindings is
-refused. Moving a list source or a referenced formula range is a separate
-operation from moving the cell that owns the rule.
+refused. An absolute list range follows shifts that contain its entire width
+or height. Inserting inside the source extends the choices. If you
+remove the entire source, choose another range before entering a value.
+Formula-based limits and relative lists need separate checks.
 
 ## Insert and delete individual cells
 

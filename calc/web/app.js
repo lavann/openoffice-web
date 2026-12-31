@@ -1126,6 +1126,13 @@
   // Check the input before the spreadsheet interprets it.
   function validationError(rule, input, directEntry = false, literal = false) {
     if (!(rule?.stop || (directEntry && rule?.advice)) || (!input && rule.allowEmpty)) return '';
+    if (/^cell-content-is-in-list\(\[[^\]]*#REF!/i.test(rule.rule))
+      return rule.message || 'The list source was removed. Choose another range.';
+    const address=validityRangeAddress(rule.rule);
+    if (address && !isRelativeList(address) && !rule.authored) {
+      try { currentListRange(address); }
+      catch { return rule.message || 'The list source was removed. Choose another range.'; }
+    }
     const error = rule.message || 'Value must satisfy ' + rule.rule;
     if (literal && input && /cell-content-is-(?:whole-number|decimal-number|date|time)\(\)/.test(rule.rule)) return error;
     if (!literal && input.startsWith('=')) {
@@ -4354,6 +4361,35 @@
     return { source, r: rows[0], c: cols[0], height: rows[1] - rows[0], width: cols[1] - cols[0] };
   }
 
+  // Imported list sources use the original coordinates. Walk the edits
+  // in order. Intersections outside a shifted strip keep their old span.
+  function currentListRange(address) {
+    const cells=localRange(address), shifts=info.cellShifts || [];
+    function move(source,vertical,at,n,insert,first=0,last=Infinity) {
+      if (source!==cells.source) return;
+      const cross=vertical?cells.c:cells.r;
+      if (cross<first || cross+(vertical?cells.width:cells.height)-1>last) return;
+      let start=vertical?cells.r:cells.c, end=start+(vertical?cells.height:cells.width);
+      if (insert) {
+        if (start>=at) start+=n;
+        if (end>at && end!==(vertical?MAX_ROW:MAX_COL)) end+=n;
+      } else {
+        const translate=v=>v<=at?v:Math.max(at,v-n);
+        start=translate(start);
+        end=translate(end);
+      }
+      if (start>=end || end>(vertical?MAX_ROW:MAX_COL)) throw new Error('The list source no longer exists.');
+      if (vertical) { cells.r=start; cells.height=end-start; }
+      else { cells.c=start; cells.width=end-start; }
+    }
+    let p=0;
+    for (let i=0;i<=info.lineOps.length;i++) {
+      while (p<shifts.length && shifts[p][0]===i) move(...shifts[p++].slice(1));
+      if (i<info.lineOps.length) move(...info.lineOps[i]);
+    }
+    return cells;
+  }
+
   function validityRangeAddress(rule) {
     const source = /^cell-content-is-in-list\(\s*(\[[^\[\]]+\])\s*\)$/i.exec(rule)?.[1];
     return source && (absoluteValidationRange.test(source) || localValidationRange.test(source))
@@ -4561,7 +4597,7 @@
         if (!base) return null;
         return localRange(relativeListAt(range, row - base.r, column - base.c));
       }
-      return validation.authored ? localRange(range) : currentLocalRange(range);
+      return validation.authored ? localRange(range) : currentListRange(range);
     } catch {
       return null;
     }

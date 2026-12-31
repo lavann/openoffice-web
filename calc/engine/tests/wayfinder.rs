@@ -7193,3 +7193,35 @@ fn line_insertion_does_not_drop_notes_beyond_the_last_data_value() {
     copy.shift_cells(ar("D1:D1"),true,true).unwrap();
     assert!(copy.edit_lines(line(true)).is_err());
 }
+
+#[test]
+fn list_sources_expand_and_follow_shifts_even_if_the_target_is_on_another_sheet() {
+    use calc_engine::workbook::{cell_key,LineOp};
+    let mut book=Workbook::new();
+    book.add_sheet("Review").unwrap();
+    for (a,v) in [("A1","Red"),("A2","Blue"),("A3","Green")] { set(&mut book,a,v); }
+    let target=Area {sheet:1,..ar("D2:D2")};
+    let key=cell_key(1,1,3);
+    let initial="cell-content-is-in-list([$Sheet1.$A$1:.$A$3])";
+    book.set_validation(target,initial).unwrap();
+    let file=ods::Original{package:ods::save(&book),sheets:2};
+    book.shift_cells(ar("A2:A2"),true,true).unwrap();
+    assert!(book.validations[&key].condition.ends_with(".$A$4])"));
+    book.undo().unwrap();
+    assert_eq!(book.validations[&key].condition,initial);
+    book.redo().unwrap();
+    book.shift_cells(ar("A1:A1"),true,false).unwrap();
+    assert_eq!(book.validations[&key].condition,initial);
+    let mut loaded=ods::load(&file.package).unwrap().wb;
+    loaded.shift_cells(ar("A2:A2"),true,true).unwrap();
+    loaded.edit_lines(LineOp{sheet:0,rows:false,at:0,n:1,insert:true}).unwrap();
+    loaded.shift_cells(ar("B1:B1"),true,true).unwrap();
+    let saved=ods::save_patched(&mut loaded,&file).unwrap();
+    let xml=String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",1<<20).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("cell-content-is-in-list([$Sheet1.$B$2:.$B$5])"));
+    let mut broken=Workbook::new();
+    broken.set_validation(ar("C1:C1"),"cell-content-is-in-list([$'Sheet1'.$A$1:.$A$2])").unwrap();
+    broken.shift_cells(ar("A1:A2"),true,false).unwrap();
+    assert_eq!(broken.validations[&cell_key(0,0,2)].condition,
+        "cell-content-is-in-list([$Sheet1.$A$#REF!:.$A$#REF!])");
+}
