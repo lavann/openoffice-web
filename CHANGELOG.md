@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Calculate pivot running totals](calc/README.md#show-a-pivot-running-total)
+  across a selected category and keep that choice on reopening.
+
 - [Show pivot results as percentages or indexes](calc/README.md#show-pivot-percentages-and-indexes)
   while keeping the original measure calculation.
 

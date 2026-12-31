@@ -7974,6 +7974,10 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             if let Some(view)=edit.measure_views.get(i).filter(|v|!v.is_empty()) {
                 fields.push_str("<table:data-pilot-field-reference");
                 attr("table:type",view,&mut fields);
+                if let Some(Some(key))=edit.measure_bases.get(i) {
+                    let name=wb.pivot_field_name(*key).ok_or("The pivot reference field lost its heading.")?;
+                    attr("table:field-name",&name,&mut fields);
+                }
                 fields.push_str("/>");
             }
             fields.push_str("</table:data-pilot-field>");
