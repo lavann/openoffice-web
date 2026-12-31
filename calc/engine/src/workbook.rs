@@ -841,6 +841,8 @@ pub(crate) struct PivotGrandTotals {
     pub right: bool,
 }
 
+pub(crate) type PivotMemberEdits = Vec<(u64, Vec<(String, &'static str)>)>;
+
 // Row and column axes, then the ordered list of calculations at each level.
 pub(crate) type PivotSubtotals = [Vec<Vec<&'static str>>; 2];
 
@@ -857,6 +859,7 @@ pub(crate) struct PivotEdit {
     pub measures: Option<(bool,Vec<(u64,u32)>)>,
     // An empty clause set removes a saved filter. None preserves the input.
     pub source_filter: Option<(u16, FilterCriteria)>,
+    pub member_edits: PivotMemberEdits,
     pub axis_fields: Option<[Vec<u64>; 2]>,
     pub measure_subtotals: Option<PivotSubtotals>,
     // Column offset followed by the signed one-based measure index per
@@ -2647,6 +2650,7 @@ impl Workbook {
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
         let created = current.and_then(|edit| edit.created.clone());
         let source_filter = current.and_then(|edit| edit.source_filter.clone());
+        let member_edits=current.map(|edit|edit.member_edits.clone()).unwrap_or_default();
         let axis_fields = current.and_then(|edit| edit.axis_fields.clone());
         let measures = current.and_then(|edit| edit.measures.clone());
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals.clone());
@@ -2655,7 +2659,7 @@ impl Workbook {
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, source_filter, axis_fields, measure_subtotals, measure_sorts, measure_position, show_filter,
+            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_position, show_filter,
             area: new, method, fields, page, page_fields, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
@@ -4300,6 +4304,7 @@ impl Workbook {
         }
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
             .chain(pivot.secondary_fields.into_iter().flatten().flatten())
+            .chain(pivot.member_edits.iter().map(|(key,_)|*key))
             .chain(pivot.axis_fields.iter().flatten().flatten().copied())
             .chain(pivot.measures.iter().flat_map(|(_,items)|items.iter().map(|&(key,_)|key)))
             .chain(pivot.page_fields.iter().flatten().filter_map(|page|page.field))
@@ -4487,6 +4492,9 @@ impl Workbook {
                         clause.field=clause.field.and_then(|col|op.index(col));
                     }
                 }
+            }
+            for (key,_) in &mut edit.member_edits {
+                *key=op.key(*key).expect("pivot header removal was checked");
             }
             for key in edit.axis_fields.iter_mut().flatten().flatten() {
                 *key = op.key(*key).expect("pivot header removal was checked");

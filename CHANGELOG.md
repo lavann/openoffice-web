@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show, hide and collapse pivot items](calc/README.md#refresh-hidden-and-collapsed-categories)
+  with search, undo and saved settings.
+
 - [Refresh hidden and collapsed pivot items](calc/README.md#refresh-hidden-and-collapsed-categories)
   without losing the source records behind a collapsed total.
 

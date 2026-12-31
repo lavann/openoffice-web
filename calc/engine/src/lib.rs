@@ -827,6 +827,28 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!(",{groups:?}]"));
         }
         s.push(']');
+        s.push_str(",\"pivotMembers\":[");
+        let mut comma=false;
+        for (name,edit) in &wb.resized_pivots {
+            for (key,items) in &edit.member_edits {
+                if comma {s.push(',');}
+                comma=true;
+                s.push('[');
+                json_string(name,&mut s);
+                s.push(',');
+                if let Some(label)=wb.pivot_field_name(*key){json_string(&label,&mut s);}
+                else {s.push_str("null");}
+                for (label,mode) in items {
+                    s.push_str(",[");
+                    json_string(label,&mut s);
+                    s.push(',');
+                    json_string(mode,&mut s);
+                    s.push(']');
+                }
+                s.push(']');
+            }
+        }
+        s.push(']');
         s.push_str(",\"pivotAxes\":[");
         let mut comma = false;
         for (name, edit) in &wb.resized_pivots {
@@ -1846,6 +1868,50 @@ pub unsafe extern "C" fn wb_pivot_source_filter(source:u32,r1:u32,c1:u32,r2:u32,
         let criteria=workbook::FilterCriteria{name:String::new(),first_col:c1,last_col:c2,clauses,join};
         wb.resized_pivots.get_mut(name).expect("successful pivot update").source_filter=Some((source as u16,criteria));
         Ok(count)
+    })))
+}
+
+/// # Safety
+/// The input is the report name, heading, item/mode pairs and result grid
+/// as a readable UTF-8 buffer of len bytes with NUL delimiters.
+#[no_mangle]
+pub unsafe extern "C" fn wb_pivot_members(source:u32,r1:u32,c1:u32,r2:u32,c2:u32,sheet:u32,
+    row:u32,col:u32,old_r2:u32,old_c2:u32,new_r2:u32,new_c2:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(ORIGINAL.with(|original|WB.with(|w|{
+        let mut fields=input(ptr,len).split('\0');
+        let name=fields.next().ok_or("Choose a pivot.")?;
+        let field=fields.next().ok_or("Choose a category.")?;
+        let data=fields.next_back().ok_or("Missing report values.")?;
+        let mut wb=w.borrow_mut();
+        if source as usize>=wb.sheets.len() || sheet as usize>=wb.sheets.len() ||
+            r1>=r2 || r2>=formula::MAX_ROW || c1>c2 || c2>=formula::MAX_COL {
+            return Err("Invalid source for pivot items.".into());
+        }
+        sync_now(&mut wb);
+        let column=ods::pivot_heading_column(&wb,area(source,r1,c1,r2,c2),field)
+            .ok_or("The category needs a unique source heading.")?;
+        let key=workbook::cell_key(source as u16,r1,column);
+        let mut items=Vec::new();
+        let mut seen=std::collections::HashSet::new();
+        while let Some(label)=fields.next(){
+            if !seen.insert(label) {return Err("Duplicate pivot item.".into());}
+            let mode=match fields.next(){
+                Some("hidden")=>"hidden",
+                Some("collapsed")=>"collapsed",
+                Some("visible")=>"visible",
+                _=>return Err("Invalid pivot item state.".into()),
+            };
+            items.push((label.to_owned(),mode));
+        }
+        if items.is_empty() || items.iter().all(|(_,mode)|*mode=="hidden") {
+            return Err("Keep at least one item visible.".into());
+        }
+        let changed=ods::update_pivot(original.borrow().as_ref(),&mut wb,name,area(sheet,row,col,old_r2,old_c2),
+            area(sheet,row,col,new_r2,new_c2),data,None,None)?;
+        let edits=&mut wb.resized_pivots.get_mut(name).expect("successful pivot update").member_edits;
+        edits.retain(|(old,_)|*old!=key);
+        edits.push((key,items));
+        Ok(changed)
     })))
 }
 

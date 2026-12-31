@@ -3341,6 +3341,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
     let content = save_measure_fields(content,wb)?;
     let content = save_page_fields(content,wb)?;
     let content = save_pivot_filters(content,wb)?;
+    let content = save_pivot_members(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
@@ -7423,7 +7424,7 @@ fn load_pivot_lookups(text:&str,wb:&mut Workbook)->Result<(),String>{
     Ok(())
 }
 
-fn pivot_heading_column(wb: &Workbook, source: Area, name: &str) -> Option<u32> {
+pub(crate) fn pivot_heading_column(wb: &Workbook, source: Area, name: &str) -> Option<u32> {
     let mut matches = (source.c1..=source.c2).filter(|&col| {
         matches!(wb.value_at(source.sheet, source.r1, col), Value::Text(text) if text.as_ref() == name)
     });
@@ -7648,6 +7649,10 @@ fn measure_subtotal_xml(field:&str,methods:&[&str])->Result<String,String> {
         }
         entries.push_str("</table:data-pilot-subtotals>");
     }
+    replace_level_child(field,"table:data-pilot-subtotals",&entries)
+}
+
+fn replace_level_child(field:&str, child:&str, entries:&str) -> Result<String,String> {
     let enabled=!entries.is_empty();
     let mut rd=Reader::new(field);
     let mut level=None;
@@ -7656,7 +7661,7 @@ fn measure_subtotal_xml(field:&str,methods:&[&str])->Result<String,String> {
             let end=rd.pos();
             if name=="table:data-pilot-level" {
                 level=Some((end,empty));
-            } else if name=="table:data-pilot-subtotals" {
+            } else if name==child {
                 let start=field[..end].rfind('<').ok_or("Invalid subtotal element.")?;
                 if !empty {rd.skip()?;}
                 return Ok(format!("{}{}{}",&field[..start],entries,&field[rd.pos()..]));
@@ -7670,7 +7675,7 @@ fn measure_subtotal_xml(field:&str,methods:&[&str])->Result<String,String> {
             let cut=field[..end].rfind('/').ok_or("Invalid field level.")?;
             out.replace_range(cut..end,&format!(">{entries}</table:data-pilot-level>"));
         } else {
-            out.insert_str(end,&entries);
+            out.insert_str(end,entries);
         }
     } else {
         let node=format!("<table:data-pilot-level>{entries}</table:data-pilot-level>");
@@ -8003,6 +8008,51 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         copied=reader.pos();
     }
     out.push_str(&xml[copied..]);
+    Ok(out)
+}
+
+fn save_pivot_members(xml:String,wb:&Workbook) -> Result<String,String> {
+    if !wb.resized_pivots.values().any(|e| !e.member_edits.is_empty()) {return Ok(xml);}
+    let mut reader=Reader::new(&xml);
+    let mut out=String::with_capacity(xml.len());
+    let mut from=0;
+    let mut active=BTreeMap::new();
+    while let Some(event)=reader.next()? {
+        match event {
+            Ev::Start{name:"table:data-pilot-table",attrs,..}=>{
+                active.clear();
+                let name=xml::attr(attrs,"table:name").unwrap_or_default();
+                if let Some(edit)=wb.resized_pivots.get(name.as_ref()) {
+                    for (key,items) in &edit.member_edits {
+                        let field=wb.pivot_field_name(*key).ok_or("A pivot item field lost its source heading.")?;
+                        active.insert(field.to_string(),items);
+                    }
+                }
+            }
+            Ev::End{name:"table:data-pilot-table"}=>active.clear(),
+            Ev::Start{name:"table:data-pilot-field",attrs,empty} if !active.is_empty()=>{
+                if !matches!(xml::attr(attrs,"table:orientation").as_deref(),Some("row"|"column")) {continue;}
+                let name=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
+                let Some(items)=active.remove(name.as_ref()) else {continue};
+                let start=xml[..reader.pos()].rfind('<').ok_or("Invalid pivot field.")?;
+                if !empty {reader.skip()?;}
+                let mut members=String::from("<table:data-pilot-members>");
+                for (label,mode) in items {
+                    members.push_str("<table:data-pilot-member");
+                    attr("table:name",label,&mut members);
+                    attr("table:display",if *mode=="hidden" {"false"} else {"true"},&mut members);
+                    attr("table:show-details",if *mode=="collapsed" {"false"} else {"true"},&mut members);
+                    members.push_str("/>");
+                }
+                members.push_str("</table:data-pilot-members>");
+                out.push_str(&xml[from..start]);
+                out.push_str(&replace_level_child(&xml[start..reader.pos()],"table:data-pilot-members",&members)?);
+                from=reader.pos();
+            }
+            _=>{}
+        }
+    }
+    out.push_str(&xml[from..]);
     Ok(out)
 }
 
@@ -8356,6 +8406,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = save_measure_fields(content,wb)?;
     let content = save_page_fields(content,wb)?;
     let content = save_pivot_filters(content,wb)?;
+    let content = save_pivot_members(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;

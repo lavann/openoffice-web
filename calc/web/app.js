@@ -597,7 +597,7 @@
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
-    $('pivotCriteria').hidden = $('editAxes').hidden = $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
+    $('pivotItems').hidden = $('pivotCriteria').hidden = $('editAxes').hidden = $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
     pivotMenu.onchange=()=>{
       const view=reportViews[Number(pivotMenu.value)];
       $('goPivot').disabled=!view;
@@ -9006,6 +9006,9 @@
     });
     authored.sort((left, right) => comparePivotLabels(left.name, right.name));
     return [...(display?.pivots || []), ...authored].map(pivot => {
+      for (const [name,field,...members] of info.pivotMembers || []) {
+        if (name===pivot.name && field) pivot=withPivotItems(pivot,field,members);
+      }
       const filter=info.pivotFilters?.find(([name])=>name===pivot.name);
       if (filter) {
         const [,base,terms,sizes]=filter;
@@ -9061,6 +9064,135 @@
     await refresh();
     return true;
   }
+
+  function withPivotItems(pivot,field,members) {
+    const fieldMembers=new Map(pivot.fieldMembers), fieldManualSort=new Map(pivot.fieldManualSort);
+    fieldMembers.set(field,new Map(members));
+    if (!pivot.fieldSort?.has(field) && !pivot.fieldValueSort?.has(field))
+      fieldManualSort.set(field,new Map(members.map(([label],i)=>[label,i])));
+    return {...pivot,fieldMembers,fieldManualSort};
+  }
+
+  const itemsDialog=$('itemsDialog');
+  $('itemsCancel').onclick=()=>itemsDialog.close();
+  $('pivotItems').onclick=async()=>{
+    try {
+      await finishEdit();
+      const version=documentVersion, index=Number($('pivots').value);
+      const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
+      if (!output || pivot.singleAxis || info.sheets[output.source].protected)
+        throw new Error('Choose an editable two-axis report.');
+      const source=pivot.createdSource || currentLocalRange(pivot.source);
+      const {r,c,width,height}=source, cells=new Map();
+      await screenCells(source.source,r,c,1,width,cells,true);
+      if (version!==documentVersion || document.querySelector('dialog[open]')) return;
+      const names=Array.from({length:width},(_,i)=>cells.get(r*MAX_COL+c+i)?.text);
+      const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
+      const field=$('itemsField'), rows=$('itemsRows'), search=$('itemsSearch');
+      const prev=$('itemsPrevious'), next=$('itemsNext'), reset=$('itemsReset'), all=$('itemsAll');
+      const apply=$('itemsApply'), status=$('itemsStatus');
+      const parents=new Set([...axes.rows.slice(0,-1),...axes.columns.slice(0,-1)]);
+      field.replaceChildren();
+      for (const [title,fields] of [['Rows',axes.rows],['Columns',axes.columns]]) {
+        for (const name of fields) field.add(new Option(title+' · '+name,name));
+      }
+      $('itemsSource').textContent=pivot.name;
+      let generation=0, original=[], items=[], offset=0;
+      const current=()=>itemsDialog.open && version===documentVersion && field.onchange===load;
+      const fail=e=>{status.classList.add('error');status.textContent=e.message;};
+      function update(matches){
+        const hidden=items.filter(([,mode])=>mode==='hidden').length;
+        const folded=items.filter(([,mode])=>mode==='collapsed').length;
+        const changed=items.some(([,mode],i)=>mode!==original[i][1]);
+        field.disabled=changed;
+        reset.disabled=!changed;
+        all.disabled=hidden+folded===0;
+        const invalid=hidden===items.length;
+        apply.disabled=invalid || !changed;
+        status.classList.toggle('error',invalid);
+        status.textContent=invalid?'Keep at least one item visible.':
+          (matches?(offset+1)+'–'+Math.min(matches,offset+100)+' of '+matches:'No matches')+
+          ' · '+hidden+' hidden · '+folded+' collapsed';
+      }
+      function display(){
+        const needle=search.value.toLocaleLowerCase();
+        const matches=items.filter(([label])=>label.toLocaleLowerCase().includes(needle));
+        const fold=parents.has(field.value);
+        rows.replaceChildren();
+        for (const item of matches.slice(offset,offset+100)) {
+          const label=document.createElement('label'), control=document.createElement('select');
+          control.add(new Option('Visible','visible'));
+          if (fold) control.add(new Option('Collapsed','collapsed'));
+          control.add(new Option('Hidden','hidden'));
+          control.value=item[1];
+          control.onchange=()=>{item[1]=control.value;update(matches.length);};
+          label.append(item[0] || '(empty)',control);
+          rows.append(label);
+        }
+        rows.scrollTop=0;
+        prev.disabled=!offset;
+        next.disabled=offset+100>=matches.length;
+        update(matches.length);
+      }
+      async function load(){
+        const id=++generation, name=field.value, column=names.indexOf(name);
+        search.value='';
+        offset=0;
+        rows.replaceChildren();
+        status.classList.remove('error');
+        status.textContent='Reading items…';
+        apply.disabled=prev.disabled=next.disabled=all.disabled=reset.disabled=search.disabled=true;
+        try {
+          if (column<0 || column!==names.lastIndexOf(name)) throw new Error('Choose a unique source heading.');
+          const saved=pivot.fieldMembers?.get(name);
+          const labels=new Set(saved?.keys());
+          for (let y=r+1;y<r+height;y+=512) {
+            const block=new Map(), count=Math.min(512,r+height-y);
+            await screenCells(source.source,y,c+column,count,1,block,true);
+            if (!current() || generation!==id) return;
+            for (let i=0;i<count;i++) labels.add(block.get((y+i)*MAX_COL+c+column)?.text || '');
+          }
+          const order=pivot.fieldManualSort?.get(name);
+          original=[...labels].sort((a,b)=>comparePivotMemberOrder(a,b,order) || pageOrder(a,b))
+            .map(label=>[label,saved?.get(label) || 'visible']);
+          search.disabled=false;
+          restore();
+        } catch(e){if (current() && generation===id) fail(e);}
+      }
+      function restore(){items=original.map(item=>item.slice());offset=0;display();}
+      field.disabled=rows.inert=false;
+      field.onchange=load;
+      reset.onclick=restore;
+      search.oninput=()=>{offset=0;display();};
+      prev.onclick=()=>{offset-=100;display();};
+      next.onclick=()=>{offset+=100;display();};
+      all.onclick=()=>{for(const item of items) item[1]='visible';display();};
+      $('itemsForm').onsubmit=async event=>{
+        event.preventDefault();
+        if (apply.disabled || !current()) return;
+        const name=field.value, labels=items.map(item=>item.slice());
+        rows.inert=apply.disabled=reset.disabled=all.disabled=search.disabled=prev.disabled=next.disabled=true;
+        try {
+          const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+          const result=await measureReport({...withPivotItems(pivot,name,labels),measures},source,current);
+          if (!result || !current()) return;
+          const data=enc.encode([pivot.name,name,...labels.flat(),result.map(row=>row.join('\t')).join('\n')].join('\0'));
+          const {source:target,r:y,c:x,bottom,right}=output;
+          const end=y+result.length-1,last=x+result[0].length-1;
+          if (end>=MAX_ROW || last>=MAX_COL) throw new Error('The report would extend outside the sheet.');
+          const reply=await send('wb_pivot_members',data,source.source,r,c,r+height-1,c+width-1,
+            target,y,x,bottom,right,end,last);
+          if (reply.result<0) throw new Error(reply.text);
+          await refresh();
+          itemsDialog.close();
+          scroller.focus();
+          say('Updated pivot items.');
+        } catch(e){rows.inert=search.disabled=false;display();fail(e);}
+      };
+      itemsDialog.showModal();
+      load();
+    } catch(error) {reportError(error);}
+  };
 
   const criteriaDialog=$('criteriaDialog');
   $('criteriaCancel').onclick=()=>criteriaDialog.close();
