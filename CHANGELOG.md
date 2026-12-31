@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Check [Fill sheets](calc/README.md#fill-sheets-from-a-source-range) against named and range-based lists after applying all proposed changes in a preview.
 - Check [formula fills](calc/README.md#fill-sheets-from-a-source-range) against each destination’s limits using the proposed results.
 - [Fill worksheets](calc/README.md#fill-sheets-from-a-source-range) with checked values, including results copied from formulas.
 - Check grouped typing against [live lists and named ranges](calc/README.md#type-across-sheets), including lists that recalculate during an edit.

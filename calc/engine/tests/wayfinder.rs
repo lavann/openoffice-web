@@ -8880,3 +8880,41 @@ fn validated_formula_fill_uses_both_new_cells_even_if_previous_values_disagree()
     w.fill_sheets(ar("A1:B1"),&[1,2],false,false).unwrap();
     assert_eq!(w.display_cell(w.cell(2,0,1).unwrap()).0,"3");
 }
+
+#[test]
+fn fill_live_lists_observe_writes_to_other_target_sheets_before_checking() {
+    let mut w=Workbook::new();
+    w.append_blank_sheets(2,"").unwrap();
+    w.set_input(1,0,0,"Red").unwrap();
+    w.set_input(2,0,0,"Green").unwrap();
+    w.set_validation(Area{sheet:1,..ar("A1:A1")},"cell-content-is-in-list([$Sheet3.$B$1:.$B$2])").unwrap();
+    set(&mut w,"A1","Blue");
+    set(&mut w,"B1","Blue");
+    w.fill_sheets(ar("A1:B1"),&[1,2],true,false).unwrap();
+    assert_eq!(w.input_text(1,0,0),"Blue");
+    assert_eq!(w.input_text(2,0,1),"Blue");
+    w.undo().unwrap();
+    assert_eq!(w.input_text(1,0,0),"Red");
+    assert_eq!(w.input_text(2,0,1),"");
+    w.redo().unwrap();
+    set(&mut w,"B1","Yellow");
+    assert!(w.fill_sheets(ar("A1:B1"),&[1,2],true,false).is_err());
+    assert_eq!(w.input_text(2,0,1),"Blue");
+}
+
+#[test]
+fn filled_formula_must_belong_to_current_named_list_and_not_itself() {
+    let mut w=Workbook::new();
+    w.append_blank_sheets(1,"").unwrap();
+    set(&mut w,"A1","=B1*2");
+    set(&mut w,"C1","4");
+    w.set_input(1,0,1,"2").unwrap();
+    w.set_range_name("Allowed",Some(ar("C1:C2"))).unwrap();
+    w.set_validation(Area{sheet:1,..ar("A1:A1")},"cell-content-is-in-list(Allowed)").unwrap();
+    w.fill_sheets(ar("A1:A1"),&[1],false,false).unwrap();
+    assert_eq!(w.input_text(1,0,0),"=B1*2");
+    set(&mut w,"C1","7");
+    assert!(w.fill_sheets(ar("A1:A1"),&[1],false,false).is_err());
+    w.set_range_name("Allowed",Some(Area{sheet:1,..ar("A1:A2")})).unwrap();
+    assert!(w.fill_sheets(ar("A1:A1"),&[1],false,false).is_err());
+}

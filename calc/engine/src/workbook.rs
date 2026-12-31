@@ -2961,6 +2961,8 @@ impl Workbook {
         // The snapshot already excludes skipped blanks and, for a values
         // fill, contains the actual results. Validate exactly these writes.
         let mut trial=None;
+        let mut lists=BTreeMap::new();
+        let mut remaining=1_000_000usize;
         for (sheet,rules) in checks {
             for (dr,dc,snap) in &cells {
                 let (r,c)=(src.r1+*dr,src.c1+*dc);
@@ -2981,8 +2983,34 @@ impl Workbook {
                     }
                     _=>return Err("Choose Values only for this formula in a validated cell.".into()),
                 };
-                let result=self.fixed_group_check(sheet,r,c,&input,rule)
-                    .ok_or_else(||format!("{} needs a separate validation check.",self.sheets[sheet as usize].name))?;
+                let result=if let Some(check)=self.fixed_group_check(sheet,r,c,&input,rule) {
+                    check
+                } else if let Some(area)=self.group_list_range(&rule.condition,assigned.original_name.is_some()) {
+                    if area.sheet==sheet && area.contains(r,c) {
+                        return Err("The allowed range includes the cell being checked.".into());
+                    }
+                    if trial.is_none() {
+                        let mut proposed=self.grouped_trial()?;
+                        proposed.apply_sheet_fill(src,targets,&cells);
+                        trial=Some(proposed);
+                    }
+                    let proposed=trial.as_ref().unwrap();
+                    let key=(area.sheet,area.r1,area.c1,area.r2,area.c2);
+                    if let std::collections::btree_map::Entry::Vacant(entry)=lists.entry(key) {
+                        let mut choices=std::collections::HashSet::new();
+                        for value in proposed.range_list_values(area)? {
+                            remaining=remaining.checked_sub(1).ok_or("Choose a smaller set of validation lists.")?;
+                            if let Some(value)=RangeListValue::from(value) {choices.insert(value);}
+                        }
+                        entry.insert(choices);
+                    }
+                    if (input.is_empty() && rule.allow_empty) ||
+                        proposed.list_input_value(sheet,&input).is_some_and(|v| lists[&key].contains(&v)) {
+                        Ok(())
+                    } else {Err("Enter a value from the allowed range.".into())}
+                } else {
+                    return Err(format!("{} needs a separate validation check.",self.sheets[sheet as usize].name));
+                };
                 if let Err(reason)=result {
                     return Err(format!("{}{} — {}",formula::col_name(c),r+1,self.group_issue(sheet,rule,&reason)));
                 }
