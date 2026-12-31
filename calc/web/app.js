@@ -6999,8 +6999,10 @@
   function printTitlesFor(index,changes) {
     const titles=display?.sheets[index]?.printTitles;
     return {
-      rows:titles?.rows && mapSpan(...titles.rows,true,changes),
-      columns:titles?.columns && mapSpan(...titles.columns,false,changes),
+      rows:'titleRows' in info.sheets[index] ? info.sheets[index].titleRows :
+        titles?.rows && mapSpan(...titles.rows,true,changes),
+      columns:'titleColumns' in info.sheets[index] ? info.sheets[index].titleColumns :
+        titles?.columns && mapSpan(...titles.columns,false,changes),
     };
   }
 
@@ -7101,6 +7103,7 @@
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
+    $('printTitles').disabled=info.sheets[sheet].protected;
     $('printEdit').disabled=info.sheets[sheet].protected;
     $('printAdd').disabled = info.sheets[sheet].protected;
     $('printSet').disabled = info.sheets[sheet].protected;
@@ -7141,6 +7144,56 @@
     say(set==='add' ? 'Added print range.' : set ? 'Print area set.' : 'Print area cleared.');
     await renderPrint();
   }
+  $('printTitles').onclick=()=>{
+    const owner=sheet, version=documentVersion, area=box();
+    const dialog=$('titlesDialog'), issue=$('titlesIssue'), apply=$('titlesApply');
+    const rows=$('repeatRows'), cols=$('repeatColumns');
+    const current=printTitlesFor(owner,info.lineOps.filter(op=>op[0]===owner));
+    const format=(range,vertical)=>range ? (vertical ? (range[0]+1)+':'+range[1] :
+      colName(range[0])+':'+colName(range[1]-1)) : '';
+    function parse(text,vertical) {
+      const value=text.trim().toUpperCase();
+      if (!value) return [0,0];
+      const re=vertical ? /^\$?([1-9]\d*)(?::\$?([1-9]\d*))?$/ : /^\$?([A-Z]{1,3})(?::\$?([A-Z]{1,3}))?$/;
+      const parts=re.exec(value);
+      if (!parts) throw new Error(vertical?'Use row numbers such as 1:2.':'Use column letters such as A:B.');
+      const number=part=>vertical ? Number(part) : [...part].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0);
+      const first=number(parts[1]), last=number(parts[2]||parts[1]);
+      if (last<first || last>(vertical?MAX_ROW:MAX_COL)) throw new Error('Choose an ordered range within the sheet.');
+      return [first-1,last];
+    }
+    const changed=(before,next)=>((before?.[0]||0)!==next[0] || (before?.[1]||0)!==next[1]);
+    $('titlesSheet').textContent='Print titles for '+info.sheets[owner].name;
+    rows.value=format(current.rows,true);
+    cols.value=format(current.columns,false);
+    issue.textContent='';
+    $('useRepeatRows').onclick=()=>{rows.value=format([area.r1,area.r2+1],true);rows.focus();};
+    $('useRepeatColumns').onclick=()=>{cols.value=format([area.c1,area.c2+1],false);cols.focus();};
+    $('titlesCancel').onclick=()=>dialog.close();
+    $('titlesForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || version!==documentVersion || owner!==sheet) return;
+      apply.disabled=true;
+      try {
+        const r=parse(rows.value,true),c=parse(cols.value,false);
+        const axes=Number(changed(current.rows,r))+2*Number(changed(current.columns,c));
+        if (axes) {
+          const response=await call('wb_print_titles',owner,axes,...r,...c);
+          if (response.result<0) throw new Error(response.text);
+        }
+        dialog.close();
+        await refresh();
+        $('printScope').value='sheets';
+        for (const el of $('printSheets').querySelectorAll('input')) el.checked=Number(el.value)===owner;
+        await renderPrint();
+        say('Updated print headings for '+info.sheets[owner].name+'.');
+      } catch(error) { issue.textContent=error.message; }
+      finally { apply.disabled=false; }
+    };
+    dialog.showModal();
+    rows.focus();
+  };
+
   $('printEdit').onclick=()=>{
     const owner=sheet, version=documentVersion;
     const dialog=$('printRangesDialog'), input=$('printRangesInput'), issue=$('printRangesIssue');

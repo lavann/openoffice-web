@@ -739,6 +739,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #printSheets[hidden] { display: none; }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#titlesDialog { width:min(26rem,94vw); }
+#titlesForm > label { display:block; margin:12px 0 5px; }
+#titlesForm > div { display:flex; flex-wrap:wrap; gap:6px; }
+#titlesForm > div input { min-width:78px; width:110px; flex:auto; }
+#titlesSheet { overflow-wrap:anywhere; }
 #printRangesDialog { width:min(25rem,94vw); }
 #printRangesInput { box-sizing:border-box; width:100%; font:1rem/1.5 monospace; padding:7px; resize:vertical; }
 #printContent section { background: white; padding: 20px; min-width: 100%; width: max-content; }

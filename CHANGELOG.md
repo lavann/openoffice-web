@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Set and remove repeated headings](calc/README.md#preview-repeated-headings) using row numbers, column letters or the current selection.
 - [Preview saved print titles](calc/README.md#preview-repeated-headings) without including cells between a heading and its print range.
 - [Group columns from horizontal totals](calc/README.md#expand-and-collapse-column-groups) with one undo step for nested groups.
 - [Ungroup columns or clear their outlines](calc/README.md#expand-and-collapse-column-groups), with separate actions for retaining hidden detail or showing it.
