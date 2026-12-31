@@ -16,9 +16,14 @@ safe editing and lossless saves, then calculation, analysis, display,
 printing, interchange, review and accessibility. Confirm behaviour with
 native comparisons and fresh offline workbooks.
 
-The [31 December comparison](docs/calc-offline-checks.md) links 19
-releases to their native checks. It also shows how to reproduce the
-fixed-width field test and where hosted browser verification was limited.
+Two sets of comparisons from 31 December link each release to its native
+checks and identify the limits of hosted browser verification.
+
+- [Editing and keyboard workflows](docs/calc-offline-checks.md) cover
+  19 releases, including a fixed-width import with leading zeroes.
+- [Structural edits and array results](docs/calc-structure-and-arrays.md)
+  cover the next 20 releases. Try the relative-address and probability
+  examples, edit a value and check the reopened workbook.
 
 ## Workflow coverage
 
