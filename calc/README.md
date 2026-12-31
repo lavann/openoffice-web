@@ -549,6 +549,13 @@ to see just the records in that group. Two explicit subtotal functions
 intersect when the calculation and its position in each list match.
 An automatic subtotal follows the calculation on the other axis.
 
+## Refresh hidden and collapsed categories
+
+A hidden pivot item excludes matching records. A collapsed parent keeps
+the records in its total while hiding their lower categories. Choose
+**Source rows** on the parent amount to inspect the contributing rows.
+These settings are independent of the source worksheet’s row visibility.
+
 ## Choose a pivot calculation
 
 **Analyse** and **Pivots → Measures** support Sum, Average, Min, Max,

@@ -416,20 +416,28 @@ const CalcDisplay = (() => {
         return sort ? [[name(field), { direction: sortOrder(sort), measure: attr(sort, 'table', 'data-field') }]] : [];
       }));
       const isManualSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'manual';
-      const fieldManualSort = new Map(axes.flatMap(field => {
-        if (!all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
-        const members = all(field, 'table', 'data-pilot-member');
-        const concealed = member => ['false', '0'].includes(attr(member, 'table', 'display'))
-          || ['false', '0'].includes(attr(member, 'table', 'show-details'));
-        if (!members.length || members.some(concealed)) return [];
-        return [[name(field), new Map(members.map((member, order) => [attr(member, 'table', 'name'), order]))]];
-      }));
+      const fieldMembers=new Map(), fieldManualSort=new Map();
+      for (const field of axes) {
+        const members=all(field,'table','data-pilot-member');
+        if (!members.length) continue;
+        const items=new Map(), order=new Map();
+        for (const member of members) {
+          const label=attr(member,'table','name');
+          const hidden=['false','0'].includes(attr(member,'table','display'));
+          const collapsed=['false','0'].includes(attr(member,'table','show-details'));
+          order.set(label,order.size);
+          if (hidden || collapsed) items.set(label,hidden?'hidden':'collapsed');
+        }
+        if (items.size) fieldMembers.set(name(field),items);
+        const sorting=all(field,'table','data-pilot-sort-info');
+        if (!sorting.length || sorting.some(isManualSort)) fieldManualSort.set(name(field),order);
+      }
       function readSubtotals(field) {
         const levels = all(field, 'table', 'data-pilot-level');
         if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
         const manual = fieldManualSort.has(name(field));
         const children = elements(levels[0]).filter(node => !isNameSort(node) && !isValueSort(node)
-          && !(manual && (isManualSort(node) || is(node, 'table', 'data-pilot-members'))));
+          && !(manual && isManualSort(node)) && !is(node, 'table', 'data-pilot-members'));
         if (!children.length) return [];
         const [container] = children;
         const entries = elements(container);
@@ -461,7 +469,8 @@ const CalcDisplay = (() => {
         return levels?.length && (i===fields.length-1 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
-      if ((deep || sourceFilter) && unsupportedSubtotal) return [];
+      if ((deep || sourceFilter || fieldMembers.size) && unsupportedSubtotal) return [];
+      if (fieldMembers.size && (singleAxis || !rowAxis || !columnAxis)) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];
@@ -481,7 +490,7 @@ const CalcDisplay = (() => {
         singleAxis,
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
-        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort,
+        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort, fieldMembers,
         multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
         page:pageFields[0] || null, pageFields,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
