@@ -2,6 +2,8 @@
 
 [Open Calc](https://office.harten.io/apps/calc/) · [Roadmap](../ROADMAP.md) · [User guide](../calc/README.md) · [Selected workflow checks](calc-workflows.md) · [Compatibility](calc-compatibility.md)
 
+[Try the fixed-width comparison and inspect the 19 feature checks](calc-offline-checks.md).
+
 ## What is left?
 
 The original 80 examples cover important journeys. They do not cover every menu, keyboard command, import format or dialog option. This broader comparison starts from **650 distinct command IDs** observed in Apache OpenOffice Calc 4.1.17 on 31 December 2026. A command may have several entry points. Some require a particular document, selection or mode.
