@@ -6997,3 +6997,22 @@ fn tab_color_round_trips_on_a_hidden_sheet_and_can_be_cleared() {
     assert_eq!(reopened.sheets[1].tab_color,None);
     assert!(reopened.sheets[1].tab_hidden);
 }
+
+#[test]
+fn fixed_positions_count_characters_and_validate_all_breaks() {
+    use calc_engine::delimited::split_fixed;
+    let mut wb = Workbook::new();
+    set(&mut wb,"A1","Å⚙𐐀00327");
+    set(&mut wb,"A2","OK");
+    set(&mut wb,"A3","ABCxyz=1+3");
+    let area=ar("A1:A3");
+    let fields = split_fixed(&wb,area,"3, 6",false).unwrap();
+    assert_eq!(fields,"'Å⚙𐐀\t'003\t27\n'OK\t\t\n'ABC\t'xyz\t'=1+3");
+    assert!(split_fixed(&wb,area,"3,6",true).unwrap().contains("\t'27\n"));
+    for invalid in ["", "0", "2,2", "2,1", "4,", "3,x", "99", "32767"] {
+        assert!(split_fixed(&wb,area,invalid,false).is_err());
+    }
+    set(&mut wb,"C3","keep");
+    assert!(split_fixed(&wb,area,"3,6",false).unwrap_err().contains("C3"));
+    assert_eq!(show(&wb,"C3"),"keep");
+}

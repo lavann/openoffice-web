@@ -95,7 +95,17 @@ quoted fields and text beginning with an equals sign stay literal.
 Use unmerged, unfiltered text cells on an unprotected sheet. Up to
 100,000 result cells and 8 MiB of source text are supported. Embedded
 line breaks or tabs within fields are refused. One Undo restores the
-original column. Fixed widths and per-column formats remain open.
+original column.
+
+### Fixed width
+
+Choose **Fixed width**, then enter the character positions where each
+field ends, separated by commas. For **3, 6**, the code **NYC00127**
+becomes **NYC**, **001** and **27**. The last field takes the remainder.
+Positions count Unicode code points, including spaces. Quotation marks
+are ordinary characters in this mode. Short rows leave empty cells.
+Switch back and forth between separators and fixed width to compare
+previews before applying. Per-column formats remain open.
 
 ## Import a CSV or TSV file
 

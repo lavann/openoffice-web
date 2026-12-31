@@ -3636,7 +3636,10 @@
     const current=()=>owner===sheet && version===documentVersion && request===activeRequest && !editing;
     const dialog=$('splitDialog'), apply=$('splitApply'), preview=$('splitPreview');
     const separator=$('splitSeparator'), types=$('splitTypes'), issue=$('splitIssue');
-    const prepare=()=>call('wb_split_column',owner,b.r1,b.c1,b.r2,Number(separator.value),Number(types.value));
+    const cuts=$('fixedPositions');
+    const prepare=()=>separator.value==='fixed'
+      ? send('wb_split_fixed',enc.encode(cuts.value),owner,b.r1,b.c1,b.r2,Number(types.value))
+      : call('wb_split_column',owner,b.r1,b.c1,b.r2,Number(separator.value),Number(types.value));
     let token=0, prepared;
     async function update() {
       const id=++token;
@@ -3644,6 +3647,7 @@
       prepared=null;
       issue.textContent=$('splitSize').textContent='';
       preview.replaceChildren();
+      $('fixedControls').hidden=separator.value!=='fixed';
       const reply=await prepare();
       if (token!==id || !dialog.open || !current()) return;
       if (reply.result<0) { issue.textContent=reply.text; return; }
@@ -3669,7 +3673,8 @@
     }
     separator.value='44';
     types.value='0';
-    separator.onchange=types.onchange=update;
+    cuts.value='';
+    cuts.oninput=separator.onchange=types.onchange=update;
     $('splitRange').textContent='Source '+nameBox.value+'. The first field replaces the source text.';
     $('splitCancel').onclick=()=>dialog.close();
     dialog.onclose=()=>{ token++; if (document.activeElement===$('splitColumn')) scroller.focus(); };

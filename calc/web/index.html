@@ -536,10 +536,16 @@
       <label>Separator<select id="splitSeparator">
         <option value="44">Comma</option><option value="59">Semicolon</option>
         <option value="9">Tab</option><option value="124">Pipe</option>
+        <option value="fixed">Fixed width</option>
       </select></label>
       <label>Column type<select id="splitTypes">
         <option value="0">Detect numbers</option><option value="1">Text only</option>
       </select></label>
+    </div>
+    <div id="fixedControls" hidden>
+      <label for="fixedPositions">Split after characters</label>
+      <input id="fixedPositions" aria-label="Split after characters" aria-describedby="fixedHelp" maxlength="4096" placeholder="3, 6" autocomplete="off">
+      <p id="fixedHelp">For example, 3, 6 splits NYC00127 into NYC, 001 and 27. Spaces count as characters.</p>
     </div>
     <p id="splitSize" role="status"></p>
     <div class="text-grid"><table id="splitPreview" aria-label="Split preview"></table></div>
