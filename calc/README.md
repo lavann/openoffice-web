@@ -226,6 +226,13 @@ bar during the session. Results include hidden rows and columns.
 Text, logical values and errors are counted as populated but excluded
 from numeric calculations. An empty range has no average or extrema.
 
+## Hide row and column headings
+
+In **View**, clear **Show row and column headings** and choose **Apply**.
+The grid expands into that space. The name box still shows the active
+address and accepts a cell or range. Frozen panes and selection keep
+working. Restore the headings in View or open a new workbook.
+
 ## Show gridlines and zero values
 
 Choose **View** in the status bar. Turn gridlines or numeric zero values
