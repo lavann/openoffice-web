@@ -9174,13 +9174,12 @@
       }
       const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
       const categories=[...axes.rows,...axes.columns];
-      if (deepPivot(pivot)) throw new Error('Use Refresh pivot or Page fields to keep all levels of this report.');
       const unsupported=[axes.rows,axes.columns].some(fields=>fields.some((name,i)=>{
         const levels=pivot.fieldSubtotals?.get(name);
-        return levels?.length && (fields.length!==2 || i!==0 || new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
+        return levels?.length && (i===fields.length-1 || new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
       if (unsupported) {
-        throw new Error('Choose supported outer-group subtotals.');
+        throw new Error('Choose a supported group subtotal for each parent category.');
       }
       $('measureBottom').checked=pivot.grandTotals.bottom;
       $('measureRight').checked=pivot.grandTotals.right;
@@ -9239,13 +9238,22 @@
       $('measureSource').textContent=pivot.name+' · '+axes.rows.join(' / ')+' × '+axes.columns.join(' / ');
       measureAxis.value=pivot.dataAxis==='column'?'column':'row';
       const placement=$('measurePosition');
-      const depth=()=>measureAxis.value==='column'?axes.columns.length:axes.rows.length;
-      placement.value=pivot.dataPosition===0?'first':pivot.dataPosition===1 && depth()>1?'middle':'last';
-      measureAxis.onchange=()=>{
-        placement.options[2].disabled=depth()<2;
-        if (depth()<2 && placement.value==='middle') placement.value='last';
-      };
-      measureAxis.onchange();
+      const dimensions=()=>measureAxis.value==='column'?axes.columns:axes.rows;
+      const depth=()=>dimensions().length;
+      function fillPositions(value) {
+        const names=dimensions();
+        const options=[new Option('Inside categories','last'),new Option('Before categories','first')];
+        for (let index=1;index<names.length;index++) {
+          const title=names.length===2 ? 'Between categories' : 'After '+names[index-1];
+          options.push(new Option(title,index===1?'middle':String(index)));
+        }
+        placement.replaceChildren(...options);
+        placement.value=value;
+        if (placement.selectedIndex<0) placement.value='last';
+      }
+      const savedPosition=pivot.dataPosition ?? depth();
+      fillPositions(savedPosition>=depth()?'last':savedPosition===0?'first':savedPosition===1?'middle':String(savedPosition));
+      measureAxis.onchange=()=>fillPositions(placement.value);
       measureRows.replaceChildren();
       const entries=()=>Array.from(measureRows.children, row=>({
         name:row.children[0].value, method:row.children[1].value,
@@ -9253,10 +9261,11 @@
       const sortBox=$('measureSortFields'), order=measureOrder(pivot);
       $('measureSorting').open=order.some(Boolean);
       sortBox.replaceChildren();
+      const rowSlots=Math.max(2,axes.rows.length);
       const sorts=measureSortFields(pivot).map((name,i)=>{
         if (!name) return null;
         const label=document.createElement('label'), select=document.createElement('select');
-        label.append((i<2?'Rows · ':'Columns · ')+name,select);
+        label.append((i<rowSlots?'Rows · ':'Columns · ')+name,select);
         sortBox.append(label);
         select.id='measureSort'+i;
         const choice=order[i];
@@ -9361,7 +9370,7 @@
             const index=measures.findIndex(m=>m.name===choice.slice(1));
             return (choice[0]==='+'?1:-1)*(index+1);
           });
-          const dataPosition=placement.value==='first'?0:placement.value==='middle'?1:depth();
+          const dataPosition=placement.value==='first'?0:placement.value==='middle'?1:placement.value==='last'?depth():Number(placement.value);
           const grandTotals={bottom:$('measureBottom').checked,right:$('measureRight').checked};
           const totalMode=grandTotals.bottom ? (grandTotals.right?'both':'row') : (grandTotals.right?'column':'none');
           const result=await measureReport({...pivot,measures,dataAxis,dataPosition,page,grandTotals,measureSubtotals:subtotals,measureOrder:sorting},source,current);
@@ -9371,7 +9380,7 @@
           if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
           const report=result.map(row=>row.join('\t')).join('\n');
           const filter=!multiplePages && (page || pivot.page) ? ['page',page?.name || '',page?.selected || ''] : [];
-          const data=enc.encode([pivot.name,...filter,'position',String(dataPosition),'totals',totalMode,'sorting',...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+          const data=enc.encode([pivot.name,...filter,'position',String(dataPosition),'totals',totalMode,'axis-sorting',String(rowSlots),String(sorting.length-rowSlots),...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
           const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
             source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
           if (reply.result<0) throw new Error(reply.text);

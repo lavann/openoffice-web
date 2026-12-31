@@ -7553,7 +7553,7 @@ pub(crate) fn set_pivot_pages(original:Option<&Original>,wb:&mut Workbook,name:&
 }
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
-    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[Vec<&'static str>;2]>,sorting:Option<[i8;4]>,data:&str) -> Result<usize,String> {
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[Vec<&'static str>;2]>,sorting:Option<(usize, Vec<i8>)>,data:&str) -> Result<usize,String> {
     if !(1..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
         return Err("Choose one to eight distinct data fields.".into());
@@ -7567,7 +7567,7 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
         }
         measures.push((key,method));
     }
-    if sorting.is_some_and(|order|order.iter().any(|v|v.unsigned_abs() as usize>measures.len())) {
+    if sorting.as_ref().is_some_and(|(_,order)|order.iter().any(|v|v.unsigned_abs() as usize>measures.len())) {
         return Err("Sort using a measure in this report.".into());
     }
     let filter=match page {
@@ -7831,13 +7831,13 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
                 }
                 let first=level==0;
                 if role=="row" {rows+=1;} else {cols+=1;}
-                let index=if role=="row" {rows-1}else{cols+1};
                 let mut field=Cow::Borrowed(&content[from..rd.pos()]);
                 if let Some(methods)=edit.measure_subtotals.as_ref().filter(|_|first) {
                     field=Cow::Owned(measure_subtotal_xml(&field,&methods[usize::from(role=="column")])?);
                 }
-                if let Some(order)=edit.measure_sorts {
-                    let sort=*order.get(index as usize).ok_or("Too many pivot levels.")?;
+                if let Some((offset,order))=&edit.measure_sorts {
+                    let axis=if role=="row" {&order[..*offset]} else {&order[*offset..]};
+                    let sort=*axis.get(level as usize).ok_or("Too many pivot levels.")?;
                     let measure=if sort==0 {None} else {
                         Some(names.get(sort.unsigned_abs() as usize-1).ok_or("Missing sort measure.")?.as_ref())
                     };

@@ -829,8 +829,8 @@ pub extern "C" fn wb_info() {
                 // The methods are limited to known ASCII ODF function names.
                 s.push_str(&format!(",[{r:?},{c:?}]"));
             } else if edit.measure_sorts.is_some() || edit.measure_position.is_some() {s.push_str(",null");}
-            if let Some([a,b,c,d])=edit.measure_sorts {
-                s.push_str(&format!(",[{a},{b},{c},{d}]"));
+            if let Some((_,order))=&edit.measure_sorts {
+                s.push_str(&format!(",{order:?}"));
             } else if edit.measure_position.is_some() {s.push_str(",null");}
             if let Some(level)=edit.measure_position {s.push_str(&format!(",{level}"));}
             s.push(']');
@@ -1670,7 +1670,7 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let mut position=None;
         while let Some(method)=parts.next() {
             if method=="position" {
-                position=Some(parts.next().and_then(|s|s.parse::<u8>().ok()).filter(|v|*v<=2)
+                position=Some(parts.next().and_then(|s|s.parse::<u16>().ok()).filter(|v|u32::from(*v)<=formula::MAX_COL)
                     .ok_or("Invalid pivot measure position.")?);
                 continue;
             }
@@ -1678,12 +1678,18 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
                 totals=Some(workbook::PivotGrandTotals::parse(parts.next().ok_or("Missing total setting.")?)?);
                 continue;
             }
-            if method=="sorting" {
-                let mut order=[0i8;4];
+            if method=="sorting" || method=="axis-sorting" {
+                let mut read_slots = || parts.next().and_then(|s| s.parse::<usize>().ok())
+                    .filter(|n| (1..=formula::MAX_COL as usize).contains(n))
+                    .ok_or("Invalid number of pivot levels.");
+                let (rows, cols) = if method=="axis-sorting" {
+                    (read_slots()?,read_slots()?)
+                } else { (2,2) };
+                let mut order=vec![0i8;rows+cols];
                 for field in &mut order {
                     *field=parts.next().and_then(|v|v.parse::<i8>().ok()).ok_or("Invalid pivot sort choice.")?;
                 }
-                sorting=Some(order);
+                sorting=Some((rows,order));
                 continue;
             }
             if method=="subtotals" {

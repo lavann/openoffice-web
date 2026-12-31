@@ -853,9 +853,10 @@ pub(crate) struct PivotEdit {
     pub secondary_fields: Option<[Option<u64>; 2]>,
     pub measures: Option<(bool,Vec<(u64,u32)>)>,
     pub measure_subtotals: Option<[Vec<&'static str>;2]>,
-    // Signed one-based measure index for the two row and two column levels.
-    pub measure_sorts: Option<[i8;4]>,
-    pub measure_position: Option<u8>,
+    // Column offset followed by the signed one-based measure index per
+    // category. The first two slots on each axis preserve legacy layouts.
+    pub measure_sorts: Option<(usize, Vec<i8>)>,
+    pub measure_position: Option<u16>,
     pub totals: Option<PivotGrandTotals>,
     pub created: Option<CreatedPivot>,
 }
@@ -2641,7 +2642,7 @@ impl Workbook {
         let created = current.and_then(|edit| edit.created.clone());
         let measures = current.and_then(|edit| edit.measures.clone());
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals.clone());
-        let measure_sorts = current.and_then(|edit|edit.measure_sorts);
+        let measure_sorts = current.and_then(|edit|edit.measure_sorts.clone());
         let measure_position = current.and_then(|edit|edit.measure_position);
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
