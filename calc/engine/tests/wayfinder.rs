@@ -7537,3 +7537,49 @@ fn imported_iteration_edits_preserve_other_calculation_settings() {
         assert!(ods::load(&ods::save_patched(&mut wb,&original).unwrap()).unwrap().wb.iteration.is_none());
     }
 }
+
+#[test]
+fn comparison_and_criteria_options_recalculate_and_undo_together() {
+    use calc_engine::workbook::{CriteriaPattern, IterationSettings, MatchOptions};
+    let mut wb = Workbook::new();
+    for (a,v) in [("A1","Red"), ("A2","red"), ("A3","Redwood"), ("A4","red.*"),
+        ("B1","=A1=A2"), ("B2","=EXACT(A1;A2)"), ("B3",r#"=COUNTIF(A1:A4;"red")"#),
+        ("B4",r#"=COUNTIF(A1:A4;"Red.*")"#)] { set(&mut wb,a,v); }
+    let values = |w:&Workbook| ["B1","B2","B3","B4"].map(|a| show(w,a));
+    let defaults = values(&wb);
+    assert_eq!(defaults,["FALSE","FALSE","2","4"]);
+    let literal = MatchOptions {case_sensitive:false, whole_cell:false, pattern:CriteriaPattern::Literal};
+    let cycles = Some(IterationSettings {steps:120, tolerance:0.002});
+    wb.set_calculation(cycles, literal).unwrap();
+    assert_eq!(values(&wb),["TRUE","FALSE","4","1"]);
+    wb.undo().unwrap();
+    assert_eq!(values(&wb),defaults);
+    assert!(wb.iteration.is_none());
+    wb.redo().unwrap();
+    let original = ods::Original {package:ods::save(&wb),sheets:1};
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    assert_eq!(loaded.match_options(),literal);
+    assert_eq!(loaded.iteration,cycles);
+    loaded.set_calculation(cycles,Workbook::new().match_options()).unwrap();
+    let again = ods::load(&ods::save_patched(&mut loaded,&original).unwrap()).unwrap().wb;
+    assert_eq!(values(&again), defaults);
+    assert_eq!(again.iteration,cycles);
+}
+
+#[test]
+fn match_options_preserve_foreign_attributes_and_work_without_a_settings_element() {
+    use calc_engine::workbook::{CriteriaPattern, MatchOptions};
+    for attrs in ["",r#"<table:calculation-settings ext:keep="yes" table:use-wildcards="true"/>"#] {
+        let body = sheet_xml("<table:table-row/>").replace("<table:table ",&format!("{attrs}<table:table "));
+        let original = ods::Original {package:package(&body),sheets:1};
+        let mut wb = ods::load(&original.package).unwrap().wb;
+        let next = MatchOptions {case_sensitive:false,whole_cell:false,pattern:CriteriaPattern::Literal};
+        wb.set_calculation(None,next).unwrap();
+        let bytes = ods::save_patched(&mut wb,&original).unwrap();
+        assert_eq!(ods::load(&bytes).unwrap().wb.match_options(),next);
+        if !attrs.is_empty() {
+            let data = zip::Zip::open(&bytes).unwrap().read("content.xml",1_000_000).unwrap().unwrap();
+            assert!(String::from_utf8(data).unwrap().contains("ext:keep=\"yes\""));
+        }
+    }
+}
