@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-XWgDvUbzqDJWdw01s7KG1xDPvIETStpwcYGDN+TVnfo=' 'wasm-unsafe-eval'; style-src 'sha256-U+N1WWYFr7l9oS2rYku891yvhhteThteia6Hkt90VS8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-4gyneg6y6I9tdjiUZFA9eWQno4dcyOaa+S8siIVVGko=' 'wasm-unsafe-eval'; style-src 'sha256-U+N1WWYFr7l9oS2rYku891yvhhteThteia6Hkt90VS8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2287,7 +2287,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
         <label>Size (pt)<input name="size" type="number" min="5" max="180" step="0.5" required></label>
         <div class="checks">
           <label><input type="checkbox" name="bold">Bold</label><label><input type="checkbox" name="italic">Italic</label>
-          <label><input type="checkbox" name="underline">Underline</label><label><input type="checkbox" name="strike">Strike</label>
+          <label><input type="checkbox" name="underline">Underline</label>
+          <label><input type="checkbox" name="doubleUnderline">Double underline</label>
+          <label><input type="checkbox" name="strike">Strike</label>
         </div>
       </fieldset>
       <fieldset><legend>Alignment</legend>
@@ -3123,7 +3125,11 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     if (patch.size) set(text(), 'fo:font-size', patch.size + 'pt');
     if ('bold' in patch) set(text(), 'fo:font-weight', patch.bold ? 'bold' : 'normal');
     if ('italic' in patch) set(text(), 'fo:font-style', patch.italic ? 'italic' : 'normal');
-    if ('underline' in patch) set(text(), 'style:text-underline-style', patch.underline ? 'solid' : 'none');
+    if ('underline' in patch || 'doubleUnderline' in patch) {
+      const on=patch.underline || patch.doubleUnderline;
+      set(text(),'style:text-underline-style',on?'solid':'none');
+      set(text(),'style:text-underline-type',!on?'none':patch.doubleUnderline?'double':'single');
+    }
     if ('strike' in patch) set(text(), 'style:text-line-through-style', patch.strike ? 'solid' : 'none');
     if (patch.ink) {
       text().removeAttributeNS(ns.style, 'use-window-font-color');
@@ -3343,7 +3349,9 @@ const CalcDisplay = (() => {
         if (attr(part, 'style', 'use-window-font-color') === 'true') props.foreground = null;
         const underline = attr(part, 'style', 'text-underline-style');
         const strike = attr(part, 'style', 'text-line-through-style');
-        if (underline) props.underline = underline !== 'none';
+        const lineType=attr(part,'style','text-underline-type');
+        if (lineType) props.doubleUnderline=lineType==='double';
+        if (underline || lineType==='none') props.underline=underline!=='none' && lineType!=='none';
         if (strike) props.strike = strike !== 'none';
       } else if (is(part, 'style', 'paragraph-properties')) {
         const align = attr(part, 'fo', 'text-align');
@@ -7313,7 +7321,10 @@ function calcPreviewPdf(container, options={}) {
       if (appearance.underline || appearance.strike) {
         const length = ctx.measureText(line).width;
         const start = align === 'left' ? textX : align === 'right' ? textX - length : textX - length / 2;
-        if (appearance.underline) ctx.fillRect(start, ty + fontSize * 0.33, length, 1);
+        if (appearance.underline) {
+          ctx.fillRect(start,ty+fontSize*0.33,length,1);
+          if (appearance.doubleUnderline) ctx.fillRect(start,ty+fontSize*0.33+2,length,1);
+        }
         if (appearance.strike) ctx.fillRect(start, ty, length, 1);
       }
     }
@@ -12709,7 +12720,7 @@ function calcPreviewPdf(container, options={}) {
       font: p.family?.split(',')[0].replaceAll('"', '') || 'Arial',
       size: Math.max(5, Math.round((p.size || 13.333) * 1.5) / 2),
       bold: p.weight === 'bold' || Number(p.weight) >= 600, italic: !!p.slant && p.slant !== 'normal',
-      underline: !!p.underline, strike: !!p.strike, wrap: !!p.wrap, fit: !!p.shrinkToFit,
+      underline: !!p.underline, doubleUnderline:!!p.underline && !!p.doubleUnderline, strike: !!p.strike, wrap: !!p.wrap, fit: !!p.shrinkToFit,
       ink: p.foreground || '#1f1f1f', fill: p.background && p.background !== 'transparent' ? p.background : '#ffffff',
       align: p.align || 'auto', vertical: p.vertical || 'bottom', rotation: p.rotation || 0,
     };
@@ -12941,7 +12952,8 @@ function calcPreviewPdf(container, options={}) {
       Object.assign(sample.style, {
         fontFamily: fields.font.value, fontSize: fields.size.value + 'pt', fontWeight: fields.bold.checked ? 'bold' : 'normal',
         fontStyle: fields.italic.checked ? 'italic' : 'normal', color: codeInk || fields.ink.value, backgroundColor: fields.fill.value,
-        textDecoration: [fields.underline.checked ? 'underline' : '', fields.strike.checked ? 'line-through' : ''].join(' ').trim() || 'none',
+        textDecorationStyle: fields.doubleUnderline.checked ? 'double' : 'solid',
+        textDecorationLine: [fields.underline.checked ? 'underline' : '', fields.strike.checked ? 'line-through' : ''].join(' ').trim() || 'none',
         transform: 'rotate(' + (-fields.rotation.value) + 'deg)',
         border: fields.border.value === 'all' ? '1px solid ' + fields.edge.value : 'none',
       });
@@ -12964,6 +12976,12 @@ function calcPreviewPdf(container, options={}) {
       const key = e.target.name;
       if (key==='code') syncExample();
       changed.add(key);
+      if (key==='doubleUnderline' || key==='underline') {
+        if (key==='doubleUnderline' && fields.doubleUnderline.checked) fields.underline.checked=true;
+        if (!fields.underline.checked) fields.doubleUnderline.checked=false;
+        changed.add('underline');
+        changed.add('doubleUnderline');
+      }
       if ((key === 'wrap' || key === 'fit') && e.target.checked) {
         const other = key === 'wrap' ? 'fit' : 'wrap';
         fields[other].checked = false;

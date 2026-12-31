@@ -248,7 +248,11 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
     if (patch.size) set(text(), 'fo:font-size', patch.size + 'pt');
     if ('bold' in patch) set(text(), 'fo:font-weight', patch.bold ? 'bold' : 'normal');
     if ('italic' in patch) set(text(), 'fo:font-style', patch.italic ? 'italic' : 'normal');
-    if ('underline' in patch) set(text(), 'style:text-underline-style', patch.underline ? 'solid' : 'none');
+    if ('underline' in patch || 'doubleUnderline' in patch) {
+      const on=patch.underline || patch.doubleUnderline;
+      set(text(),'style:text-underline-style',on?'solid':'none');
+      set(text(),'style:text-underline-type',!on?'none':patch.doubleUnderline?'double':'single');
+    }
     if ('strike' in patch) set(text(), 'style:text-line-through-style', patch.strike ? 'solid' : 'none');
     if (patch.ink) {
       text().removeAttributeNS(ns.style, 'use-window-font-color');

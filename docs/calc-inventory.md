@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 141 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 394 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 142 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 393 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -164,7 +164,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Print | Navigate manual preview sections. A section may include several physical pages. | `app.js#choosePrintSection` | `FirstPage` `LastPage` `NextPage` `PreviousPage` |
 | P | Print | Direct searchable PDF of previewed cell values. Local Unicode labels and basic table layout. Complex scripts need checks. | `index.html#directPdf` | `ExportDirectToPDF` |
 | P | Print | Export selected PDF pages, paper, orientation, grid and labels. Advanced options remain. | `index.html#pdfOptions` | `ExportToPDF` |
-| M | Format | Additional text and paragraph controls | — | `CommonAlignJustified` `DecrementIndent` `IncrementIndent` `SubScript` `SuperScript` `UnderlineDouble` `FontDialog` `CenterPara` `LeftPara` `RightPara` `JustifyPara` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
+| P | Format | Double underline in Format cells, grid and ODS. Custom underline colours and PDF strokes remain open. | `index.html#formatCells` | `UnderlineDouble` |
+| M | Format | Additional text and paragraph controls | — | `CommonAlignJustified` `DecrementIndent` `IncrementIndent` `SubScript` `SuperScript` `FontDialog` `CenterPara` `LeftPara` `RightPara` `JustifyPara` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
 | P | Format | Paint one source cell’s format across a selection. Repeated painting and conditional styles remain open. | `index.html#paintFormat` | `FormatPaintbrush` |
 | M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` |
 | P | Data | Select named database ranges on visible worksheets from Navigator. Unnamed ranges and connected data remain outside this view. | `index.html#navResults` | `SelectDB` |
