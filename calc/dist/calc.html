@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-pPQ5HpLpYsAiJOyPcFTYwpb/3U+JGV7FQTp9+Qf7CWE=' 'wasm-unsafe-eval'; style-src 'sha256-SRd4gLwvxOLGJwConEt8IQnI9ih4EPgcPsWgPZlKdjg='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-I29OXchNS4EcFQQJmaTas5QSAi2PjdMXkjBzc0/C6aI=' 'wasm-unsafe-eval'; style-src 'sha256-SRd4gLwvxOLGJwConEt8IQnI9ih4EPgcPsWgPZlKdjg='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -3670,6 +3670,13 @@ const CalcDisplay = (() => {
       }
       return clauses.length ? {clauses,sizes} : null;
     }
+    const databaseRanges=all(content,'table','database-ranges').flatMap(container=>
+      elements(container).filter(node=>is(node,'table','database-range')).map(node=>({
+        name:attr(node,'table','name'),
+        address:attr(node,'table','target-range-address'),
+        heading:attr(node,'table','contains-header')!=='false',
+        arrows:attr(node,'table','display-filter-buttons')==='true',
+      })).filter(item=>item.name && item.address));
     const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
       const source = elements(table).find(node => is(node, 'table', 'source-cell-range'));
       if (!source) return [];
@@ -3819,7 +3826,7 @@ const CalcDisplay = (() => {
     return {
       hasValidation: validations.size > 0,
       hasCustomValidation: [...validations.values()].some(v=>v.rule.startsWith('is-true-formula(')),
-      sheets: sheetList, pivots, catalog,
+      sheets: sheetList, pivots, catalog, databaseRanges,
       get hasReferencedConditions() { return hasReferencedConditions || catalog.conditional; },
       get hasTextConditions() { return hasTextConditions || catalog.conditional; },
       get hasFormulaConditions() { return hasFormulaConditions || catalog.conditional; },
@@ -8205,6 +8212,13 @@ function calcPreviewPdf(container, options={}) {
     }
     info.sheets.forEach((s,i)=>add('Sheets',s.name,i));
     for (const [name,...area] of info.namedRanges||[]) add('Names',name,...area);
+    let skippedDatabases=0;
+    for (const database of display?.databaseRanges || []) {
+      try {
+        const {source,r,c,height,width}=currentListRange(database.address);
+        add('Database ranges',database.name,source,r,c,r+height-1,c+width-1);
+      } catch { skippedDatabases++; }
+    }
     const pivots=workbookPivots();
     for (const [i,pivot] of pivots.entries()) {
       const view=reportViews[i];
@@ -8249,6 +8263,7 @@ function calcPreviewPdf(container, options={}) {
       $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
         int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'')+
         (notes.result?' Some comments are omitted.':'')+
+        (skippedDatabases?' Some database ranges could not be located.':'')+
         (skippedSources?' Some pivot sources could not be located.':'');
     }
     search.value='';

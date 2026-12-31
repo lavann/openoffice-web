@@ -477,6 +477,13 @@ const CalcDisplay = (() => {
       }
       return clauses.length ? {clauses,sizes} : null;
     }
+    const databaseRanges=all(content,'table','database-ranges').flatMap(container=>
+      elements(container).filter(node=>is(node,'table','database-range')).map(node=>({
+        name:attr(node,'table','name'),
+        address:attr(node,'table','target-range-address'),
+        heading:attr(node,'table','contains-header')!=='false',
+        arrows:attr(node,'table','display-filter-buttons')==='true',
+      })).filter(item=>item.name && item.address));
     const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
       const source = elements(table).find(node => is(node, 'table', 'source-cell-range'));
       if (!source) return [];
@@ -626,7 +633,7 @@ const CalcDisplay = (() => {
     return {
       hasValidation: validations.size > 0,
       hasCustomValidation: [...validations.values()].some(v=>v.rule.startsWith('is-true-formula(')),
-      sheets: sheetList, pivots, catalog,
+      sheets: sheetList, pivots, catalog, databaseRanges,
       get hasReferencedConditions() { return hasReferencedConditions || catalog.conditional; },
       get hasTextConditions() { return hasTextConditions || catalog.conditional; },
       get hasFormulaConditions() { return hasFormulaConditions || catalog.conditional; },
