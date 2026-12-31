@@ -10,9 +10,9 @@ The original 80 examples cover important journeys. They do not cover every menu,
 
 | State | Commands | How to read the result |
 | --- | ---: | --- |
-| S | 78 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| S | 79 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
 | P | 117 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 431 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| M | 430 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -128,7 +128,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Navigation | Collapse a range at its moving end with Shift+Backspace | `app.js#ensureVisible(sel.r2,sel.c2)` | `Deselect` |
 | S | Navigation | Reveal the selection after scrolling with Ctrl+Backspace | `app.js#ensureVisible(sel.r2,sel.c2)` | `GoToCurrentCell` |
 | M | Navigation | Protected ranges, selection modes and other keyboard targets | — | `StatusSelectionModeExp` `StatusSelectionModeExt` `ToggleControlFocus` |
-| M | History | Repeat last command or search, cancel command | — | `Repeat` `RepeatSearch` `Cancel` |
+| S | Search | Repeat the latest search on the current workbook with Ctrl+Shift+F | `app.js#repeatSearch` | `RepeatSearch` |
+| M | History | Repeat last command, cancel command | — | `Repeat` `Cancel` |
 | S | Calculation | Refresh the displayed formula arrows from current references | `index.html#traceReload` | `RefreshArrows` |
 | P | Calculation | Toggle automatic refresh or hold one source address in the current worksheet | `index.html#traceAuto` | `AutoRefreshArrows` |
 | M | Calculation | Detective fill mode | — | `AuditingFillMode` |

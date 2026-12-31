@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Repeat the last search](calc/README.md#repeat-the-last-search) with
+  Ctrl+Shift+F, using current worksheet data and the previous search options.
 - [Refresh formula arrows](calc/README.md#refresh-formula-arrows) or hold
   the diagram at a worksheet address while editing.
 - [Expand or remove trace arrows](calc/README.md#expand-or-remove-trace-arrows)

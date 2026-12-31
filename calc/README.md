@@ -1416,6 +1416,14 @@ and column A visible as you scroll. A2 freezes just the top row. B1 freezes
 just the first column. Select **Unfreeze** to clear both axes. Pane changes
 belong to the active sheet and support undo, redo and ODS save.
 
+## Repeat the last search
+
+After finding a cell, close Find and press **Ctrl+Shift+F** to jump to
+the next match. The search uses current values with the previous search
+options. It wraps at the end and keeps a selection-only search inside its
+original rectangle. It never repeats a replacement. Opening a different
+workbook clears the shortcut’s search history.
+
 ## Find and replace
 
 Choose **Calculated values** to find results such as 42 or #DIV/0!,

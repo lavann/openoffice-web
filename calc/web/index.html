@@ -20,7 +20,7 @@
       <div class="tool-row">
         <button id="new" type="button">New</button>
         <button id="open" type="button">Open&hellip;</button>
-        <button id="findCells" type="button" title="Find and replace (Ctrl+F)">Find</button>
+        <button id="findCells" type="button" title="Find and replace (Ctrl+F). Repeat the last search (Ctrl+Shift+F)">Find</button>
         <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
         <button id="save" type="button">Save</button>
       </div>
@@ -590,6 +590,7 @@
 <dialog id="findDialog" class="author" aria-labelledby="findTitle">
   <form id="findForm">
     <h2 id="findTitle">Find and replace</h2>
+    <p>After closing Find, press <strong>Ctrl+Shift+F</strong> to repeat the search.</p>
     <label>Find<input id="findText" type="search" required autocomplete="off"></label>
     <label>Replace with<input id="replacement" autocomplete="off"></label>
     <div class="checks">
