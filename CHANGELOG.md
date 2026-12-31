@@ -11,6 +11,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Shift local validation lists from each saved base cell for grouped entry and sheet fills. Preserve fixed rows and columns.
 - Check grouped whole and decimal entries against relative limits and formulas with nested arguments.
+- Apply saved date and time validation rules to grouped entries, including leap days, clock limits and advisory messages.
 - Hide or restore active filter buttons without clearing the criteria or changing filtered totals.
 - Filter a headed table by a distinct value or blank status and reopen the picker with Alt+Down.
 - Define a named local database range, keep its heading setting and select it from Navigator.

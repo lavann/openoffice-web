@@ -569,6 +569,11 @@ Undo reverses the entire entry at once. For example, if one sheet accepts
 and entering 6 or 4.5 leaves every sheet unchanged. Use a single sheet
 for other rules or for entering formulas into validated cells.
 
+For dates, enter **YYYY-MM-DD**. For times, enter **H:MM** or
+**H:MM:SS** on a 24-hour clock. Date and time limits use the workbook’s
+date origin and each worksheet’s saved rule. A number with the same
+serial value does not count as a typed date or time.
+
 For a whole-number rule on A1:A5, try **Between** with **1** and
 **=MAX(2;B1)**. Group entry in A3 uses the B3 limit on each sheet.
 The check uses the proposed values together. An unsupported limit,

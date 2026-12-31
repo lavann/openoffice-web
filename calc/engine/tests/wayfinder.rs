@@ -9413,3 +9413,24 @@ fn hiding_filter_buttons_keeps_rows_criteria_and_history() {
     let xml=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
     assert!(xml.contains("table:display-filter-buttons=\"true\"") && xml.contains("table:visibility=\"filter\""));
 }
+
+#[test]
+fn group_date_and_time_rules_require_calendar_and_clock_entries() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    wb.set_validation(ar("A1:A1"),"cell-content-is-date() and cell-content-is-between(DATE(2024;2;27),DATE(2024;2;29))").unwrap();
+    wb.set_validation(ar("A2:A2"),"cell-content-is-time() and cell-content-is-between(TIME(8;0;0),TIME(17;30;0))").unwrap();
+    let bytes=ods::save(&wb);
+    let zip=zip::Zip::open(&bytes).unwrap();
+    let xml=String::from_utf8(zip.read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    let xml=xml.replace("<table:content-validation ","<table:content-validation table:base-cell-address=\"Sheet1.A1\" ");
+    let mut w=ods::load(&package(&xml)).unwrap().wb;
+    for v in ["2024-02-27","2024-02-29"] {w.set_group_input(&[0,1],0,0,v).unwrap();}
+    for v in ["2024-02-30","2023-02-29","2024-02-28T00:00:00","45351"] {
+        assert!(w.set_group_input(&[0,1],0,0,v).is_err());
+    }
+    for v in ["8:00","17:30:00"] {w.set_group_input(&[0,1],1,0,v).unwrap();}
+    for v in ["8:1","8:00:00.5","08:60","24:00","0.5","17:30:01"] {
+        assert!(w.set_group_input(&[0,1],1,0,v).is_err());
+    }
+}
