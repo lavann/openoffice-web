@@ -186,6 +186,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #reportsDialog { width:min(480px,94vw); }
 #reportsDialog footer { flex-wrap:wrap; }
 #reportChoice, #reportName { width:100%; box-sizing:border-box; margin:5px 0; }
+#reportActions { display:grid; gap:5px; grid-template-columns:repeat(auto-fit,minmax(min(100px,100%),1fr)); margin:8px 0; }
+#reportActions button { min-width:0; white-space:normal; }
 #reportsInfo { display:grid; grid-template-columns: auto minmax(0,1fr); gap:7px 14px; }
 #reportsInfo dd { margin:0; overflow-wrap:anywhere; }
 #reportsInfo dt { font-weight:600; color:#165238; }

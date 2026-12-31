@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ZlrDuhftiH3kpzgV9ptq31znQ6bd2RPv+AdVl00xpvY=' 'wasm-unsafe-eval'; style-src 'sha256-flPD1KYtPpCuXZlHfUwztkY4GP6vNAp8mfXH/7voTQk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-lNfv8hM56FnbPW0imb3db7IM+YwN7/+MrFgP0HpFGOQ=' 'wasm-unsafe-eval'; style-src 'sha256-1gh+ot77f4FRV3Vd+Y/BO7bsEVXu6FJXRCMkxNucYUY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -193,6 +193,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #reportsDialog { width:min(480px,94vw); }
 #reportsDialog footer { flex-wrap:wrap; }
 #reportChoice, #reportName { width:100%; box-sizing:border-box; margin:5px 0; }
+#reportActions { display:grid; gap:5px; grid-template-columns:repeat(auto-fit,minmax(min(100px,100%),1fr)); margin:8px 0; }
+#reportActions button { min-width:0; white-space:normal; }
 #reportsInfo { display:grid; grid-template-columns: auto minmax(0,1fr); gap:7px 14px; }
 #reportsInfo dd { margin:0; overflow-wrap:anywhere; }
 #reportsInfo dt { font-weight:600; color:#165238; }
@@ -862,7 +864,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </div>
     <div class="tool-card" role="group" aria-labelledby="pivotsTools">
       <div class="format-heading"><span class="tool-label" id="pivotsTools">Pivots</span>
-        <button id="pivotManager" type="button" hidden aria-haspopup="dialog" title="Manage pivot reports">Reports…</button>
+        <button id="pivotManager" type="button" hidden aria-haspopup="dialog" title="Manage pivot reports (Ctrl+Alt+P)" aria-keyshortcuts="Control+Alt+P">Reports…</button>
         <button id="editPages" type="button" hidden aria-haspopup="dialog">Page fields…</button>
         <button id="editMeasures" type="button" hidden>Measures…</button>
       </div>
@@ -974,6 +976,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <form id="reportsForm">
     <h2 id="reportsTitle">Pivot reports</h2>
     <label>Report <select id="reportChoice"></select></label>
+    <div id="reportActions" role="group" aria-label="Report actions"></div>
     <dl id="reportsInfo"></dl>
     <label>Report name <input id="reportName" maxlength="255" autocomplete="off" required></label>
     <details id="reportRangePanel">
@@ -7377,6 +7380,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     if (ctrl && !e.altKey && !e.shiftKey && (e.key==='/' || e.key==='Divide')) {
       e.preventDefault();
       selectMatrix();
+      return;
+    }
+    if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='p' && !$('pivotManager').hidden) {
+      e.preventDefault();
+      openReportManager(true);
       return;
     }
     if (ctrl && e.altKey && !e.shiftKey && e.key.toLowerCase()==='v') {
@@ -13963,14 +13971,17 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   const reportsDialog=$('reportsDialog');
   $('reportsCancel').onclick=()=>reportsDialog.close();
-  $('pivotManager').onclick=async()=>{
+  $('pivotManager').onclick=()=>openReportManager(false);
+  async function openReportManager(fromGrid) {
     try {
       await finishEdit();
       const version=documentVersion, pivots=workbookPivots();
       const choice=$('reportChoice'), field=$('reportName'), rename=$('reportsRename');
       const details=$('reportsInfo'), status=$('reportsStatus'), locate=$('reportsLocate');
       choice.replaceChildren(...pivots.map((pivot,i)=>new Option(pivot.title,String(i))));
-      choice.value=$('pivots').value;
+      const focused=reportViews.findIndex(view=>view && view.source===sheet &&
+        sel.r>=view.r && sel.r<=view.bottom && sel.c>=view.c && sel.c<=view.right);
+      choice.value=fromGrid && focused>=0 ? String(focused) : $('pivots').value;
       const owner=()=>pivots[Number(choice.value)];
       const description=(label,text)=>{
         const dt=document.createElement('dt'), dd=document.createElement('dd');
@@ -14025,6 +14036,29 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         if (pivot.sourceFilter) description('Conditions',String(pivot.sourceFilter.clauses.length));
         field.value=pivot.title;
         field.disabled=!output || info.sheets[output.source].protected;
+        const actions=$('reportActions');
+        actions.replaceChildren();
+        for (const [id,title] of [
+          ['editAxes','Layout'],['editMeasures','Measures'],['pivotItems','Items'],['editPages','Page fields'],
+          ['pivotCriteria','Filter'],['pivotRecords','Source rows'],['fitPivot','Fit report'],['refreshPivot','Refresh']
+        ]) {
+          const button=document.createElement('button');
+          button.type='button';
+          button.textContent=title;
+          button.dataset.action=id;
+          const here=Number(choice.value)===focused;
+          button.disabled=!output || (id==='pivotRecords' ? !here || !!pivot.singleAxis :
+            field.disabled || (!!pivot.singleAxis && !['fitPivot','refreshPivot'].includes(id)));
+          if (id==='pivotRecords' && !here) button.title='Select a result cell in this report first.';
+          button.onclick=()=>{
+            if (!reportsDialog.open || version!==documentVersion) return;
+            selectCurrent();
+            reportsDialog.close();
+            scroller.focus();
+            $(id).click();
+          };
+          actions.append(button);
+        }
         locate.disabled=!output;
         lastRow.disabled=field.disabled || !!pivot.singleAxis;
         checkRange();
@@ -14102,9 +14136,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       };
       show();
       reportsDialog.showModal();
-      if (!field.disabled) field.select();
+      if (fromGrid) choice.focus();
+      else if (!field.disabled) field.select();
     } catch(e){reportError(e);}
-  };
+  }
 
   const itemsDialog=$('itemsDialog');
   $('itemsCancel').onclick=()=>itemsDialog.close();

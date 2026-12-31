@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Open the current pivot’s actions](calc/README.md#manage-pivot-reports)
+  with Ctrl+Alt+P, including when a sheet has several reports.
+
 - [Choose a Top or Bottom limit](calc/README.md#refresh-ranked-pivot-categories)
   per pivot category, with a saved count and ranking measure.
 

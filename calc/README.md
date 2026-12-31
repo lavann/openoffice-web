@@ -507,6 +507,11 @@ category axis still have restrictions.
 
 ## Manage pivot reports
 
+Select a cell inside a pivot and press **Ctrl+Alt+P**. **Reports**
+opens on the pivot containing that cell, even if the toolbar is set
+to another report. Choose **Source rows** from a result cell, or open
+the layout, measures, items and filter tools from the same dialog.
+
 Choose **Pivots → Reports** to see a report’s source, destination,
 categories, calculations and page selections. Use **Go to report** to
 select the output. To rename it, type a unique name and choose
