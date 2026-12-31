@@ -482,6 +482,42 @@ fn spec_reference_updates_on_copy_move_and_sort() {
     assert_eq!(wb.region(0, 1, 1), ar("A1:D3"));
 }
 
+// Check the E2981 save constraint before moving references, including when a formula cannot compile.
+#[test]
+fn spec_line_edit_keeps_unreadable_formulas_savable() {
+    use calc_engine::workbook::LineOp;
+    let xml = sheet_xml(r#"<table:table-row>
+        <table:table-cell office:value-type="float" office:value="7"/>
+        <table:table-cell table:formula="of:=[.A1]+" office:value-type="float" office:value="8"/>
+        <table:table-cell table:formula="of:=[.A1]+2" office:value-type="float" office:value="9"/>
+        </table:table-row>"#);
+    let original = ods::Original { package: package(&xml), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    assert_eq!(wb.unreadable_formulas(), 1);
+    set(&mut wb, "A2", "12");
+    wb.undo().unwrap();
+    for (rows, insert, at) in [(true, true, 0), (false, true, 1), (true, false, 1), (false, false, 0)] {
+        let failure = wb.edit_lines(LineOp { sheet: 0, rows, at, n: 1, insert }).unwrap_err();
+        assert!(failure.contains("Data.B1"), "{}", failure);
+        assert!(!wb.structure_changed());
+        assert_eq!(show(&wb, "A1"), "7");
+    }
+    wb.redo().unwrap();
+    assert_eq!(show(&wb, "A2"), "12");
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    assert_eq!(ods::load(&saved).unwrap().wb.unreadable_formulas(), 1);
+    wb.edit_lines(LineOp { sheet: 0, rows: false, at: 1, n: 1, insert: false }).unwrap();
+    assert_eq!(wb.unreadable_formulas(), 0);
+    assert_eq!(show(&wb, "B1"), "9");
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    assert_eq!(show(&ods::load(&saved).unwrap().wb, "B1"), "9");
+    wb.undo().unwrap();
+    assert_eq!(wb.unreadable_formulas(), 1);
+    assert!(!wb.structure_changed());
+    wb.redo().unwrap();
+    assert_eq!(wb.unreadable_formulas(), 0);
+}
+
 // Specification, "Calculation, charts, and presentation": reference updates when rows and
 // columns are inserted or deleted. Formula texts confirmed against OpenOffice 4.1.17.
 #[test]
