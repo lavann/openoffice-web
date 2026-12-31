@@ -2244,11 +2244,18 @@
     preview();
   };
   $('headingClose').onclick = () => headingDialog.close();
-  headingDialog.onclose = () => { headingTicket++; scroller.focus(); };
+  headingDialog.onclose = () => {
+    if (headingDialog.open) return;
+    headingTicket++;
+    // A new control may already have received the next keystroke.
+    if (document.activeElement === document.body) scroller.focus();
+  };
   $('rangeNames').onclick = openNames;
   rangeChoice.onchange = selectRangeName;
   $('rangeClose').onclick = () => rangeDialog.close();
-  rangeDialog.onclose = () => { if (!editing && document.activeElement !== nameBox) scroller.focus(); };
+  rangeDialog.onclose = () => {
+    if (!editing && document.activeElement === document.body) scroller.focus();
+  };
   $('rangeJump').onclick = () => {
     const area = info.namedRangeIndex.get(rangeChoice.value.toUpperCase());
     rangeDialog.close();

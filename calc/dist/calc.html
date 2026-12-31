@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-+TrV1tjGiRqzY3p1Oeap/1mVpI6MP2tUSzZ9J35vZJw=' 'wasm-unsafe-eval'; style-src 'sha256-TFlBv4A9xNpmqA5OvrS9ZB433k2gO60iEXE9AgwQjx4='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Dr5niy1lMln41MyYd7EM0Iz0p2aHt6laF3nstchc9NU=' 'wasm-unsafe-eval'; style-src 'sha256-TFlBv4A9xNpmqA5OvrS9ZB433k2gO60iEXE9AgwQjx4='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -7283,11 +7283,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     preview();
   };
   $('headingClose').onclick = () => headingDialog.close();
-  headingDialog.onclose = () => { headingTicket++; scroller.focus(); };
+  headingDialog.onclose = () => {
+    if (headingDialog.open) return;
+    headingTicket++;
+    // A new control may already have received the next keystroke.
+    if (document.activeElement === document.body) scroller.focus();
+  };
   $('rangeNames').onclick = openNames;
   rangeChoice.onchange = selectRangeName;
   $('rangeClose').onclick = () => rangeDialog.close();
-  rangeDialog.onclose = () => { if (!editing && document.activeElement !== nameBox) scroller.focus(); };
+  rangeDialog.onclose = () => {
+    if (!editing && document.activeElement === document.body) scroller.focus();
+  };
   $('rangeJump').onclick = () => {
     const area = info.namedRangeIndex.get(rangeChoice.value.toUpperCase());
     rangeDialog.close();
