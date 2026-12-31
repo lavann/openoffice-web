@@ -8579,3 +8579,26 @@ fn ordered_print_ranges_follow_lines_and_undo_as_one_list() {
     wb.redo().unwrap();
     assert!(!xml(&wb).contains("table:print-ranges"));
 }
+
+#[test]
+fn inserted_rows_inherit_manual_hiding_from_the_displaced_row_except_at_the_top() {
+    use calc_engine::workbook::LineOp;
+    for (first,last) in [(1,1),(1,2),(0,2),(2,5)] {
+        for at in 0..7 {
+            let mut wb=Workbook::new();
+            for i in 0..7 {wb.set_input(0,i,0,"item").unwrap();}
+            wb.set_row_visibility(0,first,last+1,true).unwrap();
+            let hidden=|wb:&Workbook,r|wb.row_visibility.iter().rev()
+                .find(|edit|edit.start<=r && r<edit.end).is_some_and(|edit|edit.hidden);
+            let mut expected:Vec<bool>=(0..7).map(|r|first<=r && r<=last).collect();
+            let inherit=at>0 && expected[at as usize];
+            expected.splice(at as usize..at as usize,[inherit;2]);
+            wb.edit_lines(LineOp {sheet:0,rows:true,at,n:2,insert:true}).unwrap();
+            for r in 0..9 {assert_eq!(hidden(&wb,r),expected[r as usize]);}
+            wb.undo().unwrap();
+            for r in 0..7 {assert_eq!(hidden(&wb,r),first<=r && r<=last);}
+            wb.redo().unwrap();
+            for r in 0..9 {assert_eq!(hidden(&wb,r),expected[r as usize]);}
+        }
+    }
+}

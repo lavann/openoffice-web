@@ -355,6 +355,10 @@ lines. Each line describes one local rectangle, for example `A1:D12`.
 Replace an address, add lines or delete one, then choose **Apply ranges**.
 Cancel leaves the saved list unchanged.
 
+Rows inserted above a manually hidden row inherit that row's visibility.
+Rows inserted above the first row start visible. Inserting immediately
+after a hidden block leaves the new rows visible.
+
 When you print several sheets, each uses its own hidden rows, collapsed
 groups and filters. Check the preview before sharing. Hiding rows does
 not remove their contents from the workbook.

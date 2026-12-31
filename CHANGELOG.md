@@ -206,6 +206,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Match manual row visibility when inserting at the edges of hidden rows.
+  Insertion below a hidden block no longer hides the new blank rows on reopen.
 - Keep hidden rows and collapsed groups out of print preview and PDF output
   when another sheet is active.
 - [Move chart data with Cut](calc/README.md#move-chart-data-with-cut)
