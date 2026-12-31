@@ -6895,3 +6895,31 @@ fn template_download_and_ordinary_save_set_only_the_root_package_type() {
     assert_eq!(pkg.read("Object/readme.txt", 100).unwrap().unwrap(), b"keep");
     assert_eq!(show(&ods::load(&doc).unwrap().wb,"B1"), "11");
 }
+
+#[test]
+fn change_case_keeps_formula_like_text_literal_and_recalculates_dependants() {
+    let mut book = Workbook::new();
+    set(&mut book, "A1", "Straße");
+    set(&mut book, "A2", "'=sum(1;2)");
+    set(&mut book, "A3", "8");
+    set(&mut book, "B1", "=LEN(A1)");
+    let area = ar("A1:B4");
+    assert_eq!(book.change_case(area,0).unwrap(), 2);
+    assert_eq!(show(&book,"A1"), "STRASSE");
+    assert_eq!(show(&book,"A2"), "=SUM(1;2)");
+    assert!(!is_formula(&book,"A2"));
+    assert_eq!(show(&book,"A3"), "8");
+    assert_eq!(show(&book,"B1"), "7");
+    assert_eq!(book.change_case(area,0).unwrap(), 0);
+    book.undo().unwrap();
+    assert_eq!(show(&book,"B1"), "6");
+    book.redo().unwrap();
+    assert_eq!(show(&book,"B1"), "7");
+    assert!(book.change_case(area,99).is_err());
+    set(&mut book,"A1","Mixed");
+    assert_eq!(book.change_case(ar("A1:A2"),2).unwrap(), 2);
+    assert_eq!(show(&book,"A1"),"mIXED");
+    set(&mut book,"A2",&"ß".repeat(16_384));
+    assert!(book.change_case(area,0).is_err());
+    assert_eq!(show(&book,"A1"),"mIXED");
+}

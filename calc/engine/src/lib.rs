@@ -1251,6 +1251,7 @@ pub unsafe extern "C" fn wb_visible_move(phase:u32,source:u32,r1:u32,c1:u32,r2:u
 
 enum Proposal<'a> {
     Replace(Area,&'a str,&'a str,u32),
+    Case(Area,u32),
     Move(u32,u32,u32,u32,u32),
     Special(Box<Workbook>),
 }
@@ -1301,7 +1302,15 @@ fn check_paste_inputs(sheet:u32,row:u32,col:u32,last:Option<u32>,data:&str,
         let target=u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?;
         let preview=match proposal {
             Some(Proposal::Replace(area,needle,value,options))=>{
-                let flags=wb.check_replacements(area,needle,value,options,&checks)?;
+                let updates=wb.replacement_updates(area,needle,value,options)?;
+                let flags=wb.check_text_updates(area,updates,&checks)?;
+                let count=flags.len();
+                out(flags);
+                return Ok(count);
+            }
+            Some(Proposal::Case(area,mode))=>{
+                let updates=wb.case_updates(area,mode)?;
+                let flags=wb.check_text_updates(area,updates,&checks)?;
                 let count=flags.len();
                 out(flags);
                 return Ok(count);
@@ -2311,17 +2320,43 @@ pub unsafe extern "C" fn wb_replacement_preview(sheet:u32,r1:u32,c1:u32,r2:u32,c
     }
     count_or_error(WB.with(|w|{
         let updates=w.borrow().replacement_updates(a,needle,value,options)?;
-        let mut data=String::from("[");
-        for (i,(r,c,text)) in updates.iter().enumerate() {
-            if i>0 {data.push(',');}
-            data.push_str(&format!("[{r},{c},"));
-            json_string(text,&mut data);
-            data.push(']');
-            if data.len()>16<<20 {return Err("Choose a smaller scope for validated replacements.".into());}
-        }
+        text_preview(&updates)
+    }))
+}
+
+fn text_preview(updates:&[(u32,u32,String)]) -> Result<usize,String> {
+    let mut data=String::from("[");
+    for (i,(r,c,text)) in updates.iter().enumerate() {
+        if i>0 {data.push(',');}
+        data.push_str(&format!("[{r},{c},"));
+        json_string(text,&mut data);
         data.push(']');
-        out(data.into_bytes());
-        Ok(updates.len())
+        if data.len()>16<<20 {return Err("Choose a smaller scope for validated replacements.".into());}
+    }
+    data.push(']');
+    out(data.into_bytes());
+    Ok(updates.len())
+}
+
+/// Prepare literal case changes, or validate the complete proposed edit.
+/// # Safety
+/// The optional validation data must be len readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_case_preview(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,mode:u32,
+    ptr:*const u8,len:usize)->i32 {
+    let target=area(sheet,r1,c1,r2,c2);
+    if len>0 {
+        return check_paste_inputs(sheet,r1,c1,None,input(ptr,len),Some(Proposal::Case(target,mode)));
+    }
+    count_or_error(WB.with(|w|text_preview(&w.borrow().case_updates(target,mode)?)))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_change_case(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,mode:u32)->i32 {
+    count_or_error(WB.with(|w|{
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.change_case(area(sheet,r1,c1,r2,c2),mode)
     }))
 }
 

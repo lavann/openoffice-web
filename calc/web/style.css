@@ -630,6 +630,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #findForm > p:not(.form-error) { color: #55675f; }
 @media (max-width: 550px) { #findDialog { margin: auto; } }
 
+#caseDialog { width:min(460px,94vw); }
+#caseDialog label { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+#caseMode { flex:1; }
 #splitColumn { min-height: 15px; border: 0; padding: 0 4px; font-size: 12px; font-weight: 550; color: #196247; background: transparent; }
 #splitColumn:hover { text-decoration: underline; }
 #splitDialog, #textImport { width: min(780px, 94vw); }
@@ -637,9 +640,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .text-settings { display: flex; flex-wrap: wrap; gap: 12px; }
 .text-settings label { display: grid; gap: 5px; flex: 1 1 130px; min-width: 0; }
 .text-grid { overflow: auto; max-height: 42vh; }
-#splitPreview, #textPreview { border-collapse: collapse; min-width: 100%; }
-#splitPreview td, #splitPreview th, #textPreview td, #textPreview th { border: 1px solid #d6e0d9; padding: 7px; text-align: left; max-width: 280px; overflow-wrap: anywhere; white-space: pre-wrap; }
-#splitPreview th, #textPreview th { background: #eaf2ed; }
+#casePreview, #splitPreview, #textPreview { border-collapse: collapse; min-width: 100%; }
+#casePreview td, #casePreview th, #splitPreview td, #splitPreview th, #textPreview td, #textPreview th { border: 1px solid #d6e0d9; padding: 7px; text-align: left; max-width: 280px; overflow-wrap: anywhere; white-space: pre-wrap; }
+#casePreview th, #splitPreview th, #textPreview th { background: #eaf2ed; }
 #textPreview th select { width: 100%; min-width: 84px; }
 
 #sheetPrint { width: min(900px, 96vw); }

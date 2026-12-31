@@ -69,6 +69,18 @@ to one million populated cells, 255 worksheets, 128 MiB per sheet and
 160 MiB of worksheet XML. Protected and scenario sheets require ODS.
 An XLSX file opened here still becomes a separate ODS working copy.
 
+## Change text case
+
+Select cells and choose **Data → Case…**. Preview uppercase, lowercase or
+toggle case, then choose **Change case**. Only literal text changes.
+The selection includes hidden rows. Text beginning with an equals sign
+stays text. Existing formula results recalculate. One Undo restores the
+previous wording.
+
+The conversion uses Unicode casing rules without a language preference.
+Language-specific exceptions can differ. Use an unprotected sheet and up
+to 100,000 changed cells. A Stop validation failure cancels the batch.
+
 ## Split text into columns
 
 Select one column of text. Choose **Data → Split…** and pick a comma,
