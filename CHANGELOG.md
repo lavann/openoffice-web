@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Check grouped typing against [live lists and named ranges](calc/README.md#type-across-sheets), including lists that recalculate during an edit.
 - Check every worksheet’s [list of allowed entries](calc/README.md#type-across-sheets) before committing a grouped edit.
 - Check whole and decimal Stop rules on [grouped worksheet entries](calc/README.md#type-across-sheets), including after reopening.
 - [Select pivot reports and their source cells](calc/README.md#find-a-worksheet-or-range) from Navigator.

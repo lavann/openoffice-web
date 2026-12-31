@@ -452,7 +452,11 @@ for other rules or for entering formulas into validated cells.
 For a list, enter a choice allowed by **all** selected worksheets. If the
 first list allows North and Blue and the second allows South and Blue,
 typing Blue updates both. Punctuation inside a quoted choice is preserved.
-Lists that depend on another cell range still require individual edits.
+Fixed cell ranges and workbook names work too. Calc checks lists against a
+temporary copy with all proposed entries applied. The combined check
+supports up to 250,000 populated cells and 250,000 formula records.
+Edit separately when a list includes a destination or uses relative
+addresses.
 
 ### Fill sheets from a source range
 

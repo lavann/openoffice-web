@@ -8760,3 +8760,41 @@ fn grouped_entry_never_interprets_a_nonliteral_list_as_a_label() {
         assert!(w.cell(1,0,0).is_none());
     }
 }
+
+#[test]
+fn group_range_lists_use_the_proposed_values_and_keep_the_current_group_on_rejection() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(2,"").unwrap();
+    set(&mut wb,"A1","Base");
+    set(&mut wb,"B1",r#"=IF(A1="Green";"Red";"Green")"#);
+    set(&mut wb,"B2","Blue");
+    wb.set_validation(Area{sheet:2,..ar("A1:A1")},"cell-content-is-in-list([$Sheet1.$B$1:.$B$2])").unwrap();
+    let mut imported=ods::load(&ods::save(&wb)).unwrap().wb;
+    for w in [&mut wb,&mut imported] {
+        assert_eq!(show(w,"B1"),"Green");
+        assert!(w.set_group_input(&[0,1,2],0,0,"Green").is_err());
+        assert_eq!(show(w,"A1"),"Base");
+        assert!(w.cell(2,0,0).is_none());
+        w.set_group_input(&[0,1,2],0,0,"Blue").unwrap();
+        assert_eq!(w.input_text(2,0,0),"Blue");
+        w.undo().unwrap();
+        assert_eq!(show(w,"A1"),"Base");
+        w.redo().unwrap();
+        assert_eq!(show(w,"A1"),"Blue");
+    }
+}
+
+#[test]
+fn grouped_list_validation_tracks_named_ranges_but_refuses_self_assignment() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(1,"").unwrap();
+    set(&mut wb,"B1","Oslo");
+    wb.set_range_name("Cities",Some(ar("B1:B2"))).unwrap();
+    wb.set_validation(Area{sheet:1,..ar("A1:A1")},"cell-content-is-in-list(Cities)").unwrap();
+    wb.set_group_input(&[0,1],0,0,"Oslo").unwrap();
+    set(&mut wb,"B1","York");
+    assert!(wb.set_group_input(&[0,1],0,0,"Oslo").is_err());
+    wb.set_group_input(&[0,1],0,0,"York").unwrap();
+    wb.set_range_name("Cities",Some(ar("A1:A2"))).unwrap();
+    assert!(wb.set_group_input(&[0,1],0,0,"York").is_err());
+}
