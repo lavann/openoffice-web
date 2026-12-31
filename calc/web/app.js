@@ -4560,7 +4560,9 @@
           for (let r=start;r<start+count;r++) {
             if (!filters.every(p=>pageKey(cells.get(r*MAX_COL+p.index))===p.selected)) continue;
             if (!matches(y.item,rowFields,cells,r) || !matches(x.item,colFields,cells,r)) continue;
-            yield names.map((_,i)=>part(cells,r,input.c+i));
+            const record=names.map((_,i)=>part(cells,r,input.c+i));
+            record.sourceRow=r;
+            yield record;
           }
         }
       };
@@ -4616,6 +4618,15 @@
       const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
       const detail={row:sel.r-view.r,col:sel.c-view.c,columns:[],matches:()=>true,preselected:true};
       say('Checking the pivot against the current source…');
+      if (!info.sheets[input.source].scenario) {
+        detail.sourceName=info.sheets[input.source].name;
+        detail.openRow=async r=>{
+          if (!current()) return;
+          await jumpToName({source:input.source,r,c:input.c,width:input.width,height:1});
+          if (sheet===input.source && documentVersion===version)
+            say('Selected '+detail.sourceName+' row '+(r+1)+' for '+pivot.name+'.');
+        };
+      }
       const expected=await measureReport({...pivot,measures},input,current,detail);
       if (!current() || !expected) return;
       const valid=await confirmPivotGrid(view,expected,current);

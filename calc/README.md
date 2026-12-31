@@ -630,6 +630,11 @@ refresh it first. Layouts that do not match the calculated grid are
 excluded. The source list shows all records matching the group, including
 records with blank measure values.
 
+Select a **Source row** number to go to the original record. Its number
+is the worksheet row even when a page filter has skipped other rows.
+**Go to** returns to the selected pivot. The row numbers are navigation
+controls and are omitted from the exported data.
+
 In **Analyse**, choose a row group, pivot column and value field. Select
 an underlined amount to inspect the underlying records in source order.
 Active filters and page selections apply. Choose **Save details as ODS** for

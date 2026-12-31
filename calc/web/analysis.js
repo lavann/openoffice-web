@@ -209,6 +209,11 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
   const draw = () => {
     data.replaceChildren();
     const header=data.insertRow();
+    if (detail.openRow) {
+      const th=document.createElement('th');
+      th.textContent='Source row';
+      header.append(th);
+    }
     for (const label of headings) {
       const cell=document.createElement('th');
       cell.textContent=label;
@@ -216,6 +221,22 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
     }
     for (const fields of records.slice(current,current+100)) {
       const tr=data.insertRow();
+      if (detail.openRow) {
+        const th=document.createElement('th'), button=document.createElement('button');
+        th.scope='row';
+        button.type='button';
+        button.textContent=String(fields.sourceRow+1);
+        const title=detail.sourceName+' row '+button.textContent;
+        button.setAttribute('aria-label','Go to '+title);
+        button.title='Go to '+title;
+        button.onclick=()=>{
+          if (!isCurrent()) return;
+          panel.close();
+          detail.openRow(fields.sourceRow);
+        };
+        th.append(button);
+        tr.append(th);
+      }
       for (const field of fields) tr.insertCell().textContent=field.text;
     }
     $('detailPrev').disabled=current===0;

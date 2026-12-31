@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-vFnRAgtyhiROfskgbHKeadZ40r0lIv1DWP4gjCmFrps=' 'wasm-unsafe-eval'; style-src 'sha256-bdrmokWe255sK3MIZKV4OyryJsNrOxb/V7SRKyflPXw='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-w0InXGPuUCm+otBoMjD78JLf9Y0mOvwHHHcEoL7sa/k=' 'wasm-unsafe-eval'; style-src 'sha256-Ixg5thciedbKlUsiYppHQjzjNz0iJ+b12eGCs1mfTOs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -658,6 +658,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #detailClose { margin-right:auto; }
 #detailRows { width:100%; border-collapse:collapse; }
 #detailRows :is(td,th) { border:1px solid #d6e0d9; padding:6px 9px; text-align:left; }
+#detailRows th[scope=row] { position:static; padding:2px; text-align:center; }
+#detailRows th[scope=row] button { min-width:3.2em; padding:3px 7px; }
 #detailRows th { background:#e5f1eb; position:sticky; top:0; }
 
 #recoveryList { padding: 0; list-style: none; }
@@ -3678,6 +3680,11 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
   const draw = () => {
     data.replaceChildren();
     const header=data.insertRow();
+    if (detail.openRow) {
+      const th=document.createElement('th');
+      th.textContent='Source row';
+      header.append(th);
+    }
     for (const label of headings) {
       const cell=document.createElement('th');
       cell.textContent=label;
@@ -3685,6 +3692,22 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
     }
     for (const fields of records.slice(current,current+100)) {
       const tr=data.insertRow();
+      if (detail.openRow) {
+        const th=document.createElement('th'), button=document.createElement('button');
+        th.scope='row';
+        button.type='button';
+        button.textContent=String(fields.sourceRow+1);
+        const title=detail.sourceName+' row '+button.textContent;
+        button.setAttribute('aria-label','Go to '+title);
+        button.title='Go to '+title;
+        button.onclick=()=>{
+          if (!isCurrent()) return;
+          panel.close();
+          detail.openRow(fields.sourceRow);
+        };
+        th.append(button);
+        tr.append(th);
+      }
       for (const field of fields) tr.insertCell().textContent=field.text;
     }
     $('detailPrev').disabled=current===0;
@@ -9028,7 +9051,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           for (let r=start;r<start+count;r++) {
             if (!filters.every(p=>pageKey(cells.get(r*MAX_COL+p.index))===p.selected)) continue;
             if (!matches(y.item,rowFields,cells,r) || !matches(x.item,colFields,cells,r)) continue;
-            yield names.map((_,i)=>part(cells,r,input.c+i));
+            const record=names.map((_,i)=>part(cells,r,input.c+i));
+            record.sourceRow=r;
+            yield record;
           }
         }
       };
@@ -9084,6 +9109,15 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
       const detail={row:sel.r-view.r,col:sel.c-view.c,columns:[],matches:()=>true,preselected:true};
       say('Checking the pivot against the current source…');
+      if (!info.sheets[input.source].scenario) {
+        detail.sourceName=info.sheets[input.source].name;
+        detail.openRow=async r=>{
+          if (!current()) return;
+          await jumpToName({source:input.source,r,c:input.c,width:input.width,height:1});
+          if (sheet===input.source && documentVersion===version)
+            say('Selected '+detail.sourceName+' row '+(r+1)+' for '+pivot.name+'.');
+        };
+      }
       const expected=await measureReport({...pivot,measures},input,current,detail);
       if (!current() || !expected) return;
       const valid=await confirmPivotGrid(view,expected,current);

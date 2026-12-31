@@ -651,6 +651,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #detailClose { margin-right:auto; }
 #detailRows { width:100%; border-collapse:collapse; }
 #detailRows :is(td,th) { border:1px solid #d6e0d9; padding:6px 9px; text-align:left; }
+#detailRows th[scope=row] { position:static; padding:2px; text-align:center; }
+#detailRows th[scope=row] button { min-width:3.2em; padding:3px 7px; }
 #detailRows th { background:#e5f1eb; position:sticky; top:0; }
 
 #recoveryList { padding: 0; list-style: none; }
