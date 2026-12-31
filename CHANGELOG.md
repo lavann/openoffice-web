@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - Shift local validation lists from each saved base cell for grouped entry and sheet fills. Preserve fixed rows and columns.
+- Include worksheet headers and footers in a single-sheet PDF, with sheet names, page numbers and total page counts.
 - Edit six worksheet header and footer areas and save dynamic sheet names, page numbers and page counts in ODS.
 - Show manual page breaks in the worksheet and announce their row and column boundaries in the active cell description.
 - Check text length across selected sheets when typing and when filling values into cells with Stop rules.

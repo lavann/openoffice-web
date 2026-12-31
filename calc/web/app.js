@@ -7370,6 +7370,12 @@
     $('pdfForm').reset();
     const indices=$('printScope').value==='selection' ? [sheet] :
       Array.from($('printSheets').querySelectorAll('input:checked'),input=>Number(input.value));
+    const areas=indices.length===1 && sheetBands(indices[0]);
+    $('pdfBandsLabel').hidden=!areas || !areas.some(Boolean);
+    $('pdfBands').onchange=()=>{
+      $('pdfLabels').disabled=$('pdfNumbers').disabled=$('pdfBands').checked;
+    };
+    $('pdfBands').onchange();
     const page=indices.length===1 && sheetPageSetup(indices[0]);
     const use=$('useSheetPaper'), label=$('sheetPaperSummary');
     use.hidden=!page?.supported;
@@ -7399,6 +7405,13 @@
       pages:$('pdfPages').value,grid:$('pdfGrid').checked,labels:$('pdfLabels').checked,
       numbers:$('pdfNumbers').checked,scale:$('pdfScale').valueAsNumber,
       margins:['Left','Right','Top','Bottom'].map(key=>$('pdf'+key).valueAsNumber)};
+    if ($('pdfBands').checked && !$('pdfBandsLabel').hidden) {
+      const target=$('printScope').value==='selection'?sheet:
+        Number($('printSheets').querySelector('input:checked').value);
+      options.bands=sheetBands(target);
+      options.sheetName=info.sheets[target].name;
+      options.labels=options.numbers=false;
+    }
     if (exportPreview(options,$('pdfApply'),$('pdfIssue'))) $('pdfDialog').close();
   };
   $('printNow').onclick = () => window.print();

@@ -392,8 +392,12 @@ Choose **Print → Headers and footers** to edit the left, centre and
 right areas of the current sheet. Put the cursor in an area, then
 insert a sheet name, page number or page count. For example, enter
 **Page {page} of {pages}**. Save in ODS and print in OpenOffice to
-resolve the fields. Blank all three areas to turn a header or footer
-off. The editor preserves unsupported rich content and alternate pages
+resolve the fields. For a single worksheet, choose **PDF options →
+Worksheet headers and footers** to use those areas in place of standard
+labels and numbers. Page fields use the original document order and
+total even if you export a subset. Overlapping areas stop the download
+so you can adjust the layout. Blank all three areas to turn a header or
+footer off. The editor preserves unsupported rich content and alternate pages
 by leaving those layouts read-only. The worksheet preview omits these
 areas.
 
