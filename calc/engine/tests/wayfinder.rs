@@ -8193,3 +8193,25 @@ fn trace_levels_reach_formula_members_of_a_large_range_and_stop_at_a_cycle() {
     set(&mut wb,"A1","=C1");
     assert_eq!(wb.trace_levels(0,0,2,false,32).0.len(),3);
 }
+
+#[test]
+fn paired_kana_conversion_preserves_other_scripts_and_dependants() {
+    let mut book=Workbook::new();
+    set(&mut book,"A1","ヴァイオリン ッヵヶヽヾヿー");
+    set(&mut book,"A2","ｶﾅ 漢字 12 abc 😀 ヷヸヹヺ");
+    set(&mut book,"A3","55");
+    set(&mut book,"A4","=A1");
+    let range=ar("A1:A4");
+    assert_eq!(book.change_case(range,5).unwrap(),1);
+    assert_eq!(show(&book,"A1"),"ゔぁいおりん っゕゖゝゞゟー");
+    assert_eq!(show(&book,"A2"),"ｶﾅ 漢字 12 abc 😀 ヷヸヹヺ");
+    assert_eq!(show(&book,"A3"),"55");
+    assert!(is_formula(&book,"A4"));
+    assert_eq!(show(&book,"A4"),show(&book,"A1"));
+    book.undo().unwrap();
+    assert_eq!(show(&book,"A1"),"ヴァイオリン ッヵヶヽヾヿー");
+    book.redo().unwrap();
+    let mut reopened=ods::load(&ods::save(&book)).unwrap().wb;
+    reopened.change_case(range,6).unwrap();
+    assert_eq!(show(&reopened,"A4"),"ヴァイオリン ッヵヶヽヾヿー");
+}

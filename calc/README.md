@@ -106,6 +106,14 @@ to one million populated cells, 255 worksheets, 128 MiB per sheet and
 160 MiB of worksheet XML. Protected and scenario sheets require ODS.
 An XLSX file opened here still becomes a separate ODS working copy.
 
+## Convert hiragana and katakana
+
+Select text cells and choose **Cells → Case → Hiragana** or **Katakana**.
+For example, **ネコといぬ** becomes **ねこといぬ** or **ネコトイヌ**.
+Check the preview before applying. Half-width kana and unpaired characters
+are left unchanged. This changes the script of paired letters without
+translating the words. Numbers and formulas are preserved.
+
 ## Change text case
 
 Select cells and choose **Data → Case…**. Preview uppercase, lowercase,

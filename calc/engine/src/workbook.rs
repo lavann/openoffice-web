@@ -3430,7 +3430,7 @@ impl Workbook {
     pub(crate) fn case_updates(&self, area: Area, mode: u32) -> Result<Vec<(u32,u32,String)>, String> {
         self.check_editable(area.sheet, area.r1, area.c1)?;
         self.check_editable(area.sheet, area.r2, area.c2)?;
-        if mode > 4 || area.r1 > area.r2 || area.c1 > area.c2 {
+        if mode > 6 || area.r1 > area.r2 || area.c1 > area.c2 {
             return Err("Choose a case and a valid cell range.".into());
         }
         let mut updates = Vec::new();
@@ -3445,6 +3445,17 @@ impl Workbook {
                     0 => old.to_uppercase(),
                     1 => old.to_lowercase(),
                     3 => capitalized_text(old, true),
+                    // The two syllabaries have aligned Unicode blocks. Keep
+                    // unpaired letters, combining marks and half-width text.
+                    5 | 6 => old.chars().map(|ch| {
+                        let n = ch as u32;
+                        let converted = match (mode, n) {
+                            (5, 0x30a1..=0x30f6 | 0x30fd..=0x30ff) => n - 0x60,
+                            (6, 0x3041..=0x3096 | 0x309d..=0x309f) => n + 0x60,
+                            _ => n,
+                        };
+                        char::from_u32(converted).unwrap_or(ch)
+                    }).collect(),
                     4 => capitalized_text(old, false),
                     _ => {
                         let mut text = String::with_capacity(old.len());
