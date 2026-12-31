@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Paste a list of names](calc/README.md#paste-a-list-of-names)
+  with absolute addresses as text. Check the destination before committing.
 - [Insert a name in a formula](calc/README.md#insert-a-name-in-a-formula)
   at the cursor with a searchable list and address preview.
 - [Create names from headings](calc/README.md#create-names-from-headings)

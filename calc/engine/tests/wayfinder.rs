@@ -8054,3 +8054,40 @@ fn headings_on_other_edges_and_collisions_are_checked_before_writes() {
     assert!(wb.heading_names(ar("B2:B2"),1).is_err());
     assert!(wb.heading_names(ar("C1:D3"),0).is_err());
 }
+
+#[test]
+fn paste_name_list_quotes_addresses_without_creating_executable_formulas() {
+    let mut wb=Workbook::new();
+    wb.rename_sheet(0,"O'Brien Ltd").unwrap();
+    wb.set_range_name("Units",Some(ar("A2:A6"))).unwrap();
+    wb.set_range_name("PriceEach",Some(ar("B4:B4"))).unwrap();
+    set(&mut wb,"G1","=COUNTA(C1:C2)");
+    wb.paste_name_list(0,0,2).unwrap();
+    assert_eq!(show(&wb,"C1"),"PriceEach");
+    assert_eq!(show(&wb,"D1"),"=$'O''Brien Ltd'.$B$4");
+    assert_eq!(show(&wb,"G1"),"2");
+    assert!(!is_formula(&wb,"D2"));
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"G1"),"0");
+    wb.redo().unwrap();
+    let again=ods::load(&ods::save(&wb)).unwrap().wb;
+    assert_eq!(show(&again,"D2"),"=$'O''Brien Ltd'.$A$2:$A$6");
+    assert!(!is_formula(&again,"D2"));
+}
+
+#[test]
+fn paste_name_list_preflights_all_rows_and_both_columns() {
+    let mut wb=Workbook::new();
+    wb.set_range_name("Units",Some(ar("A1:A2"))).unwrap();
+    wb.set_range_name("YearsTable",Some(ar("A3:A4"))).unwrap();
+    set(&mut wb,"C2","old");
+    wb.comment(0,1,4,"Keep").unwrap();
+    wb.set_validation(ar("G2:G2"),"cell-content-is-between(1,10)").unwrap();
+    let before=wb.history();
+    for (r,c) in [(0,1),(0,3),(0,5),(0,1023),(1048575,1)] {
+        assert!(wb.paste_name_list(0,r,c).is_err());
+    }
+    assert_eq!(wb.history(),before);
+    assert_eq!(show(&wb,"B1"),"");
+    assert_eq!(show(&wb,"C2"),"old");
+}

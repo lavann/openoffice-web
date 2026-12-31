@@ -1335,6 +1335,14 @@ argument first to replace just that argument.
 Outside the editor, choose **Named ranges → Insert name** to start a
 formula. Cancel leaves the cell unchanged.
 
+## Paste a list of names
+
+Select a blank starting cell and choose **Ctrl+F3 → Paste list**.
+Check the destination, then choose **Paste list**. You get one row for
+each supported workbook name. The second column contains an absolute
+address stored as text. The addresses do not run as formulas or update
+if a name later moves. Undo removes the complete list.
+
 ## Named ranges
 
 Select cells, press Ctrl+F3 or choose the arrow beside the address box.

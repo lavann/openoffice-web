@@ -2250,6 +2250,32 @@
     // A new control may already have received the next keystroke.
     if (document.activeElement === document.body) scroller.focus();
   };
+  const nameListDialog = $('nameListDialog');
+  $('pasteNameList').onclick = () => {
+    const owner = sheet, { r, c } = sel, version = documentVersion;
+    const count = info.namedRanges?.length ?? 0;
+    const apply = $('nameListApply'), issue = $('nameListIssue');
+    rangeDialog.close();
+    issue.textContent = !count ? 'Define a workbook name first.' :
+      count > 10000 || c + 2 > MAX_COL || r + count > MAX_ROW ? 'Choose room for two columns and up to 10,000 names.' : '';
+    apply.disabled = !!issue.textContent;
+    $('nameListDestination').textContent = issue.textContent ? '' :
+      int(count) + (count === 1 ? ' name in ' : ' names in ') + traceAddress([owner,r,c,r+count-1,c+1]);
+    $('nameListForm').onsubmit = async event => {
+      event.preventDefault();
+      if (apply.disabled || version !== documentVersion || owner !== sheet) return;
+      apply.disabled = true;
+      const reply = await call('wb_paste_name_list',owner,r,c);
+      if (reply.result < 0) { issue.textContent = reply.text; return; }
+      nameListDialog.close();
+      await refresh();
+      say('Pasted name list. Recalculated ' + int(reply.result) + ' formulas.');
+      scroller.focus();
+    };
+    nameListDialog.showModal();
+    (apply.disabled ? $('nameListCancel') : apply).focus();
+  };
+  $('nameListCancel').onclick = () => nameListDialog.close();
   function insertWorkbookName() {
     if (cellLocked()) return say('This cell is protected. Choose an unlocked input.', true);
     const dialog = $('insertNameDialog'), search = $('insertNameSearch'), list = $('insertNameList');
