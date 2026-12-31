@@ -1693,7 +1693,7 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
                 continue;
             }
             if method=="subtotals" {
-                let mut axis=||ods::subtotal_methods(parts.next().ok_or("Missing subtotal choice.")?);
+                let mut axis=||ods::subtotal_levels(parts.next().ok_or("Missing subtotal choice.")?);
                 subtotals=Some([axis()?,axis()?]);
                 continue;
             }

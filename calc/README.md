@@ -524,6 +524,11 @@ category and sort each category by a selected measure. A deeper category
 is sorted within its own parent. Changing the outer subtotal settings
 keeps the stored intermediate calculations.
 
+To set calculations for an intermediate category, choose **Measures**
+and tick the category by name. Use **Add function** inside its section
+to show several results. Clearing one category leaves the other levels
+alone. The last category on each axis has no children to subtotal.
+
 For saved subtotals within a hierarchy, **Refresh pivot** closes each
 inner group before its parent. Two teams with the same name in different
 areas keep their own totals. Select a subtotal and choose **Source rows**

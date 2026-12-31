@@ -4269,12 +4269,45 @@
     const labels=[$('measureRowLabel'),$('measureColLabel')];
     const sections=[$('rowCalculations'),$('colCalculations')];
     const container=$('measureCalculations');
-    const methods=measureSubtotals(pivot).map(list=>list.length ? [...list] : ['Auto']);
-    const current=measureSubtotals(pivot);
+    const current=axisSubtotals(pivot);
+    const groups=[], methods=[];
+    container.querySelectorAll('[data-subtotal-level]').forEach(node=>node.remove());
+    $('measureLevelLabels').replaceChildren();
+    for (const [axis,fields] of [axes.rows,axes.columns].entries()) {
+      const title=axis?'Column':'Row';
+      labels[axis].hidden=fields.length<2;
+      labels[axis].lastChild.textContent=' Subtotal '+title.toLowerCase()+' groups'+(fields.length>1?' · '+fields[0]:'');
+      for (let level=0;level<fields.length-1;level++) {
+        const label=title+' · '+fields[level];
+        const control=level ? document.createElement('input') : controls[axis];
+        const section=level ? document.createElement('fieldset') : sections[axis];
+        if (level) {
+          const holder=document.createElement('label');
+          control.type='checkbox';
+          control.id='subtotalLevel'+axis+'-'+level;
+          holder.append(control,' Subtotal '+label);
+          $('measureLevelLabels').append(holder);
+          section.dataset.subtotalLevel=control.id;
+          section.append(document.createElement('legend'));
+          container.append(section);
+        }
+        section.querySelector('legend').textContent=label;
+        const list=current[axis][level];
+        const index=groups.length;
+        groups.push({axis,level,control,section,title:level?label:title});
+        methods.push(list.length?[...list]:['Auto']);
+        control.checked=!!list.length;
+        control.onchange=()=>render(index);
+      }
+      if (fields.length<2) {
+        controls[axis].checked=false;
+        sections[axis].hidden=true;
+      }
+    }
     function render(i,focus=-1) {
-      const section=sections[i], list=methods[i], title=i?'Column':'Row';
-      section.hidden=!controls[i].checked;
-      container.hidden=controls.every(control=>!control.checked);
+      const {section,control,title}=groups[i], list=methods[i];
+      section.hidden=!control.checked;
+      container.hidden=groups.every(group=>!group.control.checked);
       section.replaceChildren(section.querySelector('legend'));
       if (section.hidden) return;
       const button=(caption,name,fn)=>{
@@ -4318,26 +4351,21 @@
       section.append(add);
       if (focus>=0) section.querySelectorAll('select')[focus]?.focus();
     }
-    [axes.rows,axes.columns].forEach((fields,i)=>{
-      labels[i].hidden=fields.length<2;
-      controls[i].checked=fields.length>1 && current[i].length>0;
-      controls[i].onchange=()=>render(i);
-      render(i);
-    });
-    return ()=>controls.map((control,i)=>control.checked ? methods[i].slice() : []);
-  }
-
-  function measureSubtotals(pivot) {
-    if (pivot.measureSubtotals) return pivot.measureSubtotals.map(item=>
-      Array.isArray(item) ? item.map(method=>subtotalCodes[method] || method) : item ? ['Auto'] : []);
-    return [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map(axis=>
-      axis?.length>1 ? pivot.fieldSubtotals?.get(axis[0]) || [] : []);
+    container.hidden=true;
+    groups.forEach((_,i)=>render(i));
+    return ()=>{
+      const result=[[],[]];
+      groups.forEach(({axis,control},i)=>result[axis].push(control.checked ? methods[i].slice() : []));
+      return result;
+    };
   }
 
   function axisSubtotals(pivot) {
-    const first=measureSubtotals(pivot);
     return [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map((fields,axis)=>
-      (fields || []).slice(0,-1).map((name,i)=>i ? pivot.fieldSubtotals?.get(name) || [] : first[axis]));
+      (fields || []).slice(0,-1).map((name,level)=>{
+        const edited=pivot.measureSubtotals?.[axis]?.[level];
+        return edited ? edited.map(code=>subtotalCodes[code] || code) : pivot.fieldSubtotals?.get(name) || [];
+      }));
   }
 
   function samePrefix(a,b,length) {
@@ -9363,7 +9391,8 @@
         measureRows.inert=measureAxis.disabled=add.disabled=pageField.disabled=pageItem.disabled=true;
         try {
           const subtotals=readSubtotals();
-          const encoded=subtotals.map(list=>list.map(method=>subtotalChoices.find(([,name])=>name===method)[0]).join(','));
+          const encoded=subtotals.map(levels=>levels.map(list=>
+            list.map(method=>subtotalChoices.find(([,name])=>name===method)[0]).join(',')).join('|'));
           const sorting=sorts.map(control=>{
             const choice=control?.value;
             if (!choice) return 0;
