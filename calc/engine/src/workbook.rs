@@ -824,6 +824,7 @@ pub(crate) enum ImportedFilter {
 
 #[derive(Clone)]
 pub struct GridFilter {
+    pub buttons: bool,
     pub start: u32,
     pub matches: Vec<bool>,
     pub active: bool,
@@ -4629,6 +4630,20 @@ impl Workbook {
         Ok(self.recalc_subtotals())
     }
 
+    pub fn set_filter_buttons(&mut self,sheet:u16,visible:bool)->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let filter=self.grid_filters.get_mut(&sheet).filter(|f|f.active && f.criteria.is_some())
+            .ok_or("Choose a table with an active grid filter.")?;
+        if filter.buttons==visible {return Ok(0);}
+        let before=Some(filter.clone());
+        filter.buttons=visible;
+        filter.modified=true;
+        self.undo.push(Step::Filter{sheet,before});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(1)
+    }
+
     pub fn set_grid_filter(&mut self, sheet: u16, start: u32, matches: Vec<bool>) -> Result<usize, String> {
         self.change_grid_filter(sheet, start, matches, None, None)
     }
@@ -4703,8 +4718,12 @@ impl Workbook {
                     filter.detached.clone()
                 }
             });
+            let buttons=current.filter(|f| f.active && f.start==start && f.matches.len()==matches.len()
+                && f.criteria.as_ref().zip(criteria.as_ref()).is_some_and(|(a,b)|
+                    a.first_col==b.first_col && a.last_col==b.last_col))
+                .is_none_or(|f|f.buttons);
             self.grid_filters.insert(sheet, GridFilter {
-                start, matches, active: true, criteria, original_rows, imported, detached, modified: true,
+                start, matches, buttons, active: true, criteria, original_rows, imported, detached, modified: true,
             })
         };
         self.undo.push(Step::Filter { sheet, before });

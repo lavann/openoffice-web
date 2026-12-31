@@ -868,6 +868,9 @@
     pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.title || 'Pivot ' + (index + 1), String(index))));
     pivotMenu.hidden = pivots.length < 2;
     pivotMenu.value = String(Number(selectedPivot) < pivots.length ? Number(selectedPivot) : 0);
+    $('filterButtons').hidden=!activeAutoFilter();
+    $('filterButtons').disabled=info.sheets[sheet].protected;
+    $('filterButtons').textContent=info.sheets[sheet].filterButtonsHidden?'Show filter buttons':'Hide filter buttons';
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
     if (info.autoFilterBlocked) say('Automatic filter refresh kept the previous output. Check the saved destination.', true);
@@ -1608,7 +1611,7 @@
         ctx.strokeStyle = referencePick ? '#933ca3' : handleDrag ? '#196247' : '#1a73e8';
         ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
       }
-      const filter=activeAutoFilter();
+      const filter=!info.sheets[sheet].filterButtonsHidden && activeAutoFilter();
       if (filter && filter[1]-1>=rr.begin && filter[1]-1<rr.end) {
         const y=yAt(filter[1]-1);
         for (let c=Math.max(cc.begin,filter[4][0]);c<=Math.min(cc.end-1,filter[4][1]);c++) {
@@ -4854,7 +4857,7 @@
   }
   function autoHeading(r,c) {
     const filter=activeAutoFilter();
-    return filter && r===filter[1]-1 && c>=filter[4][0] && c<=filter[4][1] && !info.sheets[sheet].protected;
+    return filter && !info.sheets[sheet].filterButtonsHidden && r===filter[1]-1 && c>=filter[4][0] && c<=filter[4][1] && !info.sheets[sheet].protected;
   }
   async function openAutoFilter() {
     const version=documentVersion, owner=sheet;
@@ -4954,6 +4957,12 @@
     column.focus();
     await load();
   }
+  $('filterButtons').onclick=async()=>{
+    await finishEdit();
+    if (!activeAutoFilter() || info.sheets[sheet].protected) return;
+    const show=!!info.sheets[sheet].filterButtonsHidden;
+    await run(show?'Showed filter buttons':'Hid filter buttons',()=>call('wb_filter_buttons',sheet,Number(show)));
+  };
   $('autoFilter').onclick=openAutoFilter;
 
   async function analyse(preset = null, refreshOutput = false) {

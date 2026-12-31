@@ -1990,6 +1990,9 @@ that a function has no solution.
   opens the picker again. Choose **All rows** to remove the filter.
   Use Analyse for multiple conditions.
 
+  **Hide filter buttons** removes the header controls while keeping the
+  conditions and hidden rows. Use **Show filter buttons** to restore
+  them. The setting travels with the active filter in ODS.
   **Clear grid filter** restores filtered rows. Copying skips filtered rows.
 - **Remember destination on save** retains a copied filter’s settings.
   **Refresh filter output** reapplies them. **Unique rows only** compares

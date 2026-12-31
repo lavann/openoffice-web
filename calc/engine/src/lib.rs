@@ -531,6 +531,9 @@ pub extern "C" fn wb_info() {
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if wb.grid_filters.get(&(i as u16)).is_some_and(|f|f.active && !f.buttons) {
+                s.push_str(",\"filterButtonsHidden\":true");
+            }
             if let Some(bands)=&sh.page_bands {
                 s.push_str(",\"pageBands\":[");
                 for (i,region) in bands.iter().enumerate() {
@@ -1664,6 +1667,11 @@ pub extern "C" fn wb_group_rows(sheet: u32, start: u32, end: u32) -> i32 {
 #[no_mangle]
 pub extern "C" fn wb_ungroup_rows(sheet: u32, index: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().ungroup_rows(sheet.min(u16::MAX as u32) as u16, index)))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_filter_buttons(sheet:u32,visible:u32)->i32 {
+    count_or_error(WB.with(|w|w.borrow_mut().set_filter_buttons(sheet.min(u16::MAX as u32) as u16,visible!=0)))
 }
 
 /// # Safety

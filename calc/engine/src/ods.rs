@@ -1650,6 +1650,7 @@ fn load_filter_definitions(xml: &str, wb: &mut Workbook) -> Result<(), String> {
                 }
                 let matches = (area.r1 + 1..=area.r2).map(|row| !wb.filtered_row(sheet, row)).collect();
                 wb.grid_filters.insert(sheet, GridFilter {
+                    buttons:matches!(xml::attr(attrs,"table:display-filter-buttons").as_deref(),Some("true"|"1")),
                     start: area.r1 + 1, matches, active: true,
                     original_rows: Some((area.r1 + 1, area.r2 + 1)),
                     criteria: Some(criteria),
@@ -1780,13 +1781,14 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
     let mut entries = String::new();
     for (&sheet, filter) in filters {
         if let Some(detached) = &filter.detached {
-            imported.push((detached.clone(), String::new()));
+            imported.push((detached.clone(), String::new(),None));
         }
         let Some(criteria) = &filter.criteria else { continue };
         let include = filter.active && filter.start != 0 && criteria.clauses.iter().all(FilterClause::has_criterion)
             && !filter.matches.is_empty();
         if let Some(original) = &filter.imported {
-            imported.push((original.clone(), if include { filter_condition_xml(criteria, None, false, false) } else { String::new() }));
+            imported.push((original.clone(), if include { filter_condition_xml(criteria, None, false, false) }
+                else { String::new() },Some(filter.buttons)));
             continue;
         }
         managed.push(criteria.name.as_str());
@@ -1802,7 +1804,7 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
         entries.push_str("<table:database-range");
         attr("table:name", &criteria.name, &mut entries);
         attr("table:target-range-address", &target, &mut entries);
-        attr("table:display-filter-buttons", "true", &mut entries);
+        attr("table:display-filter-buttons", if filter.buttons {"true"} else {"false"}, &mut entries);
         entries.push('>');
         entries.push_str(&filter_condition_xml(criteria, None, false, false));
         entries.push_str("</table:database-range>");
@@ -1834,10 +1836,17 @@ fn apply_filter_definitions(mut xml: String, wb: &Workbook) -> Result<String, St
                                 Some(name) => ImportedFilter::Named(name.into_owned()),
                                 None => ImportedFilter::Anonymous(index),
                             };
-                            if let Some((_, filter)) = imported.iter().find(|(saved, _)| *saved == origin) {
+                            if let Some((_,filter,buttons)) = imported.iter().find(|(saved,_,_)| *saved==origin) {
                                 if !empty {
-                                    let inner = element_body(header, body, end, false);
-                                    retained.push_str(&header[copied..body]);
+                                    let inner = element_body(header,body,end,false);
+                                    let visible=matches!(xml::attr(attrs,"table:display-filter-buttons").as_deref(),Some("true"|"1"));
+                                    if let Some(show)=buttons.filter(|v| *v!=visible) {
+                                        let offset=attrs.as_ptr() as usize-header.as_ptr() as usize-"<table:database-range".len();
+                                        retained.push_str(&header[copied..offset]);
+                                        start_tag("table:database-range",attrs,&|key|key=="table:display-filter-buttons",&mut retained);
+                                        attr("table:display-filter-buttons",if show {"true"} else {"false"},&mut retained);
+                                        retained.push('>');
+                                    } else {retained.push_str(&header[copied..body]);}
                                     write_database_child(inner, "table:filter", filter, None, &mut retained)?;
                                     retained.push_str(&header[body + inner.len()..end]);
                                     copied = end;
