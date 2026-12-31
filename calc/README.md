@@ -111,6 +111,15 @@ HEX2BIN, HEX2DEC, HEX2OCT, OCT2BIN, OCT2DEC and OCT2HEX. For example,
 `=HEX2DEC("FFFFFFFFFF")` returns −1. Keep leading zeros by quoting
 the digits or specifying the output width, as in `=DEC2BIN(7;6)`.
 
+## Before inserting or deleting rows and columns
+
+If Calc cannot safely update a formula, it names the first affected cell
+and leaves the workbook unchanged. This includes formulas on other sheets.
+Correct the formula first, or remove it if you no longer need it. A deletion
+can still proceed when it removes every unreadable formula. Other safety
+checks still apply. You can save unrelated cell edits without moving rows
+or columns.
+
 ## Insert and delete individual cells
 
 Select a rectangle and choose **Rows → Shift cells**. Insert blank cells

@@ -86,6 +86,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Check row and column changes before editing](calc/README.md#before-inserting-or-deleting-rows-and-columns)
+  so an unreadable formula cannot force you to undo a change at save time.
 - [Validation review](calc/README.md#review-invalid-data) keeps empty messages
   distinct from typed alerts after an ODS save and reopen.
 

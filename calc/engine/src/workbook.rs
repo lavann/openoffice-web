@@ -4248,13 +4248,19 @@ impl Workbook {
 
     // Formulas kept as text because this build cannot read them. Their references cannot
     // be updated when rows or columns move.
-    pub fn unreadable_formulas(&self) -> usize {
-        let unreadable = |e: &Expr| {
+    fn opaque_formulas(&self) -> impl Iterator<Item = &FCell> {
+        self.live_formulas().filter(|fc| {
+            if fc.src.is_some() {
+                return true;
+            }
             let mut found = false;
-            e.walk(&mut |x| found |= matches!(x, Expr::Unsupported(text) if !text.starts_with('{')));
+            fc.expr.walk(&mut |x| found |= matches!(x, Expr::Unsupported(text) if !text.starts_with('{')));
             found
-        };
-        self.live_formulas().filter(|fc| fc.src.is_some() || unreadable(&fc.expr)).count()
+        })
+    }
+
+    pub fn unreadable_formulas(&self) -> usize {
+        self.opaque_formulas().count()
     }
 
     // Recalculates everything after cells have moved. A stored result that did not change
@@ -4311,6 +4317,19 @@ impl Workbook {
                 operations.push(self.checked_line_op(LineOp { sheet:i as u16, ..op })?);
             }
             positions.push((i as u16,ranges));
+        }
+        // save_patched cannot relocate opaque references. Check all sheets
+        // before the first mutation, excluding formulas actually being deleted.
+        if let Some(fc) = self.opaque_formulas().find(|fc| {
+            !operations.iter().any(|change| {
+                !change.insert && change.sheet == fc.sheet
+                    && change.index(if change.rows { fc.row } else { fc.col }).is_none()
+            })
+        }) {
+            return Err(format!(
+                "Cannot update references in {}.{}{} safely. Correct or remove that formula first. Nothing changed.",
+                self.sheets[fc.sheet as usize].name, formula::col_name(fc.col), fc.row + 1
+            ));
         }
         if positions.is_empty() { return Ok(self.apply_line_op(op)); }
         let mut steps = Vec::with_capacity(operations.len()+1);
