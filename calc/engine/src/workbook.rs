@@ -5501,8 +5501,10 @@ impl Workbook {
         // Use the original row offsets for formula adjustment, not their
         // positions in the condensed clipboard text.
         if let Some(rows) = selected.as_deref() {
+            let rules = trial.copied_rules(src, dst, Some(rows))?;
             let notes = trial.copied_notes(src, dst, Some(rows))?;
             trial.copy_range_rows(src, dst, Some(rows))?;
+            trial.apply_transferred_rules(rules);
             trial.apply_transferred_notes(notes);
             trial.finish_edit();
         } else {
@@ -5634,9 +5636,11 @@ impl Workbook {
             }
             matrices.push(a);
         }
+        let rules = self.copied_rules(src, dst, None)?;
         let notes = self.copied_notes(src, dst, None)?;
         if matrices.is_empty() {
             self.copy_range_rows(src, dst, None)?;
+            self.apply_transferred_rules(rules);
             self.apply_transferred_notes(notes);
             return Ok(self.finish_edit());
         }
@@ -5655,6 +5659,7 @@ impl Workbook {
         // The ordinary copy path already adjusts relative and absolute references.
         // Keep one matrix record for each translated block before recalculation.
         self.copy_range_rows(src, dst, None)?;
+        self.apply_transferred_rules(rules);
         self.apply_transferred_notes(notes);
         let previous = self.native_arrays.clone();
         for row in (dst.r1..dst.r1+height).step_by(h as usize) {
@@ -5684,8 +5689,10 @@ impl Workbook {
         if rows.is_empty() {
             return Ok(0);
         }
+        let rules = self.copied_rules(src, dst, Some(&rows))?;
         let notes = self.copied_notes(src, dst, Some(&rows))?;
         self.copy_range_rows(src, dst, Some(&rows))?;
+        self.apply_transferred_rules(rules);
         self.apply_transferred_notes(notes);
         Ok(self.finish_edit())
     }
@@ -6024,6 +6031,48 @@ impl Workbook {
             before.push((key,self.validations.insert(key,rule)));
         }
         if self.tracking {self.shift_history.push(Step::Validation(before));}
+    }
+
+    fn copied_rules(&self, src: Area, dst: Area, selected: Option<&[u32]>)
+        -> Result<FxMap<u64, Rc<ValidationRule>>, String>
+    {
+        let mut changes = FxMap::default();
+        let (Some(from), Some(to)) = (self.sheets.get(src.sheet as usize), self.sheets.get(dst.sheet as usize))
+            else {return Err("No such sheet.".into());};
+        if from.validity_spans.is_empty() && to.validity_spans.is_empty() && self.validations.is_empty() {
+            return Ok(changes);
+        }
+        let rows = selected.map_or(src.r2-src.r1+1, |v| v.len() as u32);
+        let cols = src.c2-src.c1+1;
+        let (dh,dw) = (dst.r2-dst.r1+1, dst.c2-dst.c1+1);
+        let visible = self.paste_rows(dst.sheet, dst.r1, dst.r2, rows)?;
+        let width = if dw%cols == 0 {dw} else {cols};
+        let height = visible.as_ref().map_or(if dh%rows == 0 {dh} else {rows}, |v|v.len() as u32);
+        let target = Area {r2:(dst.r1+height-1).min(MAX_ROW-1), c2:(dst.c1+width-1).min(MAX_COL-1), ..dst};
+        let clear = Rc::new(ValidationRule::reference(None));
+        for key in self.transfer_rules(target,visible.as_deref())?.keys() {
+            changes.insert(*key,clear.clone());
+        }
+        for (key,rule) in self.transfer_rules(src,None)? {
+            let (r,c) = ((key&0xfffff) as u32, ((key>>20)&0xfff) as u32);
+            let offset = if let Some(indices) = selected {
+                let Ok(i) = indices.binary_search(&(r-src.r1)) else {continue;};
+                i as u32
+            } else {r-src.r1};
+            for i in (offset..height).step_by(rows as usize) {
+                let row = visible.as_ref().map_or(dst.r1+i, |v|v[i as usize]);
+                for j in ((c-src.c1)..width).step_by(cols as usize) {
+                    if row >= MAX_ROW || dst.c1+j >= MAX_COL {
+                        return Err("The copy would place validation beyond the sheet.".into());
+                    }
+                    changes.insert(cell_key(dst.sheet,row,dst.c1+j),rule.clone());
+                    if changes.len() > 100_000 {
+                        return Err("Copy up to 100,000 validation bindings at once.".into());
+                    }
+                }
+            }
+        }
+        Ok(changes)
     }
 
     fn cut_rules(&self, src: Area, dst: Area, visible: Option<&[u32]>)

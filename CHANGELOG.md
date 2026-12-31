@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Copy cells with validation](calc/README.md#copy-cells-with-validation)
+  after checking the incoming data against the previous destination rules.
 - [Cut cells with validation](calc/README.md#cut-cells-with-validation)
   and move their rules and help text after checking the destination.
 - [Copy comments with cells](calc/README.md#copy-comments-with-cells)

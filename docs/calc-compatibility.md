@@ -138,6 +138,11 @@ moves the assignments after the existing destination checks. Imported
 definitions retain their identities. Rewriting all references inside
 arbitrary custom rules is a separate limitation.
 
+[Ordinary clipboard copies](../calc/README.md#copy-cells-with-validation)
+repeat the attached rules across full tiles and use the same visible rows
+as the pasted values. Boundaries for custom formula references and very
+large validity spans remain. This does not apply to Paste Special.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be
