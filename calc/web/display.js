@@ -66,6 +66,10 @@ const CalcDisplay = (() => {
     const format = attr(node, 'style', 'data-style-name');
     if (format) props.format = format;
     for (const part of elements(node)) {
+      if (is(part,'style','table-column-properties') || is(part,'style','table-row-properties')) {
+        const page=attr(part,'fo','break-before');
+        if (page) props.breakBefore=page==='page';
+      }
       if (is(part, 'style', 'table-column-properties')) {
         const width = measure(attr(part, 'style', 'column-width'));
         if (width !== undefined) props.width = Math.max(1, Math.min(8192, width));
@@ -581,6 +585,12 @@ const CalcDisplay = (() => {
             && rule.test(value, thresholds?.get(rule.address));
         });
         return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
+      },
+      pageBreakBefore(sheet,index,rows) {
+        const sh=sheetList[sheet];
+        if (!sh || index<0) return false;
+        const run=runAt(rows?sh.rowStyles:sh.columns,index);
+        return !!run && !!resolve(rows?'table-row':'table-column',run.style || '').breakBefore;
       },
       rowIsFiltered(sheet, row) {
         return !!runAt(sheetList[sheet]?.rowStyles || [], row)?.filtered;
