@@ -7006,6 +7006,38 @@
     };
   }
 
+  function printBreakBefore(index,position,rows,changes) {
+    let source=position;
+    for (let i=changes.length-1;i>=0;i--) {
+      const [,axis,at,count,insert]=changes[i];
+      if (axis!==rows || source<at) continue;
+      if (insert && source<at+count) return false;
+      source+=insert?-count:count;
+    }
+    return !!display?.pageBreakBefore(index,source,rows);
+  }
+
+  function printPartitions(index,area,changes) {
+    const split=(first,last,rows)=>{
+      const marks=[first];
+      for (let p=first+1;p<=last;p++) {
+        if (printBreakBefore(index,p,rows,changes)) marks.push(p);
+      }
+      marks.push(last+1);
+      return marks;
+    };
+    if ((area.r2-area.r1+1)*(area.c2-area.c1+1)>25000) {
+      throw new Error('Choose a smaller range. Preview supports up to 25,000 cells including titles.');
+    }
+    const rows=split(area.r1,area.r2,true), cols=split(area.c1,area.c2,false);
+    if ((rows.length-1)*(cols.length-1)>1000) throw new Error('Preview up to 1,000 ranges at once.');
+    const parts=[];
+    for (let c=1;c<cols.length;c++) for (let r=1;r<rows.length;r++) {
+      parts.push({r1:rows[r-1],r2:rows[r]-1,c1:cols[c-1],c2:cols[c]-1});
+    }
+    return parts;
+  }
+
   async function renderPrint() {
     const request = ++printRequest;
     const selectOnly = $('printScope').value === 'selection';
@@ -7023,8 +7055,11 @@
         const current=info.sheets[index];
         const areas=selectOnly ? [box()] : savedPrintAreas(index);
         if (!areas.length) areas.push({ r1:0,c1:0,r2:Math.max(0,current.rows-1),c2:Math.max(0,current.cols-1) });
-        for (const area of areas) ranges.push([index,area]);
-        if (ranges.length>1000) throw new Error('Preview up to 1,000 ranges at once.');
+        const changes=info.lineOps.filter(op=>op[0]===index);
+        for (const area of areas) {
+          for (const part of printPartitions(index,area,changes)) ranges.push([index,part]);
+          if (ranges.length>1000) throw new Error('Preview up to 1,000 ranges at once.');
+        }
       }
       const rowResolvers=new Map([[sheet,rowHeight]]);
       for (const [index,a] of ranges) {

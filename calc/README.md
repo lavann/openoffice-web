@@ -367,6 +367,14 @@ no value. The first 100 characters of up to 5,000 comments on visible
 sheets are searchable. Repeated annotation blocks are omitted and
 Navigator warns when results are incomplete.
 
+## Preview saved page breaks
+
+Open an ODS document with manual breaks before rows or columns. In
+**Print**, each break inside a range starts a new section. Calc orders
+the sections down the sheet first, then across. Saved headings repeat
+on the later sections when you print selected sheets. The browser can
+split a long section again to fit the chosen paper.
+
 ## Preview repeated headings
 
 Under **Print → Repeat headings**, enter the rows and columns to
@@ -383,8 +391,8 @@ also marks leading header rows for browsers that repeat table headings
 across printed pages. Choose **Selection** to print only selected cells.
 
 Only a title band that starts at or before the range is applied. The
-browser controls pagination. Wide ranges are not split into horizontal
-pages by Calc.
+browser controls pagination. A manual column break can split a wide range. Automatic width-based
+pagination is left to the browser.
 
 ## Print separate ranges on a worksheet
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-lX+9tv2XgBwRCdOCE0uPwWqgGjNIc1DfuKzAGbaC/fE=' 'wasm-unsafe-eval'; style-src 'sha256-oe5azCSbUL9LEvmtEH1iWOTxF/tFcZms/xtU2oRKsRE='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-mHUtAlwN/w0RmjJNK1PGHFyw9VYnwS9Tggvq9TaPTIk=' 'wasm-unsafe-eval'; style-src 'sha256-oe5azCSbUL9LEvmtEH1iWOTxF/tFcZms/xtU2oRKsRE='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -3109,6 +3109,10 @@ const CalcDisplay = (() => {
     const format = attr(node, 'style', 'data-style-name');
     if (format) props.format = format;
     for (const part of elements(node)) {
+      if (is(part,'style','table-column-properties') || is(part,'style','table-row-properties')) {
+        const page=attr(part,'fo','break-before');
+        if (page) props.breakBefore=page==='page';
+      }
       if (is(part, 'style', 'table-column-properties')) {
         const width = measure(attr(part, 'style', 'column-width'));
         if (width !== undefined) props.width = Math.max(1, Math.min(8192, width));
@@ -3624,6 +3628,12 @@ const CalcDisplay = (() => {
             && rule.test(value, thresholds?.get(rule.address));
         });
         return selected ? { ...style, ...resolve('table-cell', selected.name) } : style;
+      },
+      pageBreakBefore(sheet,index,rows) {
+        const sh=sheetList[sheet];
+        if (!sh || index<0) return false;
+        const run=runAt(rows?sh.rowStyles:sh.columns,index);
+        return !!run && !!resolve(rows?'table-row':'table-column',run.style || '').breakBefore;
       },
       rowIsFiltered(sheet, row) {
         return !!runAt(sheetList[sheet]?.rowStyles || [], row)?.filtered;
@@ -12261,6 +12271,38 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     };
   }
 
+  function printBreakBefore(index,position,rows,changes) {
+    let source=position;
+    for (let i=changes.length-1;i>=0;i--) {
+      const [,axis,at,count,insert]=changes[i];
+      if (axis!==rows || source<at) continue;
+      if (insert && source<at+count) return false;
+      source+=insert?-count:count;
+    }
+    return !!display?.pageBreakBefore(index,source,rows);
+  }
+
+  function printPartitions(index,area,changes) {
+    const split=(first,last,rows)=>{
+      const marks=[first];
+      for (let p=first+1;p<=last;p++) {
+        if (printBreakBefore(index,p,rows,changes)) marks.push(p);
+      }
+      marks.push(last+1);
+      return marks;
+    };
+    if ((area.r2-area.r1+1)*(area.c2-area.c1+1)>25000) {
+      throw new Error('Choose a smaller range. Preview supports up to 25,000 cells including titles.');
+    }
+    const rows=split(area.r1,area.r2,true), cols=split(area.c1,area.c2,false);
+    if ((rows.length-1)*(cols.length-1)>1000) throw new Error('Preview up to 1,000 ranges at once.');
+    const parts=[];
+    for (let c=1;c<cols.length;c++) for (let r=1;r<rows.length;r++) {
+      parts.push({r1:rows[r-1],r2:rows[r]-1,c1:cols[c-1],c2:cols[c]-1});
+    }
+    return parts;
+  }
+
   async function renderPrint() {
     const request = ++printRequest;
     const selectOnly = $('printScope').value === 'selection';
@@ -12278,8 +12320,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         const current=info.sheets[index];
         const areas=selectOnly ? [box()] : savedPrintAreas(index);
         if (!areas.length) areas.push({ r1:0,c1:0,r2:Math.max(0,current.rows-1),c2:Math.max(0,current.cols-1) });
-        for (const area of areas) ranges.push([index,area]);
-        if (ranges.length>1000) throw new Error('Preview up to 1,000 ranges at once.');
+        const changes=info.lineOps.filter(op=>op[0]===index);
+        for (const area of areas) {
+          for (const part of printPartitions(index,area,changes)) ranges.push([index,part]);
+          if (ranges.length>1000) throw new Error('Preview up to 1,000 ranges at once.');
+        }
       }
       const rowResolvers=new Map([[sheet,rowHeight]]);
       for (const [index,a] of ranges) {
