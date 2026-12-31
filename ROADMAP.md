@@ -16,8 +16,8 @@ safe editing and lossless saves, then calculation, analysis, display,
 printing, interchange, review and accessibility. Confirm behaviour with
 native comparisons and fresh offline workbooks.
 
-Three sets of comparisons from 31 December link each release to its native
-checks and identify the limits of hosted browser verification.
+Four sets of comparisons from 31 December link changes to native checks
+and identify the limits of hosted browser verification.
 
 - [Editing and keyboard workflows](docs/calc-offline-checks.md) cover
   19 releases, including a fixed-width import with leading zeroes.
@@ -27,6 +27,9 @@ checks and identify the limits of hosted browser verification.
 - [Workbook options, edits and tracing](docs/calc-workbook-checks.md)
   cover 21 further application releases. Try moving a named range,
   calculating manually and tracing a formula error.
+- [Worksheet groups, print ranges and Navigator](docs/calc-sheets-and-print.md)
+  cover 19 more changes. Download the two examples, compare formulas with
+  values across worksheets and see which cells reach the printed page.
 
 ## Workflow coverage
 
