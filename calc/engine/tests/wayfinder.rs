@@ -9341,3 +9341,27 @@ fn page_regions_preserve_literal_text_and_undo_together() {
     let styles=String::from_utf8(zip.read("styles.xml",1_000_000).unwrap().unwrap()).unwrap();
     assert!(styles.contains(r#"<style:header style:display="false"/>"#));
 }
+
+#[test]
+fn grouped_whole_bounds_shift_nested_arguments_and_refuse_unsupported_operands() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    set(&mut wb,"C1","1");
+    set(&mut wb,"C2","6");
+    wb.set_validation(ar("A1:A2"),"cell-content-is-whole-number() and cell-content-is-between(MIN(1;2),MAX(2;[.C1]))").unwrap();
+    let package_bytes=ods::save(&wb);
+    let zip=zip::Zip::open(&package_bytes).unwrap();
+    let xml=String::from_utf8(zip.read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    let xml=xml.replace("<table:content-validation ","<table:content-validation table:base-cell-address=\"Sheet1.A1\" ");
+    let mut copy=ods::load(&package(&xml)).unwrap().wb;
+    copy.set_group_input(&[0,1],1,0,"6").unwrap();
+    assert!(copy.set_group_input(&[0,1],1,0,"5.5").is_err());
+    assert!(copy.set_group_input(&[0,1],0,0,"6").is_err());
+    assert_eq!(copy.input_text(1,1,0),"6");
+    for operand in ["RAND()","[.C1:.C2]","1/0"] {
+        let unsafe_xml=xml.replace("MAX(2;[.C1])",operand);
+        let mut blocked=ods::load(&package(&unsafe_xml)).unwrap().wb;
+        assert!(blocked.set_group_input(&[0,1],1,0,"2").is_err());
+        assert_eq!(blocked.input_text(1,1,0),"");
+    }
+}

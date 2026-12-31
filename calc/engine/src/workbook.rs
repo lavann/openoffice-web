@@ -1058,14 +1058,41 @@ impl ValidationRule {
     }
 
     fn fixed_comparison(test:&str)->Option<(NumericValidationComparison,&str,&str)> {
-        use NumericValidationComparison::*;
+        let (op,first,last)=Self::comparison_parts(test)?;
         let number=|s:&str|s.parse::<f64>().is_ok_and(f64::is_finite);
+        (number(first) && (last.is_empty() || number(last))).then_some((op,first,last))
+    }
+
+    // Only a separator outside a function call, string, reference or array
+    // separates two limits. Preserve the operand spelling for the compiler.
+    fn comparison_parts(test:&str)->Option<(NumericValidationComparison,&str,&str)> {
+        use NumericValidationComparison::*;
         let test=test.trim();
         for (name,op) in [("cell-content-is-between(",Between),("cell-content-is-not-between(",Outside)] {
             if let Some(args)=test.strip_prefix(name).and_then(|s|s.strip_suffix(')')) {
-                let (first,last)=args.split_once([',',';'])?;
-                let (first,last)=(first.trim(),last.trim());
-                return (number(first) && number(last)).then_some((op,first,last));
+                let mut quote=None;
+                let mut depth=0usize;
+                let mut split=None;
+                for (i,c) in args.char_indices() {
+                    if let Some(end)=quote {
+                        if c==end {quote=None;}
+                        continue;
+                    }
+                    match c {
+                        '"'|'\'' => quote=Some(c),
+                        '('|'['|'{' => depth+=1,
+                        ')'|']'|'}' => depth=depth.checked_sub(1)?,
+                        ';'|',' if depth==0 => {
+                            if split.is_some() {return None;}
+                            split=Some(i);
+                        }
+                        _=>{}
+                    }
+                }
+                if depth!=0 || quote.is_some() {return None;}
+                let i=split?;
+                let (first,last)=(args[..i].trim(),args[i+1..].trim());
+                return (!first.is_empty() && !last.is_empty()).then_some((op,first,last));
             }
         }
         let cmp=test.strip_prefix("cell-content()")?.trim_start();
@@ -1073,7 +1100,7 @@ impl ValidationRule {
                            ("=",Equal),("<",Less),(">",Greater)] {
             if let Some(first)=cmp.strip_prefix(token) {
                 let first=first.trim();
-                return number(first).then_some((op,first,""));
+                return (!first.is_empty()).then_some((op,first,""));
             }
         }
         None
@@ -2967,6 +2994,27 @@ impl Workbook {
         }
     }
 
+    fn group_bound(&self, at:Area, origin:(u32,u32), operand:&str)->Result<f64,String> {
+        let invalid="This validation limit needs a separate check.";
+        if let Ok(n)=operand.parse::<f64>() {return n.is_finite().then_some(n).ok_or_else(||invalid.into());}
+        let parsed=self.compile(operand,true).map_err(|_|invalid)?;
+        if parsed.has_unsupported() || parsed.is_volatile() {return Err(invalid.into());}
+        let expression=formula::shifted(&parsed,i64::from(at.r1)-i64::from(origin.0),
+            i64::from(at.c1)-i64::from(origin.1));
+        let context=Ctx{wb:self,sheet:at.sheet,row:at.r1,col:at.c1};
+        let value=match context.eval(&expression) {
+            crate::eval::Arg::V(value)=>value,
+            crate::eval::Arg::R(area) if area.is_cell()=>self.value_at(area.sheet,area.r1,area.c1),
+            _=>return Err(invalid.into()),
+        };
+        match value {
+            Value::Empty=>Ok(0.),
+            Value::Num(n) if n.is_finite()=>Ok(n),
+            Value::Bool(b)=>Ok(b as u8 as f64),
+            _=>Err(invalid.into()),
+        }
+    }
+
     fn group_issue(&self,sheet:u16,rule:&ValidationRule,reason:&str)->String {
         let message=if rule.message.is_empty() {reason} else {&rule.message};
         let title=if rule.title.is_empty() {String::new()} else {format!(" — {}",rule.title)};
@@ -2994,6 +3042,36 @@ impl Workbook {
                     result
                 } else if let Some(result)=self.fixed_group_check(sheet,row,col,text,rule) {
                     result
+                } else if let Some((kind,comparison))=rule.condition.split_once(" and ")
+                    .filter(|(kind,_)|kind.starts_with("cell-content-is-") && kind.ends_with("-number()")) {
+                    let whole=match kind.trim() {
+                        "cell-content-is-whole-number()"=>true,
+                        "cell-content-is-decimal-number()"=>false,
+                        _=>return Err(unsupported()),
+                    };
+                    let (op,first,last)=ValidationRule::comparison_parts(comparison).ok_or_else(unsupported)?;
+                    if text.is_empty() && rule.allow_empty {continue;}
+                    let (owner,br,bc)=rule.base.ok_or_else(unsupported)?;
+                    let imported=assigned.original_name.is_some();
+                    if owner!=sheet || (imported && (!self.line_ops.is_empty() ||
+                        !self.cell_shifts.is_empty() || !self.range_cuts.is_empty())) {return Err(unsupported());}
+                    if trial.is_none() {
+                        let mut proposed=self.grouped_trial()?;
+                        for &target in sheets {proposed.set_deferred(target,row,col,text)?;}
+                        proposed.finish_edit();
+                        trial=Some(proposed);
+                    }
+                    let proposed=trial.as_ref().unwrap();
+                    if proposed.live_formulas().any(|f|f.expr.is_volatile()) {return Err(unsupported());}
+                    let bound=|s:&str| {
+                        let value=if imported {crate::ods::renamed_formula(s,self)} else {s.to_string()};
+                        proposed.group_bound(area,(br,bc),&value)
+                    };
+                    let first=bound(first)?;
+                    let last=if last.is_empty() {None} else {Some(bound(last)?)};
+                    if matches!(self.classify(sheet,text),Input::Num(n,_) if
+                        (!whole || n.fract()==0.0) && op.accepts(n,first,last)) {Ok(())}
+                    else {Err("Enter a number within the allowed bounds.".into())}
                 } else if let Some(expr)=rule.condition.strip_prefix("is-true-formula(")
                     .and_then(|s|s.strip_suffix(')')) {
                     if text.is_empty() && rule.allow_empty {continue;}
