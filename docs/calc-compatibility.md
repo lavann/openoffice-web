@@ -133,6 +133,11 @@ copies use the same visible rows as the values. Named annotations,
 repeated templates and very large expansions may be refused. Paste
 Special and generated filter outputs have separate behaviour.
 
+[Cutting cells with validation](../calc/README.md#cut-cells-with-validation)
+moves the assignments after the existing destination checks. Imported
+definitions retain their identities. Rewriting all references inside
+arbitrary custom rules is a separate limitation.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be

@@ -7941,3 +7941,39 @@ fn copying_an_annotation_with_an_xml_identity_stops_before_mutation() {
     assert_eq!(wb.history(),history);
     assert_eq!(show(&wb,"E5"),"51");
 }
+
+#[test]
+fn cut_overlapping_validations_applies_all_rules_as_one_edit() {
+    use calc_engine::workbook::cell_key;
+    let mut wb = Workbook::new();
+    let rule = |lo| format!("cell-content-is-whole-number() and cell-content-is-between({lo},10)");
+    for (i,a) in ["A1:A1","A2:A2","A4:A4"].iter().enumerate() {
+        wb.set_validation(ar(a),&rule(i+1)).unwrap();
+    }
+    let at=|book:&Workbook,r| book.validations.get(&cell_key(0,r,0)).map(|x|x.condition.clone()).unwrap_or_default();
+    wb.move_range(ar("A1:A3"),1,0).unwrap();
+    assert_eq!(at(&wb,0),"");
+    assert_eq!(at(&wb,1),rule(1));
+    assert_eq!(at(&wb,2),rule(2));
+    assert_eq!(at(&wb,3),"");
+    wb.undo().unwrap();
+    assert_eq!(at(&wb,0),rule(1));
+    assert_eq!(at(&wb,1),rule(2));
+    assert_eq!(at(&wb,3),rule(3));
+    wb.redo().unwrap();
+    assert_eq!(at(&wb,2),rule(2));
+}
+
+#[test]
+fn cut_validation_uses_visible_rows_without_changing_hidden_ones() {
+    use calc_engine::workbook::cell_key;
+    let mut wb = Workbook::new();
+    wb.set_validation(ar("A1:A2"),"cell-content-is-between(1,10)").unwrap();
+    wb.set_validation(ar("C5:C5"),"cell-content-is-between(20,30)").unwrap();
+    wb.set_grid_filter(0,3,vec![true,false,true]).unwrap();
+    wb.move_visible(ar("A1:A2"),0,3,2,5).unwrap();
+    for row in [3,5] {assert_eq!(wb.validations[&cell_key(0,row,2)].condition,"cell-content-is-between(1,10)");}
+    assert_eq!(wb.validations[&cell_key(0,4,2)].condition,"cell-content-is-between(20,30)");
+    wb.undo().unwrap();
+    assert!(!wb.validations.contains_key(&cell_key(0,3,2)));
+}
