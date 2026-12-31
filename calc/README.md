@@ -442,11 +442,17 @@ locked, filtered out, merged or covered by an array, edit it separately.
 No sheet changes if one of these checks fails.
 
 For a grouped entry, Calc checks **Stop** rules for whole or decimal
-numbers with fixed limits on every selected sheet. The message names
+numbers with fixed limits and for typed lists on every selected sheet.
+The message names
 the sheet that rejected the value. For example, if one sheet accepts
 2–8 and another accepts whole numbers up to 5, entering 4 succeeds
 and entering 6 or 4.5 leaves every sheet unchanged. Use a single sheet
 for other rules or for entering formulas into validated cells.
+
+For a list, enter a choice allowed by **all** selected worksheets. If the
+first list allows North and Blue and the second allows South and Blue,
+typing Blue updates both. Punctuation inside a quoted choice is preserved.
+Lists that depend on another cell range still require individual edits.
 
 ### Fill sheets from a source range
 

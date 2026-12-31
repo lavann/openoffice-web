@@ -970,6 +970,35 @@ impl ValidationRule {
         }
     }
 
+    /// Parse quoted list members only. An unquoted operand may be a name,
+    /// reference or formula and must never be accepted as a literal label.
+    fn fixed_choices(&self)->Option<String> {
+        let body=self.condition.trim().strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?;
+        let mut chars=body.chars().peekable();
+        let mut choices=String::new();
+        let mut count=0;
+        loop {
+            while chars.peek().is_some_and(|c|c.is_whitespace()) {chars.next();}
+            if chars.next()?!='"' || count>=4096 {return None;}
+            if count!=0 {choices.push('\0');}
+            count+=1;
+            loop {
+                match chars.next()? {
+                    '"' if chars.peek()==Some(&'"')=>{chars.next();choices.push('"');}
+                    '"'=>break,
+                    '\0'=>return None,
+                    ch=>choices.push(ch),
+                }
+            }
+            while chars.peek().is_some_and(|c|c.is_whitespace()) {chars.next();}
+            match chars.next() {
+                None=>return Some(choices),
+                Some(';')|Some(',')=>{},
+                _=>return None,
+            }
+        }
+    }
+
     /// Only accept unambiguous constant limits here. Other rules must be
     /// evaluated with their own base cell and potentially a proposed workbook.
     fn fixed_numeric(&self)->Option<(bool,NumericValidationComparison,&str,&str)> {
@@ -2795,9 +2824,13 @@ impl Workbook {
                 None=>assigned,
             };
             if rule.alert!=ValidationAlert::Stop || text.starts_with('=') {return Err(unsupported());}
-            let (whole,op,first,last)=rule.fixed_numeric().ok_or_else(unsupported)?;
-            if let Err(reason)=self.check_input_in_numeric_bounds(area.sheet,area.r1,area.c1,text,
-                first,last,whole,rule.allow_empty,op) {
+            let result=if let Some((whole,op,first,last))=rule.fixed_numeric() {
+                self.check_input_in_numeric_bounds(area.sheet,area.r1,area.c1,text,
+                    first,last,whole,rule.allow_empty,op)
+            } else if let Some(items)=rule.fixed_choices() {
+                self.check_input_in_literal_list(area.sheet,area.r1,area.c1,text,&items,rule.allow_empty)
+            } else {return Err(unsupported());};
+            if let Err(reason)=result {
                 let message=if rule.message.is_empty() {&reason} else {&rule.message};
                 let title=if rule.title.is_empty() {String::new()} else {format!(" — {}",rule.title)};
                 return Err(format!("{}{} — {}",sh.name,title,message));
