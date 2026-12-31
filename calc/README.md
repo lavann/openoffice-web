@@ -509,6 +509,12 @@ show intermediate details or **All details** to expand every group on
 the current sheet. **Show detail** beside a parent opens that group and
 its children together. Undo restores the previous combination.
 
+For horizontal totals, include the data and summary formulas in the
+selection and choose **Auto outline columns**. For example, a formula
+`=SUM(A1:C1)` in D1 groups A:C. It follows the same direct range rules
+as [automatic row outlines](#group-rows-from-summary-formulas).
+Identical ranges in more than one row create only one group.
+
 **Ungroup** removes the selected outline. Folded columns stay hidden.
 Select their address in the name box and choose **Show** to reveal them.
 **Clear column outlines** removes all column groups on that sheet and

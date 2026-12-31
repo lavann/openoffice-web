@@ -4492,11 +4492,27 @@ impl Workbook {
     /// Use direct, local range operands only. A total outside the selection
     /// must not group unrelated rows just because it references the selection.
     pub fn auto_outline_rows(&mut self, area:Area) -> Result<usize,String> {
+        self.outline_from_summaries(area,true)
+    }
+
+    pub fn auto_outline_columns(&mut self,area:Area)->Result<usize,String> {
+        self.outline_from_summaries(area,false)
+    }
+
+    fn outline_from_summaries(&mut self,area:Area,rows:bool)->Result<usize,String> {
         use formula::F;
-        let sheet = area.sheet;
+        let sheet=area.sheet;
         self.check_editable(sheet,area.r2,area.c2)?;
-        if area.r1>=area.r2 || area.c1>area.c2 {
+        if rows && (area.r1>=area.r2 || area.c1>area.c2) {
             return Err("Select detail rows and the summary formulas beneath them.".into());
+        }
+        if !rows {
+            if area.c1>=area.c2 || area.r1>area.r2 {
+                return Err("Select detail columns and summary formulas on their right.".into());
+            }
+            if self.sheets[sheet as usize].structured_columns {
+                return Err("Keep the existing column headers or group metadata on this sheet.".into());
+            }
         }
         let mut proposed = BTreeSet::new();
         for fc in self.live_formulas().filter(|f|f.sheet==sheet && area.contains(f.row,f.col)) {
@@ -4508,13 +4524,19 @@ impl Workbook {
             };
             if !matches!(operand,Expr::Range(..)) || fc.refs.len()!=1 {continue;}
             let a=fc.refs[0];
-            if a.sheet==sheet && a.c1==fc.col && a.c2==fc.col &&
+            if rows && a.sheet==sheet && a.c1==fc.col && a.c2==fc.col &&
                 a.r1>=area.r1 && a.r2==fc.row.saturating_sub(1) && a.r1<a.r2 {
                 proposed.insert((a.r1,a.r2+1));
+            } else if !rows && a.sheet==sheet && a.r1==fc.row && a.r2==fc.row &&
+                a.c1>=area.c1 && a.c2+1==fc.col && a.c1<a.c2 {
+                proposed.insert((a.c1,a.c2+1));
             }
         }
-        if proposed.is_empty() {return Err("Select a column of values with a range total directly below it.".into());}
-        let mut groups=self.row_outlines.clone();
+        if proposed.is_empty() {
+            return Err(if rows {"Select a column of values with a range total directly below it."}
+                else {"Select a row of values with a range total directly to the right."}.into());
+        }
+        let mut groups=if rows {self.row_outlines.clone()} else {self.column_outlines.clone()};
         let mut index=groups.iter().filter(|g|g.sheet==sheet).map(|g|g.index).max().map_or(0,|i|i+1);
         for g in groups.iter().filter(|g|g.sheet==sheet && !g.removed) {proposed.remove(&(g.start,g.end));}
         if proposed.is_empty() {return Err("The selection is already outlined.".into());}
@@ -4535,8 +4557,13 @@ impl Workbook {
             g.level=ends.len()+1;
             ends.push(g.end);
         }
-        let before = std::mem::replace(&mut self.row_outlines,groups);
-        self.record_outline_groups(before,None);
+        if rows {
+            let before=std::mem::replace(&mut self.row_outlines,groups);
+            self.record_outline_groups(before,None);
+        } else {
+            let before=std::mem::replace(&mut self.column_outlines,groups);
+            self.remember_columns(before);
+        }
         Ok(0)
     }
 

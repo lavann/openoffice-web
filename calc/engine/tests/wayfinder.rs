@@ -9053,3 +9053,37 @@ fn removing_a_parent_promotes_nested_columns_on_reopen() {
     assert!(opened.group_columns(0,2,4).is_err());
     opened.group_columns(0,1,7).unwrap();
 }
+
+#[test]
+fn horizontal_summary_detection_deduplicates_nested_groups_without_changing_rows() {
+    let mut w=Workbook::new();
+    set(&mut w,"D1","=SUM(A1:C1)");
+    set(&mut w,"D2","=SUM(A2:C2)");
+    set(&mut w,"G1","=AVERAGE(E1:F1)");
+    set(&mut w,"H1","=MAX(A1:G1)");
+    set(&mut w,"A4","=SUM(A1:A3)");
+    w.auto_outline_rows(ar("A1:H4")).unwrap();
+    w.auto_outline_columns(ar("A1:H4")).unwrap();
+    assert!(w.auto_outline_columns(ar("A1:H4")).is_err());
+    let mut loaded=ods::load(&ods::save(&w)).unwrap().wb;
+    loaded.show_column_level(0,2).unwrap();
+    assert!(loaded.show_column_level(0,3).is_err());
+    for (start,end) in [(0,3),(4,6),(0,7)] {assert!(loaded.group_columns(0,start,end).is_err());}
+    w.undo().unwrap();
+    assert!(w.show_column_level(0,0).is_err());
+    assert!(w.auto_outline_rows(ar("A1:H4")).is_err());
+    w.redo().unwrap();
+    w.show_column_level(0,2).unwrap();
+}
+
+#[test]
+fn crossing_or_disconnected_summary_columns_leave_the_sheet_untouched() {
+    let mut w=Workbook::new();
+    set(&mut w,"D1","=SUM(A1:C1)");
+    set(&mut w,"F2","=MAX(C2:E2)");
+    set(&mut w,"J1","=SUM(G1:H1)");
+    assert!(w.auto_outline_columns(ar("A1:J2")).is_err());
+    assert!(w.auto_outline_columns(ar("G1:J2")).is_err());
+    assert!(w.show_column_level(0,1).is_err());
+    w.auto_outline_columns(ar("A1:D1")).unwrap();
+}

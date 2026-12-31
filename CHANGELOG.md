@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Group columns from horizontal totals](calc/README.md#expand-and-collapse-column-groups) with one undo step for nested groups.
 - [Ungroup columns or clear their outlines](calc/README.md#expand-and-collapse-column-groups), with separate actions for retaining hidden detail or showing it.
 - [Group selected columns](calc/README.md#expand-and-collapse-column-groups) with nested ODS ranges and undo.
 - Choose [column detail levels](calc/README.md#expand-and-collapse-column-groups) or expand a single group and its children together.
