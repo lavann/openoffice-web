@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Select pivot reports and their source cells](calc/README.md#find-a-worksheet-or-range) from Navigator.
 - [Work in full screen](calc/README.md#work-in-full-screen) with a keyboard-accessible exit beside the tabs.
 - [Find comments](calc/README.md#find-a-worksheet-or-range) in Navigator and select the current cell after edits and moves.
 - [Open Navigator](calc/README.md#find-a-worksheet-or-range) with F5 to search visible sheets, named ranges and print ranges.

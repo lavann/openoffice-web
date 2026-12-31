@@ -2343,6 +2343,18 @@
     }
     info.sheets.forEach((s,i)=>add('Sheets',s.name,i));
     for (const [name,...area] of info.namedRanges||[]) add('Names',name,...area);
+    const pivots=workbookPivots();
+    for (const [i,pivot] of pivots.entries()) {
+      const view=reportViews[i];
+      if (view) add('Pivot reports',pivot.title,view.source,view.r,view.c,view.bottom,view.right);
+    }
+    let skippedSources=0;
+    for (const pivot of pivots) {
+      try {
+        const area=pivot.sourceOverride || pivot.createdSource || currentLocalRange(pivot.source);
+        add('Pivot sources',pivot.title,area.source,area.r,area.c,area.r+area.height-1,area.c+area.width-1);
+      } catch { skippedSources++; }
+    }
     const notes=await call('wb_navigation_notes');
     if (version!==documentVersion || editing || dialog.open) return;
     for (const [source,r,c,text] of notes.result<0 ? [] : JSON.parse(notes.text)) {
@@ -2374,7 +2386,8 @@
       $('navGo').disabled=!count;
       $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
         int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'')+
-        (notes.result?' Some comments are omitted.':'');
+        (notes.result?' Some comments are omitted.':'')+
+        (skippedSources?' Some pivot sources could not be located.':'');
     }
     search.value='';
     search.oninput=update;
