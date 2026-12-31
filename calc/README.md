@@ -557,6 +557,11 @@ Use **Find items** to search across the list. Select **Update report**
 to apply the changes for one category. **Reset** restores its previous
 settings. **Show all** makes every item in that category visible.
 
+Use the arrows in **Items** to put an item before or after another
+item. The same order applies within each parent group. Clear the
+search before moving items. A saved sort takes precedence. For a
+measure sort choose **Field order** in **Measures** first.
+
 A hidden pivot item excludes matching records. A collapsed parent keeps
 the records in its total while hiding their lower categories. Choose
 **Source rows** on the parent amount to inspect the contributing rows.

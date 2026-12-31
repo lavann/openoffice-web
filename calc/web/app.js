@@ -9103,7 +9103,7 @@
       function update(matches){
         const hidden=items.filter(([,mode])=>mode==='hidden').length;
         const folded=items.filter(([,mode])=>mode==='collapsed').length;
-        const changed=items.some(([,mode],i)=>mode!==original[i][1]);
+        const changed=items.some(([item,mode],i)=>item!==original[i][0] || mode!==original[i][1]);
         field.disabled=changed;
         reset.disabled=!changed;
         all.disabled=hidden+folded===0;
@@ -9114,25 +9114,49 @@
           (matches?(offset+1)+'–'+Math.min(matches,offset+100)+' of '+matches:'No matches')+
           ' · '+hidden+' hidden · '+folded+' collapsed';
       }
-      function display(){
+      function display(focusIndex){
         const needle=search.value.toLocaleLowerCase();
+        const sorted=pivot.fieldSort?.has(field.value) ||
+          measureOrder(pivot)[measureSortFields(pivot).indexOf(field.value)];
+        const reorder=!needle && !sorted;
+        $('itemsOrder').textContent=sorted ? 'The saved sort controls this category.' :
+          needle?'Clear the search to reorder items.':'Use the arrows to set the item order.';
         const matches=items.filter(([label])=>label.toLocaleLowerCase().includes(needle));
         const fold=parents.has(field.value);
         rows.replaceChildren();
-        for (const item of matches.slice(offset,offset+100)) {
+        for (const [position,item] of matches.slice(offset,offset+100).entries()) {
+          const index=offset+position;
           const label=document.createElement('label'), control=document.createElement('select');
           control.add(new Option('Visible','visible'));
           if (fold) control.add(new Option('Collapsed','collapsed'));
           control.add(new Option('Hidden','hidden'));
           control.value=item[1];
           control.onchange=()=>{item[1]=control.value;update(matches.length);};
+          const row=document.createElement('div');
+          row.className='item-row';
           label.append(item[0] || '(empty)',control);
-          rows.append(label);
+          row.append(label);
+          for (const direction of [-1,1]) {
+            const button=document.createElement('button'), target=index+direction;
+            button.type='button';
+            button.textContent=direction<0?'↑':'↓';
+            button.setAttribute('aria-label','Move '+(item[0] || 'blank')+(direction<0?' up':' down'));
+            button.disabled=!reorder || target<0 || target>=items.length;
+            button.onclick=()=>{
+              [items[index],items[target]]=[items[target],items[index]];
+              offset=Math.floor(target/100)*100;
+              display(target);
+              status.textContent=(item[0] || 'Blank')+' moved to position '+(target+1)+'. '+status.textContent;
+            };
+            row.append(button);
+          }
+          rows.append(row);
         }
         rows.scrollTop=0;
         prev.disabled=!offset;
         next.disabled=offset+100>=matches.length;
         update(matches.length);
+        if (focusIndex!==undefined) rows.querySelectorAll('select')[focusIndex-offset]?.focus();
       }
       async function load(){
         const id=++generation, name=field.value, column=names.indexOf(name);

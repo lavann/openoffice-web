@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Set the order of pivot items](calc/README.md#refresh-hidden-and-collapsed-categories)
+  on either axis with the keyboard or pointer.
+
 - [Show, hide and collapse pivot items](calc/README.md#refresh-hidden-and-collapsed-categories)
   with search, undo and saved settings.
 
