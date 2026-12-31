@@ -7033,3 +7033,17 @@ fn split_field_modes_check_only_the_projected_columns() {
     assert!(run("---",true).is_err());
     assert_eq!(show(&wb,"C1"),"keep");
 }
+
+#[test]
+fn selection_list_uses_only_distinct_text_in_the_current_column() {
+    let mut wb=Workbook::new();
+    for (cell,value) in [("A1","Zulu"),("A2","Alpha"),("A3","Alpha"),("A4","7"),
+                         ("A5","=\"Ignore\""),("B1","Outside"),("A50000","'=A4+1")] {
+        set(&mut wb,cell,value);
+    }
+    assert_eq!(wb.column_choices(0,7,0).unwrap(),vec!["=A4+1","Alpha","Zulu"]);
+    assert!(wb.column_choices(0,1,0).is_err());
+    assert!(wb.column_choices(0,7,2).unwrap().is_empty());
+    wb.sheets[0].protected=true;
+    assert!(wb.column_choices(0,7,0).is_err());
+}

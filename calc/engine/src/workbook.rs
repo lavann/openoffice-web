@@ -3132,6 +3132,28 @@ impl Workbook {
         Ok(count as usize)
     }
 
+    // Column suggestions are literal cell text, never a formula result
+    // or a formatted number. Scan populated cells without expanding gaps.
+    pub fn column_choices(&self, sheet: u16, row: u32, col: u32) -> Result<Vec<&str>,String> {
+        self.check_editable(sheet,row,col)?;
+        if self.cell(sheet,row,col).is_some() { return Err("Choose a blank cell.".into()); }
+        let mut unique = BTreeSet::new();
+        let mut bytes = 0;
+        if let Some(column) = self.sheets[sheet as usize].cols.get(col as usize) {
+            for cell in &column.cells {
+                let Cell::Text(label) = cell else { continue };
+                if label.is_empty() || label.contains(['\n','\r','\0']) { continue; }
+                if unique.insert(label.as_ref()) {
+                    bytes += label.len();
+                    if unique.len()>10_000 || bytes>4<<20 {
+                        return Err("Selection lists support up to 10,000 distinct labels and 4 MiB of text.".into());
+                    }
+                }
+            }
+        }
+        Ok(unique.into_iter().collect())
+    }
+
     // Search populated cells, in sheet order, without expanding the empty grid.
     fn search_pattern(needle: &str, options: u32) -> Result<regex::Regex, String> {
         if needle.is_empty() || needle.len() > 4096 {

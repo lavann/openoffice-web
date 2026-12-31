@@ -1974,6 +1974,7 @@
     editor.title = validation?.message || validation?.rule || '';
     fbar.title = editor.title;
     const request = ++activeRequest;
+    $('columnChoices').hidden=true;
     showValidationChoices(validation, sel.r, sel.c, request);
     copyCache = null;
     if (!editing) {
@@ -1981,6 +1982,8 @@
       fbar.value = '';
       call('wb_input', sheet, sel.r, sel.c).then(({ text }) => {
         if (request === activeRequest && !editing) {
+          $('columnChoices').hidden=!!text || !single || !!validation || !!merged || !!block ||
+            info.sheets[sheet].protected || sel.c>=info.sheets[sheet].cols;
           fbar.value = text;
           const key = sel.r * MAX_COL + sel.c;
           const active = new Map();
@@ -2985,6 +2988,11 @@
     }
     if (e.altKey && !ctrl && e.key==='ArrowDown' && openPivotCell(sel.r,sel.c)) {
       e.preventDefault();
+      return;
+    }
+    if (e.altKey && !ctrl && e.key==='ArrowDown') {
+      e.preventDefault();
+      chooseAllowed(true);
       return;
     }
     if (ctrl && !e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
@@ -4470,14 +4478,25 @@
   }
 
   const allowedDialog = $('allowedDialog'), choices = $('allowedChoices');
-  function chooseAllowed() {
-    if (!info || editing || $('pickAllowed').hidden || cellLocked() || allowedDialog.open) return;
+  async function chooseAllowed(fromColumn=false) {
+    if (!info || editing || cellLocked() || allowedDialog.open) return;
     const version=documentVersion, owner=sheet, {r,c}=sel, request=activeRequest;
     const validation=cellDetails(r,c).validation;
-    const fixed=!!validation?.entries?.length;
-    const source = Array.from($('allowedValues').options);
-    if (!source.length) return;
-    $('allowedTitle').textContent = 'Choose a value for ' + cellLabel(r,c);
+    const fixed=fromColumn || !!validation?.entries?.length;
+    let source;
+    if (fromColumn) {
+      if (validation || r!==sel.r2 || c!==sel.c2 || mergeAt(r,c) || arrayAt(r,c)) return;
+      const reply=await call('wb_column_choices',owner,r,c);
+      if (request!==activeRequest || version!==documentVersion || owner!==sheet || editing || allowedDialog.open) return;
+      if (reply.result<0) return say(reply.text,true);
+      if (!reply.result) return say('No text entries in column '+colName(c)+'.');
+      source=JSON.parse(reply.text).sort((a,b)=>a.localeCompare(b)).map(label=>({label,value:label}));
+    } else {
+      if ($('pickAllowed').hidden) return;
+      source=Array.from($('allowedValues').options);
+      if (!source.length) return;
+    }
+    $('allowedTitle').textContent = (fromColumn?'Choose column text for ':'Choose a value for ') + cellLabel(r,c);
     const filter = $('allowedFilter');
     filter.value = '';
     const range=!fixed && source.length===500 && validityRange(validation,r,c,true);
@@ -4562,13 +4581,14 @@
       // carry a typed input from the workbook engine.
       const literal = fixed && (/^[='@]/.test(selected) || (/^[+-]/.test(selected) && !Number.isFinite(Number(selected))));
       scroller.focus();
-      startEdit(literal ? "'" + selected : selected,true);
+      startEdit(fromColumn || literal ? "'" + selected : selected,true);
       await finishEdit();
     };
     allowedDialog.showModal();
     filter.focus();
   }
-  $('pickAllowed').onclick = chooseAllowed;
+  $('pickAllowed').onclick = ()=>chooseAllowed();
+  $('columnChoices').onclick = ()=>chooseAllowed(true);
   $('allowedClose').onclick = () => allowedDialog.close();
   choices.ondblclick = () => $('allowedForm').requestSubmit();
   choices.onkeydown = e => {
