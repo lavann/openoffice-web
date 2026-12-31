@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-xuXyA1iF0XMm43oWHG7N15aA+QD1EYgjRnZmlKjTSLI=' 'wasm-unsafe-eval'; style-src 'sha256-gXn5j0BZUA9RNRPKKGn8RuYSkaqYyV+jYt6VejPU2vs='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-MJnHN1Cz9BAGJR4qVKGhyCXR4mZ+Os4udi3baanepHw=' 'wasm-unsafe-eval'; style-src 'sha256-gXn5j0BZUA9RNRPKKGn8RuYSkaqYyV+jYt6VejPU2vs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2930,6 +2930,19 @@ const CalcDisplay = (() => {
         && values.some(field => name(field) === attr(node, 'table', 'data-field'));
       const sortOrder = node => attr(node, 'table', 'order') === 'descending' ? -1 : 1;
       const axes = [...rows, ...columns];
+      const fieldLimits=new Map();
+      for (const field of axes) {
+        const filters=all(field,'table','data-pilot-display-info');
+        if (filters.length>1) return [];
+        const spec=filters[0];
+        if (!spec || ['false','0'].includes(attr(spec,'table','enabled'))) continue;
+        const mode=attr(spec,'table','display-member-mode') || 'from-top';
+        const count=Number(attr(spec,'table','member-count'));
+        const measure=attr(spec,'table','data-field');
+        if (!['from-top','from-bottom'].includes(mode) || !Number.isSafeInteger(count) || count<1 ||
+            !values.some(item=>name(item)===measure)) return [];
+        fieldLimits.set(name(field),{mode,count,measure});
+      }
       const fieldSort = new Map(axes.flatMap(field => {
         const sort = all(field, 'table', 'data-pilot-sort-info').find(isNameSort);
         return sort ? [[name(field), sortOrder(sort)]] : [];
@@ -2960,7 +2973,8 @@ const CalcDisplay = (() => {
         if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
         const manual = fieldManualSort.has(name(field));
         const children = elements(levels[0]).filter(node => !isNameSort(node) && !isValueSort(node)
-          && !(manual && isManualSort(node)) && !is(node, 'table', 'data-pilot-members'));
+          && !(manual && isManualSort(node)) && !is(node,'table','data-pilot-display-info')
+          && !is(node, 'table', 'data-pilot-members'));
         if (!children.length) return [];
         const [container] = children;
         const entries = elements(container);
@@ -3001,7 +3015,7 @@ const CalcDisplay = (() => {
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
       if ((deep || sourceFilter || fieldMembers.size) && unsupportedSubtotal) return [];
-      if (fieldMembers.size && (singleAxis || !rowAxis || !columnAxis)) return [];
+      if ((fieldMembers.size || fieldLimits.size) && (singleAxis || !rowAxis || !columnAxis || unsupportedSubtotal)) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];
@@ -3021,7 +3035,7 @@ const CalcDisplay = (() => {
         singleAxis,
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
-        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort, fieldMembers,
+        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort, fieldMembers, fieldLimits,
         multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
         page:pageFields[0] || null, pageFields,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
@@ -9216,6 +9230,57 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       }
     }
     let ys=[...groups.values()], xs=[...columns.values()];
+    let retainedRows, retainedColumns;
+    if (pivot.fieldLimits?.size) {
+      // Calculate cutoff values from all observations before filtering
+      // either axis. Distinct parents can retain different members.
+      for (const y of ys) for (const [x,stats] of y.columns) stats.forEach((value,i)=>{
+        combinePivotStats(y.totals[i],value);
+        combinePivotStats(columns.get(x).totals[i],value);
+      });
+      function retain(items,names) {
+        const keep=new Set(items.map(item=>item.key));
+        for (const [level,name] of names.entries()) {
+          const spec=pivot.fieldLimits.get(name);
+          if (!spec) continue;
+          const index=measures.findIndex(m=>m.name===spec.measure);
+          if (index<0) throw new Error('Keep the ranking measure or clear the item limit first.');
+          const parents=new Map();
+          for (const item of items) {
+            if (item.parts.collapsedAt<level) continue;
+            const key=pivotPartsKey(item.parts.slice(0,level));
+            if (!parents.has(key)) parents.set(key,new Map());
+            const children=parents.get(key), label=pivotPartsKey([item.parts[level]]);
+            if (!children.has(label)) children.set(label,{stats:emptyPivotStats(),keys:[]});
+            const node=children.get(label);
+            combinePivotStats(node.stats,item.totals[index]);
+            node.keys.push(item.key);
+          }
+          for (const children of parents.values()) {
+            if (children.size<=spec.count) continue;
+            const values=[...children.values()];
+            for (const child of values) {
+              const n=Number(pivotResult(child.stats,measures[index].method,true)) || 0;
+              child.score=spec.mode==='from-top'?n:-n;
+            }
+            values.sort((a,b)=>b.score-a.score);
+            const cutoff=values[spec.count-1].score;
+            for (const child of values) if (child.score<cutoff)
+              for (const key of child.keys) keep.delete(key);
+          }
+        }
+        return keep;
+      }
+      retainedRows=retain(ys,axes.rows);
+      retainedColumns=retain(xs,axes.columns);
+      ys=ys.filter(row=>retainedRows.has(row.key));
+      xs=xs.filter(column=>retainedColumns.has(column.key));
+      for (const row of ys) {
+        row.totals=fresh();
+        for (const key of row.columns.keys()) if (!retainedColumns.has(key)) row.columns.delete(key);
+      }
+      for (const column of xs) column.totals=fresh();
+    }
     const overall=fresh();
     for (const y of ys) for (const [x,stats] of y.columns) {
       stats.forEach((value,i)=>{
@@ -9378,6 +9443,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           for (let r=start;r<start+count;r++) {
             if (sourceMask && !sourceMask[r-input.r-1]) continue;
             if (!filters.every(p=>pageKey(cells.get(r*MAX_COL+p.index))===p.selected)) continue;
+            if (retainedRows && (!retainedRows.has(pivotPartsKey(category(cells,r,rowFields))) ||
+                !retainedColumns.has(pivotPartsKey(category(cells,r,colFields))))) continue;
             if (!matches(y.item,rowFields,cells,r) || !matches(x.item,colFields,cells,r)) continue;
             const record=names.map((_,i)=>part(cells,r,input.c+i));
             record.sourceRow=r;
@@ -9457,6 +9524,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (rowMethod && columnMethod &&
           (rowMethod!==columnMethod || row.slot!==column.slot)) return '';
       const {method,view}=measures[i];
+      if (retainedRows && stats && !stats[i].countValues) return '';
       const shown=stats ? pivotResult(stats[i],rowMethod || columnMethod || method,true) : '';
       if (comparisons[i]) return compareResult(comparisons[i],row,column,i,shown);
       if (running[i]) return cumulative(running[i],row,column,shown);
@@ -13931,6 +13999,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         description('Values',measures.map(m=>(subtotalTitle[m.method] || m.method)+' · '+m.name).join(', '));
         const pages=activePages(pivot);
         if (pages.length) description('Pages',pages.map(p=>p.name+' · '+(p.selected ?? 'All items')).join(', '));
+        if (pivot.fieldLimits?.size) description('Item limits',[...pivot.fieldLimits].map(([name,spec])=>
+          name+' · '+(spec.mode==='from-top'?'Top ':'Bottom ')+spec.count+' by '+spec.measure).join(', '));
         if (pivot.sourceFilter) description('Conditions',String(pivot.sourceFilter.clauses.length));
         field.value=pivot.title;
         field.disabled=!output || info.sheets[output.source].protected;
@@ -14956,7 +15026,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           () => version === documentVersion && request === refreshRequest);
         return;
       }
-      if (pivot.fieldMembers?.size || pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
+      if (pivot.fieldLimits?.size || pivot.fieldMembers?.size || pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
         if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
         const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
         await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,

@@ -574,6 +574,12 @@ to see just the records in that group. Two explicit subtotal functions
 intersect when the calculation and its position in each list match.
 An automatic subtotal follows the calculation on the other axis.
 
+## Refresh ranked pivot categories
+
+A saved **Top** or **Bottom** limit selects items within each parent
+using the chosen measure. The report totals and source rows reflect the
+retained groups. **Reports** shows which categories have limits.
+
 ## Refresh hidden and collapsed categories
 
 Open **Pivots → Items** and choose a row or column category. Set each
