@@ -5,6 +5,58 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
+// Locale-independent word and sentence starts for plain cell text.
+// Keep apostrophes within words and numbers inside alphanumeric tokens.
+fn capitalized_text(value: &str, words: bool) -> String {
+    let mut result = String::with_capacity(value.len());
+    let mut start = true;
+    let mut period = false;
+    let mut in_word = false;
+    let mut previous_lower = false;
+    let mut preserve = false;
+    let mut chars = value.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch.is_alphanumeric() {
+            if preserve {
+                result.push(ch);
+            } else if start || (period && ch.is_uppercase()) {
+                result.extend(ch.to_uppercase());
+            } else {
+                result.extend(ch.to_lowercase());
+            }
+            previous_lower = ch.is_lowercase();
+            in_word = true;
+            period = false;
+            start = false;
+        } else {
+            result.push(ch);
+            if matches!(ch, '\u{300}'..='\u{36f}') { continue; }
+            // Retain a quoted leading token and lower-to-upper dotted
+            // abbreviations. Do not promote a leading symbol to a letter.
+            preserve = if words {
+                start && matches!(ch, '"' | '“' | '(' | '[' | '=')
+            } else {
+                ch == '.' && previous_lower && chars.peek().is_some_and(|next| next.is_uppercase())
+            };
+            if words {
+                let apostrophe = matches!(ch, '\'' | '’') && in_word
+                    && chars.peek().is_some_and(|next| next.is_alphanumeric());
+                start = !apostrophe;
+            } else if matches!(ch, '!' | '?' | '\n' | '\r' | '。' | '！' | '？') {
+                start = true;
+            } else if ch == '.' {
+                period = chars.peek().is_some_and(|next| next.is_whitespace());
+            }
+            if !words && start && !ch.is_whitespace() && !matches!(ch, '!' | '?' | '。' | '！' | '？') {
+                start = false;
+            }
+            previous_lower = false;
+            in_word = false;
+        }
+    }
+    result
+}
+
 #[derive(Default)]
 pub struct Fx(u64);
 
@@ -3100,7 +3152,7 @@ impl Workbook {
     pub(crate) fn case_updates(&self, area: Area, mode: u32) -> Result<Vec<(u32,u32,String)>, String> {
         self.check_editable(area.sheet, area.r1, area.c1)?;
         self.check_editable(area.sheet, area.r2, area.c2)?;
-        if mode > 2 || area.r1 > area.r2 || area.c1 > area.c2 {
+        if mode > 4 || area.r1 > area.r2 || area.c1 > area.c2 {
             return Err("Choose a case and a valid cell range.".into());
         }
         let mut updates = Vec::new();
@@ -3114,6 +3166,8 @@ impl Workbook {
                 let next = match mode {
                     0 => old.to_uppercase(),
                     1 => old.to_lowercase(),
+                    3 => capitalized_text(old, true),
+                    4 => capitalized_text(old, false),
                     _ => {
                         let mut text = String::with_capacity(old.len());
                         for ch in old.chars() {

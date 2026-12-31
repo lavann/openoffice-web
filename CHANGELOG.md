@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Capitalize words or sentences](calc/README.md#change-text-case) with
+  a preview before applying the change to a range.
 - [Change text case](calc/README.md#change-text-case) in a selection with
   a preview, validation and a single Undo.
 - [Show or hide the formula and status bars](calc/README.md#choose-which-bars-to-show)
