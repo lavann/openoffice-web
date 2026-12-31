@@ -11,6 +11,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Shift local validation lists from each saved base cell for grouped entry and sheet fills. Preserve fixed rows and columns.
 - Check grouped whole and decimal entries against relative limits and formulas with nested arguments.
+- Find and select saved ODS database ranges in Navigator with F5.
 - Include worksheet headers and footers in a single-sheet PDF, with sheet names, page numbers and total page counts.
 - Edit six worksheet header and footer areas and save dynamic sheet names, page numbers and page counts in ODS.
 - Show manual page breaks in the worksheet and announce their row and column boundaries in the active cell description.

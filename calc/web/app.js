@@ -2380,6 +2380,13 @@
     }
     info.sheets.forEach((s,i)=>add('Sheets',s.name,i));
     for (const [name,...area] of info.namedRanges||[]) add('Names',name,...area);
+    let skippedDatabases=0;
+    for (const database of display?.databaseRanges || []) {
+      try {
+        const {source,r,c,height,width}=currentListRange(database.address);
+        add('Database ranges',database.name,source,r,c,r+height-1,c+width-1);
+      } catch { skippedDatabases++; }
+    }
     const pivots=workbookPivots();
     for (const [i,pivot] of pivots.entries()) {
       const view=reportViews[i];
@@ -2424,6 +2431,7 @@
       $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
         int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'')+
         (notes.result?' Some comments are omitted.':'')+
+        (skippedDatabases?' Some database ranges could not be located.':'')+
         (skippedSources?' Some pivot sources could not be located.':'');
     }
     search.value='';

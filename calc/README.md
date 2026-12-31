@@ -353,7 +353,7 @@ not change the workbook or its print layout.
 ## Find a worksheet or range
 
 Press **F5** from the grid or choose **Sheets → Navigator**. Search for a
-worksheet, workbook range name, comment or saved print range. Press Down to focus
+worksheet, workbook range name, database range, comment or saved print range. Press Down to focus
 the list, then Enter to go to that item. The grid receives focus and
 range targets are selected. Navigating clears a worksheet group.
 Hidden and scenario tabs are omitted. The list shows the first 500 matches.
@@ -365,6 +365,10 @@ to inspect the input cells. Only local, visible destinations are listed.
 Search for words in a comment to select its cell, including cells with
 no value. The first 100 characters of up to 5,000 comments on visible
 sheets are searchable. Repeated annotation blocks are omitted and
+Search **Database ranges** or the database name to select its saved
+rectangle on a visible sheet. This uses the local ODS cells. It never
+opens a connection or runs an external query.
+
 Navigator warns when results are incomplete.
 
 ## Download a PDF offline
