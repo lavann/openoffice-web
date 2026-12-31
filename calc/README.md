@@ -170,6 +170,13 @@ HEX2BIN, HEX2DEC, HEX2OCT, OCT2BIN, OCT2DEC and OCT2HEX. For example,
 `=HEX2DEC("FFFFFFFFFF")` returns −1. Keep leading zeros by quoting
 the digits or specifying the output width, as in `=DEC2BIN(7;6)`.
 
+## Comments after inserting rows or columns
+
+When you insert a row or column, a new empty cell starts without a
+comment. The neighbouring comments move with their cells. Add a new
+comment in the gap without changing a neighbour. Undo and Redo restore
+the same comment positions you will see after saving and reopening.
+
 ## Before inserting or deleting rows and columns
 
 If Calc cannot safely update a formula, it names the first affected cell
