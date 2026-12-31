@@ -583,7 +583,7 @@
     const pivots = workbookPivots();
     reportViews = pivots.map(reportView);
     pivotMenu.replaceChildren();
-    pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.name || 'Pivot ' + (index + 1), String(index))));
+    pivots.forEach((pivot, index) => pivotMenu.append(new Option(pivot.title || 'Pivot ' + (index + 1), String(index))));
     pivotMenu.hidden = pivots.length < 2;
     pivotMenu.value = String(Number(selectedPivot) < pivots.length ? Number(selectedPivot) : 0);
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
@@ -597,7 +597,7 @@
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
-    $('pivotItems').hidden = $('pivotCriteria').hidden = $('editAxes').hidden = $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
+    $('pivotManager').hidden = $('pivotItems').hidden = $('pivotCriteria').hidden = $('editAxes').hidden = $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
     pivotMenu.onchange=()=>{
       const view=reportViews[Number(pivotMenu.value)];
       $('goPivot').disabled=!view;
@@ -3658,7 +3658,7 @@
       if (!reply.result) throw new Error(reply.text);
       downloadTable(reply.bytes,method?.chart !== undefined ? 'Chart.ods' : method === undefined ? 'Analysis.ods' : 'Pivot.ods');
     }, preset && {
-      indices, method: preset.method, name: preset.name, grandTotals: preset.grandTotals, page, multiAxis,
+      indices, method: preset.method, name: preset.title || preset.name, grandTotals: preset.grandTotals, page, multiAxis,
       availableFields: preset.createdSource
         ? headings.filter((name,index) => name && headings.indexOf(name) === index && headings.lastIndexOf(name) === index)
         : preset.availableFields,
@@ -4809,7 +4809,7 @@
           if (!current()) return;
           await jumpToName({source:input.source,r,c:input.c,width:input.width,height:1});
           if (sheet===input.source && documentVersion===version)
-            say('Selected '+detail.sourceName+' row '+(r+1)+' for '+pivot.name+'.');
+            say('Selected '+detail.sourceName+' row '+(r+1)+' for '+pivot.title+'.');
         };
       }
       const expected=await measureReport({...pivot,measures},input,current,detail);
@@ -4818,7 +4818,7 @@
       if (!current()) return;
       if (!valid) throw new Error('Refresh the pivot before inspecting its source rows.');
       if (!expected[detail.row][detail.col]) throw new Error('Choose a non-empty pivot result.');
-      const title=pivot.name+' · '+cellLabel(sel.r,sel.c)+' · '+detail.measure;
+      const title=pivot.title+' · '+cellLabel(sel.r,sel.c)+' · '+detail.measure;
       const save=async data=>{
         const reply=await send('wb_export_table',enc.encode(data));
         if (!reply.result) throw new Error(reply.text);
@@ -8959,7 +8959,7 @@
     const totalRow=totals.bottom ? bottom-(down ? measures.length-1 : 0) : bottom+1;
     const totalColumn=totals.right ? right-(across ? measures.length-1 : 0) : right+1;
     const groups=reportGroups(pivot,measures,across);
-    return { name:pivot.name, source, r, c, bottom, right, top, totalRow, totalColumn,
+    return { name:pivot.title, source, r, c, bottom, right, top, totalRow, totalColumn,
       levels:levels+Number(down),depth:depth+Number(across),measures,across,
       groups,header:measures || groups ? top+depth+Number(across) : undefined,
       first:pivot.editedAxes?pivot.fields[0]:edit?.[7]?.[0] || pivot.fields[0], showFilter:pivot.showFilter, framed:!pivot.singleAxis };
@@ -9081,7 +9081,9 @@
       }];
     });
     authored.sort((left, right) => comparePivotLabels(left.name, right.name));
+    const titles=new Map(info.pivotNames);
     return [...(display?.pivots || []), ...authored].map(pivot => {
+      pivot={...pivot,title:titles.get(pivot.name) || pivot.name};
       for (const [name,field,...members] of info.pivotMembers || []) {
         if (name===pivot.name && field) pivot=withPivotItems(pivot,field,members);
       }
@@ -9150,6 +9152,80 @@
     return {...pivot,fieldMembers,fieldManualSort};
   }
 
+  const reportsDialog=$('reportsDialog');
+  $('reportsCancel').onclick=()=>reportsDialog.close();
+  $('pivotManager').onclick=async()=>{
+    try {
+      await finishEdit();
+      const version=documentVersion, pivots=workbookPivots();
+      const choice=$('reportChoice'), field=$('reportName'), rename=$('reportsRename');
+      const details=$('reportsInfo'), status=$('reportsStatus'), locate=$('reportsLocate');
+      choice.replaceChildren(...pivots.map((pivot,i)=>new Option(pivot.title,String(i))));
+      choice.value=$('pivots').value;
+      const owner=()=>pivots[Number(choice.value)];
+      const description=(label,text)=>{
+        const dt=document.createElement('dt'), dd=document.createElement('dd');
+        dt.textContent=label;
+        dd.textContent=text;
+        details.append(dt,dd);
+      };
+      function validate(){
+        const title=field.value.trim(), current=owner();
+        const duplicate=pivots.some(p=>p!==current && p.title.toLocaleLowerCase()===title.toLocaleLowerCase());
+        status.textContent=field.disabled?'This report is read-only.':duplicate?'A pivot with that name already exists.':
+          !title?'Enter a report name.':'';
+        rename.disabled=!!status.textContent || title===current.title;
+      }
+      function show(){
+        const pivot=effectiveAxes(owner()), output=reportViews[Number(choice.value)];
+        const area=(source,r,c,last,right)=>info.sheets[source].name+' · '+cellLabel(r,c)+':'+cellLabel(last,right);
+        details.replaceChildren();
+        try {
+          const data=pivot.createdSource || currentLocalRange(pivot.source);
+          description('Source',area(data.source,data.r,data.c,data.r+data.height-1,data.c+data.width-1));
+        } catch {description('Source','Unavailable');}
+        if (output) description('Report',area(output.source,output.r,output.c,output.bottom,output.right));
+        const {rows,columns}=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
+        description('Rows',rows.join(' / ') || 'None');
+        description('Columns',columns.join(' / ') || 'None');
+        const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+        description('Values',measures.map(m=>(subtotalTitle[m.method] || m.method)+' · '+m.name).join(', '));
+        const pages=activePages(pivot);
+        if (pages.length) description('Pages',pages.map(p=>p.name+' · '+(p.selected ?? 'All items')).join(', '));
+        if (pivot.sourceFilter) description('Conditions',String(pivot.sourceFilter.clauses.length));
+        field.value=pivot.title;
+        field.disabled=!output || info.sheets[output.source].protected;
+        locate.disabled=!output;
+        validate();
+      }
+      function selectCurrent(){
+        $('pivots').value=choice.value;
+        $('pivots').onchange();
+      }
+      choice.onchange=show;
+      field.oninput=validate;
+      locate.onclick=()=>{selectCurrent();reportsDialog.close();selectReport(false);};
+      $('reportsForm').onsubmit=async event=>{
+        event.preventDefault();
+        if (rename.disabled || version!==documentVersion) return;
+        rename.disabled=true;
+        const title=field.value.trim();
+        selectCurrent();
+        try {
+          const reply=await send('wb_rename_pivot',enc.encode(owner().name+'\0'+title));
+          if (reply.result<0) throw new Error(reply.text);
+          reportsDialog.close();
+          await refresh();
+          scroller.focus();
+          say('Renamed pivot to '+title+'.');
+        } catch(e){status.textContent=e.message;}
+      };
+      show();
+      reportsDialog.showModal();
+      if (!field.disabled) field.select();
+    } catch(e){reportError(e);}
+  };
+
   const itemsDialog=$('itemsDialog');
   $('itemsCancel').onclick=()=>itemsDialog.close();
   $('pivotItems').onclick=async()=>{
@@ -9173,7 +9249,7 @@
       for (const [title,fields] of [['Rows',axes.rows],['Columns',axes.columns]]) {
         for (const name of fields) field.add(new Option(title+' · '+name,name));
       }
-      $('itemsSource').textContent=pivot.name;
+      $('itemsSource').textContent=pivot.title;
       let generation=0, original=[], items=[], offset=0;
       const current=()=>itemsDialog.open && version===documentVersion && field.onchange===load;
       const fail=e=>{status.classList.add('error');status.textContent=e.message;};
@@ -9320,7 +9396,7 @@
       }
       const root=$('criteriaGroups'), add=$('criteriaAdd'), clear=$('criteriaClear');
       const apply=$('criteriaApply'), status=$('criteriaStatus');
-      $('criteriaSource').textContent=pivot.name+' · '+(height-1)+' source rows';
+      $('criteriaSource').textContent=pivot.title+' · '+(height-1)+' source rows';
       let generation=0,timer;
       const current=()=>criteriaDialog.open && version===documentVersion && criteriaDialog.onclose===cancel;
       function cancel(){clearTimeout(timer);generation++;}
@@ -9476,7 +9552,7 @@
       axisSubtotals(pivot).forEach((levels,axis)=>levels.forEach((list,i)=>totals.set(axes[axis][i],list)));
       const panes=[$('axesRows'),$('axesColumns')], add=[$('axesAddRow'),$('axesAddCol')];
       const apply=$('axesApply'), status=$('axesStatus'), fields=$('axesFields');
-      $('axesSource').textContent=pivot.name+' · '+measures.map(m=>m.method+' - '+m.name).join(' / ');
+      $('axesSource').textContent=pivot.title+' · '+measures.map(m=>m.method+' - '+m.name).join(' / ');
       function render(focusAxis,focusLevel) {
         const used=new Set(axes.flat());
         for (const [axis,items] of axes.entries()) {
@@ -9602,7 +9678,7 @@
       const heading=$('pagesHeading');
       heading.checked=!!pivot.showFilter;
       heading.disabled=false;
-      $('pagesSource').textContent=pivot.name+' · '+(source.height-1)+' source rows';
+      $('pagesSource').textContent=pivot.title+' · '+(source.height-1)+' source rows';
       const sourceMask=await pivotSourceMask(pivot,source,()=>version===documentVersion);
       if (version!==documentVersion || document.querySelector('dialog[open]')) return;
       if (sourceMask) $('pagesSource').textContent+=' · source filter active';
@@ -9845,7 +9921,7 @@
         }
       }
       pageField.onchange=()=>readPage();
-      $('measureSource').textContent=pivot.name+' · '+axes.rows.join(' / ')+' × '+axes.columns.join(' / ');
+      $('measureSource').textContent=pivot.title+' · '+axes.rows.join(' / ')+' × '+axes.columns.join(' / ');
       measureAxis.value=pivot.dataAxis==='column'?'column':'row';
       const placement=$('measurePosition');
       const dimensions=()=>measureAxis.value==='column'?axes.columns:axes.rows;

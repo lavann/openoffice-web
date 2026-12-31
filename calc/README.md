@@ -505,6 +505,14 @@ Choose separate source columns with unique headings for the categories,
 measures and filters. Reports with only one
 category axis still have restrictions.
 
+## Manage pivot reports
+
+Choose **Pivots → Reports** to see a report’s source, destination,
+categories, calculations and page selections. Use **Go to report** to
+select the output. To rename it, type a unique name and choose
+**Rename**. Undo and Redo apply to a rename. The name is saved with
+the pivot, including when you change its layout before saving.
+
 ## Build a pivot hierarchy
 
 Choose **Pivots → Layout** on an existing two-axis report, including

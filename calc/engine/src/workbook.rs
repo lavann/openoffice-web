@@ -953,6 +953,7 @@ enum Step {
     Comment { key: u64, before: Option<CommentEdit> },
     ShiftObjects { change:CellShift, charts:FxMap<String,ChartChanges>, pictures:BTreeMap<u64,Picture> },
     Chart { part: String, before: Option<ChartChanges> },
+    PivotName { key: String, before: Option<String> },
     Pivot { name: String, before: Option<PivotEdit>, cells: Vec<Change> },
     Merge { redo: Option<(Area, bool)> },
     PrintArea { sheet: u16, before: Option<Option<Area>> },
@@ -1153,6 +1154,7 @@ pub struct Workbook {
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub(crate) dde_values: BTreeMap<(String,String,String,u8), Value>,
     pub(crate) pivot_lookups: Vec<(String,Area,[String;3])>,
+    pub(crate) pivot_names: FxMap<String, String>,
     pub(crate) resized_pivots: FxMap<String, PivotEdit>,
     pub(crate) imported_appearances: Vec<Option<ImportedAppearance>>,
     pub(crate) imported_cell_styles: FxMap<u64, usize>,
@@ -1287,6 +1289,7 @@ impl Workbook {
             chart_changes: FxMap::default(),
             dde_values: BTreeMap::new(),
             pivot_lookups: Vec::new(),
+            pivot_names: FxMap::default(),
             resized_pivots: FxMap::default(),
             imported_appearances: Vec::new(),
             imported_cell_styles: FxMap::default(),
@@ -1573,6 +1576,18 @@ impl Workbook {
             std::mem::swap(&mut case.active, flag);
         }
         Ok(self.finish_changes(|changes| Step::Scenario { flags, changes }))
+    }
+
+    pub(crate) fn set_pivot_name(&mut self, sheet:u16, key:&str, title:&str) -> Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let current=self.pivot_names.get(key).map(String::as_str).unwrap_or(key);
+        if title==current {return Ok(0);}
+        let before=if key==title {self.pivot_names.remove(key)}
+            else {self.pivot_names.insert(key.to_owned(),title.to_owned())};
+        self.undo.push(Step::PivotName{key:key.to_owned(),before});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(1)
     }
 
     pub fn rename_sheet(&mut self, sheet:u16, name:&str) -> Result<usize,String> {
@@ -4105,6 +4120,13 @@ impl Workbook {
                     None => self.comments.remove(&key),
                 };
                 (Step::Comment { key, before: previous }, 0)
+            }
+            Step::PivotName{key,before}=>{
+                let previous=match before {
+                    Some(title)=>self.pivot_names.insert(key.clone(),title),
+                    None=>self.pivot_names.remove(&key),
+                };
+                (Step::PivotName{key,before:previous},1)
             }
             Step::Pivot { name, before, cells } => {
                 let previous = match before {

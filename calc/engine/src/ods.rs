@@ -3342,6 +3342,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
     let content = save_page_fields(content,wb)?;
     let content = save_pivot_filters(content,wb)?;
     let content = save_pivot_members(content,wb)?;
+    let content = save_pivot_names(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
@@ -7493,6 +7494,9 @@ pub(crate) fn insert_pivot(original: Option<&Original>, wb: &mut Workbook, name:
 fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &str, target: Area, inserting: bool)
     -> Result<(), String>
 {
+    if inserting && wb.pivot_names.values().any(|label|label.to_lowercase()==name.to_lowercase()) {
+        return Err("A pivot with that name already exists.".into());
+    }
     let check = |existing: &str, area: Option<Area>| -> Result<(), String> {
         if existing.eq_ignore_ascii_case(name) {
             return if inserting { Err("A pivot with that name already exists.".into()) } else { Ok(()) };
@@ -7502,6 +7506,28 @@ fn check_pivot_destination(original: Option<&Original>, wb: &Workbook, name: &st
         }
         Ok(())
     };
+    visit_pivot_targets(original,wb,check)
+}
+
+pub(crate) fn rename_pivot(original:Option<&Original>,wb:&mut Workbook,key:&str,title:&str)->Result<usize,String>{
+    if title.is_empty() || title.chars().count()>255 ||
+        title.chars().any(|c|c.is_control() || matches!(c,'\u{fffe}'|'\u{ffff}')) {
+        return Err("Enter a pivot name of up to 255 printable characters.".into());
+    }
+    let mut owner=None;
+    let folded=title.to_lowercase();
+    visit_pivot_targets(original,wb,|existing,area|{
+        if existing==key {owner=area.map(|a|a.sheet);}
+        else if existing.to_lowercase()==folded || wb.pivot_names.get(existing).is_some_and(|s|s.to_lowercase()==folded) {
+            return Err("A pivot with that name already exists.".into());
+        }
+        Ok(())
+    })?;
+    wb.set_pivot_name(owner.ok_or("The pivot has no editable target.")?,key,title)
+}
+
+fn visit_pivot_targets(original:Option<&Original>,wb:&Workbook,
+    mut check:impl FnMut(&str,Option<Area>)->Result<(),String>)->Result<(),String>{
     for (existing, edit) in &wb.resized_pivots {
         check(existing, Some(edit.area))?;
     }
@@ -8026,6 +8052,27 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
     Ok(out)
 }
 
+// Apply display names last so earlier edits always find their original key.
+fn save_pivot_names(xml:String,wb:&Workbook) -> Result<String,String> {
+    if wb.pivot_names.is_empty(){return Ok(xml);}
+    let mut reader=Reader::new(&xml);
+    let mut out=String::with_capacity(xml.len());
+    let mut from=0;
+    while let Some(ev)=reader.next()? {
+        let Ev::Start{name:"table:data-pilot-table",attrs,empty}=ev else {continue};
+        let key=xml::attr(attrs,"table:name").unwrap_or_default();
+        let Some(title)=wb.pivot_names.get(key.as_ref()) else {continue};
+        let start=xml[..reader.pos()].rfind('<').ok_or("Invalid pivot header.")?;
+        out.push_str(&xml[from..start]);
+        start_tag("table:data-pilot-table",attrs,&|k|k=="table:name",&mut out);
+        attr("table:name",title,&mut out);
+        out.push_str(if empty {"/>"}else{">"});
+        from=reader.pos();
+    }
+    out.push_str(&xml[from..]);
+    Ok(out)
+}
+
 fn save_pivot_members(xml:String,wb:&Workbook) -> Result<String,String> {
     if !wb.resized_pivots.values().any(|e| !e.member_edits.is_empty()) {return Ok(xml);}
     let mut reader=Reader::new(&xml);
@@ -8422,6 +8469,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     let content = save_page_fields(content,wb)?;
     let content = save_pivot_filters(content,wb)?;
     let content = save_pivot_members(content,wb)?;
+    let content = save_pivot_names(content,wb)?;
     let charts = inserted_charts(wb)?;
     let content = apply_filter_definitions(content, wb)?;
     let content = apply_subtotal_settings(content, wb)?;
