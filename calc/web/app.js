@@ -1110,8 +1110,12 @@
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
       } : undefined;
     }
-    const note=ops.length || info.cellShifts?.length ? originalNote(r,c) : details;
-    const [comment, preserveMetadata] = info.comments?.[key] ?? [note?.comment || '', true];
+    const override = info.comments?.[key];
+    const origin = override?.[2];
+    const note = origin !== undefined
+      ? display?.details(Math.floor(origin / 2 ** 32), origin % MAX_ROW, Math.floor(origin / MAX_ROW) % 4096)
+      : ops.length || info.cellShifts?.length ? originalNote(r,c) : details;
+    const [comment, preserveMetadata] = override ?? [note?.comment || '', true];
     return { comment, attribution: comment && preserveMetadata ? note?.attribution : '', validation };
   }
 

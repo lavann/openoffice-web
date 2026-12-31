@@ -653,7 +653,11 @@ pub extern "C" fn wb_info() {
             json_string(&key.to_string(), &mut s);
             s.push_str(":[");
             json_string(&comment.text, &mut s);
-            s.push_str(if comment.preserve_metadata { ",true]" } else { ",false]" });
+            if let Some(source) = &comment.source {
+                s.push_str(&format!(",true,{}]",source.key));
+            } else {
+                s.push_str(if comment.preserve_metadata { ",true]" } else { ",false]" });
+            }
         }
         s.push('}');
         s.push_str(",\"columnVisibility\":[");

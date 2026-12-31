@@ -7838,3 +7838,62 @@ fn moving_a_blank_name_to_a_new_sheet_records_a_future_dependency() {
     again.set_input(1,6,3,"17").unwrap();
     assert_eq!(show(&again,"F1"),"17");
 }
+
+#[test]
+fn cut_transfers_blank_notes_and_preserves_attribution_over_an_existing_comment() {
+    let xml=sheet_xml(r#"<table:table-row><table:table-cell><office:annotation><dc:creator>Ada</dc:creator><dc:date>2026-10-15</dc:date><text:p><text:span>From A</text:span></text:p></office:annotation></table:table-cell><table:table-cell><office:annotation><dc:creator>Ben</dc:creator><text:p>From B</text:p></office:annotation></table:table-cell></table:table-row>"#);
+    let original=ods::Original {package:package(&xml),sheets:1};
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    wb.move_range(ar("A1:A1"),0,1).unwrap();
+    let check=|wb: &mut Workbook| {
+        let saved=ods::save_patched(wb,&original).unwrap();
+        String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap()
+    };
+    let saved=check(&mut wb);
+    assert!(saved.contains("<text:span>From A</text:span>"));
+    assert!(!saved.contains("Ben"));
+    assert_eq!(saved.matches("<office:annotation").count(),1);
+    wb.undo().unwrap();
+    assert!(check(&mut wb).contains("Ben"));
+    wb.redo().unwrap();
+    wb.comment(0,0,1,"Edited").unwrap();
+    let saved=check(&mut wb);
+    assert!(saved.contains("Ada") && saved.contains("Edited") && !saved.contains("Ben"));
+    wb.comment(0,0,1,"").unwrap();
+    assert!(!check(&mut wb).contains("office:annotation"));
+}
+
+#[test]
+fn cut_overlapping_authored_notes_is_reversible() {
+    use calc_engine::workbook::cell_key;
+    let mut wb=Workbook::new();
+    wb.comment(0,0,0,"Alpha").unwrap();
+    wb.comment(0,1,0,"Beta").unwrap();
+    wb.move_range(ar("A1:A2"),1,0).unwrap();
+    let text=|book:&Workbook,r|book.comments.get(&cell_key(0,r,0)).map(|e|e.text.clone()).unwrap_or_default();
+    assert_eq!(text(&wb,0),"");
+    assert_eq!(text(&wb,1),"Alpha");
+    assert_eq!(text(&wb,2),"Beta");
+    wb.undo().unwrap();
+    assert_eq!(text(&wb,0),"Alpha");
+    assert_eq!(text(&wb,1),"Beta");
+    assert_eq!(text(&wb,2),"");
+}
+
+#[test]
+fn a_note_edited_before_cut_keeps_authorship_on_a_new_sheet() {
+    let xml=sheet_xml(r#"<table:table-row><table:table-cell><office:annotation><dc:creator>Ada</dc:creator><dc:date>2026-10-15</dc:date><text:p>Original</text:p></office:annotation></table:table-cell></table:table-row>"#);
+    let original=ods::Original {package:package(&xml),sheets:1};
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    wb.add_sheet("Other").unwrap();
+    wb.comment(0,0,0,"Before").unwrap();
+    wb.move_to_sheet(ar("A1:A1"),1,3,2).unwrap();
+    for text in ["Before","After"] {
+        if text=="After" { wb.comment(1,3,2,text).unwrap(); }
+        let saved=ods::save_patched(&mut wb,&original).unwrap();
+        let xml=String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+        let other=xml.split("table:name=\"Other\"").nth(1).unwrap();
+        assert_eq!(xml.matches("<office:annotation").count(),1);
+        assert!(other.contains(text) && other.contains("Ada") && other.contains("2026-10-15"));
+    }
+}

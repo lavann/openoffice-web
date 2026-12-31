@@ -398,8 +398,8 @@ fn read_cell_text(rd: &mut Reader) -> Result<String, String> {
     read_cell_body(rd).map(|(text,_)|text)
 }
 
-fn read_cell_body(rd: &mut Reader) -> Result<(String,bool), String> {
-    let mut note=false;
+fn read_cell_body<'a>(rd: &mut Reader<'a>) -> Result<(String,Option<&'a str>), String> {
+    let mut note=None;
     let mut depth = 1;
     let mut text = String::new();
     let mut paragraphs = 0;
@@ -407,8 +407,9 @@ fn read_cell_body(rd: &mut Reader) -> Result<(String,bool), String> {
         match rd.next()?.ok_or("The document ends inside a cell.")? {
             Ev::Start { name, attrs, empty } => match name {
                 "office:annotation" if depth==1 => {
-                    note=true;
+                    let start = rd.pos() - name.len() - attrs.len() - if empty {3} else {2};
                     if !empty { rd.skip()?; }
+                    if note.is_none() { note = Some(rd.since(start)); }
                 }
                 "text:p" | "text:h" => {
                     if depth == 1 {
@@ -587,8 +588,19 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
                         }
                     }
                 }
-                let (text,note) = if empty { (String::new(),false) } else { read_cell_body(rd)? };
-                if note && row<MAX_ROW && col<MAX_COL {
+                let (text,note) = if empty { (String::new(),None) } else { read_cell_body(rd)? };
+                if let Some(raw) = note.filter(|_| row<MAX_ROW && col<MAX_COL) {
+                    if copies == 1 && a.repeat == 1 {
+                        let key = crate::workbook::cell_key(sheet,row,col);
+                        let mut annotation = Reader::new(raw);
+                        let note_text = match annotation.next()? {
+                            Some(Ev::Start {empty:false,..}) => read_cell_text(&mut annotation)?,
+                            _ => String::new(),
+                        };
+                        target.saved_notes.insert(key, std::rc::Rc::new(crate::workbook::SavedNote {
+                            key, text:note_text, xml:raw.to_owned(),
+                        }));
+                    }
                     target.imported_notes.push(Area {sheet,r1:row,c1:col,
                         r2:row.saturating_add(copies).min(MAX_ROW)-1,
                         c2:col.saturating_add(a.repeat).min(MAX_COL)-1});
@@ -1930,6 +1942,17 @@ fn write_comment(text: &str, author: Option<&str>, out: &mut String) {
     }
 }
 
+pub(crate) fn transferred_comment(edit: &mut crate::workbook::CommentEdit) -> Result<(), String> {
+    let Some(source) = &edit.source else { return Ok(()); };
+    if edit.text == source.text { return Ok(()); }
+    let mut xml = String::new();
+    update_comment(&source.xml, edit, &mut xml)?;
+    edit.source = Some(std::rc::Rc::new(crate::workbook::SavedNote {
+        key:source.key, text:edit.text.clone(), xml,
+    }));
+    Ok(())
+}
+
 fn update_comment(inner: &str, edit: &crate::workbook::CommentEdit, annotation: &mut String) -> Result<String, String> {
     let mut reader = Reader::new(inner);
     let mut kept = String::new();
@@ -2206,11 +2229,17 @@ fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, 
     } else {
         out.push('>');
     }
-    if let Some((text, author)) = wb.imported_notes.get(&key)
-        .map(|note| (note.text.as_str(), (!note.author.is_empty()).then_some(note.author.as_str())))
-        .or_else(|| wb.comments.get(&key).map(|comment| (comment.text.as_str(), None))) {
+    if wb.imported_notes.contains_key(&key) || wb.comments.contains_key(&key) {
         let mut annotation = String::new();
-        write_comment(text, author, &mut annotation);
+        if let Some(note) = wb.imported_notes.get(&key) {
+            write_comment(&note.text, (!note.author.is_empty()).then_some(note.author.as_str()), &mut annotation);
+        } else if let Some(edit) = wb.comments.get(&key) {
+            if let Some(source) = &edit.source {
+                annotation.push_str(&source.xml);
+            } else {
+                write_comment(&edit.text, None, &mut annotation);
+            }
+        }
         if let Some(close) = out[start..].find('>') {
             out.insert_str(start + close + 1, &annotation);
         }
@@ -5488,7 +5517,14 @@ impl<'a> Patch<'a> {
         let inner = if let Some(comment) = self.wb.comments.get(&key) {
             // Drawings in this cell must not suppress a newly edited note.
             let mut edited=String::new();
-            filtered = update_comment(inner, comment, &mut edited)?;
+            if let Some(source) = &comment.source {
+                // Discard destination metadata, then carry or edit the source note.
+                let mut discard = String::new();
+                filtered = update_comment(inner, comment, &mut discard)?;
+                edited.push_str(&source.xml);
+            } else {
+                filtered = update_comment(inner, comment, &mut edited)?;
+            }
             annotation.push_str(&edited);
             &filtered
         } else {
