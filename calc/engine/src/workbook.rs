@@ -2803,7 +2803,7 @@ impl Workbook {
         Ok(())
     }
 
-    fn check_group_target(&self, area: Area, input:Option<&str>) -> Result<(), String> {
+    fn check_group_target(&self, area:Area) -> Result<FxMap<u64,Rc<ValidationRule>>,String> {
         self.check_input_range(area)?;
         let sh=&self.sheets[area.sheet as usize];
         if sh.tab_hidden || sh.scenario.is_some() {
@@ -2816,24 +2816,64 @@ impl Workbook {
         if self.merged_ranges(area.sheet).iter().any(|m|areas_overlap(area,*m)) {
             return Err(format!("{} has a merged cell here. Edit it separately.",sh.name));
         }
-        for assigned in self.transfer_rules(area,None)?.values() {
-            let unsupported=||format!("{} has a validation rule here. Edit it separately.",sh.name);
-            let text=input.filter(|_|area.is_cell()).ok_or_else(unsupported)?;
-            let rule=match assigned.original_name.as_deref() {
-                Some(name)=>self.saved_stop_rules.get(name).ok_or_else(unsupported)?,
-                None=>assigned,
-            };
-            if rule.alert!=ValidationAlert::Stop || text.starts_with('=') {return Err(unsupported());}
-            let result=if let Some((whole,op,first,last))=rule.fixed_numeric() {
-                self.check_input_in_numeric_bounds(area.sheet,area.r1,area.c1,text,
-                    first,last,whole,rule.allow_empty,op)
-            } else if let Some(items)=rule.fixed_choices() {
-                self.check_input_in_literal_list(area.sheet,area.r1,area.c1,text,&items,rule.allow_empty)
-            } else {return Err(unsupported());};
-            if let Err(reason)=result {
-                let message=if rule.message.is_empty() {&reason} else {&rule.message};
-                let title=if rule.title.is_empty() {String::new()} else {format!(" — {}",rule.title)};
-                return Err(format!("{}{} — {}",sh.name,title,message));
+        self.transfer_rules(area,None)
+    }
+
+    fn group_list_range(&self, rule:&str, imported:bool)->Option<Area> {
+        let current;
+        let moved;
+        let condition=if imported {
+            current=crate::ods::renamed_formula(rule,self);
+            moved=crate::ods::map_list_history(&current,self,&self.line_ops,&self.cell_shifts,&self.range_cuts);
+            moved.as_deref().unwrap_or(&current)
+        } else {rule};
+        let value=condition.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
+        let Some(addr)=value.strip_prefix('[').and_then(|s|s.strip_suffix(']')) else {
+            return self.named(value);
+        };
+        let (a,b)=formula::parse_odf_address(addr,&|name|self.sheet_index(name))?;
+        let fixed=formula::ABS_ROW|formula::ABS_COL;
+        if a.flags & b.flags & fixed!=fixed {return None;}
+        crate::ods::list_source(self,condition)
+    }
+
+    fn check_group_entries(&self,sheets:&[u16],row:u32,col:u32,text:&str)->Result<(),String> {
+        let mut trial=None;
+        for &sheet in sheets {
+            let area=Area {sheet,r1:row,c1:col,r2:row,c2:col};
+            let sh=self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
+            for assigned in self.check_group_target(area)?.values() {
+                let unsupported=||format!("{} has a validation rule here. Edit it separately.",sh.name);
+                let rule=match assigned.original_name.as_deref() {
+                    Some(name)=>self.saved_stop_rules.get(name).ok_or_else(unsupported)?,
+                    None=>assigned,
+                };
+                if rule.alert!=ValidationAlert::Stop || text.starts_with('=') {return Err(unsupported());}
+                let result=if let Some((whole,op,first,last))=rule.fixed_numeric() {
+                    self.check_input_in_numeric_bounds(area.sheet,area.r1,area.c1,text,
+                        first,last,whole,rule.allow_empty,op)
+                } else if let Some(items)=rule.fixed_choices() {
+                    self.check_input_in_literal_list(area.sheet,area.r1,area.c1,text,&items,rule.allow_empty)
+                } else if let Some(list)=self.group_list_range(&rule.condition,assigned.original_name.is_some()) {
+                    if sheets.contains(&list.sheet) && list.contains(row,col) {
+                        return Err(format!("{} uses a list containing a group destination. Edit it separately.",sh.name));
+                    }
+                    if trial.is_none() {
+                        if self.cell_count()>250_000 || self.formulas.len()>250_000 {
+                            return Err("Use individual entry to check a list in this large workbook.".into());
+                        }
+                        let mut proposed=self.calculation_copy();
+                        for &target in sheets {proposed.set_deferred(target,row,col,text)?;}
+                        proposed.finish_edit();
+                        trial=Some(proposed);
+                    }
+                    trial.as_ref().unwrap().check_input_in_range_list(sheet,row,col,text,list,rule.allow_empty)
+                } else {return Err(unsupported());};
+                if let Err(reason)=result {
+                    let message=if rule.message.is_empty() {&reason} else {&rule.message};
+                    let title=if rule.title.is_empty() {String::new()} else {format!(" — {}",rule.title)};
+                    return Err(format!("{}{} — {}",sh.name,title,message));
+                }
             }
         }
         Ok(())
@@ -2857,7 +2897,11 @@ impl Workbook {
             self.merged_ranges(src.sheet).iter().any(|m|areas_overlap(*m,src)) {
             return Err("Select source cells without filtered rows or merged cells.".into());
         }
-        for &sheet in targets { self.check_group_target(Area {sheet,..src},None)?; }
+        for &sheet in targets {
+            if !self.check_group_target(Area {sheet,..src})?.is_empty() {
+                return Err(format!("{} has a validation rule here. Edit it separately.",self.sheets[sheet as usize].name));
+            }
+        }
         let mut cells=Vec::new();
         for row in src.r1..=src.r2 {
             for col in src.c1..=src.c2 {
@@ -2892,9 +2936,7 @@ impl Workbook {
         if sheets.len()<2 || sheets.len()>self.sheets.len() || sheets.windows(2).any(|w|w[0]>=w[1]) {
             return Err("Select at least two distinct sheets in tab order.".into());
         }
-        for &sheet in sheets {
-            self.check_group_target(Area {sheet,r1:row,c1:col,r2:row,c2:col},Some(text))?;
-        }
+        self.check_group_entries(sheets,row,col,text)?;
         for &sheet in sheets {
             self.set_deferred(sheet,row,col,text)?;
         }
