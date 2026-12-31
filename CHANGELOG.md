@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Compare several percentiles](calc/README.md#compare-several-percentiles)
+  with one formula using a fixed data range and several selectors.
 - [Choose values across a range](calc/README.md#choose-values-across-a-range)
   with CHOOSE in an array formula. Individual rows can select text, numbers or another range.
 - [Check each number in an array](calc/README.md#check-each-number-in-an-array)

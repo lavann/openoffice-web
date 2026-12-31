@@ -141,6 +141,9 @@ an explicit array. The integer tests truncate the fractional part.
 `CHOOSE` uses each selector in an array independently. A single selector
 can return an entire chosen range. Unused branches are skipped.
 
+`LARGE`, `SMALL`, `QUARTILE`, `PERCENTILE` and `PERCENTRANK` can
+return an array for a range of selectors. The data range stays fixed.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests
