@@ -597,6 +597,15 @@ accumulates with January in earlier years. Other categories keep
 separate totals. The displayed order determines the sequence.
 Select **Normal** before removing the base category from the layout.
 
+## Compare pivot items
+
+In **Measures → Show results as**, select **Difference from**,
+**% of item** or **% change from**. Choose a base category and compare
+with the previous, next or named item. Use the exact visible category
+label for a named item. The other category levels define which items
+can be compared. A percentage with a zero denominator shows a value
+error. These comparisons leave the input values alone.
+
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select one to eight

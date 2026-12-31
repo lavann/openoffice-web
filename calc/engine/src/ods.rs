@@ -7978,6 +7978,11 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
                     let name=wb.pivot_field_name(*key).ok_or("The pivot reference field lost its heading.")?;
                     attr("table:field-name",&name,&mut fields);
                 }
+                if view.starts_with("member-") {
+                    let (kind,label)=edit.measure_members.get(i).ok_or("Missing pivot comparison item.")?;
+                    attr("table:member-type",kind,&mut fields);
+                    if *kind=="named" {attr("table:member-name",label,&mut fields);}
+                }
                 fields.push_str("/>");
             }
             fields.push_str("</table:data-pilot-field>");

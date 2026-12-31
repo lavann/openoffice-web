@@ -889,6 +889,12 @@ pub extern "C" fn wb_info() {
                 s.push(',');
                 let base=edit.measure_bases.get(i).copied().flatten().and_then(|key|wb.pivot_field_name(key));
                 json_string(&base.unwrap_or_default(),&mut s);
+                if let Some((kind,item))=edit.measure_members.get(i) {
+                    s.push(',');
+                    json_string(kind,&mut s);
+                    s.push(',');
+                    json_string(item,&mut s);
+                }
                 s.push(']');
             }
             s.push(']');
@@ -1735,10 +1741,22 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let mut sorting=None;
         let mut totals=None;
         let mut bases=Vec::new();
+        let mut members=Vec::new();
         let mut views=Vec::new();
         let mut axes=None;
         let mut position=None;
         while let Some(method)=parts.next() {
+            if method=="reference-items" {
+                for _ in &views {
+                    let kind=match parts.next(){
+                        Some("previous")=>"previous", Some("next")=>"next", Some("named")=>"named",
+                        _=>return Err("Choose a comparison item.".into()),
+                    };
+                    let label=parts.next().ok_or("Missing comparison label.")?;
+                    members.push((kind,label.to_owned()));
+                }
+                continue;
+            }
             if method=="reference-fields" {
                 for _ in &views {
                     bases.push(parts.next().ok_or("Missing pivot reference field.")?);
@@ -1750,6 +1768,9 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
                     let view=match choice {
                         ""=>"", "row-percentage"=>"row-percentage", "column-percentage"=>"column-percentage",
                         "total-percentage"=>"total-percentage", "index"=>"index",
+                        "member-difference"=>"member-difference",
+                        "member-percentage"=>"member-percentage",
+                        "member-percentage-difference"=>"member-percentage-difference",
                         "running-total"=>"running-total",
                         _=>return Err("Unsupported pivot result display.".into()),
                     };
@@ -1816,10 +1837,13 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         sync_now(&mut wb);
         let mut base_keys=Vec::new();
         for (i,view) in views.iter().enumerate() {
-            if *view=="running-total" {
-                let field=bases.get(i).ok_or("Choose a running total category.")?;
+            if view.starts_with("member-") && members.get(i).is_none_or(|(kind,label)|*kind=="named" && label.is_empty()) {
+                return Err("Choose an item to compare with.".into());
+            }
+            if *view=="running-total" || view.starts_with("member-") {
+                let field=bases.get(i).ok_or("Choose a reference category.")?;
                 let column=ods::pivot_heading_column(&wb,area(source,r1,c1,r2,c2),field)
-                    .ok_or("Choose a unique running total category.")?;
+                    .ok_or("Choose a unique reference category.")?;
                 base_keys.push(Some(workbook::cell_key(source as u16,r1,column)));
             } else {
                 base_keys.push(None);
@@ -1830,6 +1854,7 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
             &measures,across!=0,page,subtotals,sorting,axes,data)?;
         let updated=wb.resized_pivots.get_mut(name).expect("successful pivot update");
         updated.measure_position=position;
+        updated.measure_members=members;
         updated.measure_bases=base_keys;
         updated.measure_views=views;
         if let Some(totals)=totals {

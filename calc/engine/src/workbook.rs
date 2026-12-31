@@ -866,6 +866,7 @@ pub(crate) struct PivotEdit {
     // category. The first two slots on each axis preserve legacy layouts.
     pub measure_sorts: Option<(usize, Vec<i8>)>,
     pub measure_bases: Vec<Option<u64>>,
+    pub measure_members: Vec<(&'static str,String)>,
     pub measure_views: Vec<&'static str>,
     pub measure_position: Option<u16>,
     pub totals: Option<PivotGrandTotals>,
@@ -2667,12 +2668,13 @@ impl Workbook {
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals.clone());
         let measure_sorts = current.and_then(|edit|edit.measure_sorts.clone());
         let measure_bases=current.map(|edit|edit.measure_bases.clone()).unwrap_or_default();
+        let measure_members=current.map(|edit|edit.measure_members.clone()).unwrap_or_default();
         let measure_views=current.map(|edit|edit.measure_views.clone()).unwrap_or_default();
         let measure_position = current.and_then(|edit|edit.measure_position);
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_bases, measure_views, measure_position, show_filter,
+            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_bases, measure_members, measure_views, measure_position, show_filter,
             area: new, method, fields, page, page_fields, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
