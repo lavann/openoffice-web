@@ -188,7 +188,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #itemsSource, #itemsStatus { overflow-wrap:anywhere; }
 #itemsStatus.error { color:#922018; }
 #itemsRows { max-height:34vh; overflow:auto; margin:8px 0; }
-#itemsRows label { display:grid; grid-template-columns:1fr minmax(90px,36%); align-items:center; gap:8px; padding:5px 4px; overflow-wrap:anywhere; border-bottom:1px solid #dce6e1; }
+#itemsOrder { font-size:12px; color:#42584e; }
+#itemsRows .item-row { display:flex; align-items:center; gap:4px; padding:4px 0; border-bottom:1px solid #dce6e1; }
+#itemsRows label { display:grid; grid-template-columns:minmax(0,1fr) minmax(96px,38%); flex:1; min-width:0; align-items:center; gap:6px; overflow-wrap:anywhere; }
+#itemsRows .item-row button { min-width:29px; padding:4px; }
+@media(max-width:400px) { #itemsRows label { grid-template-columns:minmax(0,1fr); } }
 #itemsRows select { min-width:0; }
 #criteriaDialog { width:min(680px,94vw); }
 #criteriaGroups fieldset { min-width:0; margin:10px 0; padding:10px; border:1px solid #ccdcd5; border-radius:6px; }

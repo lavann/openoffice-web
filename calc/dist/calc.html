@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-erHz1eymJ+DI2nCpP2hItk50hXFz9jkFoDVtAb/4L80=' 'wasm-unsafe-eval'; style-src 'sha256-yxqe513tNtuOh41+X5MvE5G93VtPIITrv+0RgfzPvhI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-5Etjup0iS30BpB6F2xVc4sEpTrdKap68kbQ9FEmrHEY=' 'wasm-unsafe-eval'; style-src 'sha256-VXzwgLfi81c9wTsM+LEWs1ZwhLJFZxHkAq0LV5EyjBI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -195,7 +195,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #itemsSource, #itemsStatus { overflow-wrap:anywhere; }
 #itemsStatus.error { color:#922018; }
 #itemsRows { max-height:34vh; overflow:auto; margin:8px 0; }
-#itemsRows label { display:grid; grid-template-columns:1fr minmax(90px,36%); align-items:center; gap:8px; padding:5px 4px; overflow-wrap:anywhere; border-bottom:1px solid #dce6e1; }
+#itemsOrder { font-size:12px; color:#42584e; }
+#itemsRows .item-row { display:flex; align-items:center; gap:4px; padding:4px 0; border-bottom:1px solid #dce6e1; }
+#itemsRows label { display:grid; grid-template-columns:minmax(0,1fr) minmax(96px,38%); flex:1; min-width:0; align-items:center; gap:6px; overflow-wrap:anywhere; }
+#itemsRows .item-row button { min-width:29px; padding:4px; }
+@media(max-width:400px) { #itemsRows label { grid-template-columns:minmax(0,1fr); } }
 #itemsRows select { min-width:0; }
 #criteriaDialog { width:min(680px,94vw); }
 #criteriaGroups fieldset { min-width:0; margin:10px 0; padding:10px; border:1px solid #ccdcd5; border-radius:6px; }
@@ -952,6 +956,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <label>Category <select id="itemsField"></select></label>
     <p>Hidden items are excluded. Collapsed groups keep their totals. Apply one category at a time.</p>
     <label>Find items <input type="search" id="itemsSearch" autocomplete="off"></label>
+    <p id="itemsOrder"></p>
     <div id="itemsRows"></div>
     <div class="criteria-tools">
       <button id="itemsPrevious" type="button">Previous</button>
@@ -13759,7 +13764,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       function update(matches){
         const hidden=items.filter(([,mode])=>mode==='hidden').length;
         const folded=items.filter(([,mode])=>mode==='collapsed').length;
-        const changed=items.some(([,mode],i)=>mode!==original[i][1]);
+        const changed=items.some(([item,mode],i)=>item!==original[i][0] || mode!==original[i][1]);
         field.disabled=changed;
         reset.disabled=!changed;
         all.disabled=hidden+folded===0;
@@ -13770,25 +13775,49 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           (matches?(offset+1)+'–'+Math.min(matches,offset+100)+' of '+matches:'No matches')+
           ' · '+hidden+' hidden · '+folded+' collapsed';
       }
-      function display(){
+      function display(focusIndex){
         const needle=search.value.toLocaleLowerCase();
+        const sorted=pivot.fieldSort?.has(field.value) ||
+          measureOrder(pivot)[measureSortFields(pivot).indexOf(field.value)];
+        const reorder=!needle && !sorted;
+        $('itemsOrder').textContent=sorted ? 'The saved sort controls this category.' :
+          needle?'Clear the search to reorder items.':'Use the arrows to set the item order.';
         const matches=items.filter(([label])=>label.toLocaleLowerCase().includes(needle));
         const fold=parents.has(field.value);
         rows.replaceChildren();
-        for (const item of matches.slice(offset,offset+100)) {
+        for (const [position,item] of matches.slice(offset,offset+100).entries()) {
+          const index=offset+position;
           const label=document.createElement('label'), control=document.createElement('select');
           control.add(new Option('Visible','visible'));
           if (fold) control.add(new Option('Collapsed','collapsed'));
           control.add(new Option('Hidden','hidden'));
           control.value=item[1];
           control.onchange=()=>{item[1]=control.value;update(matches.length);};
+          const row=document.createElement('div');
+          row.className='item-row';
           label.append(item[0] || '(empty)',control);
-          rows.append(label);
+          row.append(label);
+          for (const direction of [-1,1]) {
+            const button=document.createElement('button'), target=index+direction;
+            button.type='button';
+            button.textContent=direction<0?'↑':'↓';
+            button.setAttribute('aria-label','Move '+(item[0] || 'blank')+(direction<0?' up':' down'));
+            button.disabled=!reorder || target<0 || target>=items.length;
+            button.onclick=()=>{
+              [items[index],items[target]]=[items[target],items[index]];
+              offset=Math.floor(target/100)*100;
+              display(target);
+              status.textContent=(item[0] || 'Blank')+' moved to position '+(target+1)+'. '+status.textContent;
+            };
+            row.append(button);
+          }
+          rows.append(row);
         }
         rows.scrollTop=0;
         prev.disabled=!offset;
         next.disabled=offset+100>=matches.length;
         update(matches.length);
+        if (focusIndex!==undefined) rows.querySelectorAll('select')[focusIndex-offset]?.focus();
       }
       async function load(){
         const id=++generation, name=field.value, column=names.indexOf(name);
