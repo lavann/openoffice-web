@@ -334,6 +334,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #tabs button.group-tab { background:#d8eee4; color:#124b36; border-color:#6eac93; }
 #tabs button.group-tab.active { background:white; border-top:3px solid #196247; }
 #tabs .group-tab::before { content:'✓ '; }
+#navDialog { width:min(29rem,94vw); }
+#navForm > label { display:block; margin-top:10px; margin-bottom:4px; }
+#navSearch, #navResults { box-sizing:border-box; width:100%; max-width:100%; }
+#navResults { height:min(15rem,38dvh); padding:4px; }
+#navResults option { padding:5px; }
+#navStatus { min-height:1.3em; }
 #pickTabs { width:min(25rem,94vw); }
 #pickList { max-height:35dvh; overflow:auto; margin-bottom:10px; }
 #pickList label { display:flex; gap:6px; align-items:center; overflow-wrap:anywhere; padding:4px; }

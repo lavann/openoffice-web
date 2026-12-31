@@ -927,6 +927,18 @@
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="navDialog" aria-labelledby="navTitle">
+  <form id="navForm">
+    <h2 id="navTitle">Navigator</h2>
+    <label for="navSearch">Search this workbook</label>
+    <input type="search" id="navSearch" placeholder="Sheet, name or range" autocomplete="off">
+    <label for="navResults">Destinations</label>
+    <select id="navResults" size="9"></select>
+    <p role="status" id="navStatus"></p>
+    <footer><button type="button" id="navCancel">Cancel</button>
+      <button type="submit" id="navGo" class="primary">Go to</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="pickTabs" aria-labelledby="pickTitle">
   <form id="pickForm">
     <h2 id="pickTitle">Select sheets</h2>
@@ -944,6 +956,7 @@
 <dialog class="author" id="tabsDialog" aria-labelledby="tabsTitle">
   <form id="tabsForm">
     <h2 id="tabsTitle">Worksheet tabs</h2>
+    <button type="button" id="openNavigator" aria-haspopup="dialog" aria-keyshortcuts="F5">Navigator…</button>
     <button type="button" id="selectTabs" aria-haspopup="dialog">Select sheets…</button>
     <label for="tabChoice">Worksheet</label>
     <select id="tabChoice" aria-label="Worksheet visibility"></select>
