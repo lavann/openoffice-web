@@ -382,6 +382,12 @@ pages keep their original order and numbering. Omitted pages and their
 content streams are removed from the file. The options apply only to
 this download.
 
+Use **Print → Page setup** to save A4, Letter or Legal paper,
+orientation, margins, scale and page order on the active worksheet.
+Sheets sharing the original page style keep their settings. Undo restores
+the previous layout. Custom paper and fit-to-page are outside this editor.
+The browser print dialog controls its own paper dimensions.
+
 For a single sheet with a supported ODS page layout, **Use sheet
 settings** copies the saved paper size, orientation, margins and
 percentage scale into the PDF options. It recognises A4, Letter and

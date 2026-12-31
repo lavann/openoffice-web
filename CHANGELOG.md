@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Save [page setup](calc/README.md#download-a-pdf-offline) on a single worksheet, including paper, margins, orientation, scale and page order.
 - [Use saved ODS paper settings](calc/README.md#download-a-pdf-offline) for PDF export and respect the worksheet’s manual page order.
 - Choose [PDF margins and content scale](calc/README.md#download-a-pdf-offline) without changing worksheet zoom.
 - [Keep Unicode labels in PDF downloads](calc/README.md#download-a-pdf-offline) using local fonts and searchable character mappings.
