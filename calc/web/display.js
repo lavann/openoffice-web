@@ -423,7 +423,7 @@ const CalcDisplay = (() => {
       if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
       const unsupportedSubtotal=[rows,columns].some(fields=>fields.some((field,i)=>{
         const levels=fieldSubtotals.get(name(field));
-        return levels?.length && (fields.length!==2 || i!==0 ||
+        return levels?.length && (i===fields.length-1 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
       if (deep && (unsupportedSubtotal || measures.length>1 &&

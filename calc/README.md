@@ -514,6 +514,13 @@ being combined. **Page fields**, **Source rows** and **Fit report** work
 with these layouts. The initial checks cover three levels on each axis
 and four row levels with three column levels, including two measures.
 
+For saved subtotals within a hierarchy, **Refresh pivot** closes each
+inner group before its parent. Two teams with the same name in different
+areas keep their own totals. Select a subtotal and choose **Source rows**
+to see just the records in that group. Two explicit subtotal functions
+intersect when the calculation and its position in each list match.
+An automatic subtotal follows the calculation on the other axis.
+
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select one to eight
@@ -616,7 +623,7 @@ inside the pivot definition is still unsupported.
 
 ## Read group subtotals
 
-On two-level pivot layouts, supported group subtotal captions and their
+On nested pivot layouts, supported group subtotal captions and their
 values appear in bold. The active cell description includes the group
 on each axis, including at subtotal intersections. This uses the standard
 report captions. Renamed or translated captions may not be recognised.
