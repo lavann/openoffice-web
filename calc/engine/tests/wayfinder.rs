@@ -7596,7 +7596,7 @@ fn shift_intact_array_and_dependants_but_never_split_the_block() {
     let right = Area {sheet:0,r1:3,r2:4,c1:1,c2:1};
     let prior = wb.history();
     for (bad,insert) in [(Area{c2:2,..down},true),(Area{r1:3,r2:3,..down},true),
-        (Area{r2:2,..down},false),(Area{r1:2,r2:3,..down},false)] {
+        (Area{r2:2,..down},false),(Area{r1:2,r2:3,c2:2,..down},false)] {
         assert!(wb.shift_cells(bad,true,insert).is_err());
         assert_eq!(show(&wb,"D4"),"42");
         assert_eq!(wb.history(),prior);
@@ -7728,4 +7728,63 @@ fn copy_matrix_to_another_sheet_uses_local_and_absolute_inputs() {
     assert_eq!(wb.value_at(1,2,5), Value::Num(11.0));
     assert_eq!(wb.value_at(1,3,5), Value::Num(12.0));
     assert_eq!(show(&wb,"C3"),"4");
+}
+
+#[test]
+fn whole_matrix_deletion_restores_array_coordinates_and_formula_history() {
+    use calc_engine::workbook::LineOp;
+    for (whole, rows, at) in [(true,true,"H4"),(true,false,"F6"),(false,true,"H6"),(false,false,"H6")] {
+        let mut wb=Workbook::new();
+        for (a,v) in [("A1","10"),("A2","20"),("B1","11"),("B2","21"),("C6","70"),("F3","80")] {
+            set(&mut wb,a,v);
+        }
+        wb.fill_matrix(0,2,2,"=A1:B2*2").unwrap();
+        set(&mut wb,"H6","=SUM(C3:D4)");
+        let op=LineOp {sheet:0,rows,at:2,n:2,insert:false};
+        let history=wb.history();
+        assert!(wb.edit_lines(LineOp {n:1,..op}).is_err());
+        assert!(wb.shift_cells(ar("C3:C4"),true,false).is_err());
+        assert_eq!(wb.history(),history);
+        if whole { wb.edit_lines(op).unwrap(); }
+        else { wb.shift_cells(ar("C3:D4"),rows,false).unwrap(); }
+        assert_eq!(show(&wb,at),"#REF!");
+        if rows {assert_eq!(show(&wb,"C4"),"70");}
+        else {assert_eq!(show(&wb,"D3"),"80");}
+        wb.undo().unwrap();
+        assert_eq!(show(&wb,"H6"),"124");
+        assert!(wb.set_input(0,3,3,"5").is_err());
+        wb.redo().unwrap();
+        assert_eq!(show(&wb,at),"#REF!");
+        set(&mut wb,"C3","5");
+        assert_eq!(show(&wb,"C3"),"5");
+    }
+}
+
+#[test]
+fn deleting_one_matrix_translates_the_next_intact_block() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","3");
+    set(&mut wb,"A2","7");
+    wb.fill_matrix(0,1,2,"=A1:A2*2").unwrap();
+    wb.fill_matrix(0,4,2,"=A1:A2*3").unwrap();
+    wb.shift_cells(ar("C2:C3"),true,false).unwrap();
+    assert_eq!(show(&wb,"C4"),"21");
+    assert!(wb.set_input(0,2,2,"9").is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C3"),"14");
+    assert_eq!(show(&wb,"C6"),"21");
+}
+
+#[test]
+fn a_matrix_ending_at_the_sheet_limit_keeps_its_height_when_rows_above_are_deleted() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    set(&mut wb,"A2","2");
+    set(&mut wb,"A3","7");
+    wb.fill_matrix(0,1048574,2,"=A2:A3+1").unwrap();
+    wb.edit_lines(LineOp {sheet:0,rows:true,at:5,n:1,insert:false}).unwrap();
+    assert_eq!(show(&wb,"C1048575"),"8");
+    assert!(wb.set_input(0,1048574,2,"1").is_err());
+    set(&mut wb,"C1048576","15");
+    assert_eq!(show(&wb,"C1048576"),"15");
 }

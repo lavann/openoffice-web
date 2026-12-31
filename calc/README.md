@@ -266,6 +266,14 @@ and press **Ctrl+V**. Relative references adjust to the new position.
 For a 2 × 2 array, select an empty 2 × 4 destination to paste two
 independent blocks. Edit an input to check which result changes.
 
+## Delete complete array formulas
+
+Select every row or column occupied by the array and use **− Row**
+or **− Column**. To remove only its cells, select the entire block
+and choose **Shift cells** to move neighbouring cells up or left.
+A formula that points only to deleted cells shows `#REF!`.
+**Undo** restores the array, its linked formulas and the cells that moved.
+
 ## Shift an entire array formula
 
 Use **Shift cells** to insert space above a complete array or to its left.

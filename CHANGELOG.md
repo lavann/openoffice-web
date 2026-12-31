@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Delete complete array formulas](calc/README.md#delete-complete-array-formulas)
+  with the selected rows, columns or cells. Undo restores linked results.
 - [Copy array formulas](calc/README.md#copy-array-formulas)
   as live blocks with adjusted relative references and independent results.
 - [Cut and move array formulas](calc/README.md#cut-and-move-array-formulas)

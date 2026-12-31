@@ -93,7 +93,7 @@ that would split a formula range still need care.
 
 [Intact array formulas](../calc/README.md#shift-an-entire-array-formula)
 move when the shifted strip covers the entire width or height of the
-block. Splits, removals, unevaluated arrays and moves of an array while
+block. Splits, unevaluated arrays and moves of an array while
 automatic filter copies are active are refused.
 
 [Cutting a complete array](../calc/README.md#cut-and-move-array-formulas)
@@ -108,6 +108,14 @@ multiple of the source area. Keep the destination inside the sheet,
 within 100,000 cells, outside filtered targets and free of existing arrays.
 Partial-array copies, filtered transfers and automatic output ranges need
 separate handling.
+
+[Deleting an entire evaluated array](../calc/README.md#delete-complete-array-formulas)
+is supported for whole rows, columns and complete cell shifts. Partial
+deletions are refused to protect the remaining formulas. In the checked
+SUM example both applications initially return `#REF!`. After saving
+and reopening, Hart Office keeps `#REF!`. OpenOffice 4.1.17 shows
+`#NAME?` for both its own file and the Hart Office file. Both store the
+same deleted row or column references in the formula.
 
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
