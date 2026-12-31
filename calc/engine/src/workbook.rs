@@ -277,6 +277,7 @@ pub struct Sheet {
     pub protection_key: Option<String>,
     pub(crate) frozen_rows: u32,
     pub(crate) frozen_columns: u32,
+    pub(crate) structured_columns:bool,
     pub(crate) compact_merges: bool,
     pub(crate) validity_spans: Vec<(Area, Rc<str>)>,
     pub(crate) saved_notes: FxMap<u64, Rc<SavedNote>>,
@@ -303,6 +304,7 @@ impl Sheet {
             protection_key: None,
             frozen_rows: 0,
             frozen_columns: 0,
+            structured_columns:false,
             compact_merges: false,
             validity_spans: Vec::new(),
             saved_notes: FxMap::default(),
@@ -4771,6 +4773,38 @@ impl Workbook {
         self.undo.push(Step::ColumnGroups(previous));
         self.redo.clear();
         if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+    }
+
+    pub fn group_columns(&mut self,sheet:u16,start:u32,end:u32)->Result<usize,String> {
+        self.check_editable(sheet,0,start)?;
+        if start>=end || end>MAX_COL || (start==0 && end==MAX_COL) {
+            return Err("Select a column range smaller than the whole worksheet.".into());
+        }
+        if self.sheets[sheet as usize].structured_columns {
+            return Err("This sheet has column headers or extra group metadata. Keep its existing structure.".into());
+        }
+        let mut level=1;
+        let mut index=0;
+        for group in self.column_outlines.iter().filter(|g|g.sheet==sheet) {
+            index=index.max(group.index+1);
+            if group.removed || start>=group.end || end<=group.start {continue;}
+            if (start,end)==(group.start,group.end) {
+                return Err("The selected columns already form a group.".into());
+            }
+            if start>=group.start && end<=group.end {level+=1;}
+            else if start>group.start || end<group.end {
+                return Err("Choose separate or nested column groups.".into());
+            }
+        }
+        let previous=self.column_outlines.clone();
+        for child in self.column_outlines.iter_mut().filter(|g|g.sheet==sheet && !g.removed &&
+                start<=g.start && g.end<=end) {
+            child.level+=1;
+        }
+        self.column_outlines.push(RowOutline {sheet,index,start,end,level,
+            saved_collapsed:false,collapsed:false,authored:true,removed:false});
+        self.remember_columns(previous);
+        Ok(0)
     }
 
     pub fn show_column_level(&mut self,sheet:u16,depth:usize)->Result<usize,String> {

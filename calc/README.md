@@ -492,7 +492,13 @@ excluded. This action leaves comments and style assignments in place.
 
 ## Expand and collapse column groups
 
-In a workbook with column groups, open **Columns & panes → Outlines**.
+Select cells across the columns to group. Under **Columns & panes**,
+choose **Outlines → Group selected columns**. The entire column span
+is grouped. For example, group B:G, then C:D to make a nested group.
+Use separate or nested groups. Crossing groups and duplicates are
+refused. On sheets with repeating column headers or additional group
+metadata, keep the existing structure.
+
 Expand or collapse a labelled group. Expanding a parent keeps its
 collapsed child folded. Formulas still include the hidden columns.
 The controls support undo, redo, print preview and ODS reopening.

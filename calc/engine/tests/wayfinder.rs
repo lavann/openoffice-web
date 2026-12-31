@@ -8974,3 +8974,44 @@ fn column_levels_are_reversible_and_show_detail_opens_only_the_requested_subtree
     wb.undo().unwrap();
     assert_eq!(hidden(&mut wb),1);
 }
+
+#[test]
+fn column_group_creation_splits_repeated_declarations_and_preserves_nested_states() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    set(&mut wb,"J1","Summary");
+    wb.group_columns(0,2,4).unwrap();
+    wb.group_columns(0,1,7).unwrap();
+    assert!(wb.group_columns(0,1,7).is_err());
+    assert!(wb.group_columns(0,3,8).is_err());
+    assert!(wb.group_columns(0,0,1024).is_err());
+    wb.set_column_outline(0,0,true).unwrap();
+    let saved=ods::save(&wb);
+    let mut imported=ods::load(&saved).unwrap().wb;
+    imported.set_column_outline(0,1,false).unwrap();
+    imported.group_columns(0,4,7).unwrap();
+    let source=ods::Original{package:saved,sheets:1};
+    let changed=ods::save_patched(&mut imported,&source).unwrap();
+    let mut reopened=ods::load(&changed).unwrap().wb;
+    assert!(reopened.group_columns(0,4,7).is_err());
+    assert!(reopened.group_columns(0,2,4).is_err());
+    assert!(reopened.group_columns(0,1,7).is_err());
+    wb.edit_lines(LineOp{sheet:0,rows:false,at:0,n:1,insert:true}).unwrap();
+    let mut shifted=ods::load(&ods::save(&wb)).unwrap().wb;
+    assert!(shifted.group_columns(0,2,8).is_err());
+}
+
+#[test]
+fn column_group_creation_preserves_header_containers_and_undo_state() {
+    let bytes=package(&sheet_xml(r#"<table:table-header-columns><table:table-column/></table:table-header-columns>
+        <table:table-row><table:table-cell/></table:table-row>"#));
+    let mut imported=ods::load(&bytes).unwrap().wb;
+    assert!(imported.group_columns(0,0,4).is_err());
+    let mut w=Workbook::new();
+    w.group_columns(0,6,9).unwrap();
+    w.undo().unwrap();
+    assert!(w.show_column_level(0,0).is_err());
+    w.redo().unwrap();
+    let mut copy=ods::load(&ods::save(&w)).unwrap().wb;
+    assert!(copy.group_columns(0,6,9).is_err());
+}

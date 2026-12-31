@@ -867,7 +867,6 @@
     $('unfreeze').disabled = info.sheets[sheet].protected || !(freezeRows || freezeCols);
     $('unfreeze').title = freezeRows || freezeCols
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
-    $('columnOutlines').hidden=!info.columnOutlines.some(g=>g[0]===sheet);
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
@@ -10124,6 +10123,11 @@
         return item;
       }));
     }
+    const {c1,c2}=box();
+    $('columnOutlineSelection').textContent='Selected '+(c1===c2?'column '+colName(c1):'columns '+colName(c1)+'–'+colName(c2))+'.';
+    $('groupColumns').disabled=locked;
+    $('groupColumns').onclick=()=>change(()=>call('wb_group_columns',owner,c1,c2+1),
+      'Grouped the selected columns.',()=>$('groupColumns'));
     status.textContent=locked?'This worksheet is protected.':'';
     render();
     dialog.showModal();

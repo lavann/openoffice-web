@@ -175,7 +175,7 @@
       </div>
       <div class="tool-row">
         <button id="insCol" type="button" title="Insert as many columns as are selected, before the selection">+ Column</button>
-        <button id="columnOutlines" type="button" hidden aria-haspopup="dialog" aria-label="Column outlines">Outlines</button>
+        <button id="columnOutlines" type="button" aria-haspopup="dialog" aria-label="Column outlines">Outlines</button>
         <button id="freeze" type="button" title="Keep rows above and columns to the left of the active cell visible">Freeze panes</button>
       </div>
       <div class="tool-row">
@@ -1538,6 +1538,8 @@
 </dialog>
 <dialog id="columnOutlineDialog" class="author" aria-labelledby="columnOutlineTitle">
   <form method="dialog"><strong id="columnOutlineTitle">Column outlines</strong><button>Close</button></form>
+  <p id="columnOutlineSelection"></p>
+  <button type="button" id="groupColumns">Group selected columns</button>
   <div id="columnDepth" role="group" aria-label="Visible column detail" hidden></div>
   <ul id="columnOutlineList"></ul>
   <p id="columnOutlineStatus" role="status"></p>
