@@ -696,7 +696,8 @@ measure** to restore a second value and its layout controls.
 ## Refresh nested reports with multiple measures
 
 Choose **Refresh pivot** to recalculate saved reports containing more
-than one value field and up to two fields on each category axis. The Data
+than one value field. Tested layouts include four row levels and three
+column levels. The Data
 field can appear at any of these levels on rows or columns. Each measure uses its own
 aggregation and totals. The existing report must have enough clear space
 to grow. Saved two-axis reports can use several page fields
@@ -704,7 +705,7 @@ together. A row must match every selection. Each **All items** choice
 removes just that field’s restriction. This path supports saved outer-group
 subtotals. Each custom subtotal uses the original observations. A row
 and a column requesting different explicit functions give a blank
-intersection. Visible filter headers are not supported.
+intersection. The [Filter heading](#keep-the-filter-heading) can be shown or hidden.
 
 ## Locate a pivot report
 
