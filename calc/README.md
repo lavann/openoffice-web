@@ -375,6 +375,13 @@ It includes every previewed section, keeps repeated headings and starts
 each section on a new page. The original spreadsheet stays editable.
 Use **Print…** for the browser’s paper options.
 
+Choose **PDF options** for A4, Letter or Legal paper, portrait or
+landscape orientation, and a page range such as `1, 3-5`. Choose whether
+to include grid lines, worksheet labels and page numbers. Requested
+pages keep their original order and numbering. Omitted pages and their
+content streams are removed from the file. The options apply only to
+this download.
+
 Direct export covers displayed cell values, grid lines and basic styles.
 It uses standard PDF fonts for Western European text. If the text needs
 a different font, the document exceeds the export limits or a cell cannot

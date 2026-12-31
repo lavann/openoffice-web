@@ -2,8 +2,11 @@
 
 // The preview already resolves print areas, hidden cells, titles and manual
 // breaks. Export only its visible values. Never serialize markup or formulas.
-function calcPreviewPdf(container) {
-  const pageWidth=595.28, pageHeight=841.89, margin=36;
+function calcPreviewPdf(container, options={}) {
+  let [pageWidth,pageHeight]=options.paper==='letter'?[612,792]:
+    options.paper==='legal'?[612,1008]:[595.28,841.89];
+  if (options.landscape) [pageWidth,pageHeight]=[pageHeight,pageWidth];
+  const margin=36;
   const printable=pageWidth-2*margin, top=pageHeight-margin-27;
   const bottom=margin+22, lineHeight=12, fontSize=9;
   const objects=[null,null,null], pageIds=[];
@@ -57,7 +60,7 @@ function calcPreviewPdf(container) {
     stream+=colour+' rg BT /F'+face+' '+size+' Tf '+fixed(x)+' '+fixed(baseline)+' Td '+hex(text)+' Tj ET\n';
   }
   function finish() {
-    draw('Page '+(pageIds.length+1),margin,margin-5,9,0,'0.3 0.35 0.33');
+    if (options.numbers!==false) draw('Page '+(pageIds.length+1),margin,margin-5,9,0,'0.3 0.35 0.33');
     const content=put('<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
     bytes+=stream.length;
     if (bytes>48*1024*1024 || pageIds.length>=1000) throw new Error('This PDF is too large. Select a smaller range.');
@@ -66,7 +69,7 @@ function calcPreviewPdf(container) {
   }
   for (const section of container.children) {
     const table=section.querySelector('table');
-    const title=section.querySelector('h3').textContent;
+    const title=options.labels===false?'':section.querySelector('h3').textContent;
     let columnCount=0;
     const layout=Array.from(table.rows,row=>({
       header:row.parentNode===table.tHead,
@@ -107,7 +110,7 @@ function calcPreviewPdf(container) {
         const rect=[x,y-h,w,h].map(fixed).join(' ')+' re ';
         const fill=field.background || (row.header?'0.92 0.96 0.94':null);
         if (fill) stream+=fill+' rg '+rect+'f\n';
-        stream+='0.76 0.8 0.78 RG 0.45 w '+rect+'S\n';
+        if (options.grid!==false) stream+='0.76 0.8 0.78 RG 0.45 w '+rect+'S\n';
         for (let i=0;i<field.lines.length;i++) {
           const line=field.lines[i], available=Math.max(0,w-9-measure(line,field.face));
           const offset=field.align==='right'?available:field.align==='center'?available/2:0;
@@ -135,6 +138,27 @@ function calcPreviewPdf(container) {
     finish();
   }
   if (!pageIds.length) throw new Error('Choose a print range first.');
+  if (options.pages?.trim()) {
+    const selected=new Set();
+    for (const item of options.pages.split(',')) {
+      const hit=/^\s*([1-9]\d*)\s*(?:[-–]\s*([1-9]\d*)\s*)?$/.exec(item);
+      if (!hit) throw new Error('Enter page numbers such as 1, 3-5.');
+      const start=Number(hit[1]), end=Number(hit[2]||hit[1]);
+      if (start>end || end>pageIds.length)
+        throw new Error('Choose pages in order within 1–'+pageIds.length+'.');
+      for (let number=start;number<=end;number++) selected.add(number);
+    }
+    const keep=pageIds.filter((_,index)=>selected.has(index+1));
+    // Remove both page and content from the object table. Unselected
+    // values must never survive in unreachable streams inside the file.
+    for (const [index,id] of pageIds.entries()) {
+      if (!selected.has(index+1)) {
+        objects[id]='null';
+        objects[id-1]='null';
+      }
+    }
+    pageIds.splice(0,pageIds.length,...keep);
+  }
   objects[1]='<< /Type /Catalog /Pages 2 0 R >>';
   objects[2]='<< /Type /Pages /Count '+pageIds.length+' /Kids ['+pageIds.map(id=>id+' 0 R').join(' ')+'] >>';
   // All PDF syntax is ASCII, including hex-encoded cell strings, so the

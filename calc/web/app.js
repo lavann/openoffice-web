@@ -7085,7 +7085,7 @@
     $('printNavigation').hidden=true;
     const selectOnly = $('printScope').value === 'selection';
     $('printSheets').hidden = selectOnly;
-    $('directPdf').disabled = $('printNow').disabled = true;
+    $('pdfOptions').disabled = $('directPdf').disabled = $('printNow').disabled = true;
     $('printIssue').textContent = '';
     printContent.replaceChildren();
     const sheets = selectOnly ? [sheet] : Array.from($('printSheets').querySelectorAll('input:checked'), el => Number(el.value));
@@ -7160,7 +7160,7 @@
       }
       printContent.append(pages);
       setupPrintNavigation();
-      $('directPdf').disabled = $('printNow').disabled = false;
+      $('pdfOptions').disabled = $('directPdf').disabled = $('printNow').disabled = false;
     } catch (error) {
       if (request === printRequest) $('printIssue').textContent = error.message;
     }
@@ -7194,13 +7194,12 @@
   $('printCells').onclick = openPrint;
   $('printScope').onchange = $('printSheets').onchange = renderPrint;
   $('printCancel').onclick = () => printDialog.close();
-  $('directPdf').onclick=()=>{
-    if (!printDialog.open || $('printNow').disabled) return;
-    const button=$('directPdf'), issue=$('printIssue');
+  function exportPreview(options,button,issue) {
+    if (!printDialog.open || $('printNow').disabled || button.disabled) return false;
     button.disabled=true;
     issue.textContent='';
     try {
-      const bytes=calcPreviewPdf(printContent);
+      const bytes=calcPreviewPdf(printContent,options);
       const file=new Blob([bytes],{type:'application/pdf'});
       const url=URL.createObjectURL(file);
       try {
@@ -7209,9 +7208,24 @@
         link.download=fileName.replace(/\.(ods|ots|xlsx|csv)$/i,'')+'.pdf';
         link.click();
         say('Prepared a PDF download from the current preview.');
+        return true;
       } finally {setTimeout(()=>URL.revokeObjectURL(url),30000);}
-    } catch(error) { issue.textContent=error.message; }
+    } catch(error) { issue.textContent=error.message; return false; }
     finally { button.disabled=false; }
+  }
+  $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
+  $('pdfOptions').onclick=()=>{
+    $('pdfForm').reset();
+    $('pdfIssue').textContent='';
+    $('pdfDialog').showModal();
+  };
+  $('pdfCancel').onclick=()=>$('pdfDialog').close();
+  $('pdfForm').onsubmit=event=>{
+    event.preventDefault();
+    const options={paper:$('pdfPaper').value,landscape:$('pdfLandscape').checked,
+      pages:$('pdfPages').value,grid:$('pdfGrid').checked,labels:$('pdfLabels').checked,
+      numbers:$('pdfNumbers').checked};
+    if (exportPreview(options,$('pdfApply'),$('pdfIssue'))) $('pdfDialog').close();
   };
   $('printNow').onclick = () => window.print();
   printDialog.onclose = () => {
