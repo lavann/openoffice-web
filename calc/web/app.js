@@ -4,7 +4,7 @@
   // Use CSS pixels here, as with the widths and heights read from an ODS file.
   const PX_PER_HUNDREDTH_MM = 96 / 2540;
   const ROW_H = 427 * PX_PER_HUNDREDTH_MM, COL_W = 2267 * PX_PER_HUNDREDTH_MM;
-  const HEAD_H = 24, MAX_ROW = 1048576, MAX_COL = 1024, MAX_SCROLL = 8e6;
+  const HEADER_HEIGHT = 24, MAX_ROW = 1048576, MAX_COL = 1024, MAX_SCROLL = 8e6;
   const FONT = '13px system-ui, "Segoe UI", sans-serif';
   const MIME = 'application/vnd.oasis.opendocument.spreadsheet';
   const $ = id => document.getElementById(id);
@@ -106,7 +106,11 @@
   let editing = false, editCell = null, editInitial = '', editTouched = false, dragging = false, drawQueued = false;
   let markInvalid = false;
   const invalidRanges=new Map();
-  let headW = 46, rowScale = 1;
+  let headH = HEADER_HEIGHT, headW = 46, rowScale = 1;
+  function setHeadings(enabled) {
+    headH = enabled ? HEADER_HEIGHT : 0;
+    headW = enabled ? 46 : 0;
+  }
   // Live resize preview. Committed widths come back from the engine with undo history.
   const widths = new Map();
   let resizing = null, clip = null;
@@ -295,13 +299,13 @@
     return row;
   }
   const rowHeight = r => rowOffset(r + 1) - rowOffset(r);
-  const pinY = () => HEAD_H + rowOffset(freezeRows);
+  const pinY = () => headH + rowOffset(freezeRows);
   const firstCol = () => freezeCols + left;
   const firstRow = () => freezeRows + top;
   const colX = c => c < freezeCols
     ? headW + columnEdges[c]
     : pinX() + columnEdges[c] - columnEdges[firstCol()];
-  const rowY = r => r < freezeRows ? HEAD_H + rowOffset(r) : pinY() + rowOffset(r) - rowOffset(firstRow());
+  const rowY = r => r < freezeRows ? headH + rowOffset(r) : pinY() + rowOffset(r) - rowOffset(firstRow());
 
   function columnAtOffset(offset) {
     let lo = 0, hi = MAX_COL;
@@ -313,7 +317,7 @@
     return lo;
   }
   const colAt = x => columnAtOffset(x < pinX() ? x - headW : x - pinX() + columnEdges[firstCol()]);
-  const rowAt = y => rowAtOffset(y < pinY() ? y - HEAD_H : y - pinY() + rowOffset(firstRow()));
+  const rowAt = y => rowAtOffset(y < pinY() ? y - headH : y - pinY() + rowOffset(firstRow()));
   const scrollY = () => rowOffset(firstRow()) - rowOffset(freezeRows);
   const scrollX = () => columnEdges[firstCol()] - columnEdges[freezeCols];
 
@@ -387,6 +391,7 @@
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
+    $('showHeaders').checked = !!headH;
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
@@ -399,6 +404,11 @@
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    if ($('showHeaders').checked !== !!headH) {
+      setHeadings($('showHeaders').checked);
+      layout();
+      placeFillGrip();
+    }
     const highlightChanged=highlightValues!==$('highlightValues').checked;
     highlightValues=$('highlightValues').checked;
     extraSpeech = $('extraSpeech').checked;
@@ -446,7 +456,7 @@
     const width = columnEdges[b.c2 + 1] - columnEdges[b.c1];
     const height = rowOffset(b.r2 + 1) - rowOffset(b.r1);
     const fixedWidth = b.c1 >= freezeCols ? pinX() : headW;
-    const fixedHeight = b.r1 >= freezeRows ? pinY() : HEAD_H;
+    const fixedHeight = b.r1 >= freezeRows ? pinY() : headH;
     zoomAmount.value = clamp(Math.floor(100 * magnification * Math.min(
       (scroller.clientWidth - 6) / (fixedWidth + width),
       (scroller.clientHeight - 6) / (fixedHeight + height))), 20, 400);
@@ -631,7 +641,7 @@
     const used = info.sheets[sheet];
     const rows = Math.min(MAX_ROW, Math.max(used.rows, Math.min(sel.r, sel.r2), firstRow()) + fullRows() + 300);
     rowScale = Math.max(1, rowOffset(rows) / MAX_SCROLL);
-    spacer.style.height = (HEAD_H + rowOffset(rows) / rowScale) + 'px';
+    spacer.style.height = (headH + rowOffset(rows) / rowScale) + 'px';
     const cols = Math.min(MAX_COL, Math.max(used.cols, Math.min(sel.c, sel.c2), firstCol()) + fullCols() + 20);
     spacer.style.width = (headW + columnEdges[cols]) + 'px';
     scroller.scrollTop = Math.round(scrollY() / rowScale);
@@ -1120,11 +1130,11 @@
       canvas.style.height = h + 'px';
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const visibleRows = Math.max(0, rowAtOffset(h - HEAD_H - 0.01) + 1);
-    headW = Math.max(46, 16 + 8 * String(Math.min(MAX_ROW, top + visibleRows)).length);
+    const visibleRows = Math.max(0, rowAtOffset(h - headH - 0.01) + 1);
+    if (headH) headW = Math.max(46, 16 + 8 * String(Math.min(MAX_ROW, top + visibleRows)).length);
     const vx = Math.min(w, pinX()), vy = Math.min(h, pinY());
     const rows = [], cols = [];
-    if (freezeRows) rows.push({ begin: 0, end: Math.min(freezeRows, visibleRows), edge: HEAD_H, limit: vy });
+    if (freezeRows) rows.push({ begin: 0, end: Math.min(freezeRows, visibleRows), edge: headH, limit: vy });
     if (vy < h) rows.push({
       begin: firstRow(), end: rowAt(h - 0.01) + 1, edge: vy, limit: h,
     });
@@ -1275,8 +1285,18 @@
       ctx.restore();
     }
 
+    if (headH) drawHeadings(w, h, rows, cols, selection);
+    ctx.strokeStyle = '#8d9299';
+    ctx.beginPath();
+    if (freezeCols && vx < w) { ctx.moveTo(vx + 0.5, 0); ctx.lineTo(vx + 0.5, h); }
+    if (freezeRows && vy < h) { ctx.moveTo(0, vy + 0.5); ctx.lineTo(w, vy + 0.5); }
+    ctx.stroke();
+    paintTrace(w,h);
+  }
+
+  function drawHeadings(w, h, rows, cols, selection) {
     ctx.fillStyle = '#f5f5f5';
-    ctx.fillRect(0, 0, w, HEAD_H);
+    ctx.fillRect(0, 0, w, headH);
     ctx.fillRect(0, 0, headW, h);
     ctx.font = FONT;
     ctx.textAlign = 'center';
@@ -1284,20 +1304,20 @@
     for (const cc of cols) {
       if (cc.limit <= cc.edge) continue;
       ctx.save();
-      clipRect(cc.edge, 0, cc.limit - cc.edge, HEAD_H);
+      clipRect(cc.edge, 0, cc.limit - cc.edge, headH);
       for (let c = cc.begin; c < cc.end; c++) {
         if (W(c) === 0) continue;
         const x = colX(c);
         if (c >= selection.c1 && c <= selection.c2) {
           ctx.fillStyle = '#dbe7fb';
-          ctx.fillRect(x, 0, W(c), HEAD_H);
+          ctx.fillRect(x, 0, W(c), headH);
         }
         ctx.fillStyle = '#555';
-        ctx.fillText(colName(c), x + W(c) / 2, HEAD_H / 2 + 1);
+        ctx.fillText(colName(c), x + W(c) / 2, headH / 2 + 1);
         ctx.strokeStyle = '#cfcfcf';
         ctx.beginPath();
         ctx.moveTo(x + 0.5, 4);
-        ctx.lineTo(x + 0.5, HEAD_H - 4);
+        ctx.lineTo(x + 0.5, headH - 4);
         ctx.stroke();
       }
       ctx.restore();
@@ -1319,15 +1339,9 @@
     }
     ctx.strokeStyle = '#cfcfcf';
     ctx.beginPath();
-    ctx.moveTo(0, HEAD_H + 0.5); ctx.lineTo(w, HEAD_H + 0.5);
+    ctx.moveTo(0, headH + 0.5); ctx.lineTo(w, headH + 0.5);
     ctx.moveTo(headW + 0.5, 0); ctx.lineTo(headW + 0.5, h);
     ctx.stroke();
-    ctx.strokeStyle = '#8d9299';
-    ctx.beginPath();
-    if (freezeCols && vx < w) { ctx.moveTo(vx + 0.5, 0); ctx.lineTo(vx + 0.5, h); }
-    if (freezeRows && vy < h) { ctx.moveTo(0, vy + 0.5); ctx.lineTo(w, vy + 0.5); }
-    ctx.stroke();
-    paintTrace(w,h);
   }
 
   function showName({ r1, c1, r2, c2 } = box()) {
@@ -1726,12 +1740,12 @@
     const point = (r,c) => {
       if ((r >= freezeRows && r < firstRow()) || (c >= freezeCols && c < firstCol())) return;
       const x = colX(c) + W(c)/2, y = rowY(r) + rowHeight(r)/2;
-      return x >= headW && x < w && y >= HEAD_H && y < h && W(c) && rowHeight(r) ? [x,y] : null;
+      return x >= headW && x < w && y >= headH && y < h && W(c) && rowHeight(r) ? [x,y] : null;
     };
     const source = point(sel.r,sel.c);
     if (!source) return;
     ctx.save();
-    clipRect(headW, HEAD_H, w-headW, h-HEAD_H);
+    clipRect(headW, headH, w-headW, h-headH);
     for (const [index,[i,r,c,r2,c2]] of targets.entries()) {
       if (sheet !== i) continue;
       const target = point(r,c);
@@ -2334,7 +2348,7 @@
     const x = colX(b.c2) + W(b.c2), y = rowY(b.r2) + rowHeight(b.r2);
     fillGrip.hidden = !!(editing || dragging || !info || info.sheets[sheet].protected ||
       mergeAt(b.r2,b.c2) || !W(b.c2) || !rowHeight(b.r2) ||
-      x <= (b.c2 < freezeCols ? headW : pinX()) || y <= (b.r2 < freezeRows ? HEAD_H : pinY()) ||
+      x <= (b.c2 < freezeCols ? headW : pinX()) || y <= (b.r2 < freezeRows ? headH : pinY()) ||
       x >= scroller.clientWidth || y >= scroller.clientHeight);
     if (!fillGrip.hidden) {
       fillGrip.style.left = x + 'px';
@@ -2484,12 +2498,12 @@
     const c = colAt(Math.max(x, headW));
     // Within a few pixels of a column's right edge, in the header: that edge can be dragged.
     let edge = -1;
-    if (y < HEAD_H && x >= headW) {
+    if (y < headH && x >= headW) {
       if (Math.abs(colX(c) + W(c) - x) <= 4) edge = c;
       else if (c > 0 && c !== firstCol() && Math.abs(colX(c) - x) <= 4) edge = c - 1;
       else if (c === firstCol() && freezeCols && Math.abs(pinX() - x) <= 4) edge = freezeCols - 1;
     }
-    return { r: rowAt(y), c, colHead: y < HEAD_H, rowHead: x < headW, edge, x };
+    return { r: rowAt(y), c, colHead: y < headH, rowHead: x < headW, edge, x };
   }
 
   scroller.addEventListener('mousedown', e => {
@@ -3339,6 +3353,7 @@
 
   async function reset(name) {
     sheetViews.clear();
+    setHeadings(true);
     highlightValues=false;
     displayExpressions(false);
     if (!traceBar.hidden) traceHide();
@@ -5400,11 +5415,11 @@
     if (editing || !info || info.sheets[sheet].protected || freezeRows || freezeCols) return;
     const b=scroller.getBoundingClientRect();
     const x=(e.clientX-b.left)/magnification, y=(e.clientY-b.top)/magnification;
-    if (x<headW || y<HEAD_H) return;
+    if (x<headW || y<headH) return;
     for (const obj of chartObjects(sheet).reverse()) {
       const f=obj.placement;
       if (!f || f.row!==undefined || !sheetChartImages.get(obj.path)?.image) continue;
-      const left=headW+f.x-scrollX(), top=HEAD_H+f.y-scrollY();
+      const left=headW+f.x-scrollX(), top=headH+f.y-scrollY();
       const dx=x-left, dy=y-top;
       if (dx<0 || dy<0 || dx>f.width || dy>f.height) continue;
       const size=dx>=f.width-16 && dy>=f.height-16;
@@ -10511,7 +10526,7 @@
     await finishEdit();
     const { r, c } = sel;
     if (r === 0 && c === 0) return say('Select B2 to freeze row 1 and column A, A2 for row 1, or B1 for column A.', true);
-    if (rowOffset(r) + HEAD_H > scroller.clientHeight - 30 || columnEdges[c] + headW > scroller.clientWidth - 40) {
+    if (rowOffset(r) + headH > scroller.clientHeight - 30 || columnEdges[c] + headW > scroller.clientWidth - 40) {
       return say('Choose a cell nearer the top left so the scrolling area remains visible.', true);
     }
     await run('Froze ' + r + ' rows and ' + c + ' columns', () => call('wb_freeze', sheet, r, c));

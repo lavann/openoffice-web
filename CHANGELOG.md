@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Hide row and column headings](calc/README.md#hide-row-and-column-headings)
+  in View without changing the worksheet or its print settings.
 - [Highlight values](calc/README.md#highlight-values) with Ctrl+F8 or
   View to distinguish entered numbers, text and formulas on screen.
 - [Fill up or left](calc/README.md#fill-up-or-left) from the edge of a
