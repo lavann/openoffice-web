@@ -8496,3 +8496,54 @@ fn group_input_rejects_an_ineligible_last_destination_before_writing() {
     assert_eq!(show(&wb,"A1"),"before");
     assert!(wb.cell(2,0,0).is_none());
 }
+
+#[test]
+fn fill_sheets_local_formula_values_and_blanks_are_one_edit() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(3,"").unwrap();
+    for i in 0..4 {
+        wb.set_input(i,0,0,&((i+1)*11).to_string()).unwrap();
+        if i>0 { wb.set_input(i,0,2,"keep").unwrap(); }
+    }
+    set(&mut wb,"B1","=A1*2");
+    set(&mut wb,"D1","Sales");
+    let shown=|wb:&Workbook,s,c| wb.cell(s,0,c).map(|v|wb.display_cell(v).0).unwrap_or_default();
+    wb.fill_sheets(ar("B1:D1"),&[1,2],false,false).unwrap();
+    assert_eq!(shown(&wb,1,1),"44");
+    assert_eq!(shown(&wb,2,1),"66");
+    assert_eq!(shown(&wb,2,2),"");
+    assert_eq!(shown(&wb,2,3),"Sales");
+    assert_eq!(shown(&wb,3,3),"");
+    wb.undo().unwrap();
+    assert_eq!(shown(&wb,1,1),"");
+    assert_eq!(shown(&wb,2,2),"keep");
+    wb.redo().unwrap();
+    assert_eq!(shown(&wb,2,1),"66");
+    wb.undo().unwrap();
+    wb.fill_sheets(ar("B1:D1"),&[1,3],true,true).unwrap();
+    wb.set_input(3,0,0,"17").unwrap();
+    assert_eq!(shown(&wb,3,1),"22");
+    assert_eq!(shown(&wb,3,2),"keep");
+    assert_eq!(shown(&wb,2,3),"");
+}
+
+#[test]
+fn fill_sheets_does_not_write_an_earlier_target_on_a_late_problem() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(2,"").unwrap();
+    set(&mut wb,"A1","source");
+    set(&mut wb,"B1","=1/0");
+    let block=ar("A1:B1");
+    for ids in [&[1,1][..],&[0,2],&[1,42],&[2,1],&[]] {
+        assert!(wb.fill_sheets(block,ids,false,false).is_err());
+    }
+    assert!(wb.fill_sheets(block,&[1,2],true,false).is_err());
+    wb.sheets[2].protected=true;
+    assert!(wb.fill_sheets(block,&[1,2],false,false).is_err());
+    wb.sheets[2].protected=false;
+    assert!(wb.fill_sheets(ar("A1:A50001"),&[1,2],false,false).is_err());
+    wb.set_validation(Area {sheet:2,..block},"cell-content-is-between(1,10)").unwrap();
+    assert!(wb.fill_sheets(block,&[1,2],false,false).is_err());
+    assert!(wb.cell(1,0,0).is_none());
+    assert!(wb.cell(2,0,0).is_none());
+}

@@ -200,6 +200,7 @@
 </header>
 <div id="groupEntry" hidden>
   <strong id="groupEntryLabel"></strong>
+  <button type="button" id="fillTabs" aria-haspopup="dialog">Fill sheets…</button>
   <button type="button" id="ungroupTabs">Ungroup sheets</button>
 </div>
 <div id="fbar">
@@ -425,6 +426,24 @@
       <button id="allowedApply" class="primary" type="submit">Use value</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="fillTabsDialog" aria-labelledby="fillTabsTitle">
+  <form id="fillTabsForm">
+    <h2 id="fillTabsTitle">Fill sheets</h2>
+    <p id="fillTabsSource"></p>
+    <p>Replace the same cells in</p>
+    <ul id="fillTabsList" aria-label="Destination sheets"></ul>
+    <label for="fillTabsType">Copy</label>
+    <select id="fillTabsType">
+      <option value="values">Values only</option>
+      <option value="contents">Contents including formulas</option>
+    </select>
+    <label><input id="fillTabsSkip" type="checkbox"> Skip empty cells</label>
+    <p>Unless skipped, empty cells clear the destination. Comments and cell styles stay in place.</p>
+    <p id="fillTabsIssue" role="alert" class="form-error"></p>
+    <footer><button type="button" id="fillTabsCancel">Cancel</button>
+      <button type="submit" class="primary" id="fillTabsApply">Fill sheets</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="fillDialog" aria-labelledby="fillTitle" aria-describedby="fillInfo">
   <form method="dialog">
     <h2 id="fillTitle">Fill selection</h2>
@@ -435,6 +454,7 @@
       <button type="button" id="fillForward">↓ Fill down</button>
       <button type="button" id="fillRight">→ Fill right</button>
     </div>
+    <button type="button" id="fillTabsMenu" aria-haspopup="dialog">Fill sheets…</button>
     <footer><button type="submit">Cancel</button></footer>
   </form>
 </dialog>

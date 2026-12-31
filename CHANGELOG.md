@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Fill sheets from a source range](calc/README.md#fill-sheets-from-a-source-range)
+  with formulas or values and optional blank skipping.
 - [Type across selected sheets](calc/README.md#type-across-sheets) with
   local formula references, a visible group warning and one undo step.
 - [Select worksheets together](calc/README.md#select-worksheets-together)

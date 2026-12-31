@@ -2759,6 +2759,49 @@ impl Workbook {
         Ok(())
     }
 
+    /// Copy contents at identical coordinates. Snapshot values once, including
+    /// blanks, so no destination can influence a later one during the fill.
+    pub fn fill_sheets(&mut self, src:Area, targets:&[u16], values:bool, skip_empty:bool) -> Result<usize,String> {
+        if targets.is_empty() || targets.len()>=self.sheets.len() || targets.contains(&src.sheet) ||
+            targets.windows(2).any(|pair|pair[0]>=pair[1]) {
+            return Err("Select at least one other worksheet in tab order.".into());
+        }
+        let sh=self.sheets.get(src.sheet as usize).ok_or("No source sheet.")?;
+        if sh.tab_hidden || sh.scenario.is_some() || src.r1>src.r2 || src.c1>src.c2 ||
+            src.r2>=MAX_ROW || src.c2>=MAX_COL ||
+            u64::from(src.r2-src.r1+1)*u64::from(src.c2-src.c1+1)*targets.len() as u64>100_000 {
+            return Err("Select a visible range and fill up to 100,000 destination cells.".into());
+        }
+        self.check_array_edit(src)?;
+        if (src.r1..=src.r2).any(|r|self.filtered_row(src.sheet,r)) ||
+            self.merged_ranges(src.sheet).iter().any(|m|areas_overlap(*m,src)) {
+            return Err("Select source cells without filtered rows or merged cells.".into());
+        }
+        for &sheet in targets { self.check_group_target(Area {sheet,..src})?; }
+        let mut cells=Vec::new();
+        for row in src.r1..=src.r2 {
+            for col in src.c1..=src.c2 {
+                let mut snap=self.snapshot(src.sheet,row,col);
+                if skip_empty && matches!(snap,Snap::Empty) { continue; }
+                if values && matches!(snap,Snap::Formula {..}) {
+                    snap=match self.value_at(src.sheet,row,col) {
+                        Value::Num(n)=>Snap::Value(Cell::Num(n,Fmt::General)),
+                        Value::Bool(b)=>Snap::Value(Cell::Num(u8::from(b) as f64,Fmt::Bool)),
+                        Value::Text(t)=>Snap::Value(Cell::Text(t)),
+                        Value::Empty=>Snap::Empty,
+                        Value::Err(_)=>return Err("Cannot fill a formula error as a literal value.".into()),
+                    };
+                }
+                cells.push((row-src.r1,col-src.c1,snap));
+            }
+        }
+        if cells.is_empty() { return Err("No non-empty source cells to fill.".into()); }
+        for &sheet in targets {
+            self.drop_at(sheet,src.r1,src.c1,&cells,&|expr,_,_|expr.clone());
+        }
+        Ok(self.finish_edit())
+    }
+
     /// Each unqualified formula binds to its own worksheet. Check every
     /// destination before adding any change to the shared undo transaction.
     pub fn set_group_input(&mut self, sheets:&[u16], row:u32, col:u32, text:&str) -> Result<usize,String> {

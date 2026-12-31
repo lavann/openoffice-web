@@ -11520,6 +11520,47 @@
   $('sortAsc').addEventListener('click', () => { sort(true); scroller.focus(); });
   $('sortDesc').addEventListener('click', () => { sort(false); scroller.focus(); });
   const fillDialog=$('fillDialog');
+  async function fillSelectedSheets() {
+    await finishEdit();
+    if (editing || markedSheets.size<2) return;
+    const form=$('fillTabsForm'), dialog=$('fillTabsDialog'), submit=$('fillTabsApply');
+    const version=documentVersion, source=sheet, b=box();
+    const targets=Array.from(markedSheets).filter(i=>i!==source).sort((a,b)=>a-b);
+    const at=(row,col)=>colName(col)+(row+1);
+    const range=at(b.r1,b.c1)+(b.r1===b.r2 && b.c1===b.c2?'':':'+at(b.r2,b.c2));
+    form.reset();
+    $('fillTabsIssue').textContent='';
+    $('fillTabsSource').textContent='Copy '+range+' from '+info.sheets[source].name+'.';
+    $('fillTabsList').replaceChildren(...targets.map(i=>{
+      const item=document.createElement('li');
+      item.textContent=info.sheets[i].name;
+      return item;
+    }));
+    $('fillTabsCancel').onclick=()=>dialog.close();
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if (submit.disabled || version!==documentVersion || source!==sheet) return;
+      submit.disabled=true;
+      try {
+        const result=await send('wb_fill_sheets',enc.encode(targets.join(',')),source,b.r1,b.c1,b.r2,b.c2,
+          Number($('fillTabsType').value==='values'),Number($('fillTabsSkip').checked));
+        if (version!==documentVersion) return;
+        if (result.result<0) { $('fillTabsIssue').textContent=result.text; return; }
+        dialog.close();
+        await refresh();
+        scroller.focus();
+        say('Filled '+range+' on '+targets.length+(targets.length===1?' other sheet.':' other sheets.'));
+      } finally { submit.disabled=false; }
+    };
+    dialog.showModal();
+    $('fillTabsType').focus();
+  }
+  $('fillTabs').onclick=fillSelectedSheets;
+  $('fillTabsMenu').onclick=()=>{
+    fillDialog.close();
+    if (markedSheets.size>1) fillSelectedSheets();
+    else $('selectTabs').click();
+  };
   $('fillDirections').onclick=async()=>{
     await finishEdit();
     if (editing) return;
@@ -11528,6 +11569,7 @@
     $('fillLeft').disabled=b.c1===b.c2;
     $('fillForward').disabled=b.r2===0;
     $('fillRight').disabled=b.c2===0;
+    $('fillTabsMenu').textContent=markedSheets.size>1?'Fill sheets…':'Select sheets to fill…';
     $('fillInfo').textContent=nameBox.value+' · Fill up copies the bottom row. Fill left copies the rightmost column. Include both the source and destination in the selection.';
     fillDialog.showModal();
   };

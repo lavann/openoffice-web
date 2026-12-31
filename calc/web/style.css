@@ -310,6 +310,16 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   position: absolute; font: 13px system-ui, "Segoe UI", sans-serif; padding: 0 4px;
   border: 2px solid #1a73e8; outline: none; background: #fff; z-index: 2;
 }
+#fillTabsDialog { width:min(26rem,94vw); }
+#fillTabsForm > label { display:block; margin-top:8px; }
+#fillTabsForm > select { width:100%; margin-top:4px; }
+#fillTabsList { padding:6px 10px 6px 28px; max-height:24dvh; overflow:auto; background:#e7f3ee; color:#134432; }
+#fillTabsList li, #fillTabsSource { overflow-wrap:anywhere; }
+#fillTabsMenu { margin-top:10px; width:100%; }
+@media(max-width:410px) {
+  #groupEntry:not([hidden]) { flex-wrap:wrap; gap:4px; }
+  #groupEntryLabel { width:100%; text-align:center; }
+}
 #groupEntry:not([hidden]) {
   display:flex; gap:8px; align-items:center; justify-content:center; padding:4px 8px;
   color:#513a0e; background:#fff4d6; border-bottom:1px solid #deb968; font-size:12px;
