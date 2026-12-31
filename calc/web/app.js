@@ -1038,6 +1038,21 @@
     return invalid;
   }
 
+  // New lines inherit formatting, but have no original comment. Reverse
+  // the actual edits without borrowing a neighbouring cell's metadata.
+  function originalNote(r,c) {
+    if (!display) return;
+    for (let i=ops.length-1;i>=0;i--) {
+      const [,rows,at,n,insert]=ops[i];
+      const index=rows?r:c;
+      if (index<at) continue;
+      if (insert && index<at+n) return;
+      const delta=insert?-n:n;
+      if (rows) r+=delta; else c+=delta;
+    }
+    return display.details(sheet,r,c);
+  }
+
   function cellDetails(r, c) {
     const key = sheet * 2 ** 32 + c * MAX_ROW + r;
     const details = display?.details(sheet, originalIndex(r, true), originalIndex(c, false, true));
@@ -1055,8 +1070,9 @@
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
       } : undefined;
     }
-    const [comment, preserveMetadata] = info.comments?.[key] ?? [details?.comment || '', true];
-    return { comment, attribution: comment && preserveMetadata ? details?.attribution : '', validation };
+    const note=ops.length ? originalNote(r,c) : details;
+    const [comment, preserveMetadata] = info.comments?.[key] ?? [note?.comment || '', true];
+    return { comment, attribution: comment && preserveMetadata ? note?.attribution : '', validation };
   }
 
   function calendarDate(input) {

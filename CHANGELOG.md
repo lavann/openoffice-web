@@ -123,6 +123,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Keep comments on their original cells](calc/README.md#comments-after-inserting-rows-or-columns)
+  when a blank row or column is inserted. The sheet and saved file now agree.
 - [Shift+Backspace and Ctrl+Backspace](calc/README.md#return-to-the-selection)
   now collapse or reveal the selection without clearing the selected cells.
 - Saving a workbook made from a template now writes the spreadsheet
