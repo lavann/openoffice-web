@@ -665,6 +665,7 @@ fn read_validation(
         ValidationAlert::Disabled
     };
     let rule = Rc::new(ValidationRule {
+        original_name: None,
         condition,
         alert,
         show_help: flag("showInputMessage"),

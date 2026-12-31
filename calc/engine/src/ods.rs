@@ -545,6 +545,13 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
                         _ => {}
                     }
                 }
+                if row<MAX_ROW && col<MAX_COL {
+                    if let Some(id)=xml::attr(attrs,"table:content-validation-name").filter(|id|!id.is_empty()) {
+                        target.validity_spans.push((Area {sheet,r1:row,c1:col,
+                            r2:row.saturating_add(copies).min(MAX_ROW)-1,
+                            c2:col.saturating_add(a.repeat).min(MAX_COL)-1},id.as_ref().into()));
+                    }
+                }
                 if target.protected && name=="table:table-cell" && row<MAX_ROW && col<MAX_COL {
                     let explicit=xml::attr(attrs,"table:style-name").map(|v| styles.permits(&v)).or(row_default);
                     let end=col.saturating_add(a.repeat).min(MAX_COL);
@@ -1142,8 +1149,12 @@ fn validation_name(rule: &ValidationRule) -> String {
 }
 
 fn validation_attr(wb: &Workbook, key: u64, out: &mut String) {
-    if let Some(rule) = wb.validations.get(&key).filter(|rule| !rule.condition.is_empty()) {
-        attr("table:content-validation-name", &validation_name(rule), out);
+    if let Some(rule)=wb.validations.get(&key) {
+        if let Some(name)=&rule.original_name {
+            attr("table:content-validation-name",name,out);
+        } else if !rule.condition.is_empty() {
+            attr("table:content-validation-name",&validation_name(rule),out);
+        }
     }
 }
 

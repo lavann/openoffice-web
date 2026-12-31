@@ -551,6 +551,7 @@ const CalcDisplay = (() => {
         const column = run && col < run.limit && runAt(sh.columns, col);
         return stored?.style || run?.cellStyle || column?.cellStyle || '';
       },
+      validationByName(name) { return validations.get(name); },
       details(sheet, row, col) {
         const sh = sheetList[sheet];
         const record = sh && runAt(sh.rows, row);

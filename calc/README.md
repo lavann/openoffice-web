@@ -202,6 +202,15 @@ notes on otherwise empty cells. Deleting a cell deletes its comment. Undo
 restores both. Saved authors and dates are retained. A worksheet with a
 comment in a repeated row or column template still requires whole-line edits.
 
+## Move validation with shifted cells
+
+A validity rule follows the cell, even for a blank input. A gap inserted
+down inherits the rule above, or the first row at the top. A gap inserted
+to the right inherits the rule on its left. In the first column that gap
+starts without a rule. An edit affecting more than 100,000 bindings is
+refused. Moving a list source or a referenced formula range is a separate
+operation from moving the cell that owns the rule.
+
 ## Insert and delete individual cells
 
 Select a rectangle and choose **Rows → Shift cells**. Insert blank cells
@@ -215,7 +224,7 @@ a complete named range is refused. Formulas using the name recalculate
 across sheets, including after undo, redo and ODS reopen.
 
 Use up to 100,000 affected cells. The editor refuses moves across merged
-cells, native arrays or input rules, or where a formula cannot
+cells or native arrays, or where a formula cannot
 be read safely. Prefer whole-row or whole-column edits for structured data
 and embedded objects. For linked charts, category, label and value ranges
 that fit inside the shifted strip follow their cells independently. A shift

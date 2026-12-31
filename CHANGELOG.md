@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Shift cells with validity rules](calc/README.md#move-validation-with-shifted-cells)
+  instead of stopping at the first input rule. Preserve the rule through undo and ODS reopen.
 - [Move existing and newly written comments](calc/README.md#move-comments-with-shifted-cells)
   with their cells when shifting in any direction, including comments on blank cells.
 - [Reproduce the offline checks](docs/calc-offline-checks.md) with a

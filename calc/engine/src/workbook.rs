@@ -217,6 +217,7 @@ pub struct Sheet {
     pub(crate) frozen_rows: u32,
     pub(crate) frozen_columns: u32,
     pub(crate) compact_merges: bool,
+    pub(crate) validity_spans: Vec<(Area, Rc<str>)>,
     pub(crate) imported_notes: Vec<Area>,
     pub(crate) imported_merges: Vec<Area>,
     listeners: Vec<Listener>,
@@ -241,6 +242,7 @@ impl Sheet {
             frozen_rows: 0,
             frozen_columns: 0,
             compact_merges: false,
+            validity_spans: Vec::new(),
             imported_notes: Vec::new(),
             imported_merges: Vec::new(),
             listeners: Vec::new(),
@@ -864,6 +866,9 @@ impl ValidationAlert {
 
 #[derive(Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ValidationRule {
+    // A relocated imported rule keeps its original definition (including
+    // attributes and messages not editable by this build).
+    pub(crate) original_name: Option<Rc<str>>,
     pub condition: String,
     pub(crate) alert: ValidationAlert,
     pub(crate) title: String,
@@ -877,6 +882,15 @@ pub struct ValidationRule {
 }
 
 impl ValidationRule {
+    fn reference(original_name: Option<Rc<str>>) -> Self {
+        Self {
+            original_name, condition: String::new(), alert: ValidationAlert::Stop,
+            title: String::new(), message: String::new(), base: None, allow_empty: true,
+            show_help: false, help_title: String::new(), help_text: String::new(),
+            list_display: ValidationListDisplay::Unsorted,
+        }
+    }
+
     pub(crate) fn is_default(&self) -> bool {
         self.alert == ValidationAlert::Stop && self.title.is_empty() && self.message.is_empty()
             && !self.show_help && self.help_title.is_empty() && self.help_text.is_empty()
@@ -3670,6 +3684,7 @@ impl Workbook {
 
     pub fn set_validation(&mut self, area: Area, condition: &str) -> Result<usize, String> {
         self.set_validation_rule(area, ValidationRule {
+            original_name: None,
             condition: condition.into(), alert: ValidationAlert::Stop, title: String::new(), message: String::new(),
             show_help: false, help_title: String::new(), help_text: String::new(),
             base: None, allow_empty: true, list_display: ValidationListDisplay::Unsorted,
@@ -5727,6 +5742,78 @@ impl Workbook {
 
     /// Insert or remove a rectangular group of cells. Only references fully
     /// inside the perpendicular band follow the shift, unlike whole-line edits.
+    // Materialise only the affected part of the original validity spans.
+    // More recent changes (including explicit removals) take precedence.
+    fn shifted_rules(&self, shift: CellShift) -> Result<FxMap<u64, Rc<ValidationRule>>, String> {
+        let op = shift.op;
+        let sheet = op.sheet;
+        let from = op.at.saturating_sub(u32::from(op.insert));
+        let mut current = FxMap::default();
+        let limit = "Choose a shift affecting up to 100,000 validation bindings.";
+        let span = |mut a: Area| -> Option<Area> {
+            for line in self.line_ops.iter().filter(|line| line.sheet==sheet) {
+                let (lo,hi) = if line.rows { (&mut a.r1,&mut a.r2) } else { (&mut a.c1,&mut a.c2) };
+                let last = line.max()-1;
+                if line.insert {
+                    let leading = line.rows && line.at==0 && *lo==0;
+                    if *lo>=line.at && !leading { *lo=lo.saturating_add(line.n); }
+                    if hi.saturating_add(1)>=line.at { *hi=hi.saturating_add(line.n).min(last); }
+                    if *lo>*hi { return None; }
+                } else {
+                    (*lo,*hi)=line.span(*lo,*hi)?;
+                }
+            }
+            Some(a)
+        };
+        let mut visited=0u64;
+        for (original,name) in &self.sheets[sheet as usize].validity_spans {
+            let Some(mut a)=span(*original) else { continue };
+            if op.rows {
+                a.c1=a.c1.max(shift.first); a.c2=a.c2.min(shift.last); a.r1=a.r1.max(from);
+            } else {
+                a.r1=a.r1.max(shift.first); a.r2=a.r2.min(shift.last); a.c1=a.c1.max(from);
+            }
+            if a.r1>a.r2 || a.c1>a.c2 { continue; }
+            visited+=u64::from(a.r2-a.r1+1)*u64::from(a.c2-a.c1+1);
+            if visited>100_000 { return Err(limit.into()); }
+            let rule=Rc::new(ValidationRule::reference(Some(name.clone())));
+            for r in a.r1..=a.r2 {
+                for c in a.c1..=a.c2 { current.insert(cell_key(sheet,r,c),rule.clone()); }
+            }
+        }
+        for (&key,rule) in &self.validations {
+            if (key>>32) as u16!=sheet {continue;}
+            let (r,c)=((key&0xf_ffff) as u32,((key>>20)&0xfff) as u32);
+            let (cross,along)=if op.rows {(c,r)} else {(r,c)};
+            if (shift.first..=shift.last).contains(&cross) && along>=from {
+                current.insert(key,rule.clone());
+                if current.len()>100_000 {return Err(limit.into());}
+            }
+        }
+        let clear = Rc::new(ValidationRule::reference(None));
+        let mut updates = FxMap::default();
+        for &key in current.keys() {
+            if shift.key(key)!=Some(key) { updates.insert(key,clear.clone()); }
+        }
+        for (key,rule) in current {
+            match shift.key(key) {
+                Some(target) if target!=key => { updates.insert(target,rule.clone()); }
+                None if op.insert => return Err("This shift would push a validation rule off the sheet.".into()),
+                _=>{}
+            }
+            if op.lends_rule(key,false) {
+                let stride=if op.rows {1} else {1<<20};
+                let first=if op.at==0 {key} else {key+stride};
+                for i in 0..op.n {
+                    updates.insert(first+u64::from(i)*stride,rule.clone());
+                    if updates.len()>100_000 {return Err(limit.into());}
+                }
+            }
+        }
+        if updates.len()>100_000 {return Err(limit.into());}
+        Ok(updates)
+    }
+
     pub fn shift_cells(&mut self, selection: Area, vertical: bool, insert: bool) -> Result<usize,String> {
         let Area{sheet,r1,c1,r2,c2}=selection;
         if r2<r1 || c2<c1 {return Err("Select a rectangular range.".into());}
@@ -5767,14 +5854,7 @@ impl Workbook {
             || self.sheets.iter().chain(&self.captures).filter_map(|sh|sh.scenario.as_ref()).any(|s|s.ranges.iter().any(hits)) {
             return Err("The shift crosses a merge, pivot or scenario. Use a whole row or column instead.".into());
         }
-        for c in c1..=band.c2 {
-            for r in r1..=band.r2 {
-                let key=cell_key(sheet,r,c);
-                if self.validations.contains_key(&key) {
-                    return Err("The shift crosses a validation rule.".into());
-                }
-            }
-        }
+        let rules=self.shifted_rules(shift)?;
         // Notes are metadata, and a blank annotated cell can be beyond
         // the last populated value. Check the whole strip, not just band.
         for original in &self.sheets[sheet as usize].imported_notes {
@@ -5845,6 +5925,13 @@ impl Workbook {
                     styles[((tr-r1)*width+tc-c1) as usize]=self.origin(sheet,r,c);
                 }
             }
+        }
+        if !rules.is_empty() {
+            let mut previous=Vec::with_capacity(rules.len());
+            for (key,rule) in rules {
+                previous.push((key,self.validations.insert(key,rule)));
+            }
+            if self.tracking {self.shift_history.push(Step::Validation(previous));}
         }
         let before=std::mem::replace(&mut self.chart_changes,charts);
         self.cell_shifts.push((self.line_ops.len(),shift));
