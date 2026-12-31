@@ -269,6 +269,13 @@
     <p id="itemsSource"></p>
     <label>Category <select id="itemsField"></select></label>
     <p>Hidden items are excluded. Collapsed groups keep their totals. Apply one category at a time.</p>
+    <div id="itemsRank">
+      <label>Show <select id="itemsMode"><option value="">All items</option>
+        <option value="from-top">Top</option><option value="from-bottom">Bottom</option>
+      </select></label>
+      <label>Count <input id="itemsCount" type="number" min="1" max="1048576" value="10" required></label>
+      <label>By <select id="itemsBy"></select></label>
+    </div>
     <label>Find items <input type="search" id="itemsSearch" autocomplete="off"></label>
     <p id="itemsOrder"></p>
     <div id="itemsRows"></div>

@@ -9144,6 +9144,13 @@
         const [,source,r,c,bottom,right]=extent;
         pivot={...pivot,sourceOverride:{source,r,c,height:bottom-r+1,width:right-c+1}};
       }
+      for (const [name,field,highest,count,measure] of info.pivotLimits || []) {
+        if (name!==pivot.name) continue;
+        const fieldLimits=new Map(pivot.fieldLimits);
+        if (count) fieldLimits.set(field,{mode:highest?'from-top':'from-bottom',count,measure});
+        else fieldLimits.delete(field);
+        pivot={...pivot,fieldLimits};
+      }
       for (const [name,field,...members] of info.pivotMembers || []) {
         if (name===pivot.name && field) pivot=withPivotItems(pivot,field,members);
       }
@@ -9375,6 +9382,16 @@
       const field=$('itemsField'), rows=$('itemsRows'), search=$('itemsSearch');
       const prev=$('itemsPrevious'), next=$('itemsNext'), reset=$('itemsReset'), all=$('itemsAll');
       const apply=$('itemsApply'), status=$('itemsStatus');
+      const mode=$('itemsMode'), limit=$('itemsCount'), by=$('itemsBy');
+      const values=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+      const seen=new Set();
+      by.replaceChildren();
+      for (const value of values) {
+        if (seen.has(value.name)) continue;
+        seen.add(value.name);
+        by.add(new Option(value.method+' · '+value.name,value.name));
+      }
+      let savedLimit;
       const parents=new Set([...axes.rows.slice(0,-1),...axes.columns.slice(0,-1)]);
       field.replaceChildren();
       for (const [title,fields] of [['Rows',axes.rows],['Columns',axes.columns]]) {
@@ -9387,14 +9404,18 @@
       function update(matches){
         const hidden=items.filter(([,mode])=>mode==='hidden').length;
         const folded=items.filter(([,mode])=>mode==='collapsed').length;
-        const changed=items.some(([item,mode],i)=>item!==original[i][0] || mode!==original[i][1]);
+        const changed=mode.value!==(savedLimit?.mode || '') || (mode.value &&
+          (limit.valueAsNumber!==savedLimit?.count || by.value!==savedLimit?.measure)) ||
+          items.some(([item,state],i)=>item!==original[i][0] || state!==original[i][1]);
+        limit.disabled=by.disabled=!mode.value;
         field.disabled=changed;
         reset.disabled=!changed;
         all.disabled=hidden+folded===0;
-        const invalid=hidden===items.length;
+        const badLimit=!!mode.value && (!limit.validity.valid || !by.value);
+        const invalid=badLimit || hidden===items.length;
         apply.disabled=invalid || !changed;
         status.classList.toggle('error',invalid);
-        status.textContent=invalid?'Keep at least one item visible.':
+        status.textContent=badLimit?'Enter a positive whole number and select a measure.':invalid?'Keep at least one item visible.':
           (matches?(offset+1)+'–'+Math.min(matches,offset+100)+' of '+matches:'No matches')+
           ' · '+hidden+' hidden · '+folded+' collapsed';
       }
@@ -9449,6 +9470,7 @@
         rows.replaceChildren();
         status.classList.remove('error');
         status.textContent='Reading items…';
+        $('itemsRank').inert=true;
         apply.disabled=prev.disabled=next.disabled=all.disabled=reset.disabled=search.disabled=true;
         try {
           if (column<0 || column!==names.lastIndexOf(name)) throw new Error('Choose a unique source heading.');
@@ -9467,7 +9489,17 @@
           restore();
         } catch(e){if (current() && generation===id) fail(e);}
       }
-      function restore(){items=original.map(item=>item.slice());offset=0;display();}
+      function restore(){
+        savedLimit=pivot.fieldLimits?.get(field.value);
+        mode.value=savedLimit?.mode || '';
+        limit.value=String(savedLimit?.count || 10);
+        by.value=savedLimit?.measure || values[0].name;
+        $('itemsRank').inert=false;
+        items=original.map(item=>item.slice());
+        offset=0;
+        display();
+      }
+      mode.onchange=by.onchange=limit.oninput=()=>display();
       field.disabled=rows.inert=false;
       field.onchange=load;
       reset.onclick=restore;
@@ -9479,12 +9511,15 @@
         event.preventDefault();
         if (apply.disabled || !current()) return;
         const name=field.value, labels=items.map(item=>item.slice());
-        rows.inert=apply.disabled=reset.disabled=all.disabled=search.disabled=prev.disabled=next.disabled=true;
+        $('itemsRank').inert=rows.inert=apply.disabled=reset.disabled=all.disabled=search.disabled=prev.disabled=next.disabled=true;
         try {
           const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
-          const result=await measureReport({...withPivotItems(pivot,name,labels),measures},source,current);
+          const fieldLimits=new Map(pivot.fieldLimits);
+          if (mode.value) fieldLimits.set(name,{mode:mode.value,count:limit.valueAsNumber,measure:by.value});
+          else fieldLimits.delete(name);
+          const result=await measureReport({...withPivotItems(pivot,name,labels),measures,fieldLimits},source,current);
           if (!result || !current()) return;
-          const data=enc.encode([pivot.name,name,...labels.flat(),result.map(row=>row.join('\t')).join('\n')].join('\0'));
+          const data=enc.encode([pivot.name,name,mode.value,limit.value,by.value,...labels.flat(),result.map(row=>row.join('\t')).join('\n')].join('\0'));
           const {source:target,r:y,c:x,bottom,right}=output;
           const end=y+result.length-1,last=x+result[0].length-1;
           if (end>=MAX_ROW || last>=MAX_COL) throw new Error('The report would extend outside the sheet.');
@@ -9495,7 +9530,7 @@
           itemsDialog.close();
           scroller.focus();
           say('Updated pivot items.');
-        } catch(e){rows.inert=search.disabled=false;display();fail(e);}
+        } catch(e){$('itemsRank').inert=rows.inert=search.disabled=false;display();fail(e);}
       };
       itemsDialog.showModal();
       load();

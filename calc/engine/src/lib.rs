@@ -854,10 +854,28 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"pivotLimits\":[");
+        let mut comma=false;
+        for (name,edit) in &wb.resized_pivots {
+            for (key,_,limit) in &edit.member_edits {
+                if comma {s.push(',');}
+                comma=true;
+                s.push('[');
+                json_string(name,&mut s);
+                s.push(',');
+                json_string(&wb.pivot_field_name(*key).unwrap_or_default(),&mut s);
+                if let Some(v)=limit {
+                    s.push_str(&format!(",{},{},",v.highest,v.count));
+                    json_string(&wb.pivot_field_name(v.measure).unwrap_or_default(),&mut s);
+                }
+                s.push(']');
+            }
+        }
+        s.push(']');
         s.push_str(",\"pivotMembers\":[");
         let mut comma=false;
         for (name,edit) in &wb.resized_pivots {
-            for (key,items) in &edit.member_edits {
+            for (key,items,_) in &edit.member_edits {
                 if comma {s.push(',');}
                 comma=true;
                 s.push('[');
@@ -1985,6 +2003,21 @@ pub unsafe extern "C" fn wb_pivot_members(source:u32,r1:u32,c1:u32,r2:u32,c2:u32
         let column=ods::pivot_heading_column(&wb,area(source,r1,c1,r2,c2),field)
             .ok_or("The category needs a unique source heading.")?;
         let key=workbook::cell_key(source as u16,r1,column);
+        // Three leading fields distinguish the settings from a legacy list of pairs.
+        let mut limit=None;
+        if fields.clone().count()%2==1 {
+            let mode=fields.next().ok_or("Missing limit mode.")?;
+            let n=fields.next().ok_or("Missing item count.")?;
+            let measure=fields.next().ok_or("Missing ranking measure.")?;
+            if !mode.is_empty() {
+                let highest=match mode {"from-top"=>true,"from-bottom"=>false,_=>return Err("Invalid ranking mode.".into())};
+                let count=n.parse::<u32>().ok().filter(|v|*v>0 && *v<=formula::MAX_ROW)
+                    .ok_or("Choose a positive item count.")?;
+                let col=ods::pivot_heading_column(&wb,area(source,r1,c1,r2,c2),measure)
+                    .ok_or("Choose a ranking measure with a unique source heading.")?;
+                limit=Some(workbook::PivotLimit{highest,count,measure:workbook::cell_key(source as u16,r1,col)});
+            }
+        }
         let mut items=Vec::new();
         let mut seen=std::collections::HashSet::new();
         while let Some(label)=fields.next(){
@@ -2003,8 +2036,8 @@ pub unsafe extern "C" fn wb_pivot_members(source:u32,r1:u32,c1:u32,r2:u32,c2:u32
         let changed=ods::update_pivot(original.borrow().as_ref(),&mut wb,name,area(sheet,row,col,old_r2,old_c2),
             area(sheet,row,col,new_r2,new_c2),data,None,None)?;
         let edits=&mut wb.resized_pivots.get_mut(name).expect("successful pivot update").member_edits;
-        edits.retain(|(old,_)|*old!=key);
-        edits.push((key,items));
+        edits.retain(|(old,_,_)|*old!=key);
+        edits.push((key,items,limit));
         Ok(changed)
     })))
 }

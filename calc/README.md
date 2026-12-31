@@ -576,6 +576,11 @@ An automatic subtotal follows the calculation on the other axis.
 
 ## Refresh ranked pivot categories
 
+In **Pivots → Items** choose a category, select **Top** or **Bottom**,
+then enter a positive count and choose the measure. A tie at the cutoff
+keeps all tied items. Choose **All items** to remove the limit.
+Explicitly hidden items stay hidden until you show them again.
+
 A saved **Top** or **Bottom** limit selects items within each parent
 using the chosen measure. The report totals and source rows reflect the
 retained groups. **Reports** shows which categories have limits.

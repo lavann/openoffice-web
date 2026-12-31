@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose a Top or Bottom limit](calc/README.md#refresh-ranked-pivot-categories)
+  per pivot category, with a saved count and ranking measure.
+
 - [Refresh ranked pivot groups](calc/README.md#refresh-ranked-pivot-categories)
   with saved top and bottom limits.
 

@@ -8136,9 +8136,9 @@ fn save_pivot_members(xml:String,wb:&Workbook) -> Result<String,String> {
                 active.clear();
                 let name=xml::attr(attrs,"table:name").unwrap_or_default();
                 if let Some(edit)=wb.resized_pivots.get(name.as_ref()) {
-                    for (key,items) in &edit.member_edits {
+                    for (key,items,limit) in &edit.member_edits {
                         let field=wb.pivot_field_name(*key).ok_or("A pivot item field lost its source heading.")?;
-                        active.insert(field.to_string(),items);
+                        active.insert(field.to_string(),(items,limit));
                     }
                 }
             }
@@ -8146,7 +8146,7 @@ fn save_pivot_members(xml:String,wb:&Workbook) -> Result<String,String> {
             Ev::Start{name:"table:data-pilot-field",attrs,empty} if !active.is_empty()=>{
                 if !matches!(xml::attr(attrs,"table:orientation").as_deref(),Some("row"|"column")) {continue;}
                 let name=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
-                let Some(items)=active.remove(name.as_ref()) else {continue};
+                let Some((items,limit))=active.remove(name.as_ref()) else {continue};
                 let start=xml[..reader.pos()].rfind('<').ok_or("Invalid pivot field.")?;
                 if !empty {reader.skip()?;}
                 let mut members=String::from("<table:data-pilot-members>");
@@ -8159,7 +8159,18 @@ fn save_pivot_members(xml:String,wb:&Workbook) -> Result<String,String> {
                 }
                 members.push_str("</table:data-pilot-members>");
                 out.push_str(&xml[from..start]);
-                out.push_str(&replace_level_child(&xml[start..reader.pos()],"table:data-pilot-members",&members)?);
+                let field=replace_level_child(&xml[start..reader.pos()],"table:data-pilot-members",&members)?;
+                let mut display=String::new();
+                if let Some(rule)=limit {
+                    let measure=wb.pivot_field_name(rule.measure).ok_or("The ranking measure lost its heading.")?;
+                    display.push_str("<table:data-pilot-display-info");
+                    attr("table:enabled","true",&mut display);
+                    attr("table:display-member-mode",if rule.highest {"from-top"} else {"from-bottom"},&mut display);
+                    attr("table:member-count",&rule.count.to_string(),&mut display);
+                    attr("table:data-field",&measure,&mut display);
+                    display.push_str("/>");
+                }
+                out.push_str(&replace_level_child(&field,"table:data-pilot-display-info",&display)?);
                 from=reader.pos();
             }
             _=>{}
