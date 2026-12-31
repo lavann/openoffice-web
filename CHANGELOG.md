@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Copy comments with cells](calc/README.md#copy-comments-with-cells)
+  including blank cells and repeated copies, with independent editing and undo.
 - [Cut cells with comments](calc/README.md#cut-cells-with-comments)
   moving the original comments, including those on blank cells.
 - [Move named ranges with Cut](calc/README.md#move-named-ranges-with-cut)

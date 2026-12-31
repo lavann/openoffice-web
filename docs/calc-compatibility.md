@@ -127,6 +127,12 @@ retain their original author and date in imported sheets. Edits to the
 text keep this attribution. Repeated comment templates that could split
 are refused. Rich text is preserved for unedited imported comments.
 
+[Copying comments](../calc/README.md#copy-comments-with-cells)
+keeps original attribution for supported ODS notes. Ordinary clipboard
+copies use the same visible rows as the values. Named annotations,
+repeated templates and very large expansions may be refused. Paste
+Special and generated filter outputs have separate behaviour.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be
