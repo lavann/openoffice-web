@@ -4166,6 +4166,25 @@ impl Workbook {
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
     }
 
+    /// The requested depth counts the levels to show above the collapsed
+    /// boundary, so depth zero shows only the summary rows.
+    pub fn show_row_level(&mut self, sheet:u16, depth:usize) -> Result<usize, String> {
+        self.check_editable(sheet,0,0)?;
+        let active = |group:&&RowOutline| group.sheet==sheet && !group.removed;
+        let max = self.row_outlines.iter().filter(active).map(|g|g.level).max()
+            .ok_or("This worksheet has no row groups.")?;
+        if depth > max {return Err("Choose an available row outline level.".into());}
+        if self.row_outlines.iter().filter(active).all(|g|g.collapsed==(g.level==depth+1)) {
+            return Ok(0);
+        }
+        let before = self.row_outlines.clone();
+        for group in self.row_outlines.iter_mut().filter(|g|g.sheet==sheet && !g.removed) {
+            group.collapsed = group.level==depth+1;
+        }
+        self.record_outline_groups(before,None);
+        Ok(0)
+    }
+
     pub fn clear_row_outlines(&mut self, sheet:u16) -> Result<usize,String> {
         self.check_editable(sheet,0,0)?;
         if !self.row_outlines.iter().any(|g| g.sheet==sheet && !g.removed) {return Ok(0);}

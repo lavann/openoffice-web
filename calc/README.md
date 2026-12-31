@@ -342,6 +342,14 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Choose a row outline level
+
+Open **Rows → Row outlines**. Choose **Summary** to collapse the top
+groups, an intermediate level to show more detail, or **All details**
+to expand the groups. The selected button reflects the current outline
+state. If groups were changed individually, there may be no matching level.
+Undo restores the previous combination of expanded and collapsed groups.
+
 ## Clear row outlines
 
 Choose **Rows → Row outlines → Clear row outlines**. This removes all

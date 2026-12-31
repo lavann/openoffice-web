@@ -8389,3 +8389,31 @@ fn clear_outlines_reveals_saved_detail_and_preserves_other_worksheets() {
     wb.redo().unwrap();
     assert_eq!(groups(&mut wb),(2,3));
 }
+
+#[test]
+fn nested_outline_depth_is_a_single_reversible_change() {
+    let xml=sheet_xml(r#"<table:table-row-group><table:table-row-group><table:table-row table:number-rows-repeated="2"><table:table-cell office:value-type="float" office:value="42"/></table:table-row></table:table-row-group><table:table-row/></table:table-row-group>"#);
+    let original=ods::Original{package:package(&xml),sheets:1};
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    let saved=|book:&mut Workbook| {
+        let file=ods::save_patched(book,&original).unwrap();
+        String::from_utf8(zip::Zip::open(&file).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap()
+    };
+    let history=wb.history();
+    assert!(wb.show_row_level(0,3).is_err());
+    wb.show_row_level(0,2).unwrap();
+    assert_eq!(wb.history(),history);
+    wb.show_row_level(0,0).unwrap();
+    assert_eq!(wb.history().0,history.0+1);
+    let outer=saved(&mut wb);
+    wb.show_row_level(0,1).unwrap();
+    let inner=saved(&mut wb);
+    assert_ne!(outer,inner);
+    wb.undo().unwrap();
+    assert_eq!(saved(&mut wb),outer);
+    wb.redo().unwrap();
+    assert_eq!(saved(&mut wb),inner);
+    wb.show_row_level(0,2).unwrap();
+    assert!(!saved(&mut wb).contains("table:display=\"false\""));
+    assert_eq!(show(&wb,"A2"),"42");
+}

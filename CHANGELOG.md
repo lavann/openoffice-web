@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose a row outline level](calc/README.md#choose-a-row-outline-level)
+  to switch between summaries and full detail across a worksheet.
 - [Clear row outlines](calc/README.md#clear-row-outlines) on one worksheet,
   including collapsed groups. One undo restores all groups.
 - [Convert character width](calc/README.md#convert-character-width) for Latin
