@@ -3283,6 +3283,11 @@
       return;
     }
     if (ctrl && e.key.toLowerCase() === 'p') { e.preventDefault(); openPrint(); return; }
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      repeatSearch();
+      return;
+    }
     if (ctrl && ['f', 'h'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       openSearch(e.key.toLowerCase() === 'h');
@@ -3904,6 +3909,7 @@
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
   async function reset(name) {
+    lastSearch = null;
     sheetViews.clear();
     setBars('both');
     setHeadings(true);
@@ -6810,6 +6816,37 @@
     $('replaceAll').disabled = readOnly || !$('findTextOnly').checked || info.sheets[sheet].protected;
     $('replacement').disabled = readOnly;
   }
+  let lastSearch = null;
+  async function repeatSearch() {
+    const previous = lastSearch;
+    if (!previous || previous.version !== documentVersion) { openSearch(false); return; }
+    const request = ++findRequest, start = activeRequest;
+    const { r1,c1,r2,c2 } = previous.bounds;
+    const sources = previous.all ? info.sheets.flatMap((item,i) => visibleTab(item) ? [i] : []) :
+      [previous.limited ? previous.sheet : sheet];
+    const current = () => request === findRequest && previous.version === documentVersion && !findDialog.open;
+    let first, next, count = 0;
+    for (const source of sources) {
+      if (!info.sheets[source] || !visibleTab(info.sheets[source])) return say('The previous search area is hidden or unavailable.',true);
+      const reply = await send('wb_find',enc.encode(previous.text),source,r1,c1,r2,c2,previous.options);
+      if (!current() || start !== activeRequest) return;
+      if (reply.result < 0) return say(reply.text,true);
+      for (const [r,c] of JSON.parse(reply.text)) {
+        if (++count > 100000) return say('More than 100,000 matches. Narrow the search.',true);
+        first ??= [source,r,c];
+        if (!next && (source > sheet || (source === sheet && (r > sel.r || (r === sel.r && c > sel.c))))) {
+          next = [source,r,c];
+        }
+      }
+    }
+    if (!first) return say('No matches.');
+    const [source,row,col] = next || first;
+    if (source !== sheet) await activateSheet(source);
+    if (!current() || source !== sheet) return;
+    select(row,col,false,true);
+    scroller.focus();
+    say((next ? 'Next match' : 'Wrapped to first match') + ' · ' + info.sheets[source].name + '.' + cellLabel(row,col));
+  }
   async function loadMatches() {
     if (matches) return matches;
     const request = ++findRequest;
@@ -6830,6 +6867,8 @@
         results.push([r,c,source]);
       }
     }
+    lastSearch = { text:queryText.value, bounds:{r1,c1,r2,c2}, all, options,
+      limited:$('findSelection').checked, sheet, version:documentVersion };
     matches = results;
     if (!matches.length) $('findStatus').textContent = 'No matches.';
     return matches;
