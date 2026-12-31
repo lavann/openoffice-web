@@ -9202,3 +9202,32 @@ fn inserted_rows_do_not_clone_the_manual_page_break_on_the_previous_row() {
     assert_eq!(out.matches("table:style-name=\"ow_break_1_0_2\"").count(),1);
     assert_eq!(show(&ods::load(&saved).unwrap().wb,"G10"),"End");
 }
+
+#[test]
+fn worksheet_page_setup_has_history_and_private_master_pages() {
+    use calc_engine::workbook::PageSetup;
+    let mut wb = Workbook::new();
+    wb.add_sheet("Second").unwrap();
+    let page = PageSetup {paper:1,landscape:true,margins:[100,121,130,140],scale:125,across:true};
+    assert!(wb.set_page_setup(1,PageSetup{margins:[u32::MAX;4],..page}).is_err());
+    assert!(wb.set_page_setup(1,PageSetup{scale:401,..page}).is_err());
+    wb.sheets[1].protected=true;
+    assert!(wb.set_page_setup(1,page).is_err());
+    wb.sheets[1].protected=false;
+    let before=ods::save(&wb);
+    assert_eq!(wb.set_page_setup(1,page).unwrap(),1);
+    assert_eq!(wb.set_page_setup(1,page).unwrap(),0);
+    wb.undo().unwrap();
+    assert_eq!(before,ods::save(&wb));
+    wb.redo().unwrap();
+    let original=ods::Original{package:ods::save(&wb),sheets:2};
+    let mut copy=ods::load(&original.package).unwrap().wb;
+    copy.set_page_setup(1,PageSetup{paper:0,landscape:false,..page}).unwrap();
+    copy.set_tab_color(1,Some(0x21ab45)).unwrap();
+    let bytes=ods::save_patched(&mut copy,&original).unwrap();
+    let zip=zip::Zip::open(&bytes).unwrap();
+    let styles=String::from_utf8(zip.read("styles.xml",1000000).unwrap().unwrap()).unwrap();
+    assert!(styles.contains("279.4mm") && styles.contains("297.0mm"));
+    assert_eq!(styles.matches("<style:master-page ").count(),2);
+    assert_eq!(ods::load(&bytes).unwrap().wb.sheets[1].tab_color,Some(0x21ab45));
+}

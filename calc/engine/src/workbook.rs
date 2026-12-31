@@ -261,6 +261,23 @@ pub(crate) struct Scenario {
     pub comment: String,
 }
 
+/// Sheet-local overrides. Paper dimensions and margins use tenths of a millimetre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageSetup {
+    pub paper: u32,
+    pub landscape: bool,
+    pub margins: [u32; 4],
+    pub scale: u32,
+    pub across: bool,
+}
+
+impl PageSetup {
+    pub fn size(self) -> Option<(u32,u32)> {
+        let (w,h) = *[(2100,2970),(2159,2794),(2159,3556)].get(self.paper as usize)?;
+        Some(if self.landscape { (h,w) } else { (w,h) })
+    }
+}
+
 #[derive(Clone)]
 pub struct Sheet {
     // Original half-open row intervals, with true for filter-hidden rows.
@@ -269,6 +286,8 @@ pub struct Sheet {
     pub cols: Vec<Column>,
     pub protected: bool,
     pub tab_hidden: bool,
+    pub(crate) layout_edit: Option<PageSetup>,
+    pub(crate) master_page: Option<String>,
     pub tab_color: Option<u32>,
     pub(crate) original_tab_color: Option<u32>,
     pub(crate) original_tab_hidden: bool,
@@ -298,6 +317,8 @@ impl Sheet {
             hidden: Vec::new(),
             protected: false,
             tab_hidden: false,
+            layout_edit: None,
+            master_page: None,
             tab_color: None,
             original_tab_color: None,
             original_tab_hidden: false,
@@ -1180,6 +1201,7 @@ enum Step {
         ranges: Vec<(u16,Vec<Area>)>,
         removed: Vec<(usize,u32,u32,Cell)>,
     },
+    PageSetup { sheet: u16, layout: Option<PageSetup> },
     TabColor { sheet: u16, color: Option<u32> },
     TabVisibility { sheet: u16, hidden: bool },
     AppendedSheets { first: usize, removed: Vec<Sheet> },
@@ -1962,6 +1984,25 @@ impl Workbook {
         }
         self.sheets.push(Sheet::new(name));
         Ok(self.sheets.len() as u16 - 1)
+    }
+
+    pub fn set_page_setup(&mut self, sheet: u16, layout: PageSetup) -> Result<usize, String> {
+        self.check_editable(sheet,0,0)?;
+        let tab = &self.sheets[sheet as usize];
+        let (w,h) = layout.size().ok_or("Choose a supported paper size.")?;
+        let [left,right,top,bottom] = layout.margins;
+        if tab.scenario.is_some() || !(10..=400).contains(&layout.scale) {
+            return Err("Choose a worksheet and a scale from 10 to 400%.".into());
+        }
+        if left.saturating_add(right) >= w || top.saturating_add(bottom) >= h {
+            return Err("Reduce the margins to leave space on the page.".into());
+        }
+        if tab.layout_edit == Some(layout) { return Ok(0); }
+        self.undo.push(Step::PageSetup { sheet, layout: tab.layout_edit });
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        self.sheets[sheet as usize].layout_edit = Some(layout);
+        Ok(1)
     }
 
     pub fn set_tab_color(&mut self, sheet: u16, color: Option<u32>) -> Result<usize, String> {
@@ -5373,6 +5414,10 @@ impl Workbook {
             }
             Step::ScenarioPositions { op, ranges, removed } => {
                 (self.move_scenario_positions(op.inverse(), ranges, removed),0)
+            }
+            Step::PageSetup { sheet, layout } => {
+                let previous = std::mem::replace(&mut self.sheets[sheet as usize].layout_edit, layout);
+                (Step::PageSetup { sheet, layout: previous }, 0)
             }
             Step::TabColor { sheet, color } => {
                 let previous = std::mem::replace(&mut self.sheets[sheet as usize].tab_color, color);

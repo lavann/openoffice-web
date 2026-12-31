@@ -7187,6 +7187,7 @@
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
+    $('printSetup').disabled=info.sheets[sheet].protected;
     $('printBreaks').disabled=info.sheets[sheet].protected;
     $('printTitles').disabled=info.sheets[sheet].protected;
     $('printEdit').disabled=info.sheets[sheet].protected;
@@ -7219,6 +7220,39 @@
     finally { button.disabled=false; }
   }
   $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
+  $('printSetup').onclick=()=>{
+    const owner=sheet, version=documentVersion, page=sheetPageSetup(owner);
+    const dialog=$('pageDialog'), issue=$('pageIssue'), apply=$('pageApply');
+    const sides=['Left','Right','Top','Bottom'];
+    $('pageOwner').textContent='Changes only '+info.sheets[owner].name+'.'+
+      (page && !page.supported ? ' Applying replaces unsupported paper or scaling settings.' : '');
+    $('pagePaper').value=page?.paper || 'a4';
+    $('pageLandscape').checked=!!page?.landscape;
+    sides.forEach((side,i)=>$('page'+side).value=page?.margins[i] ?? 12.7);
+    $('pageScale').value=page?.scale ?? 100;
+    $('pageOrder').value=page?.across?'across':'down';
+    issue.textContent='';
+    $('pageCancel').onclick=()=>dialog.close();
+    $('pageForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || owner!==sheet || version!==documentVersion) return;
+      apply.disabled=true;
+      try {
+        const margins=sides.map(side=>Math.round($('page'+side).valueAsNumber*10));
+        const result=await call('wb_page_setup',owner,$('pagePaper').selectedIndex,
+          Number($('pageLandscape').checked),...margins,$('pageScale').valueAsNumber,
+          Number($('pageOrder').value==='across'));
+        if (result.result<0) throw new Error(result.text);
+        dialog.close();
+        await refresh();
+        await renderPrint();
+        say('Page settings updated for '+info.sheets[owner].name+'. Save to keep them.');
+      } catch(error) { issue.textContent=error.message; }
+      finally { apply.disabled=false; }
+    };
+    dialog.showModal();
+    $('pagePaper').focus();
+  };
   $('pdfOptions').onclick=()=>{
     $('pdfForm').reset();
     const indices=$('printScope').value==='selection' ? [sheet] :

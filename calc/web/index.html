@@ -538,13 +538,14 @@
     </select>
     <button id="printSet" type="button">Set selection as print area</button>
     <button id="printAdd" type="button">Add selection to print ranges</button>
+    <button id="printSetup" type="button" aria-haspopup="dialog">Page setup…</button>
     <button id="printBreaks" type="button" aria-haspopup="dialog">Page breaks…</button>
     <button id="printTitles" type="button" aria-haspopup="dialog">Repeat headings…</button>
     <button id="printEdit" type="button" aria-haspopup="dialog">Edit print ranges…</button>
     <button id="printClear" type="button">Clear print area</button>
   </div>
   <div class="checks" id="printSheets"></div>
-  <p>Selected sheets use their saved print ranges or the used cells. Saved titles repeat before later ranges. This preview prints cell values and basic formatting. Charts, drawings and page styles are omitted. Choose paper and PDF options in your browser.</p>
+  <p>Selected sheets use their saved print ranges or the used cells. Saved titles repeat before later ranges. This preview prints cell values and basic formatting. The preview omits charts, drawings and paper dimensions. Use PDF options to apply the saved paper settings to an export.</p>
   <p id="printIssue" class="form-error" role="alert"></p>
   <div id="printNavigation" role="group" aria-label="Navigate print sections" hidden>
     <button type="button" id="printFirst">First</button>
@@ -557,6 +558,35 @@
   </div>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" id="pdfOptions" aria-haspopup="dialog">PDF options…</button><button type="button" id="directPdf" title="Download as PDF using all the previewed sections">Download PDF</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="pageDialog" aria-labelledby="pageTitle">
+  <form id="pageForm">
+    <h2 id="pageTitle">Page setup</h2>
+    <p id="pageOwner"></p>
+    <label>Paper<select id="pagePaper">
+      <option value="a4">A4</option>
+      <option value="letter">Letter</option>
+      <option value="legal">Legal</option>
+    </select></label>
+    <label><input type="checkbox" id="pageLandscape"> Landscape</label>
+    <fieldset><legend>Margins in millimetres</legend>
+      <div id="pageMargins">
+        <label>Left<input id="pageLeft" type="number" min="0" max="355.5" step="0.1" required></label>
+        <label>Right<input id="pageRight" type="number" min="0" max="355.5" step="0.1" required></label>
+        <label>Top<input id="pageTop" type="number" min="0" max="355.5" step="0.1" required></label>
+        <label>Bottom<input id="pageBottom" type="number" min="0" max="355.5" step="0.1" required></label>
+      </div>
+    </fieldset>
+    <label>Scale (%)<input id="pageScale" type="number" min="10" max="400" step="1" required></label>
+    <label>Page order<select id="pageOrder">
+      <option value="down">Down, then across</option>
+      <option value="across">Across, then down</option>
+    </select></label>
+    <p>For a single-sheet PDF, choose PDF options → Use sheet settings.</p>
+    <p id="pageIssue" class="form-error" role="alert"></p>
+    <footer><button type="button" id="pageCancel">Cancel</button>
+      <button type="submit" id="pageApply" class="primary">Apply</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="pdfDialog" aria-labelledby="pdfTitle">
   <form id="pdfForm">

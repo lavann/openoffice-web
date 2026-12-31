@@ -742,6 +742,8 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                         Err(_) => wb.add_default_sheet()?,
                     };
                     if let Some(style) = xml::attr(attrs, "table:style-name").and_then(|id| tabs.get(id.as_ref())) {
+                        wb.sheets[idx as usize].master_page = xml::attr(style.0,"style:master-page-name")
+                            .map(|s| s.into_owned());
                         let mut properties = Reader::new(style.1);
                         while let Some(event) = properties.next()? {
                             if let Ev::Start { name: "style:table-properties", attrs, .. } = event {
@@ -3159,11 +3161,116 @@ fn style_templates<'a>(sources: &[&'a str], family: &str) -> Result<HashMap<Stri
     Ok(result)
 }
 
+fn page_name(styles: &str, index: usize) -> String {
+    let mut name = format!("owPage{index}_");
+    while styles.contains(&name) { name.push('_'); }
+    name
+}
+
+// Each sheet points at its own master and layout. Preserve header/footer regions,
+// print flags and other style content in the copy. Never alter shared originals.
+fn page_definitions(styles: &str, wb: &Workbook) -> Result<(String,String),String> {
+    let mut masters = HashMap::new();
+    let mut layouts = HashMap::new();
+    let mut rd = Reader::new(styles);
+    while let Some(event) = rd.next()? {
+        let Ev::Start { name,attrs,empty } = event else {continue};
+        if !matches!(name,"style:master-page" | "style:page-layout") {continue;}
+        let body = rd.pos();
+        if !empty {rd.skip()?;}
+        if let Some(id) = xml::attr(attrs,"style:name") {
+            let map = if name=="style:master-page" { &mut masters } else { &mut layouts };
+            map.insert(id.into_owned(),(attrs,element_body(styles,body,rd.pos(),empty)));
+        }
+    }
+    let mut pages = String::new();
+    let mut copies = String::new();
+    for (i,sh) in wb.sheets.iter().enumerate() {
+        let Some(page) = sh.layout_edit else {continue};
+        let original = sh.master_page.as_deref().filter(|id| !id.is_empty()).unwrap_or("Default");
+        let (master,regions) = masters.get(original).copied().unwrap_or_default();
+        if !styles.is_empty() && original!="Default" && master.is_empty() {
+            return Err("The original page style could not be found.".into());
+        }
+        let (layout,body) = match xml::attr(master,"style:page-layout-name") {
+            Some(key) => *layouts.get(key.as_ref()).ok_or("The original page layout could not be found.")?,
+            None => ("",""),
+        };
+        let name = page_name(styles,i+1);
+        start_tag("style:master-page",master,&|k| matches!(k,"style:name" | "style:display-name" | "style:page-layout-name"),&mut copies);
+        attr("style:name",&name,&mut copies);
+        attr("style:page-layout-name",&name,&mut copies);
+        copies.push('>');
+        copies.push_str(regions);
+        copies.push_str("</style:master-page>");
+
+        start_tag("style:page-layout",layout,&|k| matches!(k,"style:name" | "style:display-name" | "xmlns:fo"),&mut pages);
+        attr("style:name",&name,&mut pages);
+        attr("xmlns:fo","urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",&mut pages);
+        pages.push('>');
+        let mut props = Reader::new(body);
+        let mut previous = "";
+        let mut rest = 0;
+        while let Some(event) = props.next()? {
+            if let Ev::Start {name:"style:page-layout-properties",attrs,empty} = event {
+                previous = attrs;
+                let start = attrs.as_ptr() as usize - body.as_ptr() as usize - "<style:page-layout-properties".len();
+                pages.push_str(&body[..start]);
+                rest = props.pos();
+                if !empty { props.skip()?; }
+                break;
+            }
+        }
+        start_tag("style:page-layout-properties",previous,&|k| matches!(k,
+            "fo:page-width" | "fo:page-height" | "fo:margin" | "fo:margin-left" | "fo:margin-right" |
+            "fo:margin-top" | "fo:margin-bottom" | "style:print-orientation" | "style:scale-to" |
+            "style:scale-to-pages" | "style:print-page-order" | "style:scale-to-X" | "style:scale-to-Y" |
+            "loext:scale-to-X" | "loext:scale-to-Y"),&mut pages);
+        let (width,height) = page.size().ok_or("Unknown paper size.")?;
+        let mm = |v:u32| format!("{}.{}mm",v/10,v%10);
+        attr("fo:page-width",&mm(width),&mut pages);
+        attr("fo:page-height",&mm(height),&mut pages);
+        attr("style:print-orientation",if page.landscape {"landscape"} else {"portrait"},&mut pages);
+        attr("style:print-page-order",if page.across {"ltr"} else {"ttb"},&mut pages);
+        attr("style:scale-to",&format!("{}%",page.scale),&mut pages);
+        for (side,value) in ["left","right","top","bottom"].iter().zip(page.margins) {
+            attr(&format!("fo:margin-{side}"),&mm(value),&mut pages);
+        }
+        pages.push_str(if rest==0 || body[..rest].ends_with("/>") {"/>" } else {">"});
+        pages.push_str(&body[rest..]);
+        pages.push_str("</style:page-layout>");
+        if pages.len()+copies.len()>MAX_XML {return Err("Page styles are too large to save.".into());}
+    }
+    Ok((pages,copies))
+}
+
+fn add_page_sections(out: &mut String, (layouts,masters): &(String,String)) -> Result<(),String> {
+    if layouts.is_empty() {return Ok(());}
+    for (name,defs) in [("office:master-styles",masters),("office:automatic-styles",layouts)] {
+        if let Some(i) = out.find(&format!("</{name}>")) {
+            out.insert_str(i,defs);
+        } else {
+            let section = format!("<{name}>{defs}</{name}>");
+            let empty = format!("<{name}/>");
+            if let Some(i) = out.find(&empty) {
+                out.replace_range(i..i+empty.len(),&section);
+            } else if out.contains(&format!("<{name}")) {
+                return Err("This page style container cannot be edited safely.".into());
+            } else {
+                let i = out.find("<office:master-styles").or_else(||out.find("</office:document-styles>"))
+                    .ok_or("This file has no editable page styles.".to_owned())?;
+                out.insert_str(i,&section);
+            }
+        }
+    }
+    Ok(())
+}
+
 // A sheet style can be shared. Derive a private style for an edited tab
 // and retain the page style, writing direction and unrelated properties.
 fn apply_tab_styles(xml: String, styles: &str, wb: &Workbook, fresh: bool) -> Result<String,String> {
     let color_changed = |sh: &crate::workbook::Sheet| sh.tab_color != if fresh { None } else { sh.original_tab_color };
-    let changed = |sh: &crate::workbook::Sheet| sh.tab_hidden != (!fresh && sh.original_tab_hidden) || color_changed(sh);
+    let changed = |sh: &crate::workbook::Sheet| sh.tab_hidden != (!fresh && sh.original_tab_hidden) || color_changed(sh) || sh.layout_edit.is_some();
     if !wb.sheets.iter().any(changed) { return Ok(xml); }
     let head = xml.split_once("<office:body").map_or(&xml[..], |v| v.0);
     let templates = style_templates(&[styles,head],"table")?;
@@ -3186,7 +3293,11 @@ fn apply_tab_styles(xml: String, styles: &str, wb: &Workbook, fresh: bool) -> Re
         };
         let mut name = format!("owSheet{index}");
         while templates.contains_key(&name) { name.push('_'); }
-        start_tag("style:style",properties,&|k| matches!(k,"style:name" | "style:family" | "style:display-name"),&mut defs);
+        start_tag("style:style",properties,&|k| matches!(k,"style:name" | "style:family" | "style:display-name")
+            || (tab.layout_edit.is_some() && k=="style:master-page-name"),&mut defs);
+        if tab.layout_edit.is_some() {
+            attr("style:master-page-name",&page_name(styles,index),&mut defs);
+        }
         attr("style:name",&name,&mut defs);
         attr("style:family","table",&mut defs);
         defs.push('>');
@@ -3876,7 +3987,7 @@ pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let content = apply_tab_styles(content,"",wb,true)?;
     let content = insert_captures(content,wb)?;
     let settings = frozen_view_settings(wb);
-    Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb), template))
+    Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb), template, &page_definitions("",wb)?))
 }
 
 // Append only. The browser sends the index of the selected method.
@@ -3915,7 +4026,7 @@ pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
 }
 
 fn package_content(content: &str) -> Vec<u8> {
-    package_with_charts(content, &[], None, "", None, false)
+    package_with_charts(content, &[], None, "", None, false, &Default::default())
 }
 
 struct ChartPart {
@@ -4359,7 +4470,7 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     let content = chart_content(wb, source, kind, "", None, None, None);
     let charts = [chart_part_document("Chart1/content.xml", source, content, "Analysis chart", 0, &chart_address(wb, source, false))];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
-    Ok(package_with_charts(&content, &charts, None, "", None, false))
+    Ok(package_with_charts(&content, &charts, None, "", None, false, &Default::default()))
 }
 
 fn pane_properties(rows: u32, columns: u32) -> [(&'static str,&'static str,u32);9] {
@@ -4564,13 +4675,15 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     Some(settings)
 }
 
-fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>, named: &str, workbook:Option<&Workbook>, template: bool) -> Vec<u8> {
+fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>, named: &str, workbook:Option<&Workbook>, template: bool, pages: &(String,String)) -> Vec<u8> {
     let media_type = if template { TEMPLATE_MIME } else { MIME };
-    let styles = format!(
+    let mut styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/>{named}</office:styles></office:document-styles>",
         NAMESPACES
     );
+    // This generated document always has the two insertion points.
+    add_page_sections(&mut styles,pages).expect("generated style document");
     let meta = new_metadata(workbook.is_some_and(|wb| wb.openoffice_417));
     let settings_entry = if settings.is_some() {
         r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#
@@ -9342,6 +9455,10 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
         return Err("No manifest for adding the saved view.".into());
     }
     let new_meta = wb.openoffice_417 && !pkg.names().any(|n| n == "meta.xml");
+    let pages = if wb.sheets.iter().any(|s| s.layout_edit.is_some()) {
+        if styles.is_empty() {return Err("No styles.xml for worksheet page settings.".into());}
+        Some(page_definitions(styles,wb)?)
+    } else {None};
     let content = apply_tab_styles(content,styles,wb,false)?;
     let content = insert_captures(content,wb)?;
     let mut patched = Some(content.into_bytes());
@@ -9373,9 +9490,10 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
                 }
                 settings.into_bytes()
             }
-            "styles.xml" if !named.is_empty() || !wb.original_titles.is_empty() => {
+            "styles.xml" if !named.is_empty() || !wb.original_titles.is_empty() || pages.is_some() => {
                 let titles=rename_sheet_parts(styles,wb,false,false)?;
-                let styles=keep_other_styles(&titles,wb)?;
+                let mut styles=keep_other_styles(&titles,wb)?;
+                if let Some(defs) = &pages {add_page_sections(styles.to_mut(),defs)?;}
                 if styles.contains("</office:styles>") {
                     styles.replacen("</office:styles>", &format!("{named}</office:styles>"), 1).into_bytes()
                 } else {
