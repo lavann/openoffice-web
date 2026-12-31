@@ -16,6 +16,10 @@ safe editing and lossless saves, then calculation, analysis, display,
 printing, interchange, review and accessibility. Confirm behaviour with
 native comparisons and fresh offline workbooks.
 
+The [31 December comparison](docs/calc-offline-checks.md) links 19
+releases to their native checks. It also shows how to reproduce the
+fixed-width field test and where hosted browser verification was limited.
+
 ## Workflow coverage
 
 [80 of 80 selected workflows](docs/calc-workflows.md) have demonstrated

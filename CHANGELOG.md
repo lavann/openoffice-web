@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Reproduce the offline checks](docs/calc-offline-checks.md) with a
+  fixed-width example, native comparisons and release-by-release results.
 - [Insert special characters](calc/README.md#insert-special-characters)
   by name or Unicode code point, including spacing and direction marks.
   Narrow screens keep a separate line for formula entry.
