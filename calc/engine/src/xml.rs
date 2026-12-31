@@ -24,6 +24,10 @@ impl<'a> Reader<'a> {
         self.pos
     }
 
+    pub(crate) fn since(&self, start: usize) -> &'a str {
+        &self.s[start..self.pos]
+    }
+
     pub fn next(&mut self) -> Result<Option<Ev<'a>>, String> {
         loop {
             if self.pos >= self.s.len() {

@@ -122,6 +122,11 @@ move only when the source contains the entire rectangle. A name split
 across hidden destination rows is refused. Sheet-local, multi-sheet
 and formula-based names remain limited.
 
+[Comments moved by Cut](../calc/README.md#cut-cells-with-comments)
+retain their original author and date in imported sheets. Edits to the
+text keep this attribution. Repeated comment templates that could split
+are refused. Rich text is preserved for unedited imported comments.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be

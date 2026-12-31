@@ -218,6 +218,7 @@ pub struct Sheet {
     pub(crate) frozen_columns: u32,
     pub(crate) compact_merges: bool,
     pub(crate) validity_spans: Vec<(Area, Rc<str>)>,
+    pub(crate) saved_notes: FxMap<u64, Rc<SavedNote>>,
     pub(crate) imported_notes: Vec<Area>,
     pub(crate) imported_merges: Vec<Area>,
     listeners: Vec<Listener>,
@@ -243,6 +244,7 @@ impl Sheet {
             frozen_columns: 0,
             compact_merges: false,
             validity_spans: Vec::new(),
+            saved_notes: FxMap::default(),
             imported_notes: Vec::new(),
             imported_merges: Vec::new(),
             listeners: Vec::new(),
@@ -296,10 +298,19 @@ pub enum Input {
     Formula(Expr, Option<Box<str>>),
 }
 
+// Shared by transfers and history so an original note keeps its author,
+// date and rich text even when it moves to a different sheet.
+pub(crate) struct SavedNote {
+    pub key: u64,
+    pub text: String,
+    pub xml: String,
+}
+
 #[derive(Clone)]
 pub struct CommentEdit {
     pub text: String,
     pub(crate) preserve_metadata: bool,
+    pub(crate) source: Option<Rc<SavedNote>>,
 }
 
 #[derive(Clone)]
@@ -4159,7 +4170,11 @@ impl Workbook {
         let key = cell_key(sheet, row, col);
         let preserve_metadata = self.comments.get(&key)
             .is_none_or(|edit| edit.preserve_metadata && !edit.text.is_empty());
-        let before = self.comments.insert(key, CommentEdit { text: text.into(), preserve_metadata });
+        let source = self.comments.get(&key).and_then(|edit| edit.source.clone())
+            .filter(|_| preserve_metadata && !text.is_empty());
+        let mut edit = CommentEdit { text:text.into(), preserve_metadata, source };
+        crate::ods::transferred_comment(&mut edit)?;
+        let before = self.comments.insert(key, edit);
         self.undo.push(Step::Comment { key, before });
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
@@ -6188,6 +6203,74 @@ impl Workbook {
         Ok(rows)
     }
 
+    // Overlay edited notes on their original XML at the current coordinates.
+    // Plan from a snapshot: an overlapping move cannot consume its own output.
+    fn notes_in_transfer(&self, src: Area, dst: Area, visible: Option<&[u32]>)
+        -> Result<FxMap<u64, CommentEdit>, String>
+    {
+        let affected = |s, r, c| (s == src.sheet && src.contains(r,c)) ||
+            (s == dst.sheet && (dst.c1..=dst.c2).contains(&c) &&
+             visible.map_or((dst.r1..=dst.r2).contains(&r), |indices| indices.binary_search(&r).is_ok()));
+        let mut notes = FxMap::default();
+        for owner in [src.sheet, dst.sheet] {
+            let sh = &self.sheets[owner as usize];
+            for original in &sh.imported_notes {
+                if !original.is_cell() {
+                    if areas_overlap(*original,src) || areas_overlap(*original,dst) ||
+                        !self.line_ops.is_empty() || !self.cell_shifts.is_empty() || visible.is_some() {
+                        return Err("This transfer may split a repeated comment. Move a different range.".into());
+                    }
+                    continue;
+                }
+                let Some((r,c)) = self.note_anchor(owner,original.r1,original.c1) else {continue};
+                if !affected(owner,r,c) { continue; }
+                let key = cell_key(owner,r,c);
+                let source = sh.saved_notes.get(&cell_key(owner,original.r1,original.c1))
+                    .ok_or("This comment cannot be transferred safely.")?.clone();
+                let edit = self.comments.get(&key);
+                if edit.is_some_and(|v| v.text.is_empty()) { continue; }
+                let mut note = edit.cloned().unwrap_or_else(|| CommentEdit {
+                    text:source.text.clone(), preserve_metadata:true, source:None,
+                });
+                if note.preserve_metadata && note.source.is_none() { note.source = Some(source); }
+                crate::ods::transferred_comment(&mut note)?;
+                notes.insert(key,note);
+            }
+            if src.sheet == dst.sheet { break; }
+        }
+        for (&key, note) in &self.comments {
+            if !note.text.is_empty() && affected((key>>32) as u16, (key&0xfffff) as u32, ((key>>20)&0xfff) as u32) {
+                notes.entry(key).or_insert_with(|| note.clone());
+            }
+        }
+        Ok(notes)
+    }
+
+    fn apply_transferred_notes(&mut self, changes: FxMap<u64, CommentEdit>) {
+        for (key,note) in changes {
+            let before = self.comments.insert(key,note);
+            if self.tracking { self.shift_history.push(Step::Comment { key, before }); }
+        }
+    }
+
+    fn cut_notes(&self, src: Area, dst: Area, visible: Option<&[u32]>)
+        -> Result<FxMap<u64, CommentEdit>, String>
+    {
+        let notes = self.notes_in_transfer(src,dst,visible)?;
+        let mut changes = FxMap::default();
+        for &key in notes.keys() {
+            changes.insert(key, CommentEdit {text:String::new(), preserve_metadata:false, source:None});
+        }
+        for (key, mut note) in notes {
+            let (r,c) = ((key&0xfffff) as u32, ((key>>20)&0xfff) as u32);
+            if (key>>32) as u16 != src.sheet || !src.contains(r,c) { continue; }
+            let row = visible.map_or(dst.r1+r-src.r1, |indices| indices[(r-src.r1) as usize]);
+            note.preserve_metadata = note.source.is_some();
+            changes.insert(cell_key(dst.sheet,row,dst.c1+c-src.c1),note);
+        }
+        Ok(changes)
+    }
+
     fn move_rows_to_sheet(&mut self,src:Area,target:u16,row:u32,col:u32,visible:Option<&[u32]>) -> Result<usize,String>{
         self.check_editable(src.sheet, src.r1, src.c1)?;
         self.check_editable(target, row, col)?;
@@ -6284,6 +6367,7 @@ impl Workbook {
                 self.check_array_edit(line)?;
             }
         } else {self.check_array_edit(dst)?;}
+        let notes = self.cut_notes(src,dst,visible)?;
         let mut cells = self.lift(src);
         if let Some(indices)=visible {
             for (y,_,_) in &mut cells {*y=indices[*y as usize]-row;}
@@ -6320,6 +6404,7 @@ impl Workbook {
                 self.restyle_block(target,r,col,width,styles);
             }
         } else {self.restyle_block(target, row, col, width, &origins);}
+        self.apply_transferred_notes(notes);
         self.follow_names(names);
         let previous = (!arrays.is_empty()).then(|| self.native_arrays.clone());
         for (index, next) in arrays {
