@@ -210,6 +210,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Copy formulas between worksheets](calc/README.md#copy-formulas-between-worksheets) with relative tab references, including copies into filtered rows.
 - [Fill sheets](calc/README.md#fill-sheets-from-a-source-range) now moves relative worksheet references with the destination. Absolute worksheet names stay fixed.
 - Match manual row visibility when inserting at the edges of hidden rows.
   Insertion below a hidden block no longer hides the new blank rows on reopen.

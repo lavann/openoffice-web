@@ -2801,19 +2801,8 @@ impl Workbook {
         let sheet_count=self.sheets.len() as i32;
         for &sheet in targets {
             let offset=i32::from(sheet)-i32::from(src.sheet);
-            let shift=|mut r:CRef| {
-                if r.sheet!=SAME_SHEET && r.flags & formula::ABS_SHEET==0 {
-                    r.sheet+=offset;
-                    if !(0..sheet_count).contains(&r.sheet) {return None;}
-                }
-                Some(r)
-            };
             self.drop_at(sheet,src.r1,src.c1,&cells,&|expr,_,_|{
-                formula::rewrite(expr,&mut |a,b|match (shift(*a),shift(*b)) {
-                    (Some(x),Some(y)) if x==*a && y==*b => Moved::Same,
-                    (Some(x),Some(y)) => Moved::To(x,y),
-                    _ => Moved::Gone,
-                }).unwrap_or_else(||expr.clone())
+                formula::copied(expr,0,0,offset,sheet_count)
             });
         }
         Ok(self.finish_edit())
@@ -6344,6 +6333,8 @@ impl Workbook {
 
     fn copy_range_rows(&mut self, src: Area, dst: Area, rows: Option<&[u32]>) -> Result<(), String> {
         self.check_editable(dst.sheet, dst.r1, dst.c1)?;
+        let sheet_delta=i32::from(dst.sheet)-i32::from(src.sheet);
+        let sheet_count=self.sheets.len() as i32;
         let source_height = src.r2 - src.r1 + 1;
         let (h, w) = (rows.map_or(source_height, |rows| rows.len() as u32), src.c2 - src.c1 + 1);
         let (dh, dw) = (dst.r2 - dst.r1 + 1, dst.c2 - dst.c1 + 1);
@@ -6375,7 +6366,8 @@ impl Workbook {
                         Snap::Value(v)=>self.store(dst.sheet,r,c,Some(v.clone())),
                         Snap::Formula{expr,src:raw,fmt}=>{
                             let moved=if raw.is_some(){expr.clone()} else {
-                                formula::shifted(expr,r as i64-*original as i64,c as i64-(src.c1+dx%w) as i64)
+                                formula::copied(expr,r as i64-*original as i64,c as i64-(src.c1+dx%w) as i64,
+                                    sheet_delta,sheet_count)
                             };
                             self.put_formula(dst.sheet,r,c,moved,raw.clone(),*fmt,None);
                         }
@@ -6425,7 +6417,7 @@ impl Workbook {
                 let columns = c as i64 - src.c1 as i64;
                 self.drop_at(dst.sheet, r, c, &cells, &|expr, offset, _| {
                     let source_row = src.r1 + rows.map_or(offset, |rows| rows[offset as usize]);
-                    formula::shifted(expr, (r + offset) as i64 - source_row as i64, columns)
+                    formula::copied(expr, (r + offset) as i64 - source_row as i64, columns, sheet_delta, sheet_count)
                 });
                 self.restyle_block(dst.sheet, r, c, w, &origins);
             }
