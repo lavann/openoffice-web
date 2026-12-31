@@ -758,6 +758,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 :is(#pageMargins,#pdfMargins) label { display:grid; gap:3px; }
 :is(#pageMargins,#pdfMargins) input { width:100%; min-width:0; }
 #pageScale, #pdfScale { width:6em; }
+#bandsDialog { width:min(32rem,94vw); }
+#bandsForm fieldset { min-width:0; margin-block:10px; }
+#bandsForm label { display:grid; grid-template-columns:4rem minmax(0,1fr); align-items:center; margin-block:4px; }
+#bandsForm input { min-width:0; width:100%; }
 #pageDialog, #pdfDialog { width:min(25rem,94vw); }
 #pageForm > label, #pdfForm label { display:flex; gap:8px; align-items:center; margin-block:9px; }
 #pageForm > label select, #pdfForm > label select, #pdfPages { flex:1; min-width:0; }

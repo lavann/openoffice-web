@@ -7250,6 +7250,7 @@
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
+    $('printBands').disabled=info.sheets[sheet].protected;
     $('printSetup').disabled=info.sheets[sheet].protected;
     $('printBreaks').disabled=info.sheets[sheet].protected;
     $('printTitles').disabled=info.sheets[sheet].protected;
@@ -7283,6 +7284,55 @@
     finally { button.disabled=false; }
   }
   $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
+  function sheetBands(index) {
+    return info.sheets[index].pageBands ?? display?.sheets[index]?.pageBands;
+  }
+  $('printBands').onclick=()=>{
+    const owner=sheet, version=documentVersion, bands=sheetBands(owner);
+    const dialog=$('bandsDialog'), issue=$('bandsIssue'), apply=$('bandsApply');
+    const regions=Array.from(dialog.querySelectorAll('input'));
+    let active=regions[0];
+    $('bandsOwner').textContent='Changes only '+info.sheets[owner].name+'.';
+    issue.textContent=bands===null ?
+      'This page style contains additional formatting or alternate pages. Edit the original in OpenOffice.' : '';
+    apply.disabled=bands===null;
+    regions.forEach((input,i)=>{
+      input.disabled=apply.disabled;
+      input.value=bands?.[i] || '';
+      input.onfocus=()=>{ active=input; };
+    });
+    for (const button of dialog.querySelectorAll('button[data-field]')) {
+      button.disabled=apply.disabled;
+      button.onclick=()=>{
+        const field='{'+button.dataset.field+'}';
+        if (active.value.length-active.selectionEnd+active.selectionStart+field.length>255) {
+          issue.textContent='Use up to 255 characters in each area.';
+          return;
+        }
+        active.setRangeText(field,active.selectionStart,active.selectionEnd,'end');
+        active.focus();
+        issue.textContent='';
+      };
+    }
+    $('bandsCancel').onclick=()=>dialog.close();
+    $('bandsForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || owner!==sheet || version!==documentVersion) return;
+      apply.disabled=true;
+      try {
+        const content=regions.map(input=>input.value).join('\n');
+        const result=await send('wb_page_bands',enc.encode(content),owner);
+        if (result.result<0) throw new Error(result.text);
+        dialog.close();
+        await refresh();
+        await renderPrint();
+        say('Headers and footers updated for '+info.sheets[owner].name+'. Save to keep them.');
+      } catch(error) { issue.textContent=error.message; }
+      finally { apply.disabled=false; }
+    };
+    dialog.showModal();
+    (apply.disabled?$('bandsCancel'):active).focus();
+  };
   $('printSetup').onclick=()=>{
     const owner=sheet, version=documentVersion, page=sheetPageSetup(owner);
     const dialog=$('pageDialog'), issue=$('pageIssue'), apply=$('pageApply');

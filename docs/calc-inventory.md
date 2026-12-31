@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 135 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 400 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 136 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 399 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -160,7 +160,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Print | Save millimetre margins and percentage scale per sheet and reuse them in PDF options. Fit-to-page modes remain open. | `index.html#pdfLayout` | `Margins` `ScalingFactor` |
 | P | Print | Set paper, orientation, margins, percentage scale and page order on the active sheet. Custom paper and shared style editing remain open. | `index.html#printSetup` | `PageFormatDialog` |
 | P | Print | View and announce manual page breaks. Automatic breaks and dragging remain open. | `index.html#pageView` | `PagebreakMode` |
-| M | Print | Headers and footers | — | `EditHeaderAndFooter` |
+| P | Print | Edit left, centre and right ODS text areas with page, page count and sheet fields. Alternate pages and rich text remain open. | `index.html#printBands` | `EditHeaderAndFooter` |
 | P | Print | Navigate manual preview sections. A section may include several physical pages. | `app.js#choosePrintSection` | `FirstPage` `LastPage` `NextPage` `PreviousPage` |
 | P | Print | Direct searchable PDF of previewed cell values. Local Unicode labels and basic table layout. Complex scripts need checks. | `index.html#directPdf` | `ExportDirectToPDF` |
 | P | Print | Export selected PDF pages, paper, orientation, grid and labels. Advanced options remain. | `index.html#pdfOptions` | `ExportToPDF` |

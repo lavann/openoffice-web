@@ -286,6 +286,7 @@ pub struct Sheet {
     pub cols: Vec<Column>,
     pub protected: bool,
     pub tab_hidden: bool,
+    pub(crate) page_bands: Option<[String;6]>,
     pub(crate) layout_edit: Option<PageSetup>,
     pub(crate) master_page: Option<String>,
     pub tab_color: Option<u32>,
@@ -317,6 +318,7 @@ impl Sheet {
             hidden: Vec::new(),
             protected: false,
             tab_hidden: false,
+            page_bands: None,
             layout_edit: None,
             master_page: None,
             tab_color: None,
@@ -1219,6 +1221,7 @@ enum Step {
         ranges: Vec<(u16,Vec<Area>)>,
         removed: Vec<(usize,u32,u32,Cell)>,
     },
+    PageBands { sheet:u16, bands:Box<Option<[String;6]>> },
     PageSetup { sheet: u16, layout: Option<PageSetup> },
     TabColor { sheet: u16, color: Option<u32> },
     TabVisibility { sheet: u16, hidden: bool },
@@ -2002,6 +2005,23 @@ impl Workbook {
         }
         self.sheets.push(Sheet::new(name));
         Ok(self.sheets.len() as u16 - 1)
+    }
+
+    /// Keep all six regions together so a replacement, including clearing
+    /// both bands, consumes exactly one history step.
+    pub fn set_page_bands(&mut self,sheet:u16,bands:[String;6])->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let tab=&self.sheets[sheet as usize];
+        if tab.scenario.is_some() || bands.iter().any(|s|s.encode_utf16().count()>255 ||
+            s.chars().any(|c| c.is_control() || matches!(c,'\u{fffe}' | '\u{ffff}'))) {
+            return Err("Use a worksheet and up to 255 characters on one line in each area.".into());
+        }
+        if tab.page_bands.as_ref()==Some(&bands) {return Ok(0);}
+        self.undo.push(Step::PageBands{sheet,bands:Box::new(tab.page_bands.clone())});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        self.sheets[sheet as usize].page_bands=Some(bands);
+        Ok(1)
     }
 
     pub fn set_page_setup(&mut self, sheet: u16, layout: PageSetup) -> Result<usize, String> {
@@ -5504,6 +5524,10 @@ impl Workbook {
             }
             Step::ScenarioPositions { op, ranges, removed } => {
                 (self.move_scenario_positions(op.inverse(), ranges, removed),0)
+            }
+            Step::PageBands { sheet, mut bands } => {
+                std::mem::swap(&mut self.sheets[sheet as usize].page_bands,&mut bands);
+                (Step::PageBands { sheet,bands },0)
             }
             Step::PageSetup { sheet, layout } => {
                 let previous = std::mem::replace(&mut self.sheets[sheet as usize].layout_edit, layout);
