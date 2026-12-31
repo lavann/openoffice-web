@@ -9270,3 +9270,25 @@ fn grouped_predicate_sees_the_combined_recalculated_values() {
     assert!(wb.set_group_input(&[0,1],0,0,"7").is_err());
     for s in 0..2 {assert_eq!(wb.input_text(s,0,0),"");}
 }
+
+#[test]
+fn grouped_text_length_and_sheet_fill_use_utf16_without_internal_quotes() {
+    let mut w=Workbook::new();
+    w.add_sheet("Other").unwrap();
+    let area=ar("A1:A1");
+    w.set_validation(Area{sheet:1,..area},"cell-content-text-length-is-between(2,3)").unwrap();
+    let mut w=ods::load(&ods::save(&w)).unwrap().wb;
+    for value in ["𐐀","A ","e\u{301}","A𐐀"] {
+        w.set_group_input(&[0,1],0,0,value).unwrap();
+        assert_eq!(w.input_text(1,0,0),value);
+    }
+    for value in ["A","𐐀𐐀","1234"] {
+        assert!(w.set_group_input(&[0,1],0,0,value).is_err());
+    }
+    set(&mut w,"A1","XYZ");
+    w.fill_sheets(area,&[1],false,false).unwrap();
+    assert_eq!(w.input_text(1,0,0),"XYZ");
+    set(&mut w,"A1","Z");
+    assert!(w.fill_sheets(area,&[1],false,false).is_err());
+    assert_eq!(w.input_text(1,0,0),"XYZ");
+}

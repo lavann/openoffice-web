@@ -539,6 +539,11 @@ Undo reverses the entire entry at once. For example, if one sheet accepts
 and entering 6 or 4.5 leaves every sheet unchanged. Use a single sheet
 for other rules or for entering formulas into validated cells.
 
+For **Text length**, the group checks the length of the entered text,
+including spaces. OpenOffice counts UTF-16 units, so a supplementary
+character counts as two. **Fill across sheets** checks Stop limits
+against the transferred value, excluding any internal text marker.
+
 Custom validation formulas also see all the proposed group values
 together. Relative references shift from the saved origin of the rule.
 A formula that compares A2 with the new A2 on another selected sheet

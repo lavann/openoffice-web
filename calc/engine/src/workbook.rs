@@ -1032,20 +1032,38 @@ impl ValidationRule {
     /// Only accept unambiguous constant limits here. Other rules must be
     /// evaluated with their own base cell and potentially a proposed workbook.
     fn fixed_numeric(&self)->Option<(bool,NumericValidationComparison,&str,&str)> {
-        use NumericValidationComparison::*;
         let (kind,test)=self.condition.trim().split_once(" and ")?;
         let whole=match kind.trim() {
             "cell-content-is-whole-number()"=>true,
             "cell-content-is-decimal-number()"=>false,
             _=>return None,
         };
+        let (op,first,last)=Self::fixed_comparison(test)?;
+        Some((whole,op,first,last))
+    }
+
+    fn check_text_length(&self,text:&str)->Option<Result<(),String>> {
+        let suffix=self.condition.trim().strip_prefix("cell-content-text-length")?;
+        let test=format!("cell-content{suffix}");
+        let (op,first,last)=Self::fixed_comparison(&test)?;
+        let first=first.parse::<u16>().ok()?;
+        let last=if last.is_empty() {None} else {Some(last.parse::<u16>().ok()? as f64)};
+        // OpenOffice and the single-cell UI count UTF-16 units, including spaces.
+        let valid=if text.is_empty() {self.allow_empty} else {
+            op.accepts(text.encode_utf16().count() as f64,first as f64,last)
+        };
+        Some(if valid {Ok(())} else {Err("Enter text of an allowed length.".into())})
+    }
+
+    fn fixed_comparison(test:&str)->Option<(NumericValidationComparison,&str,&str)> {
+        use NumericValidationComparison::*;
         let number=|s:&str|s.parse::<f64>().is_ok_and(f64::is_finite);
         let test=test.trim();
         for (name,op) in [("cell-content-is-between(",Between),("cell-content-is-not-between(",Outside)] {
             if let Some(args)=test.strip_prefix(name).and_then(|s|s.strip_suffix(')')) {
                 let (first,last)=args.split_once([',',';'])?;
                 let (first,last)=(first.trim(),last.trim());
-                return (number(first) && number(last)).then_some((whole,op,first,last));
+                return (number(first) && number(last)).then_some((op,first,last));
             }
         }
         let cmp=test.strip_prefix("cell-content()")?.trim_start();
@@ -1053,7 +1071,7 @@ impl ValidationRule {
                            ("=",Equal),("<",Less),(">",Greater)] {
             if let Some(first)=cmp.strip_prefix(token) {
                 let first=first.trim();
-                return number(first).then_some((whole,op,first,""));
+                return number(first).then_some((op,first,""));
             }
         }
         None
@@ -2939,7 +2957,9 @@ impl Workbook {
                 let unsupported=||format!("{} has a validation rule here. Edit it separately.",sh.name);
                 let rule=self.group_entry_rule(sheet,assigned)?;
                 if text.starts_with('=') {return Err(unsupported());}
-                let result=if let Some(result)=self.fixed_group_check(sheet,row,col,text,rule) {
+                let result=if let Some(result)=rule.check_text_length(text) {
+                    result
+                } else if let Some(result)=self.fixed_group_check(sheet,row,col,text,rule) {
                     result
                 } else if let Some(expr)=rule.condition.strip_prefix("is-true-formula(")
                     .and_then(|s|s.strip_suffix(')')) {
@@ -2986,7 +3006,8 @@ impl Workbook {
                 if let Err(reason)=result {
                     if rule.alert==ValidationAlert::Stop || !matches!(reason.as_str(),
                         "Enter a number within the allowed bounds." | "Enter a value from the allowed list." |
-                        "Enter a value from the allowed range." | "The validation formula must return TRUE.") {
+                        "Enter a value from the allowed range." | "Enter text of an allowed length." |
+                        "The validation formula must return TRUE.") {
                         return Err(self.group_issue(sheet,rule,&reason));
                     }
                     let warning=rule.alert==ValidationAlert::Warning;
@@ -3090,7 +3111,10 @@ impl Workbook {
                     }
                     _=>return Err("Choose Values only for this formula in a validated cell.".into()),
                 };
-                let result=if let Some(check)=self.fixed_group_check(sheet,r,c,&input,rule) {
+                let label=input.strip_prefix('\'').unwrap_or(&input);
+                let result=if let Some(check)=rule.check_text_length(label) {
+                    check
+                } else if let Some(check)=self.fixed_group_check(sheet,r,c,&input,rule) {
                     check
                 } else if let Some(area)=self.group_list_range(&rule.condition,assigned.original_name.is_some()) {
                     if area.sheet==sheet && area.contains(r,c) {
