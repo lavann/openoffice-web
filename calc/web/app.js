@@ -528,6 +528,7 @@
     return info.sheets[sheet].protected ? 'Value highlighting is unavailable on protected sheets.'
       : 'Value highlighting on. Numbers blue, formulas green, text black.';
   }
+  let showPageBreaks=false;
   function displayExpressions(enabled) {
     formulaView = enabled;
     $('viewOptions').textContent = enabled ? 'Formulas…' : 'View…';
@@ -588,6 +589,7 @@
     fullViewControls();
     const hasStatus=$('tabViewOptions').hidden;
     $('visibleBars').value=$('fbar').hidden ? (hasStatus?'status':'none') : (hasStatus?'both':'formula');
+    $('pageView').value=showPageBreaks?'breaks':'normal';
     $('showHeaders').checked = !!headH;
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
@@ -602,6 +604,8 @@
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    const previousBreaks=showPageBreaks;
+    showPageBreaks=$('pageView').value==='breaks';
     autoInput=$('autoInput').checked;
     setBars($('visibleBars').value);
     if ($('showHeaders').checked !== !!headH) {
@@ -617,6 +621,10 @@
       await call('wb_display_options', Number(grid), Number(zeros));
       await refresh();
       say('Workbook display updated.');
+    }
+    if (previousBreaks!==showPageBreaks) {
+      showActive();
+      say(showPageBreaks?'Manual page breaks shown as dashed lines.':'Normal worksheet view.');
     }
     if (highlightChanged) say(highlightStatus());
     scroller.focus();
@@ -1502,6 +1510,7 @@
       ...info.pictures.filter(([i])=>i===sheet).map(([,row,column,w,h,path])=>({
         path, current:true, placement:{row,column,x:0,y:0,width:w*mmToPixel/100,height:h*mmToPixel/100},
       }))];
+    const breakChanges=showPageBreaks && info.lineOps.filter(op=>op[0]===sheet);
     const chartFrames = chartObjects(sheet).filter(object => object.placement);
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
@@ -1598,6 +1607,28 @@
         ctx.lineWidth = 1;
         ctx.strokeStyle = referencePick ? '#933ca3' : handleDrag ? '#196247' : '#1a73e8';
         ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
+      }
+      if (showPageBreaks) {
+        // Clip each pane independently so pinned and scrolling edges agree.
+        ctx.save();
+        ctx.strokeStyle='#1554b0';
+        ctx.lineWidth=2;
+        ctx.setLineDash([7,4]);
+        ctx.beginPath();
+        for (const [start,end] of rr.visible) {
+          for (let r=start;r<end;r++) if (r && printBreakBefore(sheet,r,true,breakChanges)) {
+            const y=yAt(r)+1;
+            ctx.moveTo(cc.edge,y);
+            ctx.lineTo(cc.limit,y);
+          }
+        }
+        for (let c=cc.begin;c<cc.end;c++) if (c && printBreakBefore(sheet,c,false,breakChanges)) {
+          const x=xAt(c)+1;
+          ctx.moveTo(x,rr.edge);
+          ctx.lineTo(x,rr.limit);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
       for (const picture of pictureFrames) paintPicture(picture,rr,cc);
       for (const object of chartFrames) paintSheetChart(object, rr, cc);
@@ -1808,6 +1839,11 @@
     if (input.startsWith('=')) label.push('Formula ' + input);
     const array=arrayAt(r,c);
     if (array) label.push((array.live?'Array ':'Cached array ')+array.address);
+    if (showPageBreaks) {
+      const changes=info.lineOps.filter(op=>op[0]===sheet);
+      if (r && printBreakBefore(sheet,r,true,changes)) label.push('Manual page break before row '+(r+1));
+      if (c && printBreakBefore(sheet,c,false,changes)) label.push('Manual page break before column '+colName(c));
+    }
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
     const report=reportViews.length && reportAt(r,c);
     if (report) {
@@ -4203,6 +4239,7 @@
     sheetViews.clear();
     setBars('both');
     setHeadings(true);
+    showPageBreaks=false;
     highlightValues=false;
     displayExpressions(false);
     if (!traceBar.hidden) traceHide();
