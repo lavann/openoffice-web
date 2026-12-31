@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose values across a range](calc/README.md#choose-values-across-a-range)
+  with CHOOSE in an array formula. Individual rows can select text, numbers or another range.
 - [Check each number in an array](calc/README.md#check-each-number-in-an-array)
   with NOT, ISEVEN and ISODD in live array formulas.
 - [Shift cells with validity rules](calc/README.md#move-validation-with-shifted-cells)
