@@ -646,8 +646,11 @@ page selections. Use **Undo** to restore both together.
 For supported saved layouts, **Page fields** and **Measures** keep the
 OpenOffice **Filter** heading above the page selections and leave a
 blank line before the data. The heading is a label in the browser.
-Choose page items in **Page fields**. A separate source filter expression
-inside the pivot definition is still unsupported.
+Choose page items in **Page fields**. Saved source filters are applied before the page selections. Supported
+conditions include numeric comparisons, text equality and groups of
+conditions joined by AND or OR. Filtering also affects the matching
+record count and **Source rows**. Unsupported combinations are skipped
+as a whole to avoid presenting an unfiltered total.
 
 ## Read group subtotals
 

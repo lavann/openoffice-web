@@ -353,6 +353,38 @@ const CalcDisplay = (() => {
         title: error && attr(error, 'table', 'title'),
       });
     }
+    // A supported source filter is an OR of AND groups. Reject the
+    // entire filter if even one condition cannot be represented.
+    function readPivotFilter(filter) {
+      const read=(node,name)=>attr(node,'table',name);
+      if (['false','0'].includes(read(filter,'display-duplicates')) ||
+          read(filter,'condition-source-range-address')) return null;
+      const roots=elements(filter);
+      if (roots.length!==1) return null;
+      const groups=is(roots[0],'table','filter-or') ? elements(roots[0]) : roots;
+      const sizes=[], clauses=[];
+      for (const group of groups) {
+        const entries=is(group,'table','filter-and') ? elements(group) : [group];
+        if (!entries.length) return null;
+        sizes.push(entries.length);
+        for (const condition of entries) {
+          if (!is(condition,'table','filter-condition') || elements(condition).length) return null;
+          const position=read(condition,'field-number');
+          const type=read(condition,'data-type') || 'text';
+          const op=read(condition,'operator'), query=read(condition,'value');
+          if (!/^\d+$/.test(position) || Number(position)>=maxCols) return null;
+          const field=Number(position), caseSensitive=['true','1'].includes(read(condition,'case-sensitive'));
+          let operator;
+          if (op==='empty' || op==='!empty') operator=op;
+          else if (type==='text' && op==='=' && query) operator='text-equal';
+          else if (type==='number' && ['=','!=','>','<','>=','<='].includes(op) &&
+                   query.trim() && Number.isFinite(Number(query))) operator=op;
+          else return null;
+          clauses.push({field,operator,query,caseSensitive});
+        }
+      }
+      return clauses.length ? {clauses,sizes} : null;
+    }
     const pivots = all(content, 'table', 'data-pilot-table').flatMap(table => {
       const source = elements(table).find(node => is(node, 'table', 'source-cell-range'));
       if (!source) return [];
@@ -420,13 +452,16 @@ const CalcDisplay = (() => {
       const dataFields=dataAxis==='row'?rows:columns;
       const dataPosition=dataLayout ? dataFields.filter(f=>savedFields.indexOf(f)<savedFields.indexOf(dataLayout)).length : dataFields.length;
       const dataFirst = dataAxis === 'column' && savedFields.indexOf(dataLayout) < savedFields.indexOf(columns[0]);
-      if (measures.some(field => !field.name || !field.method) || all(source, 'table', 'filter').length) return [];
+      if (measures.some(field => !field.name || !field.method)) return [];
+      const filters=all(source,'table','filter');
+      const sourceFilter=filters.length===1 ? readPivotFilter(filters[0]) : null;
+      if (filters.length && (!sourceFilter || singleAxis || !rowAxis || !columnAxis)) return [];
       const unsupportedSubtotal=[rows,columns].some(fields=>fields.some((field,i)=>{
         const levels=fieldSubtotals.get(name(field));
         return levels?.length && (i===fields.length-1 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
-      if (deep && unsupportedSubtotal) return [];
+      if ((deep || sourceFilter) && unsupportedSubtotal) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];
@@ -439,7 +474,7 @@ const CalcDisplay = (() => {
       const totals = attr(table, 'table', 'grand-total') || 'both';
       return [{
         name: attr(table, 'table', 'name'),
-        source: attr(source, 'table', 'cell-range-address'),
+        source: attr(source, 'table', 'cell-range-address'), sourceFilter,
         target: ['none', 'row', 'column', 'both'].includes(totals) ? attr(table, 'table', 'target-range-address') : '',
         grandTotals: { bottom: totals === 'row' || totals === 'both', right: totals === 'column' || totals === 'both' },
         fields: [rows.length ? name(rows[0]) : '', columns.length ? name(columns[0]) : '', name(values[0])],

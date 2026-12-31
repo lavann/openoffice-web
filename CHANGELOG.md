@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Apply saved source filters](calc/README.md#keep-the-filter-heading)
+  to pivot totals, page previews and the source record list.
+
 - [Build, reorder and transpose pivot hierarchies](calc/README.md#build-a-pivot-hierarchy)
   from the Layout editor and save the categories in ODS.
 
