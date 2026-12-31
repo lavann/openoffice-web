@@ -399,9 +399,9 @@ const CalcDisplay = (() => {
       const deep=rows.length>2 || columns.length>2;
       const name = field => attr(field, 'table', 'source-field-name');
       const multipleFields = rows.length > 1 || columns.length > 1;
-      const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max' };
-      const subtotalMethods = { ...methods, auto: 'Auto', count: 'Count values', product: 'Product',
-        stdev: 'StDev', stdevp: 'StDevP', var: 'Var', varp: 'VarP' };
+      const methods = { sum: 'Sum', countnums: 'Count', average: 'Average', min: 'Min', max: 'Max',
+        count: 'Count values', product: 'Product', stdev: 'StDev', stdevp: 'StDevP', var: 'Var', varp: 'VarP' };
+      const subtotalMethods = { ...methods, auto: 'Auto' };
       const isNameSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'name';
       const isValueSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'data'
         && values.some(field => name(field) === attr(node, 'table', 'data-field'));

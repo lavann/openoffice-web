@@ -549,6 +549,19 @@ to see just the records in that group. Two explicit subtotal functions
 intersect when the calculation and its position in each list match.
 An automatic subtotal follows the calculation on the other axis.
 
+## Choose a pivot calculation
+
+**Analyse** and **Pivots → Measures** support Sum, Average, Min, Max,
+Product, Count numbers, Count all values, and sample or population
+variance and standard deviation. Count all values includes text.
+Sample statistics need two numbers. A single numeric observation
+returns a value error for sample statistics and zero for the population
+versions. OpenOffice 4.1.17 reopens its own saved pivot value errors
+as text until the pivot is refreshed. After refresh it reports error
+519 with the same visible label. OpenOffice uses the same short caption
+for the two variants.
+Open **Measures** to check the exact calculation.
+
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select one to eight
