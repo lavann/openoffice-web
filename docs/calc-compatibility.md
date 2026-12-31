@@ -156,6 +156,9 @@ support ranges. Binary, octal and hexadecimal results remain text.
 `RANK` accepts arrays of scores and order flags. It sorts the reference
 population once and applies the same tie tolerance as the scalar function.
 
+`FORECAST` can project a range of target points using one paired fit.
+The inputs must have matching shapes and nonconstant known x values.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests

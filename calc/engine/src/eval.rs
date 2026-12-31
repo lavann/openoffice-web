@@ -1452,13 +1452,9 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn paired_statistic(&self, function: F, args: &[Expr]) -> Result<Arg, u16> {
-        use F::*;
-        let count = if function == Forecast { 3 } else { 2 };
-        argc(args, count, count)?;
-        let target = if function == Forecast { self.num(&args[0])? } else { 0.0 };
-        let ys = self.statistic_values(&args[count - 2])?;
-        let xs = self.statistic_values(&args[count - 1])?;
+    fn paired_data(&self,y:&Expr,x:&Expr) -> Result<PairedStats,u16> {
+        let ys = self.statistic_values(y)?;
+        let xs = self.statistic_values(x)?;
         if ys.len() != xs.len() || ys.first().map(Vec::len) != xs.first().map(Vec::len) {
             return Err(err::ILLEGAL_ARGUMENT);
         }
@@ -1474,6 +1470,15 @@ impl<'a> Ctx<'a> {
                 stats.push(x, y);
             }
         }
+        Ok(stats)
+    }
+
+    fn paired_statistic(&self, function: F, args: &[Expr]) -> Result<Arg, u16> {
+        use F::*;
+        let count = if function == Forecast { 3 } else { 2 };
+        argc(args, count, count)?;
+        let target = if function == Forecast { self.num(&args[0])? } else { 0.0 };
+        let stats=self.paired_data(&args[count-2],&args[count-1])?;
         if stats.count == 0 || (function == Steyx && stats.count < 3) {
             return Err(err::NO_VALUE);
         }
@@ -1693,6 +1698,7 @@ impl<'a> Ctx<'a> {
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
             | Expr::Func(F::Row | F::Column, _)
+            | Expr::Func(F::Forecast, _)
             | Expr::Func(F::Rank, _)
             | Expr::Func(F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank, _)
             | Expr::Func(F::If | F::Choose | F::Index | F::Indirect | F::Offset | F::CountIf | F::SumIf |
@@ -1890,6 +1896,23 @@ impl<'a> Ctx<'a> {
                     }
                     return Ok(vec![(area.c1..=area.c2).map(|c|Value::Num(f64::from(c)+1.0)).collect()]);
                 }
+            }
+            if *function==F::Forecast {
+                argc(args,3,3)?;
+                let mut targets=self.native_matrix(&args[0])?;
+                let model=self.paired_data(&args[1],&args[2]).and_then(|stats| {
+                    if stats.count==0 {return Err(err::NO_VALUE);}
+                    if stats.xx==0.0 {return Err(err::DIV_ZERO);}
+                    Ok((stats.mean_y,stats.mean_x,stats.xy/stats.xx))
+                });
+                for point in targets.iter_mut().flatten() {
+                    let prediction=self.to_num(point).and_then(|x| {
+                        let (mean_y,mean_x,slope)=model?;
+                        finite(mean_y+slope*(x-mean_x))
+                    });
+                    *point = prediction.map(Value::Num).unwrap_or_else(Value::Err);
+                }
+                return Ok(targets);
             }
             if *function==F::Rank {
                 return self.native_ranks(args);
