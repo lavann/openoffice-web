@@ -7977,3 +7977,38 @@ fn cut_validation_uses_visible_rows_without_changing_hidden_ones() {
     wb.undo().unwrap();
     assert!(!wb.validations.contains_key(&cell_key(0,3,2)));
 }
+
+#[test]
+fn copying_a_rule_repeats_the_source_and_restores_replaced_bindings() {
+    use calc_engine::workbook::cell_key;
+    let mut wb=Workbook::new();
+    wb.set_validation(ar("A1:A1"),"cell-content-is-between(1,10)").unwrap();
+    wb.set_validation(ar("B1:C4"),"cell-content-is-between(3,4)").unwrap();
+    let at=|book:&Workbook,r,c| book.validations[&cell_key(0,r,c)].condition.clone();
+    wb.copy_range(ar("A1:A2"),ar("B1:C4")).unwrap();
+    for r in 0..4 {
+        for c in 1..3 {
+            assert_eq!(at(&wb,r,c),if r%2==0 {"cell-content-is-between(1,10)"} else {""});
+        }
+    }
+    wb.undo().unwrap();
+    assert_eq!(at(&wb,1,2),"cell-content-is-between(3,4)");
+    wb.redo().unwrap();
+    assert_eq!(at(&wb,2,2),"cell-content-is-between(1,10)");
+    assert_eq!(at(&wb,0,0),"cell-content-is-between(1,10)");
+}
+
+#[test]
+fn filtered_copy_preserves_the_rule_on_a_hidden_destination() {
+    use calc_engine::workbook::cell_key;
+    let mut wb=Workbook::new();
+    wb.set_validation(ar("A1:A2"),"cell-content-is-between(1,10)").unwrap();
+    wb.set_validation(ar("C5:C5"),"cell-content-is-between(20,30)").unwrap();
+    wb.set_grid_filter(0,3,vec![true,false,true]).unwrap();
+    wb.copy_range(ar("A1:A2"),ar("C4:C6")).unwrap();
+    for r in [3,5] {assert_eq!(wb.validations[&cell_key(0,r,2)].condition,"cell-content-is-between(1,10)");}
+    assert_eq!(wb.validations[&cell_key(0,4,2)].condition,"cell-content-is-between(20,30)");
+    let history = wb.history();
+    assert!(wb.copy_range(ar("A1:A2"),ar("C1048576:C1048576")).is_err());
+    assert_eq!(history,wb.history());
+}

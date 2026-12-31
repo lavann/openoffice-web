@@ -304,6 +304,14 @@ destination receives the source rules, including blank cells and input
 help. A source without a rule clears the corresponding destination rule.
 Undo restores both ends of the transfer.
 
+## Copy cells with validation
+
+Choose **Ctrl+C** and **Ctrl+V** to copy whole cells and their rules
+in this workbook. Target rules check the incoming values first. A successful
+paste replaces those rules with the source assignments. A source without
+a rule clears the corresponding target rule. To change the value while
+keeping an existing rule, enter the value directly or paste plain text.
+
 ## Shift an entire array formula
 
 Use **Shift cells** to insert space above a complete array or to its left.
