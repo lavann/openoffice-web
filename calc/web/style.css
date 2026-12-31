@@ -677,10 +677,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #rangeClose { margin-right: auto; }
 @media(max-width: 400px) { #name { width: 64px; } }
 
-#renameDialog { width: min(420px,94vw); }
-#renameForm label { display: grid; gap: 6px; }
-#tabs #renameSheet { color: #18513d; background: transparent; border-color: transparent; }
-#tabs #renameSheet:hover { background: #deede4; }
+#appendDialog, #renameDialog { width: min(420px,94vw); }
+#appendForm label, #renameForm label { display: grid; gap: 6px; }
+#appendForm label { margin-block: 10px; }
+#tabs #appendSheets, #tabs #renameSheet { color: #18513d; background: transparent; border-color: transparent; }
+#tabs #appendSheets:hover, #tabs #renameSheet:hover { background: #deede4; }
 
 #chartPosition { margin-block: 10px; border-block: 1px solid #d9e3dd; padding: 9px 0; }
 #chartPosition summary { color: #18543c; font-weight: 600; cursor: pointer; }

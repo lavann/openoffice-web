@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Insert a named sheet or several blank sheets](calc/README.md#insert-sheets).
+  Undo and redo now include the existing **+** action.
 - [Split text into columns](calc/README.md#split-text-into-columns) with
   a preview, checks for occupied cells and one-step undo.
 - [Hide row and column headings](calc/README.md#hide-row-and-column-headings)

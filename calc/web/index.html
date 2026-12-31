@@ -776,6 +776,17 @@
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="appendDialog" aria-labelledby="appendTitle">
+  <form id="appendForm">
+    <h2 id="appendTitle">Insert sheets</h2>
+    <p>Append blank sheets after the last tab. Leave the name empty for automatic numbering.</p>
+    <label>Number of sheets<input type="number" id="appendCount" value="1" min="1" max="256" step="1" required></label>
+    <label>Sheet name (one sheet only)<input id="appendName" maxlength="255" autocomplete="off"></label>
+    <p id="appendIssue" class="form-error" role="alert"></p>
+    <footer><button id="appendCancel" type="button">Cancel</button>
+      <button id="appendSubmit" type="submit" class="primary">Insert sheets</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="renameDialog" aria-labelledby="renameTitle">
   <form id="renameForm">
     <h2 id="renameTitle">Rename sheet</h2>
