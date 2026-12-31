@@ -550,6 +550,7 @@
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
     $('highlightValues').checked = highlightValues;
+    $('autoInput').checked = autoInput;
     $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
@@ -558,6 +559,7 @@
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    autoInput=$('autoInput').checked;
     setBars($('visibleBars').value);
     if ($('showHeaders').checked !== !!headH) {
       setHeadings($('showHeaders').checked);
@@ -2510,12 +2512,36 @@
     editor.style.width = Math.max(cw + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
   }
 
+  let autoInput=true, columnLabels=null, completionRequest=0;
+  async function completeLabel() {
+    const serial=++completionRequest, request=editRequest;
+    const prefix=editor.value, size=prefix.length;
+    if (!autoInput || !editing || editor.hidden || editor.readOnly || markedSheets.size!==1 ||
+        editor.selectionStart!==size || editor.selectionEnd!==size || !/^\p{L}/u.test(prefix) ||
+        sel.r!==sel.r2 || sel.c!==sel.c2 || info.sheets[sheet].protected ||
+        sel.c>=info.sheets[sheet].cols || cellDetails(sel.r,sel.c).validation || mergeAt(sel.r,sel.c)) return;
+    // One bounded lookup per edit. The worker rejects occupied cells. A
+    // late reply must never overwrite a new edit, caret move or deletion.
+    columnLabels ??= call('wb_column_choices',sheet,sel.r,sel.c).then(reply=>
+      reply.result<0 ? [] : JSON.parse(reply.text));
+    const labels=await columnLabels;
+    if (serial!==completionRequest || request!==editRequest || !editing || document.activeElement!==editor ||
+        editor.value!==prefix || editor.selectionStart!==size || editor.selectionEnd!==size) return;
+    const folded=prefix.toLowerCase();
+    const match=labels.find(label=>label.slice(0,size).toLowerCase()===folded);
+    if (!match || match.length<=size) return;
+    editor.value=fbar.value=match;
+    editor.setSelectionRange(size,match.length);
+    placeEditor();
+  }
+
   function startEdit(text, inBar) {
     if (editing) return;
     if (cellLocked()) {
       say('This cell is protected. Choose an unlocked input.', true);
       return;
     }
+    columnLabels=null;
     editTouched = text !== null;
     const request = ++editRequest;
     editInitial = inputReady ? fbar.value : null;
@@ -2553,10 +2579,13 @@
       placeEditor();
       editor.focus();
       editor.setSelectionRange(value.length, value.length);
+      if (text?.length===1) completeLabel();
     }
   }
 
   function endEdit() {
+    columnLabels=null;
+    completionRequest++;
     referencePick = null;
     editing = false;
     editor.readOnly = false;
@@ -2777,7 +2806,13 @@
   }
   editor.addEventListener('keydown', editKey);
   fbar.addEventListener('keydown', editKey);
-  editor.addEventListener('input', () => { editTouched = true; fbar.value = editor.value; placeEditor(); });
+  editor.addEventListener('input', event => {
+    editTouched = true;
+    completionRequest++;
+    fbar.value = editor.value;
+    placeEditor();
+    if (!event.isComposing && event.inputType==='insertText' && event.data?.length===1) completeLabel();
+  });
   fbar.addEventListener('focus', () => startEdit(null, true));
   fbar.addEventListener('input', () => { editTouched = true; if (!editor.hidden) editor.value = fbar.value; });
 
