@@ -2896,7 +2896,9 @@ impl Workbook {
         self.transfer_rules(area,None)
     }
 
-    fn group_list_range(&self, rule:&str, imported:bool)->Option<Area> {
+    fn group_list_range(&self, definition:&ValidationRule, imported:bool,
+        sheet:u16, row:u32, col:u32)->Option<Area> {
+        let rule=definition.condition.as_str();
         let current;
         let moved;
         let condition=if imported {
@@ -2910,6 +2912,17 @@ impl Workbook {
         };
         let (a,b)=formula::parse_odf_address(addr,&|name|self.sheet_index(name))?;
         let fixed=formula::ABS_ROW|formula::ABS_COL;
+        if a.sheet==SAME_SHEET && b.sheet==SAME_SHEET {
+            if a.flags & b.flags & fixed==fixed {return self.area(&a,&b,sheet);}
+            let (owner,br,bc)=definition.base?;
+            if owner!=sheet || (imported && (!self.line_ops.is_empty() ||
+                !self.cell_shifts.is_empty() || !self.range_cuts.is_empty())) {return None;}
+            // A mixed reference may keep the column fixed but change rows.
+            let expression=Expr::Range(a,b);
+            let Expr::Range(first,last)=formula::shifted(&expression,
+                i64::from(row)-i64::from(br),i64::from(col)-i64::from(bc)) else {return None};
+            return self.area(&first,&last,sheet);
+        }
         if a.flags & b.flags & fixed!=fixed {return None;}
         crate::ods::list_source(self,condition)
     }
@@ -2988,7 +3001,7 @@ impl Workbook {
                     }
                     if proposed.predicate_holds(area,expr,origin)? {Ok(())}
                     else {Err("The validation formula must return TRUE.".into())}
-                } else if let Some(list)=self.group_list_range(&rule.condition,assigned.original_name.is_some()) {
+                } else if let Some(list)=self.group_list_range(rule,assigned.original_name.is_some(),sheet,row,col) {
                     if sheets.contains(&list.sheet) && list.contains(row,col) {
                         return Err(format!("{} uses a list containing a group destination. Edit it separately.",sh.name));
                     }
@@ -3116,7 +3129,7 @@ impl Workbook {
                     check
                 } else if let Some(check)=self.fixed_group_check(sheet,r,c,&input,rule) {
                     check
-                } else if let Some(area)=self.group_list_range(&rule.condition,assigned.original_name.is_some()) {
+                } else if let Some(area)=self.group_list_range(rule,assigned.original_name.is_some(),sheet,r,c) {
                     if area.sheet==sheet && area.contains(r,c) {
                         return Err("The allowed range includes the cell being checked.".into());
                     }

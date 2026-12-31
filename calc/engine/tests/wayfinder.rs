@@ -9292,3 +9292,24 @@ fn grouped_text_length_and_sheet_fill_use_utf16_without_internal_quotes() {
     assert!(w.fill_sheets(area,&[1],false,false).is_err());
     assert_eq!(w.input_text(1,0,0),"XYZ");
 }
+
+#[test]
+fn local_validation_lists_shift_each_axis_from_the_saved_origin() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    for (cell,value) in [("C1","old"),("C2","current"),("E2","mixed")] {
+        set(&mut wb,cell,value);
+    }
+    wb.set_validation(ar("A1:B2"),"cell-content-is-in-list([.$C1:.D1])").unwrap();
+    let bytes=ods::save(&wb);
+    let zip=zip::Zip::open(&bytes).unwrap();
+    let xml=String::from_utf8(zip.read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    let xml=xml.replace("<table:content-validation ","<table:content-validation table:base-cell-address=\"Sheet1.A1\" ");
+    let mut copy=ods::load(&package(&xml)).unwrap().wb;
+    assert!(copy.set_group_input(&[0,1],1,1,"old").is_err());
+    copy.set_group_input(&[0,1],1,1,"mixed").unwrap();
+    copy.set_group_input(&[0,1],1,1,"current").unwrap();
+    assert_eq!(copy.input_text(1,1,1),"current");
+    assert!(copy.set_group_input(&[0,1],1,0,"mixed").is_err());
+    assert_eq!(copy.input_text(1,1,0),"");
+}
