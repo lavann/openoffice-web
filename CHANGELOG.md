@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Fill up or left](calc/README.md#fill-up-or-left) from the edge of a
+  selection. Use the arrow beside Fill down for all four directions.
 - [Calc offline feature inventory](docs/calc-inventory.md) maps the reference
   menus, toolbars and keyboard commands to browser actions and records gaps.
   Run `node calc/validate/ui-inventory.mjs FillUp` to look up a command.

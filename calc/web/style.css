@@ -102,6 +102,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   white-space: nowrap;
 }
 .tool-card select { background: #fff; }
+.fill-actions { display: flex; }
+.fill-actions #fillDown { border-radius: 5px 0 0 5px; padding-inline: 2px; font-size: 12px; }
+.fill-actions #fillDirections { flex: none; border-left: 0; border-radius: 0 5px 5px 0; padding-inline: 5px; }
+#fillDialog { width: min(365px, 94vw); }
+.fill-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fill-choices button { min-height: 36px; }
 #pivots { max-width: 14em; }
 .tool-card button:enabled:hover, .tool-card select:hover {
   background: #e6f2ec;

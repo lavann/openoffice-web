@@ -9,8 +9,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 60 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 96 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 470 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 98 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 468 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -44,6 +44,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | History | Reverse and replay a recorded edit | `index.html#undo` | `Undo` `Redo` |
 | P | Transfer | Cell blocks, including formula translation and validation. Some protected and filtered cases restricted | `app.js#validateTransfer` | `Cut` `Copy` `Paste` |
 | P | Transfer | Select supported cell contents, transpose and skip blanks | `index.html#pasteSpecial` | `PasteSpecial` `InsertContents` |
+| P | Transfer | Up and left from the last row or column, using the same validation and copy limits | `index.html#fillDirections` | `FillUp` `FillLeft` |
 | P | Transfer | Fill from selection edge with validation. Restricted mixed content and special ranges | `app.js#function fill(` | `FillDown` `FillRight` |
 | P | Transfer | Drag to extend common series. No full series dialog | `index.html#fillGrip` | `FillSeries` |
 | P | Transfer | Clear selected cells. Subsets of contents and structure are restricted | `app.js#clearSelection` | `Delete` `ClearContents` |
@@ -100,7 +101,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Data | Capture and switch eligible saved scenarios | `index.html#scenarioPicker` | `ScenarioManager` |
 | P | Data | Solve a single target with a changing cell | `index.html#goalSeek` | `GoalSeekDialog` |
 | P | Data | Constrained solver within local search limits | `index.html#solver` | `SolverDialog` |
-| M | Transfer | Reverse fill and filling across sheets | — | `FillLeft` `FillUp` `FillTable` |
+| M | Transfer | Filling across sheets | — | `FillTable` |
 | M | Structure | Sheet management, appearance, visibility and selection | — | `Insert` `InsertSheetFromFile` `Move` `Remove` `SelectTables` `SetTabBgColor` `Hide` `Show` `SheetRightToLeft` `JumpToNextTableSel` `JumpToPrevTableSel` |
 | M | Structure | Generate or clear outlines as a set | — | `AutoOutline` `ClearOutline` |
 | M | Entry | Automatic entry and transformation | — | `AutoComplete` `AutoCorrectDlg` `DataSelect` `TextToColumns` |

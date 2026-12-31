@@ -71,7 +71,10 @@
         <button id="picture" type="button" title="Insert an image anchored to the current cell">Image…</button>
         <button id="mergeCells" type="button" title="Merge the selected cells">Merge cells</button></div>
       <div class="tool-row">
-        <button id="fillDown" type="button" title="Fill the selection from its first row (Ctrl+D). Ctrl+R fills from its first column.">Fill down</button>
+        <span class="fill-actions">
+          <button id="fillDown" type="button" title="Fill from the first row (Ctrl+D)">Fill down</button>
+          <button id="fillDirections" type="button" aria-label="More fill directions" aria-haspopup="dialog" title="Fill down, up, right or left">▾</button>
+        </span>
         <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
       </div>
       <div class="tool-row">
@@ -405,6 +408,19 @@
     <p id="allowedCount" role="status"></p>
     <footer><button id="allowedClose" type="button">Cancel</button>
       <button id="allowedApply" class="primary" type="submit">Use value</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="fillDialog" aria-labelledby="fillTitle" aria-describedby="fillInfo">
+  <form method="dialog">
+    <h2 id="fillTitle">Fill selection</h2>
+    <p id="fillInfo"></p>
+    <div class="fill-choices">
+      <button type="button" id="fillUp">↑ Fill up</button>
+      <button type="button" id="fillLeft">← Fill left</button>
+      <button type="button" id="fillForward">↓ Fill down</button>
+      <button type="button" id="fillRight">→ Fill right</button>
+    </div>
+    <footer><button type="submit">Cancel</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="shiftDialog" aria-labelledby="shiftTitle">
