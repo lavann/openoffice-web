@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 75 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 114 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 437 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 115 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 436 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -132,7 +132,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Calculation | Detective modes, selective trace removal and refresh | — | `AuditingFillMode` `AutoRefreshArrows` `ClearArrowDependents` `ClearArrowPrecedents` `RefreshArrows` `ShowErrors` |
 | P | Calculation | Create workbook names from a single edge of text headings. Up to 1,024 headings, no automatic replacement of duplicate names. | `index.html#fromHeadings` | `CreateNames` |
 | P | Calculation | Insert a workbook name into a formula or paste a two-column list as text. Sheet-local expressions excluded. | `index.html#insertName` | `InsertName` |
-| M | Calculation | Auto-calculate switch and label ranges | — | `AutomaticCalculation` `DefineLabelRange` |
+| P | Calculation | Manual or automatic cell recalculation. File opening and certain structural edits still recalculate. | `index.html#calculationMode` | `AutomaticCalculation` |
+| M | Calculation | Define label ranges | — | `DefineLabelRange` |
 | P | View | Highlight values with Ctrl+F8 on unprotected sheets | `index.html#highlightValues` | `ViewValueHighlighting` |
 | S | View | Show or hide row numbers and column letters for this workbook session | `index.html#showHeaders` | `ViewRowColumnHeaders` |
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `InputLineVisible` |

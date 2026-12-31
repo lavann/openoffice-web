@@ -600,6 +600,9 @@ pub extern "C" fn wb_info() {
         };
         s.push_str(&format!(",\"matching\":{{\"caseSensitive\":{},\"wholeCell\":{},\"pattern\":\"{}\"}}",
             wb.case_sensitive, wb.criteria_whole_cell, pattern));
+        if !wb.automatic_calculation {
+            s.push_str(&format!(",\"manualCalculation\":true,\"calculationPending\":{}", wb.calculation_pending()));
+        }
         if let Some(iteration) = wb.iteration {
             s.push_str(&format!(",\"iteration\":{{\"steps\":{},\"tolerance\":{}}}", iteration.steps, iteration.tolerance));
         }
@@ -3400,7 +3403,7 @@ pub extern "C" fn wb_display_options(grid: u32, zeros: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn wb_set_calculation(enabled: u32, steps: u32, tolerance: f64,
-                                    case_sensitive: u32, whole_cell: u32, mode: u32) -> i32 {
+                                    case_sensitive: u32, whole_cell: u32, mode: u32, manual: u32) -> i32 {
     use workbook::{CriteriaPattern, IterationSettings, MatchOptions};
     let pattern = match mode {
         0 => CriteriaPattern::RegularExpression,
@@ -3413,7 +3416,7 @@ pub extern "C" fn wb_set_calculation(enabled: u32, steps: u32, tolerance: f64,
         sync_now(&mut wb);
         let iteration = (enabled != 0).then_some(IterationSettings { steps, tolerance });
         let matching = MatchOptions { case_sensitive: case_sensitive != 0, whole_cell: whole_cell != 0, pattern };
-        count_or_error(wb.set_calculation(iteration, matching))
+        count_or_error(wb.set_calculation_options(iteration, matching, manual == 0))
     })
 }
 

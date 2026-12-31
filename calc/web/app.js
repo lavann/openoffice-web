@@ -650,6 +650,16 @@
     const pending = info.changes?.length || 0;
     $('reviewChanges').hidden = !pending;
     $('reviewChanges').textContent = 'Changes (' + pending + ')';
+    const manual = Boolean(info.manualCalculation);
+    const calculationPending = Boolean(info.calculationPending);
+    const indicator = $('manualIndicator');
+    indicator.hidden = !manual;
+    const notice = calculationPending ? 'Manual · F9 to update' : manual ? 'Manual' : '';
+    if (indicator.textContent !== notice) indicator.textContent = notice;
+    indicator.toggleAttribute('data-pending', calculationPending);
+    $('recalculate').toggleAttribute('data-pending', calculationPending);
+    $('recalculate').textContent = calculationPending ? 'Update · F9' : 'Recalculate all';
+    $('recalculate').title = calculationPending ? 'Update all formulas. Automatic calculation is off.' : 'Recalculate every formula (Ctrl+Shift+F9)';
     if (info.iteration) $('calcSettings').setAttribute('aria-description', 'Iteration enabled');
     else $('calcSettings').removeAttribute('aria-description');
     $('calculationProfile').hidden = !info.portableCopy && !info.openOffice417;
@@ -4175,6 +4185,7 @@
   $('iterationMode').onchange = updateIterationControls;
   $('calcSettings').onclick = async () => {
     await finishEdit();
+    $('calculationMode').value = info.manualCalculation ? 'manual' : 'auto';
     const matching = info.matching;
     $('comparisonCase').value = matching.caseSensitive ? 'sensitive' : 'ignore';
     $('criteriaScope').value = matching.wholeCell ? 'whole' : 'part';
@@ -4198,10 +4209,13 @@
     const pattern = ['regex', 'literal', 'wildcard'].indexOf($('criteriaMode').value);
     const iterationChanged = Boolean(info.iteration) !== enabled ||
       (enabled && (steps !== info.iteration.steps || tolerance !== info.iteration.tolerance));
-    const verb = iterationChanged ? (enabled ? 'Iteration enabled' : 'Iteration disabled') : 'Calculation settings applied';
+    const manual = $('calculationMode').value === 'manual';
+    const verb = manual !== Boolean(info.manualCalculation)
+      ? (manual ? 'Manual calculation enabled' : 'Automatic calculation enabled')
+      : iterationChanged ? (enabled ? 'Iteration enabled' : 'Iteration disabled') : 'Calculation settings applied';
     calcSettingsDialog.close();
     await run(verb, () => call('wb_set_calculation', Number(enabled), steps,
-      tolerance, Number(sensitive), Number(whole), pattern));
+      tolerance, Number(sensitive), Number(whole), pattern, Number(manual)));
     scroller.focus();
   };
 

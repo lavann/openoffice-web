@@ -19,6 +19,19 @@ a separate .ods document, including the correct document type in the
 package and manifest. Use Template to export another .ots copy. There
 is no managed template library.
 
+## Recalculate formulas manually
+
+Choose **Workbook → Options → Recalculate formulas** and select
+**Manually with F9**. After an input changes, a status message reminds
+you that the displayed formula results may be out of date. Press **F9**
+to update pending formulas, or **Ctrl+Shift+F9** to recalculate everything.
+Switch back to automatic calculation to update results after every edit.
+
+Save as ODS to keep this choice. Press F9 before saving if other readers
+need current cached values. Opening a workbook still recalculates formulas.
+Calculation settings, some structural changes and automatic filter outputs
+can also trigger a refresh in manual mode.
+
 ## Calculate circular references
 
 Choose **Workbook → Options** beside **Recalculate all**. Turn on

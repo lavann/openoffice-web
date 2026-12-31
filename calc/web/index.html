@@ -635,6 +635,13 @@
 <dialog class="author" id="calcSettingsDialog" aria-labelledby="calcSettingsTitle">
   <form id="calcSettingsForm">
     <h2 id="calcSettingsTitle">Calculation settings</h2>
+    <label>Recalculate formulas
+      <select id="calculationMode" aria-describedby="calculationHelp">
+        <option value="auto">Automatically after edits</option>
+        <option value="manual">Manually with F9</option>
+      </select>
+    </label>
+    <p id="calculationHelp">Manual mode keeps earlier results after input edits. Press F9 before saving to update them. Opening a file recalculates it.</p>
     <fieldset>
       <legend>Iterative calculation</legend>
       <label>Calculate circular references
@@ -1581,6 +1588,7 @@
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
 </div>
 <footer id="status">
+  <span id="manualIndicator" role="status" hidden></span>
   <span id="msg">Loading&hellip;</span>
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
   <button id="viewOptions" type="button" aria-haspopup="dialog" title="Worksheet display options">View…</button>
