@@ -383,9 +383,11 @@ content streams are removed from the file. The options apply only to
 this download.
 
 Direct export covers displayed cell values, grid lines and basic styles.
-It uses standard PDF fonts for Western European text. If the text needs
-a different font, the document exceeds the export limits or a cell cannot
-fit, Calc shows an error and leaves browser printing available. Drawings,
+Western European text uses standard PDF fonts. Other labels use
+high-resolution glyph masks from the fonts available to your browser
+and an embedded Unicode text map. Check the preview for missing glyphs.
+Selection within a label, complex scripts and text extraction vary by
+PDF viewer. If a label cannot fit, browser printing remains available. Drawings,
 charts, macros, formulas behind values and interactive links are omitted.
 
 ## Navigate print preview

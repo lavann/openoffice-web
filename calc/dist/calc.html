@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-zTsD4wc7ul0TmmQhYUZ/OfSQxvewWOHJC9l2DgGOikw=' 'wasm-unsafe-eval'; style-src 'sha256-1gCvtJtqxEHa7oQUzA3gx3+JrlgjmkDwP8nT1rZeAto='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-N/W/cACsUzFUsKOhrO1bA/Fcf5P86z88ZnxtIkwk20Q=' 'wasm-unsafe-eval'; style-src 'sha256-1gCvtJtqxEHa7oQUzA3gx3+JrlgjmkDwP8nT1rZeAto='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -5344,13 +5344,102 @@ function calcPreviewPdf(container, options={}) {
   const refs=fonts.map((font,i)=>'/F'+i+' '+put('<< /Type /Font /Subtype /Type1 /BaseFont /'+font+' /Encoding /WinAnsiEncoding >>')+' 0 R').join(' ');
   const fixed=n=>String(Number(n.toFixed(3)));
   const specials='€\u0000‚ƒ„…†‡ˆ‰Š‹Œ\u0000Ž\u0000\u0000‘’“”•–—˜™š›œ\u0000žŸ';
+  // Only page-local references are recorded during layout. Create glyph
+  // resources after page selection so excluded headings and labels never
+  // appear in a font map. No font files are opened or shipped.
+  const glyphsByPage=new Map(), encodedRuns=new Map();
+  let runSet;
+  function type3(text,face) {
+    if (text.length>120 || /[\u0000-\u001f\u007f-\u009f]/.test(text))
+      throw new Error('Use Print for this long or unsupported label.');
+    const key=face+' '+text;
+    let entry=encodedRuns.get(key);
+    if (!entry) {
+      entry={text,face};
+      encodedRuns.set(key,entry);
+    }
+    if (!runSet.refs.has(entry)) {
+      let bank=runSet.banks[runSet.banks.length-1];
+      if (!bank || bank.entries.length===90) {
+        bank={name:'U'+runSet.banks.length,entries:[]};
+        runSet.banks.push(bank);
+      }
+      bank.entries.push(entry);
+      runSet.refs.set(entry,{font:bank.name,code:'<'+(32+bank.entries.length).toString(16)+'>'});
+    }
+    return runSet.refs.get(entry);
+  }
+  const streamObject=data=>put('<< /Length '+data.length+' >>\nstream\n'+data+'endstream');
+  function embedRun(entry) {
+    if (entry.shape) return;
+    const {text,face}=entry;
+    const scale=80, unit=1000/scale, inset=16, baseline=98;
+    const tile=document.createElement('canvas');
+    const width=measure(text,face,scale);
+    tile.width=Math.ceil(width)+inset*2;
+    tile.height=132;
+    if (!width || tile.width>6400 || bytes+Math.ceil(tile.width/8)*tile.height*2>48*1024*1024)
+      throw new Error('This PDF needs too much font data. Choose a smaller range or use Print.');
+    const painter=tile.getContext('2d',{willReadFrequently:true});
+    if (!painter) throw new Error('Use Print for this font.');
+    painter.font=ctx.font;
+    painter.textBaseline='alphabetic';
+    painter.fillText(text,inset,baseline);
+    const alpha=painter.getImageData(0,0,tile.width,tile.height).data;
+    const nybbles='0123456789ABCDEF';
+    let inked=false, mask='';
+    for (let y=0;y<tile.height;y++) {
+      let bits=0;
+      for (let x=0;x<tile.width;x++) {
+        if (alpha[(y*tile.width+x)*4+3]>=96) {
+          bits|=128>>(x%8);
+          inked=true;
+        }
+        if (x%8===7 || x===tile.width-1) {
+          mask+=nybbles[bits>>4]+nybbles[bits&15];
+          bits=0;
+        }
+      }
+    }
+    if (!inked && text.trim()) throw new Error('The browser could not draw a label. Use Print instead.');
+    const advance=fixed(width*unit);
+    const bounds=[-inset,(baseline-tile.height),tile.width-inset,baseline].map(n=>fixed(n*unit)).join(' ');
+    const proc=advance+' 0 '+bounds+' d1\nq\n'+[tile.width*unit,0,0,tile.height*unit,-inset*unit,
+      (baseline-tile.height)*unit].map(fixed).join(' ')+' cm\n'+
+      'BI /W '+tile.width+' /H '+tile.height+' /BPC 1 /IM true /D [1 0] /F /AHx ID\n'+mask+'>\nEI\nQ\n';
+    let utf16='';
+    for (let i=0;i<text.length;i++) utf16+=text.charCodeAt(i).toString(16).padStart(4,'0');
+    entry.shape=streamObject(proc);
+    entry.advance=advance;
+    entry.unicode=utf16;
+    bytes+=proc.length;
+  }
+  function embedFont(bank) {
+    for (const entry of bank.entries) embedRun(entry);
+    const widths=bank.entries.map(entry=>entry.advance).join(' ');
+    const codes=bank.entries.map((_,i)=>'/g'+i).join(' ');
+    const shapes=bank.entries.map((entry,i)=>'/g'+i+' '+entry.shape+' 0 R').join(' ');
+    const mappings=bank.entries.map((entry,i)=>'<'+(33+i).toString(16)+'> <'+entry.unicode+'>').join('\n');
+    const limit=32+bank.entries.length;
+    const cmap='/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n'+
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n'+
+      '/CMapName /'+bank.name+'ToUnicode def\n/CMapType 2 def\n'+
+      '1 begincodespacerange\n<21> <'+limit.toString(16)+'>\nendcodespacerange\n'+
+      bank.entries.length+' beginbfchar\n'+mappings+'\nendbfchar\nendcmap\n'+
+      'CMapName currentdict /CMap defineresource pop\nend\nend\n';
+    bytes+=cmap.length;
+    const max=Math.ceil(Math.max(...bank.entries.map(e=>Number(e.advance))))+220;
+    return put('<< /Type /Font /Subtype /Type3 /FontBBox [-200 -425 '+max+' 1225] /FontMatrix [0.001 0 0 0.001 0 0] '+
+      '/CharProcs << '+shapes+' >> /Encoding << /Type /Encoding /Differences [33 '+codes+'] >> '+
+      '/FirstChar 33 /LastChar '+limit+' /Widths ['+widths+'] /Resources << >> /ToUnicode '+streamObject(cmap)+' 0 R >>');
+  }
   function hex(text) {
     let bytes='';
     for (const ch of text) {
       let n=ch.codePointAt(0);
       if (n<32 || (n>126 && n<160) || n>255) {
         const i=specials.indexOf(ch);
-        if (i<0 || !n) throw new Error('This text needs another font. Choose Print to keep the original characters.');
+        if (i<0 || !n) return null;
         n=128+i;
       }
       bytes+=n.toString(16).padStart(2,'0');
@@ -5384,7 +5473,22 @@ function calcPreviewPdf(container, options={}) {
   let stream='', y=0, cells=0, glyphs=0, bytes=0;
   function draw(text,x,baseline,size,face,colour) {
     if (!text) return;
-    stream+=colour+' rg BT /F'+face+' '+size+' Tf '+fixed(x)+' '+fixed(baseline)+' Td '+hex(text)+' Tj ET\n';
+    function show(part,left,encoded) {
+      const {font,code}=encoded===null?type3(part,face):{font:'F'+face,code:encoded};
+      stream+=colour+' rg BT /'+font+' '+size+' Tf '+fixed(left)+' '+fixed(baseline)+' Td '+code+' Tj ET\n';
+    }
+    const encoded=hex(text);
+    if (encoded!==null) return show(text,x,encoded);
+    if (text.length>120) throw new Error('Use Print for this long or unsupported label.');
+    // Reuse individual glyphs in non-joining scripts. Keep combining marks
+    // and contextual scripts together for shaping in the browser.
+    if (/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{N}\p{P}\u0020]+$/u.test(text)) {
+      let prefix='';
+      for (const ch of text) {
+        show(ch,x+measure(prefix,face,size),hex(ch));
+        prefix+=ch;
+      }
+    } else show(text,x,null);
   }
   function finish() {
     if (options.numbers!==false) draw('Page '+(pageIds.length+1),margin,margin-5,9,0,'0.3 0.35 0.33');
@@ -5393,6 +5497,7 @@ function calcPreviewPdf(container, options={}) {
     if (bytes>48*1024*1024 || pageIds.length>=1000) throw new Error('This PDF is too large. Select a smaller range.');
     pageIds.push(put('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pageWidth+' '+pageHeight+
       '] /Resources << /Font << '+refs+' >> >> /Contents '+content+' 0 R >>'));
+    if (runSet.banks.length) glyphsByPage.set(pageIds[pageIds.length-1],runSet.banks);
   }
   for (const section of container.children) {
     const table=section.querySelector('table');
@@ -5448,6 +5553,7 @@ function calcPreviewPdf(container, options={}) {
       y-=h;
     }
     function begin() {
+      runSet={refs:new Map(),banks:[]};
       stream='';
       if (measure(title,1,12)>printable) throw new Error('The sheet title is too long for this page. Use Print instead.');
       draw(title,margin,pageHeight-margin-8,12,1,'0.07 0.27 0.2');
@@ -5485,6 +5591,12 @@ function calcPreviewPdf(container, options={}) {
       }
     }
     pageIds.splice(0,pageIds.length,...keep);
+  }
+  for (const id of pageIds) {
+    const pageRuns=glyphsByPage.get(id);
+    if (!pageRuns) continue;
+    const mappings=pageRuns.map(bank=>'/'+bank.name+' '+embedFont(bank)+' 0 R').join(' ');
+    objects[id]=objects[id].replace('/Font << ','/Font << '+mappings+' ');
   }
   objects[1]='<< /Type /Catalog /Pages 2 0 R >>';
   objects[2]='<< /Type /Pages /Count '+pageIds.length+' /Kids ['+pageIds.map(id=>id+' 0 R').join(' ')+'] >>';

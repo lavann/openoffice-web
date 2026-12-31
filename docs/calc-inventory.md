@@ -158,7 +158,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Print | Insert or remove a manual break before a row or column inside the used area | `index.html#printBreaks` | `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` |
 | M | Print | Page setup, headers and footers | — | `EditHeaderAndFooter` `Margins` `PageFormatDialog` `PagebreakMode` `ScalingFactor` |
 | P | Print | Navigate manual preview sections. A section may include several physical pages. | `app.js#choosePrintSection` | `FirstPage` `LastPage` `NextPage` `PreviousPage` |
-| P | Print | Direct searchable PDF of previewed cell values. Standard fonts and basic table layout only. | `index.html#directPdf` | `ExportDirectToPDF` |
+| P | Print | Direct searchable PDF of previewed cell values. Local Unicode labels and basic table layout. Complex scripts need checks. | `index.html#directPdf` | `ExportDirectToPDF` |
 | P | Print | Export selected PDF pages, paper, orientation, grid and labels. Advanced options remain. | `index.html#pdfOptions` | `ExportToPDF` |
 | M | Format | Additional text and paragraph controls | — | `CommonAlignJustified` `DecrementIndent` `IncrementIndent` `SubScript` `SuperScript` `UnderlineDouble` `FontDialog` `CenterPara` `LeftPara` `RightPara` `JustifyPara` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
 | M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` `FormatPaintbrush` |
