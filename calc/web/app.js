@@ -9930,6 +9930,11 @@
       });
       list.replaceChildren(...items);
     };
+    $('autoOutlineRows').onclick = () => {
+      const { r1,c1,r2,c2 } = box();
+      return changeOutline('Outlined the summary formulas',
+        () => call('wb_auto_outline_rows',source,r1,c1,r2,c2), () => $('autoOutlineRows'));
+    };
     $('clearRowOutlines').onclick = () =>
       changeOutline('Cleared row outlines', () => call('wb_clear_row_outlines', source));
     groupRows.onclick = () => {

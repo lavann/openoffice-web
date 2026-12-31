@@ -8417,3 +8417,39 @@ fn nested_outline_depth_is_a_single_reversible_change() {
     assert!(!saved(&mut wb).contains("table:display=\"false\""));
     assert_eq!(show(&wb,"A2"),"42");
 }
+
+#[test]
+fn auto_outline_detects_nested_local_summary_ranges_in_a_single_step() {
+    let mut wb = Workbook::new();
+    for (a,f) in [("B1","1"),("B2","2"),("B3","3"),("B4","=SUM(B1:B3)"),("B5","5"),("B6","6"),
+                  ("B7","=SUM(B5:B6)"),("B8","=SUM(B1:B7)"),("C4","=MAX(C1:C3)")] {
+        set(&mut wb,a,f);
+    }
+    let count=|w:&Workbook| {
+        let bytes=ods::save(w);
+        String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",1_000_000).unwrap().unwrap())
+            .unwrap().matches("<table:table-row-group").count()
+    };
+    let before=wb.history();
+    assert!(wb.auto_outline_rows(ar("B1:B3")).is_err());
+    wb.auto_outline_rows(ar("A1:C8")).unwrap();
+    assert_eq!(count(&wb),3);
+    assert_eq!(wb.history().0,before.0+1);
+    assert!(wb.auto_outline_rows(ar("A1:C8")).is_err());
+    wb.undo().unwrap();
+    assert_eq!(count(&wb),0);
+    wb.redo().unwrap();
+    assert_eq!(count(&wb),3);
+    assert_eq!(show(&wb,"B8"),"34");
+    wb.show_row_level(0,2).unwrap();
+}
+#[test]
+fn auto_outline_rejects_crossing_formulas_without_partial_groups() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"B4","=SUM(B1:B3)");
+    set(&mut wb,"C6","=SUM(C2:C5)");
+    let history=wb.history();
+    assert!(wb.auto_outline_rows(ar("B1:C6")).is_err());
+    assert_eq!(wb.history(),history);
+    assert!(wb.show_row_level(0,0).is_err());
+}

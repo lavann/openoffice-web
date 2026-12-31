@@ -1518,6 +1518,11 @@ pub extern "C" fn wb_show_rows(sheet: u32, start: u32, end: u32, hidden: u32) ->
 
 /// Expands or collapses a row outline loaded from the original spreadsheet.
 #[no_mangle]
+pub extern "C" fn wb_auto_outline_rows(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().auto_outline_rows(area(sheet,r1,c1,r2,c2))))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_show_row_level(sheet:u32,depth:u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().show_row_level(sheet.min(u16::MAX as u32) as u16, depth as usize)))
 }

@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Group rows from summary formulas](calc/README.md#group-rows-from-summary-formulas)
+  and collapse nested totals with the row outline controls.
 - [Choose a row outline level](calc/README.md#choose-a-row-outline-level)
   to switch between summaries and full detail across a worksheet.
 - [Clear row outlines](calc/README.md#clear-row-outlines) on one worksheet,

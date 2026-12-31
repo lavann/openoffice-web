@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 81 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 120 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 425 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 121 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 424 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -111,7 +111,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Structure | Set or remove an RGB tab colour on an ODS worksheet | `index.html#tabColour` | `SetTabBgColor` |
 | M | Structure | Sheet management, appearance, visibility and selection | — | `InsertSheetFromFile` `Move` `Remove` `SelectTables` `SheetRightToLeft` `JumpToNextTableSel` `JumpToPrevTableSel` |
 | P | Structure | Clear all row outlines on one worksheet, including collapsed groups. Column groups excluded. | `index.html#clearRowOutlines` | `ClearOutline` |
-| M | Structure | Generate outlines from formula ranges | — | `AutoOutline` |
+| P | Structure | Create nested row groups from trailing summary formulas. Column groups and non-adjacent inputs excluded. | `index.html#autoOutlineRows` | `AutoOutline` |
 | P | Data | Delimited and fixed-width text with per-field choices. Locale-specific date detection remains open | `index.html#splitColumn` | `TextToColumns` |
 | P | Entry | Choose existing text with Alt+Down. Ctrl+D retains Fill down. Restricted ranges excluded | `index.html#columnChoices` | `DataSelect` |
 | M | Entry | Automatic entry and transformation | — | `AutoComplete` `AutoCorrectDlg` |

@@ -342,6 +342,18 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Group rows from summary formulas
+
+Select the data and its totals together and choose **Rows → Row outlines
+→ Auto outline rows**. For example, put values in B1:B3, enter
+`=SUM(B1:B3)` in B4, select B1:B4 and use the command. Choose **Summary**
+to hide the detail rows. **Undo** restores the previous outline state.
+
+Calc recognises a direct range in the same column immediately above a
+SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, PRODUCT or numeric SUBTOTAL.
+Use separate or nested groups. Crossing ranges are refused. Matching
+totals in two columns create one group for the same rows.
+
 ## Choose a row outline level
 
 Open **Rows → Row outlines**. Choose **Summary** to collapse the top
