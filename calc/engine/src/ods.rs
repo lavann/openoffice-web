@@ -7537,8 +7537,9 @@ pub(crate) fn set_pivot_pages(original:Option<&Original>,wb:&mut Workbook,name:&
         if field.is_empty() || !fields.insert(field) {return Err("Choose each page field once.".into());}
         let page=pivot_page_selection(wb,source,field,selected)?;
         if let Some(edit)=wb.resized_pivots.get(name) {
-            if page.field.is_some_and(|key|edit.fields.iter().flatten().any(|&f|f==key)
-                || edit.secondary_fields.iter().flatten().flatten().any(|&f|f==key)
+            if page.field.is_some_and(|key|edit.axis_fields.as_ref().map_or_else(
+                || edit.fields.iter().flatten().any(|&f|f==key) || edit.secondary_fields.iter().flatten().flatten().any(|&f|f==key),
+                |axes| axes.iter().flatten().any(|&f|f==key))
                 || edit.measures.iter().any(|(_,list)|list.iter().any(|&(f,_)|f==key))) {
                 return Err("Page fields must be separate from categories and measures.".into());
             }
@@ -7553,7 +7554,7 @@ pub(crate) fn set_pivot_pages(original:Option<&Original>,wb:&mut Workbook,name:&
 }
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
-    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<crate::workbook::PivotSubtotals>,sorting:Option<(usize, Vec<i8>)>,data:&str) -> Result<usize,String> {
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<crate::workbook::PivotSubtotals>,sorting:Option<(usize, Vec<i8>)>,axes:Option<[Vec<&str>;2]>,data:&str) -> Result<usize,String> {
     if !(1..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
         return Err("Choose one to eight distinct data fields.".into());
@@ -7580,8 +7581,26 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
         }
         None=>None,
     };
+    let chosen = if let Some(axes) = axes {
+        let mut used: std::collections::HashSet<u64> = measures.iter().map(|&(k,_)|k).collect();
+        if let Some(edit) = wb.resized_pivots.get(name) {
+            used.extend(edit.page_fields.iter().flatten().filter_map(|p|p.field));
+            used.extend(edit.page.as_ref().and_then(|p|p.field));
+        }
+        let mut keys = [Vec::new(),Vec::new()];
+        for (index,fields) in axes.iter().enumerate() {
+            for heading in fields {
+                let col=pivot_heading_column(wb,source,heading).ok_or("Choose unique category headings.")?;
+                let key=crate::workbook::cell_key(source.sheet,source.r1,col);
+                if !used.insert(key) {return Err("Choose a different source field for each category, filter and value.".into());}
+                keys[index].push(key);
+            }
+        }
+        Some(keys)
+    } else {None};
     let count=update_pivot(original,wb,name,old,new,data,None,None)?;
     let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
+    if chosen.is_some() {edit.axis_fields=chosen;}
     edit.measures=Some((across,measures));
     if subtotals.is_some() {edit.measure_subtotals=subtotals;}
     if sorting.is_some() {edit.measure_sorts=sorting;}
@@ -7799,6 +7818,67 @@ fn save_page_fields(xml:String,wb:&Workbook)->Result<String,String>{
     Ok(out)
 }
 
+// Build an ordered category list before regenerating measure metadata.
+// Reuse each named field's level, member ordering and extension markup.
+// ODS permits unused source fields to be omitted entirely.
+fn ordered_pivot_axes(content:&str,wb:&Workbook,axes:&[Vec<u64>;2]) -> Result<String,String> {
+    let mut order=Vec::new();
+    let mut chosen=BTreeMap::new();
+    for (axis,keys) in axes.iter().enumerate() {
+        for &key in keys {
+            let name=wb.pivot_field_name(key).ok_or("A pivot category lost its source heading.")?;
+            let role=if axis==0 {"row"} else {"column"};
+            if chosen.insert(name.to_string(),(order.len(),role)).is_some() {
+                return Err("Two pivot categories now share a source heading.".into());
+            }
+            order.push((name,role,String::new()));
+        }
+    }
+    let mut rd=Reader::new(content);
+    let mut untouched=String::new();
+    let mut last=0;
+    let mut slot=None;
+    while let Some(event)=rd.next()? {
+        let Ev::Start{name:"table:data-pilot-field",attrs,empty}=event else {continue};
+        let body=rd.pos();
+        let start=content[..body].rfind('<').ok_or("Invalid pivot category.")?;
+        if !empty {rd.skip()?;}
+        slot.get_or_insert(untouched.len()+start-last);
+        if xml::attr(attrs,"table:is-data-layout-field").as_deref()==Some("true") {continue;}
+        let title=xml::attr(attrs,"table:source-field-name").unwrap_or_default();
+        let orientation=xml::attr(attrs,"table:orientation").unwrap_or_default();
+        let wanted=chosen.get(title.as_ref()).copied();
+        if wanted.is_none() && !matches!(orientation.as_ref(),"row"|"column") {continue;}
+        untouched.push_str(&content[last..start]);
+        let (target,role)=if let Some((index,role))=wanted {
+            let field=&mut order[index].2;
+            if !field.is_empty() { return Err("Ambiguous repeated pivot field.".into()); }
+            (field,role)
+        } else {(&mut untouched,"hidden")};
+        start_tag("table:data-pilot-field",attrs,&|k|
+            matches!(k,"table:orientation"|"table:function"|"table:selected-page"),target);
+        attr("table:orientation",role,target);
+        attr("table:function","auto",target);
+        if empty {target.push_str("/>");} else {
+            target.push('>');
+            target.push_str(&content[body..rd.pos()]);
+        }
+        last=rd.pos();
+    }
+    untouched.push_str(&content[last..]);
+    let mut arranged=String::new();
+    for (name,role,field) in order {
+        if !field.is_empty() {arranged.push_str(&field); continue;}
+        arranged.push_str("<table:data-pilot-field");
+        attr("table:source-field-name",&name,&mut arranged);
+        attr("table:orientation",role,&mut arranged);
+        arranged.push_str(r#" table:function="auto"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+    }
+    untouched.insert_str(slot.ok_or("Missing category fields.")?,&arranged);
+    Ok(untouched)
+}
+
+
 // Preserve the source and categorical fields. Replace only the measure roles,
 // the Data dimension and the addresses of the field buttons in this report.
 fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
@@ -7815,6 +7895,11 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
         let start=xml[..body].rfind('<').ok_or("Unreadable pivot definition.")?;
         reader.skip()?;
         let content=element_body(&xml,body,reader.pos(),false);
+        let arranged;
+        let content=if let Some(axes)=&edit.axis_fields {
+            arranged=ordered_pivot_axes(content,wb,axes)?;
+            arranged.as_str()
+        } else {content};
         let names=values.iter().map(|&(k,_)|wb.pivot_field_name(k).ok_or("A measure lost its source heading."))
             .collect::<Result<Vec<_>,_>>()?;
         let mut fields=String::new();
@@ -7841,6 +7926,8 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
                 if let Some(methods)=edit.measure_subtotals.as_ref()
                     .and_then(|axes| axes[usize::from(role=="column")].get(level as usize)) {
                     field=Cow::Owned(measure_subtotal_xml(&field,methods)?);
+                } else if edit.axis_fields.is_some() {
+                    field=Cow::Owned(measure_subtotal_xml(&field,&[])?);
                 }
                 if let Some((offset,order))=&edit.measure_sorts {
                     let axis=if role=="row" {&order[..*offset]} else {&order[*offset..]};

@@ -132,6 +132,7 @@
         <button id="editMeasures" type="button" hidden>Measures…</button>
       </div>
       <div class="tool-row">
+        <button id="editAxes" type="button" hidden aria-haspopup="dialog" title="Choose and reorder row and column fields">Layout…</button>
         <button id="pivotRecords" type="button" hidden aria-haspopup="dialog" title="Inspect the source rows of the selected pivot result">Source rows</button>
         <select id="pivots" aria-label="Workbook pivots" hidden></select>
       </div>
@@ -232,6 +233,25 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="axesDialog" aria-labelledby="axesTitle">
+  <form id="axesForm">
+    <h2 id="axesTitle">Pivot layout</h2>
+    <p id="axesSource"></p>
+    <p>Put broader categories first. Each field can appear once. Change measures and filters in their own editors.</p>
+    <div id="axesFields">
+      <fieldset><legend>Rows</legend>
+        <div id="axesRows"></div><button id="axesAddRow" type="button">Add row field</button>
+      </fieldset>
+      <fieldset><legend>Columns</legend>
+        <div id="axesColumns"></div><button id="axesAddCol" type="button">Add column field</button>
+      </fieldset>
+      <button id="axesSwap" type="button">Swap rows and columns</button>
+    </div>
+    <p role="status" id="axesStatus"></p>
+    <footer><button id="axesCancel" type="button">Cancel</button>
+      <button id="axesApply" class="primary" type="submit">Update report</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="pagesDialog" aria-labelledby="pagesTitle">
   <form id="pagesForm">
     <h2 id="pagesTitle">Pivot page fields</h2>
