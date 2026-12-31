@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Refresh ranked pivot groups](calc/README.md#refresh-ranked-pivot-categories)
+  with saved top and bottom limits.
+
 - [Change the last source row](calc/README.md#include-new-source-rows)
   and refresh an existing pivot without rebuilding its layout.
 

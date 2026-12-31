@@ -4502,6 +4502,57 @@
       }
     }
     let ys=[...groups.values()], xs=[...columns.values()];
+    let retainedRows, retainedColumns;
+    if (pivot.fieldLimits?.size) {
+      // Calculate cutoff values from all observations before filtering
+      // either axis. Distinct parents can retain different members.
+      for (const y of ys) for (const [x,stats] of y.columns) stats.forEach((value,i)=>{
+        combinePivotStats(y.totals[i],value);
+        combinePivotStats(columns.get(x).totals[i],value);
+      });
+      function retain(items,names) {
+        const keep=new Set(items.map(item=>item.key));
+        for (const [level,name] of names.entries()) {
+          const spec=pivot.fieldLimits.get(name);
+          if (!spec) continue;
+          const index=measures.findIndex(m=>m.name===spec.measure);
+          if (index<0) throw new Error('Keep the ranking measure or clear the item limit first.');
+          const parents=new Map();
+          for (const item of items) {
+            if (item.parts.collapsedAt<level) continue;
+            const key=pivotPartsKey(item.parts.slice(0,level));
+            if (!parents.has(key)) parents.set(key,new Map());
+            const children=parents.get(key), label=pivotPartsKey([item.parts[level]]);
+            if (!children.has(label)) children.set(label,{stats:emptyPivotStats(),keys:[]});
+            const node=children.get(label);
+            combinePivotStats(node.stats,item.totals[index]);
+            node.keys.push(item.key);
+          }
+          for (const children of parents.values()) {
+            if (children.size<=spec.count) continue;
+            const values=[...children.values()];
+            for (const child of values) {
+              const n=Number(pivotResult(child.stats,measures[index].method,true)) || 0;
+              child.score=spec.mode==='from-top'?n:-n;
+            }
+            values.sort((a,b)=>b.score-a.score);
+            const cutoff=values[spec.count-1].score;
+            for (const child of values) if (child.score<cutoff)
+              for (const key of child.keys) keep.delete(key);
+          }
+        }
+        return keep;
+      }
+      retainedRows=retain(ys,axes.rows);
+      retainedColumns=retain(xs,axes.columns);
+      ys=ys.filter(row=>retainedRows.has(row.key));
+      xs=xs.filter(column=>retainedColumns.has(column.key));
+      for (const row of ys) {
+        row.totals=fresh();
+        for (const key of row.columns.keys()) if (!retainedColumns.has(key)) row.columns.delete(key);
+      }
+      for (const column of xs) column.totals=fresh();
+    }
     const overall=fresh();
     for (const y of ys) for (const [x,stats] of y.columns) {
       stats.forEach((value,i)=>{
@@ -4664,6 +4715,8 @@
           for (let r=start;r<start+count;r++) {
             if (sourceMask && !sourceMask[r-input.r-1]) continue;
             if (!filters.every(p=>pageKey(cells.get(r*MAX_COL+p.index))===p.selected)) continue;
+            if (retainedRows && (!retainedRows.has(pivotPartsKey(category(cells,r,rowFields))) ||
+                !retainedColumns.has(pivotPartsKey(category(cells,r,colFields))))) continue;
             if (!matches(y.item,rowFields,cells,r) || !matches(x.item,colFields,cells,r)) continue;
             const record=names.map((_,i)=>part(cells,r,input.c+i));
             record.sourceRow=r;
@@ -4743,6 +4796,7 @@
       if (rowMethod && columnMethod &&
           (rowMethod!==columnMethod || row.slot!==column.slot)) return '';
       const {method,view}=measures[i];
+      if (retainedRows && stats && !stats[i].countValues) return '';
       const shown=stats ? pivotResult(stats[i],rowMethod || columnMethod || method,true) : '';
       if (comparisons[i]) return compareResult(comparisons[i],row,column,i,shown);
       if (running[i]) return cumulative(running[i],row,column,shown);
@@ -9217,6 +9271,8 @@
         description('Values',measures.map(m=>(subtotalTitle[m.method] || m.method)+' · '+m.name).join(', '));
         const pages=activePages(pivot);
         if (pages.length) description('Pages',pages.map(p=>p.name+' · '+(p.selected ?? 'All items')).join(', '));
+        if (pivot.fieldLimits?.size) description('Item limits',[...pivot.fieldLimits].map(([name,spec])=>
+          name+' · '+(spec.mode==='from-top'?'Top ':'Bottom ')+spec.count+' by '+spec.measure).join(', '));
         if (pivot.sourceFilter) description('Conditions',String(pivot.sourceFilter.clauses.length));
         field.value=pivot.title;
         field.disabled=!output || info.sheets[output.source].protected;
@@ -10242,7 +10298,7 @@
           () => version === documentVersion && request === refreshRequest);
         return;
       }
-      if (pivot.fieldMembers?.size || pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
+      if (pivot.fieldLimits?.size || pivot.fieldMembers?.size || pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
         if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
         const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
         await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,
