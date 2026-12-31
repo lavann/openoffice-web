@@ -117,6 +117,11 @@ and reopening, Hart Office keeps `#REF!`. OpenOffice 4.1.17 shows
 `#NAME?` for both its own file and the Hart Office file. Both store the
 same deleted row or column references in the formula.
 
+[Workbook names on Cut](../calc/README.md#move-named-ranges-with-cut)
+move only when the source contains the entire rectangle. A name split
+across hidden destination rows is refused. Sheet-local, multi-sheet
+and formula-based names remain limited.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be

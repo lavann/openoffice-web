@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Move named ranges with Cut](calc/README.md#move-named-ranges-with-cut)
+  and keep linked formulas up to date after pasting on another sheet.
 - [Delete complete array formulas](calc/README.md#delete-complete-array-formulas)
   with the selected rows, columns or cells. Undo restores linked results.
 - [Copy array formulas](calc/README.md#copy-array-formulas)
