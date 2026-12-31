@@ -644,6 +644,16 @@ pub extern "C" fn wb_info() {
         }
         s.push_str(&format!(",\"nullDate\":{},\"lineOps\":", wb.null_date));
         json_line_ops(&wb, &mut s);
+        if !wb.range_cuts.is_empty() {
+            s.push_str(",\"rangeCuts\":[");
+            for (i,cut) in wb.range_cuts.iter().enumerate() {
+                if i>0 {s.push(',');}
+                let (a,b) = (cut.source,cut.target);
+                s.push_str(&format!("[{},{},{},{},{},{},{},{},{}]",
+                    cut.after,a.sheet,a.r1,a.c1,a.r2,a.c2,b.sheet,b.r1,b.c1));
+            }
+            s.push(']');
+        }
         if !wb.cell_shifts.is_empty() {
             s.push_str(",\"cellShifts\":[");
             for (i,(index,shift)) in wb.cell_shifts.iter().enumerate() {

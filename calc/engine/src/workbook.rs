@@ -437,6 +437,13 @@ pub struct LineOp {
 /// A shift affects references whose perpendicular extent lies entirely
 /// inside the moved strip. Wider rectangles retain their original address.
 #[derive(Clone, Copy, Debug)]
+pub(crate) struct RangeCut {
+    pub after: usize,
+    pub source: Area,
+    pub target: Area,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct CellShift {
     pub op: LineOp,
     pub first: u32,
@@ -1128,6 +1135,7 @@ enum Step {
     Formats(Vec<(u64, Option<Option<u64>>)>),
     Validation(Vec<(u64, Option<Rc<ValidationRule>>)>),
     Comment { key: u64, before: Option<CommentEdit> },
+    RangeCut(RangeCut),
     ShiftObjects { change:CellShift, charts:FxMap<String,ChartChanges>, pictures:BTreeMap<u64,Picture>,
         comments:Option<FxMap<u64,CommentEdit>> },
     Chart { part: String, before: Option<ChartChanges> },
@@ -1341,6 +1349,9 @@ pub struct Workbook {
     style_from: FxMap<u64, Option<u64>>,
     pub comments: FxMap<u64, CommentEdit>,
     // Position in the whole-line edit log at which the partial edit occurred.
+    // Imported list sources start at their saved coordinates. Replay cuts
+    // between the corresponding line edits and partial cell shifts.
+    pub(crate) range_cuts: Vec<RangeCut>,
     pub(crate) cell_shifts: Vec<(usize,CellShift)>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
     pub(crate) dde_values: BTreeMap<(String,String,String,u8), Value>,
@@ -1482,6 +1493,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
+            range_cuts: Vec::new(),
             cell_shifts: Vec::new(),
             chart_changes: FxMap::default(),
             dde_values: BTreeMap::new(),
@@ -3595,6 +3607,8 @@ impl Workbook {
         trial.name_last_sheet = self.name_last_sheet.clone();
         trial.unsupported_names = self.unsupported_names.clone();
         trial.grid_filters = self.grid_filters.clone();
+        trial.range_cuts = self.range_cuts.clone();
+        trial.cell_shifts = self.cell_shifts.clone();
         trial.line_ops = self.line_ops.clone();
         trial.row_visibility = self.row_visibility.clone();
         trial.case_sensitive = self.case_sensitive;
@@ -4691,6 +4705,10 @@ impl Workbook {
                     None => self.widths.remove(&key),
                 };
                 (Step::Width { key, before: previous }, 0)
+            }
+            Step::RangeCut(cut) => {
+                if direction < 0 { self.range_cuts.pop(); } else { self.range_cuts.push(cut); }
+                (Step::RangeCut(cut), 0)
             }
             Step::ShiftObjects {change, charts, pictures, comments} => {
                 if direction<0 {self.cell_shifts.pop();}
@@ -6299,6 +6317,31 @@ impl Workbook {
         Ok(changes)
     }
 
+    // A dropdown need not be in either rectangle. Update each authored
+    // condition once, after resolving overlapping moves of the assignments.
+    fn follow_cut_lists(&self, changes:&mut FxMap<u64,Rc<ValidationRule>>, cut: RangeCut)
+        -> Result<(),String>
+    {
+        let mut cache = FxMap::<Rc<ValidationRule>,Option<Rc<ValidationRule>>>::default();
+        let mut mapped = |rule:&Rc<ValidationRule>| {
+            cache.entry(rule.clone()).or_insert_with(|| {
+                let step = RangeCut { after:0, ..cut };
+                crate::ods::map_list_history(&rule.condition,self,&[],&[],&[step])
+                    .map(|condition| Rc::new(ValidationRule {condition, ..(**rule).clone()}))
+            }).clone()
+        };
+        for rule in changes.values_mut() {
+            if let Some(revised) = mapped(rule) { *rule = revised; }
+        }
+        for (&key,rule) in &self.validations {
+            if !changes.contains_key(&key) {
+                if let Some(revised) = mapped(rule) { changes.insert(key,revised); }
+            }
+        }
+        if changes.len() > 200_000 {return Err("Move a smaller set of validation rules.".into());}
+        Ok(())
+    }
+
     fn cut_rules(&self, src: Area, dst: Area, visible: Option<&[u32]>)
         -> Result<FxMap<u64, Rc<ValidationRule>>, String>
     {
@@ -6776,8 +6819,12 @@ impl Workbook {
                 self.check_array_edit(line)?;
             }
         } else {self.check_array_edit(dst)?;}
-        let rules = self.cut_rules(src,dst,visible)?;
+        let mut rules = self.cut_rules(src,dst,visible)?;
         let notes = self.cut_notes(src,dst,visible)?;
+        let cut = visible.is_none().then_some(RangeCut {
+            after:self.line_ops.len()+self.cell_shifts.len(), source:src, target:dst,
+        });
+        if let Some(cut) = cut {self.follow_cut_lists(&mut rules,cut)?;}
         let mut cells = self.lift(src);
         if let Some(indices)=visible {
             for (y,_,_) in &mut cells {*y=indices[*y as usize]-row;}
@@ -6814,6 +6861,10 @@ impl Workbook {
                 self.restyle_block(target,r,col,width,styles);
             }
         } else {self.restyle_block(target, row, col, width, &origins);}
+        if let Some(cut) = cut.filter(|_| self.tracking && self.sheets.iter().any(|sh| !sh.validity_spans.is_empty())) {
+            self.range_cuts.push(cut);
+            self.shift_history.push(Step::RangeCut(cut));
+        }
         self.apply_transferred_rules(rules);
         self.apply_transferred_notes(notes);
         self.follow_names(names);
