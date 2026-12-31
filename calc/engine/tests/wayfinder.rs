@@ -9392,3 +9392,24 @@ fn database_definitions_follow_only_new_edits_and_survive_save() {
     let saved=ods::save_patched(&mut reopened,&ods::Original{package:bytes,sheets:1}).unwrap();
     assert_eq!(read(&saved).matches("<table:database-range ").count(),2);
 }
+
+#[test]
+fn hiding_filter_buttons_keeps_rows_criteria_and_history() {
+    let mut wb=Workbook::new();
+    for (cell,value) in [("A1","Region"),("A2","North"),("A3","South")] {set(&mut wb,cell,value);}
+    assert!(wb.set_filter_buttons(0,false).is_err());
+    wb.set_grid_filter_criteria(0,1,vec![true,false],(0,0),Some(0),"North").unwrap();
+    let visible=ods::save(&wb);
+    wb.set_filter_buttons(0,false).unwrap();
+    let hidden=ods::save(&wb);
+    assert_ne!(hidden,visible);
+    wb.undo().unwrap();
+    assert_eq!(ods::save(&wb),visible);
+    wb.redo().unwrap();
+    let mut copy=ods::load(&hidden).unwrap().wb;
+    assert_eq!(copy.set_filter_buttons(0,false).unwrap(),0);
+    assert_eq!(copy.set_filter_buttons(0,true).unwrap(),1);
+    let bytes=ods::save_patched(&mut copy,&ods::Original{package:hidden,sheets:1}).unwrap();
+    let xml=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("table:display-filter-buttons=\"true\"") && xml.contains("table:visibility=\"filter\""));
+}
