@@ -138,6 +138,9 @@ change.
 `NOT`, `ISEVEN` and `ISODD` return logical values for each member of
 an explicit array. The integer tests truncate the fractional part.
 
+`CHOOSE` uses each selector in an array independently. A single selector
+can return an entire chosen range. Unused branches are skipped.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests

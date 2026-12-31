@@ -1666,7 +1666,7 @@ impl<'a> Ctx<'a> {
         }
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
-            | Expr::Func(F::If | F::Index | F::Indirect | F::Offset | F::CountIf | F::SumIf |
+            | Expr::Func(F::If | F::Choose | F::Index | F::Indirect | F::Offset | F::CountIf | F::SumIf |
                 F::AverageIf | F::CountIfs | F::SumIfs | F::AverageIfs, _) => true,
             Expr::Func(function, _) => Self::array_cell_arity(*function).is_some()
                 || Self::lookup_arity(*function).is_some(),
@@ -1891,6 +1891,7 @@ impl<'a> Ctx<'a> {
                     result.unwrap_or_else(Value::Err)
                 }).collect()).collect())
             }
+            Expr::Func(F::Choose, args) => self.native_choose(args),
             Expr::Func(F::If, args) => self.native_if(args),
             Expr::Func(F::Index, args) => self.native_index(args),
             _ => {
@@ -1958,6 +1959,45 @@ impl<'a> Ctx<'a> {
                 || Self::array_cell_arity(*function).is_some() || Self::lookup_arity(*function).is_some(),
             _ => false,
         }
+    }
+
+    // A scalar selector forwards its entire chosen array. With a selector
+    // matrix each member chooses one position. Evaluate only used branches
+    // and release one result before evaluating the next.
+    fn native_choose(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>,u16> {
+        argc(args,2,255)?;
+        let mut values=self.native_matrix(&args[0])?;
+        let pick=|v:&Value| -> Result<usize,u16> {
+            let index=self.to_num(v)?.floor();
+            if !(1.0..args.len() as f64).contains(&index) {return Err(err::ILLEGAL_ARGUMENT);}
+            Ok(index as usize)
+        };
+        if values.len()==1 && values[0].len()==1 {
+            return match pick(&values[0][0]) {
+                Ok(i)=>self.native_matrix(&args[i]),
+                Err(code)=>Ok(vec![vec![Value::Err(code)]]),
+            };
+        }
+        let mut positions=vec![Vec::new();args.len()];
+        for (r,row) in values.iter_mut().enumerate() {
+            for (c,v) in row.iter_mut().enumerate() {
+                match pick(v) {
+                    Ok(i)=>positions[i].push((r,c)),
+                    Err(code)=>*v=Value::Err(code),
+                }
+            }
+        }
+        for (i,cells) in positions.into_iter().enumerate() {
+            if cells.is_empty() {continue;}
+            let choice=self.native_matrix(&args[i]);
+            for (r,c) in cells {
+                values[r][c]=match &choice {
+                    Ok(matrix)=>matrix_item(matrix,r,c),
+                    Err(code)=>Value::Err(*code),
+                };
+            }
+        }
+        Ok(values)
     }
 
     fn native_if(&self, args: &[Expr]) -> Result<Vec<Vec<Value>>, u16> {

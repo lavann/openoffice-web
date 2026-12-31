@@ -7266,3 +7266,25 @@ fn logical_array_functions_keep_boolean_results_and_refresh_each_member() {
     set(&mut reopened,"A4","2");
     assert_eq!(show(&reopened,"D4"),"FALSE");
 }
+
+#[test]
+fn choose_matrix_selects_only_the_requested_cell_or_branch() {
+    let mut book=Workbook::new();
+    for (cell,value) in [("A1","1"),("A2","2"),("A3","4"),("A4","0"),("B1","East"),("B2","West")] {
+        set(&mut book,cell,value);
+    }
+    book.fill_matrix(0,0,2,"=CHOOSE(A1:A4;B1:B4;42;1/0)").unwrap();
+    assert_eq!(show(&book,"C1"),"East");
+    assert_eq!(show(&book,"C2"),"42");
+    for n in ["C3","C4"] {assert_eq!(show(&book,n),"Err:502");}
+    set(&mut book,"A2","1");
+    assert_eq!(show(&book,"C2"),"West");
+    book.undo().unwrap();
+    assert_eq!(show(&book,"C2"),"42");
+    book.fill_matrix(0,0,3,"=CHOOSE(1;A1:A4;1/0)").unwrap();
+    assert_eq!(show(&book,"D2"),"2");
+    let mut saved=ods::load(&ods::save(&book)).unwrap().wb;
+    set(&mut saved,"A2","3");
+    assert!(matches!(saved.value_at(0,1,2),Value::Err(_)));
+    assert_eq!(show(&saved,"C1"),"East");
+}

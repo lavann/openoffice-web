@@ -416,6 +416,12 @@ Each row shows TRUE or FALSE. `ISODD` tests odd numbers and `NOT`
 reverses a logical result. For example, `=NOT(B1:B4>2)` checks each
 comparison separately. Leave space below the first cell for the results.
 
+## Choose values across a range
+
+Enter `=CHOOSE(A1:A4;B1:B4;"Later";"Hold")` with **Ctrl+Shift+Enter**.
+A row with 1 in column A uses its own value in B. The rows with 2 and 3
+show Later and Hold. Changing the selector updates that row.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a
