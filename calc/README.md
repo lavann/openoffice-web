@@ -406,6 +406,14 @@ matching label in list order. Use Alt+Down to choose a different match.
 It leaves the formula bar, grouped sheets, validation cells, merged cells
 and existing entries alone.
 
+## Copy formulas between worksheets
+
+If you copy Sheet1.B1 to Sheet3.B2, both the worksheet and the row
+move. A formula `=Sheet1.A1*2` becomes `=Sheet3.A2*2`. Write
+`=$Sheet1.A1*2` to keep the original sheet, or `=Sheet1.$A$1*2` to
+keep A1 while moving to the other sheet. These rules apply to parsed
+formula references, including ranges. Cut uses move rules instead.
+
 ## Select worksheets together
 
 Use **Sheets → Select sheets** to choose visible tabs for print preview.

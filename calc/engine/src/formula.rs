@@ -396,15 +396,25 @@ fn shift_ref(r: &CRef, rows: i64, cols: i64) -> CRef {
 
 // The expression as it reads when its formula is copied `rows` down and `cols` across.
 pub fn shifted(e: &Expr, rows: i64, cols: i64) -> Expr {
-    rewrite(e, &mut |a, b| {
-        let (x, y) = (shift_ref(a, rows, cols), shift_ref(b, rows, cols));
-        if x == *a && y == *b {
-            Moved::Same
-        } else {
-            Moved::To(x, y)
+    copied(e,rows,cols,0,0)
+}
+
+// An omitted sheet binds at the destination. An explicit relative sheet
+// moves by the tab offset even when the row or column is absolute.
+pub(crate) fn copied(e:&Expr, rows:i64, cols:i64, sheet_delta:i32, sheet_count:i32) -> Expr {
+    let copy_ref=|r:&CRef| {
+        let mut out=shift_ref(r,rows,cols);
+        if sheet_delta!=0 && r.sheet!=SAME_SHEET && r.flags & ABS_SHEET==0 {
+            out.sheet+=sheet_delta;
+            if !(0..sheet_count).contains(&out.sheet) {return None;}
         }
-    })
-    .unwrap_or_else(|| e.clone())
+        Some(out)
+    };
+    rewrite(e,&mut |a,b|match (copy_ref(a),copy_ref(b)) {
+        (Some(x),Some(y)) if x==*a && y==*b => Moved::Same,
+        (Some(x),Some(y)) => Moved::To(x,y),
+        _ => Moved::Gone,
+    }).unwrap_or_else(||e.clone())
 }
 
 pub fn col_name(mut col: u32) -> String {

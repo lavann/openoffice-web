@@ -8646,3 +8646,45 @@ fn fill_sheets_distinguishes_explicit_relative_and_fixed_sheet_references() {
     assert_eq!(display(&wb,1,1),"44");
     assert_eq!(display(&wb,1,2),"22");
 }
+
+#[test]
+fn copy_between_tabs_shifts_explicit_sheet_names_and_cell_anchors_independently() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(3,"").unwrap();
+    for i in 0..4 {
+        wb.set_input(i,0,0,&(11*(i+1)).to_string()).unwrap();
+        wb.set_input(i,1,0,&(101*(i+1)).to_string()).unwrap();
+    }
+    let formulas=["=A1*2","=Sheet1.A1*2","=$Sheet1.A1*2","=Sheet2.A1+1","=$Sheet2.A1+1",
+        "=Sheet2.$A$1+2","=SUM(Sheet1.A1:A2)","=Sheet4.A1"];
+    for (i,formula) in formulas.iter().enumerate(){wb.set_input(0,0,i as u32+1,formula).unwrap();}
+    let src=ar("B1:I1");
+    let dst=Area{sheet:2,..ar("B2:I2")};
+    wb.copy_range(src,dst).unwrap();
+    let results=|w:&Workbook| (1..8).map(|col|w.display_cell(w.cell(2,1,col).unwrap()).0).collect::<Vec<_>>();
+    assert_eq!(results(&wb),["606","606","202","405","203","46","303"]);
+    assert!(wb.input_text(2,1,8).contains("#REF!"));
+    wb.undo().unwrap();
+    assert!(wb.cell(2,1,1).is_none());
+    wb.redo().unwrap();
+    assert_eq!(results(&wb)[1],"606");
+    wb.copy_range(Area{sheet:2,..ar("B2:H2")},Area{sheet:1,..ar("B1:H1")}).unwrap();
+    assert_eq!(wb.input_text(1,0,2),"=Sheet2.A1*2");
+    assert_eq!(wb.input_text(1,0,3),"=$Sheet1.A1*2");
+    wb.set_input(2,1,0,"6").unwrap();
+    assert_eq!(results(&wb),["12","12","202","405","203","46","6"]);
+}
+
+#[test]
+fn copying_to_visible_rows_moves_relative_worksheet_references_per_destination() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(2,"").unwrap();
+    set(&mut wb,"B1","=Sheet1.$A1");
+    set(&mut wb,"B2","=Sheet1.$A2");
+    wb.set_grid_filter(2,2,vec![true,false,true]).unwrap();
+    wb.set_input(2,3,1,"unchanged").unwrap();
+    wb.copy_range(ar("B1:B2"),Area{sheet:2,..ar("B3:B5")}).unwrap();
+    assert_eq!(wb.input_text(2,2,1),"=Sheet3.$A3");
+    assert_eq!(wb.input_text(2,3,1),"unchanged");
+    assert_eq!(wb.input_text(2,4,1),"=Sheet3.$A5");
+}
