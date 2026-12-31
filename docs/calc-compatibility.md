@@ -147,6 +147,9 @@ return an array for a range of selectors. The data range stays fixed.
 `ROW` and `COLUMN` produce a vertical and a horizontal vector respectively
 when entered as array formulas with a single worksheet range.
 
+For `SLN`, `SYD`, `DB`, `DDB` and `VDB`, an explicit array can vary the
+period, cost or another input. Scalar arguments apply to every result.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests

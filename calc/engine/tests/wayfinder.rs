@@ -7333,3 +7333,25 @@ fn row_and_column_native_arrays_use_single_axes_and_broadcast_crosswise() {
     saved.undo().unwrap();
     assert_eq!(show(&saved,"U2"),"13");
 }
+
+#[test]
+fn depreciation_arrays_recalculate_periods_and_keep_invalid_entries_local() {
+    let mut book=Workbook::new();
+    for (i,n) in ["1","2","3"].iter().enumerate() {
+        book.set_input(0,i as u32,0,n).unwrap();
+    }
+    for (index,f) in ["=SLN(A1:A3*1000;0;10)","=SYD(2000;20;10;A1:A3)",
+        "=DB(2000;20;10;A1:A3)","=DDB(2000;20;10;A1:A3;2)","=VDB(2000;20;10;0;A1:A3;2;1)"].iter().enumerate() {
+        book.fill_matrix(0,0,index as u32+1,f).unwrap();
+    }
+    for (col,row,n) in [(1,1,200.0),(2,1,324.0),(3,1,465.678),(4,1,320.0),(5,1,720.0)] {
+        assert!(matches!(book.value_at(0,row,col),Value::Num(v) if (v-n).abs()<1e-8));
+    }
+    set(&mut book,"A2","0");
+    assert!(matches!(book.value_at(0,1,4),Value::Err(_)));
+    assert_eq!(show(&book,"E1"),"400");
+    book.undo().unwrap();
+    let mut copy=ods::load(&ods::save(&book)).unwrap().wb;
+    set(&mut copy,"A1","2");
+    assert_eq!(show(&copy,"C1"),"324");
+}

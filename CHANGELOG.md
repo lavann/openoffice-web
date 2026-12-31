@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Calculate a depreciation schedule](calc/README.md#calculate-a-depreciation-schedule)
+  using SLN, SYD, DB, DDB or VDB with array inputs.
 - [Return row and column numbers as arrays](calc/README.md#return-row-and-column-numbers-as-arrays)
   with separate vertical and horizontal results that combine into a rectangle.
 - [Compare several percentiles](calc/README.md#compare-several-percentiles)
