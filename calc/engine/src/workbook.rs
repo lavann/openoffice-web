@@ -855,6 +855,7 @@ pub(crate) struct PivotEdit {
     pub preserve_axis_fields: bool,
     pub secondary_fields: Option<[Option<u64>; 2]>,
     pub measures: Option<(bool,Vec<(u64,u32)>)>,
+    pub axis_fields: Option<[Vec<u64>; 2]>,
     pub measure_subtotals: Option<PivotSubtotals>,
     // Column offset followed by the signed one-based measure index per
     // category. The first two slots on each axis preserve legacy layouts.
@@ -2643,6 +2644,7 @@ impl Workbook {
         let preserve_axis_fields = preserve_axis_fields.or_else(|| current.map(|edit| edit.preserve_axis_fields)).unwrap_or(false);
         let secondary_fields = secondary_fields.or_else(|| current.and_then(|edit| edit.secondary_fields));
         let created = current.and_then(|edit| edit.created.clone());
+        let axis_fields = current.and_then(|edit| edit.axis_fields.clone());
         let measures = current.and_then(|edit| edit.measures.clone());
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals.clone());
         let measure_sorts = current.and_then(|edit|edit.measure_sorts.clone());
@@ -2650,7 +2652,7 @@ impl Workbook {
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, measure_subtotals, measure_sorts, measure_position, show_filter,
+            totals, measures, axis_fields, measure_subtotals, measure_sorts, measure_position, show_filter,
             area: new, method, fields, page, page_fields, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
@@ -4291,6 +4293,7 @@ impl Workbook {
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
             .chain(pivot.secondary_fields.into_iter().flatten().flatten())
+            .chain(pivot.axis_fields.iter().flatten().flatten().copied())
             .chain(pivot.measures.iter().flat_map(|(_,items)|items.iter().map(|&(key,_)|key)))
             .chain(pivot.page_fields.iter().flatten().filter_map(|page|page.field))
             .chain(pivot.page.as_ref().and_then(|page| page.field))).any(|key| op.key(key).is_none()) {
@@ -4466,6 +4469,9 @@ impl Workbook {
                 for key in fields.iter_mut().flatten() {
                     *key = op.key(*key).expect("pivot header removal was checked");
                 }
+            }
+            for key in edit.axis_fields.iter_mut().flatten().flatten() {
+                *key = op.key(*key).expect("pivot header removal was checked");
             }
             if let Some((_,items)) = &mut edit.measures {
                 for (key,_) in items {

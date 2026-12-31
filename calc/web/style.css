@@ -182,6 +182,15 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   #measureRows > div { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   #measureRows span { grid-column: 1 / -1; justify-content: end; }
 }
+#axesDialog { width:min(530px,94vw); }
+#axesSource, #axesStatus { overflow-wrap:anywhere; }
+#axesFields fieldset { min-width:0; padding:8px; margin:10px 0; border:1px solid #ccdcd5; border-radius:6px; }
+#axesFields legend { color:#165238; font-weight:600; }
+#axesFields .axis-field { display:flex; gap:4px; align-items:center; margin:0 0 6px; }
+#axesFields .axis-field button { min-width:30px; padding:4px; }
+#axesFields select { flex:1; min-width:0; }
+#axesStatus.error { color:#922018; }
+#axesDialog footer { flex-wrap:wrap; }
 #measureSource, #measureStatus { overflow-wrap: anywhere; line-height: 1.4; }
 #measureStatus { color: #375044; }
 #measureStatus.error { color: #a2271a; }

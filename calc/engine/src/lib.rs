@@ -809,6 +809,28 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"pivotAxes\":[");
+        let mut comma = false;
+        for (name, edit) in &wb.resized_pivots {
+            let Some(axes) = &edit.axis_fields else { continue };
+            if comma { s.push(','); }
+            comma = true;
+            s.push('[');
+            json_string(name,&mut s);
+            for fields in axes {
+                s.push_str(",[");
+                for (i,&key) in fields.iter().enumerate() {
+                    if i>0 { s.push(','); }
+                    match wb.pivot_field_name(key) {
+                        Some(label)=>json_string(&label,&mut s),
+                        None=>s.push_str("null"),
+                    }
+                }
+                s.push(']');
+            }
+            s.push(']');
+        }
+        s.push(']');
         s.push_str(",\"pivotMeasures\":[");
         let mut comma=false;
         for (name,edit) in &wb.resized_pivots {
@@ -1667,8 +1689,23 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let mut subtotals=None;
         let mut sorting=None;
         let mut totals=None;
+        let mut axes=None;
         let mut position=None;
         while let Some(method)=parts.next() {
+            if method=="axes" {
+                if axes.is_some() {return Err("Choose a single pivot layout.".into());}
+                let mut selections=[Vec::new(),Vec::new()];
+                for fields in &mut selections {
+                    let count=parts.next().and_then(|s|s.parse::<usize>().ok())
+                        .filter(|n|(1..=formula::MAX_COL as usize).contains(n))
+                        .ok_or("Choose at least one field per axis.")?;
+                    for _ in 0..count {
+                        fields.push(parts.next().ok_or("Missing category heading.")?);
+                    }
+                }
+                axes=Some(selections);
+                continue;
+            }
             if method=="position" {
                 position=Some(parts.next().and_then(|s|s.parse::<u16>().ok()).filter(|v|u32::from(*v)<=formula::MAX_COL)
                     .ok_or("Invalid pivot measure position.")?);
@@ -1711,7 +1748,7 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         sync_now(&mut wb);
         let changed=ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
             area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
-            &measures,across!=0,page,subtotals,sorting,data)?;
+            &measures,across!=0,page,subtotals,sorting,axes,data)?;
         wb.resized_pivots.get_mut(name).expect("successful pivot update").measure_position=position;
         if let Some(totals)=totals {
             let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");

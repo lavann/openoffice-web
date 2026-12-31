@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Build, reorder and transpose pivot hierarchies](calc/README.md#build-a-pivot-hierarchy)
+  from the Layout editor and save the categories in ODS.
+
 - [Choose subtotal functions at each level](calc/README.md#refresh-deeper-pivots)
   independently on rows and columns.
 

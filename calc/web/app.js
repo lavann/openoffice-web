@@ -597,7 +597,7 @@
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
-    $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
+    $('editAxes').hidden = $('pivotRecords').hidden = $('goPivot').hidden = $('fitPivot').hidden = !pivots.length;
     pivotMenu.onchange=()=>{
       const view=reportViews[Number(pivotMenu.value)];
       $('goPivot').disabled=!view;
@@ -8813,7 +8813,7 @@
     if (info.sheets[source]?.scenario || !info.sheets[source]) return null;
     const change = info.pivotTotals?.find(([name]) => name === pivot.name);
     const totals = change ? {bottom:change[1],right:change[2]} : pivot.grandTotals;
-    const extra = edit?.[9];
+    const extra = pivot.editedAxes ? null : edit?.[9];
     const levels = extra ? (extra[0] ? 2 : 1) : (pivot.multiAxis?.rows.length || 1);
     const depth = extra ? (extra[1] ? 2 : 1) : (pivot.multiAxis?.columns.length || 1);
     const measures=pivot.measures?.length>1 ? pivot.measures : null;
@@ -8830,7 +8830,7 @@
     return { name:pivot.name, source, r, c, bottom, right, top, totalRow, totalColumn,
       levels:levels+Number(down),depth:depth+Number(across),measures,across,
       groups,header:measures || groups ? top+depth+Number(across) : undefined,
-      first:edit?.[7]?.[0] || pivot.fields[0], showFilter:pivot.showFilter, framed:!pivot.singleAxis };
+      first:pivot.editedAxes?pivot.fields[0]:edit?.[7]?.[0] || pivot.fields[0], showFilter:pivot.showFilter, framed:!pivot.singleAxis };
   }
   // Match complete, saved subtotal captions in the corresponding category
   // slot. A group with a populated inner field is a category, not a total.
@@ -8968,16 +8968,144 @@
 
   function effectiveAxes(pivot) {
     const edit=info.resizedPivots.find(([name])=>name===pivot.name);
-    const fields=edit?.[7] || pivot.fields;
-    const extra=edit?.[9];
-    const multiAxis=extra ? (extra.some(Boolean) ? {
+    const layout=info.pivotAxes?.find(([name])=>name===pivot.name);
+    const fields=layout ? [layout[1][0],layout[2][0],pivot.fields[2]] : edit?.[7] || pivot.fields;
+    const extra=layout ? null : edit?.[9];
+    const multiAxis=layout ? {rows:layout[1],columns:layout[2]} : extra ? (extra.some(Boolean) ? {
       rows:[fields[0],extra[0]].filter(Boolean), columns:[fields[1],extra[1]].filter(Boolean),
     } : null) : pivot.multiAxis;
     const changed=info.pivotTotals?.find(([name])=>name===pivot.name);
     const grandTotals=changed ? {bottom:changed[1],right:changed[2]} : pivot.grandTotals;
     const page=edit?.[8] ? (edit[8][1] ? {name:edit[8][1], selected:edit[8][0]} : null) : pivot.page;
-    return {...pivot,fields,multiAxis,grandTotals,page,method:pivotMethods[edit?.[6]] || pivot.method};
+    return {...pivot,fields,multiAxis,grandTotals,page,editedAxes:!!layout,method:pivotMethods[edit?.[6]] || pivot.method};
   }
+
+  async function commitPivotLayout(pivot,source,output,current,settings) {
+    const {measures,dataAxis,dataPosition,grandTotals,measureSubtotals:subtotals,measureOrder:sorting}=pivot;
+    const rowSlots=Math.max(2,pivot.multiAxis?.rows.length || 1);
+    const encoded=subtotals.map(levels=>levels.map(list=>
+      list.map(method=>subtotalChoices.find(([,name])=>name===method)[0]).join(',')).join('|'));
+    const totalMode=grandTotals.bottom ? (grandTotals.right?'both':'row') : (grandTotals.right?'column':'none');
+    const result=await measureReport(pivot,source,current);
+    if (!result || !current()) return;
+    const {source:target,r,c,bottom,right}=output;
+    const end=r+result.length-1,last=c+result[0].length-1;
+    if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
+    const report=result.map(row=>row.join('\t')).join('\n');
+    const data=enc.encode([pivot.name,...settings,'position',String(dataPosition),'totals',totalMode,'axis-sorting',String(rowSlots),String(sorting.length-rowSlots),...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+    const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
+      source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
+    if (reply.result<0) throw new Error(reply.text);
+    await refresh();
+    return true;
+  }
+
+  const axesDialog=$('axesDialog');
+  $('axesCancel').onclick=()=>axesDialog.close();
+  $('editAxes').onclick=async()=>{
+    try {
+      await finishEdit();
+      const version=documentVersion, index=Number($('pivots').value);
+      const pivot=effectiveAxes(workbookPivots()[index]), output=reportViews[index];
+      if (!output || pivot.singleAxis || info.sheets[output.source].protected)
+        throw new Error('Choose an editable two-axis pivot.');
+      const input=pivot.createdSource || currentLocalRange(pivot.source);
+      const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+      const reserved=new Set([...activePages(pivot).map(page=>page.name),...measures.map(m=>m.name)]);
+      const cells=new Map();
+      await screenCells(input.source,input.r,input.c,1,input.width,cells,true);
+      if (version!==documentVersion || document.querySelector('dialog[open]')) return;
+      const names=Array.from({length:input.width},(_,i)=>cells.get(input.r*MAX_COL+input.c+i)?.text);
+      const available=names.filter((name,i)=>name && !reserved.has(name) && !/[\r\n\t\0]/.test(name) &&
+        names.indexOf(name)===i && names.lastIndexOf(name)===i);
+      const original=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
+      const axes=[original.rows.slice(),original.columns.slice()];
+      if (axes.flat().some(name=>!available.includes(name)) || new Set(axes.flat()).size!==axes.flat().length)
+        throw new Error('Each category needs a unique source heading.');
+      const sorts=new Map(), totals=new Map(), order=measureOrder(pivot);
+      measureSortFields(pivot).forEach((name,i)=>{if (name) sorts.set(name,order[i]);});
+      axisSubtotals(pivot).forEach((levels,axis)=>levels.forEach((list,i)=>totals.set(axes[axis][i],list)));
+      const panes=[$('axesRows'),$('axesColumns')], add=[$('axesAddRow'),$('axesAddCol')];
+      const apply=$('axesApply'), status=$('axesStatus'), fields=$('axesFields');
+      $('axesSource').textContent=pivot.name+' · '+measures.map(m=>m.method+' - '+m.name).join(' / ');
+      function render(focusAxis,focusLevel) {
+        const used=new Set(axes.flat());
+        for (const [axis,items] of axes.entries()) {
+          const pane=panes[axis], title=axis?'Column':'Row';
+          pane.replaceChildren();
+          items.forEach((name,i)=>{
+            const row=document.createElement('div'), choice=document.createElement('select');
+            row.className='axis-field';
+            choice.setAttribute('aria-label',title+' field '+(i+1));
+            for (const label of available) {
+              const option=new Option(label,label);
+              option.disabled=label!==name && used.has(label);
+              choice.add(option);
+            }
+            choice.value=name;
+            choice.onchange=()=>{items[i]=choice.value;render(axis,i);};
+            row.append(choice);
+            const action=(text,description,disabled,fn)=>{
+              const button=document.createElement('button');
+              button.type='button';
+              button.textContent=text;
+              button.title=description;
+              button.setAttribute('aria-label',description);
+              button.disabled=disabled;
+              button.onclick=fn;
+              row.append(button);
+            };
+            const move=j=>{[items[i],items[j]]=[items[j],items[i]];render(axis,j);};
+            action('↑','Move '+name+' up',!i,()=>move(i-1));
+            action('↓','Move '+name+' down',i===items.length-1,()=>move(i+1));
+            action('×','Remove '+name,items.length===1,()=>{
+              items.splice(i,1);
+              render(axis,Math.min(i,items.length-1));
+            });
+            pane.append(row);
+          });
+          add[axis].disabled=used.size>=available.length;
+          add[axis].onclick=()=>{
+            const next=available.find(name=>!used.has(name));
+            if (next) {items.push(next);render(axis,items.length-1);}
+          };
+        }
+        const lost=[...totals].filter(([name,list])=>list.length && !axes.some(a=>a.slice(0,-1).includes(name)));
+        status.classList.remove('error');
+        status.textContent=lost.length ? 'Subtotals will be removed for '+lost.map(([name])=>name).join(', ')+'.' :
+          axes[0].join(' / ')+' × '+axes[1].join(' / ');
+        if (focusAxis!==undefined) panes[focusAxis].querySelectorAll('select')[focusLevel].focus();
+      }
+      $('axesSwap').onclick=()=>{axes.reverse();render(0,0);};
+      const current=()=>version===documentVersion && axesDialog.open;
+      fields.inert=apply.disabled=false;
+      $('axesForm').onsubmit=async event=>{
+        event.preventDefault();
+        if (!current() || apply.disabled) return;
+        apply.disabled=fields.inert=true;
+        try {
+          const multiAxis={rows:axes[0],columns:axes[1]};
+          const measureSubtotals=axes.map(items=>items.slice(0,-1).map(name=>totals.get(name) || []));
+          const measureOrder=measureSortFields({multiAxis}).map(name=>sorts.get(name) || 0);
+          const dataAxis=pivot.dataAxis || 'row', across=dataAxis==='column';
+          const depth=axes[Number(across)].length, oldDepth=across?original.columns.length:original.rows.length;
+          const dataPosition=pivot.dataPosition<oldDepth?Math.min(pivot.dataPosition,depth):depth;
+          const settings=['axes',...axes.flatMap(items=>[String(items.length),...items])];
+          if (await commitPivotLayout({...pivot,multiAxis,measures,dataAxis,dataPosition,measureOrder,
+              measureSubtotals},input,output,current,settings)) {
+            axesDialog.close();
+            scroller.focus();
+            say('Updated pivot layout.');
+          }
+        } catch(error) {
+          status.textContent=error.message;
+          status.classList.add('error');
+        } finally {fields.inert=apply.disabled=false;}
+      };
+      render();
+      axesDialog.showModal();
+    } catch(error) {reportError(error);}
+  };
 
   const pagesDialog=$('pagesDialog');
   $('pagesCancel').onclick=()=>pagesDialog.close();
@@ -9391,8 +9519,6 @@
         measureRows.inert=measureAxis.disabled=add.disabled=pageField.disabled=pageItem.disabled=true;
         try {
           const subtotals=readSubtotals();
-          const encoded=subtotals.map(levels=>levels.map(list=>
-            list.map(method=>subtotalChoices.find(([,name])=>name===method)[0]).join(',')).join('|'));
           const sorting=sorts.map(control=>{
             const choice=control?.value;
             if (!choice) return 0;
@@ -9401,19 +9527,10 @@
           });
           const dataPosition=placement.value==='first'?0:placement.value==='middle'?1:placement.value==='last'?depth():Number(placement.value);
           const grandTotals={bottom:$('measureBottom').checked,right:$('measureRight').checked};
-          const totalMode=grandTotals.bottom ? (grandTotals.right?'both':'row') : (grandTotals.right?'column':'none');
-          const result=await measureReport({...pivot,measures,dataAxis,dataPosition,page,grandTotals,measureSubtotals:subtotals,measureOrder:sorting},source,current);
-          if (!result || !current()) return;
-          const {source:target,r,c,bottom,right}=output;
-          const end=r+result.length-1,last=c+result[0].length-1;
-          if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
-          const report=result.map(row=>row.join('\t')).join('\n');
           const filter=!multiplePages && (page || pivot.page) ? ['page',page?.name || '',page?.selected || ''] : [];
-          const data=enc.encode([pivot.name,...filter,'position',String(dataPosition),'totals',totalMode,'axis-sorting',String(rowSlots),String(sorting.length-rowSlots),...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
-          const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
-            source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
-          if (reply.result<0) throw new Error(reply.text);
-          await refresh();
+          const updated=await commitPivotLayout({...pivot,measures,dataAxis,dataPosition,page,grandTotals,
+            measureSubtotals:subtotals,measureOrder:sorting},source,output,current,filter);
+          if (!updated) return;
           measureDialog.close();
           scroller.focus();
           say(measures.length===1?'Updated 1 pivot measure.':'Updated '+measures.length+' pivot measures.');

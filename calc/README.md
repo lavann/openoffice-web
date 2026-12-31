@@ -505,6 +505,19 @@ Choose separate source columns with unique headings for the categories,
 measures and filters. Reports with only one
 category axis still have restrictions.
 
+## Build a pivot hierarchy
+
+Choose **Pivots → Layout** on an existing two-axis report, including
+one just inserted. Add row and column fields from the source. Order
+categories from broadest to most specific with the arrows. Each axis
+needs at least one category. Filter and value fields are reserved.
+
+Use **Swap rows and columns** to transpose the categories. Group
+calculations follow their fields. Removing a category or making it the
+last level removes its subtotal, which the dialog flags before applying.
+**Update report** checks the destination. Undo restores the previous
+layout and values together.
+
 ## Refresh deeper pivots
 
 Open a saved ODS pivot with several row and column categories and select
