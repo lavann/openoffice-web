@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Use a pivot field more than once](calc/README.md#show-multiple-measures)
+  to compare different calculations on the same data.
+
 - [Use more pivot calculations](calc/README.md#choose-a-pivot-calculation)
   including product, counting text, variance and standard deviation.
 

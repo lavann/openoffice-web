@@ -9543,8 +9543,10 @@
         headers.indexOf(name)===i && headers.lastIndexOf(name)===i && !/[\r\n\t\0]/.test(name));
       if (!available.length) throw new Error('The pivot source needs a value column.');
       const saved=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
+      const distinct=items=>items.every((m,i)=>items.findIndex(other=>
+        other.name===m.name && other.method===m.method)===i);
       if (saved.length>8 || saved.some(m=>!available.includes(m.name)) ||
-          new Set(saved.map(m=>m.name)).size!==saved.length) throw new Error('Use one to eight distinct source fields.');
+          !distinct(saved)) throw new Error('Choose up to eight different field and calculation pairs.');
       const status=$('measureStatus'), apply=$('measureApply'), add=$('measureAdd');
       const pageField=$('measurePage'), pageItem=$('measureItem');
       const eligible=available.filter(name=>pivot.createdSource || pivot.availableFields?.includes(name));
@@ -9629,9 +9631,14 @@
           const value=select.dataset.choice ?? select.value;
           delete select.dataset.choice;
           select.replaceChildren(new Option('Field order',''));
+          // The ODS sort key names a field, not its aggregation.
+          const seen=new Set();
           for (const m of selected) {
-            select.add(new Option(m.name+' · low to high','+'+m.name));
-            select.add(new Option(m.name+' · high to low','-'+m.name));
+            if (seen.has(m.name)) continue;
+            seen.add(m.name);
+            const name=selected.filter(v=>v.name===m.name).length>1 ? m.name+' ('+m.method+')' : m.name;
+            select.add(new Option(name+' · low to high','+'+m.name));
+            select.add(new Option(name+' · high to low','-'+m.name));
           }
           select.value=value;
           if (select.selectedIndex<0) select.value='';
@@ -9642,10 +9649,10 @@
         syncSort(selected);
         const single=selected.length===1;
         measureAxis.disabled=placement.disabled=single;
-        const ok=selected.length>0 && new Set(selected.map(i=>i.name)).size===selected.length;
+        const ok=selected.length>0 && distinct(selected);
         const clash=selected.some(m=>m.name===pageField.value);
         apply.disabled=!ok || clash || loading;
-        add.disabled=selected.length>=Math.min(8,available.length-Number(!!pageField.value));
+        add.disabled=selected.length>=8;
         for (const option of pageField.options) option.disabled=selected.some(m=>m.name===option.value);
         for (const [i,row] of Array.from(measureRows.children).entries()) {
           row.children[0].setAttribute('aria-label','Value field '+(i+1));
@@ -9654,20 +9661,25 @@
           up.disabled=i===0;
           down.disabled=i===selected.length-1;
           remove.disabled=single;
-          up.setAttribute('aria-label','Move '+selected[i].name+' up');
-          down.setAttribute('aria-label','Move '+selected[i].name+' down');
-          remove.setAttribute('aria-label','Remove '+selected[i].name);
+          const item=selected[i];
+          const name=selected.filter(v=>v.name===item.name).length>1 ?
+            item.method+' - '+item.name+' at position '+(i+1) : item.name;
+          up.setAttribute('aria-label','Move '+name+' up');
+          down.setAttribute('aria-label','Move '+name+' down');
+          remove.setAttribute('aria-label','Remove '+name);
         }
         status.classList.toggle('error',!ok || clash);
-        status.textContent=loading ? 'Reading page items…' : clash ? 'Choose a field outside the measures for the page.' : ok ? (single ? 'One measure. Its name appears above the report.' : selected.length+' measures. The report will resize in place.') : 'Choose a different field for each measure.';
+        status.textContent=loading ? 'Reading page items…' : clash ? 'Choose a field outside the measures for the page.' : ok ? (single ? 'One measure. Its name appears above the report.' : selected.length+' measures. The report will resize in place.') : 'Use a different calculation when repeating a field.';
       }
       function append(item) {
         const row=document.createElement('div'), field=document.createElement('select');
         const method=document.createElement('select'), remove=document.createElement('button');
         field.replaceChildren(...available.map(name=>new Option(name,name)));
-        field.value=item?.name || available.find(name=>name!==pageField.value && !entries().some(m=>m.name===name));
+        const used=entries();
+        field.value=item?.name || available.find(name=>name!==pageField.value && !used.some(m=>m.name===name))
+          || used[0].name;
         method.replaceChildren(...pivotMethods.map(name=>new Option(subtotalTitle[name] || name,name)));
-        method.value=item?.method || 'Sum';
+        method.value=item?.method || pivotMethods.find(fn=>!used.some(m=>m.name===field.value && m.method===fn));
         const actions=document.createElement('span');
         const up=document.createElement('button'), down=document.createElement('button');
         for (const [button,text,title] of [[up,'↑','Move up'],[down,'↓','Move down'],[remove,'×','Remove']]) {
@@ -9734,7 +9746,7 @@
         } finally {
           measureRows.inert=pageField.disabled=pageItem.disabled=false;
           measureAxis.disabled=placement.disabled=entries().length===1;
-          add.disabled=entries().length>=Math.min(8,available.length-Number(!!pageField.value));
+          add.disabled=entries().length>=8;
           apply.disabled=false;
         }
       };
