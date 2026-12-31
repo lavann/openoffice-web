@@ -5,6 +5,67 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
+// Positional Unicode width pairs. Do not apply compatibility normalisation
+// to unrelated characters, which would also turn e.g. a circled number into a digit.
+fn character_width(value: &str, full: bool) -> String {
+    const KANA: [char; 63] = [
+        '。','「','」','、','・','ヲ','ァ','ィ','ゥ','ェ','ォ','ャ','ュ','ョ','ッ','ー',
+        'ア','イ','ウ','エ','オ','カ','キ','ク','ケ','コ','サ','シ','ス','セ','ソ',
+        'タ','チ','ツ','テ','ト','ナ','ニ','ヌ','ネ','ノ','ハ','ヒ','フ','ヘ','ホ',
+        'マ','ミ','ム','メ','モ','ヤ','ユ','ヨ','ラ','リ','ル','レ','ロ','ワ','ン','゛','゜',
+    ];
+    const SYMBOLS: [char;7] = ['¢','£','¬','¯','¦','¥','₩'];
+    const BASES: &str = "ウカキクケコサシスセソタチツテトハヒフヘホワヰヱヲ";
+    const VOICED: &str = "ヴガギグゲゴザジズゼゾダヂヅデドバビブベボヷヸヹヺ";
+    const SEMI: &str = "パピプペポ";
+    fn paired(ch:char, from:&str, to:&str)->Option<char> {
+        to.chars().nth(from.chars().position(|c| c==ch)?)
+    }
+    let narrow = |ch| KANA.iter().position(|&v| v==ch)
+        .and_then(|i| char::from_u32(0xff61+i as u32)).unwrap_or(ch);
+    let mut chars = value.chars().peekable();
+    let mut out = String::with_capacity(value.len());
+    while let Some(ch) = chars.next() {
+        let n = ch as u32;
+        if full {
+            let mapped = match ch {
+                ' ' => '\u{3000}',
+                // Calc leaves a plain hyphen unchanged on this conversion.
+                '!'..='~' if ch!='-' => char::from_u32(n+0xfee0).unwrap_or(ch),
+                '\u{ff61}'..='\u{ff9f}' => KANA[(n-0xff61) as usize],
+                _ => SYMBOLS.iter().position(|&v|v==ch)
+                    .and_then(|i|char::from_u32(0xffe0+i as u32)).unwrap_or(ch),
+            };
+            let combined = match chars.peek() {
+                Some('ﾞ') => paired(mapped, BASES, VOICED),
+                Some('ﾟ') => paired(mapped, "ハヒフヘホ", SEMI),
+                _ => None,
+            };
+            if let Some(letter) = combined {
+                chars.next();
+                out.push(letter);
+            } else {out.push(mapped);}
+        } else {
+            match ch {
+                '\u{3000}' => out.push(' '),
+                '\u{ff01}'..='\u{ff5e}' => out.push(char::from_u32(n-0xfee0).unwrap_or(ch)),
+                '\u{ffe0}'..='\u{ffe6}' => out.push(SYMBOLS[(n-0xffe0) as usize]),
+                '\u{3001}'..='\u{30ff}' => {
+                    if let Some(letter) = paired(ch, VOICED, BASES) {
+                        out.push(narrow(letter));
+                        out.push('ﾞ');
+                    } else if let Some(letter) = paired(ch, SEMI, "ハヒフヘホ") {
+                        out.push(narrow(letter));
+                        out.push('ﾟ');
+                    } else {out.push(narrow(ch));}
+                }
+                _ => out.push(ch),
+            }
+        }
+    }
+    out
+}
+
 // Locale-independent word and sentence starts for plain cell text.
 // Keep apostrophes within words and numbers inside alphanumeric tokens.
 fn capitalized_text(value: &str, words: bool) -> String {
@@ -3430,7 +3491,7 @@ impl Workbook {
     pub(crate) fn case_updates(&self, area: Area, mode: u32) -> Result<Vec<(u32,u32,String)>, String> {
         self.check_editable(area.sheet, area.r1, area.c1)?;
         self.check_editable(area.sheet, area.r2, area.c2)?;
-        if mode > 6 || area.r1 > area.r2 || area.c1 > area.c2 {
+        if mode > 8 || area.r1 > area.r2 || area.c1 > area.c2 {
             return Err("Choose a case and a valid cell range.".into());
         }
         let mut updates = Vec::new();
@@ -3456,6 +3517,7 @@ impl Workbook {
                         };
                         char::from_u32(converted).unwrap_or(ch)
                     }).collect(),
+                    7 | 8 => character_width(old, mode == 7),
                     4 => capitalized_text(old, false),
                     _ => {
                         let mut text = String::with_capacity(old.len());

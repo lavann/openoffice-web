@@ -106,6 +106,17 @@ to one million populated cells, 255 worksheets, 128 MiB per sheet and
 160 MiB of worksheet XML. Protected and scenario sheets require ODS.
 An XLSX file opened here still becomes a separate ODS working copy.
 
+## Convert character width
+
+Select text cells and choose **Cells → Case**. Use **Full-width characters**
+to convert `Abc 123 ｶﾞﾊﾟ` to `Ａｂｃ　１２３　ガパ`. Choose **Half-width
+characters** for the reverse conversion. Check the preview first.
+Numbers stored as numbers and formula cells stay unchanged.
+
+The conversion covers ASCII letters, digits, spaces, paired punctuation,
+common currency symbols and Japanese katakana. Other scripts and unmatched
+characters can remain unchanged. Full-width mode keeps the plain hyphen.
+
 ## Convert hiragana and katakana
 
 Select text cells and choose **Cells → Case → Hiragana** or **Katakana**.

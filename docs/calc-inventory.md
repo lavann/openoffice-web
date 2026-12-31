@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 81 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 117 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 428 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 119 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 426 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -120,7 +120,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Entry | Capitalize words or sentences. Abbreviations, punctuation and locale tailoring need further checks | `index.html#caseMode` | `ChangeCaseToTitleCase` |
 | P | Entry | Capitalize words or sentences. Abbreviations, punctuation and locale tailoring need further checks | `index.html#caseMode` | `ChangeCaseToSentenceCase` |
 | S | Entry | Convert paired full-width hiragana and katakana in text cells | `index.html#caseMode` | `ChangeCaseToHiragana` `ChangeCaseToKatakana` |
-| M | Entry | Character width and language conversions | — | `ChangeCaseToFullWidth` `ChangeCaseToHalfWidth` `ChineseConversion` `HangulHanjaConversion` |
+| P | Entry | Convert character width for selected Latin symbols, spaces and katakana. Other scripts remain limited. | `index.html#caseMode` | `ChangeCaseToFullWidth` `ChangeCaseToHalfWidth` |
+| M | Entry | Additional language conversions | — | `ChineseConversion` `HangulHanjaConversion` |
 | S | Entry | Insert spacing, hyphenation and direction marks in a draft | `index.html#symbolChoice` | `InsertHardHyphen` `InsertLRM` `InsertNonBreakingSpace` `InsertRLM` `InsertSoftHyphen` `InsertZWNBSP` `InsertZWSP` |
 | P | Entry | Unicode code points and common symbols. No full font or glyph browser | `index.html#symbolCode` | `InsertSymbol` |
 | M | Entry | Spellcheck, hyphenation and thesaurus | — | `SpellDialog` `SpellOnline` `Hyphenate` `ThesaurusDialog` |

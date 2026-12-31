@@ -8215,3 +8215,24 @@ fn paired_kana_conversion_preserves_other_scripts_and_dependants() {
     reopened.change_case(range,6).unwrap();
     assert_eq!(show(&reopened,"A4"),"ヴァイオリン ッヵヶヽヾヿー");
 }
+
+#[test]
+fn character_width_conversion_only_changes_recognised_pairs() {
+    let mut book=Workbook::new();
+    set(&mut book,"A1","AB 12-ｶﾞｷﾞﾊﾟｳﾞｧｯﾗｰ｡｢｣､･");
+    set(&mut book,"A2","漢字＋あいう②🙂");
+    set(&mut book,"A3","8");
+    set(&mut book,"A4","=LEN(A1)");
+    let range=ar("A1:A4");
+    book.change_case(range,7).unwrap();
+    assert_eq!(show(&book,"A1"),"ＡＢ　１２-ガギパヴァッラー。「」、・");
+    assert_eq!(show(&book,"A2"),"漢字＋あいう②🙂");
+    assert_eq!(show(&book,"A3"),"8");
+    assert!(is_formula(&book,"A4"));
+    let mut saved=ods::load(&ods::save(&book)).unwrap().wb;
+    saved.change_case(range,8).unwrap();
+    assert_eq!(show(&saved,"A1"),"AB 12-ｶﾞｷﾞﾊﾟｳﾞｧｯﾗｰ｡｢｣､･");
+    assert_eq!(show(&saved,"A2"),"漢字+あいう②🙂");
+    saved.undo().unwrap();
+    assert_eq!(show(&saved,"A2"),"漢字＋あいう②🙂");
+}
