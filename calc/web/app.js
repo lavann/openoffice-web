@@ -1346,7 +1346,7 @@
     ctx.clip();
   }
 
-  function wrapCellLines(text, width, limit, painter=ctx) {
+  function wrapCellLines(text, width, limit, painter=ctx, endings=null) {
     const lines = [];
     for (const paragraph of text.replace(/\r\n?/g, '\n').split('\n')) {
       let line = '';
@@ -1374,6 +1374,7 @@
           line += letter;
         }
       }
+      endings?.add(lines.length);
       lines.push(line.trimEnd());
       if (lines.length >= limit) break;
     }
@@ -1409,9 +1410,11 @@
     ctx.font = styledFont ? `${fontStyle} ${fontSize}px ${family}` : FONT;
     ctx.fillStyle = highlight || formatted?.foreground || appearance.foreground || (kind === 'e' ? '#b3261e' : '#1f1f1f');
     ctx.textBaseline = 'middle';
-    const align = appearance.align || (kind === 'n' ? 'right' : kind === 't' ? 'left' : 'center');
+    const justified=appearance.align==='justify' && kind==='t';
+    const align=appearance.align==='justify'?'left':
+      appearance.align || (kind==='n'?'right':kind==='t'?'left':'center');
     ctx.textAlign = align;
-    const wrapped = kind === 't' && appearance.wrap;
+    const wrapped = kind === 't' && (appearance.wrap || justified);
     const fit = appearance.shrinkToFit && !wrapped && !appearance.rotation && !shown.includes('\n');
     const inset = wrapped ? 2 : 5;
     const indent=align==='left'?Math.min(Math.max(0,cw-inset),appearance.indent || 0):0;
@@ -1425,7 +1428,9 @@
     if (kind === 'n' && ctx.measureText(shown).width > cw - 8 - indent) shown = '###';
     const tx = align === 'left' ? x + inset + indent : align === 'right' ? x + cw - inset : x + cw / 2;
     const step = Math.ceil(fontSize * 1.18);
-    const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset - indent), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
+    const endings=justified?new Set():null;
+    const lineWidth=Math.max(1,cw-2*inset-indent);
+    const lines=wrapped?wrapCellLines(shown,lineWidth,Math.max(1,Math.ceil((ch-4)/step)),ctx,endings):[shown];
     const textHeight = lines.length * step;
     const vertical = appearance.vertical || (wrapped || fit ? 'bottom' : 'middle');
     const firstY = vertical === 'top' ? y + 2 + step / 2
@@ -1440,9 +1445,19 @@
     const textY = rotated ? 0 : firstY;
     for (const [i, line] of lines.entries()) {
       const ty = textY + i * step;
-      ctx.fillText(line, textX, ty);
+      // Expand word gaps only on non-final lines of a paragraph.
+      const words=justified && !endings.has(i)?line.match(/\S+\s*/gu):null;
+      const stretch=words?.length>1 && !/^\s/u.test(line);
+      if (stretch) {
+        const gap=Math.max(0,lineWidth-ctx.measureText(line).width)/(words.length-1);
+        let x=textX;
+        for (const word of words) {
+          ctx.fillText(word,x,ty);
+          x+=ctx.measureText(word).width+gap;
+        }
+      } else ctx.fillText(line,textX,ty);
       if (appearance.underline || appearance.strike) {
-        const length = ctx.measureText(line).width;
+        const length=stretch?lineWidth:ctx.measureText(line).width;
         const start = align === 'left' ? textX : align === 'right' ? textX - length : textX - length / 2;
         if (appearance.underline) {
           ctx.fillRect(start,ty+fontSize*0.33,length,1);
@@ -1555,7 +1570,7 @@
           const width = xAt(endCol) - x, height = yAt(endRow) - y;
           if (width <= 0 || height <= 0) continue;
           const paintedCell = fullText && cell?.kind === 't'
-            ? { ...cell, text: appearance.wrap ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
+            ? { ...cell, text: appearance.wrap || appearance.align==='justify' ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
               : cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
           const expression = expressions?.get(key);
           const highlight = highlightValues && expressions
@@ -6853,7 +6868,7 @@
     if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(value))) el.add(new Option(String(value)));
     el.value = value;
   }
-  const alignmentButtons={alignLeft:'left',alignCentre:'center',alignRight:'right'};
+  const alignmentButtons={alignLeft:'left',alignCentre:'center',alignRight:'right',alignJustify:'justify'};
   for (const [id,align] of Object.entries(alignmentButtons)) {
     $(id).onclick=async()=>{
       if (await applyFormat({align})) scroller.focus();
@@ -10738,8 +10753,8 @@
         context.font=style.size || style.family || style.weight || style.slant ?
           [style.slant || 'normal',style.weight || 'normal',fontSize+'px',family].join(' ') : FONT;
         const step=Math.ceil(fontSize*1.18);
-        const lines=rows && style.wrap && cell.kind==='t'
-          ? wrapCellLines(shown,Math.max(1,W(c)-4),Math.ceil(8192/step),context)
+        const lines=rows && (style.wrap || style.align==='justify') && cell.kind==='t'
+          ? wrapCellLines(shown,Math.max(1,W(c)-4-(style.align==='left'?style.indent||0:0)),Math.ceil(8192/step),context)
           : shown.split('\n');
         let actual=0;
         for (const line of lines) actual=Math.max(actual,context.measureText(line).width);
