@@ -560,8 +560,12 @@ typing Blue updates both. Punctuation inside a quoted choice is preserved.
 Fixed cell ranges and workbook names work too. Calc checks lists against a
 temporary copy with all proposed entries applied. The combined check
 supports up to 250,000 populated cells and 250,000 formula records.
-Edit separately when a list includes a destination or uses relative
-addresses.
+For relative lists on the current worksheet, the source shifts from the
+saved rule origin to each target cell. For example, a list in **$C1:$D1**
+applied to A1:A5 checks A3 against C3:D3. Fixed row and column markers
+stay fixed. Group entry and sheet fills refuse a list containing its own
+target. After inserting or moving cells in an imported relative list,
+edit individually until the saved origin is available again.
 
 ### Fill sheets from a source range
 
