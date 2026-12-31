@@ -757,6 +757,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   #sheetPrint::backdrop { background: transparent; }
   #printContent section + section { break-before: page; margin-top: 0; }
   #printContent table { table-layout: fixed; font-size: 10pt; }
+  #printContent thead { display:table-header-group; }
   #printContent tr { break-inside: avoid; }
   #printContent td { min-width: 0; padding: 2px; }
 }

@@ -6984,6 +6984,26 @@
     });
   }
 
+  // Header rows and columns can sit well outside a print area. Read
+  // just those bands and the body, never the cells in the intervening gap.
+  function printSegments(first,last,head) {
+    const segments=[];
+    if (head && head[0]<=first) {
+      const end=head[1]<=first ? head[1] : Math.min(head[1],last+1);
+      if (head[0]<end) segments.push({begin:head[0],end,title:true});
+      first=Math.max(first,end);
+    }
+    if (first<=last) segments.push({begin:first,end:last+1,title:false});
+    return segments;
+  }
+  function printTitlesFor(index,changes) {
+    const titles=display?.sheets[index]?.printTitles;
+    return {
+      rows:titles?.rows && mapSpan(...titles.rows,true,changes),
+      columns:titles?.columns && mapSpan(...titles.columns,false,changes),
+    };
+  }
+
   async function renderPrint() {
     const request = ++printRequest;
     const selectOnly = $('printScope').value === 'selection';
@@ -7007,14 +7027,21 @@
       const rowResolvers=new Map([[sheet,rowHeight]]);
       for (const [index,a] of ranges) {
         const current = info.sheets[index], changes = info.lineOps.filter(op => op[0] === index);
-        const height = a.r2-a.r1+1, width = a.c2-a.c1+1;
-        count += height * width;
-        if (count > 25000 || width > 48) throw new Error('Choose a smaller range. Preview supports up to 25,000 cells and 48 columns.');
-        const cells = new Map();
-        await screenCells(index,a.r1,a.c1,height,width,cells,true);
-        if (request !== printRequest) return;
-        const rr = [{ begin:a.r1, end:a.r2+1, visible:[[a.r1,a.r2+1]] }];
-        const cc = [{ begin:a.c1, end:a.c2+1 }];
+        const titles=selectOnly ? {} : printTitlesFor(index,changes);
+        const rr=printSegments(a.r1,a.r2,titles.rows);
+        const cc=printSegments(a.c1,a.c2,titles.columns);
+        const length=segments=>segments.reduce((sum,p)=>sum+p.end-p.begin,0);
+        const height=length(rr), width=length(cc);
+        count+=height*width;
+        if (count > 25000 || width > 48) throw new Error('Choose a smaller range. Preview supports up to 25,000 cells and 48 columns including titles.');
+        const cells=new Map();
+        for (const rows of rr) {
+          rows.visible=[[rows.begin,rows.end]];
+          for (const cols of cc) {
+            await screenCells(index,rows.begin,cols.begin,rows.end-rows.begin,cols.end-cols.begin,cells,true);
+            if (request!==printRequest) return;
+          }
+        }
         const thresholds = index === sheet && display?.hasReferencedConditions ? await readConditionalThresholds(cells) : null;
         const matching = index === sheet && display?.hasFormulaConditions ? await readConditionalFormulas(cells,rr,cc) : null;
         if (request !== printRequest) return;
@@ -7023,27 +7050,30 @@
         heading.textContent = current.name + ' · ' + colName(a.c1) + (a.r1+1) + ':' + colName(a.c2) + (a.r2+1);
         page.append(heading, table);
         const columns = [];
-        for (let c=a.c1; c<=a.c2; c++) {
+        for (const span of cc) for (let c=span.begin; c<span.end; c++) {
           const hidden = index === sheet ? !W(c) : isHiddenColumn(index, c, originalIndex(c, false, true, changes));
           if (!hidden) columns.push(c);
         }
         if (!rowResolvers.has(index)) rowResolvers.set(index,worksheetRows(index,changes).heightAt);
         const heightAt=rowResolvers.get(index);
-        for (let r=a.r1; r<=a.r2; r++) {
-          if (!heightAt(r)) continue;
-          const row = table.insertRow();
-          for (const c of columns) {
-            const key = r*MAX_COL+c, cell = cells.get(key);
-            const td = row.insertCell();
-            const appearance = styleAt(r,c,cell,thresholds?.get(key),matching?.get(key),index,changes);
-            const formatted = cell && display?.formatted(appearance,cell.raw,cell.kind,cell.text,info.nullDate);
-            td.textContent = formatted?.text ?? cell?.text ?? '';
-            td.style.textAlign = appearance.align || (cell?.kind === 'n' ? 'right' : 'left');
-            if (appearance.background) td.style.backgroundColor = appearance.background;
-            if (appearance.foreground || formatted?.foreground) td.style.color = formatted?.foreground || appearance.foreground;
-            if (appearance.weight) td.style.fontWeight = appearance.weight;
-            if (appearance.slant) td.style.fontStyle = appearance.slant;
-            if (appearance.family) td.style.fontFamily = appearance.family;
+        for (const segment of rr) {
+          const band=segment.title ? table.createTHead() : table.createTBody();
+          for (let r=segment.begin;r<segment.end;r++) {
+            if (!heightAt(r)) continue;
+            const row = band.insertRow();
+            for (const c of columns) {
+              const key = r*MAX_COL+c, cell = cells.get(key);
+              const td = row.insertCell();
+              const appearance = styleAt(r,c,cell,thresholds?.get(key),matching?.get(key),index,changes);
+              const formatted = cell && display?.formatted(appearance,cell.raw,cell.kind,cell.text,info.nullDate);
+              td.textContent = formatted?.text ?? cell?.text ?? '';
+              td.style.textAlign = appearance.align || (cell?.kind === 'n' ? 'right' : 'left');
+              if (appearance.background) td.style.backgroundColor = appearance.background;
+              if (appearance.foreground || formatted?.foreground) td.style.color = formatted?.foreground || appearance.foreground;
+              if (appearance.weight) td.style.fontWeight = appearance.weight;
+              if (appearance.slant) td.style.fontStyle = appearance.slant;
+              if (appearance.family) td.style.fontFamily = appearance.family;
+            }
           }
         }
         pages.append(page);

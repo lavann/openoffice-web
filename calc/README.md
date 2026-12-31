@@ -367,6 +367,18 @@ no value. The first 100 characters of up to 5,000 comments on visible
 sheets are searchable. Repeated annotation blocks are omitted and
 Navigator warns when results are incomplete.
 
+## Preview repeated headings
+
+Open a spreadsheet with saved print titles. In **Print → Selected sheets**,
+Calc includes the header rows above each later range and the header
+columns to its left. It skips intervening rows and columns. The preview
+also marks leading header rows for browsers that repeat table headings
+across printed pages. Choose **Selection** to print only selected cells.
+
+Only a title band that starts at or before the range is applied. The
+browser controls pagination. Wide ranges are not split into horizontal
+pages by Calc.
+
 ## Print separate ranges on a worksheet
 
 Select the first rectangle, open **Print** and choose **Set selection as

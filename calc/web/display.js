@@ -163,6 +163,7 @@ const CalcDisplay = (() => {
       }
       (image ? pictures : objects).push(object);
     }
+    const printTitles={};
     let rowIndex = 0, colIndex = 0, visitedRows = 0, visitedCells = 0;
     async function readEntries(node) {
       for (const child of node.children) {
@@ -248,12 +249,17 @@ const CalcDisplay = (() => {
           'table-header-rows', 'table-rows', 'table-row-group',
           'table-header-columns', 'table-columns', 'table-column-group',
         ].includes(child.localName)) {
+          const firstRow=rowIndex, firstColumn=colIndex;
           await readEntries(child);
+          if (child.localName==='table-header-rows' && firstRow<rowIndex)
+            printTitles.rows=[firstRow,rowIndex];
+          if (child.localName==='table-header-columns' && firstColumn<colIndex)
+            printTitles.columns=[firstColumn,colIndex];
         }
       }
     }
     await readEntries(table);
-    return { name: attr(table, 'table', 'name'), printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects, pictures, links };
+    return { name: attr(table, 'table', 'name'), printTitles, printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects, pictures, links };
   }
 
   function readFreeze(settings) {

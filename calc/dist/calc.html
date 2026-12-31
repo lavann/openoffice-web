@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-kGdmvrf50TpXTnF6VsOshnT1L91cNqWKfO7qOTrkqcQ=' 'wasm-unsafe-eval'; style-src 'sha256-u/3xCxTRLsMsFOdkY8ovpKbeNgc2mPQG1q0u1neLA3o='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Hi7jziQYWtpp45rijrrYsJFc5KIOVZcaVIFnCLJBZk0=' 'wasm-unsafe-eval'; style-src 'sha256-b3vps6Mt6gzB4zqD8lgFKdCusdJ9H84GTiXpiBQLZgk='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -764,6 +764,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   #sheetPrint::backdrop { background: transparent; }
   #printContent section + section { break-before: page; margin-top: 0; }
   #printContent table { table-layout: fixed; font-size: 10pt; }
+  #printContent thead { display:table-header-group; }
   #printContent tr { break-inside: avoid; }
   #printContent td { min-width: 0; padding: 2px; }
 }
@@ -1412,7 +1413,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <button id="printClear" type="button">Clear print area</button>
   </div>
   <div class="checks" id="printSheets"></div>
-  <p>Selected sheets use their saved print area or the used cells. This preview prints cell values and basic formatting. Charts, drawings and page styles are omitted. Choose paper and PDF options in your browser.</p>
+  <p>Selected sheets use their saved print ranges or the used cells. Saved titles repeat before later ranges. This preview prints cell values and basic formatting. Charts, drawings and page styles are omitted. Choose paper and PDF options in your browser.</p>
   <p id="printIssue" class="form-error" role="alert"></p>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
@@ -3183,6 +3184,7 @@ const CalcDisplay = (() => {
       }
       (image ? pictures : objects).push(object);
     }
+    const printTitles={};
     let rowIndex = 0, colIndex = 0, visitedRows = 0, visitedCells = 0;
     async function readEntries(node) {
       for (const child of node.children) {
@@ -3268,12 +3270,17 @@ const CalcDisplay = (() => {
           'table-header-rows', 'table-rows', 'table-row-group',
           'table-header-columns', 'table-columns', 'table-column-group',
         ].includes(child.localName)) {
+          const firstRow=rowIndex, firstColumn=colIndex;
           await readEntries(child);
+          if (child.localName==='table-header-rows' && firstRow<rowIndex)
+            printTitles.rows=[firstRow,rowIndex];
+          if (child.localName==='table-header-columns' && firstColumn<colIndex)
+            printTitles.columns=[firstColumn,colIndex];
         }
       }
     }
     await readEntries(table);
-    return { name: attr(table, 'table', 'name'), printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects, pictures, links };
+    return { name: attr(table, 'table', 'name'), printTitles, printArea: attr(table, 'table', 'print-ranges'), rows, columns, merges, rowStyles, objects, pictures, links };
   }
 
   function readFreeze(settings) {
@@ -12210,6 +12217,26 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     });
   }
 
+  // Header rows and columns can sit well outside a print area. Read
+  // just those bands and the body, never the cells in the intervening gap.
+  function printSegments(first,last,head) {
+    const segments=[];
+    if (head && head[0]<=first) {
+      const end=head[1]<=first ? head[1] : Math.min(head[1],last+1);
+      if (head[0]<end) segments.push({begin:head[0],end,title:true});
+      first=Math.max(first,end);
+    }
+    if (first<=last) segments.push({begin:first,end:last+1,title:false});
+    return segments;
+  }
+  function printTitlesFor(index,changes) {
+    const titles=display?.sheets[index]?.printTitles;
+    return {
+      rows:titles?.rows && mapSpan(...titles.rows,true,changes),
+      columns:titles?.columns && mapSpan(...titles.columns,false,changes),
+    };
+  }
+
   async function renderPrint() {
     const request = ++printRequest;
     const selectOnly = $('printScope').value === 'selection';
@@ -12233,14 +12260,21 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const rowResolvers=new Map([[sheet,rowHeight]]);
       for (const [index,a] of ranges) {
         const current = info.sheets[index], changes = info.lineOps.filter(op => op[0] === index);
-        const height = a.r2-a.r1+1, width = a.c2-a.c1+1;
-        count += height * width;
-        if (count > 25000 || width > 48) throw new Error('Choose a smaller range. Preview supports up to 25,000 cells and 48 columns.');
-        const cells = new Map();
-        await screenCells(index,a.r1,a.c1,height,width,cells,true);
-        if (request !== printRequest) return;
-        const rr = [{ begin:a.r1, end:a.r2+1, visible:[[a.r1,a.r2+1]] }];
-        const cc = [{ begin:a.c1, end:a.c2+1 }];
+        const titles=selectOnly ? {} : printTitlesFor(index,changes);
+        const rr=printSegments(a.r1,a.r2,titles.rows);
+        const cc=printSegments(a.c1,a.c2,titles.columns);
+        const length=segments=>segments.reduce((sum,p)=>sum+p.end-p.begin,0);
+        const height=length(rr), width=length(cc);
+        count+=height*width;
+        if (count > 25000 || width > 48) throw new Error('Choose a smaller range. Preview supports up to 25,000 cells and 48 columns including titles.');
+        const cells=new Map();
+        for (const rows of rr) {
+          rows.visible=[[rows.begin,rows.end]];
+          for (const cols of cc) {
+            await screenCells(index,rows.begin,cols.begin,rows.end-rows.begin,cols.end-cols.begin,cells,true);
+            if (request!==printRequest) return;
+          }
+        }
         const thresholds = index === sheet && display?.hasReferencedConditions ? await readConditionalThresholds(cells) : null;
         const matching = index === sheet && display?.hasFormulaConditions ? await readConditionalFormulas(cells,rr,cc) : null;
         if (request !== printRequest) return;
@@ -12249,27 +12283,30 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         heading.textContent = current.name + ' · ' + colName(a.c1) + (a.r1+1) + ':' + colName(a.c2) + (a.r2+1);
         page.append(heading, table);
         const columns = [];
-        for (let c=a.c1; c<=a.c2; c++) {
+        for (const span of cc) for (let c=span.begin; c<span.end; c++) {
           const hidden = index === sheet ? !W(c) : isHiddenColumn(index, c, originalIndex(c, false, true, changes));
           if (!hidden) columns.push(c);
         }
         if (!rowResolvers.has(index)) rowResolvers.set(index,worksheetRows(index,changes).heightAt);
         const heightAt=rowResolvers.get(index);
-        for (let r=a.r1; r<=a.r2; r++) {
-          if (!heightAt(r)) continue;
-          const row = table.insertRow();
-          for (const c of columns) {
-            const key = r*MAX_COL+c, cell = cells.get(key);
-            const td = row.insertCell();
-            const appearance = styleAt(r,c,cell,thresholds?.get(key),matching?.get(key),index,changes);
-            const formatted = cell && display?.formatted(appearance,cell.raw,cell.kind,cell.text,info.nullDate);
-            td.textContent = formatted?.text ?? cell?.text ?? '';
-            td.style.textAlign = appearance.align || (cell?.kind === 'n' ? 'right' : 'left');
-            if (appearance.background) td.style.backgroundColor = appearance.background;
-            if (appearance.foreground || formatted?.foreground) td.style.color = formatted?.foreground || appearance.foreground;
-            if (appearance.weight) td.style.fontWeight = appearance.weight;
-            if (appearance.slant) td.style.fontStyle = appearance.slant;
-            if (appearance.family) td.style.fontFamily = appearance.family;
+        for (const segment of rr) {
+          const band=segment.title ? table.createTHead() : table.createTBody();
+          for (let r=segment.begin;r<segment.end;r++) {
+            if (!heightAt(r)) continue;
+            const row = band.insertRow();
+            for (const c of columns) {
+              const key = r*MAX_COL+c, cell = cells.get(key);
+              const td = row.insertCell();
+              const appearance = styleAt(r,c,cell,thresholds?.get(key),matching?.get(key),index,changes);
+              const formatted = cell && display?.formatted(appearance,cell.raw,cell.kind,cell.text,info.nullDate);
+              td.textContent = formatted?.text ?? cell?.text ?? '';
+              td.style.textAlign = appearance.align || (cell?.kind === 'n' ? 'right' : 'left');
+              if (appearance.background) td.style.backgroundColor = appearance.background;
+              if (appearance.foreground || formatted?.foreground) td.style.color = formatted?.foreground || appearance.foreground;
+              if (appearance.weight) td.style.fontWeight = appearance.weight;
+              if (appearance.slant) td.style.fontStyle = appearance.slant;
+              if (appearance.family) td.style.fontFamily = appearance.family;
+            }
           }
         }
         pages.append(page);
