@@ -1042,13 +1042,21 @@
   // the actual edits without borrowing a neighbouring cell's metadata.
   function originalNote(r,c) {
     if (!display) return;
-    for (let i=ops.length-1;i>=0;i--) {
-      const [,rows,at,n,insert]=ops[i];
-      const index=rows?r:c;
-      if (index<at) continue;
-      if (insert && index<at+n) return;
-      const delta=insert?-n:n;
-      if (rows) r+=delta; else c+=delta;
+    const shifts=info.cellShifts || [];
+    let p=shifts.length-1;
+    function back(owner,rows,at,n,insert,first=0,last=Infinity) {
+      const cross=rows?c:r, along=rows?r:c;
+      if (owner!==sheet || cross<first || cross>last || along<at) return true;
+      if (insert && along<at+n) return false;
+      if (rows) r+=insert?-n:n; else c+=insert?-n:n;
+      return true;
+    }
+    for (let i=info.lineOps.length;i>=0;i--) {
+      while (p>=0 && shifts[p][0]===i) {
+        const [,owner,rows,at,n,insert,first,last]=shifts[p--];
+        if (!back(owner,rows,at,n,insert,first,last)) return;
+      }
+      if (i && !back(...info.lineOps[i-1])) return;
     }
     return display.details(sheet,r,c);
   }
@@ -1070,7 +1078,7 @@
           ? Array.from(rule.matchAll(/"((?:[^"]|"")*)"/g), m => m[1].replaceAll('""', '"')) : [],
       } : undefined;
     }
-    const note=ops.length ? originalNote(r,c) : details;
+    const note=ops.length || info.cellShifts?.length ? originalNote(r,c) : details;
     const [comment, preserveMetadata] = info.comments?.[key] ?? [note?.comment || '', true];
     return { comment, attribution: comment && preserveMetadata ? note?.attribution : '', validation };
   }
@@ -11072,8 +11080,8 @@
       }
       for (let r=r1; r<=bottom; r++) for (let c=c1; c<=last; c++) {
         const details = cellDetails(r,c);
-        if (mergeAt(r,c) || details.comment || details.validation) {
-          issue.textContent = 'The shift crosses a merge, comment or validation rule at ' + cellLabel(r,c) + '.';
+        if (mergeAt(r,c) || details.validation) {
+          issue.textContent = 'The shift crosses a merge or validation rule at ' + cellLabel(r,c) + '.';
           return;
         }
       }
