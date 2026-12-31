@@ -143,6 +143,11 @@ repeat the attached rules across full tiles and use the same visible rows
 as the pasted values. Boundaries for custom formula references and very
 large validity spans remain. This does not apply to Paste Special.
 
+[Dropdowns follow the source](../calc/README.md#keep-dropdowns-linked-after-cut)
+for supported absolute list addresses. The move can cross worksheets.
+Relative expressions, noncontiguous filtered destinations and other
+formula-based validation rules have separate limits.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be

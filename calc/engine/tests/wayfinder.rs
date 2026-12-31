@@ -8253,3 +8253,48 @@ fn clipboard_keeps_trailing_fields_but_still_bounds_whole_lines() {
     assert_eq!(read(0,0,999,99).len(),100_001);
     assert_eq!(read(0,0,1000,99),"x\n");
 }
+
+#[test]
+fn cut_moves_an_independent_validation_list_source_and_undo_restores_it() {
+    use calc_engine::workbook::cell_key;
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","Red"),("A2","Blue"),("A3","Green")] {set(&mut wb,a,v);}
+    let condition="cell-content-is-in-list([$Sheet1.$A$1:.$A$3])";
+    wb.set_validation(ar("F1:F1"),condition).unwrap();
+    let rule=|wb:&Workbook| wb.validations[&cell_key(0,0,5)].condition.clone();
+    wb.move_range(ar("A1:A3"),3,1).unwrap();
+    assert!(rule(&wb).contains("$B$4:.$B$6"));
+    wb.undo().unwrap();
+    assert_eq!(rule(&wb),condition);
+    wb.redo().unwrap();
+    wb.shift_cells(ar("B5:B5"),true,true).unwrap();
+    assert!(rule(&wb).contains("$B$4:.$B$7"));
+    wb.move_range(ar("B4:B7"),7,3).unwrap();
+    assert!(rule(&wb).contains("$D$8:.$D$11"));
+}
+
+#[test]
+fn cut_list_routes_saved_addresses_across_sheets_then_through_line_edits() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    wb.add_sheet("More colors").unwrap();
+    set(&mut wb,"A1","Red");
+    set(&mut wb,"A2","Blue");
+    wb.set_validation(ar("F1:F1"),"cell-content-is-in-list([$Sheet1.$A$1:.$A$2])").unwrap();
+    let original=ods::Original { package:ods::save(&wb),sheets:2 };
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    let content=|w:&mut Workbook| {
+        let saved=ods::save_patched(w,&original).unwrap();
+        String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap()
+    };
+    wb.move_to_sheet(ar("A1:A2"),1,0,2).unwrap();
+    assert!(content(&mut wb).contains("More colors&apos;.$C$1:.$C$2") ||
+        content(&mut wb).contains("More colors'.$C$1:.$C$2"));
+    wb.edit_lines(LineOp{sheet:1,rows:true,at:1,n:1,insert:true}).unwrap();
+    assert!(content(&mut wb).contains("$C$1:.$C$3"));
+    wb.undo().unwrap();
+    wb.undo().unwrap();
+    assert!(content(&mut wb).contains("$A$1:.$A$2"));
+    wb.redo().unwrap();
+    assert!(content(&mut wb).contains("$C$1:.$C$2"));
+}

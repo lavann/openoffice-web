@@ -4661,11 +4661,12 @@ fn map_address(entry: &str, wb: &Workbook, moves: &[LineOp], collapse: bool) -> 
 }
 
 fn map_address_ordered(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool, linked:bool) -> Option<String> {
-    map_address_history(entry,wb,moves,collapse,if linked { &wb.cell_shifts } else { &[] })
+    map_address_history(entry,wb,moves,collapse,if linked { &wb.cell_shifts } else { &[] },&[])
 }
 
 fn map_address_history(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
-                       partial:&[(usize,crate::workbook::CellShift)]) -> Option<String> {
+                       partial:&[(usize,crate::workbook::CellShift)],
+                       cuts:&[crate::workbook::RangeCut]) -> Option<String> {
     let parts = split_outside_quotes(entry, ':');
     if parts.len() > 2 {
         return None;
@@ -4679,7 +4680,7 @@ fn map_address_history(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
         Some((dot, sheet, CRef { sheet: 0, col, row, flags }))
     };
     let (dot1, sheet1, mut a) = read(parts[0])?;
-    let sheet = sheet1?;
+    let mut sheet = sheet1?;
     let second = match parts.get(1) {
         Some(part) => {
             let (dot2, sheet2, b) = read(part)?;
@@ -4693,17 +4694,29 @@ fn map_address_history(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
     let mut b = second.map_or(a, |(_, b)| b);
     (a.sheet, b.sheet) = (sheet as i32, sheet as i32);
     let mut changed = false;
-    let mut shifts=partial.iter().peekable();
+    let (mut shift_index,mut cut_index)=(0,0);
     for index in 0..=moves.len() {
-        if !partial.is_empty() {
-            while let Some(&&(position,shift))=shifts.peek() {
-                if position!=index {break;}
-                shifts.next();
-                let range=Area{sheet,r1:a.row.min(b.row),r2:a.row.max(b.row),c1:a.col.min(b.col),c2:a.col.max(b.col)};
-                if !shift.includes(range) {continue;}
-                if let formula::Moved::To(x,y)=shift.op.moved(sheet,&a,&b) {
-                    (a,b,changed)=(x,y,true);
+        loop {
+            while let Some(cut) = cuts.get(cut_index).filter(|cut| cut.after==index+shift_index) {
+                cut_index+=1;
+                let (src,dst)=(cut.source,cut.target);
+                if src.sheet!=sheet || (a.flags|b.flags)&(formula::BAD_ROW|formula::BAD_COL)!=0 ||
+                    !src.contains(a.row,a.col) || !src.contains(b.row,b.col) {continue;}
+                for p in [&mut a,&mut b] {
+                    p.sheet=dst.sheet as i32;
+                    p.row=dst.r1+(p.row-src.r1);
+                    p.col=dst.c1+(p.col-src.c1);
                 }
+                sheet=dst.sheet;
+                changed=true;
+            }
+            let Some(&(position,shift))=partial.get(shift_index) else {break};
+            if position!=index {break;}
+            shift_index+=1;
+            let range=Area{sheet,r1:a.row.min(b.row),r2:a.row.max(b.row),c1:a.col.min(b.col),c2:a.col.max(b.col)};
+            if !shift.includes(range) {continue;}
+            if let formula::Moved::To(x,y)=shift.op.moved(sheet,&a,&b) {
+                (a,b,changed)=(x,y,true);
             }
         }
         let Some(op)=moves.get(index).filter(|op|op.sheet==sheet) else {continue};
@@ -4724,7 +4737,7 @@ fn map_address_history(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
         return None;
     }
     let mut out = String::new();
-    if a.flags & (formula::BAD_ROW | formula::BAD_COL) != 0 {
+    if Some(sheet) != sheet1 || a.flags & (formula::BAD_ROW | formula::BAD_COL) != 0 {
         // Once a reference is broken, Calc displays the sheet token
         // verbatim. Keep required quotes but remove redundant ones.
         formula::sheet_prefix(&wb.sheets[sheet as usize].name,parts[0].starts_with('$'),&mut out);
@@ -4735,7 +4748,10 @@ fn map_address_history(entry:&str, wb:&Workbook, moves:&[LineOp], collapse:bool,
     out.push_str(&formula::cell_text(&a));
     if let Some((dot2, _)) = second {
         out.push(':');
-        out.push_str(&parts[1][..dot2]);
+        if Some(sheet) != sheet1 && dot2>1 {
+            formula::sheet_prefix(&wb.sheets[sheet as usize].name,parts[1].starts_with('$'),&mut out);
+            out.push('.');
+        } else { out.push_str(&parts[1][..dot2]); }
         out.push_str(&formula::cell_text(&b));
     }
     Some(out)
@@ -4749,11 +4765,17 @@ pub(crate) fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineO
 // use current coordinates, so only the new operation applies to them.
 pub(crate) fn map_list_edits(condition:&str, wb:&Workbook, moves:&[LineOp],
                              partial:&[(usize,crate::workbook::CellShift)]) -> Option<String> {
+    map_list_history(condition,wb,moves,partial,&[])
+}
+
+pub(crate) fn map_list_history(condition:&str,wb:&Workbook,moves:&[LineOp],
+                               partial:&[(usize,crate::workbook::CellShift)],
+                               cuts:&[crate::workbook::RangeCut]) -> Option<String> {
     let expression = condition.strip_prefix("of:").or_else(|| condition.strip_prefix("oooc:"))
         .unwrap_or(condition);
     let argument = expression.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
     let range = argument.strip_prefix('[')?.strip_suffix(']')?;
-    let moved = map_address_history(range,wb,moves,false,partial)?;
+    let moved = map_address_history(range,wb,moves,false,partial,cuts)?;
     let prefix = &condition[..condition.len() - expression.len()];
     Some(format!("{prefix}cell-content-is-in-list([{moved}])"))
 }
@@ -4814,7 +4836,7 @@ fn rewrite_addresses<'a>(xml: &'a str, wb: &Workbook, chart: bool) -> Cow<'a, st
                 joined.join(" ")
             }
             Mapping::ValidationCondition => {
-                let Some(moved) = map_list_edits(&value,wb,wb.line_ops(),&wb.cell_shifts) else { continue };
+                let Some(moved) = map_list_history(&value,wb,wb.line_ops(),&wb.cell_shifts,&wb.range_cuts) else { continue };
                 moved
             }
         };
@@ -8893,7 +8915,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     let excluded = result_exclusions(wb, false);
     // Addresses held outside formulas (charts, named and print ranges) follow moved cells.
     let titles = rename_sheet_parts(xml,wb,false,false)?;
-    let xml = if moved || !wb.cell_shifts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
+    let xml = if moved || !wb.cell_shifts.is_empty() || !wb.range_cuts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
     let content = patch_matching(content, wb)?;
     let content = patch_calculation_settings(content, wb)?;

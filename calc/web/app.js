@@ -4689,9 +4689,21 @@
       if (vertical) { cells.r=start; cells.height=end-start; }
       else { cells.c=start; cells.width=end-start; }
     }
-    let p=0;
+    const cuts = info.rangeCuts || [];
+    let p=0, q=0;
     for (let i=0;i<=info.lineOps.length;i++) {
-      while (p<shifts.length && shifts[p][0]===i) move(...shifts[p++].slice(1));
+      for (;;) {
+        while (q<cuts.length && cuts[q][0]===i+p) {
+          const [,owner,r,c,r2,c2,target,row,col] = cuts[q++];
+          if (cells.source!==owner || cells.r<r || cells.c<c ||
+              cells.r+cells.height-1>r2 || cells.c+cells.width-1>c2) continue;
+          cells.source=target;
+          cells.r+=row-r;
+          cells.c+=col-c;
+        }
+        if (p>=shifts.length || shifts[p][0]!==i) break;
+        move(...shifts[p++].slice(1));
+      }
       if (i<info.lineOps.length) move(...info.lineOps[i]);
     }
     return cells;

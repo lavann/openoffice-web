@@ -327,6 +327,14 @@ You can include blank cells or select an exact multiple of the source
 to make several copies. An empty source without a comment clears an old
 comment at the matching destination. Edit any copied comment independently.
 
+## Keep dropdowns linked after Cut
+
+Cut an entire list source with **Ctrl+X** and paste it at its new
+location. A range dropdown that referred to A1:A3 now points at B4:B6
+if you pasted at B4. The rule can be on another sheet or inside the
+moved selection. Copying a list or moving only part of it leaves the
+original address in place.
+
 ## Copy a range with blank edges
 
 If a selected rectangle ends in blank cells, **Copy** and **Cut** keep
