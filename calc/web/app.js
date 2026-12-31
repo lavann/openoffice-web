@@ -1353,8 +1353,8 @@
   function announceCell(description,moved,hasGuidance) {
     clearTimeout(speechTimer);
     // Keep a stable live region for keyboard edits and range changes.
-    // The focused cell already exposes its guidance and image descriptions. Reading the same
-    // prompt through both channels doubles every line in Orca.
+    // The focused cell exposes guidance, images and pivot context.
+    // Repeating those through the live region duplicates speech in Orca.
     const live = $('cellSpeech');
     const repeat = extraSpeech || (!openingCell && (!moved || !hasGuidance));
     openingCell = false;
@@ -1476,7 +1476,7 @@
       scroller.setAttribute('aria-activedescendant',id);
     }
     if (moved || changed || spokenSheet!==info.sheets[sheet].name) announceCell(description,moved,
-      state==='Invalid data' || images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
+      !!report || state==='Invalid data' || images.length>0 || !!(validation?.showHelp && (validation.helpTitle || validation.helpText)));
   }
 
   // Give users a stable, selectable reading surface independently of

@@ -48,6 +48,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Announce pivot groups and totals](calc/README.md#read-group-subtotals)
+  through the active cell without repeating them in the live region by default.
+
 - [Search pivot source rows](calc/README.md#inspect-a-pivot-total)
   across pages and export the matching records.
 
