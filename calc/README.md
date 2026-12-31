@@ -186,6 +186,13 @@ A new rule on an inserted cell takes precedence. Undo and Redo
 restore the inherited settings. The editor refuses a single operation creating
 more than 100,000 copies of rules authored in this session.
 
+## Comments at the sheet boundary
+
+A note on an empty cell still counts at the edge of the worksheet. If
+inserting rows or columns would push the note past the last available
+position, Calc leaves the worksheet and undo history unchanged. Move or
+remove that comment first. This check also applies after shifting cells.
+
 ## Before inserting or deleting rows and columns
 
 If Calc cannot safely update a formula, it names the first affected cell

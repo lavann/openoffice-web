@@ -4662,6 +4662,17 @@ impl Workbook {
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
         if op.insert {
+            let drops_authored = self.comments.iter().any(|(&k,edit)| !edit.text.is_empty() && op.key(k).is_none());
+            let drops_saved = self.sheets[op.sheet as usize].imported_notes.iter().any(|note| {
+                let Some((r,c))=self.note_anchor(op.sheet,note.r2,note.c2) else {return false};
+                let key=cell_key(op.sheet,r,c);
+                op.key(key).is_none() && !self.comments.contains_key(&key)
+            });
+            if drops_authored || drops_saved {
+                return Err(format!("Inserting these {what} would push a comment off the sheet. Nothing changed."));
+            }
+        }
+        if op.insert {
             let count = self.validations.keys().filter(|key| op.lends_rule(**key,false)).count() as u64;
             if count * u64::from(op.n) > 100_000 {
                 return Err("Insert fewer lines to keep inherited validation within 100,000 cells.".into());
@@ -5740,8 +5751,6 @@ impl Workbook {
         }
     }
 
-    /// Insert or remove a rectangular group of cells. Only references fully
-    /// inside the perpendicular band follow the shift, unlike whole-line edits.
     // Materialise only the affected part of the original validity spans.
     // More recent changes (including explicit removals) take precedence.
     fn shifted_rules(&self, shift: CellShift) -> Result<FxMap<u64, Rc<ValidationRule>>, String> {
@@ -5814,6 +5823,8 @@ impl Workbook {
         Ok(updates)
     }
 
+    /// Insert or remove a rectangular group of cells. Only references fully
+    /// inside the perpendicular band follow the shift, unlike whole-line edits.
     pub fn shift_cells(&mut self, selection: Area, vertical: bool, insert: bool) -> Result<usize,String> {
         let Area{sheet,r1,c1,r2,c2}=selection;
         if r2<r1 || c2<c1 {return Err("Select a rectangular range.".into());}
@@ -5862,13 +5873,13 @@ impl Workbook {
                 return Err("This sheet contains repeated comments. Use whole rows or columns.".into());
             }
             if let Some((r,c))=self.note_anchor(sheet,original.r1,original.c1) {
-                if insert && shift.key(cell_key(sheet,r,c)).is_none() {
+                if insert && shift.key(cell_key(sheet,r,c)).is_none() && !self.comments.contains_key(&cell_key(sheet,r,c)) {
                     return Err("The shift would push a comment off the sheet.".into());
                 }
             }
         }
         let move_notes=self.comments.keys().any(|&key|shift.key(key)!=Some(key));
-        if insert && move_notes && self.comments.keys().any(|&key|shift.key(key).is_none()) {
+        if insert && move_notes && self.comments.iter().any(|(&key,note)|!note.text.is_empty() && shift.key(key).is_none()) {
             return Err("The shift would push a comment off the sheet.".into());
         }
         let mut pictures=BTreeMap::new();

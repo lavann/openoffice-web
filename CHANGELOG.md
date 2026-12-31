@@ -127,6 +127,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Stop insertions that would lose comments](calc/README.md#comments-at-the-sheet-boundary)
+  at the end of a worksheet, including notes on otherwise blank cells.
 - [Use row 1 validation for new leading rows](calc/README.md#validation-on-inserted-lines)
   and leave a new first column unconstrained.
 - [Preserve validity rules in inserted rows and columns](calc/README.md#validation-on-inserted-lines)
