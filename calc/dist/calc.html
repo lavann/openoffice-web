@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-W8rWrIbFlAkLn8WpPR6t01RbC3+l9DmSZW3XKU0qz7c=' 'wasm-unsafe-eval'; style-src 'sha256-0BogrRPx4Zv8NPDdacs+zDX3Gobiqs9rOt+vxdOOJ5g='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-7FSMCccL+UbS4yMdt/WxUUHTWGKEBbQQSEXkE/NbHEQ=' 'wasm-unsafe-eval'; style-src 'sha256-Fdomw0v2RlvVomp6wHmVb3dw+TWrbK9u74kmnJ+yfDs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -728,6 +728,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #printSheets[hidden] { display: none; }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#printRangesDialog { width:min(25rem,94vw); }
+#printRangesInput { box-sizing:border-box; width:100%; font:1rem/1.5 monospace; padding:7px; resize:vertical; }
 #printContent section { background: white; padding: 20px; min-width: 100%; width: max-content; }
 #printContent section + section { margin-top: 12px; }
 #printContent h3 { margin: 0 0 12px; }
@@ -1385,6 +1387,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </select>
     <button id="printSet" type="button">Set selection as print area</button>
     <button id="printAdd" type="button">Add selection to print ranges</button>
+    <button id="printEdit" type="button" aria-haspopup="dialog">Edit print ranges…</button>
     <button id="printClear" type="button">Clear print area</button>
   </div>
   <div class="checks" id="printSheets"></div>
@@ -1392,6 +1395,17 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <p id="printIssue" class="form-error" role="alert"></p>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="printRangesDialog" aria-labelledby="printRangesTitle">
+  <form id="printRangesForm">
+    <h2 id="printRangesTitle">Edit print ranges</h2>
+    <label for="printRangesInput" id="printRangesLabel"></label>
+    <p id="printRangesHint">Enter one range per line, such as A1:D12. Move lines to change the order or delete a line to remove a range.</p>
+    <textarea id="printRangesInput" aria-describedby="printRangesHint" rows="6" spellcheck="false"></textarea>
+    <p id="printRangesIssue" role="alert" class="form-error"></p>
+    <footer><button type="button" id="printRangesCancel">Cancel</button>
+      <button type="submit" id="printRangesApply" class="primary">Apply ranges</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="caseDialog" aria-labelledby="caseTitle">
   <form id="caseForm">
@@ -12088,6 +12102,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
+    $('printEdit').disabled=info.sheets[sheet].protected;
     $('printAdd').disabled = info.sheets[sheet].protected;
     $('printSet').disabled = info.sheets[sheet].protected;
     $('printClear').disabled = info.sheets[sheet].protected;
@@ -12103,14 +12118,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     printContent.replaceChildren();
     if (document.activeElement !== nameBox) scroller.focus();
   };
+  function writePrintRanges(owner,areas) {
+    const text=areas.map(a=>[a.r1,a.c1,a.r2,a.c2].join(',')).join('\n');
+    return send('wb_print_areas',enc.encode(text),owner);
+  }
+
   async function changePrintArea(set) {
     const { r1,c1,r2,c2 } = box();
     let result;
     if (set==='add') {
       try {
         const ranges=[...savedPrintAreas(sheet),{r1,c1,r2,c2}];
-        const text=ranges.map(a=>[a.r1,a.c1,a.r2,a.c2].join(',')).join('\n');
-        result=await send('wb_print_areas',enc.encode(text),sheet);
+        result=await writePrintRanges(sheet,ranges);
       } catch (error) {
         $('printIssue').textContent=error.message;
         return;
@@ -12123,6 +12142,46 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     say(set==='add' ? 'Added print range.' : set ? 'Print area set.' : 'Print area cleared.');
     await renderPrint();
   }
+  $('printEdit').onclick=()=>{
+    const owner=sheet, version=documentVersion;
+    const dialog=$('printRangesDialog'), input=$('printRangesInput'), issue=$('printRangesIssue');
+    const apply=$('printRangesApply');
+    $('printRangesLabel').textContent='Ranges on '+info.sheets[owner].name;
+    issue.textContent='';
+    const title=(row,col)=>colName(col)+(row+1);
+    try {
+      input.value=savedPrintAreas(owner).map(a=>title(a.r1,a.c1)+':'+title(a.r2,a.c2)).join('\n');
+    } catch (error) { $('printIssue').textContent=error.message; return; }
+    $('printRangesCancel').onclick=()=>dialog.close();
+    $('printRangesForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || version!==documentVersion || owner!==sheet) return;
+      apply.disabled=true;
+      try {
+        const areas=[];
+        for (const [i,line] of input.value.split('\n').entries()) {
+          const ref=line.trim();
+          if (!ref) continue;
+          if (!/^\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?$/.test(ref))
+            throw new Error('Line '+(i+1)+' needs a local address such as A1:D12.');
+          const {r,c,width,height}=localRange(ref,owner);
+          areas.push({r1:r,c1:c,r2:r+height-1,c2:c+width-1});
+        }
+        if (!areas.length) throw new Error('Enter a range or use Clear print area in preview.');
+        const result=await writePrintRanges(owner,areas);
+        if (result.result<0) throw new Error(result.text);
+        dialog.close();
+        await refresh();
+        $('printScope').value='sheets';
+        for (const el of $('printSheets').querySelectorAll('input')) el.checked=Number(el.value)===owner;
+        await renderPrint();
+        say('Updated print ranges for '+info.sheets[owner].name+'.');
+      } catch (error) { issue.textContent=error.message; }
+      finally { apply.disabled=false; }
+    };
+    dialog.showModal();
+    input.focus();
+  };
   $('printAdd').onclick = () => changePrintArea('add');
   $('printSet').onclick = () => changePrintArea(true);
   $('printClear').onclick = () => changePrintArea(false);

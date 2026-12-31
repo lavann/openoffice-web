@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Edit and reorder [saved print ranges](calc/README.md#print-separate-ranges-on-a-worksheet) from preview.
 - [Print separate ranges](calc/README.md#print-separate-ranges-on-a-worksheet)
   on one sheet, preserve their order in ODS and preview each separately.
 - [Complete a column label](calc/README.md#complete-a-column-label) while typing in the grid.

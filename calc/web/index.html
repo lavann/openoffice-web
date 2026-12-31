@@ -535,6 +535,7 @@
     </select>
     <button id="printSet" type="button">Set selection as print area</button>
     <button id="printAdd" type="button">Add selection to print ranges</button>
+    <button id="printEdit" type="button" aria-haspopup="dialog">Edit print ranges…</button>
     <button id="printClear" type="button">Clear print area</button>
   </div>
   <div class="checks" id="printSheets"></div>
@@ -542,6 +543,17 @@
   <p id="printIssue" class="form-error" role="alert"></p>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="printRangesDialog" aria-labelledby="printRangesTitle">
+  <form id="printRangesForm">
+    <h2 id="printRangesTitle">Edit print ranges</h2>
+    <label for="printRangesInput" id="printRangesLabel"></label>
+    <p id="printRangesHint">Enter one range per line, such as A1:D12. Move lines to change the order or delete a line to remove a range.</p>
+    <textarea id="printRangesInput" aria-describedby="printRangesHint" rows="6" spellcheck="false"></textarea>
+    <p id="printRangesIssue" role="alert" class="form-error"></p>
+    <footer><button type="button" id="printRangesCancel">Cancel</button>
+      <button type="submit" id="printRangesApply" class="primary">Apply ranges</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="caseDialog" aria-labelledby="caseTitle">
   <form id="caseForm">
