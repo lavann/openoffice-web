@@ -210,6 +210,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Fill sheets](calc/README.md#fill-sheets-from-a-source-range) now moves relative worksheet references with the destination. Absolute worksheet names stay fixed.
 - Match manual row visibility when inserting at the edges of hidden rows.
   Insertion below a hidden block no longer hides the new blank rows on reopen.
 - Keep hidden rows and collapsed groups out of print preview and PDF output
