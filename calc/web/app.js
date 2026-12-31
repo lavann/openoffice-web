@@ -1905,6 +1905,7 @@
 
   const traceBar = $('traceBar'), traceSelect = $('traceLinks');
   let downstream = false, tracingErrors = false, traceTicket = 0, targets = [];
+  let traceDepth = 1;
   const visits = [];
   const cellLabel = (r,c) => colName(c) + (r + 1);
   function traceAddress([i,r,c,lastRow,lastCol]) {
@@ -1922,14 +1923,20 @@
     $('traceInputs').setAttribute('aria-pressed', String(!downstream && !tracingErrors));
     $('traceOutputs').setAttribute('aria-pressed', String(downstream));
     $('traceErrors').setAttribute('aria-pressed', String(tracingErrors));
+    $('traceLess').hidden = $('traceMore').hidden = tracingErrors;
+    $('traceLess').disabled = traceDepth === 0;
+    $('traceMore').disabled = traceDepth >= 32;
     const reply = tracingErrors ? await call('wb_error_links',sheet,sel.r,sel.c)
-      : await call('wb_formula_links',sheet,sel.r,sel.c,Number(downstream));
+      : traceDepth === 1 ? await call('wb_formula_links',sheet,sel.r,sel.c,Number(downstream))
+      : await call('wb_trace_levels',sheet,sel.r,sel.c,Number(downstream),traceDepth);
     if (ticket !== traceTicket || traceBar.hidden) return;
     const { links, more, error, pending } = JSON.parse(reply.text);
     targets = links;
     for (const [index, area] of links.entries()) {
-      const origin = tracingErrors ? ' → ' + traceAddress([area[5],area[6],area[7],area[6],area[7]]) : '';
-      const item = new Option(traceAddress(area) + origin, String(index));
+      const parent = area.length > 5 ? traceAddress([area[5],area[6],area[7],area[6],area[7]]) : '';
+      const address = traceAddress(area);
+      const description = !parent ? address : downstream ? parent + ' → ' + address : address + ' → ' + parent;
+      const item = new Option(description, String(index));
       item.disabled = !visibleTab(info.sheets[area[0]]);
       traceSelect.add(item);
     }
@@ -1940,6 +1947,10 @@
       $('traceCount').textContent = pending ? 'Press F9 to update results' :
         !error ? 'No error in this cell' : more ? 'Partial error trace' :
         links.length ? links.length + (links.length === 1 ? ' error link' : ' error links') : 'Error in this cell, no linked inputs';
+    }
+    if (!tracingErrors && traceDepth !== 1) {
+      $('traceCount').textContent = !traceDepth ? 'Arrows cleared' :
+        (more ? 'Partial trace' : 'Level ' + traceDepth) + ' · ' + links.length + (links.length === 1 ? ' link' : ' links');
     }
     const first = links.findIndex(a => visibleTab(info.sheets[a[0]]));
     traceSelect.selectedIndex = first;
@@ -1961,6 +1972,7 @@
     $('traceStart').setAttribute('aria-expanded','true');
     downstream = outputs;
     tracingErrors = errors;
+    traceDepth = 1;
     ensureVisible(sel.r,sel.c);
     await traceRefresh();
   }
@@ -1981,6 +1993,8 @@
   }
   $('traceStart').onclick = () => traceBar.hidden ? traceShow(false) : traceHide();
   $('traceInputs').onclick = () => traceShow(false);
+  $('traceMore').onclick = () => { traceDepth = Math.min(32,traceDepth+1); traceRefresh(); };
+  $('traceLess').onclick = () => { traceDepth = Math.max(0,traceDepth-1); traceRefresh(); };
   $('traceErrors').onclick = () => traceShow(false,true);
   $('traceOutputs').onclick = () => traceShow(true);
   $('traceClose').onclick = () => { traceHide(); scroller.focus(); };
@@ -1999,14 +2013,14 @@
       return x >= headW && x < w && y >= headH && y < h && W(c) && rowHeight(r) ? [x,y] : null;
     };
     const source = point(sel.r,sel.c);
-    if (!source && !tracingErrors) return;
+    if (!source && !tracingErrors && traceDepth === 1) return;
     ctx.save();
     clipRect(headW, headH, w-headW, h-headH);
     for (const [index,[i,r,c,r2,c2]] of targets.entries()) {
       if (sheet !== i) continue;
       const target = point(r,c);
       const edge = targets[index];
-      const parent = tracingErrors ? (edge[5] === sheet ? point(edge[6],edge[7]) : null) : source;
+      const parent = edge.length > 5 ? (edge[5] === sheet ? point(edge[6],edge[7]) : null) : source;
       if (!target || !parent) continue;
       const active = index === traceSelect.selectedIndex;
       ctx.lineWidth = active ? 2 : 1.25;

@@ -7174,6 +7174,43 @@ impl Workbook {
         (results, !complete)
     }
 
+    /// Expand direct links breadth first without expanding empty rows, while
+    /// retaining each parent for arrow placement and keyboard navigation.
+    pub fn trace_levels(&self, sheet:u16, row:u32, col:u32, downstream:bool, depth:u32)
+        -> (Vec<(Area, Area)>, bool)
+    {
+        let mut queue = std::collections::VecDeque::from([(sheet,row,col,0)]);
+        let mut seen = BTreeSet::from([(sheet,row,col)]);
+        let mut links = Vec::new();
+        let mut more = false;
+        let mut scanned = 0;
+        while let Some((s,r,c,level)) = queue.pop_front() {
+            if level >= depth.min(32) {continue;}
+            let parent = Area{sheet:s,r1:r,r2:r,c1:c,c2:c};
+            let (direct, truncated) = self.formula_links(s,r,c,downstream);
+            more |= truncated;
+            for area in direct {
+                if links.len() >= 128 {return (links,true);}
+                links.push((parent,area));
+                if level+1 >= depth.min(32) {continue;}
+                let Some(tab) = self.sheets.get(area.sheet as usize) else {continue;};
+                for column in area.c1..=area.c2 {
+                    let Some(cells) = tab.cols.get(column as usize) else {break;};
+                    let (rows,values) = cells.slice(area.r1,area.r2);
+                    for (&row,cell) in rows.iter().zip(values) {
+                        scanned += 1;
+                        if scanned > 100_000 {return (links,true);}
+                        if matches!(cell, Cell::Formula(_)) && seen.insert((area.sheet,row,column)) {
+                            if seen.len() > 1024 {return (links,true);}
+                            queue.push_back((area.sheet,row,column,level+1));
+                        }
+                    }
+                }
+            }
+        }
+        (links,more)
+    }
+
     /// Error-valued inputs can lie inside an aggregate range. Follow only
     /// those members until the first failing operation, then show its inputs.
     /// Limit occupied cells inspected, edges returned and repeated traversal.

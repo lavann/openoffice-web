@@ -514,6 +514,17 @@ for inspection. A reference points to a possible cause.
 Dynamic references, conditional branches and unsupported formulas
 can limit the trace. Very large traces show a partial result.
 
+## Expand or remove trace arrows
+
+Choose **Trace** and select **Precedents** or **Dependents**.
+Use **+ Level** to see the next step in the chain. Use **− Level** to
+remove the outermost level. Removing the last level clears the arrows.
+Select a link in the list and choose **Go to** to inspect the linked
+cell or range. Choose **Back** to return.
+
+The trace follows up to 32 levels and 128 links. It stops expanding
+previously visited cells and marks partial results at the work limit.
+
 ## Trace formulas
 
 Select a cell and choose **Trace** beside the formula bar. **Shift+F7**
