@@ -1151,8 +1151,9 @@ fn add_validations(xml: &mut String, wb: &Workbook) {
             attr("table:title", &rule.title, &mut definitions);
         }
         definitions.push('>');
-        let message = if rule.message.is_empty() { "Enter a permitted value." } else { &rule.message };
-        for paragraph in message.split('\n') {
+        // An omitted alert lets the client describe the failed criterion.
+        // Persist only user-authored text, including explicit default wording.
+        for paragraph in rule.message.split('\n').filter(|_| !rule.message.is_empty()) {
             definitions.push_str("<text:p>");
             xml::escape(paragraph, &mut definitions);
             definitions.push_str("</text:p>");

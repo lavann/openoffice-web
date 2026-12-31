@@ -899,7 +899,7 @@
         showHelp = false, helpTitle = '', helpText = ''] =
         Array.isArray(authored) ? authored : [authored];
       validation = rule ? {
-        rule, mode, title, message: message || (mode === 'stop' ? '' : 'Enter a permitted value.'),
+        rule, mode, title, message,
         showHelp, helpTitle, helpText, allowEmpty, listDisplay, stop: mode === 'stop', authored: true, base,
         advice: mode === 'information' || mode === 'warning' ? mode : '',
         entries: rule.startsWith('cell-content-is-in-list(')

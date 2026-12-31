@@ -1152,6 +1152,9 @@ fn validation_on_empty_cells_roundtrips_and_can_be_removed() {
     let saved = ods::save_patched(&mut book, &ods::Original { package: bytes, sheets: 1 }).unwrap();
     let content = zip::Zip::open(&saved).unwrap().read("content.xml", 100000).unwrap().unwrap();
     let text = String::from_utf8(content).unwrap();
+    let alert = text.split_once("<table:error-message").unwrap().1.split_once("</table:error-message>").unwrap().0;
+    assert!(alert.contains("table:message-type=\"stop\""));
+    assert!(!alert.contains("<text:p>"), "an unnamed Stop rule must not acquire an alert on save");
     assert_eq!(text.matches("table:content-validation-name=").count(), 2);
     assert_eq!(show(&ods::load(&saved).unwrap().wb, "B2"), "8");
 }
