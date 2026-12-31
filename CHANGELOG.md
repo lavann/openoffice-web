@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Choose [PDF margins and content scale](calc/README.md#download-a-pdf-offline) without changing worksheet zoom.
 - [Keep Unicode labels in PDF downloads](calc/README.md#download-a-pdf-offline) using local fonts and searchable character mappings.
 - Choose [PDF paper, orientation, labels and page ranges](calc/README.md#download-a-pdf-offline) for an offline download.
 - [Download a searchable PDF offline](calc/README.md#download-a-pdf-offline) from the print preview, with repeated headings and manual section breaks.

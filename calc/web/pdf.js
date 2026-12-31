@@ -6,9 +6,15 @@ function calcPreviewPdf(container, options={}) {
   let [pageWidth,pageHeight]=options.paper==='letter'?[612,792]:
     options.paper==='legal'?[612,1008]:[595.28,841.89];
   if (options.landscape) [pageWidth,pageHeight]=[pageHeight,pageWidth];
-  const margin=36;
-  const printable=pageWidth-2*margin, top=pageHeight-margin-27;
-  const bottom=margin+22, lineHeight=12, fontSize=9;
+  const margins=options.margins??[12.7,12.7,12.7,12.7];
+  const zoom=(options.scale??100)/100;
+  if (margins.length!==4 || margins.some(x=>!Number.isFinite(x)||x<0) || !Number.isFinite(zoom) || zoom<0.1 || zoom>4)
+    throw new Error('Set non-negative margins and a scale between 10% and 400%.');
+  const [left,right,above,below]=margins.map(mm=>mm*72/25.4);
+  const printable=pageWidth-left-right, top=pageHeight-above-(options.labels===false?0:27);
+  const bottom=below+(options.numbers===false?0:22), lineHeight=12*zoom, fontSize=9*zoom;
+  if (printable<72 || top-bottom<lineHeight+7)
+    throw new Error('The margins leave too little space. Reduce them or choose larger paper.');
   const objects=[null,null,null], pageIds=[];
   const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
   if (!ctx) throw new Error('PDF text measurement is unavailable. Use Print instead.');
@@ -164,7 +170,7 @@ function calcPreviewPdf(container, options={}) {
     } else show(text,x,null);
   }
   function finish() {
-    if (options.numbers!==false) draw('Page '+(pageIds.length+1),margin,margin-5,9,0,'0.3 0.35 0.33');
+    if (options.numbers!==false) draw('Page '+(pageIds.length+1),left,below+3,9,0,'0.3 0.35 0.33');
     const content=put('<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
     bytes+=stream.length;
     if (bytes>48*1024*1024 || pageIds.length>=1000) throw new Error('This PDF is too large. Select a smaller range.');
@@ -209,7 +215,7 @@ function calcPreviewPdf(container, options={}) {
     }
     function render(row) {
       const h=row.height;
-      let x=margin;
+      let x=left;
       row.fields.forEach((field,col)=>{
         const w=widths[col];
         const rect=[x,y-h,w,h].map(fixed).join(' ')+' re ';
@@ -219,7 +225,7 @@ function calcPreviewPdf(container, options={}) {
         for (let i=0;i<field.lines.length;i++) {
           const line=field.lines[i], available=Math.max(0,w-9-measure(line,field.face));
           const offset=field.align==='right'?available:field.align==='center'?available/2:0;
-          draw(line,x+4+offset,y-13-i*lineHeight,fontSize,field.face,field.foreground);
+          draw(line,x+4+offset,y-4-fontSize-i*lineHeight,fontSize,field.face,field.foreground);
         }
         x+=w;
       });
@@ -229,7 +235,7 @@ function calcPreviewPdf(container, options={}) {
       runSet={refs:new Map(),banks:[]};
       stream='';
       if (measure(title,1,12)>printable) throw new Error('The sheet title is too long for this page. Use Print instead.');
-      draw(title,margin,pageHeight-margin-8,12,1,'0.07 0.27 0.2');
+      draw(title,left,pageHeight-above-12,12,1,'0.07 0.27 0.2');
       y=top;
       for (const row of layout) if (row.header) render(row);
     }

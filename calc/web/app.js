@@ -7216,6 +7216,7 @@
   $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
   $('pdfOptions').onclick=()=>{
     $('pdfForm').reset();
+    $('pdfLayout').open=false;
     $('pdfIssue').textContent='';
     $('pdfDialog').showModal();
   };
@@ -7224,7 +7225,8 @@
     event.preventDefault();
     const options={paper:$('pdfPaper').value,landscape:$('pdfLandscape').checked,
       pages:$('pdfPages').value,grid:$('pdfGrid').checked,labels:$('pdfLabels').checked,
-      numbers:$('pdfNumbers').checked};
+      numbers:$('pdfNumbers').checked,scale:$('pdfScale').valueAsNumber,
+      margins:['Left','Right','Top','Bottom'].map(key=>$('pdf'+key).valueAsNumber)};
     if (exportPreview(options,$('pdfApply'),$('pdfIssue'))) $('pdfDialog').close();
   };
   $('printNow').onclick = () => window.print();

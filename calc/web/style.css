@@ -752,6 +752,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#pdfLayout { margin-top:12px; }
+#pdfLayout summary { cursor:pointer; padding:5px 0; color:#195942; }
+#pdfMargins { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px; }
+#pdfMargins label { display:grid; gap:3px; }
+#pdfMargins input { width:100%; min-width:0; }
+#pdfScale { width:6em; }
 #pdfDialog { width:min(25rem,94vw); }
 #pdfForm label { display:flex; gap:8px; align-items:center; margin-block:9px; }
 #pdfForm > label select, #pdfPages { flex:1; min-width:0; }
