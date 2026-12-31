@@ -7965,12 +7965,18 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
             saved=rd.pos();
         }
         fields.push_str(&content[saved..]);
-        for (heading,(_,method)) in names.iter().zip(values) {
+        for (i,(heading,(_,method))) in names.iter().zip(values).enumerate() {
             fields.push_str("<table:data-pilot-field");
             attr("table:source-field-name",heading,&mut fields);
             attr("table:orientation","data",&mut fields);
             attr("table:function",PIVOT_METHODS[*method as usize],&mut fields);
-            fields.push_str(r#"><table:data-pilot-level table:show-empty="false"/></table:data-pilot-field>"#);
+            fields.push_str(r#"><table:data-pilot-level table:show-empty="false"/>"#);
+            if let Some(view)=edit.measure_views.get(i).filter(|v|!v.is_empty()) {
+                fields.push_str("<table:data-pilot-field-reference");
+                attr("table:type",view,&mut fields);
+                fields.push_str("/>");
+            }
+            fields.push_str("</table:data-pilot-field>");
         }
         // A single value is the report caption. Only a repeated value
         // dimension occupies a row or column field and needs a button.

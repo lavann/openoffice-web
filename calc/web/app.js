@@ -4678,8 +4678,18 @@
       // in their ordered lists. Automatic groups use the other axis.
       if (!stats || (rowMethod && columnMethod &&
           (rowMethod!==columnMethod || row.slot!==column.slot))) return '';
-      const shown=pivotResult(stats[i],rowMethod || columnMethod || measures[i].method);
-      return shown==='' ? '' : (shown==='#VALUE!'?'e':'n')+shown;
+      const {method,view}=measures[i];
+      const shown=pivotResult(stats[i],rowMethod || columnMethod || method,true);
+      if (shown==='' || shown==='#VALUE!') return shown ? 'e'+shown : '';
+      if (!view) return 'n'+String(Number(shown.toPrecision(15)));
+      const grand=pivotResult(overall[i],method,true);
+      const rowValue=pivotResult((row?.totals || overall)[i],rowMethod || method,true);
+      const columnValue=pivotResult((column?.totals || overall)[i],columnMethod || method,true);
+      const divisor=view==='row-percentage'?rowValue:view==='column-percentage'?columnValue:
+        view==='total-percentage'?grand:rowValue*columnValue;
+      const value=(view==='index'?shown*grand:shown)/divisor;
+      if (!Number.isFinite(value)) return 'e#VALUE!';
+      return (view==='index'?'n':'p')+String(Number(value.toPrecision(15)));
     };
     for (const {item:y,index:k,parts} of rowItems) {
       const line=parts.slice();
@@ -4703,7 +4713,7 @@
       if (!current()) return false;
       for (let y=start;y<start+n;y++) for (let x=0;x<width;x++) {
         const cell=cells.get((y+view.r)*MAX_COL+view.c+x), field=expected[y][x];
-        if (field.startsWith('n')) {
+        if (field.startsWith('n') || field.startsWith('p')) {
           const a=Number(field.slice(1)), b=Number(cell?.raw);
           if (cell?.kind!=='n' || !Number.isFinite(b) || Math.abs(a-b)>1e-10*Math.max(1,Math.abs(a))) return false;
         } else if ((cell?.text || '')!==field.slice(1)) return false;
@@ -4768,7 +4778,7 @@
   async function refreshNativePivotMeasures(pivot, input, output, current) {
     if (!output) throw new Error('The saved pivot needs an editable output range.');
     if (input.height < 2) throw new Error('The pivot source needs a heading and at least one data row.');
-    if (pivot.multiAxis || pivot.editedMeasures || pivot.page || pivot.fieldValueSort?.size || (pivot.dataPosition===0 && !pivot.showFilter)) return refreshNestedMeasures(pivot,input,output,current);
+    if (pivot.multiAxis || pivot.measures.some(m=>m.view) || pivot.editedMeasures || pivot.page || pivot.fieldValueSort?.size || (pivot.dataPosition===0 && !pivot.showFilter)) return refreshNestedMeasures(pivot,input,output,current);
     const measures = pivot.measures;
     const across = pivot.dataAxis === 'column';
     const dataFirst = pivot.dataFirst;
@@ -9025,7 +9035,7 @@
       const selection = info.pivotMeasures?.find(([name])=>name===pivot.name);
       if (!selection) return pivot;
       const layout = effectiveAxes(pivot);
-      return { ...layout, measures:selection[2].map(([name,index])=>({name,method:pivotMethods[index]})),
+      return { ...layout, measures:selection[2].map(([name,index,view])=>({name,method:pivotMethods[index],view})),
         dataAxis:selection[1]?'column':'row',dataFirst:false, editedMeasures:true,
         measureSubtotals:selection[3],measureOrder:selection[4],dataPosition:selection[5] };
     });
@@ -9057,7 +9067,7 @@
     const end=r+result.length-1,last=c+result[0].length-1;
     if (last>=MAX_COL || end>=MAX_ROW) throw new Error('The report would extend outside the sheet.');
     const report=result.map(row=>row.join('\t')).join('\n');
-    const data=enc.encode([pivot.name,...settings,'position',String(dataPosition),'totals',totalMode,'axis-sorting',String(rowSlots),String(sorting.length-rowSlots),...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
+    const data=enc.encode([pivot.name,...settings,'views',measures.map(m=>m.view || '').join(','),'position',String(dataPosition),'totals',totalMode,'axis-sorting',String(rowSlots),String(sorting.length-rowSlots),...sorting.map(String),'subtotals',...encoded,...measures.flatMap(m=>[String(pivotMethods.indexOf(m.method)),m.name]),report].join('\0'));
     const reply=await send('wb_pivot_measures',data,source.source,source.r,source.c,
       source.r+source.height-1,source.c+source.width-1,target,r,c,bottom,right,end,last,Number(dataAxis==='column'));
     if (reply.result<0) throw new Error(reply.text);
@@ -9789,8 +9799,25 @@
       measureAxis.onchange=()=>fillPositions(placement.value);
       measureRows.replaceChildren();
       const entries=()=>Array.from(measureRows.children, row=>({
-        name:row.children[0].value, method:row.children[1].value,
+        name:row.children[0].value, method:row.children[1].value, view:row.dataset.view,
       }));
+      const displays=$('measureDisplays');
+      $('measureViews').open=saved.some(m=>m.view);
+      const modes=[['','Normal'],['row-percentage','% of row'],['column-percentage','% of column'],
+        ['total-percentage','% of grand total'],['index','Index']];
+      function syncViews(selected) {
+        displays.replaceChildren();
+        selected.forEach((entry,i)=>{
+          const label=document.createElement('label'), choice=document.createElement('select');
+          choice.id='showMeasure'+i;
+          const name=(subtotalTitle[entry.method] || entry.method)+' · '+entry.name;
+          label.append(name,choice);
+          for (const [code,title] of modes) choice.add(new Option(title,code));
+          choice.value=entry.view || '';
+          choice.onchange=()=>{measureRows.children[i].dataset.view=choice.value;};
+          displays.append(label);
+        });
+      }
       const sortBox=$('measureSortFields'), order=measureOrder(pivot);
       $('measureSorting').open=order.some(Boolean);
       sortBox.replaceChildren();
@@ -9827,6 +9854,7 @@
       }
       function sync() {
         const selected=entries();
+        syncViews(selected);
         syncSort(selected);
         const single=selected.length===1;
         measureAxis.disabled=placement.disabled=single;
@@ -9889,11 +9917,12 @@
           next.firstElementChild.focus();
         };
         field.onchange=method.onchange=sync;
+        row.dataset.view=item?.view || '';
         row.append(field,method,actions);
         measureRows.append(row);
       }
       saved.forEach(append);
-      if (saved.length===1 && !pivot.editedMeasures && available.length-Number(!!pageField.value)>1) append();
+      if (saved.length===1 && !saved[0].view && !pivot.editedMeasures && available.length-Number(!!pageField.value)>1) append();
       add.onclick=()=>{append();sync();measureRows.lastElementChild.firstElementChild.focus();};
       sync();
       $('measureForm').onsubmit=async event=>{

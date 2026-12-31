@@ -454,7 +454,13 @@ const CalcDisplay = (() => {
       }
       const rowAxis = axis(rows), columnAxis = axis(columns);
       if (multipleFields && (!rowAxis || !columnAxis)) return [];
-      const measures = values.map(field => ({ name: name(field), method: methods[attr(field, 'table', 'function')] }));
+      const measures=values.map(field=>{
+        const reference=all(field,'table','data-pilot-field-reference')[0];
+        const view=attr(reference,'table','type');
+        return {name:name(field),method:methods[attr(field,'table','function')],view:view==='none'?'':view};
+      });
+      if (measures.some(m=>m.view && !['row-percentage','column-percentage','total-percentage','index'].includes(m.view)) ||
+          (singleAxis && measures.some(m=>m.view))) return [];
       const dataLayout = savedFields.find(field => attr(field, 'table', 'is-data-layout-field') === 'true');
       const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
       const dataFields=dataAxis==='row'?rows:columns;
@@ -495,7 +501,7 @@ const CalcDisplay = (() => {
         page:pageFields[0] || null, pageFields,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
         method: measures[0].method,
-        measures: measures.length > 1 ? measures : null,
+        measures: measures.length>1 || measures[0].view ? measures : null,
         dataAxis, dataFirst, dataPosition,
       }];
     });

@@ -865,6 +865,7 @@ pub(crate) struct PivotEdit {
     // Column offset followed by the signed one-based measure index per
     // category. The first two slots on each axis preserve legacy layouts.
     pub measure_sorts: Option<(usize, Vec<i8>)>,
+    pub measure_views: Vec<&'static str>,
     pub measure_position: Option<u16>,
     pub totals: Option<PivotGrandTotals>,
     pub created: Option<CreatedPivot>,
@@ -2621,7 +2622,7 @@ impl Workbook {
         if rows.len() != (new.r2 - new.r1 + 1) as usize || rows.iter().any(|row| {
             row.len() != (new.c2 - new.c1 + 1) as usize || row.iter().any(|field| {
                 !field.is_empty() && *field != "e#VALUE!" && !field.starts_with('t')
-                    && !field.strip_prefix('n').is_some_and(|n| n.parse::<f64>().is_ok_and(f64::is_finite))
+                    && !field.strip_prefix(['n','p']).is_some_and(|n| n.parse::<f64>().is_ok_and(f64::is_finite))
             })
         }) {
             return Err("The pivot results do not match the new report dimensions.".into());
@@ -2632,8 +2633,17 @@ impl Workbook {
                     .copied().unwrap_or("");
                 if let Some(text) = field.strip_prefix('t') {
                     self.set_deferred(report.sheet, r, c, &format!("'{text}"))?;
-                } else if let Some(number) = field.strip_prefix('n') {
-                    self.set_deferred(report.sheet, r, c, number)?;
+                } else if let Some(number) = field.strip_prefix(['n','p']) {
+                    // A percentage is a typed result. Keep the raw proportion
+                    // and return to a normal number when the view is removed.
+                    if field.starts_with('p') || matches!(self.cell(report.sheet,r,c),Some(Cell::Num(_,Fmt::Percent))) {
+                        self.record(report.sheet,r,c);
+                        let fmt=if field.starts_with('p') {Fmt::Percent} else {Fmt::General};
+                        self.store(report.sheet,r,c,Some(Cell::Num(number.parse().expect("checked numeric result"),fmt)));
+                        self.pending.push((report.sheet,r,c));
+                    } else {
+                        self.set_deferred(report.sheet,r,c,number)?;
+                    }
                 } else if field == "e#VALUE!" {
                     self.set_deferred(report.sheet, r, c, "=#VALUE!")?;
                 } else if self.cell(report.sheet, r, c).is_some() {
@@ -2655,11 +2665,12 @@ impl Workbook {
         let measures = current.and_then(|edit| edit.measures.clone());
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals.clone());
         let measure_sorts = current.and_then(|edit|edit.measure_sorts.clone());
+        let measure_views=current.map(|edit|edit.measure_views.clone()).unwrap_or_default();
         let measure_position = current.and_then(|edit|edit.measure_position);
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_position, show_filter,
+            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_views, measure_position, show_filter,
             area: new, method, fields, page, page_fields, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))

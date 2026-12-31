@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Show pivot results as percentages or indexes](calc/README.md#show-pivot-percentages-and-indexes)
+  while keeping the original measure calculation.
+
 - [Set the order of pivot items](calc/README.md#refresh-hidden-and-collapsed-categories)
   on either axis with the keyboard or pointer.
 

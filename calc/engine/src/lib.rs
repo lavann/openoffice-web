@@ -884,7 +884,9 @@ pub extern "C" fn wb_info() {
                 if i!=0 {s.push(',');}
                 s.push('[');
                 json_string(&wb.pivot_field_name(key).unwrap_or_default(),&mut s);
-                s.push_str(&format!(",{method}]"));
+                s.push_str(&format!(",{method},"));
+                json_string(edit.measure_views.get(i).copied().unwrap_or(""),&mut s);
+                s.push(']');
             }
             s.push(']');
             if let Some([r,c])=&edit.measure_subtotals {
@@ -1729,9 +1731,21 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let mut subtotals=None;
         let mut sorting=None;
         let mut totals=None;
+        let mut views=Vec::new();
         let mut axes=None;
         let mut position=None;
         while let Some(method)=parts.next() {
+            if method=="views" {
+                for choice in parts.next().ok_or("Missing result display.")?.split(',') {
+                    let view=match choice {
+                        ""=>"", "row-percentage"=>"row-percentage", "column-percentage"=>"column-percentage",
+                        "total-percentage"=>"total-percentage", "index"=>"index",
+                        _=>return Err("Unsupported pivot result display.".into()),
+                    };
+                    views.push(view);
+                }
+                continue;
+            }
             if method=="axes" {
                 if axes.is_some() {return Err("Choose a single pivot layout.".into());}
                 let mut selections=[Vec::new(),Vec::new()];
@@ -1785,11 +1799,16 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
             let field=parts.next().ok_or("Missing measure heading.")?;
             measures.push((field,function));
         }
+        if !views.is_empty() && views.len()!=measures.len() {
+            return Err("Choose one result display per measure.".into());
+        }
         sync_now(&mut wb);
         let changed=ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
             area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
             &measures,across!=0,page,subtotals,sorting,axes,data)?;
-        wb.resized_pivots.get_mut(name).expect("successful pivot update").measure_position=position;
+        let updated=wb.resized_pivots.get_mut(name).expect("successful pivot update");
+        updated.measure_position=position;
+        updated.measure_views=views;
         if let Some(totals)=totals {
             let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");
             edit.totals=Some(totals);

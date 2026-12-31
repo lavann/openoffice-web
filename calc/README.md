@@ -580,6 +580,15 @@ as text until the pivot is refreshed. After refresh it reports error
 for the two variants.
 Open **Measures** to check the exact calculation.
 
+## Show pivot percentages and indexes
+
+In **Pivots → Measures**, open **Show results as**. Choose **% of row**,
+**% of column**, **% of grand total** or **Index** for each measure.
+The underlying percentage is a numeric fraction. Index multiplies the
+value by the grand total and divides by both its row and column totals.
+A zero divisor displays a value error. Choose **Normal** to restore the
+ordinary calculation.
+
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select one to eight
