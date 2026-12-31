@@ -7163,3 +7163,33 @@ fn validity_moves_with_shifted_cells_and_reuses_the_original_definition() {
     assert_eq!(xml.matches("table:content-validation-name=").count(),5);
     assert_eq!(show(&ods::load(&saved).unwrap().wb,"B3"),"4");
 }
+
+#[test]
+fn line_insertion_does_not_drop_notes_beyond_the_last_data_value() {
+    use calc_engine::workbook::LineOp;
+    let mut wb=Workbook::new();
+    wb.comment(0,1048575,3,"Last row").unwrap();
+    wb.comment(0,1,1023,"Last column").unwrap();
+    let original=ods::Original { package:ods::save(&wb),sheets:1 };
+    let mut opened=ods::load(&original.package).unwrap().wb;
+    let line=|rows|LineOp{sheet:0,rows,at:0,n:1,insert:true};
+    for book in [&mut wb,&mut opened] {
+        let history=book.history();
+        for rows in [true,false] {
+            assert!(book.edit_lines(line(rows)).unwrap_err().contains("comment"));
+            assert_eq!(book.history(),history);
+            assert!(!book.structure_changed());
+        }
+        book.comment(0,1048575,3,"").unwrap();
+        book.edit_lines(line(true)).unwrap();
+        book.undo().unwrap();
+        book.undo().unwrap();
+        assert!(book.edit_lines(line(true)).is_err());
+    }
+    let mut shifted=Workbook::new();
+    shifted.comment(0,1048574,3,"Moved to edge").unwrap();
+    let raw=ods::save(&shifted);
+    let mut copy=ods::load(&raw).unwrap().wb;
+    copy.shift_cells(ar("D1:D1"),true,true).unwrap();
+    assert!(copy.edit_lines(line(true)).is_err());
+}
