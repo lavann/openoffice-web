@@ -1741,6 +1741,9 @@ impl<'a> Ctx<'a> {
             F::Ceiling | F::Floor => Some((1, 3)),
             F::Quotient | F::MRound | F::Decimal => Some((2, 2)),
             F::Delta | F::GeStep => Some((1, 2)),
+            F::Bin2Dec | F::Oct2Dec | F::Hex2Dec => Some((1,1)),
+            F::Dec2Bin | F::Dec2Oct | F::Dec2Hex | F::Bin2Oct | F::Bin2Hex
+            | F::Oct2Bin | F::Oct2Hex | F::Hex2Bin | F::Hex2Oct => Some((1,2)),
             F::Base => Some((2, 3)),
             F::Erfc | F::Gauss | F::NormSDist | F::NormSInv => Some((1, 1)),
             F::Erf => Some((1, 2)),

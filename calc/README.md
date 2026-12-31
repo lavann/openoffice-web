@@ -441,6 +441,12 @@ Place period numbers in A1:A4. In a blank column enter
 `=DDB(2000;20;10;A1:A4)` with **Ctrl+Shift+Enter**. Each row uses its
 own period. `SLN`, `SYD`, `DB` and `VDB` can also use array inputs.
 
+## Convert a column between number bases
+
+Select an empty result cell and enter `=DEC2BIN(A1:A4;8)` with
+**Ctrl+Shift+Enter**. The four binary results keep their padding.
+`=HEX2DEC(B1:B4)` converts a column of hexadecimal text to numbers.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a

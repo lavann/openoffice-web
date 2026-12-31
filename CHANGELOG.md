@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Convert a column between number bases](calc/README.md#convert-a-column-between-number-bases)
+  using binary, decimal, octal and hexadecimal array functions.
 - [Calculate a depreciation schedule](calc/README.md#calculate-a-depreciation-schedule)
   using SLN, SYD, DB, DDB or VDB with array inputs.
 - [Return row and column numbers as arrays](calc/README.md#return-row-and-column-numbers-as-arrays)

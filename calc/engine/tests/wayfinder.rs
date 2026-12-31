@@ -7355,3 +7355,24 @@ fn depreciation_arrays_recalculate_periods_and_keep_invalid_entries_local() {
     set(&mut copy,"A1","2");
     assert_eq!(show(&copy,"C1"),"324");
 }
+
+#[test]
+fn conversion_arrays_keep_leading_zeroes_and_do_not_spread_bad_digits() {
+    let mut wb=Workbook::new();
+    for (a,x) in [("A1","7"),("A2","15"),("A3","-1"),("B1","'00101"),("B2","'201"),("B3","'1111111111")] {
+        set(&mut wb,a,x);
+    }
+    for (i,f) in ["=DEC2BIN(A1:A3;8)","=DEC2HEX(A1:A3;4)","=BIN2DEC(B1:B3)","=OCT2DEC(DEC2OCT(A1:A3))"].iter().enumerate() {
+        wb.fill_matrix(0,0,2+i as u32,f).unwrap();
+    }
+    for (a,x) in [("C1","00000111"),("C3","1111111111"),("D2","000F"),("D3","FFFFFFFFFF"),
+                  ("E1","5"),("E3","-1"),("F1","7"),("F3","-1")] {
+        assert_eq!(show(&wb,a),x,"{a}");
+    }
+    assert!(matches!(wb.value_at(0,1,4),Value::Err(_)));
+    set(&mut wb,"B2","'101");
+    assert_eq!(show(&wb,"E2"),"5");
+    let mut loaded=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut loaded,"A2","10");
+    assert_eq!(show(&loaded,"D2"),"000A");
+}
