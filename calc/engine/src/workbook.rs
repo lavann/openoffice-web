@@ -841,6 +841,9 @@ pub(crate) struct PivotGrandTotals {
     pub right: bool,
 }
 
+// Row and column axes, then the ordered list of calculations at each level.
+pub(crate) type PivotSubtotals = [Vec<Vec<&'static str>>; 2];
+
 #[derive(Clone)]
 pub(crate) struct PivotEdit {
     pub area: Area,
@@ -852,7 +855,7 @@ pub(crate) struct PivotEdit {
     pub preserve_axis_fields: bool,
     pub secondary_fields: Option<[Option<u64>; 2]>,
     pub measures: Option<(bool,Vec<(u64,u32)>)>,
-    pub measure_subtotals: Option<[Vec<&'static str>;2]>,
+    pub measure_subtotals: Option<PivotSubtotals>,
     // Column offset followed by the signed one-based measure index per
     // category. The first two slots on each axis preserve legacy layouts.
     pub measure_sorts: Option<(usize, Vec<i8>)>,

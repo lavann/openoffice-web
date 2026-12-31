@@ -7553,7 +7553,7 @@ pub(crate) fn set_pivot_pages(original:Option<&Original>,wb:&mut Workbook,name:&
 }
 
 pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,name:&str,
-    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<[Vec<&'static str>;2]>,sorting:Option<(usize, Vec<i8>)>,data:&str) -> Result<usize,String> {
+    source:Area,old:Area,new:Area,items:&[(&str,u32)],across:bool,page:Option<(&str,Option<&str>)>,subtotals:Option<crate::workbook::PivotSubtotals>,sorting:Option<(usize, Vec<i8>)>,data:&str) -> Result<usize,String> {
     if !(1..=8).contains(&items.len()) || source.sheet as usize>=wb.sheets.len()
         || source.r2>=MAX_ROW || source.c2>=MAX_COL || source.r1>=source.r2 || source.c1>source.c2 {
         return Err("Choose one to eight distinct data fields.".into());
@@ -7587,6 +7587,13 @@ pub(crate) fn set_pivot_measures(original:Option<&Original>,wb:&mut Workbook,nam
     if sorting.is_some() {edit.measure_sorts=sorting;}
     if filter.is_some() {edit.page=filter;edit.page_fields=None;}
     Ok(count)
+}
+
+pub(crate) fn subtotal_levels(value: &str) -> Result<Vec<Vec<&'static str>>, String> {
+    if value.split('|').count() > MAX_COL as usize {
+        return Err("Too many pivot subtotal levels.".into());
+    }
+    value.split('|').map(subtotal_methods).collect()
 }
 
 pub(crate) fn subtotal_methods(value:&str)->Result<Vec<&'static str>,String>{
@@ -7829,11 +7836,11 @@ fn save_measure_fields(xml:String,wb:&Workbook) -> Result<String,String> {
                 if (role=="column")==*across && edit.measure_position.map(u32::from)==Some(level) {
                     data_slot=Some(fields.len()+from-saved);
                 }
-                let first=level==0;
                 if role=="row" {rows+=1;} else {cols+=1;}
                 let mut field=Cow::Borrowed(&content[from..rd.pos()]);
-                if let Some(methods)=edit.measure_subtotals.as_ref().filter(|_|first) {
-                    field=Cow::Owned(measure_subtotal_xml(&field,&methods[usize::from(role=="column")])?);
+                if let Some(methods)=edit.measure_subtotals.as_ref()
+                    .and_then(|axes| axes[usize::from(role=="column")].get(level as usize)) {
+                    field=Cow::Owned(measure_subtotal_xml(&field,methods)?);
                 }
                 if let Some((offset,order))=&edit.measure_sorts {
                     let axis=if role=="row" {&order[..*offset]} else {&order[*offset..]};
@@ -8454,5 +8461,21 @@ mod numeric_page_tests {
             assert_eq!(selected.selected.as_deref(),Some(name));
         }
         assert!(pivot_page_selection(&wb,area,"Period",Some("9")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod subtotal_level_tests {
+    use super::subtotal_levels;
+
+    #[test]
+    fn keep_level_boundaries_and_reject_conflicting_functions() {
+        let levels = subtotal_levels("sum||max,average|auto").unwrap();
+        assert_eq!(levels[0], ["sum"]);
+        assert!(levels[1].is_empty());
+        assert_eq!(levels[2], ["max", "average"]);
+        assert_eq!(levels[3], ["auto"]);
+        assert!(subtotal_levels("max|auto,sum").is_err());
+        assert!(subtotal_levels("sum|sum,sum").is_err());
     }
 }

@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose subtotal functions at each level](calc/README.md#refresh-deeper-pivots)
+  independently on rows and columns.
+
 - [Edit measures inside deeper pivot groups](calc/README.md#refresh-deeper-pivots)
   and sort individual categories by a measure within their parent.
 
