@@ -1608,6 +1608,22 @@
         ctx.strokeStyle = referencePick ? '#933ca3' : handleDrag ? '#196247' : '#1a73e8';
         ctx.strokeRect(sx + 0.5, sy + 0.5, ex - sx, ey - sy);
       }
+      const filter=activeAutoFilter();
+      if (filter && filter[1]-1>=rr.begin && filter[1]-1<rr.end) {
+        const y=yAt(filter[1]-1);
+        for (let c=Math.max(cc.begin,filter[4][0]);c<=Math.min(cc.end-1,filter[4][1]);c++) {
+          if (W(c)<20 || yAt(filter[1])-y<14) continue;
+          const x=xAt(c+1)-15;
+          ctx.fillStyle=filter[4][2]===c?'#155e47':'#52646c';
+          ctx.fillRect(x,y+2,13,12);
+          ctx.fillStyle='#fff';
+          ctx.beginPath();
+          ctx.moveTo(x+3,y+6);
+          ctx.lineTo(x+10,y+6);
+          ctx.lineTo(x+6.5,y+10);
+          ctx.fill();
+        }
+      }
       if (showPageBreaks) {
         // Clip each pane independently so pinned and scrolling edges agree.
         ctx.save();
@@ -1858,6 +1874,7 @@
       if (value && pivotValueAt(report,r,c)) label.push('Alt+Down for source rows');
       for (const caption of subtotalLabelsAt(report,r,c,cells)) label.push('Subtotal '+caption);
     }
+    if (autoHeading(r,c)) label.push('AutoFilter heading. Alt+Down to choose a value');
     if (comment) label.push('Comment ' + comment);
     const images=anchoredImageLabels(r,c);
     for (const image of images) label.push(image);
@@ -3368,7 +3385,7 @@
       else if (c > 0 && c !== firstCol() && Math.abs(colX(c) - x) <= 4) edge = c - 1;
       else if (c === firstCol() && freezeCols && Math.abs(pinX() - x) <= 4) edge = freezeCols - 1;
     }
-    return { r: rowAt(y), c, colHead: y < headH, rowHead: x < headW, edge, x };
+    return { r: rowAt(y), c, colHead: y < headH, rowHead: x < headW, edge, x, y };
   }
 
   scroller.addEventListener('mousedown', e => {
@@ -3384,6 +3401,13 @@
     }
     const hit=frameHit(e);
     if (hit) { e.preventDefault(); frameDrag=hit; return; }
+    if (!at.rowHead && !at.colHead && autoHeading(at.r,at.c) && W(at.c)>=20 &&
+        at.x>=colX(at.c)+W(at.c)-15 && at.y<=rowY(at.r)+14) {
+      e.preventDefault();
+      select(at.r,at.c,false,false);
+      openAutoFilter();
+      return;
+    }
     if (at.edge >= 0) { resizing = { c: at.edge, x: at.x, w: W(at.edge) }; e.preventDefault(); return; }
     if (at.colHead && at.rowHead) sel = { r: 0, c: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1 };
     else if (at.colHead) sel = { r: 0, c: at.c, r2: MAX_ROW - 1, c2: at.c };
@@ -3693,6 +3717,11 @@
     }
     if (e.altKey && !ctrl && e.key==='ArrowDown' && openPivotCell(sel.r,sel.c)) {
       e.preventDefault();
+      return;
+    }
+    if (e.altKey && !ctrl && e.key==='ArrowDown' && autoHeading(sel.r,sel.c)) {
+      e.preventDefault();
+      openAutoFilter();
       return;
     }
     if (e.altKey && !ctrl && e.key==='ArrowDown') {
@@ -4819,6 +4848,114 @@
 
   // Analyse the selected rectangle or the contiguous table around the active cell.
   // Read in batches to avoid allocating a second workbook for a large selection.
+  function activeAutoFilter() {
+    return info?.gridFilters?.find(([owner,start,mask,enabled,criteria])=>
+      owner===sheet && start>0 && enabled && criteria && mask.length);
+  }
+  function autoHeading(r,c) {
+    const filter=activeAutoFilter();
+    return filter && r===filter[1]-1 && c>=filter[4][0] && c<=filter[4][1] && !info.sheets[sheet].protected;
+  }
+  async function openAutoFilter() {
+    const version=documentVersion, owner=sheet;
+    await finishEdit();
+    if (version!==documentVersion || owner!==sheet || editing) return;
+    if (info.sheets[owner].protected) return say('This worksheet is protected.',true);
+    const filter=activeAutoFilter(), range=box();
+    const single=range.r1===range.r2 && range.c1===range.c2;
+    if (filter) {
+      const current={r1:filter[1]-1,r2:filter[1]+filter[2].length-1,c1:filter[4][0],c2:filter[4][1]};
+      if (!(single && range.r1>=current.r1 && range.r1<=current.r2 && range.c1>=current.c1 && range.c1<=current.c2)
+          && Object.keys(current).some(k=>range[k]!==current[k]))
+        return say('Select the active table or clear its grid filter first.',true);
+      if (filter[4][7]?.length>1) return say('Use Analyse to edit multiple conditions.',true);
+      Object.assign(range,current);
+    } else if (single) {
+      const {text}=await call('wb_region',owner,range.r1,range.c1);
+      [range.r1,range.c1,range.r2,range.c2]=text.split('\t').map(Number);
+    }
+    const {r1,r2,c1,c2}=range;
+    if (!(r2>r1 && c2>=c1) || r2-r1>100000 || c2-c1>=1024)
+      return say('Select headings and 1 to 100,000 data rows.',true);
+    const headers=new Map();
+    await screenCells(owner,r1,c1,1,c2-c1+1,headers);
+    if (version!==documentVersion || sheet!==owner) return;
+    const dialog=$('autoDialog'), column=$('autoColumn'), values=$('autoValues');
+    const search=$('autoSearch'), status=$('autoStatus'), apply=$('autoApply');
+    $('autoRange').textContent=info.sheets[owner].name+' · '+cellLabel(r1,c1)+':'+cellLabel(r2,c2);
+    column.replaceChildren();
+    for (let c=c1;c<=c2;c++) column.add(new Option(colName(c)+' · '+(headers.get(r1*MAX_COL+c)?.text || 'Column '+colName(c)),String(c)));
+    column.value=String(single?sel.c:filter && filter[4][2]>=c1?filter[4][2]:c1);
+    let generation=0, rows=[], choices=[];
+    const valid=id=>dialog.open && version===documentVersion && sheet===owner && id===generation;
+    function list() {
+      const query=search.value.toLowerCase();
+      values.replaceChildren();
+      let total=0;
+      choices.forEach(({label},i)=>{
+        if (!label.toLowerCase().includes(query)) return;
+        if (++total<=500) values.add(new Option(label,String(i)));
+      });
+      values.selectedIndex=total?0:-1;
+      if (!query && filter && Number(column.value)===filter[4][2]) {
+        const selected=choices.findIndex(item=>item.operator===filter[4][4] && item.query===filter[4][3]);
+        if (selected>=0 && selected<500) values.value=String(selected);
+      }
+      status.textContent=total>500?'First 500 choices. Refine the search.':int(total)+' choices.';
+      apply.disabled=!total;
+    }
+    async function load() {
+      const id=++generation, c=Number(column.value), items=[], distinct=new Map();
+      search.disabled=apply.disabled=true;
+      search.value='';
+      values.replaceChildren();
+      status.textContent='Reading the column…';
+      for await (const row of readAnalysisRows(owner,{r1,r2,c1:c,c2:c},true)) {
+        if (!valid(id)) return;
+        items.push(row);
+        const cell=row[0], number=Number.isFinite(cell.number);
+        if (cell.kind===undefined || !cell.text || /[\r\n]/.test(cell.text)) continue;
+        const operator=number?'=':'text-equal', query=number?String(cell.number):cell.text;
+        const key=operator+query.toLowerCase();
+        if (!distinct.has(key)) distinct.set(key,{operator,query,label:cell.text});
+      }
+      if (!valid(id)) return;
+      rows=items;
+      choices=[{label:'All rows'},{label:'Empty',operator:'empty',query:''},
+        {label:'Not empty',operator:'!empty',query:''},...distinct.values()];
+      search.disabled=false;
+      list();
+    }
+    column.onchange=load;
+    search.oninput=list;
+    search.onkeydown=event=>{
+      if (event.key==='ArrowDown' && values.options.length) {event.preventDefault();values.focus();}
+    };
+    values.ondblclick=()=>apply.click();
+    $('autoCancel').onclick=()=>dialog.close();
+    $('autoForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || !valid(generation)) return;
+      const choice=choices[Number(values.value)], c=Number(column.value);
+      if (!choice) return;
+      dialog.close();
+      scroller.focus();
+      if (!choice.operator) {
+        if (filter) await run('Cleared grid filter',()=>send('wb_grid_filter',enc.encode(''),owner,0));
+      } else {
+        const {operator,query}=choice;
+        const match=analysisFilter([{field:0,operator,query,caseSensitive:false}],'and',[]);
+        const mask=rows.map(row=>match(row)?'1':'0').join('');
+        await run('Applied AutoFilter',()=>send('wb_grid_filter_criteria',
+          enc.encode([query,operator,false,mask].join('\n')),owner,r1+1,c1,c2,c));
+      }
+    };
+    dialog.showModal();
+    column.focus();
+    await load();
+  }
+  $('autoFilter').onclick=openAutoFilter;
+
   async function analyse(preset = null, refreshOutput = false) {
     await finishEdit();
     const version = documentVersion;

@@ -11,6 +11,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Shift local validation lists from each saved base cell for grouped entry and sheet fills. Preserve fixed rows and columns.
 - Check grouped whole and decimal entries against relative limits and formulas with nested arguments.
+- Filter a headed table by a distinct value or blank status and reopen the picker with Alt+Down.
 - Define a named local database range, keep its heading setting and select it from Navigator.
 - Find and select saved ODS database ranges in Navigator with F5.
 - Include worksheet headers and footers in a single-sheet PDF, with sheet names, page numbers and total page counts.
