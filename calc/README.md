@@ -367,6 +367,20 @@ no value. The first 100 characters of up to 5,000 comments on visible
 sheets are searchable. Repeated annotation blocks are omitted and
 Navigator warns when results are incomplete.
 
+## Download a PDF offline
+
+Open **Print**, confirm the visible cells and choose **Download PDF**.
+This creates a separate, searchable A4 document directly in the browser.
+It includes every previewed section, keeps repeated headings and starts
+each section on a new page. The original spreadsheet stays editable.
+Use **Print…** for the browser’s paper options.
+
+Direct export covers displayed cell values, grid lines and basic styles.
+It uses standard PDF fonts for Western European text. If the text needs
+a different font, the document exceeds the export limits or a cell cannot
+fit, Calc shows an error and leaves browser printing available. Drawings,
+charts, macros, formulas behind values and interactive links are omitted.
+
 ## Navigate print preview
 
 When preview has several sections, choose a worksheet and address from
