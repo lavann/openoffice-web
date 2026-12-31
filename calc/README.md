@@ -288,6 +288,13 @@ Comments travel with their cells, including notes attached to blank
 cells. A blank source without a comment clears a previous destination
 comment. Undo restores the previous contents and comments together.
 
+## Copy comments with cells
+
+Use **Ctrl+C** and **Ctrl+V** to copy a rectangle with its comments.
+You can include blank cells or select an exact multiple of the source
+to make several copies. An empty source without a comment clears an old
+comment at the matching destination. Edit any copied comment independently.
+
 ## Shift an entire array formula
 
 Use **Shift cells** to insert space above a complete array or to its left.

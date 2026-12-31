@@ -3376,6 +3376,7 @@ impl Workbook {
         trial.null_date = self.null_date;
         trial.names = self.names.clone();
         trial.name_index = self.name_index.clone();
+        trial.comments = self.comments.clone();
         trial.scoped_names = self.scoped_names.clone();
         trial.name_last_sheet = self.name_last_sheet.clone();
         trial.unsupported_names = self.unsupported_names.clone();
@@ -5499,7 +5500,9 @@ impl Workbook {
         // Use the original row offsets for formula adjustment, not their
         // positions in the condensed clipboard text.
         if let Some(rows) = selected.as_deref() {
+            let notes = trial.copied_notes(src, dst, Some(rows))?;
             trial.copy_range_rows(src, dst, Some(rows))?;
+            trial.apply_transferred_notes(notes);
             trial.finish_edit();
         } else {
             trial.copy_range(src, dst)?;
@@ -5555,6 +5558,71 @@ impl Workbook {
         Ok(text)
     }
 
+    // Copy annotations by the same source and destination row mapping as
+    // the values. A blank source note clears any previous destination note.
+    fn copied_notes(&self, src: Area, dst: Area, selected: Option<&[u32]>)
+        -> Result<FxMap<u64, CommentEdit>, String>
+    {
+        let mut changes = FxMap::default();
+        let (Some(source), Some(target)) = (self.sheets.get(src.sheet as usize), self.sheets.get(dst.sheet as usize))
+            else { return Err("No such sheet.".into()); };
+        if source.imported_notes.is_empty() && target.imported_notes.is_empty() && self.comments.is_empty() {
+            return Ok(changes);
+        }
+        let rows = selected.map_or(src.r2-src.r1+1, |v| v.len() as u32);
+        let cols = src.c2-src.c1+1;
+        let (dh,dw) = (dst.r2-dst.r1+1, dst.c2-dst.c1+1);
+        let visible = self.paste_rows(dst.sheet, dst.r1, dst.r2, rows)?;
+        let width = if dw%cols == 0 {dw} else {cols};
+        let height = visible.as_ref().map_or(if dh%rows == 0 {dh} else {rows}, |v| v.len() as u32);
+        if height == 0 {return Ok(changes);}
+        let last = visible.as_ref().map_or(dst.r1+height-1, |v|v[v.len()-1]);
+        let target = Area {r2:last.min(MAX_ROW-1), c2:(dst.c1+width-1).min(MAX_COL-1), ..dst};
+        let original = self.notes_in_transfer(src, target, visible.as_deref())?;
+        for &key in original.keys() {
+            let (r,c) = ((key&0xfffff) as u32, ((key>>20)&0xfff) as u32);
+            if (key>>32) as u16 == dst.sheet && target.contains(r,c) &&
+                visible.as_ref().is_none_or(|v| v.binary_search(&r).is_ok()) {
+                changes.insert(key,CommentEdit {text:String::new(),preserve_metadata:false,source:None});
+            }
+        }
+        let mut bytes = 0usize;
+        for (key, mut note) in original {
+            let (r,c) = ((key&0xfffff) as u32, ((key>>20)&0xfff) as u32);
+            if (key>>32) as u16 != src.sheet || !src.contains(r,c) {continue;}
+            let offset = if let Some(indices) = selected {
+                let Ok(i) = indices.binary_search(&(r-src.r1)) else {continue;};
+                i as u32
+            } else {r-src.r1};
+            if let Some(source) = &note.source {
+                let mut reader = crate::xml::Reader::new(&source.xml);
+                while let Some(event) = reader.next()? {
+                    if let crate::xml::Ev::Start { attrs, .. } = event {
+                        if crate::xml::attrs(attrs).any(|(key,_)|matches!(key, "xml:id" | "office:name" | "draw:id")) {
+                            return Err("Copy values instead of duplicating a named comment.".into());
+                        }
+                    }
+                }
+            }
+            note.preserve_metadata = note.source.is_some();
+            let length = note.text.len() + note.source.as_ref().map_or(0, |n| n.xml.len());
+            for i in (offset..height).step_by(rows as usize) {
+                let row = visible.as_ref().map_or(dst.r1+i, |v|v[i as usize]);
+                for j in ((c-src.c1)..width).step_by(cols as usize) {
+                    if row >= MAX_ROW || dst.c1+j >= MAX_COL {
+                        return Err("The copy would place a comment beyond the sheet.".into());
+                    }
+                    bytes = bytes.saturating_add(length);
+                    if bytes > 16 * 1024 * 1024 || changes.len() >= 100_000 {
+                        return Err("Choose a smaller range when copying comments.".into());
+                    }
+                    changes.insert(cell_key(dst.sheet,row,dst.c1+j),note.clone());
+                }
+            }
+        }
+        Ok(changes)
+    }
+
     pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
         let mut matrices = Vec::new();
         for block in &self.native_arrays {
@@ -5565,8 +5633,10 @@ impl Workbook {
             }
             matrices.push(a);
         }
+        let notes = self.copied_notes(src, dst, None)?;
         if matrices.is_empty() {
             self.copy_range_rows(src, dst, None)?;
+            self.apply_transferred_notes(notes);
             return Ok(self.finish_edit());
         }
         let (h, w) = (src.r2-src.r1+1, src.c2-src.c1+1);
@@ -5584,6 +5654,7 @@ impl Workbook {
         // The ordinary copy path already adjusts relative and absolute references.
         // Keep one matrix record for each translated block before recalculation.
         self.copy_range_rows(src, dst, None)?;
+        self.apply_transferred_notes(notes);
         let previous = self.native_arrays.clone();
         for row in (dst.r1..dst.r1+height).step_by(h as usize) {
             for col in (dst.c1..dst.c1+width).step_by(w as usize) {
@@ -5612,7 +5683,9 @@ impl Workbook {
         if rows.is_empty() {
             return Ok(0);
         }
+        let notes = self.copied_notes(src, dst, Some(&rows))?;
         self.copy_range_rows(src, dst, Some(&rows))?;
+        self.apply_transferred_notes(notes);
         Ok(self.finish_edit())
     }
 

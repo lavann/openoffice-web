@@ -7897,3 +7897,47 @@ fn a_note_edited_before_cut_keeps_authorship_on_a_new_sheet() {
         assert!(other.contains(text) && other.contains("Ada") && other.contains("2026-10-15"));
     }
 }
+
+#[test]
+fn copy_comments_in_independent_tiles_and_restore_empty_destinations() {
+    use calc_engine::workbook::cell_key;
+    let mut wb=Workbook::new();
+    wb.comment(0,0,0,"North").unwrap();
+    wb.comment(0,1,1,"Old").unwrap();
+    wb.copy_range(ar("A1:A2"), ar("B1:C4")).unwrap();
+    let text=|book:&Workbook,r,c| book.comments.get(&cell_key(0,r,c)).map(|e|e.text.clone()).unwrap_or_default();
+    assert_eq!(text(&wb,1,1),"");
+    assert_eq!(text(&wb,2,2),"North");
+    wb.undo().unwrap();
+    assert_eq!(text(&wb,1,1),"Old");
+    assert_eq!(text(&wb,2,2),"");
+    wb.redo().unwrap();
+    wb.comment(0,0,1,"Changed").unwrap();
+    assert_eq!(text(&wb,0,0),"North");
+    assert_eq!(text(&wb,0,2),"North");
+}
+
+#[test]
+fn copy_notes_to_filtered_rows_uses_the_visible_projection() {
+    use calc_engine::workbook::cell_key;
+    let mut wb=Workbook::new();
+    wb.comment(0,0,0,"First").unwrap();
+    wb.comment(0,1,0,"Second").unwrap();
+    wb.comment(0,4,1,"Hidden").unwrap();
+    wb.set_grid_filter(0,3,vec![true,false,true]).unwrap();
+    wb.copy_range(ar("A1:A2"),ar("B4:B6")).unwrap();
+    for (r,label) in [(3,"First"),(4,"Hidden"),(5,"Second")] {
+        assert_eq!(wb.comments[&cell_key(0,r,1)].text,label);
+    }
+}
+
+#[test]
+fn copying_an_annotation_with_an_xml_identity_stops_before_mutation() {
+    let xml=sheet_xml(r#"<table:table-row><table:table-cell><office:annotation office:name = "NoteA"><text:p>One</text:p></office:annotation></table:table-cell></table:table-row>"#);
+    let mut wb=ods::load(&package(&xml)).unwrap().wb;
+    set(&mut wb,"E5","51");
+    let history=wb.history();
+    assert!(wb.copy_range(ar("A1:A1"),ar("E5:E5")).is_err());
+    assert_eq!(wb.history(),history);
+    assert_eq!(show(&wb,"E5"),"51");
+}
