@@ -867,6 +867,7 @@
     $('unfreeze').disabled = info.sheets[sheet].protected || !(freezeRows || freezeCols);
     $('unfreeze').title = freezeRows || freezeCols
       ? 'Unfreeze ' + freezeRows + ' rows and ' + freezeCols + ' columns' : 'No frozen panes on this sheet';
+    $('columnOutlines').hidden=!info.columnOutlines.some(g=>g[0]===sheet);
     $('sizeColumns').disabled = $('hideColumns').disabled = $('showColumns').disabled = info.sheets[sheet].protected;
     $('rowOutlines').disabled = info.sheets[sheet].protected;
     $('editMeasures').hidden = $('editPages').hidden = !pivots.length;
@@ -10055,6 +10056,52 @@
     return [...result].sort((a,b)=>a[0]-b[0]);
   }
 
+  $('columnOutlines').onclick=async()=>{
+    const owner=sheet, version=documentVersion;
+    await finishEdit();
+    if (editing || owner!==sheet || version!==documentVersion) return;
+    const dialog=$('columnOutlineDialog'), list=$('columnOutlineList'), status=$('columnOutlineStatus');
+    const locked=info.sheets[owner].protected;
+    const groups=()=>info.columnOutlines.filter(g=>g[0]===owner).sort((a,b)=>a[2]-b[2] || a[4]-b[4]);
+    const valid=()=>dialog.open && owner===sheet && version===documentVersion;
+    let busy=false;
+    async function change(action,message,focus) {
+      if (busy || locked || !valid()) return;
+      busy=true;
+      try {
+        const result=await action();
+        if (!valid()) return;
+        if (result.result<0) { status.textContent=result.text; return; }
+        await refresh();
+        if (!valid()) return;
+        if (!W(sel.c)) select(sel.r,visibleColumn(sel.c,1),false,true);
+        render();
+        status.textContent=message;
+        say(message);
+        (focus?.() || dialog.querySelector('button')).focus();
+      } finally {busy=false;}
+    }
+    function render() {
+      list.replaceChildren(...groups().map(([,id,start,end,level,collapsed])=>{
+        const item=document.createElement('li'), toggle=document.createElement('button');
+        item.style.paddingInlineStart=Math.min(48,(level-1)*16)+'px';
+        const range=colName(start)+(end>start+1?'–'+colName(end-1):'');
+        toggle.type='button';
+        toggle.dataset.group=id;
+        toggle.disabled=locked;
+        toggle.setAttribute('aria-expanded',String(!collapsed));
+        toggle.textContent=(collapsed?'Expand':'Collapse')+' columns '+range;
+        toggle.onclick=()=>change(()=>call('wb_set_column_outline',owner,id,Number(!collapsed)),
+          (collapsed?'Expanded':'Collapsed')+' columns '+range+'.',
+          ()=>list.querySelector('[data-group="'+id+'"]'));
+        item.append(toggle);
+        return item;
+      }));
+    }
+    status.textContent=locked?'This worksheet is protected.':'';
+    render();
+    dialog.showModal();
+  };
   async function sizeColumns(column,automatic=false,report=null) {
     await finishEdit();
     if (editing || info.sheets[sheet].protected) return;

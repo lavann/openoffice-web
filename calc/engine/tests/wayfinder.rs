@@ -8918,3 +8918,30 @@ fn filled_formula_must_belong_to_current_named_list_and_not_itself() {
     w.set_range_name("Allowed",Some(Area{sheet:1,..ar("A1:A2")})).unwrap();
     assert!(w.fill_sheets(ar("A1:A1"),&[1],false,false).is_err());
 }
+
+#[test]
+fn open_column_groups_keep_nested_detail_and_survive_edit_history() {
+    use calc_engine::workbook::LineOp;
+    let bytes=package(&sheet_xml(r#"<table:table-column/><table:table-column-group><table:table-column/>
+        <table:table-column-group table:display="false"><table:table-column table:number-columns-repeated="2" table:visibility="collapse"/></table:table-column-group>
+        <table:table-column table:number-columns-repeated="3"/></table:table-column-group>
+        <table:table-column table:visibility="collapse"/><table:table-row><table:table-cell/></table:table-row>"#));
+    let mut wb=ods::load(&bytes).unwrap().wb;
+    let source=ods::Original{package:bytes,sheets:1};
+    let text=|w:&mut Workbook|String::from_utf8(zip::Zip::open(&ods::save_patched(w,&source).unwrap())
+        .unwrap().read("content.xml",100000).unwrap().unwrap()).unwrap();
+    wb.set_column_outline(0,0,true).unwrap();
+    assert_eq!(text(&mut wb).matches("table:display=\"false\"").count(),2);
+    wb.undo().unwrap();
+    assert_eq!(text(&mut wb).matches("table:display=\"false\"").count(),1);
+    wb.redo().unwrap();
+    wb.set_column_outline(0,0,false).unwrap();
+    wb.set_column_outline(0,1,false).unwrap();
+    assert_eq!(text(&mut wb).matches("table:visibility=\"collapse\"").count(),1);
+    wb.edit_lines(LineOp{sheet:0,rows:false,at:0,n:1,insert:true}).unwrap();
+    wb.undo().unwrap();
+    assert_eq!(text(&mut wb).matches("table:visibility=\"collapse\"").count(),1);
+    assert!(wb.set_column_outline(0,42,true).is_err());
+    wb.sheets[0].protected=true;
+    assert!(wb.set_column_outline(0,0,true).is_err());
+}

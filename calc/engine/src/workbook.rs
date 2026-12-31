@@ -1179,6 +1179,7 @@ enum Step {
     Outline { sheet: u16, index: u32, collapsed: bool },
     OutlineGroups { groups: Vec<RowOutline>, visibility: Option<Vec<RowVisibility>> },
     ArrayCells { changes: Vec<Change>, before: Vec<NativeArray> },
+    ColumnGroups(Vec<RowOutline>),
     Visibility(Vec<RowVisibility>),
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
@@ -1210,7 +1211,7 @@ enum Step {
     Height { key: (u16, u32), before: Option<u32> },
     // Rows or columns inserted or deleted. To reverse: do the opposite, put back what it
     // destroyed or rewrote (`restore`), and restore the record of edited cells.
-    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>>, extra_print_areas: BTreeMap<u16,Vec<Area>> },
+    Lines { op: LineOp, arrays: Vec<NativeArray>, restore: Vec<Change>, edited: FxMap<u64, ()>, styles: FxMap<u64, Option<u64>>, comments: FxMap<u64, CommentEdit>, widths: FxMap<(u16, u32), u32>, column_visibility: FxMap<(u16,u32),bool>, validations: FxMap<u64, Rc<ValidationRule>>, visibility: Vec<RowVisibility>, filters: FxMap<u16, GridFilter>, heights: FxMap<(u16, u32), u32>, pivots: FxMap<String, PivotEdit>, charts: FxMap<String, ChartChanges>, subtotals: Vec<SubtotalSettings>, outlines: Vec<RowOutline>, outputs: Vec<FilterOutput>, pictures:BTreeMap<u64,Picture>, merge_edits: Vec<(Area, bool)>, print_areas: BTreeMap<u16, Option<Area>>, extra_print_areas: BTreeMap<u16,Vec<Area>>, column_groups:Vec<RowOutline> },
 }
 
 // Most source cells have only one dependent. Store that ID inline instead of
@@ -1437,6 +1438,7 @@ pub struct Workbook {
     pub widths: FxMap<(u16, u32), u32>,
     pub heights: FxMap<(u16, u32), u32>,
     pub row_visibility: Vec<RowVisibility>,
+    pub(crate) column_outlines: Vec<RowOutline>,
     pub(crate) row_outlines: Vec<RowOutline>,
     pub(crate) native_arrays: Vec<NativeArray>,
     pub grid_filters: FxMap<u16, GridFilter>,
@@ -1583,6 +1585,7 @@ impl Workbook {
             widths: FxMap::default(),
             heights: FxMap::default(),
             row_visibility: Vec::new(),
+            column_outlines: Vec::new(),
             row_outlines: Vec::new(),
             native_arrays: Vec::new(),
             grid_filters: FxMap::default(),
@@ -4750,6 +4753,42 @@ impl Workbook {
         Ok(0)
     }
 
+    // Manual hides are independent of an outline. Any collapsed ancestor
+    // takes precedence. Expanding an imported group must undo its saved hide.
+    pub(crate) fn column_display(&self)->FxMap<(u16,u32),bool> {
+        let mut visible=self.column_visibility.clone();
+        for group in &self.column_outlines {
+            if group.collapsed && !group.removed {
+                for col in group.start..group.end {visible.insert((group.sheet,col),true);}
+            } else if group.saved_collapsed {
+                for col in group.start..group.end {visible.entry((group.sheet,col)).or_insert(false);}
+            }
+        }
+        visible
+    }
+
+    fn remember_columns(&mut self,previous:Vec<RowOutline>) {
+        self.undo.push(Step::ColumnGroups(previous));
+        self.redo.clear();
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+    }
+
+    pub fn set_column_outline(&mut self,sheet:u16,index:u32,collapsed:bool)->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        let previous=self.column_outlines.clone();
+        let group=self.column_outlines.iter_mut().find(|g|g.sheet==sheet && g.index==index && !g.removed)
+            .ok_or("This column group is no longer available.")?;
+        if group.collapsed==collapsed {return Ok(0);}
+        group.collapsed=collapsed;
+        if collapsed && self.column_outlines.iter().filter(|g|g.sheet==sheet && g.collapsed && !g.removed)
+            .any(|g|g.start==0 && g.end>=MAX_COL) {
+            self.column_outlines=previous;
+            return Err("Keep at least one column visible.".into());
+        }
+        self.remember_columns(previous);
+        Ok(0)
+    }
+
     pub fn set_column_visibility(&mut self,sheet:u16,start:u32,last:u32,hidden:bool)->Result<usize,String>{
         if last<start || last>=MAX_COL {return Err("Choose columns inside the worksheet.".into());}
         self.check_editable(sheet,0,start)?;
@@ -4989,6 +5028,10 @@ impl Workbook {
                 let inverse = self.apply(changes);
                 (Step::FilterOutput { changes: inverse, before: previous }, self.recalc())
             }
+            Step::ColumnGroups(before) => {
+                let previous=std::mem::replace(&mut self.column_outlines,before);
+                (Step::ColumnGroups(previous),0)
+            }
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
@@ -5211,7 +5254,7 @@ impl Workbook {
                 let inverse = self.apply(cells);
                 (Step::Pivot { name, before: previous, cells: inverse }, self.recalc())
             }
-            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas } => {
+            Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups } => {
                 let current_comments = self.comments.clone();
                 let current_columns = self.column_visibility.clone();
                 let current_widths = self.widths.clone();
@@ -5227,6 +5270,7 @@ impl Workbook {
                 let current_merges = self.merge_edits.clone();
                 let current_arrays = self.native_arrays.clone();
                 let current_print_areas = self.print_areas.clone();
+                let current_column_groups=self.column_outlines.clone();
                 let current_extra=std::mem::take(&mut self.extra_print_areas);
                 let current_outputs = self.filter_outputs.clone();
                 let back = op.inverse();
@@ -5250,6 +5294,7 @@ impl Workbook {
                 self.merge_edits = merge_edits;
                 self.native_arrays = arrays;
                 self.print_areas = print_areas;
+                self.column_outlines=column_groups;
                 self.extra_print_areas=extra_print_areas;
                 self.filter_outputs = outputs;
                 if direction < 0 {
@@ -5257,7 +5302,7 @@ impl Workbook {
                 } else {
                     self.line_ops.push(back);
                 }
-                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas, extra_print_areas:current_extra }, self.recalc_moved())
+                (Step::Lines { op: back, arrays: current_arrays, restore: again, edited: now.0, styles: now.1, comments: current_comments, widths: current_widths, column_visibility: current_columns, validations: current_validations, visibility: current_visibility, filters: current_filters, heights: current_heights, pivots: current_pivots, charts: current_charts, subtotals: current_subtotals, outlines: current_outlines, outputs: current_outputs, pictures:current_pictures, merge_edits: current_merges, print_areas: current_print_areas, extra_print_areas:current_extra, column_groups:current_column_groups }, self.recalc_moved())
             }
         }
     }
@@ -5525,6 +5570,7 @@ impl Workbook {
         let merge_edits = self.merge_edits.clone();
         let arrays = self.native_arrays.clone();
         let print_areas = self.print_areas.clone();
+        let column_groups=self.column_outlines.clone();
         let extra_print_areas=self.extra_print_areas.clone();
         let restore = self.do_lines(op);
         // Reuse the preceding cell's rule after translating list references.
@@ -5545,7 +5591,7 @@ impl Workbook {
         if self.tracking {
             self.line_ops.push(op);
         }
-        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas }
+        Step::Lines { op, arrays, restore, edited, styles, comments, widths, column_visibility, validations, visibility, filters, heights, pivots, charts, subtotals, outlines, outputs, pictures, merge_edits, print_areas, extra_print_areas, column_groups }
     }
 
     // Carries out a row or column operation and returns what is needed to reverse it:
@@ -5769,6 +5815,12 @@ impl Workbook {
             });
         }
         if !op.rows {
+            self.column_outlines.retain_mut(|group| {
+                if group.sheet!=op.sheet {return true;}
+                let Some((start,end))=op.span(group.start,group.end-1) else {return false;};
+                (group.start,group.end)=(start,end+1);
+                true
+            });
             self.column_visibility = std::mem::take(&mut self.column_visibility).into_iter().filter_map(|((sheet,col),hidden)| {
                 let moved=if sheet==op.sheet {op.index(col)?} else {col};
                 Some(((sheet,moved),hidden))

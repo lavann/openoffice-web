@@ -76,7 +76,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Structure | Set row height and column width | `index.html#resizeRow` | `RowHeight` `ColumnWidth` |
 | P | Structure | Fit to measured text with browser font metrics | `index.html#sizeFit` | `SetOptimalRowHeight` `SetOptimalColumnWidth` |
 | S | Structure | Hide or restore selected rows and columns | `index.html#hideRows` | `HideRow` `ShowRow` `HideColumn` `ShowColumn` |
-| P | Structure | Row outlines, including collapse and expand | `index.html#rowOutlines` | `Group` `Ungroup` `HideDetail` `ShowDetail` |
+| P | Structure | Row grouping and removal | `index.html#rowOutlines` | `Group` `Ungroup` |
+| P | Structure | Toggle row and imported column groups. Grid-edge controls remain. | `index.html#columnOutlines` | `HideDetail` `ShowDetail` |
 | S | View | Freeze rows and columns at the selected cell or unfreeze | `index.html#freeze` | `FreezePanes` |
 | S | View | Change magnification including fit to selection | `index.html#zoomPercent` | `Zoom` `ZoomIn` `ZoomOut` |
 | S | View | Show expressions on unprotected sheets | `index.html#showFormulas` | `ToggleFormula` |

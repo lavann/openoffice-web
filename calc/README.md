@@ -490,6 +490,14 @@ limits. Choose **Values only** to keep a calculated result instead.
 Source arrays, merged cells and filtered rows are
 excluded. This action leaves comments and style assignments in place.
 
+## Expand and collapse column groups
+
+In a workbook with column groups, open **Columns & panes → Outlines**.
+Expand or collapse a labelled group. Expanding a parent keeps its
+collapsed child folded. Formulas still include the hidden columns.
+The controls support undo, redo, print preview and ODS reopening.
+On protected sheets you can inspect groups without changing them.
+
 ## Group rows from summary formulas
 
 Select the data and its totals together and choose **Rows → Row outlines
