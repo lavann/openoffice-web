@@ -363,7 +363,12 @@
   }
 
   const sheetViews = new Map();
-  let formulaView = false;
+  let formulaView = false, highlightValues = false;
+  function highlightStatus() {
+    if (!highlightValues) return 'Value highlighting off.';
+    return info.sheets[sheet].protected ? 'Value highlighting is unavailable on protected sheets.'
+      : 'Value highlighting on. Numbers blue, formulas green, text black.';
+  }
   function displayExpressions(enabled) {
     formulaView = enabled;
     $('viewOptions').textContent = enabled ? 'Formulas…' : 'View…';
@@ -385,6 +390,7 @@
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
+    $('highlightValues').checked = highlightValues;
     $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
@@ -393,6 +399,8 @@
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    const highlightChanged=highlightValues!==$('highlightValues').checked;
+    highlightValues=$('highlightValues').checked;
     extraSpeech = $('extraSpeech').checked;
     displayExpressions($('showFormulas').checked);
     if (grid !== info.showGrid || zeros !== info.showZeros) {
@@ -400,6 +408,7 @@
       await refresh();
       say('Workbook display updated.');
     }
+    if (highlightChanged) say(highlightStatus());
     scroller.focus();
   };
   let magnification = 1;
@@ -1030,7 +1039,7 @@
     return lines;
   }
 
-  function paintCell(x, y, cw, ch, appearance, cell, shaded, active) {
+  function paintCell(x, y, cw, ch, appearance, cell, shaded, active, highlight) {
     ctx.fillStyle = appearance.background && appearance.background !== 'transparent' ? appearance.background : '#fff';
     ctx.fillRect(x, y, cw, ch);
     if (shaded) {
@@ -1057,7 +1066,7 @@
     const fontStyle = styledFont ? `${appearance.slant || 'normal'} ${appearance.weight || 'normal'}` : 'normal normal';
     let fontSize = appearance.size || 13;
     ctx.font = styledFont ? `${fontStyle} ${fontSize}px ${family}` : FONT;
-    ctx.fillStyle = formatted?.foreground || appearance.foreground || (kind === 'e' ? '#b3261e' : '#1f1f1f');
+    ctx.fillStyle = highlight || formatted?.foreground || appearance.foreground || (kind === 'e' ? '#b3261e' : '#1f1f1f');
     ctx.textBaseline = 'middle';
     const align = appearance.align || (kind === 'n' ? 'right' : kind === 't' ? 'left' : 'center');
     ctx.textAlign = align;
@@ -1129,7 +1138,7 @@
     const ranged = !!referencePick || !!handleDrag || selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
-    const expressions = formulaView && !info.sheets[sheet].protected ? new Map() : null;
+    const expressions = (formulaView || highlightValues) && !info.sheets[sheet].protected ? new Map() : null;
     const fullText = !!display?.hasTextConditions || !!display?.hasFittedCells || markInvalid;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
@@ -1204,9 +1213,11 @@
             ? { ...cell, text: appearance.wrap ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
               : cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
           const expression = expressions?.get(key);
-          if (expression) {
-            paintCell(x, y, width, height, {...appearance,align:'left'}, {kind:'t',text:expression,raw:''}, shaded, active);
-          } else paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
+          const highlight = highlightValues && expressions
+            ? (expression ? '#008000' : cell?.kind === 'n' ? '#0000ff' : '#000000') : null;
+          if (formulaView && expression) {
+            paintCell(x, y, width, height, {...appearance,align:'left'}, {kind:'t',text:expression,raw:''}, shaded, active, highlight);
+          } else paintCell(x, y, width, height, appearance, paintedCell, shaded, active, highlight);
           if (active) activeOutline = [x, y, width, height];
           if (appearance.borderTop) borders.push([appearance.borderTop, x, y, x + width, y]);
           if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
@@ -2708,6 +2719,13 @@
       inspectCell();
       return;
     }
+    if (ctrl && !e.altKey && !e.shiftKey && e.key === 'F8') {
+      e.preventDefault();
+      highlightValues=!highlightValues;
+      requestDraw();
+      say(highlightStatus());
+      return;
+    }
     if (ctrl && !e.altKey && !e.shiftKey && (e.key === '\x60' || e.code === 'Backquote')) {
       e.preventDefault();
       displayExpressions(!formulaView);
@@ -3321,6 +3339,7 @@
 
   async function reset(name) {
     sheetViews.clear();
+    highlightValues=false;
     displayExpressions(false);
     if (!traceBar.hidden) traceHide();
     zoomSheet(100, false);
