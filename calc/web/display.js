@@ -117,6 +117,8 @@ const CalcDisplay = (() => {
         if (underline || lineType==='none') props.underline=underline!=='none' && lineType!=='none';
         if (strike) props.strike = strike !== 'none';
       } else if (is(part, 'style', 'paragraph-properties')) {
+        const indent=measure(attr(part,'fo','margin-left'));
+        if (Number.isFinite(indent)) props.indent=Math.max(0,indent);
         const align = attr(part, 'fo', 'text-align');
         if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
       } else if (is(part, 'style', 'map')) {

@@ -267,10 +267,20 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       set(cell(), 'fo:border', patch.border === 'all' ? '0.75pt solid ' + patch.edge : 'none');
       if (patch.border === 'bottom') set(cell(), 'fo:border-bottom', '0.75pt solid ' + patch.edge);
     }
+    if (patch.indentStep) {
+      // Work in points so repeated steps avoid accumulating pixel rounding.
+      const original=resolve('table-cell',base)?.indent || 0;
+      const points=Math.max(0,Math.min(900,Math.round(original*75)/100+10*patch.indentStep));
+      set(part('paragraph-properties'),'fo:margin-left',points+'pt');
+    }
     if (patch.align) {
       set(cell(), 'style:text-align-source', patch.align === 'auto' ? 'value-type' : 'fix');
       if (patch.align === 'auto') part('paragraph-properties').removeAttributeNS(ns.fo, 'text-align');
-      else set(part('paragraph-properties'), 'fo:text-align', patch.align);
+      else {
+        // OpenOffice reads the ODF logical values for cell paragraphs.
+        const alignment=({left:'start',right:'end'})[patch.align] || patch.align;
+        set(part('paragraph-properties'),'fo:text-align',alignment);
+      }
     }
     if (patch.vertical) set(cell(), 'style:vertical-align', patch.vertical);
     if ('rotation' in patch) set(cell(), 'style:rotation-angle', (Number(patch.rotation) + 360) % 360);

@@ -65,6 +65,18 @@
         <button id="formatCells" type="button" title="Format cells (Ctrl+1)">Cells…</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="alignmentTools" id="alignmentCard">
+      <span class="tool-label" id="alignmentTools">Alignment</span>
+      <div class="tool-row">
+        <button id="alignLeft" type="button" aria-pressed="false">Left</button>
+        <button id="alignCentre" type="button" aria-pressed="false">Centre</button>
+        <button id="alignRight" type="button" aria-pressed="false">Right</button>
+      </div>
+      <div class="tool-row">
+        <button id="indentLess" type="button" aria-label="Decrease indent" title="Decrease indent">← Indent</button>
+        <button id="indentMore" type="button" aria-label="Increase indent" title="Increase indent">Indent →</button>
+      </div>
+    </div>
     <div class="tool-card two-up" role="group" aria-labelledby="cellsTools">
       <div class="format-heading cell-heading"><span class="tool-label" id="cellsTools">Cells</span>
         <button id="reviewInvalid" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+V" aria-label="Review invalid data" title="Review invalid data (Ctrl+Alt+V)">

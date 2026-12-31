@@ -539,7 +539,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #validationAdviceMessage { white-space: pre-wrap; }
 
 #quickFont { width: 114px; }
-#formatCard button[aria-pressed="true"] { background: #d5eddf; color: #134f3a; border-color: #94c4ad; }
+:is(#formatCard,#alignmentCard) button[aria-pressed="true"] { background: #d5eddf; color: #134f3a; border-color: #94c4ad; }
 .swatch { position: relative; display: grid; place-content: center; padding: 0 6px 4px; min-width: 28px; border: 1px solid #dfe6e2; border-radius: 5px; }
 .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 19px 3px 2px; border: none; background: transparent; cursor: pointer; }
 .swatch input::-webkit-color-swatch-wrapper { padding: 0; }

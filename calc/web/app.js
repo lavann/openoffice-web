@@ -1414,17 +1414,18 @@
     const wrapped = kind === 't' && appearance.wrap;
     const fit = appearance.shrinkToFit && !wrapped && !appearance.rotation && !shown.includes('\n');
     const inset = wrapped ? 2 : 5;
+    const indent=align==='left'?Math.min(Math.max(0,cw-inset),appearance.indent || 0):0;
     if (fit) {
-      const width = ctx.measureText(shown).width, available = Math.max(1, cw - inset * 2);
+      const width = ctx.measureText(shown).width, available = Math.max(1, cw - inset * 2 - indent);
       if (width > available) {
         fontSize = Math.max(1, fontSize * (available / width));
         ctx.font = `${fontStyle} ${fontSize}px ${family}`;
       }
     }
-    if (kind === 'n' && ctx.measureText(shown).width > cw - 8) shown = '###';
-    const tx = align === 'left' ? x + inset : align === 'right' ? x + cw - inset : x + cw / 2;
+    if (kind === 'n' && ctx.measureText(shown).width > cw - 8 - indent) shown = '###';
+    const tx = align === 'left' ? x + inset + indent : align === 'right' ? x + cw - inset : x + cw / 2;
     const step = Math.ceil(fontSize * 1.18);
-    const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
+    const lines = wrapped ? wrapCellLines(shown, Math.max(1, cw - 2 * inset - indent), Math.max(1, Math.ceil((ch - 4) / step))) : [shown];
     const textHeight = lines.length * step;
     const vertical = appearance.vertical || (wrapped || fit ? 'bottom' : 'middle');
     const firstY = vertical === 'top' ? y + 2 + step / 2
@@ -6852,10 +6853,25 @@
     if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(value))) el.add(new Option(String(value)));
     el.value = value;
   }
+  const alignmentButtons={alignLeft:'left',alignCentre:'center',alignRight:'right'};
+  for (const [id,align] of Object.entries(alignmentButtons)) {
+    $(id).onclick=async()=>{
+      if (await applyFormat({align})) scroller.focus();
+    };
+  }
+  for (const [id,indentStep] of [['indentLess',-1],['indentMore',1]]) {
+    $(id).onclick=async()=>{
+      if (await applyFormat({align:'left',indentStep})) scroller.focus();
+    };
+  }
   function syncFormat() {
     const f = currentFormat();
     for (const key of ['Font', 'Size', 'Ink', 'Fill']) chooseField($('quick' + key), f[key.toLowerCase()]);
     for (const key of ['Bold', 'Italic', 'Underline']) $('quick' + key).setAttribute('aria-pressed', f[key.toLowerCase()]);
+    for (const [id,align] of Object.entries(alignmentButtons))
+      $(id).setAttribute('aria-pressed',String(f.align===align));
+    for (const button of $('alignmentCard').querySelectorAll('button'))
+      button.disabled=info.sheets[sheet].protected;
     for (const el of $('formatCard').querySelectorAll('input, button, select')) el.disabled = info.sheets[sheet].protected;
   }
   let paintSource=null;
