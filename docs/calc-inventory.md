@@ -10,9 +10,9 @@ The original 80 examples cover important journeys. They do not cover every menu,
 
 | State | Commands | How to read the result |
 | --- | ---: | --- |
-| S | 85 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| S | 86 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
 | P | 125 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 416 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| M | 415 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -148,7 +148,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | View | Show or hide row numbers and column letters for this workbook session | `index.html#showHeaders` | `ViewRowColumnHeaders` |
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `InputLineVisible` |
 | S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `StatusBarVisible` |
-| M | View | Visibility and window layout controls | — | `FullScreen` `NormalViewMode` `Repaint` `SplitWindow` |
+| S | View | Enter full screen and return to the previous layout where the browser allows it | `app.js#toggleFullView` | `FullScreen` |
+| M | View | Visibility and window layout controls | — | `NormalViewMode` `Repaint` `SplitWindow` |
 | P | View | Search sheets, workbook names, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
 | P | Print | Edit, remove and reorder local A1 rectangles. Repeat rows and columns remain. | `index.html#printEdit` | `EditPrintArea` |

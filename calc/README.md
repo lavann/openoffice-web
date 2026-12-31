@@ -342,6 +342,14 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Work in full screen
+
+Choose **View → Full screen** to hide the toolbar. Use the **Exit full
+screen** button beside the sheet tabs or press Esc to restore it. From
+the grid, Ctrl+Shift+J also toggles this view in browsers that pass the
+shortcut through. The browser controls availability. Full screen does
+not change the workbook or its print layout.
+
 ## Find a worksheet or range
 
 Press **F5** from the grid or choose **Sheets → Navigator**. Search for a

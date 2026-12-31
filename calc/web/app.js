@@ -550,9 +550,42 @@
   }
   $('tabViewOptions').onclick=()=>$('viewOptions').click();
   const viewDialog = $('viewDialog');
+  const inFullView=()=>document.fullscreenElement===document.documentElement;
+  function fullViewControls() {
+    const active=inFullView();
+    $('leaveFull').hidden=!active;
+    $('fullView').textContent=active?'Exit full screen':'Full screen';
+    $('fullView').disabled=!active && !document.fullscreenEnabled;
+    $('fullNote').textContent=active?'Use Esc or Exit full screen to restore the toolbar.':
+      document.fullscreenEnabled?'Hide the toolbar and give the sheet more room. Press Esc to leave full screen.':
+      'This browser does not allow full screen here.';
+  }
+  async function toggleFullView() {
+    if (editing || !info) return;
+    if (viewDialog.open) viewDialog.close();
+    try {
+      if (inFullView()) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      say('The browser could not switch full screen. Check your browser settings.',true);
+    }
+    fullViewControls();
+    if (!editing && (document.activeElement===document.body || document.activeElement===$('leaveFull'))) scroller.focus();
+  }
+  $('fullView').onclick=$('leaveFull').onclick=toggleFullView;
+  document.addEventListener('fullscreenchange',()=>{
+    fullViewControls();
+    if (info) {
+      layout();
+      ensureVisible(sel.r,sel.c);
+      // A late browser event must not pull focus out of a new edit.
+      if (!editing && document.activeElement===document.body && !document.querySelector('dialog[open]')) scroller.focus();
+    }
+  });
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
+    fullViewControls();
     const hasStatus=$('tabViewOptions').hidden;
     $('visibleBars').value=$('fbar').hidden ? (hasStatus?'status':'none') : (hasStatus?'both':'formula');
     $('showHeaders').checked = !!headH;
@@ -3430,6 +3463,11 @@
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase()==='j') {
+      e.preventDefault();
+      toggleFullView();
+      return;
+    }
     if (e.key==='F5' && !ctrl && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       openNavigator();
@@ -3480,7 +3518,7 @@
     }
     if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
       e.preventDefault();
-      const regions = [scroller, $('tabs').querySelector('.active'), $('new'), !$('fbar').hidden && nameBox].filter(Boolean);
+      const regions = [scroller, $('tabs').querySelector('.active'), inFullView() ? $('leaveFull') : $('new'), !$('fbar').hidden && nameBox].filter(Boolean);
       const current = el?.closest('#tabs') ? 1 : el?.closest('#toolStrip') ? 2 : regions.indexOf(el);
       regions[(current + (e.shiftKey ? -1 : 1) + regions.length) % regions.length].focus();
       return;
