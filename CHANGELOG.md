@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Insert special characters](calc/README.md#insert-special-characters)
+  by name or Unicode code point, including spacing and direction marks.
+  Narrow screens keep a separate line for formula entry.
 - [Pick text from the current column](calc/README.md#choose-text-already-in-a-column)
   with Alt+Down in a blank cell, with search and one-step undo.
 - [Choose which fields to keep](calc/README.md#choose-field-types) when

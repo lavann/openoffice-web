@@ -960,6 +960,15 @@ select an existing reference in the formula bar and drag a replacement.
 The purple outline shows the current operand. Your formula stays in its
 original cell. Escape discards the draft.
 
+## Insert special characters
+
+Choose **Ω** on the formula bar. Pick a symbol, space, hyphen or direction
+mark, or enter a hexadecimal Unicode value such as **U+03C0** for π.
+The code point identifies the character even when it has no visible glyph.
+Choose **Insert** to replace selected text or add the character at the
+cursor. From the grid it appends to the active cell. Check the draft and
+press Enter to commit or Escape to discard it. Normal input rules apply.
+
 ## Focus the address or formula bar
 
 From the grid, press **Ctrl+Shift+F5** to select the name box. Type
