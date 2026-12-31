@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Rank a range with ties](calc/README.md#rank-a-range-with-ties)
+  in ascending, descending or mixed order using an array formula.
 - [Convert a column between number bases](calc/README.md#convert-a-column-between-number-bases)
   using binary, decimal, octal and hexadecimal array functions.
 - [Calculate a depreciation schedule](calc/README.md#calculate-a-depreciation-schedule)

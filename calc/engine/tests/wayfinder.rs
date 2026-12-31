@@ -7376,3 +7376,26 @@ fn conversion_arrays_keep_leading_zeroes_and_do_not_spread_bad_digits() {
     set(&mut loaded,"A2","10");
     assert_eq!(show(&loaded,"D2"),"000A");
 }
+
+#[test]
+fn rank_arrays_share_ties_and_support_per_row_order_and_missing_keys() {
+    let mut book=Workbook::new();
+    for (i,value) in ["50","30","30","40","-10"].iter().enumerate() {
+        book.set_input(0,i as u32,0,value).unwrap();
+        book.set_input(0,i as u32,1,if i%2==0 {"1"} else {"0"}).unwrap();
+    }
+    set(&mut book,"A6","35");
+    book.fill_matrix(0,0,2,"=RANK(A1:A6;A1:A5)").unwrap();
+    book.fill_matrix(0,0,3,"=RANK(A1:A5;A1:A5;B1:B5)").unwrap();
+    for (a,v) in [("C1","1"),("C2","3"),("C3","3"),("C5","5"),("C6","#N/A"),("D1","5"),("D2","3"),("D3","2"),("D5","1")] {
+        assert_eq!(show(&book,a),v,"{a}");
+    }
+    set(&mut book,"A2","70");
+    assert_eq!(show(&book,"C2"),"1");
+    assert_eq!(show(&book,"C3"),"4");
+    book.undo().unwrap();
+    assert_eq!(show(&book,"C2"),"3");
+    let mut saved=ods::load(&ods::save(&book)).unwrap().wb;
+    set(&mut saved,"B2","1");
+    assert_eq!(show(&saved,"D2"),"2");
+}

@@ -1693,6 +1693,7 @@ impl<'a> Ctx<'a> {
         match expr {
             Expr::Ref(_) | Expr::Range(..) | Expr::RangeOp(..) | Expr::Name(_)
             | Expr::Func(F::Row | F::Column, _)
+            | Expr::Func(F::Rank, _)
             | Expr::Func(F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank, _)
             | Expr::Func(F::If | F::Choose | F::Index | F::Indirect | F::Offset | F::CountIf | F::SumIf |
                 F::AverageIf | F::CountIfs | F::SumIfs | F::AverageIfs, _) => true,
@@ -1890,6 +1891,9 @@ impl<'a> Ctx<'a> {
                     return Ok(vec![(area.c1..=area.c2).map(|c|Value::Num(f64::from(c)+1.0)).collect()]);
                 }
             }
+            if *function==F::Rank {
+                return self.native_ranks(args);
+            }
             if matches!(function,F::Large | F::Small | F::Quartile | F::Percentile | F::PercentRank) {
                 argc(args,2,2)?;
                 let mut data=self.nums(&args[..1])?;
@@ -2020,6 +2024,33 @@ impl<'a> Ctx<'a> {
                 || Self::array_cell_arity(*function).is_some() || Self::lookup_arity(*function).is_some(),
             _ => false,
         }
+    }
+
+    fn native_ranks(&self, args:&[Expr]) -> Result<Vec<Vec<Value>>,u16> {
+        argc(args,2,3)?;
+        let keys=self.native_matrix(&args[0])?;
+        let order=match args.get(2) {
+            None | Some(Expr::Missing)=>vec![vec![Value::Num(0.0)]],
+            Some(arg)=>self.native_matrix(arg)?,
+        };
+        let rows=keys.len().max(order.len());
+        let cols=keys[0].len().max(order[0].len());
+        if rows.saturating_mul(cols)>1_000_000 {return Err(err::ILLEGAL_ARGUMENT);}
+        let mut values=self.nums(&args[1..2])?;
+        values.sort_by(f64::total_cmp);
+        // The interval of equal scores has a single rank at either end.
+        // Keep the scalar comparison tolerance and sort the population once.
+        let rank=|r,c| -> Result<Value,u16> {
+            let x=self.to_num(&matrix_item(&keys,r,c))?;
+            let ascending=truthy(self.to_num(&matrix_item(&order,r,c))?);
+            let first=values.partition_point(|&d|d<x && !approx_eq(d,x));
+            if !values.get(first).is_some_and(|&d|approx_eq(d,x)) {return Err(err::NA);}
+            let ahead=if ascending {first} else {
+                values.len()-values.partition_point(|&d| d<x || approx_eq(d,x))
+            };
+            Ok(Value::Num(ahead as f64+1.0))
+        };
+        Ok((0..rows).map(|r|(0..cols).map(|c|rank(r,c).unwrap_or_else(Value::Err)).collect()).collect())
     }
 
     // A scalar selector forwards its entire chosen array. With a selector

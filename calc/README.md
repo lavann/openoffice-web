@@ -447,6 +447,13 @@ Select an empty result cell and enter `=DEC2BIN(A1:A4;8)` with
 **Ctrl+Shift+Enter**. The four binary results keep their padding.
 `=HEX2DEC(B1:B4)` converts a column of hexadecimal text to numbers.
 
+## Rank a range with ties
+
+Enter `=RANK(B1:B5;B1:B5)` with **Ctrl+Shift+Enter** in an empty column.
+The highest value is first. Equal values share a rank and the next rank
+skips those positions. Add `;1` before the closing parenthesis for ascending
+order or use a range of flags to choose the direction row by row.
+
 ## Calculate dates across a range
 
 Use **Ctrl+Shift+Enter** to apply calendar functions to each entry in a

@@ -153,6 +153,9 @@ period, cost or another input. Scalar arguments apply to every result.
 The twelve conversions between binary, octal, decimal and hexadecimal
 support ranges. Binary, octal and hexadecimal results remain text.
 
+`RANK` accepts arrays of scores and order flags. It sorts the reference
+population once and applies the same tie tolerance as the scalar function.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests
