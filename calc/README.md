@@ -7,6 +7,18 @@ Choose **Open** for an ODS file. You can also open a supported XLSX workbook and
 save a separate ODS copy. See [Excel import](../ROADMAP.md#excel-import) for what
 carries over. Encrypted documents are refused.
 
+## Create and use a spreadsheet template
+
+Choose **Workbook → Template** to download the current workbook as an
+OpenDocument spreadsheet template (.ots). It includes the current data.
+Remove example data or private information first if you intend to share it.
+The active workbook and its Save destination stay the same.
+
+Open a local .ots file with **Open** to work on a copy. **Save** writes
+a separate .ods document, including the correct document type in the
+package and manifest. Use Template to export another .ots copy. There
+is no managed template library.
+
 ## Workbook calculation
 
 When a workbook contains BESSELK, ODDFPRICE or ODDFYIELD, open

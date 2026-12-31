@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Download an OTS template](calc/README.md#create-and-use-a-spreadsheet-template)
+  without changing the working document or where it saves.
 - [Insert a named sheet or several blank sheets](calc/README.md#insert-sheets).
   Undo and redo now include the existing **+** action.
 - [Split text into columns](calc/README.md#split-text-into-columns) with
@@ -96,6 +98,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Saving a workbook made from a template now writes the spreadsheet
+  type in both ODF package declarations. Previously only its filename changed.
 - [Check row and column changes before editing](calc/README.md#before-inserting-or-deleting-rows-and-columns)
   so an unreadable formula cannot force you to undo a change at save time.
 - [Validation review](calc/README.md#review-invalid-data) keeps empty messages

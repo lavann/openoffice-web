@@ -3619,6 +3619,7 @@
     if (xlsx && check.replacedFormulas) {
       note += ` ${int(check.replacedFormulas)} unavailable Excel formulas were imported with their stored values where available.`;
     }
+    if (/\.ots$/i.test(file.name)) note += ' Save creates a separate ODS workbook.';
     if (xlsx) note += ' Save this working copy as ODS.';
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
   }
@@ -3702,6 +3703,25 @@
     } finally {
       button.disabled = false;
     }
+  };
+
+  $('templateCopy').onclick=async()=>{
+    const version=documentVersion, button=$('templateCopy');
+    await finishEdit();
+    if (editing || version!==documentVersion) return;
+    button.disabled=true;
+    try {
+      const {result,text,bytes}=await call('wb_template_copy');
+      if (version!==documentVersion) return;
+      if (!result) return say('Template not saved. '+text,true);
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([bytes],{type:MIME+'-template'}));
+      link.download=fileName.replace(/\.(?:ods|ots)$/i,'')+'.ots';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      say('Downloaded '+link.download+'. Save still writes an ODS workbook.');
+    } catch(error) { say(error.message,true); }
+    finally { button.disabled=false; }
   };
 
   async function save() {

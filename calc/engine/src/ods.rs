@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 
 pub(crate) const MAX_XML: usize = 384 << 20;
 const MAX_CELLS: usize = 5_000_000;
+const TEMPLATE_MIME: &str = "application/vnd.oasis.opendocument.spreadsheet-template";
 const MIME: &str = "application/vnd.oasis.opendocument.spreadsheet";
 // Sections whose tables and rows are not sheet content; the reader and the patcher must agree.
 const SKIPPED: &[&str] = &[
@@ -3332,6 +3333,10 @@ pub fn save(wb: &Workbook) -> Vec<u8> {
 // Interactive saves must report a missing source heading to the editor
 // instead of failing the worker when a referenced cell has been cleared.
 pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
+    save_new_as(wb, false)
+}
+
+pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let content = apply_widths(content_xml(wb), wb)?;
     let content = apply_row_layout(content, "", wb)?;
     let content = apply_filter_definitions(content, wb)?;
@@ -3349,7 +3354,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
     let content = insert_captures(content,wb)?;
     let settings = frozen_view_settings(wb);
-    Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb)))
+    Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb), template))
 }
 
 // Append only. The browser sends the index of the selected method.
@@ -3388,7 +3393,7 @@ pub fn save_pivot(wb: &Workbook, method: u32) -> Result<Vec<u8>, String> {
 }
 
 fn package_content(content: &str) -> Vec<u8> {
-    package_with_charts(content, &[], None, "", None)
+    package_with_charts(content, &[], None, "", None, false)
 }
 
 struct ChartPart {
@@ -3831,7 +3836,7 @@ pub fn save_chart(wb: &Workbook, kind: u32) -> Result<Vec<u8>, String> {
     let content = chart_content(wb, source, kind, "", None, None, None);
     let charts = [chart_part_document("Chart1/content.xml", source, content, "Analysis chart", 0, &chart_address(wb, source, false))];
     let content = apply_chart_frames(apply_widths(content_xml(wb), wb)?, &charts)?;
-    Ok(package_with_charts(&content, &charts, None, "", None))
+    Ok(package_with_charts(&content, &charts, None, "", None, false))
 }
 
 fn pane_properties(rows: u32, columns: u32) -> [(&'static str,&'static str,u32);9] {
@@ -4034,7 +4039,8 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     Some(settings)
 }
 
-fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>, named: &str, workbook:Option<&Workbook>) -> Vec<u8> {
+fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&str>, named: &str, workbook:Option<&Workbook>, template: bool) -> Vec<u8> {
+    let media_type = if template { TEMPLATE_MIME } else { MIME };
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles{}><office:styles>\
          <style:style style:name=\"Default\" style:family=\"table-cell\"/>{named}</office:styles></office:document-styles>",
@@ -4055,12 +4061,12 @@ fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&st
          <manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/>\
          {settings_entry}\
          </manifest:manifest>",
-        MIME
+        media_type
     );
     let mut manifest = add_chart_manifest(&manifest, charts).expect("generated ODS manifest");
     if let Some(wb)=workbook { add_picture_manifest(&mut manifest,wb).expect("generated picture manifest"); }
     let mut entries = vec![
-        ("mimetype", MIME.as_bytes(), true),
+        ("mimetype", media_type.as_bytes(), true),
         ("content.xml", content.as_bytes(), false),
         ("styles.xml", styles.as_bytes(), false),
         ("meta.xml", meta.as_bytes(), false),
@@ -8498,8 +8504,30 @@ fn apply_pivot_targets(xml: String, wb: &Workbook) -> Result<String, String> {
     Ok(output)
 }
 
+// ODF Packages §3.3. The root entry and the first, uncompressed
+// mimetype file must agree. Embedded ODF files have their own types.
+fn set_root_media_type(manifest: &mut String, media_type: &str) -> Result<(), String> {
+    let mut reader = xml::Reader::new(manifest);
+    let mut root = None;
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name: "manifest:file-entry", attrs, .. } = event else { continue };
+        if xml::attr(attrs, "manifest:full-path").as_deref() != Some("/") { continue; }
+        if root.is_some() { return Err("The manifest has more than one root entry.".into()); }
+        let (_, raw) = xml::attrs(attrs).find(|(key,_)| *key == "manifest:media-type")
+            .ok_or("The manifest root has no media type.")?;
+        let offset = raw.as_ptr() as usize - manifest.as_ptr() as usize;
+        root = Some(offset..offset + raw.len());
+    }
+    manifest.replace_range(root.ok_or("The manifest has no root entry.")?, media_type);
+    Ok(())
+}
+
 // Saves into a copy of the original package, patching cells and authored document changes.
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
+    save_patched_as(wb, original, false)
+}
+
+pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -> Result<Vec<u8>, String> {
     let moved = wb.structure_changed();
     if moved && wb.unreadable_formulas() > 0 {
         // Their references cannot be updated, so the saved file would calculate wrongly.
@@ -8557,8 +8585,17 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
         return Err("The workbook has no manifest for new embedded charts.".into());
     }
 
+    let converting = template || pkg.read("mimetype", 1024)?.is_some_and(|bytes| bytes.trim_ascii() == TEMPLATE_MIME.as_bytes());
+    if converting && !pkg.names().any(|name| name=="META-INF/manifest.xml") {
+        return Err("The spreadsheet has no manifest for template conversion.".into());
+    }
+    let media_type = if template { TEMPLATE_MIME } else { MIME };
     let mut entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
+    if converting {
+        entries.push(("mimetype".into(), media_type.as_bytes().to_vec(), true));
+    }
     for name in pkg.names() {
+        if converting && name == "mimetype" { continue; }
         let data = match name {
             "meta.xml" => saved_metadata(pkg.read(name, MAX_XML)?.unwrap_or_default(), wb.openoffice_417)?,
             "settings.xml" if wb.display_edit.is_some() || !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
@@ -8582,10 +8619,11 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
                 }
             }
             "content.xml" => patched.take().unwrap_or_default(),
-            "META-INF/manifest.xml" if !charts.is_empty() || !wb.pictures.is_empty() || new_view.is_some() || new_meta => {
+            "META-INF/manifest.xml" if converting || !charts.is_empty() || !wb.pictures.is_empty() || new_view.is_some() || new_meta => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let manifest = std::str::from_utf8(&bytes).map_err(|_| "The manifest is not valid UTF-8.")?;
                 let mut xml = add_chart_manifest(manifest, &charts)?;
+                if converting { set_root_media_type(&mut xml, media_type)?; }
                 add_picture_manifest(&mut xml,wb)?;
                 if new_meta && !xml.contains("meta.xml") {
                     let end = xml.rfind("</manifest:manifest>").ok_or("The manifest is incomplete.")?;

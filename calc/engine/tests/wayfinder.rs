@@ -6860,3 +6860,38 @@ fn sheet_append_is_atomic_and_does_not_consume_the_previous_cell_edit() {
     assert_eq!(reopened.sheets[2].name, "Summary");
     assert_eq!(reopened.display_cell(reopened.cell(1, 0, 0).unwrap()).0, "9");
 }
+
+#[test]
+fn template_download_and_ordinary_save_set_only_the_root_package_type() {
+    let mime = "application/vnd.oasis.opendocument.spreadsheet";
+    let template = format!("{mime}-template");
+    let mut wb = Workbook::new();
+    set(&mut wb, "A1", "7");
+    set(&mut wb, "B1", "=A1+2");
+    let bytes = ods::save_new_as(&wb, true).unwrap();
+    let pkg = zip::Zip::open(&bytes).unwrap();
+    assert_eq!(pkg.read("mimetype", 1024).unwrap().unwrap(), template.as_bytes());
+    let content = pkg.read("content.xml", 1 << 20).unwrap().unwrap();
+    let manifest = format!(r#"<manifest:manifest>
+        <manifest:file-entry manifest:media-type="{template}" manifest:full-path="Object/"/>
+        <manifest:file-entry manifest:media-type='{template}' manifest:full-path='/'/>
+        </manifest:manifest>"#);
+    let package = zip::write(&[
+        ("mimetype", template.as_bytes(), true),
+        ("META-INF/manifest.xml", manifest.as_bytes(), false),
+        ("content.xml", &content, false),
+        ("Object/readme.txt", b"keep", false),
+    ]);
+    let original = ods::Original { package, sheets: 1 };
+    let mut book = ods::load(&original.package).unwrap().wb;
+    set(&mut book, "A1", "9");
+    let doc = ods::save_patched(&mut book, &original).unwrap();
+    let pkg = zip::Zip::open(&doc).unwrap();
+    assert_eq!(pkg.names().next(), Some("mimetype"));
+    assert_eq!(pkg.read("mimetype", 1024).unwrap().unwrap(), mime.as_bytes());
+    let xml = String::from_utf8(pkg.read("META-INF/manifest.xml", 1 << 20).unwrap().unwrap()).unwrap();
+    assert!(xml.contains(&format!("media-type='{mime}'")));
+    assert!(xml.contains(&format!("media-type=\"{template}\"")));
+    assert_eq!(pkg.read("Object/readme.txt", 100).unwrap().unwrap(), b"keep");
+    assert_eq!(show(&ods::load(&doc).unwrap().wb,"B1"), "11");
+}
