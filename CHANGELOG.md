@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Recalculate intermediate subtotals](calc/README.md#refresh-deeper-pivots)
+  and trace records through the complete category hierarchy.
+
 - [Refresh deeper pivot hierarchies](calc/README.md#refresh-deeper-pivots)
   with several row and column levels and multiple page selections.
 

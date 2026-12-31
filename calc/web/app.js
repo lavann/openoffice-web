@@ -4334,22 +4334,34 @@
       axis?.length>1 ? pivot.fieldSubtotals?.get(axis[0]) || [] : []);
   }
 
-  // Append a subtotal for each outer field using its original observations.
-  // Never feed the new entries back into the grand totals.
-  function expandMeasureGroups(items,methods,subtotal) {
-    const result=[];
-    let start=0;
+  function axisSubtotals(pivot) {
+    const first=measureSubtotals(pivot);
+    return [pivot.multiAxis?.rows,pivot.multiAxis?.columns].map((fields,axis)=>
+      (fields || []).slice(0,-1).map((name,i)=>i ? pivot.fieldSubtotals?.get(name) || [] : first[axis]));
+  }
+
+  function samePrefix(a,b,length) {
+    for (let i=0;i<length;i++) if (!samePivotPart(a[i],b[i])) return false;
+    return true;
+  }
+
+  // Close inner groups first. Each calculation sees only the original
+  // leaves in its complete parent path, never a previous subtotal.
+  function expandMeasureGroups(items,levels,subtotal) {
+    const result=[], starts=levels.map(()=>0);
     items.forEach((item,i)=>{
       result.push(item);
-      if (i+1<items.length && samePivotPart(item.parts[0],items[i+1].parts[0])) return;
-      // All methods use the same original observations. Compute the
-      // accumulators once and choose the result function at the crossing.
-      const summary=subtotal(items.slice(start,i+1));
-      for (const method of methods) {
-        result.push({...summary,parts:item.parts,groupLabel:item.parts[0].text,
-          subtotal:method==='Auto' ? null : method});
+      const next=items[i+1];
+      for (let level=levels.length-1;level>=0;level--) {
+        if (!levels[level].length) continue;
+        if (next && samePrefix(item.parts,next.parts,level+1)) break;
+        const summary=subtotal(items.slice(starts[level],i+1));
+        for (const [slot,method] of levels[level].entries()) {
+          result.push({...summary,parts:item.parts,groupLevel:level,slot,
+            groupLabel:item.parts[level].text,subtotal:method==='Auto' ? null : method});
+        }
+        starts[level]=i+1;
       }
-      start=i+1;
     });
     return result;
   }
@@ -4440,9 +4452,9 @@
     }
     sort(ys,axes.rows,0);
     sort(xs,axes.columns,Math.max(2,axes.rows.length));
-    const [rowTotals,columnTotals]=measureSubtotals(pivot);
+    const [rowTotals,columnTotals]=axisSubtotals(pivot);
     const combine=(target,stats)=>stats.forEach((s,i)=>combinePivotStats(target[i],s));
-    if (rowTotals.length) ys=expandMeasureGroups(ys,rowTotals,members=>{
+    if (rowTotals.some(level=>level.length)) ys=expandMeasureGroups(ys,rowTotals,members=>{
       const columns=new Map(), totals=fresh();
       for (const row of members) {
         combine(totals,row.totals);
@@ -4453,7 +4465,7 @@
       }
       return {columns,totals};
     });
-    if (columnTotals.length) xs=expandMeasureGroups(xs,columnTotals,members=>{
+    if (columnTotals.some(level=>level.length)) xs=expandMeasureGroups(xs,columnTotals,members=>{
       const key=Symbol(),totals=fresh();
       for (const column of members) {
         combine(totals,column.totals);
@@ -4496,7 +4508,8 @@
         } else if (item.groupLabel!==undefined) {
           const method=subtotalLabels[item.subtotal] || item.subtotal;
           const description=method ? method+((hasData || !multiple)?' - '+measures[index].name:'') : label;
-          parts[hasData && position===0 ? 1 : 0]=text(item.groupLabel+' '+description);
+          const slot=item.groupLevel+Number(hasData && position<=item.groupLevel);
+          parts[slot]=text(item.groupLabel+' '+description);
         } else {
           const full=item.parts.map(member);
           if (hasData) full.splice(position,0,text(label));
@@ -4553,7 +4566,7 @@
       const matches=(item,fields,cells,r)=>{
         if (!item) return true;
         const label=fields.map(c=>part(cells,r,c));
-        return item.groupLabel!==undefined ? samePivotPart(item.parts[0],label[0]) : pivotPartsKey(label)===item.key;
+        return item.groupLabel!==undefined ? samePrefix(item.parts,label,item.groupLevel+1) : pivotPartsKey(label)===item.key;
       };
       detail.headings=names;
       detail.measure=namesOfValues[across?x.index:y.index];
@@ -4574,8 +4587,12 @@
         }
       };
     }
-    const number=(stats,i,rowMethod,columnMethod)=>{
-      if (!stats || (rowMethod && columnMethod && rowMethod!==columnMethod)) return '';
+    const number=(stats,i,row,column)=>{
+      const rowMethod=row?.subtotal, columnMethod=column?.subtotal;
+      // Explicit subtotal functions intersect only at matching positions
+      // in their ordered lists. Automatic groups use the other axis.
+      if (!stats || (rowMethod && columnMethod &&
+          (rowMethod!==columnMethod || row.slot!==column.slot))) return '';
       const shown=pivotResult(stats[i],rowMethod || columnMethod || measures[i].method);
       return shown==='' ? '' : (shown==='#VALUE!'?'e':'n')+shown;
     };
@@ -4583,7 +4600,7 @@
       const line=parts.slice();
       for (const {item:x,index:j} of columnItems) {
         const stats=y ? (x ? y.columns.get(x.key) : y.totals) : (x ? x.totals : overall);
-        line.push(number(stats,across?j:k,y?.subtotal,x?.subtotal));
+        line.push(number(stats,across?j:k,y,x));
       }
       result.push(line);
     }
@@ -8786,14 +8803,14 @@
       groups,header:measures || groups ? top+depth+Number(across) : undefined,
       first:edit?.[7]?.[0] || pivot.fields[0], showFilter:pivot.showFilter, framed:!pivot.singleAxis };
   }
-  // Match complete, saved subtotal captions only in the outer category
+  // Match complete, saved subtotal captions in the corresponding category
   // slot. A group with a populated inner field is a category, not a total.
   function reportGroups(pivot,measures,across) {
     if (!pivot.multiAxis) return null;
-    const axes=measureSubtotals(pivot).map((functions,axis)=>{
+    const axes=axisSubtotals(pivot).map((levels,axis)=>levels.map((functions,level)=>{
       if (!functions.length) return null;
       const data=!!measures && Boolean(axis)===across;
-      const offset=data && pivot.dataPosition===0 ? 1 : 0;
+      const offset=level+Number(data && pivot.dataPosition<=level);
       const names=data ? measures : [measures ? null : {name:pivot.fields[2],method:pivot.method}];
       const endings=[];
       for (const fn of functions) for (const value of names) {
@@ -8801,8 +8818,8 @@
         endings.push(method ? ' '+method+(value?' - '+value.name:'') : ' Result');
       }
       return {offset,endings};
-    });
-    return axes.some(Boolean) ? axes : null;
+    }).filter(Boolean));
+    return axes.some(sets=>sets.length) ? axes : null;
   }
 
   async function readSubtotalLabels(v,start,end,left,right,cells,force) {
@@ -8810,10 +8827,10 @@
     const from=Math.max(left,v.c+v.levels), to=Math.min(right,v.right+1);
     if (start>v.bottom || end<=v.top || left>v.right || right<=v.c) return;
     const reads=[];
-    if (v.groups[0] && first<last && (force || left>v.c || right<v.c+v.levels)) {
+    if (v.groups[0].length && first<last && (force || left>v.c || right<v.c+v.levels)) {
       reads.push(screenCells(v.source,first,v.c,last-first,v.levels,cells,true));
     }
-    if (v.groups[1] && from<to && (force || start>v.top+1 || end<=v.header)) {
+    if (v.groups[1].length && from<to && (force || start>v.top+1 || end<=v.header)) {
       reads.push(screenCells(v.source,v.top+1,from,v.depth,to-from,cells,true));
     }
     await Promise.all(reads);
@@ -8829,8 +8846,8 @@
       for (let i=group.offset+1;i<length;i++) if (cells.get(base+i*stride)?.text) return;
       captions.push(label);
     };
-    if (row>v.header && row<v.totalRow) check(v.groups[0],row*MAX_COL+v.c,1,v.levels);
-    if (col>=v.c+v.levels && col<v.totalColumn) check(v.groups[1],(v.top+1)*MAX_COL+col,MAX_COL,v.depth);
+    if (row>v.header && row<v.totalRow) for (const group of v.groups[0]) check(group,row*MAX_COL+v.c,1,v.levels);
+    if (col>=v.c+v.levels && col<v.totalColumn) for (const group of v.groups[1]) check(group,(v.top+1)*MAX_COL+col,MAX_COL,v.depth);
     return captions;
   }
 
