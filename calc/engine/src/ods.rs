@@ -664,6 +664,11 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                             if let Ev::Start { name: "style:table-properties", attrs, .. } = event {
                                 let sh = &mut wb.sheets[idx as usize];
                                 sh.tab_hidden = matches!(xml::attr(attrs,"table:display").as_deref(), Some("false" | "0"));
+                                sh.tab_color = xml::attr(attrs,"table:tab-color")
+                                    .or_else(|| xml::attr(attrs,"tableooo:tab-color"))
+                                    .and_then(|value| value.strip_prefix('#').filter(|hex| hex.len()==6)
+                                        .and_then(|hex| u32::from_str_radix(hex,16).ok()));
+                                sh.original_tab_color = sh.tab_color;
                                 sh.original_tab_hidden = sh.tab_hidden;
                                 break;
                             }
@@ -2740,7 +2745,8 @@ fn style_templates<'a>(sources: &[&'a str], family: &str) -> Result<HashMap<Stri
 // A sheet style can be shared. Derive a private style for an edited tab
 // and retain the page style, writing direction and unrelated properties.
 fn apply_tab_styles(xml: String, styles: &str, wb: &Workbook, fresh: bool) -> Result<String,String> {
-    let changed = |sh: &crate::workbook::Sheet| sh.tab_hidden != (!fresh && sh.original_tab_hidden);
+    let color_changed = |sh: &crate::workbook::Sheet| sh.tab_color != if fresh { None } else { sh.original_tab_color };
+    let changed = |sh: &crate::workbook::Sheet| sh.tab_hidden != (!fresh && sh.original_tab_hidden) || color_changed(sh);
     if !wb.sheets.iter().any(changed) { return Ok(xml); }
     let head = xml.split_once("<office:body").map_or(&xml[..], |v| v.0);
     let templates = style_templates(&[styles,head],"table")?;
@@ -2767,21 +2773,36 @@ fn apply_tab_styles(xml: String, styles: &str, wb: &Workbook, fresh: bool) -> Re
         attr("style:name",&name,&mut defs);
         attr("style:family","table",&mut defs);
         defs.push('>');
+        let write_properties = |attrs: &str, out: &mut String| {
+            // Keep unrelated attributes intact when only visibility changed.
+            let update = color_changed(tab);
+            start_tag("style:table-properties",attrs,&|key| key=="table:display" ||
+                (update && matches!(key,"table:tab-color" | "tableooo:tab-color")),out);
+            attr("table:display",if tab.tab_hidden { "false" } else { "true" },out);
+            if let Some(rgb) = tab.tab_color.filter(|_| update) {
+                let hex = format!("#{rgb:06x}");
+                if xml::attr(attrs,"xmlns:tableooo").is_none() {
+                    attr("xmlns:tableooo","http://openoffice.org/2009/table",out);
+                }
+                attr("tableooo:tab-color",&hex,out);
+                if head.contains("office:version=\"1.3\"") || xml::attr(attrs,"table:tab-color").is_some() {
+                    attr("table:tab-color",&hex,out);
+                }
+            }
+        };
         let mut props = Reader::new(body);
         let mut rest = 0;
         while let Some(part) = props.next()? {
             let Ev::Start { name:"style:table-properties",attrs,empty } = part else {continue};
             let start = attrs.as_ptr() as usize - body.as_ptr() as usize - "<style:table-properties".len();
             defs.push_str(&body[..start]);
-            start_tag("style:table-properties",attrs,&|key| key=="table:display",&mut defs);
-            attr("table:display",if tab.tab_hidden { "false" } else { "true" }, &mut defs);
+            write_properties(attrs, &mut defs);
             defs.push_str(if empty { "/>" } else { ">" });
             rest = props.pos();
             break;
         }
         if rest==0 {
-            defs.push_str("<style:table-properties");
-            attr("table:display",if tab.tab_hidden { "false" } else { "true" }, &mut defs);
+            write_properties("", &mut defs);
             defs.push_str("/>");
         }
         defs.push_str(&body[rest..]);

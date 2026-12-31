@@ -6973,3 +6973,27 @@ fn sheet_visibility_preserves_shared_styles_and_formula_indices() {
     assert!(locked.append_blank_sheets(1,"").is_err());
     assert!(locked.rename_sheet(1,"Budget").is_err());
 }
+
+#[test]
+fn tab_color_round_trips_on_a_hidden_sheet_and_can_be_cleared() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    wb.set_tab_color(0,Some(0)).unwrap();
+    wb.set_tab_color(1,Some(0x126ac9)).unwrap();
+    wb.set_tab_hidden(1,true).unwrap();
+    assert!(wb.set_tab_color(1,Some(0x1000000)).is_err());
+    let original = ods::Original { package:ods::save(&wb), sheets:2 };
+    let mut copy=ods::load(&original.package).unwrap().wb;
+    assert_eq!(copy.sheets[0].tab_color,Some(0));
+    assert_eq!(copy.sheets[1].tab_color,Some(0x126ac9));
+    assert!(copy.sheets[1].tab_hidden);
+    copy.set_tab_color(1,None).unwrap();
+    copy.undo().unwrap();
+    assert_eq!(copy.sheets[1].tab_color,Some(0x126ac9));
+    copy.redo().unwrap();
+    let bytes=ods::save_patched(&mut copy,&original).unwrap();
+    let reopened=ods::load(&bytes).unwrap().wb;
+    assert_eq!(reopened.sheets[0].tab_color,Some(0));
+    assert_eq!(reopened.sheets[1].tab_color,None);
+    assert!(reopened.sheets[1].tab_hidden);
+}

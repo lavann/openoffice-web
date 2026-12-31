@@ -809,9 +809,15 @@
 </dialog>
 <dialog class="author" id="tabsDialog" aria-labelledby="tabsTitle">
   <form id="tabsForm">
-    <h2 id="tabsTitle">Show or hide sheets</h2>
+    <h2 id="tabsTitle">Worksheet tabs</h2>
     <label for="tabChoice">Worksheet</label>
     <select id="tabChoice" aria-label="Worksheet visibility"></select>
+    <fieldset id="tabColours">
+      <legend>Tab colour</legend>
+      <label>Colour <input id="tabColour" type="color" aria-label="Tab colour" value="#196247"></label>
+      <button id="colourApply" type="button">Set colour</button>
+      <button id="colourReset" type="button">Remove colour</button>
+    </fieldset>
     <p id="tabHint">Hidden sheets still supply formulas. Hiding a sheet does not protect its data.</p>
     <p id="tabIssue" role="alert" class="form-error"></p>
     <footer><button type="button" id="tabsCancel">Cancel</button>
@@ -1432,7 +1438,7 @@
 </dialog>
 <div id="sheetStrip">
   <nav id="tabs" aria-label="Sheets"></nav>
-  <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" hidden>Sheets…</button>
+  <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" aria-description="Set tab colours or change visibility" hidden>Sheets…</button>
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
 </div>
 <footer id="status">

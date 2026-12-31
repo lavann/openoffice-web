@@ -208,6 +208,8 @@ pub struct Sheet {
     pub cols: Vec<Column>,
     pub protected: bool,
     pub tab_hidden: bool,
+    pub tab_color: Option<u32>,
+    pub(crate) original_tab_color: Option<u32>,
     pub(crate) original_tab_hidden: bool,
     pub(crate) unlocked: Vec<Area>,
     pub(crate) scenario: Option<Scenario>,
@@ -229,6 +231,8 @@ impl Sheet {
             hidden: Vec::new(),
             protected: false,
             tab_hidden: false,
+            tab_color: None,
+            original_tab_color: None,
             original_tab_hidden: false,
             unlocked: Vec::new(),
             scenario: None,
@@ -993,6 +997,7 @@ enum Step {
         ranges: Vec<(u16,Vec<Area>)>,
         removed: Vec<(usize,u32,u32,Cell)>,
     },
+    TabColor { sheet: u16, color: Option<u32> },
     TabVisibility { sheet: u16, hidden: bool },
     AppendedSheets { first: usize, removed: Vec<Sheet> },
     Capture(Option<Box<Sheet>>),
@@ -1735,6 +1740,22 @@ impl Workbook {
         }
         self.sheets.push(Sheet::new(name));
         Ok(self.sheets.len() as u16 - 1)
+    }
+
+    pub fn set_tab_color(&mut self, sheet: u16, color: Option<u32>) -> Result<usize, String> {
+        if self.structure_protected {
+            return Err("The workbook structure is protected.".into());
+        }
+        let tab = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
+        if tab.scenario.is_some() || color.is_some_and(|rgb| rgb > 0xffffff) {
+            return Err("Choose a worksheet and an RGB colour.".into());
+        }
+        if color == tab.tab_color { return Ok(0); }
+        self.undo.push(Step::TabColor { sheet, color: tab.tab_color });
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        self.sheets[sheet as usize].tab_color = color;
+        Ok(1)
     }
 
     pub fn set_tab_hidden(&mut self, sheet: u16, hidden: bool) -> Result<usize, String> {
@@ -4261,6 +4282,10 @@ impl Workbook {
             }
             Step::ScenarioPositions { op, ranges, removed } => {
                 (self.move_scenario_positions(op.inverse(), ranges, removed),0)
+            }
+            Step::TabColor { sheet, color } => {
+                let previous = std::mem::replace(&mut self.sheets[sheet as usize].tab_color, color);
+                (Step::TabColor { sheet, color: previous }, 0)
             }
             Step::TabVisibility { sheet, hidden } => {
                 let previous = std::mem::replace(&mut self.sheets[sheet as usize].tab_hidden, hidden);

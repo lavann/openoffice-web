@@ -1016,6 +1016,14 @@ Stopping automatic copies keeps the last one. Choose **Delete** twice to
 remove it. Storage limits, clearing browser data and private sessions can
 make copies unavailable. Recovery omits unsent typing and undo history.
 
+## Colour a sheet tab
+
+Choose **Sheets…** beside the tabs. Pick a worksheet and select a colour.
+Choose **Set colour** to show a stripe below the sheet name or **Remove
+colour** to restore the default. This works on hidden tabs without
+changing their visibility. The colour survives Undo, Redo and an ODS
+save. The sheet name and active tab indicator stay readable.
+
 ## Hide and show sheets
 
 With more than one worksheet, choose **Sheets…** beside the tabs.
