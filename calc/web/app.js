@@ -11110,17 +11110,18 @@
       if (apply.disabled || owner !== sheet || version !== documentVersion) return;
       const dir = shiftDirection.value;
       const vertical = dir === 'down' || dir === 'up', insert = dir === 'down' || dir === 'right';
-      const bottom = vertical ? Math.max(r2,used.rows-1+(insert?r2-r1+1:0)) : r2;
-      const last = vertical ? c2 : Math.max(c2,used.cols-1+(insert?c2-c1+1:0));
-      if ((last-c1+1)*(bottom-r1+1)>100000) {
+      // The worker checks the populated extent of the affected strip.
+      // Merges and reports can extend past data, so intersect their full
+      // rectangles here without walking a million empty cells.
+      const bottom=vertical?MAX_ROW-1:r2, last=vertical?c2:MAX_COL-1;
+      if ((r2-r1+1)*(c2-c1+1)>100000) {
         issue.textContent = 'Choose a smaller shift. Up to 100,000 cells can move at once.';
         return;
       }
-      for (let r=r1; r<=bottom; r++) for (let c=c1; c<=last; c++) {
-        if (mergeAt(r,c)) {
-          issue.textContent = 'The shift crosses a merge at ' + cellLabel(r,c) + '.';
-          return;
-        }
+      const overlap=merges.find(m=>m.r<=bottom && m.c<=last && m.re+m.down-1>r1 && m.ce+m.across-1>c1);
+      if (overlap) {
+        issue.textContent = 'The shift crosses a merge at ' + cellLabel(overlap.r,overlap.c) + '.';
+        return;
       }
       for (const pivot of display?.pivots || []) {
         for (const address of [pivot.source,pivot.target]) {
