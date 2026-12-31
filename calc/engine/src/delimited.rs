@@ -2,7 +2,7 @@
 // field boundaries. A cancelled preview never installs a workbook.
 use crate::formula::{MAX_ROW, MAX_COL};
 use crate::value::Fmt;
-use crate::workbook::{Workbook, Cell};
+use crate::workbook::{areas_overlap, Area, Cell, Workbook};
 
 fn field_value(value: &str, quoted: bool, numeric: bool) -> Option<Cell> {
     if value.is_empty() { return None; }
@@ -69,6 +69,83 @@ fn parse(input: &str, separator: char, mut emit: impl FnMut(u32,u32,&str,bool)) 
         }
     }
     Ok((row,width))
+}
+
+// Prepare the exact rectangular input that validation and paste will use.
+// Parse each cell separately so an open quote cannot consume the next row.
+pub fn split_column(book: &Workbook, source: Area, sep: char, text_only: bool) -> Result<String, String> {
+    let Area { sheet, r1, r2, c1, c2 } = source;
+    if c1 != c2 || r1 > r2 || r2 >= MAX_ROW || c1 >= MAX_COL || r2 - r1 >= 100_000 {
+        return Err("Select one column of up to 100,000 text cells.".into());
+    }
+    book.check_editable(sheet, r1, c1)?;
+    let mut records = Vec::new();
+    let mut width = 0;
+    let mut bytes = 0;
+    for row in r1..=r2 {
+        if book.filtered_row(sheet, row) {
+            return Err("Clear the filter before splitting these rows.".into());
+        }
+        let mut fields = Vec::new();
+        match book.cell(sheet, row, c1) {
+            None => {}
+            Some(Cell::Text(value)) if value.is_empty() => {}
+            Some(Cell::Text(value)) => {
+                bytes += value.len();
+                if bytes > 8 << 20 {
+                    return Err("Split up to 8 MiB of text at a time.".into());
+                }
+                if value.contains(['\n', '\r']) || (sep != '\t' && value.contains('\t')) {
+                    return Err(format!("Check line breaks or tabs in row {}.", row + 1));
+                }
+                // An initial byte-order mark in a cell is content, not a file header.
+                if value.starts_with('\u{feff}') {
+                    return Err(format!("Remove the byte-order mark in row {} first.", row + 1));
+                }
+                parse(value, sep, |_, _, field, quoted| {
+                    fields.push(match field_value(field, quoted, !text_only) {
+                        Some(Cell::Num(n, _)) => n.to_string(),
+                        Some(_) => format!("'{field}"),
+                        None => String::new(),
+                    });
+                }).map_err(|e| format!("Row {}. {}", row + 1, e))?;
+                if fields.iter().any(|field| field.contains('\t')) {
+                    return Err(format!("A quoted field contains a tab in row {}.", row + 1));
+                }
+            }
+            _ => return Err(format!("Row {} is not text. Choose text cells only.", row + 1)),
+        }
+        width = width.max(fields.len());
+        if width * (r2 - r1 + 1) as usize > 100_000 {
+            return Err("Split into up to 100,000 cells at a time.".into());
+        }
+        records.push(fields);
+    }
+    if width < 2 {
+        return Err("No matching separator. Choose another separator or range.".into());
+    }
+    let dest = Area { c2: c1 + width as u32 - 1, ..source };
+    if dest.c2 >= MAX_COL {
+        return Err("There are too few columns to the right.".into());
+    }
+    book.check_array_edit(dest)?;
+    if book.merged_ranges(sheet).into_iter().any(|area| areas_overlap(area, dest)) {
+        return Err("Unmerge the destination cells before splitting.".into());
+    }
+    let mut result = String::new();
+    for (index, fields) in records.iter_mut().enumerate() {
+        let row = r1 + index as u32;
+        for col in c1 + 1..=dest.c2 {
+            if book.cell(sheet, row, col).is_some() {
+                return Err(format!("{}{} is occupied. Make space to the right first.",
+                    crate::formula::col_name(col), row + 1));
+            }
+        }
+        fields.resize(width, String::new());
+        if index > 0 { result.push('\n'); }
+        result.push_str(&fields.join("\t"));
+    }
+    Ok(result)
 }
 
 pub fn preview(input: &str, separator: char) -> Result<String,String> {

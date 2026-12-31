@@ -57,6 +57,20 @@ to one million populated cells, 255 worksheets, 128 MiB per sheet and
 160 MiB of worksheet XML. Protected and scenario sheets require ODS.
 An XLSX file opened here still becomes a separate ODS working copy.
 
+## Split text into columns
+
+Select one column of text. Choose **Data → Split…** and pick a comma,
+semicolon, tab or pipe. Check the preview and choose **Split text**.
+The first field replaces the original text. The other fields go into
+empty cells on its right. Use **Text only** to keep all fields as text.
+Otherwise, simple unquoted decimal numbers become numbers. Leading zeros,
+quoted fields and text beginning with an equals sign stay literal.
+
+Use unmerged, unfiltered text cells on an unprotected sheet. Up to
+100,000 result cells and 8 MiB of source text are supported. Embedded
+line breaks or tabs within fields are refused. One Undo restores the
+original column. Fixed widths and per-column formats remain open.
+
 ## Import a CSV or TSV file
 
 Choose **Open** and select a CSV, TSV or delimited TXT file. Check the field

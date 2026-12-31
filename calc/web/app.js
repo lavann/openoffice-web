@@ -3380,6 +3380,72 @@
     scroller.focus();
   }
 
+  $('splitColumn').onclick = async () => {
+    await finishEdit();
+    if (editing || !info) return;
+    const owner=sheet, version=documentVersion, request=activeRequest, b=box();
+    if (b.c1!==b.c2) return say('Select a single column of text to split.',true);
+    const current=()=>owner===sheet && version===documentVersion && request===activeRequest && !editing;
+    const dialog=$('splitDialog'), apply=$('splitApply'), preview=$('splitPreview');
+    const separator=$('splitSeparator'), types=$('splitTypes'), issue=$('splitIssue');
+    const prepare=()=>call('wb_split_column',owner,b.r1,b.c1,b.r2,Number(separator.value),Number(types.value));
+    let token=0, prepared;
+    async function update() {
+      const id=++token;
+      apply.disabled=true;
+      prepared=null;
+      issue.textContent=$('splitSize').textContent='';
+      preview.replaceChildren();
+      const reply=await prepare();
+      if (token!==id || !dialog.open || !current()) return;
+      if (reply.result<0) { issue.textContent=reply.text; return; }
+      const lines=reply.text.split('\n'), width=lines[0].split('\t').length;
+      const end=cellLabel(b.r2,b.c1+width-1);
+      $('splitSize').textContent=cellLabel(b.r1,b.c1)+':'+end+' · '+int(lines.length)+' rows · '+
+        int(width)+' columns. Preview shows up to 8 rows and 12 columns.';
+      const row=preview.insertRow();
+      for (let c=0;c<Math.min(12,width);c++) {
+        const th=document.createElement('th');
+        th.scope='col';
+        th.textContent=colName(b.c1+c);
+        row.append(th);
+      }
+      for (const line of lines.slice(0,8)) {
+        const row=preview.insertRow();
+        for (const field of line.split('\t').slice(0,12)) {
+          row.insertCell().textContent=field.replace(/^'/,'').slice(0,120);
+        }
+      }
+      prepared={text:reply.text,lines,width};
+      apply.disabled=false;
+    }
+    separator.value='44';
+    types.value='0';
+    separator.onchange=types.onchange=update;
+    $('splitRange').textContent='Source '+nameBox.value+'. The first field replaces the source text.';
+    $('splitCancel').onclick=()=>dialog.close();
+    dialog.onclose=()=>{ token++; if (document.activeElement===$('splitColumn')) scroller.focus(); };
+    $('splitForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (!prepared || !current() || apply.disabled) return;
+      const proposal=prepared;
+      apply.disabled=true;
+      const reply=await prepare();
+      if (!dialog.open || prepared!==proposal || !current()) return;
+      if (reply.result<0 || reply.text!==proposal.text) { await update(); return; }
+      dialog.close();
+      const {text,lines,width}=proposal;
+      const dest={...b,c2:b.c1+width-1};
+      if (!await validateTransfer(text,lines,dest,null,null,null,'Split') || !current()) return;
+      const result=await run('Split text into '+width+' columns',
+        ()=>send('wb_paste',enc.encode(text),owner,b.r1,b.c1));
+      if (result>=0 && owner===sheet && version===documentVersion) selectBlock(b.r1,b.c1,b.r2,dest.c2);
+    };
+    dialog.showModal();
+    separator.focus();
+    await update();
+  };
+
   async function openDelimited(file) {
     if (file.size > 32 * 1024 * 1024) return say('Choose a delimited file of 32 MiB or less.', true);
     const dialog = $('textImport'), separator = $('textSeparator'), encoding = $('textEncoding');

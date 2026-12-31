@@ -239,6 +239,17 @@ pub unsafe extern "C" fn wb_text_preview(separator: u32, ptr: *const u8, len: us
     })())
 }
 
+/// Preview a split without changing cells, formatting or history.
+#[no_mangle]
+pub extern "C" fn wb_split_column(sheet: u32, r1: u32, col: u32, r2: u32, separator: u32, text_only: u32) -> i32 {
+    count_or_error(WB.with(|w| {
+        let sep = char::from_u32(separator).ok_or("Unknown separator.")?;
+        let text = delimited::split_column(&w.borrow(), area(sheet, r1, col, r2, col), sep, text_only != 0)?;
+        out(text.into_bytes());
+        Ok(1)
+    }))
+}
+
 /// Import only after validating all records. A NUL separates column choices
 /// from the source text. A parsing failure preserves the previous document.
 /// # Safety

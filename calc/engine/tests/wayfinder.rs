@@ -6790,3 +6790,38 @@ fn d212_replacement_proposal_keeps_sparse_matches_literal_and_atomic() {
     assert_eq!(show(&wb,"C3"),"Blue");
     assert_eq!(show(&wb,"E1"),"unchanged");
 }
+
+// Wayfinder Documentation pp. 572 and 816. Column preview and paste share the same field boundaries.
+#[test]
+fn text_to_columns_preserves_literal_fields_and_checks_the_entire_destination() {
+    use calc_engine::delimited::split_column;
+    let mut book = Workbook::new();
+    set(&mut book, "A1", r#"North,"West, coast",003,12"#);
+    set(&mut book, "A3", r#"South,"He said ""Hi""",=2+2,"9""#);
+    let input = ar("A1:A3");
+    let data = split_column(&book, input, ',', false).unwrap();
+    assert_eq!(data, "'North\t'West, coast\t'003\t12\n\t\t\t\n'South\t'He said \"Hi\"\t'=2+2\t'9");
+    assert!(split_column(&book, input, ',', true).unwrap().contains("\t'12\n"));
+    assert!(split_column(&book, input, ';', false).is_err());
+    set(&mut book, "D3", "keep");
+    assert!(split_column(&book, input, ',', false).unwrap_err().contains("D3"));
+    assert_eq!(show(&book, "D3"), "keep");
+    book.undo().unwrap();
+    for (r, line) in data.split('\n').enumerate() {
+        for (c, field) in line.split('\t').enumerate() {
+            book.set_deferred(0, r as u32, c as u32, field).unwrap();
+        }
+    }
+    book.finish_edit();
+    assert_eq!(show(&book, "C1"), "003");
+    assert_eq!(show(&book, "C3"), "=2+2");
+    assert!(!is_formula(&book, "C3"));
+    assert!(matches!(book.cell(0, 0, 3), Some(Cell::Num(..))));
+    assert!(matches!(book.cell(0, 2, 3), Some(Cell::Text(..))));
+    book.undo().unwrap();
+    assert_eq!(show(&book, "A1"), r#"North,"West, coast",003,12"#);
+    for invalid in ["=1+1", "4", "a,\"unclosed", "a,\nnext", "a,\"b\"x"] {
+        set(&mut book, "A2", invalid);
+        assert!(split_column(&book, input, ',', false).is_err(), "{invalid}");
+    }
+}
