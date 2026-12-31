@@ -443,8 +443,9 @@ it separately. No sheet changes if one of these checks fails.
    including formulas** to keep formulas. Choose **Skip empty cells** to keep existing entries
    under source blanks. Confirm with **Fill sheets**.
 
-Unqualified references use each destination sheet. Explicit sheet names
-stay as written. The whole fill is one undo step. The limit is 100,000
+Unqualified references use each destination sheet. In a formula copied
+from Sheet1 to Sheet3, `Sheet1.A1` becomes `Sheet3.A1` while `$Sheet1.A1`
+stays fixed. An offset outside the workbook returns a reference error. The whole fill is one undo step. The limit is 100,000
 destination cells in total. Group editing restrictions apply, even to
 skipped destinations. Source arrays, merged cells and filtered rows are
 excluded. This action leaves comments and style assignments in place.

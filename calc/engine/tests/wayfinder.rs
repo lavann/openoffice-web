@@ -8622,3 +8622,27 @@ fn navigation_notes_resolve_current_addresses_and_ignore_deleted_and_hidden_note
     opened.undo().unwrap();
     assert_eq!(opened.navigation_notes().0,vec![(0,3,4,"After".into())]);
 }
+
+#[test]
+fn fill_sheets_distinguishes_explicit_relative_and_fixed_sheet_references() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(3,"").unwrap();
+    for i in 0..4 {wb.set_input(i,0,0,&(11*(i+1)).to_string()).unwrap();}
+    set(&mut wb,"B1","=Sheet1.A1*2");
+    set(&mut wb,"C1","=$Sheet1.A1*2");
+    set(&mut wb,"D1","=SUM(Sheet2.$A$1:A2)");
+    set(&mut wb,"E1","=Sheet4.A1");
+    let display=|w:&Workbook,s,c|w.display_cell(w.cell(s,0,c).unwrap()).0;
+    wb.fill_sheets(ar("B1:E1"),&[2],false,false).unwrap();
+    assert_eq!(display(&wb,2,1),"66");
+    assert_eq!(display(&wb,2,2),"22");
+    assert_eq!(display(&wb,2,3),"44");
+    assert!(wb.input_text(2,0,4).contains("#REF!"));
+    wb.undo().unwrap();
+    assert!(wb.cell(2,0,1).is_none());
+    wb.redo().unwrap();
+    assert_eq!(display(&wb,2,1),"66");
+    wb.fill_sheets(Area{sheet:2,..ar("B1:C1")},&[1],false,false).unwrap();
+    assert_eq!(display(&wb,1,1),"44");
+    assert_eq!(display(&wb,1,2),"22");
+}

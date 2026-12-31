@@ -2798,8 +2798,23 @@ impl Workbook {
             }
         }
         if cells.is_empty() { return Err("No non-empty source cells to fill.".into()); }
+        let sheet_count=self.sheets.len() as i32;
         for &sheet in targets {
-            self.drop_at(sheet,src.r1,src.c1,&cells,&|expr,_,_|expr.clone());
+            let offset=i32::from(sheet)-i32::from(src.sheet);
+            let shift=|mut r:CRef| {
+                if r.sheet!=SAME_SHEET && r.flags & formula::ABS_SHEET==0 {
+                    r.sheet+=offset;
+                    if !(0..sheet_count).contains(&r.sheet) {return None;}
+                }
+                Some(r)
+            };
+            self.drop_at(sheet,src.r1,src.c1,&cells,&|expr,_,_|{
+                formula::rewrite(expr,&mut |a,b|match (shift(*a),shift(*b)) {
+                    (Some(x),Some(y)) if x==*a && y==*b => Moved::Same,
+                    (Some(x),Some(y)) => Moved::To(x,y),
+                    _ => Moved::Gone,
+                }).unwrap_or_else(||expr.clone())
+            });
         }
         Ok(self.finish_edit())
     }
