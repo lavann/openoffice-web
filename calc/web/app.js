@@ -4524,10 +4524,11 @@
       }
       for (let start=0;start<items.length;) {
         let end=start+1;
-        if (hasData && position===0) end=items.length;
-        else if (hasData && position===1 && depth===3 && items[start].groupLabel===undefined) {
-          while (end<items.length && items[end].groupLabel===undefined &&
-                 samePivotPart(items[start].parts[0],items[end].parts[0])) end++;
+        // Repeat the descendants of this prefix for each measure.
+        // A subtotal above Data ends the block and gets its own slot.
+        if (hasData && position<depth-1 && items[start].groupLabel===undefined) {
+          while (end<items.length && !(items[end].groupLevel<position) &&
+                 samePrefix(items[start].parts,items[end].parts,position)) end++;
         }
         for (let n=0;n<count;n++) for (let j=start;j<end;j++) append(items[j],n);
         start=end;
