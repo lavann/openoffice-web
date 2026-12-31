@@ -9015,3 +9015,41 @@ fn column_group_creation_preserves_header_containers_and_undo_state() {
     let mut copy=ods::load(&ods::save(&w)).unwrap().wb;
     assert!(copy.group_columns(0,6,9).is_err());
 }
+
+#[test]
+fn ungrouping_folded_columns_retains_hides_but_clear_outlines_reveals_detail() {
+    let mut w=Workbook::new();
+    set(&mut w,"J1","Total");
+    w.group_columns(0,1,7).unwrap();
+    w.group_columns(0,2,4).unwrap();
+    w.set_column_outline(0,1,true).unwrap();
+    w.set_column_visibility(0,8,8,true).unwrap();
+    w.remove_column_outline(0,Some(1)).unwrap();
+    assert_eq!(w.column_visibility.get(&(0,2)),Some(&true));
+    assert!(w.set_column_outline(0,1,false).is_err());
+    w.undo().unwrap();
+    assert!(!w.column_visibility.contains_key(&(0,2)));
+    w.redo().unwrap();
+    assert_eq!(w.column_visibility.get(&(0,3)),Some(&true));
+    w.undo().unwrap();
+    w.remove_column_outline(0,None).unwrap();
+    assert_eq!(w.column_visibility.len(),1);
+    assert!(w.show_column_level(0,0).is_err());
+    let mut opened=ods::load(&ods::save(&w)).unwrap().wb;
+    assert!(opened.show_column_level(0,0).is_err());
+    w.undo().unwrap();
+    w.show_column_level(0,2).unwrap();
+}
+
+#[test]
+fn removing_a_parent_promotes_nested_columns_on_reopen() {
+    let mut w=Workbook::new();
+    w.group_columns(0,1,7).unwrap();
+    w.group_columns(0,2,4).unwrap();
+    w.remove_column_outline(0,Some(0)).unwrap();
+    let mut opened=ods::load(&ods::save(&w)).unwrap().wb;
+    assert!(opened.show_column_level(0,2).is_err());
+    opened.show_column_level(0,1).unwrap();
+    assert!(opened.group_columns(0,2,4).is_err());
+    opened.group_columns(0,1,7).unwrap();
+}

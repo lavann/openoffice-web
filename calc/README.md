@@ -509,6 +509,11 @@ show intermediate details or **All details** to expand every group on
 the current sheet. **Show detail** beside a parent opens that group and
 its children together. Undo restores the previous combination.
 
+**Ungroup** removes the selected outline. Folded columns stay hidden.
+Select their address in the name box and choose **Show** to reveal them.
+**Clear column outlines** removes all column groups on that sheet and
+reveals their detail. Separately hidden columns and row groups remain.
+
 ## Group rows from summary formulas
 
 Select the data and its totals together and choose **Rows → Row outlines

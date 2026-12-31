@@ -4807,6 +4807,51 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn remove_column_outline(&mut self,sheet:u16,which:Option<u32>)->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        if self.sheets[sheet as usize].structured_columns {
+            return Err("This sheet has column headers or extra group metadata. Keep its existing structure.".into());
+        }
+        let mut changes=Vec::new();
+        let previous=self.column_outlines.clone();
+        let active=|g:&&RowOutline|g.sheet==sheet && !g.removed;
+        let mut groups=self.column_outlines.iter().filter(active);
+        if let Some(index)=which {
+            let group=groups.find(|g|g.index==index).copied().ok_or("This column group no longer exists.")?;
+            // Ungroup retains folded detail as a manual hide. Clear outlines
+            // reveals detail instead, preserving other visibility overrides.
+            if group.collapsed {
+                for c in group.start..group.end {
+                    let key=(sheet,c);
+                    let before=self.column_visibility.insert(key,true);
+                    if before!=Some(true) {changes.push((key,before));}
+                }
+            }
+            for g in self.column_outlines.iter_mut().filter(|g|g.sheet==sheet && !g.removed) {
+                if g.index==index {
+                    g.removed=true;
+                    g.collapsed=false;
+                } else if group.start<=g.start && g.end<=group.end && g.level>group.level {
+                    g.level-=1;
+                }
+            }
+        } else {
+            if groups.next().is_none() {return Ok(0);}
+            for g in self.column_outlines.iter_mut().filter(|g|g.sheet==sheet && !g.removed) {
+                g.removed=true;
+                g.collapsed=false;
+            }
+        }
+        if changes.is_empty() {
+            self.remember_columns(previous);
+        } else {
+            self.undo.push(Step::Group(vec![Step::ColumnVisibility(changes),Step::ColumnGroups(previous)]));
+            self.redo.clear();
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        }
+        Ok(0)
+    }
+
     pub fn show_column_level(&mut self,sheet:u16,depth:usize)->Result<usize,String> {
         self.check_editable(sheet,0,0)?;
         let max=self.column_outlines.iter().filter(|g|g.sheet==sheet && !g.removed)
