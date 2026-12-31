@@ -737,6 +737,19 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #sheetPrint { width: min(900px, 96vw); }
 #printSheets { margin-top: 10px; }
 #printSheets[hidden] { display: none; }
+#printNavigation:not([hidden]) { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin:10px 0; }
+#printDestination { flex:1 1 12rem; min-width:8rem; max-width:100%; }
+#printPosition { min-width:4em; text-align:center; font-variant-numeric:tabular-nums; }
+@media (max-width:570px) {
+  #printNavigation label { display:none; }
+  #printDestination { flex-basis:100%; order:-1; }
+  #printNavigation:not([hidden]) { gap:3px; }
+  #printNavigation button { padding-inline:6px; }
+  #printPosition { flex:auto; min-width:0; }
+}
+@media screen {
+  #printContent section.current-print-section { outline:2px solid #317358; outline-offset:-2px; }
+}
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
 #breakDialog { width:min(29rem,94vw); }

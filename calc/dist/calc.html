@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-sUhyeEJCdzD+rSNh9NeJpIHI4FRF++9QlRh4ErNFXU4=' 'wasm-unsafe-eval'; style-src 'sha256-2CFaAVfiH+1kFrRb2rcoqoHv3bx988IuKoo65joz4Os='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-pjh8rXqqEfebTvr9CcsAO+WPDZhyQ9KQym6S5iWPwVQ=' 'wasm-unsafe-eval'; style-src 'sha256-9w4cFz/GzcnItUdtyGBzt/kfpEZcJKCkgOrcZMk6im8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -744,6 +744,19 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #sheetPrint { width: min(900px, 96vw); }
 #printSheets { margin-top: 10px; }
 #printSheets[hidden] { display: none; }
+#printNavigation:not([hidden]) { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin:10px 0; }
+#printDestination { flex:1 1 12rem; min-width:8rem; max-width:100%; }
+#printPosition { min-width:4em; text-align:center; font-variant-numeric:tabular-nums; }
+@media (max-width:570px) {
+  #printNavigation label { display:none; }
+  #printDestination { flex-basis:100%; order:-1; }
+  #printNavigation:not([hidden]) { gap:3px; }
+  #printNavigation button { padding-inline:6px; }
+  #printPosition { flex:auto; min-width:0; }
+}
+@media screen {
+  #printContent section.current-print-section { outline:2px solid #317358; outline-offset:-2px; }
+}
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
 #breakDialog { width:min(29rem,94vw); }
@@ -1425,6 +1438,15 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <div class="checks" id="printSheets"></div>
   <p>Selected sheets use their saved print ranges or the used cells. Saved titles repeat before later ranges. This preview prints cell values and basic formatting. Charts, drawings and page styles are omitted. Choose paper and PDF options in your browser.</p>
   <p id="printIssue" class="form-error" role="alert"></p>
+  <div id="printNavigation" role="group" aria-label="Navigate print sections" hidden>
+    <button type="button" id="printFirst">First</button>
+    <button type="button" id="printPrevious">Previous</button>
+    <label for="printDestination">Section</label>
+    <select id="printDestination" aria-label="Print section"></select>
+    <button type="button" id="printNext">Next</button>
+    <button type="button" id="printLast">Last</button>
+    <span id="printPosition" role="status"></span>
+  </div>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" class="primary" id="printNow">Print…</button></footer>
 </dialog>
@@ -12321,8 +12343,47 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return parts;
   }
 
+  function choosePrintSection(position,scroll=true) {
+    const pages=printContent.children, list=$('printDestination');
+    if (position<0 || position>=pages.length || pages.length<2) return;
+    const active=pages[position];
+    printContent.querySelector('.current-print-section')?.classList.remove('current-print-section');
+    active.classList.add('current-print-section');
+    list.selectedIndex=position;
+    $('printFirst').disabled=$('printPrevious').disabled=position===0;
+    $('printLast').disabled=$('printNext').disabled=position===pages.length-1;
+    $('printPosition').textContent=(position+1)+' / '+pages.length;
+    if (scroll) {
+      const delta=active.getBoundingClientRect().top-printContent.getBoundingClientRect().top;
+      printContent.scrollTop+=delta-12;
+      printContent.scrollLeft=0;
+      if (document.activeElement===document.body || document.activeElement?.disabled) list.focus({preventScroll:true});
+      // On a narrow screen the preview itself can be below the dialog fold.
+      const container=printDialog.getBoundingClientRect();
+      const nav=$('printNavigation').getBoundingClientRect();
+      const target=active.getBoundingClientRect();
+      if (target.top<container.top || target.bottom>container.bottom-12) {
+        printDialog.scrollTop+=nav.top-container.top-15;
+      }
+    }
+  }
+
+  function setupPrintNavigation() {
+    const labels=Array.from(printContent.children,(section,i)=>new Option((i+1)+' · '+section.querySelector('h3').textContent,String(i)));
+    $('printDestination').replaceChildren(...labels);
+    $('printNavigation').hidden=labels.length<2;
+    printContent.scrollTop=printContent.scrollLeft=0;
+    if (labels.length>1) choosePrintSection(0,false);
+  }
+  $('printDestination').onchange=event=>choosePrintSection(event.target.selectedIndex);
+  $('printFirst').onclick=()=>choosePrintSection(0);
+  $('printPrevious').onclick=()=>choosePrintSection($('printDestination').selectedIndex-1);
+  $('printNext').onclick=()=>choosePrintSection($('printDestination').selectedIndex+1);
+  $('printLast').onclick=()=>choosePrintSection(printContent.children.length-1);
+
   async function renderPrint() {
     const request = ++printRequest;
+    $('printNavigation').hidden=true;
     const selectOnly = $('printScope').value === 'selection';
     $('printSheets').hidden = selectOnly;
     $('printNow').disabled = true;
@@ -12399,6 +12460,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         pages.append(page);
       }
       printContent.append(pages);
+      setupPrintNavigation();
       $('printNow').disabled = false;
     } catch (error) {
       if (request === printRequest) $('printIssue').textContent = error.message;
@@ -12436,6 +12498,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   $('printNow').onclick = () => window.print();
   printDialog.onclose = () => {
     printRequest++;
+    $('printDestination').replaceChildren();
+    $('printNavigation').hidden=true;
     printContent.replaceChildren();
     if (document.activeElement !== nameBox) scroller.focus();
   };
