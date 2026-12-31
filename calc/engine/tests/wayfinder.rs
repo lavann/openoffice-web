@@ -7047,3 +7047,33 @@ fn selection_list_uses_only_distinct_text_in_the_current_column() {
     wb.sheets[0].protected=true;
     assert!(wb.column_choices(0,7,0).is_err());
 }
+
+#[test]
+fn inserted_lines_keep_authored_and_imported_validation_when_saved() {
+    use calc_engine::workbook::{LineOp,cell_key};
+    let rule = "cell-content-is-whole-number() and cell-content-is-between(1,10)";
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","3");
+    wb.set_validation(ar("A1:A1"),rule).unwrap();
+    let original=ods::Original {package:ods::save(&wb),sheets:1};
+    let insert=|rows| LineOp {sheet:0,rows,at:1,n:2,insert:true};
+    wb.edit_lines(insert(true)).unwrap();
+    wb.edit_lines(insert(false)).unwrap();
+    assert_eq!(wb.validations.len(),9);
+    wb.undo().unwrap();
+    assert_eq!(wb.validations.len(),3);
+    wb.redo().unwrap();
+    assert_eq!(wb.validations[&cell_key(0,2,2)].condition,rule);
+    let mut loaded=ods::load(&original.package).unwrap().wb;
+    loaded.edit_lines(insert(true)).unwrap();
+    loaded.edit_lines(insert(false)).unwrap();
+    set(&mut loaded,"B2","4");
+    let result=ods::save_patched(&mut loaded,&original).unwrap();
+    let zip=zip::Zip::open(&result).unwrap();
+    let xml=String::from_utf8(zip.read("content.xml",1<<20).unwrap().unwrap()).unwrap();
+    assert!(xml.matches("table:content-validation-name=").count()>=6, "{}",xml);
+    let history=wb.history();
+    assert!(wb.edit_lines(LineOp {n:100_000,..insert(true)}).is_err());
+    assert_eq!(wb.history(),history);
+    assert_eq!(show(&wb,"A1"),"3");
+}

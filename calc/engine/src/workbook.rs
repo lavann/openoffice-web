@@ -465,6 +465,12 @@ impl LineOp {
         }
     }
 
+    fn preceding_rule(&self, key: u64) -> bool {
+        if !self.insert || self.at == 0 || (key >> 32) as u16 != self.sheet { return false; }
+        let index = if self.rows { key & 0xf_ffff } else { (key >> 20) & 0xfff };
+        index + 1 == self.at as u64
+    }
+
     fn key(&self, key: u64) -> Option<u64> {
         let (s, r, c) = ((key >> 32) as u16, (key & 0xf_ffff) as u32, ((key >> 20) & 0xfff) as u32);
         if s != self.sheet {
@@ -4617,6 +4623,12 @@ impl Workbook {
             return Err(format!("There are no such {}.", what));
         }
         let op = LineOp { n: op.n.min(op.max() - op.at), ..op };
+        if op.insert && op.at > 0 {
+            let count = self.validations.keys().filter(|key| op.preceding_rule(**key)).count() as u64;
+            if count * u64::from(op.n) > 100_000 {
+                return Err("Insert fewer lines to keep inherited validation within 100,000 cells.".into());
+            }
+        }
         if !op.rows && self.resized_pivots.values().any(|p| p.source_filter.as_ref().is_some_and(|(sheet,filter)|
             *sheet == op.sheet && filter.clauses.iter().filter_map(|c| c.field).any(|col| op.index(col).is_none()))) {
             return Err("This change would remove a filtered pivot column.".into());
@@ -4691,6 +4703,20 @@ impl Workbook {
         let merge_edits = self.merge_edits.clone();
         let print_areas = self.print_areas.clone();
         let restore = self.do_lines(op);
+        // Reuse the preceding cell's rule after translating list references.
+        // An empty override matters too, as it suppresses an imported rule.
+        // Undo and redo restore their existing snapshots without expanding.
+        if op.insert && op.at > 0 {
+            let sources: Vec<_> = self.validations.iter()
+                .filter(|(key,_)| op.preceding_rule(**key))
+                .map(|(&key,rule)| (key,rule.clone())).collect();
+            let stride = if op.rows { 1 } else { 1 << 20 };
+            for (key,rule) in sources {
+                for i in 1..=op.n {
+                    self.validations.insert(key + u64::from(i)*stride,rule.clone());
+                }
+            }
+        }
         if self.tracking {
             self.line_ops.push(op);
         }

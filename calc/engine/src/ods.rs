@@ -4526,6 +4526,18 @@ impl<'r> Cursor<'r> {
         Cursor { runs, i: 0, used: 0, next: 0 }
     }
 
+    // A new line immediately after the last stored record still inherits
+    // its neighbour's style and validity, even without a following record.
+    fn trailing_insertions(&mut self) -> u32 {
+        let start = self.next;
+        while let Some(Run::New(n)) = self.runs.get(self.i) {
+            self.next += n - self.used;
+            self.used = 0;
+            self.i += 1;
+        }
+        self.next - start
+    }
+
     // Pieces for original lines `from..to`: the lines that survive, with any inserted
     // lines that come before or between them. Deleted lines produce nothing.
     fn take(&mut self, from: u32, to: u32) -> Vec<Piece> {
@@ -5019,16 +5031,19 @@ impl<'a> Patch<'a> {
         r: u32,
         c: u32,
         n: u32,
-        like: Option<&(Option<String>, u32)>,
+        like: Option<&(Option<String>, Option<String>, u32)>,
         changes: &mut std::iter::Peekable<std::collections::btree_map::Iter<'_, u32, Mode>>,
         extra: &mut BTreeMap<u32, String>,
         out: &mut String,
     ) -> Result<(), String> {
         let mut style = String::new();
-        if let Some(name) = like.and_then(|(s, _)| s.as_deref()) {
+        if let Some(name) = like.and_then(|(s, _, _)| s.as_deref()) {
             attr("table:style-name", name, &mut style);
         }
-        let ocol = like.map(|(_, o)| *o);
+        if let Some(rule) = like.and_then(|(_, v, _)| v.as_deref()) {
+            attr("table:content-validation-name", rule, &mut style);
+        }
+        let ocol = like.map(|(_, _, o)| *o);
         let mut next = c;
         loop {
             let planned = changes.peek().map(|(&k, _)| k).filter(|&k| k < c + n);
@@ -5078,7 +5093,7 @@ impl<'a> Patch<'a> {
         let mut changes = plan.unwrap_or(&none).iter().peekable();
         let mut cursor = Cursor::new(&self.col_runs[sheet]);
         let mut col = 0u32;
-        let mut left: Option<(Option<String>, u32)> = None;
+        let mut left: Option<(Option<String>, Option<String>, u32)> = None;
         let before = out.len();
         let mut rd = Reader::new(inner);
         loop {
@@ -5099,6 +5114,7 @@ impl<'a> Patch<'a> {
             let cell_inner = element_body(inner, body, end, empty);
             let width: u32 = xml::attr(attrs, "table:number-columns-repeated").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
             let style = xml::attr(attrs, "table:style-name").map(|s| s.into_owned());
+            let validation = xml::attr(attrs,"table:content-validation-name").map(|v| v.into_owned());
             let pieces = cursor.take(col, col.saturating_add(width));
             if !blank && !pieces.iter().any(|p| matches!(p, Piece::Kept { orig, .. } if *orig == col)) {
                 // The cell's column was deleted: what was anchored in it moves to the cell
@@ -5113,8 +5129,8 @@ impl<'a> Patch<'a> {
                 match piece {
                     Piece::New { at: c, n } => self.new_cells(sheet, r, c, n, left.as_ref(), &mut changes, &mut extra, out)?,
                     Piece::Kept { orig, at: c, n } if blank => {
-                        self.new_cells(sheet, r, c, n, Some(&(style.clone(), orig)), &mut changes, &mut extra, out)?;
-                        left = Some((style.clone(), orig + n - 1));
+                        self.new_cells(sheet, r, c, n, Some(&(style.clone(), validation.clone(), orig)), &mut changes, &mut extra, out)?;
+                        left = Some((style.clone(), validation.clone(), orig + n - 1));
                     }
                     Piece::Kept { orig, at: c, n } => {
                         let attrs = self.respan(attrs, sheet, orow, orig, r, c);
@@ -5141,11 +5157,16 @@ impl<'a> Patch<'a> {
                         if next < c + n {
                             copy_cell(name, &attrs, cell_inner, empty, c + n - next, out);
                         }
-                        left = Some((style.clone(), orig + n - 1));
+                        left = Some((style.clone(), validation.clone(), orig + n - 1));
                     }
                 }
             }
             col = col.saturating_add(width);
+        }
+        let edge=cursor.next;
+        let inserted=cursor.trailing_insertions();
+        if inserted>0 {
+            self.new_cells(sheet,r,edge,inserted,left.as_ref(),&mut changes,&mut extra,out)?;
         }
         // Cells beyond the row's last one: planned edits, and anything still to anchor.
         let mut next = cursor.next;
@@ -5832,10 +5853,15 @@ fn patch_content(
             Ev::End { name: "table:table" } if sheet.is_some() => {
                 let s = sheet.take().unwrap_or(0);
                 // First row, in the new numbering, that the file's rows did not reach.
+                let edge = row_cursor.next;
+                let inserted = if p.moved(s) { row_cursor.trailing_insertions() } else { 0 };
                 let tail = if p.moved(s) { row_cursor.next } else { row };
-                if !adrift.is_empty() || p.has_rows_from(s, tail) {
+                if inserted>0 || !adrift.is_empty() || p.has_rows_from(s, tail) {
                     let insert_at = rows_end.unwrap_or(at).max(copied);
                     out.push_str(&xml[copied..insert_at]);
+                    if inserted>0 {
+                        p.moved_rows(above.0,above.1,s,None,edge,inserted,true,BTreeMap::new(),&mut out)?;
+                    }
                     let mut from = tail;
                     if !adrift.is_empty() {
                         // No row followed the deleted ones: the drawings go in the next row.
