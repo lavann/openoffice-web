@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Clear row outlines](calc/README.md#clear-row-outlines) on one worksheet,
+  including collapsed groups. One undo restores all groups.
 - [Convert character width](calc/README.md#convert-character-width) for Latin
   text, spaces, symbols and Japanese katakana with preview and undo.
 - [Convert hiragana and katakana](calc/README.md#convert-hiragana-and-katakana)

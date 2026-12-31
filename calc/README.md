@@ -342,6 +342,13 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Clear row outlines
+
+Choose **Rows → Row outlines → Clear row outlines**. This removes all
+row groups on the current worksheet and reveals collapsed detail. Rows
+hidden separately stay hidden. Choose **Undo** once to restore the groups
+and their previous expansion state. The command leaves column groups alone.
+
 ## Move chart data with Cut
 
 Select the full data table or an entire series and press **Ctrl+X**.
