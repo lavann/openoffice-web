@@ -1026,6 +1026,10 @@ reopen the review to check the same range again. A new selection sets a
 new range. The review checks visible cells, including required blanks, in
 a block of up to 100,000 cells. It counts unsupported rules separately.
 
+With an empty error message the review lists the rule itself, including
+after saving and reopening the workbook. A message you enter takes
+precedence. Previously saved workbooks keep their stored text.
+
 Select **Save report as ODS** to keep a separate snapshot. It records
 the worksheet, range, checked and unavailable counts and invalid entries
 in row order. Values, reasons and rules are text. A missing value stays

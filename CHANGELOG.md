@@ -5,6 +5,13 @@
 Application changes are grouped by date on the main branch, newest first.
 The [build log](docs/build-log.md) keeps the original prompts, timings and intermediate checks.
 
+## 2026-12-31
+
+### Fixed
+
+- [Validation review](calc/README.md#review-invalid-data) keeps empty messages
+  distinct from typed alerts after an ODS save and reopen.
+
 ## 2026-12-30
 
 ### Fixed
