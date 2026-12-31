@@ -8091,3 +8091,47 @@ fn paste_name_list_preflights_all_rows_and_both_columns() {
     assert_eq!(show(&wb,"B1"),"");
     assert_eq!(show(&wb,"C2"),"old");
 }
+
+#[test]
+fn manual_calculation_retains_results_until_recalc_and_auto_resumes() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","7");
+    set(&mut wb,"B1","=A1+1");
+    set(&mut wb,"C1","=A1+2");
+    wb.set_calculation_options(None,wb.match_options(),false).unwrap();
+    set(&mut wb,"A1","21");
+    assert!(wb.calculation_pending());
+    assert_eq!(show(&wb,"B1"),"8");
+    assert_eq!(show(&wb,"C1"),"9");
+    set(&mut wb,"D1","=B1*2");
+    wb.recalc();
+    assert!(!wb.calculation_pending());
+    assert_eq!(show(&wb,"D1"),"44");
+    set(&mut wb,"A1","32");
+    assert_eq!(show(&wb,"D1"),"44");
+    wb.set_calculation_options(None,wb.match_options(),true).unwrap();
+    assert_eq!(show(&wb,"D1"),"66");
+    wb.undo().unwrap();
+    assert!(!wb.automatic_calculation);
+    wb.redo().unwrap();
+    set(&mut wb,"A1","6");
+    assert_eq!(show(&wb,"D1"),"14");
+}
+
+#[test]
+fn auto_calculation_switch_persists_beside_grid_options_and_panes() {
+    let mut wb=Workbook::new();
+    wb.set_display_options(false,true);
+    wb.freeze_panes(0,1,2).unwrap();
+    wb.set_calculation_options(None,wb.match_options(),false).unwrap();
+    let original=ods::Original{package:ods::save(&wb),sheets:1};
+    let mut loaded=ods::load(&original.package).unwrap().wb;
+    assert!(!loaded.automatic_calculation);
+    loaded.set_calculation_options(None,loaded.match_options(),true).unwrap();
+    let bytes=ods::save_patched(&mut loaded,&original).unwrap();
+    let again=ods::load(&bytes).unwrap().wb;
+    assert!(again.automatic_calculation);
+    let xml=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("settings.xml",1_000_000).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("HorizontalSplitPosition") && xml.contains("ShowGrid"));
+    assert_eq!(xml.matches("AutoCalculate").count(),1);
+}

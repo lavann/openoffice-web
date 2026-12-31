@@ -149,6 +149,8 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     if let Some(settings) = pkg.read("settings.xml", MAX_XML)? {
         if let Ok(raw) = std::str::from_utf8(&settings) {
             if let Ok(display) = display_settings(raw.trim_start_matches('\u{feff}')) {
+                loaded.wb.loaded_automatic = display.automatic;
+                loaded.wb.automatic_calculation = display.automatic;
                 loaded.wb.display_options = display.values;
             }
         }
@@ -4092,13 +4094,14 @@ fn patch_pane_settings(xml: &str, wb: &Workbook) -> Result<String,String> {
 // OpenOffice stores these booleans in the document configuration, not in
 // the current cursor or pane. Limit replacement to that configuration set.
 struct DisplaySettings {
+    automatic: bool,
     values: (bool, bool),
     set: Option<std::ops::Range<usize>>,
     entries: Vec<std::ops::Range<usize>>,
 }
 
 fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
-    let mut result = DisplaySettings { values: (true, true), set: None, entries: Vec::new() };
+    let mut result = DisplaySettings { automatic:true, values: (true, true), set: None, entries: Vec::new() };
     let mut reader = Reader::new(xml);
     while let Some(event) = reader.next()? {
         let Ev::Start { name: "config:config-item-set", attrs, empty } = event else { continue };
@@ -4114,6 +4117,7 @@ fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
                         if name != "config:config-item" { continue; }
                         let key = xml::attr(attrs, "config:name");
                         let value = match key.as_deref() {
+                            Some("AutoCalculate") => &mut result.automatic,
                             Some("ShowGrid") => &mut result.values.0,
                             Some("ShowZeroValues") => &mut result.values.1,
                             _ => continue,
@@ -4132,11 +4136,11 @@ fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
     Ok(result)
 }
 
-fn save_display_settings(xml: &str, options: (bool, bool)) -> Result<String,String> {
+fn save_display_settings(xml: &str, options: (bool, bool), automatic: bool) -> Result<String,String> {
     let xml = xml.trim_start_matches('\u{feff}');
     let existing = display_settings(xml)?;
     let mut items = String::new();
-    for (key, value) in [("ShowGrid", options.0), ("ShowZeroValues", options.1)] {
+    for (key, value) in [("ShowGrid", options.0), ("ShowZeroValues", options.1), ("AutoCalculate", automatic)] {
         items.push_str(&format!(r#"<config:config-item config:name="{key}" config:type="boolean">{value}</config:config-item>"#));
     }
     let mut out = xml.to_string();
@@ -4162,7 +4166,7 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
         let (rows,columns) = wb.pane_edits.get(&(index as u16)).copied().unwrap_or((sheet.frozen_rows,sheet.frozen_columns));
         if rows != 0 || columns != 0 { tables.push_str(&pane_table(&sheet.name,rows,columns)); }
     }
-    if tables.is_empty() && wb.display_edit.is_none() && wb.display_options == (true,true) {
+    if tables.is_empty() && wb.display_edit.is_none() && wb.display_options == (true,true) && wb.automatic_calculation {
         return None;
     }
     let mut settings = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -4177,8 +4181,8 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     settings.push_str("</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed>\
         </config:config-item-set></office:settings></office:document-settings>");
     let options = wb.display_edit.unwrap_or(wb.display_options);
-    if options != (true,true) {
-        settings = save_display_settings(&settings, options).expect("generated display settings");
+    if options != (true,true) || !wb.automatic_calculation {
+        settings = save_display_settings(&settings, options, wb.automatic_calculation).expect("generated display settings");
     }
     Some(settings)
 }
@@ -8916,7 +8920,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     if !named.is_empty() && !styles.contains("</office:styles>") && !styles.contains("<office:styles/>") {
         return Err("This file lacks a writable named style section for conditional formatting.".into());
     }
-    let new_view = if (!wb.pane_edits.is_empty() || wb.display_edit.is_some()) && !pkg.names().any(|n| n=="settings.xml") {
+    let new_view = if (!wb.pane_edits.is_empty() || wb.display_edit.is_some() || !wb.automatic_calculation) && !pkg.names().any(|n| n=="settings.xml") {
         frozen_view_settings(wb)
     } else { None };
     if new_view.is_some() && !pkg.names().any(|name| name=="META-INF/manifest.xml") {
@@ -8943,14 +8947,14 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
         if converting && name == "mimetype" { continue; }
         let data = match name {
             "meta.xml" => saved_metadata(pkg.read(name, MAX_XML)?.unwrap_or_default(), wb.openoffice_417)?,
-            "settings.xml" if wb.display_edit.is_some() || !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
+            "settings.xml" if wb.display_edit.is_some() || wb.automatic_calculation != wb.loaded_automatic || !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let xml = std::str::from_utf8(&bytes).map_err(|_| "The saved view is not UTF-8.")?;
                 let xml=rename_sheet_parts(xml,wb,true,false)?;
                 let mut settings = if wb.pane_edits.is_empty() { xml.into_owned() }
                     else { patch_pane_settings(&xml, wb)? };
-                if let Some(options) = wb.display_edit {
-                    settings = save_display_settings(&settings, options)?;
+                if wb.display_edit.is_some() || wb.automatic_calculation != wb.loaded_automatic {
+                    settings = save_display_settings(&settings, wb.display_edit.unwrap_or(wb.display_options), wb.automatic_calculation)?;
                 }
                 settings.into_bytes()
             }

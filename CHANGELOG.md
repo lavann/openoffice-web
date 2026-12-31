@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Recalculate formulas manually](calc/README.md#recalculate-formulas-manually)
+  with F9. See when results need updating and keep the workbook mode in ODS.
 - [Paste a list of names](calc/README.md#paste-a-list-of-names)
   with absolute addresses as text. Check the destination before committing.
 - [Insert a name in a formula](calc/README.md#insert-a-name-in-a-formula)

@@ -522,6 +522,14 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #matchSettings { margin-top: 12px; border: 1px solid #d9e3dd; border-radius: 9px; padding: 10px 12px; }
 #matchSettings summary { cursor: pointer; font-weight: 650; color: #196247; }
 #matchSettings label { margin-top: 10px; }
+#manualIndicator:not([hidden]) { font-weight:600; color:#674719; background:#fff4d6; border-radius:4px; padding:3px 6px; }
+#manualIndicator[data-pending] { color:#7a2f11; background:#ffe1c4; }
+#recalculate[data-pending] { color:#793212; background:#fff0cd; border-color:#d6af78; }
+@media (max-width: 540px) {
+  #status:has(#manualIndicator:not([hidden])) { flex-wrap: wrap; gap: 4px 8px; }
+  #manualIndicator:not([hidden]) { white-space: nowrap; }
+  #status:has(#manualIndicator:not([hidden])) #msg { flex: 1 1 92px; }
+}
 #calcSettingsForm label { display: grid; gap: 5px; font-weight: 600; min-width: 0; }
 #calcSettingsForm :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; font-weight: 400; }
 #calcSettingsForm p { color: #466055; line-height: 1.45; margin: 9px 0 13px; }

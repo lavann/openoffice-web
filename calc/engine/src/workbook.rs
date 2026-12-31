@@ -1034,7 +1034,7 @@ impl SubtotalSettings {
 
 // One undoable step.
 enum Step {
-    Calculation(Option<IterationSettings>, MatchOptions),
+    Calculation(Option<IterationSettings>, MatchOptions, bool),
     CalculationProfile(bool),
     DisplayOptions(Option<(bool, bool)>),
     ScenarioPositions {
@@ -1249,6 +1249,8 @@ pub struct Workbook {
     pub formulas: Vec<FCell>,
     free: Vec<u32>,
     pub null_date: i64,
+    pub automatic_calculation: bool,
+    pub(crate) loaded_automatic: bool,
     pub iteration: Option<IterationSettings>,
     pub(crate) loaded_matching: Option<MatchOptions>,
     pub(crate) loaded_iteration: Option<IterationSettings>,
@@ -1389,6 +1391,8 @@ impl Workbook {
             formulas: Vec::new(),
             free: Vec::new(),
             null_date: value::NULL_DATE_1899,
+            automatic_calculation: true,
+            loaded_automatic: true,
             iteration: None,
             loaded_matching: None,
             loaded_iteration: None,
@@ -2911,8 +2915,22 @@ impl Workbook {
         })
     }
 
+    fn after_cell_edit(&mut self) -> usize {
+        if self.automatic_calculation || !self.tracking {
+            return self.recalc();
+        }
+        // Register changed precedents immediately, retaining the previous
+        // calculated values until an explicit calculation drains the queue.
+        self.propagate();
+        0
+    }
+
+    pub fn calculation_pending(&self) -> bool {
+        !self.automatic_calculation && !self.dirty.is_empty()
+    }
+
     fn finish_changes(&mut self, step: impl FnOnce(Vec<Change>) -> Step) -> usize {
-        let n = self.recalc();
+        let n = self.after_cell_edit();
         self.record_cell_changes(step);
         n
     }
@@ -4334,6 +4352,11 @@ impl Workbook {
     }
 
     pub fn set_calculation(&mut self, next: Option<IterationSettings>, matching: MatchOptions) -> Result<usize, String> {
+        self.set_calculation_options(next, matching, self.automatic_calculation)
+    }
+
+    pub fn set_calculation_options(&mut self, next: Option<IterationSettings>, matching: MatchOptions,
+                                   automatic: bool) -> Result<usize, String> {
         if let Some(settings) = next {
             if !(1..=10_000).contains(&settings.steps) {
                 return Err("Choose between 1 and 10,000 steps.".into());
@@ -4343,8 +4366,9 @@ impl Workbook {
             }
         }
         let before = self.match_options();
-        if self.iteration == next && matching == before { return Ok(0); }
-        self.undo.push(Step::Calculation(self.iteration, before));
+        if self.iteration == next && matching == before && self.automatic_calculation == automatic { return Ok(0); }
+        self.undo.push(Step::Calculation(self.iteration, before, self.automatic_calculation));
+        self.automatic_calculation = automatic;
         self.apply_matching(matching);
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
@@ -4384,11 +4408,11 @@ impl Workbook {
             Step::ArrayCells { changes, before } => {
                 let previous = std::mem::replace(&mut self.native_arrays, before);
                 let inverse = self.apply(changes);
-                (Step::ArrayCells { changes: inverse, before: previous }, self.recalc())
+                (Step::ArrayCells { changes: inverse, before: previous }, self.after_cell_edit())
             }
             Step::Cells(changes) => {
                 let inverse = self.apply(changes);
-                (Step::Cells(inverse), self.recalc())
+                (Step::Cells(inverse), self.after_cell_edit())
             }
             Step::Group(steps) => {
                 let mut inverse = Vec::with_capacity(steps.len());
@@ -4567,11 +4591,12 @@ impl Workbook {
             Step::DisplayOptions(before) => {
                 (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before)), 0)
             }
-            Step::Calculation(before, matching) => {
+            Step::Calculation(before, matching, automatic) => {
+                let previous_mode = std::mem::replace(&mut self.automatic_calculation, automatic);
                 let previous = std::mem::replace(&mut self.iteration, before);
                 let old_match = self.match_options();
                 self.apply_matching(matching);
-                (Step::Calculation(previous, old_match), self.recalc_all())
+                (Step::Calculation(previous, old_match, previous_mode), self.recalc_all())
             }
             Step::CalculationProfile(before) => {
                 let previous = std::mem::replace(&mut self.openoffice_417, before);
