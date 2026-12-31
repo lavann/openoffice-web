@@ -8,8 +8,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 
 | State | Commands | How to read the result |
 | --- | ---: | --- |
-| S | 61 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 105 | Partial. A relevant route exists with known differences or limited evidence. |
+| S | 63 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| P | 103 | Partial. A relevant route exists with known differences or limited evidence. |
 | M | 460 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
@@ -57,8 +57,9 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Navigation | Page movement and end positions use the current viewport and used range | `app.js#fullRows` | `GoDownBlock` `GoDownBlockSel` `GoUpBlock` `GoUpBlockSel` `GoToEndOfRow` `GoToEndOfRowSel` `GoToEndOfData` `GoToEndOfDataSel` |
 | S | Navigation | Move and extend to contiguous block boundaries | `app.js#jumpData` | `GoDownToEndOfData` `GoDownToEndOfDataSel` `GoUpToStartOfData` `GoUpToStartOfDataSel` `GoLeftToStartOfData` `GoLeftToStartOfDataSel` `GoRightToEndOfData` `GoRightToEndOfDataSel` |
 | S | Navigation | Switch one sheet with Ctrl and Page Up or Down | `app.js#adjacentSheet` | `JumpToPrevTable` `JumpToNextTable` |
-| P | Entry | F2 cell editing and the formula bar | `app.js#startEdit` | `SetInputMode` `FocusInputLine` |
-| P | Entry | Name box through focus traversal | `app.js#nameBox` | `FocusCellAddress` |
+| P | Entry | F2 cell editing | `app.js#startEdit` | `SetInputMode` |
+| S | Entry | Focus the formula input with Ctrl+Shift+F2 | `app.js#fbar.focus()` | `FocusInputLine` |
+| S | Entry | Focus the name box with Ctrl+Shift+F5 | `app.js#nameBox` | `FocusCellAddress` |
 | S | Entry | Cycle reference anchors while editing | `app.js#F4` | `ToggleRelative` |
 | P | Entry | Search, inspect and insert a function | `index.html#functionPicker` | `FunctionDialog` `FunctionBox` |
 | S | Calculation | Normal and forced recalculation | `app.js#recalculate(` | `Calculate` `CalculateHard` |

@@ -197,7 +197,7 @@
   <button type="button" class="tool-scroll" id="nextTools" aria-label="Next tool groups" aria-controls="toolStrip" hidden>›</button>
 </header>
 <div id="fbar">
-  <input id="name" aria-label="Cell or range address" title="Enter a cell, range or sheet address such as Sheet2.B5" spellcheck="false" autocomplete="off">
+  <input id="name" aria-label="Cell or range address" aria-keyshortcuts="Control+Shift+F5" title="Enter a cell, range or sheet address such as Sheet2.B5 (Ctrl+Shift+F5)" spellcheck="false" autocomplete="off">
   <button type="button" id="rangeNames" title="Manage named ranges (Ctrl+F3)" aria-label="Manage named ranges">▾</button>
   <div id="entryTools" role="group" aria-label="Formula tools">
     <button type="button" id="functionPicker" title="Insert function (Ctrl+F2)" aria-label="Insert function"><i>ƒx</i></button>
@@ -206,7 +206,7 @@
     <button type="button" id="cancelEntry" disabled title="Cancel entry (Escape)" aria-label="Cancel entry">×</button>
     <button type="button" id="acceptEntry" disabled title="Accept entry (Enter)" aria-label="Accept entry">✓</button>
   </div>
-  <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
+  <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" aria-keyshortcuts="Control+Shift+F2" title="Ctrl+Shift+F2 focuses the input line. Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
   <button type="button" id="selectMatrix" hidden aria-keyshortcuts="Control+/" title="Select the entire array (Ctrl+/)">Array</button>
   <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
   <button type="button" id="inspectCell" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+I" aria-label="Cell details" title="Cell details (Ctrl+Alt+I)"><span>Details</span><b aria-hidden="true">ⓘ</b></button>

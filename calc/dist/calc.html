@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-9ZICdZn0i16YIFxU3aMBtcvBcxx+EE7bEcaSnqjZoMs=' 'wasm-unsafe-eval'; style-src 'sha256-8w1+IWRCzbjiyxxO329/giSzZoUycb6cwYD/HrFInD8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-TpZHcnrOhhIcn2dPb2fGuhHrWMRf5oqkeiLw3lRVYXs=' 'wasm-unsafe-eval'; style-src 'sha256-8w1+IWRCzbjiyxxO329/giSzZoUycb6cwYD/HrFInD8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -947,7 +947,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <button type="button" class="tool-scroll" id="nextTools" aria-label="Next tool groups" aria-controls="toolStrip" hidden>›</button>
 </header>
 <div id="fbar">
-  <input id="name" aria-label="Cell or range address" title="Enter a cell, range or sheet address such as Sheet2.B5" spellcheck="false" autocomplete="off">
+  <input id="name" aria-label="Cell or range address" aria-keyshortcuts="Control+Shift+F5" title="Enter a cell, range or sheet address such as Sheet2.B5 (Ctrl+Shift+F5)" spellcheck="false" autocomplete="off">
   <button type="button" id="rangeNames" title="Manage named ranges (Ctrl+F3)" aria-label="Manage named ranges">▾</button>
   <div id="entryTools" role="group" aria-label="Formula tools">
     <button type="button" id="functionPicker" title="Insert function (Ctrl+F2)" aria-label="Insert function"><i>ƒx</i></button>
@@ -956,7 +956,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <button type="button" id="cancelEntry" disabled title="Cancel entry (Escape)" aria-label="Cancel entry">×</button>
     <button type="button" id="acceptEntry" disabled title="Accept entry (Enter)" aria-label="Accept entry">✓</button>
   </div>
-  <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" title="Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
+  <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" aria-keyshortcuts="Control+Shift+F2" title="Ctrl+Shift+F2 focuses the input line. Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
   <button type="button" id="selectMatrix" hidden aria-keyshortcuts="Control+/" title="Select the entire array (Ctrl+/)">Array</button>
   <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
   <button type="button" id="inspectCell" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+I" aria-label="Cell details" title="Cell details (Ctrl+Alt+I)"><span>Details</span><b aria-hidden="true">ⓘ</b></button>
@@ -7605,11 +7605,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    // File, print and search actions are workbook commands while focus is
-    // on the sheet tabs or toolbar. Keep editing keys with the active control.
+    // File, print, search and entry focus shortcuts also work from the
+    // sheet tabs or toolbar. Keep editing keys with the active control.
     const workbookCommand = el?.matches('#tabs button, #toolStrip button, #status button')
-      && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
-      && ['o', 's', 'p', 'f', 'h'].includes(e.key.toLowerCase())
+      && (e.ctrlKey || e.metaKey) && !e.altKey
+      && (e.shiftKey ? ['F2','F5'].includes(e.key) : ['o', 's', 'p', 'f', 'h'].includes(e.key.toLowerCase()))
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
@@ -7676,6 +7676,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     }
     if (e.altKey && !ctrl && e.key === '=') { e.preventDefault(); $('autoSum').click(); return; }
     if (ctrl && e.key === 'F3') { e.preventDefault(); openNames(); return; }
+    if (ctrl && e.shiftKey && !e.altKey && e.key === 'F5') {
+      e.preventDefault();
+      nameBox.focus();
+      nameBox.select();
+      return;
+    }
+    if (ctrl && e.shiftKey && !e.altKey && e.key === 'F2') {
+      e.preventDefault();
+      if (cellLocked()) return say('This cell is protected. Choose an unlocked input.',true);
+      fbar.focus();
+      fbar.setSelectionRange(fbar.value.length,fbar.value.length);
+      return;
+    }
     if (ctrl && e.key === 'F2') { e.preventDefault(); $('functionPicker').click(); return; }
     if (ctrl && !e.shiftKey && !e.altKey) {
       const command = ({ '1': 'formatCells', b: 'quickBold', i: 'quickItalic', u: 'quickUnderline' })[e.key.toLowerCase()];

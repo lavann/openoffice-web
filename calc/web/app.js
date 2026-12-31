@@ -2792,11 +2792,11 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
-    // File, print and search actions are workbook commands while focus is
-    // on the sheet tabs or toolbar. Keep editing keys with the active control.
+    // File, print, search and entry focus shortcuts also work from the
+    // sheet tabs or toolbar. Keep editing keys with the active control.
     const workbookCommand = el?.matches('#tabs button, #toolStrip button, #status button')
-      && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
-      && ['o', 's', 'p', 'f', 'h'].includes(e.key.toLowerCase())
+      && (e.ctrlKey || e.metaKey) && !e.altKey
+      && (e.shiftKey ? ['F2','F5'].includes(e.key) : ['o', 's', 'p', 'f', 'h'].includes(e.key.toLowerCase()))
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
@@ -2863,6 +2863,19 @@
     }
     if (e.altKey && !ctrl && e.key === '=') { e.preventDefault(); $('autoSum').click(); return; }
     if (ctrl && e.key === 'F3') { e.preventDefault(); openNames(); return; }
+    if (ctrl && e.shiftKey && !e.altKey && e.key === 'F5') {
+      e.preventDefault();
+      nameBox.focus();
+      nameBox.select();
+      return;
+    }
+    if (ctrl && e.shiftKey && !e.altKey && e.key === 'F2') {
+      e.preventDefault();
+      if (cellLocked()) return say('This cell is protected. Choose an unlocked input.',true);
+      fbar.focus();
+      fbar.setSelectionRange(fbar.value.length,fbar.value.length);
+      return;
+    }
     if (ctrl && e.key === 'F2') { e.preventDefault(); $('functionPicker').click(); return; }
     if (ctrl && !e.shiftKey && !e.altKey) {
       const command = ({ '1': 'formatCells', b: 'quickBold', i: 'quickItalic', u: 'quickUnderline' })[e.key.toLowerCase()];

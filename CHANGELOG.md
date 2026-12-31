@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Move directly to the name box or formula bar](calc/README.md#focus-the-address-or-formula-bar)
+  with Ctrl+Shift+F5 or Ctrl+Shift+F2.
 - [Tab through unlocked inputs](calc/README.md#inputs-on-protected-sheets)
   on protected sheets, or use Shift+Tab to go backwards.
 - [Download an OTS template](calc/README.md#create-and-use-a-spreadsheet-template)
