@@ -715,6 +715,16 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 #rangeNames { flex: 0 0 21px; background: #f2f7f4; color: #245541; padding: 0; border: 0; border-radius: 0; }
 #rangeNames:hover { background: #deebe4; }
+.nameActions { display:flex; flex-wrap:wrap; gap:6px; }
+.nameActions button { color:#16573a; border:1px solid #c7d5cf; background:#f4faf6; border-radius:6px; padding:6px 9px; }
+#headingDialog { width:min(470px,95vw); overflow-wrap:anywhere; }
+#headingForm label { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; font-weight:600; }
+#headingList { max-height: min(30vh, 250px); overflow:auto; border:1px solid #d8e1dc; border-radius:6px; }
+#headingList table { width:100%; text-align:left; border-spacing:0; }
+#headingList th, #headingList td { padding:6px 9px; }
+#headingList th { position:sticky; top:0; background:#e8f4ed; color:#18543d; }
+#headingList tr:nth-child(even) { background:#f5f8f6; }
+#headingStatus[data-error] { color:#9b2d18; }
 #rangeDialog { width: min(480px,96vw); }
 #rangeForm label { display: grid; grid-template-columns: 36% minmax(0,1fr); align-items: center; margin: 10px 0; }
 #rangeForm footer { flex-wrap: wrap; }

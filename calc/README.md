@@ -1312,6 +1312,18 @@ press F2 on a focused tab. Enter a unique name. Formula references, workbook
 range names and linked charts follow the sheet through undo and ODS save.
 Quoted text such as an address inside INDIRECT stays literal.
 
+## Create names from headings
+
+Select the labels and data together. Press **Ctrl+F3** and choose
+**Create from headings**. Use the top or bottom row for column names,
+or the left or right column for row names. Check the preview and choose
+**Create names**. Undo removes the group in one step.
+
+Try **Unit Cost** in A1 and numbers in A2:A5. Select A1:A5, use the top
+row, then enter `=SUM(Unit_Cost)` outside the selection. The name covers
+A2:A5. Blank headings are skipped. A duplicate or reserved name stops
+the whole batch so you can correct the labels first.
+
 ## Named ranges
 
 Select cells, press Ctrl+F3 or choose the arrow beside the address box.

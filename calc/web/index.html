@@ -908,9 +908,31 @@
     <footer><button type="button" id="renameCancel">Cancel</button><button id="renameApply" class="primary">Rename</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="headingDialog" aria-labelledby="headingTitle">
+  <form id="headingForm">
+    <h2 id="headingTitle">Create names from headings</h2>
+    <p id="headingSource"></p>
+    <label>Use headings from
+      <select id="headingEdge">
+        <option value="0">Top row</option>
+        <option value="1">Bottom row</option>
+        <option value="2">Left column</option>
+        <option value="3">Right column</option>
+      </select>
+    </label>
+    <p id="headingStatus" role="status"></p>
+    <div id="headingList" tabindex="0" aria-label="Names and ranges">
+      <table><thead><tr><th>Name</th><th>Cells</th></tr></thead><tbody id="headingRows"></tbody></table>
+    </div>
+    <p>Blank headings are skipped. Existing names stay unchanged.</p>
+    <footer><button type="button" id="headingClose">Cancel</button>
+      <button type="submit" id="headingApply" class="primary" disabled>Create names</button></footer>
+  </form>
+</dialog>
 <dialog id="rangeDialog" class="author" aria-labelledby="rangeTitle">
   <form id="rangeForm">
     <h2 id="rangeTitle">Named ranges</h2>
+    <div class="nameActions"><button id="fromHeadings" type="button">Create from headings…</button></div>
     <label>Workbook names<select id="rangeChoice"></select></label>
     <label>Name<input id="rangeLabel" maxlength="255" placeholder="Sales" required autocomplete="off"></label>
     <label>Worksheet<select id="rangeSheet"></select></label>
