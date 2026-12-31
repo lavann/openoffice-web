@@ -1991,7 +1991,9 @@ to remove both. The grid and ODS keep the distinction.
 ## Align and indent cells
 
 Select one or more cells and use **Alignment** to place the contents
-at the left, centre or right. **Increase indent** and **Decrease
+at the left, centre or right. **Justify** wraps text and expands spaces
+between words except on the last line of each paragraph. Increase the
+row height to see additional lines. **Increase indent** and **Decrease
 indent** change each cell by ten points and switch it to left
 alignment. Indentation stops at zero or 900 points. Undo restores
 the previous settings in one step.

@@ -120,7 +120,7 @@ const CalcDisplay = (() => {
         const indent=measure(attr(part,'fo','margin-left'));
         if (Number.isFinite(indent)) props.indent=Math.max(0,indent);
         const align = attr(part, 'fo', 'text-align');
-        if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center' })[align] || null;
+        if (align) props.align = ({ start: 'left', end: 'right', left: 'left', right: 'right', center: 'center', justify: 'justify' })[align] || null;
       } else if (is(part, 'style', 'map')) {
         const condition = cellCondition(attr(part, 'style', 'condition'), attr(part, 'style', 'base-cell-address'));
         const name = attr(part, 'style', 'apply-style-name');
