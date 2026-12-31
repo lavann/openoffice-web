@@ -1984,6 +1984,10 @@ Volatile or unsupported dependencies, invalid input and failure to converge
 produce a diagnostic. The search can find one local solution. It cannot prove
 that a function has no solution.
 
+Choose **Cells → Double underline** in Format or use **Ctrl+1**.
+Clearing **Double underline** keeps a single line. Clear **Underline**
+to remove both. The grid and ODS keep the distinction.
+
 ## Paint a cell format
 
 Select a source cell and choose **Paint format**. Drag across the

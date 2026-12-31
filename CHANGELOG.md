@@ -11,6 +11,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Shift local validation lists from each saved base cell for grouped entry and sheet fills. Preserve fixed rows and columns.
 - Check grouped whole and decimal entries against relative limits and formulas with nested arguments.
+- Apply double underlines in Format cells and preserve the distinction from single underlines in ODS.
 - Paint a cell format onto a rectangle by mouse or keyboard while keeping cell contents.
 - Apply saved date and time validation rules to grouped entries, including leap days, clock limits and advisory messages.
 - Hide or restore active filter buttons without clearing the criteria or changing filtered totals.

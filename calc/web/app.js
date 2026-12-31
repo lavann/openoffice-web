@@ -1443,7 +1443,10 @@
       if (appearance.underline || appearance.strike) {
         const length = ctx.measureText(line).width;
         const start = align === 'left' ? textX : align === 'right' ? textX - length : textX - length / 2;
-        if (appearance.underline) ctx.fillRect(start, ty + fontSize * 0.33, length, 1);
+        if (appearance.underline) {
+          ctx.fillRect(start,ty+fontSize*0.33,length,1);
+          if (appearance.doubleUnderline) ctx.fillRect(start,ty+fontSize*0.33+2,length,1);
+        }
         if (appearance.strike) ctx.fillRect(start, ty, length, 1);
       }
     }
@@ -6839,7 +6842,7 @@
       font: p.family?.split(',')[0].replaceAll('"', '') || 'Arial',
       size: Math.max(5, Math.round((p.size || 13.333) * 1.5) / 2),
       bold: p.weight === 'bold' || Number(p.weight) >= 600, italic: !!p.slant && p.slant !== 'normal',
-      underline: !!p.underline, strike: !!p.strike, wrap: !!p.wrap, fit: !!p.shrinkToFit,
+      underline: !!p.underline, doubleUnderline:!!p.underline && !!p.doubleUnderline, strike: !!p.strike, wrap: !!p.wrap, fit: !!p.shrinkToFit,
       ink: p.foreground || '#1f1f1f', fill: p.background && p.background !== 'transparent' ? p.background : '#ffffff',
       align: p.align || 'auto', vertical: p.vertical || 'bottom', rotation: p.rotation || 0,
     };
@@ -7071,7 +7074,8 @@
       Object.assign(sample.style, {
         fontFamily: fields.font.value, fontSize: fields.size.value + 'pt', fontWeight: fields.bold.checked ? 'bold' : 'normal',
         fontStyle: fields.italic.checked ? 'italic' : 'normal', color: codeInk || fields.ink.value, backgroundColor: fields.fill.value,
-        textDecoration: [fields.underline.checked ? 'underline' : '', fields.strike.checked ? 'line-through' : ''].join(' ').trim() || 'none',
+        textDecorationStyle: fields.doubleUnderline.checked ? 'double' : 'solid',
+        textDecorationLine: [fields.underline.checked ? 'underline' : '', fields.strike.checked ? 'line-through' : ''].join(' ').trim() || 'none',
         transform: 'rotate(' + (-fields.rotation.value) + 'deg)',
         border: fields.border.value === 'all' ? '1px solid ' + fields.edge.value : 'none',
       });
@@ -7094,6 +7098,12 @@
       const key = e.target.name;
       if (key==='code') syncExample();
       changed.add(key);
+      if (key==='doubleUnderline' || key==='underline') {
+        if (key==='doubleUnderline' && fields.doubleUnderline.checked) fields.underline.checked=true;
+        if (!fields.underline.checked) fields.doubleUnderline.checked=false;
+        changed.add('underline');
+        changed.add('doubleUnderline');
+      }
       if ((key === 'wrap' || key === 'fit') && e.target.checked) {
         const other = key === 'wrap' ? 'fit' : 'wrap';
         fields[other].checked = false;

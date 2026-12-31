@@ -112,7 +112,9 @@ const CalcDisplay = (() => {
         if (attr(part, 'style', 'use-window-font-color') === 'true') props.foreground = null;
         const underline = attr(part, 'style', 'text-underline-style');
         const strike = attr(part, 'style', 'text-line-through-style');
-        if (underline) props.underline = underline !== 'none';
+        const lineType=attr(part,'style','text-underline-type');
+        if (lineType) props.doubleUnderline=lineType==='double';
+        if (underline || lineType==='none') props.underline=underline!=='none' && lineType!=='none';
         if (strike) props.strike = strike !== 'none';
       } else if (is(part, 'style', 'paragraph-properties')) {
         const align = attr(part, 'fo', 'text-align');
