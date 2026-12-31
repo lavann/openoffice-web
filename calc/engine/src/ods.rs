@@ -655,8 +655,8 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                     wb.structure_protected = matches!(xml::attr(attrs,"table:structure-protected").as_deref(), Some("true" | "1"));
                 }
                 "table:content-validations" if !empty => {
-                    // Retain only address-based list conditions for filtered
-                    // move checks. Leave nested help and error text in the package.
+                    // Keep the original XML for saving. Group input needs
+                    // Stop definitions even on tabs that are not displayed.
                     while let Some(item) = rd.next()? {
                         match item {
                             Ev::Start{name,attrs,empty} => {
@@ -664,6 +664,29 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                                     if let Some(rule)=xml::attr(attrs,"table:condition") {
                                         if rule.contains("cell-content-is-in-list([") {
                                             wb.saved_list_rules.push(rule.as_ref().into());
+                                        }
+                                        if let Some(id)=xml::attr(attrs,"table:name").filter(|_|!empty) {
+                                            let mut definition=ValidationRule::reference(None);
+                                            definition.condition=rule.strip_prefix("of:").or_else(||rule.strip_prefix("oooc:"))
+                                                .unwrap_or(rule.as_ref()).to_owned();
+                                            definition.allow_empty=matches!(xml::attr(attrs,"table:allow-empty-cell").as_deref(),Some("true"|"1"));
+                                            while let Some(child)=rd.next()? {
+                                                match child {
+                                                    Ev::Start{name:"table:error-message",attrs,empty} => {
+                                                        let enabled=matches!(xml::attr(attrs,"table:display").as_deref(),Some("true"|"1"));
+                                                        let stop=matches!(xml::attr(attrs,"table:message-type").as_deref(),None|Some("stop"));
+                                                        if enabled && stop {
+                                                            definition.title=xml::attr(attrs,"table:title").unwrap_or_default().into_owned();
+                                                            if !empty {definition.message=read_cell_text(&mut rd)?;}
+                                                            wb.saved_stop_rules.insert(id.to_string(),definition.clone().into());
+                                                        } else if !empty {rd.skip()?;}
+                                                    }
+                                                    Ev::Start{empty:false,..}=>rd.skip()?,
+                                                    Ev::End{name:"table:content-validation"}=>break,
+                                                    _=>{}
+                                                }
+                                            }
+                                            continue;
                                         }
                                     }
                                 }

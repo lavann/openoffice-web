@@ -8688,3 +8688,41 @@ fn copying_to_visible_rows_moves_relative_worksheet_references_per_destination()
     assert_eq!(wb.input_text(2,3,1),"unchanged");
     assert_eq!(wb.input_text(2,4,1),"=Sheet3.$A5");
 }
+
+#[test]
+fn grouped_numeric_stop_rules_check_every_sheet_before_one_edit_and_survive_ods() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(2,"").unwrap();
+    let a=ar("A1:A1");
+    wb.set_validation(Area{sheet:1,..a},"cell-content-is-decimal-number() and cell-content-is-between(2,8)").unwrap();
+    wb.set_validation(Area{sheet:2,..a},"cell-content-is-whole-number() and cell-content()<=5").unwrap();
+    let mut imported=ods::load(&ods::save(&wb)).unwrap().wb;
+    for w in [&mut wb,&mut imported] {
+        w.set_group_input(&[0,1,2],0,0,"4").unwrap();
+        for rejected in ["1","7","4.5","text","=2+2"] {
+            assert!(w.set_group_input(&[0,1,2],0,0,rejected).is_err());
+            for s in 0..3 {assert_eq!(w.input_text(s,0,0),"4");}
+        }
+        w.undo().unwrap();
+        for s in 0..3 {assert_eq!(w.input_text(s,0,0),"");}
+        w.redo().unwrap();
+        for s in 0..3 {assert_eq!(w.input_text(s,0,0),"4");}
+        w.set_group_input(&[0,1,2],0,0,"").unwrap();
+    }
+}
+
+#[test]
+fn grouped_numeric_rules_distinguish_strict_edges_and_reject_unknown_bounds() {
+    let mut w=Workbook::new();
+    w.append_blank_sheets(1,"").unwrap();
+    for (test,yes,no) in [("cell-content-is-not-between(2,5)","6","2"),("cell-content()>=4","4","3"),
+        ("cell-content()<4","3.5","4"),("cell-content()>4","4.5","4"),("cell-content()=3","3","4"),
+        ("cell-content()!=4","3","4")] {
+        w.set_validation(ar("A1:A1"),&format!("cell-content-is-decimal-number() and {test}")).unwrap();
+        w.set_group_input(&[0,1],0,0,yes).unwrap();
+        assert!(w.set_group_input(&[0,1],0,0,no).is_err());
+        assert_eq!(w.input_text(1,0,0),yes);
+    }
+    w.set_validation(ar("A1:A1"),"cell-content-is-whole-number() and cell-content()>[.B1]").unwrap();
+    assert!(w.set_group_input(&[0,1],0,0,"7").is_err());
+}

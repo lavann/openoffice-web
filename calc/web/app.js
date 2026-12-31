@@ -2767,7 +2767,7 @@
     const changed = text !== editInitial && !(editInitial === null && text === '');
     const validate = changed || editTouched;
     // Group edits have to qualify every destination together. The engine
-    // refuses cells with validation until their individual checks can run.
+    // checks supported rules in one preflight and refuses the rest.
     if (validate && markedSheets.size>1) {
       applyEdit(text,r,c,move,null,true);
       return;
