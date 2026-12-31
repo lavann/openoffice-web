@@ -528,10 +528,13 @@ and formatting remain local to the active sheet. If any destination is
 locked, filtered out, merged or covered by an array, edit it separately.
 No sheet changes if one of these checks fails.
 
-For a grouped entry, Calc checks **Stop** rules for whole or decimal
+For a grouped entry, Calc checks **Stop**, **Warning** and
+**Information** rules for whole or decimal
 numbers with fixed limits and for typed lists on every selected sheet.
-The message names
-the sheet that rejected the value. For example, if one sheet accepts
+A Stop on any sheet blocks the whole edit. If only advisory checks
+fail, each prompt names its worksheet. Answer **Yes** to each one
+to accept the entry. **No** or Escape leaves every sheet unchanged.
+Undo reverses the entire entry at once. For example, if one sheet accepts
 2–8 and another accepts whole numbers up to 5, entering 4 succeeds
 and entering 6 or 4.5 leaves every sheet unchanged. Use a single sheet
 for other rules or for entering formulas into validated cells.

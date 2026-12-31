@@ -2759,6 +2759,31 @@
     });
   }
 
+  async function checkGroupEntry(text,r,c,move) {
+    const version=documentVersion, owner=sheet, entry=editCell;
+    const ids=()=>Array.from(markedSheets).sort((a,b)=>a-b).join(',');
+    const group=ids(), payload=group+'\n'+text;
+    const current=()=>editing && entry===editCell && version===documentVersion &&
+      owner===sheet && group===ids() && (editor.hidden?fbar.value:editor.value)===text;
+    const preview=await send('wb_group_decision',enc.encode('\n'+payload),r,c);
+    if (!current()) return;
+    if (preview.result<0) {
+      say(preview.text,true);
+      endEdit();
+      return;
+    }
+    for (const [warning,title,message] of JSON.parse(preview.text)) {
+      const yes=await askValidation({title,advice:warning?'warning':'information'},message);
+      if (!current()) return;
+      if (!yes) {
+        say('Group entry cancelled. No sheets changed.');
+        endEdit();
+        return;
+      }
+    }
+    applyEdit(text,r,c,move,null,true,preview.text);
+  }
+
   // Commits the editor after resolving any validation alert.
   function finishEdit(move) {
     if (validationDecision) return validationDecision;
@@ -2767,11 +2792,9 @@
     const { r, c } = editCell;
     const changed = text !== editInitial && !(editInitial === null && text === '');
     const validate = changed || editTouched;
-    // Group edits have to qualify every destination together. The engine
-    // checks supported rules in one preflight and refuses the rest.
     if (validate && markedSheets.size>1) {
-      applyEdit(text,r,c,move,null,true);
-      return;
+      validationDecision=checkGroupEntry(text,r,c,move).finally(()=>{validationDecision=null;});
+      return validationDecision;
     }
     const validation = validate ? cellDetails(r, c).validation : null;
     let error = validate ? validationError(validation, text, true) : '';
@@ -2833,7 +2856,7 @@
     applyEdit(text, r, c, move, validation, changed);
   }
 
-  function applyEdit(text, r, c, move, validation, changed) {
+  function applyEdit(text, r, c, move, validation, changed, accepted='') {
     if (changed) {
       const t0 = performance.now();
       const source = validityRange(validation, r, c);
@@ -2841,7 +2864,10 @@
       let edit;
       const group=Array.from(markedSheets).sort((a,b)=>a-b);
       if (group.length>1) {
-        edit=send('wb_set_group',enc.encode(group.join(',')+'\n'+text),r,c);
+        const payload=group.join(',')+'\n'+text;
+        edit=accepted && accepted!=='[]'
+          ? send('wb_group_decision',enc.encode(accepted+'\n'+payload),r,c)
+          : send('wb_set_group',enc.encode(payload),r,c);
       } else if (source) {
         edit = send('wb_set_in_range_list', enc.encode(text), sheet, r, c, source.source,
           source.r, source.c, source.r + source.height - 1, source.c + source.width - 1, Number(validation.allowEmpty));

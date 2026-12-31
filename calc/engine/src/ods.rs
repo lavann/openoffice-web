@@ -660,7 +660,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                 }
                 "table:content-validations" if !empty => {
                     // Keep the original XML for saving. Group input needs
-                    // Stop definitions even on tabs that are not displayed.
+                    // validation messages even on tabs that are not displayed.
                     while let Some(item) = rd.next()? {
                         match item {
                             Ev::Start{name,attrs,empty} => {
@@ -678,11 +678,17 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                                                 match child {
                                                     Ev::Start{name:"table:error-message",attrs,empty} => {
                                                         let enabled=matches!(xml::attr(attrs,"table:display").as_deref(),Some("true"|"1"));
-                                                        let stop=matches!(xml::attr(attrs,"table:message-type").as_deref(),None|Some("stop"));
-                                                        if enabled && stop {
+                                                        let alert=match xml::attr(attrs,"table:message-type").as_deref() {
+                                                            None | Some("stop") => Some(crate::workbook::ValidationAlert::Stop),
+                                                            Some("warning") => Some(crate::workbook::ValidationAlert::Warning),
+                                                            Some("information") => Some(crate::workbook::ValidationAlert::Information),
+                                                            _ => None,
+                                                        };
+                                                        if let Some(mode)=alert.filter(|_|enabled) {
+                                                            definition.alert=mode;
                                                             definition.title=xml::attr(attrs,"table:title").unwrap_or_default().into_owned();
                                                             if !empty {definition.message=read_cell_text(&mut rd)?;}
-                                                            wb.saved_stop_rules.insert(id.to_string(),definition.clone().into());
+                                                            wb.saved_entry_rules.insert(id.to_string(),definition.clone().into());
                                                         } else if !empty {rd.skip()?;}
                                                     }
                                                     Ev::Start{empty:false,..}=>rd.skip()?,
