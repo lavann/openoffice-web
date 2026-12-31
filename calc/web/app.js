@@ -4235,9 +4235,16 @@
   // The compound keys must include every active field, even when adjacent
   // labels are blanked in the rendered pivot. Track independent accumulators
   // for each measure so that averages and counts are never sums of sums.
+  function deepPivot(pivot) {
+    return pivot.multiAxis?.rows.length>2 || pivot.multiAxis?.columns.length>2;
+  }
+
   function measureSortFields(pivot) {
     const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
-    return [axes.rows[0],axes.rows[1],axes.columns[0],axes.columns[1]];
+    // Keep the legacy two slots per axis for saved edits, then grow
+    // each axis independently for reports with additional categories.
+    const slots=names=>names.length<2 ? [names[0],null] : names;
+    return [...slots(axes.rows),...slots(axes.columns)];
   }
 
   function measureOrder(pivot) {
@@ -4432,7 +4439,7 @@
       items.sort((a,b)=>comparePivotParts(a.parts,b.parts,directions,manual,ranks.get(a.key),ranks.get(b.key)));
     }
     sort(ys,axes.rows,0);
-    sort(xs,axes.columns,2);
+    sort(xs,axes.columns,Math.max(2,axes.rows.length));
     const [rowTotals,columnTotals]=measureSubtotals(pivot);
     const combine=(target,stats)=>stats.forEach((s,i)=>combinePivotStats(target[i],s));
     if (rowTotals.length) ys=expandMeasureGroups(ys,rowTotals,members=>{
@@ -9149,6 +9156,7 @@
       }
       const axes=pivot.multiAxis || {rows:[pivot.fields[0]],columns:[pivot.fields[1]]};
       const categories=[...axes.rows,...axes.columns];
+      if (deepPivot(pivot)) throw new Error('Use Refresh pivot or Page fields to keep all levels of this report.');
       const unsupported=[axes.rows,axes.columns].some(fields=>fields.some((name,i)=>{
         const levels=pivot.fieldSubtotals?.get(name);
         return levels?.length && (fields.length!==2 || i!==0 || new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
@@ -9393,7 +9401,7 @@
           () => version === documentVersion && request === refreshRequest);
         return;
       }
-      if (activePages(pivot).length>1) {
+      if (deepPivot(pivot) || activePages(pivot).length>1) {
         if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
         const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
         await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,

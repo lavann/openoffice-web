@@ -505,6 +505,15 @@ Choose separate source columns with unique headings for the categories,
 measures and filters. Reports with only one
 category axis still have restrictions.
 
+## Refresh deeper pivots
+
+Open a saved ODS pivot with several row and column categories and select
+**Refresh pivot**. The report uses the complete category path. For
+example, a city can belong to several regions without their sales
+being combined. **Page fields**, **Source rows** and **Fit report** work
+with these layouts. The initial checks cover three levels on each axis
+and four row levels with three column levels, including two measures.
+
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select one to eight
