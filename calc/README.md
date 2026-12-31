@@ -501,6 +501,19 @@ calculations and saved formula results still use the values. Long formulas
 are clipped to the column. Select a cell to read its full expression in
 the formula bar.
 
+## Trace a formula error
+
+Select the failing cell, choose **Trace → Errors** and follow the red
+links. Each entry shows an input and the formula that uses it. Choose
+**Go to** to inspect that input or **Back** to return. In manual mode
+press F9 first to update pending results.
+
+For a failing SUM, the trace follows cells with errors in its input
+range. At the first failing operation it shows the referenced inputs
+for inspection. A reference points to a possible cause.
+Dynamic references, conditional branches and unsupported formulas
+can limit the trace. Very large traces show a partial result.
+
 ## Trace formulas
 
 Select a cell and choose **Trace** beside the formula bar. **Shift+F7**

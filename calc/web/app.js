@@ -1904,7 +1904,7 @@
   };
 
   const traceBar = $('traceBar'), traceSelect = $('traceLinks');
-  let downstream = false, traceTicket = 0, targets = [];
+  let downstream = false, tracingErrors = false, traceTicket = 0, targets = [];
   const visits = [];
   const cellLabel = (r,c) => colName(c) + (r + 1);
   function traceAddress([i,r,c,lastRow,lastCol]) {
@@ -1919,20 +1919,28 @@
     traceSelect.disabled = $('traceFollow').disabled = true;
     $('traceBack').disabled = !visits.length;
     $('traceSource').textContent = cellLabel(sel.r,sel.c);
-    $('traceInputs').setAttribute('aria-pressed', String(!downstream));
+    $('traceInputs').setAttribute('aria-pressed', String(!downstream && !tracingErrors));
     $('traceOutputs').setAttribute('aria-pressed', String(downstream));
-    const reply = await call('wb_formula_links',sheet,sel.r,sel.c,Number(downstream));
+    $('traceErrors').setAttribute('aria-pressed', String(tracingErrors));
+    const reply = tracingErrors ? await call('wb_error_links',sheet,sel.r,sel.c)
+      : await call('wb_formula_links',sheet,sel.r,sel.c,Number(downstream));
     if (ticket !== traceTicket || traceBar.hidden) return;
-    const { links, more } = JSON.parse(reply.text);
+    const { links, more, error, pending } = JSON.parse(reply.text);
     targets = links;
     for (const [index, area] of links.entries()) {
-      const item = new Option(traceAddress(area), String(index));
+      const origin = tracingErrors ? ' → ' + traceAddress([area[5],area[6],area[7],area[6],area[7]]) : '';
+      const item = new Option(traceAddress(area) + origin, String(index));
       item.disabled = !visibleTab(info.sheets[area[0]]);
       traceSelect.add(item);
     }
     const label = downstream ? 'dependents' : 'precedents';
     $('traceCount').textContent = more ? 'First 128 ' + label :
       links.length ? links.length + ' linked ' + (links.length === 1 ? 'range' : 'ranges') : 'No direct ' + label;
+    if (tracingErrors) {
+      $('traceCount').textContent = pending ? 'Press F9 to update results' :
+        !error ? 'No error in this cell' : more ? 'Partial error trace' :
+        links.length ? links.length + (links.length === 1 ? ' error link' : ' error links') : 'Error in this cell, no linked inputs';
+    }
     const first = links.findIndex(a => visibleTab(info.sheets[a[0]]));
     traceSelect.selectedIndex = first;
     traceSelect.disabled = $('traceFollow').disabled = first < 0;
@@ -1946,12 +1954,13 @@
     visits.length = 0;
     requestDraw();
   }
-  async function traceShow(outputs) {
+  async function traceShow(outputs, errors = false) {
     if (!info) return;
     await finishEdit();
     traceBar.hidden = false;
     $('traceStart').setAttribute('aria-expanded','true');
     downstream = outputs;
+    tracingErrors = errors;
     ensureVisible(sel.r,sel.c);
     await traceRefresh();
   }
@@ -1972,6 +1981,7 @@
   }
   $('traceStart').onclick = () => traceBar.hidden ? traceShow(false) : traceHide();
   $('traceInputs').onclick = () => traceShow(false);
+  $('traceErrors').onclick = () => traceShow(false,true);
   $('traceOutputs').onclick = () => traceShow(true);
   $('traceClose').onclick = () => { traceHide(); scroller.focus(); };
   $('traceFollow').onclick = () => visitTrace(false);
@@ -1989,21 +1999,24 @@
       return x >= headW && x < w && y >= headH && y < h && W(c) && rowHeight(r) ? [x,y] : null;
     };
     const source = point(sel.r,sel.c);
-    if (!source) return;
+    if (!source && !tracingErrors) return;
     ctx.save();
     clipRect(headW, headH, w-headW, h-headH);
     for (const [index,[i,r,c,r2,c2]] of targets.entries()) {
       if (sheet !== i) continue;
       const target = point(r,c);
-      if (!target) continue;
+      const edge = targets[index];
+      const parent = tracingErrors ? (edge[5] === sheet ? point(edge[6],edge[7]) : null) : source;
+      if (!target || !parent) continue;
       const active = index === traceSelect.selectedIndex;
       ctx.lineWidth = active ? 2 : 1.25;
-      ctx.strokeStyle = ctx.fillStyle = active ? '#175fad' : '#5684ad';
+      ctx.strokeStyle = ctx.fillStyle = tracingErrors ? (active ? '#ae251c' : '#d36557')
+        : (active ? '#175fad' : '#5684ad');
       if (r !== r2 || c !== c2) {
         const x = colX(c), y = rowY(r);
         ctx.strokeRect(x+1,y+1,Math.min(w,colX(c2)+W(c2))-x-2,Math.min(h,rowY(r2)+rowHeight(r2))-y-2);
       }
-      const [start, end] = downstream ? [source,target] : [target,source];
+      const [start, end] = downstream ? [parent,target] : [target,parent];
       if (start[0]===end[0] && start[1]===end[1]) continue;
       ctx.beginPath();
       ctx.arc(start[0],start[1],3,0,Math.PI*2);

@@ -8135,3 +8135,31 @@ fn auto_calculation_switch_persists_beside_grid_options_and_panes() {
     assert!(xml.contains("HorizontalSplitPosition") && xml.contains("ShowGrid"));
     assert_eq!(xml.matches("AutoCalculate").count(),1);
 }
+
+#[test]
+fn trace_error_edges_follow_a_failing_range_member_to_its_own_inputs() {
+    let mut wb=Workbook::new();
+    for (a,f) in [("A1","0"),("A2","3"),("B1","=10/A1"),("B2","=A2*2"),
+                  ("C1","=SUM(B1:B2)"),("D1","=C1+1")] {set(&mut wb,a,f);}
+    let (edges,more)=wb.error_links(0,0,3);
+    assert!(!more);
+    assert_eq!(edges,vec![(ar("D1:D1"),ar("C1:C1")),(ar("C1:C1"),ar("B1:B1")),(ar("B1:B1"),ar("A1:A1"))]);
+    assert_eq!(wb.error_links(0,0,1).0.len(),1);
+    assert!(wb.error_links(0,1,1).0.is_empty());
+    set(&mut wb,"A1","2");
+    assert_eq!(show(&wb,"D1"),"12");
+    assert!(wb.error_links(0,0,3).0.is_empty());
+}
+
+#[test]
+fn trace_errors_stop_at_cycles_and_bound_large_fan_in() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","=B1+1");
+    set(&mut wb,"B1","=A1+1");
+    assert_eq!(wb.error_links(0,0,0).0.len(),2);
+    for r in 0..140 {wb.set_input(0,r,3,"=1/0").unwrap();}
+    set(&mut wb,"E1","=SUM(D1:D1048576)");
+    let (links,more)=wb.error_links(0,0,4);
+    assert_eq!(links.len(),128);
+    assert!(more);
+}

@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Trace formula errors](calc/README.md#trace-a-formula-error) through failing
+  range members and inspect the referenced inputs.
 - [Recalculate formulas manually](calc/README.md#recalculate-formulas-manually)
   with F9. See when results need updating and keep the workbook mode in ODS.
 - [Paste a list of names](calc/README.md#paste-a-list-of-names)
