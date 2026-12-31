@@ -367,6 +367,15 @@ pub extern "C" fn wb_save() -> i32 {
     save_result(ods_bytes())
 }
 
+/// Download a template copy without changing the active document.
+#[no_mangle]
+pub extern "C" fn wb_template_copy() -> i32 {
+    save_result(WB.with(|w| ORIGINAL.with(|o| match o.borrow().as_ref() {
+        Some(original) => ods::save_patched_as(&mut w.borrow_mut(), original, true),
+        None => ods::save_new_as(&w.borrow(), true),
+    })))
+}
+
 /// The compatibility export uses an isolated workbook loaded from the saved package.
 #[no_mangle]
 pub extern "C" fn wb_compatible_copy() -> i32 {

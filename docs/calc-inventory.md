@@ -9,8 +9,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 61 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 101 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 464 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 103 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 462 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -124,7 +124,9 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` `FormatPaintbrush` |
 | M | Data | Database ranges, header filters, advanced criteria, multiple operations and currency conversion | — | `DataFilterAutoFilter` `DataFilterHideAutoFilter` `DataFilterSpecialFilter` `DefineDBName` `SelectDB` `TableOperationDialog` `EuroConverter` |
 | M | Review | Password and protection authoring, change tracking, comparing and merging | — | `Protect` `ToolProtectionDocument` `CommentChange` `CompareDocuments` `MergeDocuments` `ProtectTraceChangeMode` `TraceChangeMode` |
-| M | Workbook | Templates and new document choices | — | `NewDoc` `OpenTemplate` `Organizer` `SaveAsTemplate` `AutoPilotMenu` |
+| P | Workbook | Create a working copy by opening a local OTS template | `app.js#Save creates a separate ODS workbook` | `NewDoc` |
+| P | Workbook | Download an OTS copy. No managed template library | `index.html#templateCopy` | `SaveAsTemplate` |
+| M | Workbook | Templates and new document choices | — | `OpenTemplate` `Organizer` `AutoPilotMenu` |
 | M | Workbook | File management and metadata | — | `CloseDoc` `EditDoc` `OpenReadOnly` `RecentFileList` `Reload` `SaveAll` `SetDocumentProperties` `VersionDialog` `WebHtml` |
 | M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |
 | M | Workbook | Local macro authoring and events | — | `BasicBreak` `MacroDialog` `MacroOrganizer?TabId:short=1` `MacroRecorder` `ScriptOrganizer` `TableEvents` |
@@ -154,7 +156,8 @@ The 30 filter registrations include versions, templates and import-only adapters
 | Microsoft Excel 2007 XML workbook | 1 | Partial. [Import and export](../calc/README.md#download-an-excel-copy) use a separate working copy. Check styles, charts, formulas and names independently. |
 | Text CSV | 1 | Partial. [Delimited import](../calc/README.md#import-a-csv-or-tsv-file) and selected output paths. Check full sheet export, escaping, encodings and locale. |
 | PDF | 1 | Direct export missing. Check paginated layout separately from browser printing. |
-| ODF, legacy XML and Excel templates | 7 | No verified template lifecycle. Check opening an untitled copy and saving a new template separately. |
+| ODF spreadsheet template | 1 | Partial. [Open a local template and download OTS](../calc/README.md#create-and-use-a-spreadsheet-template). Normal Save writes ODS. No template registry. |
+| Legacy XML and Excel templates | 6 | No verified template lifecycle. |
 | Excel 4, 5, 95, 97, 2003 XML, 2007 Binary and Pocket Excel | 7 | No equivalent established for these adapters. Check read and write direction per registration. |
 | HTML, Web Page Query, XHTML, RTF | 4 | Unconfirmed local exchange. Remote queries require an offline alternative. |
 | dBASE, DIF, SYLK, Lotus, Quattro Pro, OpenOffice XML, UOF and UOF2 | 8 | Unconfirmed. Check each local adapter with independent fixtures. |

@@ -545,8 +545,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 .cell-heading { grid-column: 1 / -1; }
-#reviewInvalid, #sizeColumns, #recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#reviewInvalid:hover, #sizeColumns:hover, #recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
+#templateCopy, #reviewInvalid, #sizeColumns, #recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#templateCopy:hover, #reviewInvalid:hover, #sizeColumns:hover, #recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }
@@ -728,7 +728,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #recoveryList li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block: 8px; border-top: 1px solid #dce6e0; }
 #recoveryList li span { flex: 1 1 200px; overflow-wrap: anywhere; }
 #recoveryStatus { color: #18553e; font-weight: 600; }
-@media(max-width: 400px) { .tool-card #recover { font-size: 11px; padding: 0 2px; } }
+#templateCopy span:last-child { display:none; }
+@media (max-width:400px) {
+  #templateCopy span:first-child { display:none; }
+  #templateCopy span:last-child { display:inline; }
+}
+@media(max-width: 400px) { .tool-card :is(#recover,#templateCopy,#printCells) { font-size: 11px; padding: 0 2px; } }
 
 @media (max-width: 390px) {
   .tool-card:is([aria-labelledby=workbookTools],[aria-labelledby=rowsTools]) .tool-row { gap: 2px; }
