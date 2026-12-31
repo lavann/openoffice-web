@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-o95hinLKtCTKGOs7WkrpEDsWRswkmRprFeBJ0N5dms0=' 'wasm-unsafe-eval'; style-src 'sha256-N+5Y73EBtZUFWzJnWYNa20vey5NV3z58TwjDyo8k6Hc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-BEZ9QInl9/4aJ0f0z+P/F+HDgXp2PQ/pj3kbL02/42U=' 'wasm-unsafe-eval'; style-src 'sha256-N+5Y73EBtZUFWzJnWYNa20vey5NV3z58TwjDyo8k6Hc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2803,8 +2803,7 @@ const CalcDisplay = (() => {
         return levels?.length && (i===fields.length-1 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
-      if (deep && (unsupportedSubtotal || measures.length>1 &&
-          dataPosition!==0 && dataPosition!==dataFields.length)) return [];
+      if (deep && unsupportedSubtotal) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];
@@ -9040,10 +9039,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       }
       for (let start=0;start<items.length;) {
         let end=start+1;
-        if (hasData && position===0) end=items.length;
-        else if (hasData && position===1 && depth===3 && items[start].groupLabel===undefined) {
-          while (end<items.length && items[end].groupLabel===undefined &&
-                 samePivotPart(items[start].parts[0],items[end].parts[0])) end++;
+        // Repeat the descendants of this prefix for each measure.
+        // A subtotal above Data ends the block and gets its own slot.
+        if (hasData && position<depth-1 && items[start].groupLabel===undefined) {
+          while (end<items.length && !(items[end].groupLevel<position) &&
+                 samePrefix(items[start].parts,items[end].parts,position)) end++;
         }
         for (let n=0;n<count;n++) for (let j=start;j<end;j++) append(items[j],n);
         start=end;

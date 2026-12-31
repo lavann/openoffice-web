@@ -426,8 +426,7 @@ const CalcDisplay = (() => {
         return levels?.length && (i===fields.length-1 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
-      if (deep && (unsupportedSubtotal || measures.length>1 &&
-          dataPosition!==0 && dataPosition!==dataFields.length)) return [];
+      if (deep && unsupportedSubtotal) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];

@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Keep Data between category levels](calc/README.md#refresh-deeper-pivots)
+  when refreshing nested reports on either axis.
+
 - [Recalculate intermediate subtotals](calc/README.md#refresh-deeper-pivots)
   and trace records through the complete category hierarchy.
 

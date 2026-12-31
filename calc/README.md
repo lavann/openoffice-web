@@ -514,6 +514,11 @@ being combined. **Page fields**, **Source rows** and **Fit report** work
 with these layouts. The initial checks cover three levels on each axis
 and four row levels with three column levels, including two measures.
 
+When **Data** is between categories, each measure repeats only the
+lower levels in the same group. For example, placing Data between
+Team and City shows all cities for Sales, then all cities for Units,
+before moving to the next team.
+
 For saved subtotals within a hierarchy, **Refresh pivot** closes each
 inner group before its parent. Two teams with the same name in different
 areas keep their own totals. Select a subtotal and choose **Source rows**
