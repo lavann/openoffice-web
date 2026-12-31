@@ -128,6 +128,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="pivotsTools">
       <div class="format-heading"><span class="tool-label" id="pivotsTools">Pivots</span>
+        <button id="pivotManager" type="button" hidden aria-haspopup="dialog" title="Manage pivot reports">Reports…</button>
         <button id="editPages" type="button" hidden aria-haspopup="dialog">Page fields…</button>
         <button id="editMeasures" type="button" hidden>Measures…</button>
       </div>
@@ -235,6 +236,18 @@
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
 </main>
+<dialog class="author" id="reportsDialog" aria-labelledby="reportsTitle">
+  <form id="reportsForm">
+    <h2 id="reportsTitle">Pivot reports</h2>
+    <label>Report <select id="reportChoice"></select></label>
+    <dl id="reportsInfo"></dl>
+    <label>Report name <input id="reportName" maxlength="255" autocomplete="off" required></label>
+    <p id="reportsStatus" role="status"></p>
+    <footer><button id="reportsCancel" type="button">Close</button>
+      <button id="reportsLocate" type="button">Go to report</button>
+      <button id="reportsRename" type="submit" class="primary">Rename</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="itemsDialog" aria-labelledby="itemsTitle">
   <form id="itemsForm">
     <h2 id="itemsTitle">Pivot items</h2>

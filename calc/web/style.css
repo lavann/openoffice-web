@@ -183,6 +183,13 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   #measureRows > div { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   #measureRows span { grid-column: 1 / -1; justify-content: end; }
 }
+#reportsDialog { width:min(480px,94vw); }
+#reportsDialog footer { flex-wrap:wrap; }
+#reportChoice, #reportName { width:100%; box-sizing:border-box; margin:5px 0; }
+#reportsInfo { display:grid; grid-template-columns: auto minmax(0,1fr); gap:7px 14px; }
+#reportsInfo dd { margin:0; overflow-wrap:anywhere; }
+#reportsInfo dt { font-weight:600; color:#165238; }
+#reportsStatus { color:#922018; overflow-wrap:anywhere; }
 #itemsDialog { width:min(500px,94vw); }
 #itemsDialog footer { flex-wrap:wrap; }
 #itemsField, #itemsSearch { width:100%; box-sizing:border-box; margin:4px 0; }

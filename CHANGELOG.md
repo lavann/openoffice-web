@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Inspect and rename pivot reports](calc/README.md#manage-pivot-reports)
+  without changing their source data or output cells.
+
 - [Compare pivot items](calc/README.md#compare-pivot-items) by amount,
   percentage or percentage change, with a saved base item.
 

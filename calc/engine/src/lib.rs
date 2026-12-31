@@ -827,6 +827,16 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!(",{groups:?}]"));
         }
         s.push(']');
+        s.push_str(",\"pivotNames\":[");
+        for (i,(name,title)) in wb.pivot_names.iter().enumerate() {
+            if i>0 {s.push(',');}
+            s.push('[');
+            json_string(name,&mut s);
+            s.push(',');
+            json_string(title,&mut s);
+            s.push(']');
+        }
+        s.push(']');
         s.push_str(",\"pivotMembers\":[");
         let mut comma=false;
         for (name,edit) in &wb.resized_pivots {
@@ -3063,6 +3073,16 @@ pub unsafe extern "C" fn wb_picture(ptr:*const u8,len:usize) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn wb_place_frame(sheet:u32,x:u32,y:u32,width:u32,height:u32,ptr:*const u8,len:usize) -> i32 {
     count_or_error(WB.with(|wb|wb.borrow_mut().place_frame(sheet as u16,input(ptr,len),[x,y,width,height])))
+}
+
+/// # Safety
+/// The input contains a pivot key and a new name separated by NUL.
+#[no_mangle]
+pub unsafe extern "C" fn wb_rename_pivot(ptr:*const u8,len:usize)->i32 {
+    count_or_error(ORIGINAL.with(|o| WB.with(|w| {
+        let (key,title)=input(ptr,len).split_once('\0').ok_or("Choose a pivot name.")?;
+        ods::rename_pivot(o.borrow().as_ref(),&mut w.borrow_mut(),key,title.trim())
+    })))
 }
 
 /// Rename without changing the sheet's identity or position.
