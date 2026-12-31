@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Type across selected sheets](calc/README.md#type-across-sheets) with
+  local formula references, a visible group warning and one undo step.
 - [Select worksheets together](calc/README.md#select-worksheets-together)
   with the keyboard, tab strip or Sheets dialog and preview them together.
 - [Group rows from summary formulas](calc/README.md#group-rows-from-summary-formulas)

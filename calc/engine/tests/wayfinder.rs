@@ -8453,3 +8453,46 @@ fn auto_outline_rejects_crossing_formulas_without_partial_groups() {
     assert_eq!(wb.history(),history);
     assert!(wb.show_row_level(0,0).is_err());
 }
+
+#[test]
+fn group_input_resolves_local_references_and_undoes_all_sheets_together() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(3,"").unwrap();
+    for i in 0..4 { wb.set_input(i,0,0,&((i+1)*11).to_string()).unwrap(); }
+    wb.set_group_input(&[0,1,3],0,1,"=A1*2").unwrap();
+    let values=|wb:&Workbook| (0..4).map(|s|wb.cell(s,0,1).map(|cell|wb.display_cell(cell).0).unwrap_or_default()).collect::<Vec<_>>();
+    assert_eq!(values(&wb),["22","44","","88"]);
+    wb.undo().unwrap();
+    assert_eq!(values(&wb),["","","",""]);
+    wb.redo().unwrap();
+    assert_eq!(values(&wb),["22","44","","88"]);
+    wb.set_group_input(&[0,3],0,0,"7").unwrap();
+    assert_eq!(values(&wb),["14","44","","14"]);
+    wb.undo().unwrap();
+    assert_eq!(values(&wb),["22","44","","88"]);
+}
+
+#[test]
+fn group_input_rejects_an_ineligible_last_destination_before_writing() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(2,"").unwrap();
+    set(&mut wb,"A1","before");
+    let invalid=|wb:&mut Workbook,ids:&[u16]| {
+        assert!(wb.set_group_input(ids,0,0,"new").is_err());
+        assert_eq!(show(wb,"A1"),"before");
+    };
+    for ids in [&[0,0][..],&[0],&[1,0],&[0,128]] {invalid(&mut wb,ids);}
+    wb.sheets[2].protected=true;
+    invalid(&mut wb,&[0,2]);
+    wb.sheets[2].protected=false;
+    wb.set_tab_hidden(2,true).unwrap();
+    invalid(&mut wb,&[0,2]);
+    wb.set_tab_hidden(2,false).unwrap();
+    wb.set_validation(Area {sheet:2,..ar("A1:A1")},"cell-content-is-between(1,10)").unwrap();
+    invalid(&mut wb,&[0,2]);
+    wb.undo().unwrap();
+    wb.set_group_input(&[0,2],0,0,"ok").unwrap();
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A1"),"before");
+    assert!(wb.cell(2,0,0).is_none());
+}

@@ -2740,6 +2740,40 @@ impl Workbook {
         Ok(())
     }
 
+    fn check_group_target(&self, area: Area) -> Result<(), String> {
+        self.check_input_range(area)?;
+        let sh=&self.sheets[area.sheet as usize];
+        if sh.tab_hidden || sh.scenario.is_some() {
+            return Err("Select visible worksheets only.".into());
+        }
+        if (area.r1..=area.r2).any(|r|self.filtered_row(area.sheet,r)) {
+            return Err(format!("{} has a filtered row in this selection.",sh.name));
+        }
+        self.check_array_edit(area)?;
+        if self.merged_ranges(area.sheet).iter().any(|m|areas_overlap(area,*m)) {
+            return Err(format!("{} has a merged cell here. Edit it separately.",sh.name));
+        }
+        if !self.transfer_rules(area,None)?.is_empty() {
+            return Err(format!("{} has a validation rule here. Edit it separately.",sh.name));
+        }
+        Ok(())
+    }
+
+    /// Each unqualified formula binds to its own worksheet. Check every
+    /// destination before adding any change to the shared undo transaction.
+    pub fn set_group_input(&mut self, sheets:&[u16], row:u32, col:u32, text:&str) -> Result<usize,String> {
+        if sheets.len()<2 || sheets.len()>self.sheets.len() || sheets.windows(2).any(|w|w[0]>=w[1]) {
+            return Err("Select at least two distinct sheets in tab order.".into());
+        }
+        for &sheet in sheets {
+            self.check_group_target(Area {sheet,r1:row,c1:col,r2:row,c2:col})?;
+        }
+        for &sheet in sheets {
+            self.set_deferred(sheet,row,col,text)?;
+        }
+        Ok(self.finish_edit())
+    }
+
     pub fn set_input(&mut self, sheet: u16, row: u32, col: u32, text: &str) -> Result<usize, String> {
         self.set_deferred(sheet, row, col, text)?;
         Ok(self.finish_edit())
