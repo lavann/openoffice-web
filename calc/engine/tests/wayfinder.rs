@@ -8798,3 +8798,44 @@ fn grouped_list_validation_tracks_named_ranges_but_refuses_self_assignment() {
     wb.set_range_name("Cities",Some(ar("A1:A2"))).unwrap();
     assert!(wb.set_group_input(&[0,1],0,0,"York").is_err());
 }
+
+#[test]
+fn validated_fill_checks_frozen_results_and_typed_text_before_any_change() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(2,"").unwrap();
+    for s in [1,2] {
+        wb.set_input(s,0,0,"4").unwrap();
+        wb.set_input(s,0,1,"Old").unwrap();
+    }
+    set(&mut wb,"A1","=2+3");
+    set(&mut wb,"B1","New");
+    wb.set_validation(Area{sheet:2,..ar("A1:A1")},"cell-content-is-whole-number() and cell-content-is-between(1,5)").unwrap();
+    wb.set_validation(Area{sheet:1,..ar("B1:B1")},r#"cell-content-is-in-list("Old";"New")"#).unwrap();
+    let block=ar("A1:B1");
+    assert!(wb.fill_sheets(block,&[1,2],false,false).is_err());
+    wb.fill_sheets(block,&[1,2],true,false).unwrap();
+    for s in [1,2] {
+        assert_eq!(wb.input_text(s,0,0),"5");
+        assert_eq!(wb.input_text(s,0,1),"New");
+    }
+    wb.undo().unwrap();
+    assert_eq!(wb.input_text(1,0,1),"Old");
+    for rejected in ["6","'5","=8+1"] {
+        set(&mut wb,"A1",rejected);
+        assert!(wb.fill_sheets(block,&[1,2],true,false).is_err());
+        assert_eq!(wb.input_text(1,0,0),"4");
+        assert_eq!(wb.input_text(2,0,1),"Old");
+    }
+}
+
+#[test]
+fn skipped_blanks_leave_unsupported_validation_untouched() {
+    let mut wb=Workbook::new();
+    wb.append_blank_sheets(1,"").unwrap();
+    set(&mut wb,"A1","New");
+    wb.set_input(1,0,1,"keep").unwrap();
+    wb.set_validation(Area{sheet:1,..ar("B1:B1")},"is-true-formula([.A1]>0)").unwrap();
+    assert!(wb.fill_sheets(ar("A1:B1"),&[1],true,false).is_err());
+    wb.fill_sheets(ar("A1:B1"),&[1],true,true).unwrap();
+    assert_eq!(wb.input_text(1,0,1),"keep");
+}

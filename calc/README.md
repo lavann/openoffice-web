@@ -471,8 +471,11 @@ addresses.
 Unqualified references use each destination sheet. In a formula copied
 from Sheet1 to Sheet3, `Sheet1.A1` becomes `Sheet3.A1` while `$Sheet1.A1`
 stays fixed. An offset outside the workbook returns a reference error. The whole fill is one undo step. The limit is 100,000
-destination cells in total. Range fills still require unvalidated targets,
-even for skipped cells. Source arrays, merged cells and filtered rows are
+destination cells in total. Values can fill cells with fixed numeric limits or
+typed Stop lists. If any value fails, the alert names the sheet and cell.
+All destinations remain unchanged. Skipping blanks preserves the cells
+under those blanks. Use **Values only** when the source formula would
+otherwise occupy a validated cell. Source arrays, merged cells and filtered rows are
 excluded. This action leaves comments and style assignments in place.
 
 ## Group rows from summary formulas

@@ -2837,6 +2837,32 @@ impl Workbook {
         crate::ods::list_source(self,condition)
     }
 
+    fn group_stop_rule<'a>(&'a self,sheet:u16,assigned:&'a ValidationRule) -> Result<&'a ValidationRule,String> {
+        let rule=match assigned.original_name.as_deref() {
+            Some(name)=>self.saved_stop_rules.get(name).map(|r|r.as_ref()),
+            None=>Some(assigned),
+        };
+        rule.filter(|rule|rule.alert==ValidationAlert::Stop).ok_or_else(||
+            format!("{} has a validation rule here. Edit it separately.",self.sheets[sheet as usize].name))
+    }
+
+    fn fixed_group_check(&self,sheet:u16,row:u32,col:u32,text:&str,rule:&ValidationRule)
+        ->Option<Result<(),String>>
+    {
+        if let Some((whole,op,first,last))=rule.fixed_numeric() {
+            Some(self.check_input_in_numeric_bounds(sheet,row,col,text,first,last,whole,rule.allow_empty,op))
+        } else {
+            let items=rule.fixed_choices()?;
+            Some(self.check_input_in_literal_list(sheet,row,col,text,&items,rule.allow_empty))
+        }
+    }
+
+    fn group_issue(&self,sheet:u16,rule:&ValidationRule,reason:&str)->String {
+        let message=if rule.message.is_empty() {reason} else {&rule.message};
+        let title=if rule.title.is_empty() {String::new()} else {format!(" — {}",rule.title)};
+        format!("{}{} — {}",self.sheets[sheet as usize].name,title,message)
+    }
+
     fn check_group_entries(&self,sheets:&[u16],row:u32,col:u32,text:&str)->Result<(),String> {
         let mut trial=None;
         for &sheet in sheets {
@@ -2844,16 +2870,10 @@ impl Workbook {
             let sh=self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
             for assigned in self.check_group_target(area)?.values() {
                 let unsupported=||format!("{} has a validation rule here. Edit it separately.",sh.name);
-                let rule=match assigned.original_name.as_deref() {
-                    Some(name)=>self.saved_stop_rules.get(name).ok_or_else(unsupported)?,
-                    None=>assigned,
-                };
-                if rule.alert!=ValidationAlert::Stop || text.starts_with('=') {return Err(unsupported());}
-                let result=if let Some((whole,op,first,last))=rule.fixed_numeric() {
-                    self.check_input_in_numeric_bounds(area.sheet,area.r1,area.c1,text,
-                        first,last,whole,rule.allow_empty,op)
-                } else if let Some(items)=rule.fixed_choices() {
-                    self.check_input_in_literal_list(area.sheet,area.r1,area.c1,text,&items,rule.allow_empty)
+                let rule=self.group_stop_rule(sheet,assigned)?;
+                if text.starts_with('=') {return Err(unsupported());}
+                let result=if let Some(result)=self.fixed_group_check(sheet,row,col,text,rule) {
+                    result
                 } else if let Some(list)=self.group_list_range(&rule.condition,assigned.original_name.is_some()) {
                     if sheets.contains(&list.sheet) && list.contains(row,col) {
                         return Err(format!("{} uses a list containing a group destination. Edit it separately.",sh.name));
@@ -2870,9 +2890,7 @@ impl Workbook {
                     trial.as_ref().unwrap().check_input_in_range_list(sheet,row,col,text,list,rule.allow_empty)
                 } else {return Err(unsupported());};
                 if let Err(reason)=result {
-                    let message=if rule.message.is_empty() {&reason} else {&rule.message};
-                    let title=if rule.title.is_empty() {String::new()} else {format!(" — {}",rule.title)};
-                    return Err(format!("{}{} — {}",sh.name,title,message));
+                    return Err(self.group_issue(sheet,rule,&reason));
                 }
             }
         }
@@ -2897,10 +2915,10 @@ impl Workbook {
             self.merged_ranges(src.sheet).iter().any(|m|areas_overlap(*m,src)) {
             return Err("Select source cells without filtered rows or merged cells.".into());
         }
+        let mut checks=Vec::new();
         for &sheet in targets {
-            if !self.check_group_target(Area {sheet,..src})?.is_empty() {
-                return Err(format!("{} has a validation rule here. Edit it separately.",self.sheets[sheet as usize].name));
-            }
+            let rules=self.check_group_target(Area {sheet,..src})?;
+            if !rules.is_empty() { checks.push((sheet,rules)); }
         }
         let mut cells=Vec::new();
         for row in src.r1..=src.r2 {
@@ -2920,6 +2938,27 @@ impl Workbook {
             }
         }
         if cells.is_empty() { return Err("No non-empty source cells to fill.".into()); }
+        // The snapshot already excludes skipped blanks and, for a values
+        // fill, contains the actual results. Validate exactly these writes.
+        for (sheet,rules) in checks {
+            for (dr,dc,snap) in &cells {
+                let (r,c)=(src.r1+*dr,src.c1+*dc);
+                let Some(assigned)=rules.get(&cell_key(sheet,r,c)) else {continue;};
+                let rule=self.group_stop_rule(sheet,assigned)?;
+                let input=match snap {
+                    Snap::Empty=>String::new(),
+                    Snap::Value(Cell::Num(_,Fmt::Bool))=>return Err("Fill a validated boolean separately.".into()),
+                    Snap::Value(Cell::Num(n,_))=>n.to_string(),
+                    Snap::Value(Cell::Text(label))=>format!("'{label}"),
+                    _=>return Err("Choose Values only for formulas in validated cells.".into()),
+                };
+                let result=self.fixed_group_check(sheet,r,c,&input,rule)
+                    .ok_or_else(||format!("{} needs a separate validation check.",self.sheets[sheet as usize].name))?;
+                if let Err(reason)=result {
+                    return Err(format!("{}{} — {}",formula::col_name(c),r+1,self.group_issue(sheet,rule,&reason)));
+                }
+            }
+        }
         let sheet_count=self.sheets.len() as i32;
         for &sheet in targets {
             let offset=i32::from(sheet)-i32::from(src.sheet);
