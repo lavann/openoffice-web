@@ -242,6 +242,14 @@ percentage button is also available on narrow screens. Each worksheet
 remembers its zoom until the workbook is closed. Print scale and saved
 column widths stay unchanged.
 
+## Highlight values
+
+Press **Ctrl+F8** or choose **View → Value highlighting**. On unprotected
+sheets, numbers appear in blue, formulas in green and text in black.
+A formula that returns text still appears green. Turn highlighting off
+to restore the original colours. Opening another workbook resets the
+option. Printing, copying and saving use the original formatting.
+
 ## Show formulas
 
 Choose **View → Show formulas** or press **Ctrl+grave accent** to see

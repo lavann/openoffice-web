@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-bt7Yy4aT5L9xyh9or1lJN8BOOBDInQf5nnHgMHY+kWQ=' 'wasm-unsafe-eval'; style-src 'sha256-d4gJOReAn1oJ2A+NSmKeYqKVC640wIpHAKrIjuE2BKE='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ZGnfysBdagfi4qA5h/yT0XPb9UvkACzU6MTxe9CiTVs=' 'wasm-unsafe-eval'; style-src 'sha256-d4gJOReAn1oJ2A+NSmKeYqKVC640wIpHAKrIjuE2BKE='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1196,6 +1196,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <label><input id="showGrid" type="checkbox"> Show gridlines</label>
     <label><input id="showZeros" type="checkbox"> Show zero values</label>
     <label><input id="showFormulas" type="checkbox"> Show formulas in this session</label>
+    <label><input id="highlightValues" type="checkbox" aria-keyshortcuts="Control+F8"> Value highlighting (Ctrl+F8)</label>
+    <p>On unprotected sheets, numbers appear in blue, formulas in green and text in black. This view leaves saved colours unchanged.</p>
     <label><input id="extraSpeech" type="checkbox"> Extra cell announcements</label>
     <p>Enable extra announcements if your screen reader skips cells when you navigate. This setting lasts for this tab.</p>
     <p id="formulaViewHint">Ctrl+` switches between formulas and results on unprotected sheets.
@@ -5131,7 +5133,12 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   const sheetViews = new Map();
-  let formulaView = false;
+  let formulaView = false, highlightValues = false;
+  function highlightStatus() {
+    if (!highlightValues) return 'Value highlighting off.';
+    return info.sheets[sheet].protected ? 'Value highlighting is unavailable on protected sheets.'
+      : 'Value highlighting on. Numbers blue, formulas green, text black.';
+  }
   function displayExpressions(enabled) {
     formulaView = enabled;
     $('viewOptions').textContent = enabled ? 'Formulas…' : 'View…';
@@ -5153,6 +5160,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     $('showGrid').checked = info.showGrid;
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
+    $('highlightValues').checked = highlightValues;
     $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
@@ -5161,6 +5169,8 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    const highlightChanged=highlightValues!==$('highlightValues').checked;
+    highlightValues=$('highlightValues').checked;
     extraSpeech = $('extraSpeech').checked;
     displayExpressions($('showFormulas').checked);
     if (grid !== info.showGrid || zeros !== info.showZeros) {
@@ -5168,6 +5178,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       await refresh();
       say('Workbook display updated.');
     }
+    if (highlightChanged) say(highlightStatus());
     scroller.focus();
   };
   let magnification = 1;
@@ -5798,7 +5809,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     return lines;
   }
 
-  function paintCell(x, y, cw, ch, appearance, cell, shaded, active) {
+  function paintCell(x, y, cw, ch, appearance, cell, shaded, active, highlight) {
     ctx.fillStyle = appearance.background && appearance.background !== 'transparent' ? appearance.background : '#fff';
     ctx.fillRect(x, y, cw, ch);
     if (shaded) {
@@ -5825,7 +5836,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const fontStyle = styledFont ? `${appearance.slant || 'normal'} ${appearance.weight || 'normal'}` : 'normal normal';
     let fontSize = appearance.size || 13;
     ctx.font = styledFont ? `${fontStyle} ${fontSize}px ${family}` : FONT;
-    ctx.fillStyle = formatted?.foreground || appearance.foreground || (kind === 'e' ? '#b3261e' : '#1f1f1f');
+    ctx.fillStyle = highlight || formatted?.foreground || appearance.foreground || (kind === 'e' ? '#b3261e' : '#1f1f1f');
     ctx.textBaseline = 'middle';
     const align = appearance.align || (kind === 'n' ? 'right' : kind === 't' ? 'left' : 'center');
     ctx.textAlign = align;
@@ -5897,7 +5908,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     const ranged = !!referencePick || !!handleDrag || selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
 
     const cells = new Map(), windows = [];
-    const expressions = formulaView && !info.sheets[sheet].protected ? new Map() : null;
+    const expressions = (formulaView || highlightValues) && !info.sheets[sheet].protected ? new Map() : null;
     const fullText = !!display?.hasTextConditions || !!display?.hasFittedCells || markInvalid;
     for (const rr of rows) for (const cc of cols) {
       for (const [begin, end] of rr.visible) {
@@ -5972,9 +5983,11 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
             ? { ...cell, text: appearance.wrap ? cell.text.match(/^[\s\S]{0,2048}/u)[0]
               : cell.text.match(/^[\s\S]{0,256}/u)[0].replace(/[\t\n\r]/g, ' ') } : cell;
           const expression = expressions?.get(key);
-          if (expression) {
-            paintCell(x, y, width, height, {...appearance,align:'left'}, {kind:'t',text:expression,raw:''}, shaded, active);
-          } else paintCell(x, y, width, height, appearance, paintedCell, shaded, active);
+          const highlight = highlightValues && expressions
+            ? (expression ? '#008000' : cell?.kind === 'n' ? '#0000ff' : '#000000') : null;
+          if (formulaView && expression) {
+            paintCell(x, y, width, height, {...appearance,align:'left'}, {kind:'t',text:expression,raw:''}, shaded, active, highlight);
+          } else paintCell(x, y, width, height, appearance, paintedCell, shaded, active, highlight);
           if (active) activeOutline = [x, y, width, height];
           if (appearance.borderTop) borders.push([appearance.borderTop, x, y, x + width, y]);
           if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
@@ -7476,6 +7489,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       inspectCell();
       return;
     }
+    if (ctrl && !e.altKey && !e.shiftKey && e.key === 'F8') {
+      e.preventDefault();
+      highlightValues=!highlightValues;
+      requestDraw();
+      say(highlightStatus());
+      return;
+    }
     if (ctrl && !e.altKey && !e.shiftKey && (e.key === '\x60' || e.code === 'Backquote')) {
       e.preventDefault();
       displayExpressions(!formulaView);
@@ -8089,6 +8109,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
 
   async function reset(name) {
     sheetViews.clear();
+    highlightValues=false;
     displayExpressions(false);
     if (!traceBar.hidden) traceHide();
     zoomSheet(100, false);

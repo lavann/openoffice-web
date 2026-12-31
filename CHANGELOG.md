@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Highlight values](calc/README.md#highlight-values) with Ctrl+F8 or
+  View to distinguish entered numbers, text and formulas on screen.
 - [Fill up or left](calc/README.md#fill-up-or-left) from the edge of a
   selection. Use the arrow beside Fill down for all four directions.
 - [Calc offline feature inventory](docs/calc-inventory.md) maps the reference
