@@ -164,6 +164,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #measureViews, #measureSorting { margin:12px 0; }
 #measureViews summary, #measureSorting summary { cursor:pointer; color:#145b42; font-weight:600; }
 #measureDisplays label, #measureSortFields label { display:grid; gap:6px; grid-template-columns:minmax(0,1fr) minmax(0,1.8fr); align-items:center; overflow-wrap:anywhere; margin:8px 0; }
+#measureDisplays label[hidden] { display:none; }
 #measureDisplays select, #measureSortFields select { min-width:0; width:100%; }
 #measureLevelLabels label { display:block; overflow-wrap:anywhere; margin:5px 0; }
 #measureRowLabel, #measureColLabel, #measureCalculations legend { overflow-wrap:anywhere; max-width:100%; }

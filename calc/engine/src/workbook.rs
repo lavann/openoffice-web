@@ -865,6 +865,7 @@ pub(crate) struct PivotEdit {
     // Column offset followed by the signed one-based measure index per
     // category. The first two slots on each axis preserve legacy layouts.
     pub measure_sorts: Option<(usize, Vec<i8>)>,
+    pub measure_bases: Vec<Option<u64>>,
     pub measure_views: Vec<&'static str>,
     pub measure_position: Option<u16>,
     pub totals: Option<PivotGrandTotals>,
@@ -2665,12 +2666,13 @@ impl Workbook {
         let measures = current.and_then(|edit| edit.measures.clone());
         let measure_subtotals = current.and_then(|edit|edit.measure_subtotals.clone());
         let measure_sorts = current.and_then(|edit|edit.measure_sorts.clone());
+        let measure_bases=current.map(|edit|edit.measure_bases.clone()).unwrap_or_default();
         let measure_views=current.map(|edit|edit.measure_views.clone()).unwrap_or_default();
         let measure_position = current.and_then(|edit|edit.measure_position);
         let totals = current.and_then(|edit| edit.totals);
         let show_filter = current.and_then(|edit| edit.show_filter);
         let before = self.resized_pivots.insert(name.to_owned(), PivotEdit {
-            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_views, measure_position, show_filter,
+            totals, measures, source_filter, member_edits, axis_fields, measure_subtotals, measure_sorts, measure_bases, measure_views, measure_position, show_filter,
             area: new, method, fields, page, page_fields, preserve_axis_fields, secondary_fields, created,
         });
         Ok(self.finish_changes(|cells| Step::Pivot { name: name.to_owned(), before, cells }))
@@ -4315,6 +4317,7 @@ impl Workbook {
         }
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
             .chain(pivot.secondary_fields.into_iter().flatten().flatten())
+            .chain(pivot.measure_bases.iter().flatten().copied())
             .chain(pivot.member_edits.iter().map(|(key,_)|*key))
             .chain(pivot.axis_fields.iter().flatten().flatten().copied())
             .chain(pivot.measures.iter().flat_map(|(_,items)|items.iter().map(|&(key,_)|key)))
@@ -4503,6 +4506,9 @@ impl Workbook {
                         clause.field=clause.field.and_then(|col|op.index(col));
                     }
                 }
+            }
+            for key in edit.measure_bases.iter_mut().flatten() {
+                *key=op.key(*key).expect("pivot header removal was checked");
             }
             for (key,_) in &mut edit.member_edits {
                 *key=op.key(*key).expect("pivot header removal was checked");

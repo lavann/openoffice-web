@@ -886,6 +886,9 @@ pub extern "C" fn wb_info() {
                 json_string(&wb.pivot_field_name(key).unwrap_or_default(),&mut s);
                 s.push_str(&format!(",{method},"));
                 json_string(edit.measure_views.get(i).copied().unwrap_or(""),&mut s);
+                s.push(',');
+                let base=edit.measure_bases.get(i).copied().flatten().and_then(|key|wb.pivot_field_name(key));
+                json_string(&base.unwrap_or_default(),&mut s);
                 s.push(']');
             }
             s.push(']');
@@ -1731,15 +1734,23 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
         let mut subtotals=None;
         let mut sorting=None;
         let mut totals=None;
+        let mut bases=Vec::new();
         let mut views=Vec::new();
         let mut axes=None;
         let mut position=None;
         while let Some(method)=parts.next() {
+            if method=="reference-fields" {
+                for _ in &views {
+                    bases.push(parts.next().ok_or("Missing pivot reference field.")?);
+                }
+                continue;
+            }
             if method=="views" {
                 for choice in parts.next().ok_or("Missing result display.")?.split(',') {
                     let view=match choice {
                         ""=>"", "row-percentage"=>"row-percentage", "column-percentage"=>"column-percentage",
                         "total-percentage"=>"total-percentage", "index"=>"index",
+                        "running-total"=>"running-total",
                         _=>return Err("Unsupported pivot result display.".into()),
                     };
                     views.push(view);
@@ -1803,11 +1814,23 @@ pub unsafe extern "C" fn wb_pivot_measures(source:u32,r1:u32,c1:u32,r2:u32,c2:u3
             return Err("Choose one result display per measure.".into());
         }
         sync_now(&mut wb);
+        let mut base_keys=Vec::new();
+        for (i,view) in views.iter().enumerate() {
+            if *view=="running-total" {
+                let field=bases.get(i).ok_or("Choose a running total category.")?;
+                let column=ods::pivot_heading_column(&wb,area(source,r1,c1,r2,c2),field)
+                    .ok_or("Choose a unique running total category.")?;
+                base_keys.push(Some(workbook::cell_key(source as u16,r1,column)));
+            } else {
+                base_keys.push(None);
+            }
+        }
         let changed=ods::set_pivot_measures(original.borrow().as_ref(),&mut wb,name,
             area(source,r1,c1,r2,c2),area(sheet,row,col,old_r2,old_c2),area(sheet,row,col,new_r2,new_c2),
             &measures,across!=0,page,subtotals,sorting,axes,data)?;
         let updated=wb.resized_pivots.get_mut(name).expect("successful pivot update");
         updated.measure_position=position;
+        updated.measure_bases=base_keys;
         updated.measure_views=views;
         if let Some(totals)=totals {
             let edit=wb.resized_pivots.get_mut(name).expect("successful pivot update");

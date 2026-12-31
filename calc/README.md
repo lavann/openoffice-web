@@ -589,6 +589,14 @@ value by the grand total and divides by both its row and column totals.
 A zero divisor displays a value error. Choose **Normal** to restore the
 ordinary calculation.
 
+## Show a pivot running total
+
+Open **Measures → Show results as**, choose **Running total** and
+select a base category. With years as the base, a January amount
+accumulates with January in earlier years. Other categories keep
+separate totals. The displayed order determines the sequence.
+Select **Normal** before removing the base category from the layout.
+
 ## Show multiple measures
 
 Choose **Pivots → Measures** on a two-axis pivot. Select one to eight

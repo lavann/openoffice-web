@@ -457,9 +457,9 @@ const CalcDisplay = (() => {
       const measures=values.map(field=>{
         const reference=all(field,'table','data-pilot-field-reference')[0];
         const view=attr(reference,'table','type');
-        return {name:name(field),method:methods[attr(field,'table','function')],view:view==='none'?'':view};
+        return {name:name(field),method:methods[attr(field,'table','function')],view:view==='none'?'':view,base:attr(reference,'table','field-name')};
       });
-      if (measures.some(m=>m.view && !['row-percentage','column-percentage','total-percentage','index'].includes(m.view)) ||
+      if (measures.some(m=>m.view && !['row-percentage','column-percentage','total-percentage','index','running-total'].includes(m.view)) ||
           (singleAxis && measures.some(m=>m.view))) return [];
       const dataLayout = savedFields.find(field => attr(field, 'table', 'is-data-layout-field') === 'true');
       const dataAxis = dataLayout ? attr(dataLayout, 'table', 'orientation') : 'row';
