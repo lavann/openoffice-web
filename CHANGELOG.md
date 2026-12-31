@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Complete a column label](calc/README.md#complete-a-column-label) while typing in the grid.
+  AutoInput can be switched off in View.
 - [Fill sheets from a source range](calc/README.md#fill-sheets-from-a-source-range)
   with formulas or values and optional blank skipping.
 - [Type across selected sheets](calc/README.md#type-across-sheets) with

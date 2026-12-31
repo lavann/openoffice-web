@@ -342,6 +342,19 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Complete a column label
+
+Type the start of a previous label in a blank cell in the grid. Calc
+selects the suggested ending. Press Enter to accept, type another letter
+to refine it, Backspace to remove the ending or Esc to cancel the edit.
+Choose **View → AutoInput from column text** to turn this off for the tab.
+
+The lookup uses the same bounded list as **Alt+Down**. It uses text cells
+on the active sheet, skips formulas and numbers and offers the first
+matching label in list order. Use Alt+Down to choose a different match.
+It leaves the formula bar, grouped sheets, validation cells, merged cells
+and existing entries alone.
+
 ## Select worksheets together
 
 Use **Sheets → Select sheets** to choose visible tabs for print preview.

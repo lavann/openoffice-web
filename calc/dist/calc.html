@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uvMxxzBHv0a59rj+BN2kOmAsjzNwe2FdPHh+YEnW17k=' 'wasm-unsafe-eval'; style-src 'sha256-0BogrRPx4Zv8NPDdacs+zDX3Gobiqs9rOt+vxdOOJ5g='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-P0Pw3IDMkFX6nmmWtN62Agil1rYQ/JZH2xNHCz74wmE=' 'wasm-unsafe-eval'; style-src 'sha256-0BogrRPx4Zv8NPDdacs+zDX3Gobiqs9rOt+vxdOOJ5g='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1351,6 +1351,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <label><input id="showFormulas" type="checkbox"> Show formulas in this session</label>
     <label><input id="highlightValues" type="checkbox" aria-keyshortcuts="Control+F8"> Value highlighting (Ctrl+F8)</label>
     <p>On unprotected sheets, numbers appear in blue, formulas in green and text in black. This view leaves saved colours unchanged.</p>
+    <label><input id="autoInput" type="checkbox"> AutoInput from column text</label>
+    <p>In a blank cell, type the start of a label. Enter accepts the suggestion. Keep typing to replace its selected ending. This preference lasts for this tab.</p>
     <label><input id="extraSpeech" type="checkbox"> Extra cell announcements</label>
     <p>Enable extra announcements if your screen reader skips cells when you navigate. This setting lasts for this tab.</p>
     <p id="formulaViewHint">Ctrl+` switches between formulas and results on unprotected sheets.
@@ -5714,6 +5716,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
     $('highlightValues').checked = highlightValues;
+    $('autoInput').checked = autoInput;
     $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
@@ -5722,6 +5725,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     event.preventDefault();
     const grid = $('showGrid').checked, zeros = $('showZeros').checked;
     viewDialog.close();
+    autoInput=$('autoInput').checked;
     setBars($('visibleBars').value);
     if ($('showHeaders').checked !== !!headH) {
       setHeadings($('showHeaders').checked);
@@ -7674,12 +7678,36 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     editor.style.width = Math.max(cw + 1, Math.min(scroller.clientWidth - x, 12 + editor.value.length * 8)) + 'px';
   }
 
+  let autoInput=true, columnLabels=null, completionRequest=0;
+  async function completeLabel() {
+    const serial=++completionRequest, request=editRequest;
+    const prefix=editor.value, size=prefix.length;
+    if (!autoInput || !editing || editor.hidden || editor.readOnly || markedSheets.size!==1 ||
+        editor.selectionStart!==size || editor.selectionEnd!==size || !/^\p{L}/u.test(prefix) ||
+        sel.r!==sel.r2 || sel.c!==sel.c2 || info.sheets[sheet].protected ||
+        sel.c>=info.sheets[sheet].cols || cellDetails(sel.r,sel.c).validation || mergeAt(sel.r,sel.c)) return;
+    // One bounded lookup per edit. The worker rejects occupied cells. A
+    // late reply must never overwrite a new edit, caret move or deletion.
+    columnLabels ??= call('wb_column_choices',sheet,sel.r,sel.c).then(reply=>
+      reply.result<0 ? [] : JSON.parse(reply.text));
+    const labels=await columnLabels;
+    if (serial!==completionRequest || request!==editRequest || !editing || document.activeElement!==editor ||
+        editor.value!==prefix || editor.selectionStart!==size || editor.selectionEnd!==size) return;
+    const folded=prefix.toLowerCase();
+    const match=labels.find(label=>label.slice(0,size).toLowerCase()===folded);
+    if (!match || match.length<=size) return;
+    editor.value=fbar.value=match;
+    editor.setSelectionRange(size,match.length);
+    placeEditor();
+  }
+
   function startEdit(text, inBar) {
     if (editing) return;
     if (cellLocked()) {
       say('This cell is protected. Choose an unlocked input.', true);
       return;
     }
+    columnLabels=null;
     editTouched = text !== null;
     const request = ++editRequest;
     editInitial = inputReady ? fbar.value : null;
@@ -7717,10 +7745,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       placeEditor();
       editor.focus();
       editor.setSelectionRange(value.length, value.length);
+      if (text?.length===1) completeLabel();
     }
   }
 
   function endEdit() {
+    columnLabels=null;
+    completionRequest++;
     referencePick = null;
     editing = false;
     editor.readOnly = false;
@@ -7941,7 +7972,13 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
   editor.addEventListener('keydown', editKey);
   fbar.addEventListener('keydown', editKey);
-  editor.addEventListener('input', () => { editTouched = true; fbar.value = editor.value; placeEditor(); });
+  editor.addEventListener('input', event => {
+    editTouched = true;
+    completionRequest++;
+    fbar.value = editor.value;
+    placeEditor();
+    if (!event.isComposing && event.inputType==='insertText' && event.data?.length===1) completeLabel();
+  });
   fbar.addEventListener('focus', () => startEdit(null, true));
   fbar.addEventListener('input', () => { editTouched = true; if (!editor.hidden) editor.value = fbar.value; });
 
