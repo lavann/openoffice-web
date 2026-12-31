@@ -1570,6 +1570,12 @@ pub extern "C" fn wb_group_columns(sheet:u32,first:u32,end:u32)->i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_remove_column_outline(sheet:u32,index:u32,all:u32)->i32 {
+    count_or_error(WB.with(|w|w.borrow_mut().remove_column_outline(sheet.min(u16::MAX as u32) as u16,
+        (all==0).then_some(index))))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_column_level(sheet:u32,depth:u32)->i32 {
     count_or_error(WB.with(|w|w.borrow_mut().show_column_level(sheet.min(u16::MAX as u32) as u16,depth as usize)))
 }

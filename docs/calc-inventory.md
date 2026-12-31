@@ -76,7 +76,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Structure | Set row height and column width | `index.html#resizeRow` | `RowHeight` `ColumnWidth` |
 | P | Structure | Fit to measured text with browser font metrics | `index.html#sizeFit` | `SetOptimalRowHeight` `SetOptimalColumnWidth` |
 | S | Structure | Hide or restore selected rows and columns | `index.html#hideRows` | `HideRow` `ShowRow` `HideColumn` `ShowColumn` |
-| P | Structure | Group rows or columns and remove row groups. Additional column containers excluded. | `index.html#groupColumns` | `Group` `Ungroup` |
+| P | Structure | Group and ungroup rows or columns. Additional column containers excluded. | `index.html#groupColumns` | `Group` `Ungroup` |
 | P | Structure | Toggle row and imported column groups. Grid-edge controls remain. | `index.html#columnOutlines` | `HideDetail` `ShowDetail` |
 | S | View | Freeze rows and columns at the selected cell or unfreeze | `index.html#freeze` | `FreezePanes` |
 | S | View | Change magnification including fit to selection | `index.html#zoomPercent` | `Zoom` `ZoomIn` `ZoomOut` |
@@ -112,7 +112,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Structure | Hide or restore an ODS sheet. Inherited visibility and Excel interchange remain open | `index.html#manageTabs` | `Show` |
 | S | Structure | Set or remove an RGB tab colour on an ODS worksheet | `index.html#tabColour` | `SetTabBgColor` |
 | M | Structure | Sheet management, appearance, visibility and selection | — | `InsertSheetFromFile` `Move` `Remove` `SheetRightToLeft` |
-| P | Structure | Clear all row outlines on one worksheet, including collapsed groups. Column groups excluded. | `index.html#clearRowOutlines` | `ClearOutline` |
+| P | Structure | Clear row or column outlines separately. Column header containers remain guarded. | `index.html#clearRowOutlines` | `ClearOutline` |
 | P | Structure | Create nested row groups from trailing summary formulas. Column groups and non-adjacent inputs excluded. | `index.html#autoOutlineRows` | `AutoOutline` |
 | P | Data | Delimited and fixed-width text with per-field choices. Locale-specific date detection remains open | `index.html#splitColumn` | `TextToColumns` |
 | P | Entry | Choose existing text with Alt+Down. Ctrl+D retains Fill down. Restricted ranges excluded | `index.html#columnChoices` | `DataSelect` |

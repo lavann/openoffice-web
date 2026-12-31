@@ -446,6 +446,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #rowOutlineDialog > button { margin:6px 0 0; }
 #columnOutlineDialog { width:min(27rem,94vw); max-height:90dvh; }
 #columnOutlineDialog form { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#columnOutlineDialog > button { margin-block:3px; }
 #columnOutlineList { list-style:none; margin:12px 0; padding:0; max-height:46vh; overflow:auto; }
 #columnOutlineList li { display:flex; align-items:center; gap:6px; padding:5px 0; flex-wrap:wrap; }
 #columnOutlineList li button { min-height:32px; }

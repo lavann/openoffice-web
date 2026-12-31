@@ -10083,6 +10083,7 @@
     function render() {
       const active=groups(), depth=$('columnDepth');
       const max=active.reduce((m,g)=>Math.max(m,g[4]),0);
+      $('clearColumnOutlines').disabled=locked || !active.length;
       depth.hidden=!max;
       depth.replaceChildren(...Array.from({length:max+1},(_,i)=>{
         const button=document.createElement('button');
@@ -10109,6 +10110,14 @@
           (collapsed?'Expanded':'Collapsed')+' columns '+range+'.',
           ()=>list.querySelector('[data-group="'+id+'"]'));
         item.append(toggle);
+        const remove=document.createElement('button');
+        remove.type='button';
+        remove.textContent='Ungroup';
+        remove.setAttribute('aria-label','Ungroup columns '+range);
+        remove.disabled=locked;
+        remove.onclick=()=>change(()=>call('wb_remove_column_outline',owner,id,0),
+          'Ungrouped columns '+range+(collapsed?'. Use Show to reveal hidden columns.':'.'),()=>$('groupColumns'));
+        item.append(remove);
         const nested=active.filter(g=>g[4]>level && start<=g[2] && g[3]<=end);
         if (nested.length) {
           const detail=document.createElement('button');
@@ -10125,6 +10134,8 @@
     }
     const {c1,c2}=box();
     $('columnOutlineSelection').textContent='Selected '+(c1===c2?'column '+colName(c1):'columns '+colName(c1)+'–'+colName(c2))+'.';
+    $('clearColumnOutlines').onclick=()=>change(()=>call('wb_remove_column_outline',owner,0,1),
+      'Cleared column outlines.',()=>$('groupColumns'));
     $('groupColumns').disabled=locked;
     $('groupColumns').onclick=()=>change(()=>call('wb_group_columns',owner,c1,c2+1),
       'Grouped the selected columns.',()=>$('groupColumns'));
