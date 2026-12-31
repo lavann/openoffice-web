@@ -268,6 +268,14 @@ Press **F6** from the grid to focus the tabs. Use **Left**, **Right**,
 Ctrl+Page Up and Ctrl+Page Down also work in browsers that pass those keys
 to the page. A new workbook starts with fresh positions.
 
+## Return to the selection
+
+With focus on the grid, press **Shift+Backspace** to collapse a selection
+to its moving end without clearing data. **Ctrl+Backspace** brings that
+end back into view after scrolling, keeping the range selected.
+Unmodified Backspace and Delete still clear cells. Inside a text editor,
+Backspace keeps its normal editing behaviour.
+
 ## Navigate a data block
 
 Use **Ctrl+Arrow** to move to the end of a populated run. At the end of

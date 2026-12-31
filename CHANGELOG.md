@@ -121,6 +121,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Shift+Backspace and Ctrl+Backspace](calc/README.md#return-to-the-selection)
+  now collapse or reveal the selection without clearing the selected cells.
 - Saving a workbook made from a template now writes the spreadsheet
   type in both ODF package declarations. Previously only its filename changed.
 - [Check row and column changes before editing](calc/README.md#before-inserting-or-deleting-rows-and-columns)

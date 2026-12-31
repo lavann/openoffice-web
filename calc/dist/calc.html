@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-OaFo4hwyF98QQP7v4uUMFGBtRGkXsfC1iHnsU2jZr3o=' 'wasm-unsafe-eval'; style-src 'sha256-pk1d64uMxAFXMom1Krs+QcAo59XGLaBBoY3woAzCWks='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-TQsPG/wem1kjMId15Ou/wNlKhzk2MDIg7w0G7Z2QdIE=' 'wasm-unsafe-eval'; style-src 'sha256-pk1d64uMxAFXMom1Krs+QcAo59XGLaBBoY3woAzCWks='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -8010,6 +8010,18 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       return;
     }
     const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
+    // Both reference shortcuts are navigation, never a request to clear
+    // the selected data. Text editors keep their own Backspace handling.
+    if (e.key==='Backspace' && (e.shiftKey || ctrl || e.altKey)) {
+      e.preventDefault();
+      if (e.altKey || (ctrl && e.shiftKey)) return;
+      if (e.shiftKey) select(sel.r2,sel.c2,false,true);
+      else {
+        ensureVisible(sel.r2,sel.c2);
+        showActive();
+      }
+      return;
+    }
     const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
     const merge = mergeAt(r, c);
     const below = merge ? merge.r + merge.down : r + 1;
