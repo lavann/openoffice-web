@@ -148,6 +148,17 @@ address box. For example, enter B1:D1 and choose **Show**.
 Arrow keys and Tab skip hidden columns. Their contents still calculate,
 and the ODS keeps their widths. One undo restores the previous visibility.
 
+## Fill up or left
+
+Select the source and destination together. Open the arrow beside
+**Cells → Fill down**. **Fill up** copies the bottom row into the rows
+above it. **Fill left** copies the rightmost column into the columns
+to its left. The source stays in place. One Undo restores the selection’s
+previous contents. A Stop validation failure cancels the entire fill.
+
+**Fill down** and **Fill right** are also available here. The one-click
+Fill down button, Ctrl+D and Ctrl+R still work.
+
 ## Drag the fill handle
 
 Drag the small blue square at the lower-right corner of a selection to

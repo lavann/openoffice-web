@@ -2590,20 +2590,26 @@
 
   const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });
 
-  async function fill(right) {
+  async function fill(right, reverse=false) {
     await finishEdit();
     if (editing) return;
     const b=box(), owner=sheet, version=documentVersion, request=activeRequest;
     const current=()=>sheet===owner && version===documentVersion && request===activeRequest && !editing;
-    const commit=()=>run(right?'Filled right':'Filled down',
-      ()=>call('wb_fill',owner,b.r1,b.c1,b.r2,b.c2,Number(right)));
-    if (!display?.hasValidation && !Object.keys(info.validations || {}).length) return commit();
-    // Mirror wb_fill: a one-row or one-column selection borrows its
-    // neighbour. A larger selection uses its first row or column.
-    const start=right ? b.c1-Number(b.c1===b.c2) : b.r1-Number(b.r1===b.r2);
-    if (start<0) return;
+    // Forward shortcuts can borrow the preceding line. Up and left
+    // require a source inside the selection, as in Calc's Fill menu.
+    const first=right ? b.c1 : b.r1, last=right ? b.c2 : b.r2;
+    if (reverse && first===last) return say('Include the source and destination in the selection.',true);
+    const start=reverse ? last : first-Number(first===last);
+    if (start<0) return say('Choose a range with a source to copy from.',true);
     const src=right ? [b.r1,start,b.r2,start] : [start,b.c1,start,b.c2];
-    const dst={...b,[right?'c1':'r1']:start+1};
+    const dst={...b};
+    if (reverse) dst[right?'c2':'r2']=start-1;
+    else dst[right?'c1':'r1']=start+1;
+    const direction=reverse ? (right?'left':'up') : (right?'right':'down');
+    const commit=()=>run('Filled '+direction,()=>reverse
+      ? call('wb_copy_cells',owner,...src,owner,dst.r1,dst.c1,dst.r2,dst.c2,0)
+      : call('wb_fill',owner,b.r1,b.c1,b.r2,b.c2,Number(right)));
+    if (!display?.hasValidation && !Object.keys(info.validations || {}).length) return commit();
     const width=dst.c2-dst.c1+1;
     let rows=null;
     if (info.gridFilters?.some(([index,,,active])=>index===owner && active) ||
@@ -10506,6 +10512,26 @@
   $('redo').addEventListener('click', () => { step(true); scroller.focus(); });
   $('sortAsc').addEventListener('click', () => { sort(true); scroller.focus(); });
   $('sortDesc').addEventListener('click', () => { sort(false); scroller.focus(); });
+  const fillDialog=$('fillDialog');
+  $('fillDirections').onclick=async()=>{
+    await finishEdit();
+    if (editing) return;
+    const b=box();
+    $('fillUp').disabled=b.r1===b.r2;
+    $('fillLeft').disabled=b.c1===b.c2;
+    $('fillForward').disabled=b.r2===0;
+    $('fillRight').disabled=b.c2===0;
+    $('fillInfo').textContent=nameBox.value+' · Fill up copies the bottom row. Fill left copies the rightmost column. Include both the source and destination in the selection.';
+    fillDialog.showModal();
+  };
+  for (const [id,right,reverse] of [['fillUp',false,true],['fillLeft',true,true],
+      ['fillForward',false,false],['fillRight',true,false]]) {
+    $(id).onclick=()=>{
+      fillDialog.close();
+      scroller.focus();
+      fill(right,reverse);
+    };
+  }
   $('fillDown').addEventListener('click', () => { fill(false); scroller.focus(); });
   const shiftDialog = $('shiftDialog'), shiftDirection = $('shiftDirection');
   $('shiftClose').onclick = () => shiftDialog.close();
