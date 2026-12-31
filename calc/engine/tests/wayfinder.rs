@@ -9231,3 +9231,24 @@ fn worksheet_page_setup_has_history_and_private_master_pages() {
     assert_eq!(styles.matches("<style:master-page ").count(),2);
     assert_eq!(ods::load(&bytes).unwrap().wb.sheets[1].tab_color,Some(0x21ab45));
 }
+
+#[test]
+fn grouped_entry_does_not_assume_consent_to_an_imported_warning() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    let area=Area{sheet:1,..ar("A1:A1")};
+    wb.set_validation(area,"cell-content-is-whole-number() and cell-content()<=5").unwrap();
+    let doc=ods::save(&wb);
+    let zip=zip::Zip::open(&doc).unwrap();
+    let xml=String::from_utf8(zip.read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    for alert in ["warning","information"] {
+        let edited=xml.replace("table:message-type=\"stop\"",&format!("table:message-type=\"{alert}\""));
+        assert_ne!(xml,edited);
+        let mut book=ods::load(&package(&edited)).unwrap().wb;
+        book.set_group_input(&[0,1],0,0,"5").unwrap();
+        assert!(book.set_group_input(&[0,1],0,0,"6").is_err());
+        for sheet in [0,1] {assert_eq!(book.input_text(sheet,0,0),"5");}
+        book.undo().unwrap();
+        for sheet in [0,1] {assert_eq!(book.input_text(sheet,0,0),"");}
+    }
+}

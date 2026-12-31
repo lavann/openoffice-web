@@ -1448,7 +1448,7 @@ pub struct Workbook {
     // between the corresponding line edits and partial cell shifts.
     pub(crate) has_saved_objects: bool,
     pub(crate) saved_list_rules: Vec<Rc<str>>,
-    pub(crate) saved_stop_rules: BTreeMap<String,Rc<ValidationRule>>,
+    pub(crate) saved_entry_rules: BTreeMap<String,Rc<ValidationRule>>,
     pub(crate) range_cuts: Vec<RangeCut>,
     pub(crate) cell_shifts: Vec<(usize,CellShift)>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
@@ -1597,7 +1597,7 @@ impl Workbook {
             comments: FxMap::default(),
             has_saved_objects: false,
             saved_list_rules: Vec::new(),
-            saved_stop_rules: BTreeMap::new(),
+            saved_entry_rules: BTreeMap::new(),
             range_cuts: Vec::new(),
             cell_shifts: Vec::new(),
             chart_changes: FxMap::default(),
@@ -2896,12 +2896,12 @@ impl Workbook {
         crate::ods::list_source(self,condition)
     }
 
-    fn group_stop_rule<'a>(&'a self,sheet:u16,assigned:&'a ValidationRule) -> Result<&'a ValidationRule,String> {
+    fn group_entry_rule<'a>(&'a self,sheet:u16,assigned:&'a ValidationRule) -> Result<&'a ValidationRule,String> {
         let rule=match assigned.original_name.as_deref() {
-            Some(name)=>self.saved_stop_rules.get(name).map(|r|r.as_ref()),
+            Some(name)=>self.saved_entry_rules.get(name).map(|r|r.as_ref()),
             None=>Some(assigned),
         };
-        rule.filter(|rule|rule.alert==ValidationAlert::Stop).ok_or_else(||
+        rule.filter(|rule|rule.alert!=ValidationAlert::Disabled).ok_or_else(||
             format!("{} has a validation rule here. Edit it separately.",self.sheets[sheet as usize].name))
     }
 
@@ -2922,14 +2922,22 @@ impl Workbook {
         format!("{}{} — {}",self.sheets[sheet as usize].name,title,message)
     }
 
-    fn check_group_entries(&self,sheets:&[u16],row:u32,col:u32,text:&str)->Result<(),String> {
+    /// Check the complete group before showing any advisory prompt. A Stop
+    /// on a later sheet vetoes the proposal without asking for an override.
+    pub(crate) fn group_advice(&self,sheets:&[u16],row:u32,col:u32,text:&str)
+        ->Result<Vec<(bool,String,String)>,String>
+    {
+        if sheets.len()<2 || sheets.len()>self.sheets.len() || sheets.windows(2).any(|w|w[0]>=w[1]) {
+            return Err("Select at least two distinct sheets in tab order.".into());
+        }
         let mut trial=None;
+        let mut advice=Vec::new();
         for &sheet in sheets {
             let area=Area {sheet,r1:row,c1:col,r2:row,c2:col};
             let sh=self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
             for assigned in self.check_group_target(area)?.values() {
                 let unsupported=||format!("{} has a validation rule here. Edit it separately.",sh.name);
-                let rule=self.group_stop_rule(sheet,assigned)?;
+                let rule=self.group_entry_rule(sheet,assigned)?;
                 if text.starts_with('=') {return Err(unsupported());}
                 let result=if let Some(result)=self.fixed_group_check(sheet,row,col,text,rule) {
                     result
@@ -2949,11 +2957,21 @@ impl Workbook {
                     trial.as_ref().unwrap().check_input_in_range_list(sheet,row,col,text,list,rule.allow_empty)
                 } else {return Err(unsupported());};
                 if let Err(reason)=result {
-                    return Err(self.group_issue(sheet,rule,&reason));
+                    if rule.alert==ValidationAlert::Stop || !matches!(reason.as_str(),
+                        "Enter a number within the allowed bounds." | "Enter a value from the allowed list." |
+                        "Enter a value from the allowed range.") {
+                        return Err(self.group_issue(sheet,rule,&reason));
+                    }
+                    let warning=rule.alert==ValidationAlert::Warning;
+                    let title=if rule.title.is_empty() {
+                        if warning {"Validation warning"} else {"Validation information"}
+                    } else {&rule.title};
+                    let message=if rule.message.is_empty() {reason} else {rule.message.clone()};
+                    advice.push((warning,format!("{} — {title}",sh.name),message));
                 }
             }
         }
-        Ok(())
+        Ok(advice)
     }
 
     fn grouped_trial(&self)->Result<Self,String> {
@@ -3026,7 +3044,10 @@ impl Workbook {
             for (dr,dc,snap) in &cells {
                 let (r,c)=(src.r1+*dr,src.c1+*dc);
                 let Some(assigned)=rules.get(&cell_key(sheet,r,c)) else {continue;};
-                let rule=self.group_stop_rule(sheet,assigned)?;
+                let rule=self.group_entry_rule(sheet,assigned)?;
+                if rule.alert!=ValidationAlert::Stop {
+                    return Err(format!("{} has a validation alert here. Edit it separately.",self.sheets[sheet as usize].name));
+                }
                 let input=match snap {
                     Snap::Empty=>String::new(),
                     Snap::Value(Cell::Num(_,Fmt::Bool))=>return Err("Fill a validated boolean separately.".into()),
@@ -3092,10 +3113,15 @@ impl Workbook {
     /// Each unqualified formula binds to its own worksheet. Check every
     /// destination before adding any change to the shared undo transaction.
     pub fn set_group_input(&mut self, sheets:&[u16], row:u32, col:u32, text:&str) -> Result<usize,String> {
-        if sheets.len()<2 || sheets.len()>self.sheets.len() || sheets.windows(2).any(|w|w[0]>=w[1]) {
-            return Err("Select at least two distinct sheets in tab order.".into());
+        self.commit_group(sheets,row,col,text,&[])
+    }
+
+    pub(crate) fn commit_group(&mut self,sheets:&[u16],row:u32,col:u32,text:&str,
+        accepted:&[(bool,String,String)]) -> Result<usize,String>
+    {
+        if self.group_advice(sheets,row,col,text)? != accepted {
+            return Err("Review the validation alerts for this entry.".into());
         }
-        self.check_group_entries(sheets,row,col,text)?;
         for &sheet in sheets {
             self.set_deferred(sheet,row,col,text)?;
         }
@@ -3976,7 +4002,7 @@ impl Workbook {
         trial.unsupported_names = self.unsupported_names.clone();
         trial.grid_filters = self.grid_filters.clone();
         trial.saved_list_rules = self.saved_list_rules.clone();
-        trial.saved_stop_rules = self.saved_stop_rules.clone();
+        trial.saved_entry_rules = self.saved_entry_rules.clone();
         trial.original_titles = self.original_titles.clone();
         trial.range_cuts = self.range_cuts.clone();
         trial.cell_shifts = self.cell_shifts.clone();

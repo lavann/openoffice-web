@@ -1809,6 +1809,38 @@ pub unsafe extern "C" fn wb_fill_sheets(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     }))
 }
 
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+/// An empty confirmation requests a preview. Confirmations are the exact
+/// JSON returned by that preview. Never infer consent from a count.
+#[no_mangle]
+pub unsafe extern "C" fn wb_group_decision(row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w|{
+        let (accepted,rest)=input(ptr,len).split_once('\n').ok_or("Missing confirmation.")?;
+        let (ids,text)=rest.split_once('\n').ok_or("Missing worksheet selection.")?;
+        let sheets=selected_sheets(ids)?;
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        let alerts=wb.group_advice(&sheets,row,col,text)?;
+        let mut json=String::from("[");
+        for (warning,title,message) in &alerts {
+            if json.len()>1 {json.push(',');}
+            json.push_str(if *warning {"[true,"} else {"[false,"});
+            json_string(title,&mut json);
+            json.push(',');
+            json_string(message,&mut json);
+            json.push(']');
+        }
+        json.push(']');
+        if accepted.is_empty() {
+            out(json.into_bytes());
+            return Ok(alerts.len());
+        }
+        if accepted!=json {return Err("The validation alerts changed. Enter the value again.".into());}
+        wb.commit_group(&sheets,row,col,text,&alerts)
+    }))
+}
+
 /// Enter the same text in the same cell of the selected worksheets.
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.
