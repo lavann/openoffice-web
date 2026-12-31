@@ -2365,6 +2365,35 @@
     showActive();
     requestDraw();
   }
+  $('defineDatabase').onclick=async()=>{
+    const version=documentVersion, owner=sheet;
+    await finishEdit();
+    if (version!==documentVersion || owner!==sheet || editing) return;
+    const dialog=$('databaseDialog'), apply=$('databaseApply'), issue=$('databaseIssue');
+    const {r1,c1,r2,c2}=box();
+    $('databaseForm').reset();
+    $('databaseAddress').textContent=info.sheets[owner].name+' · '+cellLabel(r1,c1)+':'+cellLabel(r2,c2);
+    $('databaseHeader').checked=r1!==r2;
+    issue.textContent='';
+    $('databaseForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || version!==documentVersion || owner!==sheet) return;
+      const name=$('databaseName').value.trim();
+      apply.disabled=true;
+      try {
+        const result=await send('wb_define_database',enc.encode(name),owner,r1,c1,r2,c2,
+          Number($('databaseHeader').checked));
+        if (result.result<0) throw new Error(result.text);
+        dialog.close();
+        await refresh();
+        say('Defined database range '+name+'. Use F5 to select it.');
+      } catch(error) { issue.textContent=error.message; }
+      finally { apply.disabled=false; }
+    };
+    dialog.showModal();
+    $('databaseName').focus();
+  };
+  $('databaseCancel').onclick=()=>$('databaseDialog').close();
   async function openNavigator() {
     const version=documentVersion;
     await finishEdit();
@@ -2380,6 +2409,8 @@
     }
     info.sheets.forEach((s,i)=>add('Sheets',s.name,i));
     for (const [name,...area] of info.namedRanges||[]) add('Names',name,...area);
+    for (const [name,source,r,c,r2,c2] of info.localDatabases || [])
+      add('Database ranges',name,source,r,c,r2,c2);
     let skippedDatabases=0;
     for (const database of display?.databaseRanges || []) {
       try {
