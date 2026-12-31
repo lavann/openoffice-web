@@ -1098,6 +1098,14 @@ cursor at the end of the current cell's formula or value. Edit the line
 and press Enter to accept or Escape to cancel. **Ctrl+F2** still opens
 the function picker. Some browsers reserve keyboard shortcuts.
 
+## Build a cell address
+
+`=ADDRESS(2;3;1;0)` returns `R2C3`. A fourth argument of zero uses
+R1C1 notation. Relative components are offsets. In D4,
+`=INDIRECT(ADDRESS(-2;-1;4;0);0)` returns the contents of C2.
+For A1 notation, use a nonzero fourth argument or leave it out.
+Sheet names with spaces or apostrophes are quoted automatically.
+
 ## Cycle reference anchors
 
 While editing a formula, place the cursor in a reference or select a

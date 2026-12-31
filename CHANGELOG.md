@@ -145,6 +145,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Respect the ADDRESS reference style](calc/README.md#build-a-cell-address)
+  including R1C1 offsets, mixed anchors and quoted worksheet names.
 - [Keep the last row and column in reach](calc/README.md#edit-the-last-row)
   when large worksheets use a scaled scrollbar. F2 opens a visible editor at the edge.
 - [Use the affected rows or columns](calc/README.md#shift-a-small-block-on-a-large-sheet)

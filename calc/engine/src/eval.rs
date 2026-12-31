@@ -5151,22 +5151,38 @@ impl<'a> Ctx<'a> {
                 argc(a, 2, 5)?;
                 let (row, col) = (self.num(&a[0])?.floor(), self.num(&a[1])?.floor());
                 let kind = self.opt_num(a, 2, 1.0)?.floor();
-                if !(1.0..=crate::formula::MAX_ROW as f64).contains(&row)
-                    || !(1.0..=crate::formula::MAX_COL as f64).contains(&col)
-                    || !(1.0..=4.0).contains(&kind)
-                {
+                if !(1.0..=8.0).contains(&kind) { return Err(err::NO_VALUE); }
+                let kind = (kind as u32-1)%4;
+                let (abs_row,abs_col) = (kind<2,kind%2==0);
+                let a1=truthy(self.opt_num(a,3,1.0)?);
+                let valid=|v:f64, absolute:bool, origin:u32, limit:u32| {
+                    let index=if a1 || absolute {v-1.0} else {f64::from(origin)+v};
+                    (0.0..f64::from(limit)).contains(&index)
+                };
+                if !valid(row,abs_row,self.row,crate::formula::MAX_ROW)
+                    || !valid(col,abs_col,self.col,crate::formula::MAX_COL) {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
-                let mut out = String::new();
-                if let Some(e) = a.get(4).filter(|e| !matches!(e, Expr::Missing)) {
-                    out.push_str(&self.text(e)?);
-                    out.push('.');
+                let mut out=String::new();
+                if let Some(e)=a.get(4).filter(|e|!matches!(e,Expr::Missing)) {
+                    let sheet=self.text(e)?;
+                    if !sheet.is_empty() {
+                        crate::formula::sheet_prefix(&sheet,false,&mut out);
+                        out.push(if a1 {'.'} else {'!'});
+                    }
                 }
-                let (abs_row, abs_col) = (kind == 1.0 || kind == 2.0, kind == 1.0 || kind == 3.0);
-                out.push_str(if abs_col { "$" } else { "" });
-                out.push_str(&crate::formula::col_name(col as u32 - 1));
-                out.push_str(if abs_row { "$" } else { "" });
-                out.push_str(&(row as u32).to_string());
+                if a1 {
+                    if abs_col { out.push('$'); }
+                    out.push_str(&crate::formula::col_name(col as u32 - 1));
+                    if abs_row { out.push('$'); }
+                    out.push_str(&(row as u32).to_string());
+                } else {
+                    for (axis,value,absolute) in [('R',row,abs_row),('C',col,abs_col)] {
+                        out.push(axis);
+                        if absolute { out.push_str(&(value as i64).to_string()); }
+                        else if value!=0.0 { out.push_str(&format!("[{}]",value as i64)); }
+                    }
+                }
                 text(out)
             }
             FormulaFn => {
