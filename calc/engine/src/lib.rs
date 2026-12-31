@@ -620,6 +620,11 @@ pub extern "C" fn wb_info() {
             }
             s.push(']');
         }
+        let count = wb.names.iter().filter(|(name,_)| {
+            let key=name.to_uppercase();
+            !wb.scoped_names.contains(&key) && !wb.name_last_sheet.contains_key(&key)
+        }).count();
+        s.push_str(&format!(",\"nameListCount\":{count}"));
         if !wb.names.is_empty() {
             s.push_str(",\"namedRanges\":[");
             let ranges = wb.names.iter().filter_map(|(name, _)| {
@@ -1185,6 +1190,15 @@ pub extern "C" fn wb_heading_names(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,side:u3
         body.push(']');
         out(body.into_bytes());
         Ok(entries.len())
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_paste_name_list(sheet:u32,row:u32,col:u32)->i32 {
+    count_or_error(WB.with(|w| {
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.paste_name_list(u16::try_from(sheet).map_err(|_|"Choose a worksheet.")?,row,col)
     }))
 }
 

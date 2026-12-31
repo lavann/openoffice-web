@@ -1965,6 +1965,49 @@ impl Workbook {
         self.rebind_names()
     }
 
+    /// Paste names and addresses as text. An address beginning with "=" must
+    /// never run as a formula when the list is opened or moved.
+    pub fn paste_name_list(&mut self, sheet:u16, row:u32, col:u32) -> Result<usize,String> {
+        let mut entries = Vec::new();
+        for (name, range) in &self.names {
+            let key = name.to_uppercase();
+            if self.scoped_names.contains(&key) || self.name_last_sheet.contains_key(&key) { continue; }
+            let Some(source) = self.sheets.get(range.sheet as usize) else {continue;};
+            let mut address = String::from("=");
+            formula::sheet_prefix(&source.name,true,&mut address);
+            address.push_str(&format!(".${}${}",formula::col_name(range.c1),range.r1+1));
+            if !range.is_cell() {
+                address.push_str(&format!(":${}${}",formula::col_name(range.c2),range.r2+1));
+            }
+            entries.push((name.clone(),address));
+            if entries.len()>10_000 {return Err("List up to 10,000 workbook names at a time.".into());}
+        }
+        if entries.is_empty() { return Err("Define a workbook name first.".into()); }
+        if col>=MAX_COL-1 || row>MAX_ROW-entries.len() as u32 {
+            return Err("Choose space for two columns and the full name list.".into());
+        }
+        let target = Area{sheet,r1:row,c1:col,r2:row+entries.len() as u32-1,c2:col+1};
+        self.check_editable(sheet,target.r2,target.c2)?;
+        self.check_array_edit(target)?;
+        if self.merged_ranges(sheet).iter().any(|a|areas_overlap(*a,target)) ||
+            !self.transfer_rules(target,None)?.is_empty() ||
+            !self.notes_in_transfer(target,target,None)?.is_empty() ||
+            (row..=target.r2).any(|r| self.filtered_row(sheet,r) ||
+                self.cell(sheet,r,col).is_some() || self.cell(sheet,r,col+1).is_some()) {
+            return Err("Choose two empty columns without merges, comments, validation or filtered rows.".into());
+        }
+        entries.sort_by(|a,b|crate::eval::collate(&a.0,&b.0,false));
+        for (i,(name,address)) in entries.into_iter().enumerate() {
+            let r = row+i as u32;
+            for (c,text) in [(col,name),(col+1,address)] {
+                self.record(sheet,r,c);
+                self.store(sheet,r,c,Some(Cell::Text(text.into())));
+                self.pending.push((sheet,r,c));
+            }
+        }
+        Ok(self.finish_edit())
+    }
+
     // Change a workbook-scoped rectangle. Expressions and sheet-local names
     // remain in their original package and cannot be mistaken for these.
     pub fn set_range_name(&mut self, name: &str, next: Option<Area>) -> Result<usize,String> {

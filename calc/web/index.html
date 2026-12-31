@@ -908,6 +908,16 @@
     <footer><button type="button" id="renameCancel">Cancel</button><button id="renameApply" class="primary">Rename</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="nameListDialog" aria-labelledby="nameListTitle">
+  <form id="nameListForm">
+    <h2 id="nameListTitle">Paste a list of names</h2>
+    <p id="nameListDestination"></p>
+    <p>Each row shows a workbook name and its address as text. The list is a snapshot. Leave both columns empty before pasting.</p>
+    <p id="nameListIssue" class="form-error" role="alert"></p>
+    <footer><button type="button" id="nameListCancel">Cancel</button>
+      <button id="nameListApply" class="primary" type="submit">Paste list</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="insertNameDialog" aria-labelledby="insertNameTitle">
   <form id="insertNameForm">
     <h2 id="insertNameTitle">Insert name</h2>
@@ -945,7 +955,8 @@
   <form id="rangeForm">
     <h2 id="rangeTitle">Named ranges</h2>
     <div class="nameActions"><button id="insertName" type="button">Insert name…</button>
-      <button id="fromHeadings" type="button">Create from headings…</button></div>
+      <button id="fromHeadings" type="button">Create from headings…</button>
+      <button id="pasteNameList" type="button">Paste list…</button></div>
     <label>Workbook names<select id="rangeChoice"></select></label>
     <label>Name<input id="rangeLabel" maxlength="255" placeholder="Sales" required autocomplete="off"></label>
     <label>Worksheet<select id="rangeSheet"></select></label>

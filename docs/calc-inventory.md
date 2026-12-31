@@ -131,7 +131,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | History | Repeat last command or search, cancel command | — | `Repeat` `RepeatSearch` `Cancel` |
 | M | Calculation | Detective modes, selective trace removal and refresh | — | `AuditingFillMode` `AutoRefreshArrows` `ClearArrowDependents` `ClearArrowPrecedents` `RefreshArrows` `ShowErrors` |
 | P | Calculation | Create workbook names from a single edge of text headings. Up to 1,024 headings, no automatic replacement of duplicate names. | `index.html#fromHeadings` | `CreateNames` |
-| P | Calculation | Insert a workbook range name into a formula draft. Sheet-local expressions excluded. | `index.html#insertName` | `InsertName` |
+| P | Calculation | Insert a workbook name into a formula or paste a two-column list as text. Sheet-local expressions excluded. | `index.html#insertName` | `InsertName` |
 | M | Calculation | Auto-calculate switch and label ranges | — | `AutomaticCalculation` `DefineLabelRange` |
 | P | View | Highlight values with Ctrl+F8 on unprotected sheets | `index.html#highlightValues` | `ViewValueHighlighting` |
 | S | View | Show or hide row numbers and column letters for this workbook session | `index.html#showHeaders` | `ViewRowColumnHeaders` |
