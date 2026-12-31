@@ -687,7 +687,7 @@ pub extern "C" fn wb_info() {
         }
         s.push('}');
         s.push_str(",\"columnVisibility\":[");
-        for (i,((sheet,col),hidden)) in wb.column_visibility.iter().enumerate(){
+        for (i,((sheet,col),hidden)) in wb.column_display().iter().enumerate(){
             if i>0 {s.push(',');}
             s.push_str(&format!("[{sheet},{col},{hidden}]"));
         }
@@ -758,6 +758,12 @@ pub extern "C" fn wb_info() {
                 s.push(',');
             }
             s.push_str(&format!("[{},{},{},{}]", edit.sheet, edit.start, edit.end, edit.hidden));
+        }
+        s.push(']');
+        s.push_str(",\"columnOutlines\":[");
+        for (i,g) in wb.column_outlines.iter().filter(|g|!g.removed).enumerate() {
+            if i>0 {s.push(',');}
+            s.push_str(&format!("[{},{},{},{},{},{}]",g.sheet,g.index,g.start,g.end,g.level,g.collapsed));
         }
         s.push(']');
         s.push_str(",\"rowOutlines\":[");
@@ -1556,6 +1562,11 @@ pub extern "C" fn wb_show_row_level(sheet:u32,depth:u32) -> i32 {
 #[no_mangle]
 pub extern "C" fn wb_clear_row_outlines(sheet:u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().clear_row_outlines(sheet.min(u16::MAX as u32) as u16)))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_set_column_outline(sheet:u32,index:u32,collapsed:u32)->i32 {
+    count_or_error(WB.with(|w|w.borrow_mut().set_column_outline(sheet.min(u16::MAX as u32) as u16,index,collapsed!=0)))
 }
 
 #[no_mangle]

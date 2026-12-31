@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Expand or collapse saved column groups](calc/README.md#expand-and-collapse-column-groups) without changing row outlines.
 - Check [Fill sheets](calc/README.md#fill-sheets-from-a-source-range) against named and range-based lists after applying all proposed changes in a preview.
 - Check [formula fills](calc/README.md#fill-sheets-from-a-source-range) against each destination’s limits using the proposed results.
 - [Fill worksheets](calc/README.md#fill-sheets-from-a-source-range) with checked values, including results copied from formulas.
