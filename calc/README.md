@@ -519,6 +519,11 @@ lower levels in the same group. For example, placing Data between
 Team and City shows all cities for Sales, then all cities for Units,
 before moving to the next team.
 
+Open **Measures** to change the orientation, choose **After** a particular
+category and sort each category by a selected measure. A deeper category
+is sorted within its own parent. Changing the outer subtotal settings
+keeps the stored intermediate calculations.
+
 For saved subtotals within a hierarchy, **Refresh pivot** closes each
 inner group before its parent. Two teams with the same name in different
 areas keep their own totals. Select a subtotal and choose **Source rows**

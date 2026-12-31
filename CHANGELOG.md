@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit measures inside deeper pivot groups](calc/README.md#refresh-deeper-pivots)
+  and sort individual categories by a measure within their parent.
+
 - [Keep Data between category levels](calc/README.md#refresh-deeper-pivots)
   when refreshing nested reports on either axis.
 
