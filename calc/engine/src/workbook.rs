@@ -4166,6 +4166,20 @@ impl Workbook {
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
     }
 
+    pub fn clear_row_outlines(&mut self, sheet:u16) -> Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        if !self.row_outlines.iter().any(|g| g.sheet==sheet && !g.removed) {return Ok(0);}
+        let before = self.row_outlines.clone();
+        for group in self.row_outlines.iter_mut().filter(|g| g.sheet==sheet && !g.removed) {
+            // Clear outline also reveals collapsed detail. Unlike individual
+            // Ungroup it must not create new manually hidden row ranges.
+            group.collapsed = false;
+            group.removed = true;
+        }
+        self.record_outline_groups(before,None);
+        Ok(0)
+    }
+
     pub(crate) fn set_row_outline(&mut self, sheet: u16, index: u32, collapsed: bool) -> Result<usize, String> {
         self.check_editable(sheet, 0, 0)?;
         let group = self.row_outlines.iter_mut().find(|group| group.sheet == sheet && group.index == index && !group.removed)

@@ -9894,6 +9894,7 @@
     }
     const render = () => {
       const groups = info.rowOutlines.filter(group => group[0] === source && !group[7]).sort((a, b) => a[2] - b[2] || a[4] - b[4]);
+      $('clearRowOutlines').disabled = !groups.length;
       const items = groups.map(([, index, start, end, level, , collapsed]) => {
         const item = document.createElement('li'), button = document.createElement('button'), remove = document.createElement('button');
         const verb = collapsed ? 'Expand' : 'Collapse';
@@ -9914,6 +9915,8 @@
       });
       list.replaceChildren(...items);
     };
+    $('clearRowOutlines').onclick = () =>
+      changeOutline('Cleared row outlines', () => call('wb_clear_row_outlines', source));
     groupRows.onclick = () => {
       const { r1, r2 } = box();
       return changeOutline('Grouped selected rows', () => call('wb_group_rows', source, r1, r2 + 1));

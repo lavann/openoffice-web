@@ -8365,3 +8365,27 @@ fn cutting_a_chart_source_retargets_saved_series_and_keeps_its_frame_on_the_firs
         assert!(xml(&save(book),"HartChart1/content.xml").contains("Other.G4:.G5"));
     }
 }
+
+#[test]
+fn clear_outlines_reveals_saved_detail_and_preserves_other_worksheets() {
+    let rows=r#"<table:table-row-group><table:table-row/><table:table-row-group table:display="false"><table:table-row table:visibility="collapse"><table:table-cell office:value-type="float" office:value="42"/></table:table-row></table:table-row-group></table:table-row-group><table:table-row table:visibility="collapse"/>"#;
+    let body=sheet_xml(rows).replace("</office:spreadsheet>",&format!(r#"<table:table table:name="Second">{rows}</table:table></office:spreadsheet>"#));
+    let original=ods::Original {package:package(&body),sheets:2};
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    let groups = |book:&mut Workbook| {
+        let bytes=ods::save_patched(book,&original).unwrap();
+        let xml=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+        (xml.matches("<table:table-row-group").count(),xml.matches("table:visibility=\"collapse\"").count())
+    };
+    let history=wb.history();
+    assert_eq!(groups(&mut wb),(4,4));
+    wb.clear_row_outlines(0).unwrap();
+    wb.clear_row_outlines(0).unwrap();
+    assert_eq!(wb.history().0,history.0+1);
+    assert_eq!(groups(&mut wb),(2,3));
+    assert_eq!(show(&wb,"A2"),"42");
+    wb.undo().unwrap();
+    assert_eq!(groups(&mut wb),(4,4));
+    wb.redo().unwrap();
+    assert_eq!(groups(&mut wb),(2,3));
+}
