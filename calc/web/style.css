@@ -316,6 +316,13 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #tabColours label { display:flex; align-items:center; gap:6px; }
 #tabColour { padding:1px; width:38px; height:28px; }
 #tabs .coloured-tab { box-shadow:inset 0 -4px var(--tab-colour); padding-bottom:7px; }
+#tabs button.group-tab { background:#d8eee4; color:#124b36; border-color:#6eac93; }
+#tabs button.group-tab.active { background:white; border-top:3px solid #196247; }
+#tabs .group-tab::before { content:'✓ '; }
+#pickTabs { width:min(25rem,94vw); }
+#pickList { max-height:35dvh; overflow:auto; margin-bottom:10px; }
+#pickList label { display:flex; gap:6px; align-items:center; overflow-wrap:anywhere; padding:4px; }
+#pickList label:has(:checked) { background:#e7f3ee; color:#154634; }
 #tabsDialog { width:min(410px,94vw); }
 #tabChoice { width:100%; margin-top:5px; }
 #manageTabs, #tabViewOptions { flex:none; color:#18513d; border-radius:0; border-width:1px 0 0 1px; }

@@ -10,9 +10,9 @@ The original 80 examples cover important journeys. They do not cover every menu,
 
 | State | Commands | How to read the result |
 | --- | ---: | --- |
-| S | 81 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| S | 84 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
 | P | 121 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 424 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| M | 421 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -58,6 +58,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Navigation | Arrow keys, extending a selection and moving to the sheet start | `app.js#nextVisibleRow` | `GoDown` `GoUp` `GoLeft` `GoRight` `GoDownSel` `GoUpSel` `GoLeftSel` `GoRightSel` `GoToStart` `GoToStartSel` `GoToStartOfRow` `GoToStartOfRowSel` |
 | P | Navigation | Page movement and end positions use the current viewport and used range | `app.js#fullRows` | `GoDownBlock` `GoDownBlockSel` `GoUpBlock` `GoUpBlockSel` `GoToEndOfRow` `GoToEndOfRowSel` `GoToEndOfData` `GoToEndOfDataSel` |
 | S | Navigation | Move and extend to contiguous block boundaries | `app.js#jumpData` | `GoDownToEndOfData` `GoDownToEndOfDataSel` `GoUpToStartOfData` `GoUpToStartOfDataSel` `GoLeftToStartOfData` `GoLeftToStartOfDataSel` `GoRightToEndOfData` `GoRightToEndOfDataSel` |
+| S | Navigation | Select visible tabs and extend the group for print preview | `app.js#markTab` | `SelectTables` `JumpToNextTableSel` `JumpToPrevTableSel` |
 | S | Navigation | Switch one sheet with Ctrl and Page Up or Down | `app.js#adjacentSheet` | `JumpToPrevTable` `JumpToNextTable` |
 | P | Entry | F2 cell editing | `app.js#startEdit` | `SetInputMode` |
 | S | Entry | Focus the formula input with Ctrl+Shift+F2 | `app.js#fbar.focus()` | `FocusInputLine` |
@@ -109,7 +110,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Structure | Hide or restore an ODS sheet. Inherited visibility and Excel interchange remain open | `index.html#manageTabs` | `Hide` |
 | P | Structure | Hide or restore an ODS sheet. Inherited visibility and Excel interchange remain open | `index.html#manageTabs` | `Show` |
 | S | Structure | Set or remove an RGB tab colour on an ODS worksheet | `index.html#tabColour` | `SetTabBgColor` |
-| M | Structure | Sheet management, appearance, visibility and selection | — | `InsertSheetFromFile` `Move` `Remove` `SelectTables` `SheetRightToLeft` `JumpToNextTableSel` `JumpToPrevTableSel` |
+| M | Structure | Sheet management, appearance, visibility and selection | — | `InsertSheetFromFile` `Move` `Remove` `SheetRightToLeft` |
 | P | Structure | Clear all row outlines on one worksheet, including collapsed groups. Column groups excluded. | `index.html#clearRowOutlines` | `ClearOutline` |
 | P | Structure | Create nested row groups from trailing summary formulas. Column groups and non-adjacent inputs excluded. | `index.html#autoOutlineRows` | `AutoOutline` |
 | P | Data | Delimited and fixed-width text with per-field choices. Locale-specific date detection remains open | `index.html#splitColumn` | `TextToColumns` |

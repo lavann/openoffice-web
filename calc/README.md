@@ -342,6 +342,21 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Select worksheets together
+
+Use **Sheets → Select sheets** to choose visible tabs for print preview.
+Use **Select all** to include every visible sheet or **Active only** to
+clear a group. You can also Ctrl-click (⌘-click on Mac) to toggle another tab
+or Shift-click to select a range from the active tab. Selected tabs have
+check marks. A plain click clears the group.
+
+Ctrl+Shift+Page Up or Page Down extends the group and activates the next
+visible tab. If your browser uses those shortcuts, focus a worksheet tab
+and press Shift+Left or Shift+Right. Preview starts with the selected
+sheets. Adjusting the preview leaves the tab selection unchanged.
+Cell edits still apply to the active sheet alone. Selection is view state
+and resets when you open a file.
+
 ## Group rows from summary formulas
 
 Select the data and its totals together and choose **Rows → Row outlines
