@@ -5841,6 +5841,32 @@ impl Workbook {
         Ok(updates)
     }
 
+    // A faraway cell in another column must not block a vertical edit.
+    // Horizontal edits likewise depend only on the participating rows.
+    fn strip_extent(&self, shift: CellShift) -> u32 {
+        let op=shift.op;
+        let mut end=op.at;
+        let sheet=&self.sheets[op.sheet as usize];
+        for (index,column) in sheet.cols.iter().enumerate() {
+            let col=index as u32;
+            if op.rows {
+                if (shift.first..=shift.last).contains(&col) {
+                    if let Some(&row)=column.rows.last() {end=end.max(row+1);}
+                }
+            } else if col>=op.at && !column.slice(shift.first,shift.last).0.is_empty() {
+                end=end.max(col+1);
+            }
+        }
+        // A styled blank can contribute to the affected area.
+        for (&key,origin) in &self.style_from {
+            if origin.is_none() || (key>>32) as u16!=op.sheet {continue;}
+            let (r,c)=((key&0xf_ffff) as u32,((key>>20)&0xfff) as u32);
+            let (along,cross)=if op.rows {(r,c)} else {(c,r)};
+            if (shift.first..=shift.last).contains(&cross) { end=end.max(along+1); }
+        }
+        end
+    }
+
     /// Insert or remove a rectangular group of cells. Only references fully
     /// inside the perpendicular band follow the shift, unlike whole-line edits.
     pub fn shift_cells(&mut self, selection: Area, vertical: bool, insert: bool) -> Result<usize,String> {
@@ -5849,8 +5875,8 @@ impl Workbook {
         self.check_editable(sheet,r2,c2)?;
         let op=LineOp {sheet,rows:vertical,insert,
             at:if vertical {r1} else {c1}, n:if vertical {r2-r1+1} else {c2-c1+1}};
-        let (rows,cols)=self.sheets[sheet as usize].extent();
-        let occupied=if vertical {rows} else {cols};
+        let shift=CellShift {op, first:if vertical {c1} else {r1}, last:if vertical {c2} else {r2}};
+        let occupied=self.strip_extent(shift);
         let end=if insert {
             if occupied>op.at && occupied+op.n>op.max() {
                 return Err("The shift would push cells off the sheet.".into());
@@ -5862,12 +5888,13 @@ impl Workbook {
         if size>100_000 || size*3+self.formula_count() as u64>MAX_UNDO_CELLS as u64 {
             return Err("Choose a smaller shift. Up to 100,000 cells can move at once.".into());
         }
-        self.check_array_edit(band)?;
+        // Structural objects can extend beyond the final populated cell.
+        let strip=if vertical {Area{r2:MAX_ROW-1,..selection}} else {Area{c2:MAX_COL-1,..selection}};
+        self.check_array_edit(strip)?;
         if self.unreadable_formulas()>0 {
             return Err("Some formulas cannot be updated safely. Nothing was shifted.".into());
         }
-        let hits=|a:&Area| areas_overlap(*a,band);
-        let shift=CellShift {op, first:if vertical {c1} else {r1}, last:if vertical {c2} else {r2}};
+        let hits=|a:&Area| areas_overlap(*a,strip);
         let mut names=Vec::new();
         for (label,area) in &self.names {
             let next=shift.map(*area).ok_or_else(||format!("The shift would remove named range {label}."))?;

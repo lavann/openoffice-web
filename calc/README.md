@@ -220,6 +220,14 @@ or height. Inserting inside the source extends the choices. If you
 remove the entire source, choose another range before entering a value.
 Formula-based limits and relative lists need separate checks.
 
+## Shift a small block on a large sheet
+
+When you insert cells down, only the selected columns count toward
+the move limit. When you insert right, only the selected rows count.
+A distant value elsewhere can stay at the last row or column without
+blocking the edit. Values in the path still have to fit on the sheet.
+The 100,000-cell limit applies to the affected rectangle, including gaps.
+
 ## Insert and delete individual cells
 
 Select a rectangle and choose **Rows → Shift cells**. Insert blank cells

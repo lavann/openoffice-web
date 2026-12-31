@@ -127,6 +127,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Use the affected rows or columns](calc/README.md#shift-a-small-block-on-a-large-sheet)
+  to check shift size, so distant data outside the selected strip no longer blocks valid edits.
 - [Update allowed lists after a cell shift](calc/README.md#move-validation-with-shifted-cells)
   so inserted choices are included and surviving entries stay available.
 - [Stop insertions that would lose comments](calc/README.md#comments-at-the-sheet-boundary)

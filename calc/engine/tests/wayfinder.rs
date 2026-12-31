@@ -7225,3 +7225,25 @@ fn list_sources_expand_and_follow_shifts_even_if_the_target_is_on_another_sheet(
     assert_eq!(broken.validations[&cell_key(0,0,2)].condition,
         "cell-content-is-in-list([$Sheet1.$A$#REF!:.$A$#REF!])");
 }
+
+#[test]
+fn sparse_shift_limits_are_local_to_the_affected_columns_or_rows() {
+    let mut book=Workbook::new();
+    for (cell,value) in [("A1","4"),("A2","8"),("A3","=A2+3"),("B1048576","99"),("AMJ6","120"),("D1","=A2+1")] {
+        set(&mut book,cell,value);
+    }
+    book.shift_cells(ar("A2:A2"),true,true).unwrap();
+    book.shift_cells(ar("A1:A1"),false,true).unwrap();
+    assert_eq!(show(&book,"A4"),"11");
+    assert_eq!(typed(&book,"E1"),"=A3+1");
+    assert_eq!(show(&book,"B1048576"),"99");
+    assert_eq!(show(&book,"AMJ6"),"120");
+    let history=book.history();
+    assert!(book.shift_cells(ar("B1:B1"),true,true).is_err());
+    assert!(book.shift_cells(ar("B6:B6"),false,true).is_err());
+    assert_eq!(book.history(),history);
+    book.undo().unwrap();
+    book.undo().unwrap();
+    assert_eq!(show(&book,"A2"),"8");
+    assert_eq!(typed(&book,"D1"),"=A2+1");
+}
