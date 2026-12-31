@@ -295,6 +295,15 @@ You can include blank cells or select an exact multiple of the source
 to make several copies. An empty source without a comment clears an old
 comment at the matching destination. Edit any copied comment independently.
 
+## Cut cells with validation
+
+Cut a range with **Ctrl+X** and paste with **Ctrl+V**. Calc first
+checks the proposed data against the current destination rules.
+When the move is accepted, the original cells lose their rules and the
+destination receives the source rules, including blank cells and input
+help. A source without a rule clears the corresponding destination rule.
+Undo restores both ends of the transfer.
+
 ## Shift an entire array formula
 
 Use **Shift cells** to insert space above a complete array or to its left.

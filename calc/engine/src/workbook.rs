@@ -3376,6 +3376,7 @@ impl Workbook {
         trial.null_date = self.null_date;
         trial.names = self.names.clone();
         trial.name_index = self.name_index.clone();
+        trial.validations = self.validations.clone();
         trial.comments = self.comments.clone();
         trial.scoped_names = self.scoped_names.clone();
         trial.name_last_sheet = self.name_last_sheet.clone();
@@ -5964,6 +5965,83 @@ impl Workbook {
         }
     }
 
+    fn validity_span(&self, mut a: Area) -> Option<Area> {
+        let sheet = a.sheet;
+        for line in self.line_ops.iter().filter(|line| line.sheet==sheet) {
+            let (lo,hi) = if line.rows { (&mut a.r1,&mut a.r2) } else { (&mut a.c1,&mut a.c2) };
+            let last = line.max()-1;
+            if line.insert {
+                let leading = line.rows && line.at==0 && *lo==0;
+                if *lo>=line.at && !leading { *lo=lo.saturating_add(line.n); }
+                if hi.saturating_add(1)>=line.at { *hi=hi.saturating_add(line.n).min(last); }
+                if *lo>*hi { return None; }
+            } else {
+                (*lo,*hi)=line.span(*lo,*hi)?;
+            }
+        }
+        Some(a)
+    }
+
+    // Collect active rule assignments, never the entire repeated sheet.
+    // Updated bindings (including explicit removals) override the package.
+    fn transfer_rules(&self, area: Area, visible: Option<&[u32]>)
+        -> Result<FxMap<u64, Rc<ValidationRule>>, String>
+    {
+        let mut rules = FxMap::default();
+        let limit = "Choose a transfer affecting up to 100,000 validation bindings.";
+        let shown = |r| visible.is_none_or(|rows| rows.binary_search(&r).is_ok());
+        let last = visible.and_then(|rows| rows.last().copied()).unwrap_or(area.r2);
+        let area = Area { r2:last, ..area };
+        let mut visited = 0u64;
+        for (saved,name) in &self.sheets[area.sheet as usize].validity_spans {
+            let Some(a) = self.validity_span(*saved) else {continue};
+            if !areas_overlap(area,a) {continue;}
+            let (top,bottom) = (area.r1.max(a.r1),area.r2.min(a.r2));
+            let (left,right) = (area.c1.max(a.c1),area.c2.min(a.c2));
+            visited += u64::from(bottom-top+1)*u64::from(right-left+1);
+            if visited>100_000 {return Err(limit.into());}
+            let rule = Rc::new(ValidationRule::reference(Some(name.clone())));
+            for row in top..=bottom {
+                if !shown(row) {continue;}
+                for col in left..=right {rules.insert(cell_key(area.sheet,row,col),rule.clone());}
+            }
+        }
+        for (&key,rule) in &self.validations {
+            let (r,c) = ((key&0xfffff) as u32, ((key>>20)&0xfff) as u32);
+            if (key>>32) as u16 != area.sheet || !area.contains(r,c) || !shown(r) {continue;}
+            if rule.original_name.is_some() || !rule.condition.is_empty() {
+                rules.insert(key,rule.clone());
+                if rules.len()>100_000 {return Err(limit.into());}
+            } else {rules.remove(&key);}
+        }
+        Ok(rules)
+    }
+
+    fn apply_transferred_rules(&mut self, changes: FxMap<u64, Rc<ValidationRule>>) {
+        if changes.is_empty() { return; }
+        let mut before = Vec::with_capacity(changes.len());
+        for (key,rule) in changes {
+            before.push((key,self.validations.insert(key,rule)));
+        }
+        if self.tracking {self.shift_history.push(Step::Validation(before));}
+    }
+
+    fn cut_rules(&self, src: Area, dst: Area, visible: Option<&[u32]>)
+        -> Result<FxMap<u64, Rc<ValidationRule>>, String>
+    {
+        let source = self.transfer_rules(src,None)?;
+        let target = self.transfer_rules(dst,visible)?;
+        let mut changes = FxMap::default();
+        let clear = Rc::new(ValidationRule::reference(None));
+        for &key in source.keys().chain(target.keys()) { changes.insert(key,clear.clone()); }
+        for (key,rule) in source {
+            let (r,c) = ((key&0xfffff) as u32, ((key>>20)&0xfff) as u32);
+            let row = visible.map_or(dst.r1+r-src.r1, |indices| indices[(r-src.r1) as usize]);
+            changes.insert(cell_key(dst.sheet,row,dst.c1+c-src.c1),rule);
+        }
+        Ok(changes)
+    }
+
     // Materialise only the affected part of the original validity spans.
     // More recent changes (including explicit removals) take precedence.
     fn shifted_rules(&self, shift: CellShift) -> Result<FxMap<u64, Rc<ValidationRule>>, String> {
@@ -5972,24 +6050,9 @@ impl Workbook {
         let from = op.at.saturating_sub(u32::from(op.insert));
         let mut current = FxMap::default();
         let limit = "Choose a shift affecting up to 100,000 validation bindings.";
-        let span = |mut a: Area| -> Option<Area> {
-            for line in self.line_ops.iter().filter(|line| line.sheet==sheet) {
-                let (lo,hi) = if line.rows { (&mut a.r1,&mut a.r2) } else { (&mut a.c1,&mut a.c2) };
-                let last = line.max()-1;
-                if line.insert {
-                    let leading = line.rows && line.at==0 && *lo==0;
-                    if *lo>=line.at && !leading { *lo=lo.saturating_add(line.n); }
-                    if hi.saturating_add(1)>=line.at { *hi=hi.saturating_add(line.n).min(last); }
-                    if *lo>*hi { return None; }
-                } else {
-                    (*lo,*hi)=line.span(*lo,*hi)?;
-                }
-            }
-            Some(a)
-        };
         let mut visited=0u64;
         for (original,name) in &self.sheets[sheet as usize].validity_spans {
-            let Some(mut a)=span(*original) else { continue };
+            let Some(mut a)=self.validity_span(*original) else { continue };
             if op.rows {
                 a.c1=a.c1.max(shift.first); a.c2=a.c2.min(shift.last); a.r1=a.r1.max(from);
             } else {
@@ -6440,6 +6503,7 @@ impl Workbook {
                 self.check_array_edit(line)?;
             }
         } else {self.check_array_edit(dst)?;}
+        let rules = self.cut_rules(src,dst,visible)?;
         let notes = self.cut_notes(src,dst,visible)?;
         let mut cells = self.lift(src);
         if let Some(indices)=visible {
@@ -6477,6 +6541,7 @@ impl Workbook {
                 self.restyle_block(target,r,col,width,styles);
             }
         } else {self.restyle_block(target, row, col, width, &origins);}
+        self.apply_transferred_rules(rules);
         self.apply_transferred_notes(notes);
         self.follow_names(names);
         let previous = (!arrays.is_empty()).then(|| self.native_arrays.clone());
