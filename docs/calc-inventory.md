@@ -8,9 +8,9 @@ The original 80 examples cover important journeys. They do not cover every menu,
 
 | State | Commands | How to read the result |
 | --- | ---: | --- |
-| S | 63 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
+| S | 65 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
 | P | 103 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 460 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| M | 458 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -119,7 +119,9 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Calculation | Auto-calculate switch, labels and names from headings | — | `AutomaticCalculation` `CreateNames` `DefineLabelRange` `InsertName` |
 | P | View | Highlight values with Ctrl+F8 on unprotected sheets | `index.html#highlightValues` | `ViewValueHighlighting` |
 | S | View | Show or hide row numbers and column letters for this workbook session | `index.html#showHeaders` | `ViewRowColumnHeaders` |
-| M | View | Visibility and window layout controls | — | `FullScreen` `InputLineVisible` `NormalViewMode` `Repaint` `SplitWindow` `StatusBarVisible` |
+| S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `InputLineVisible` |
+| S | View | Choose which worksheet bars are visible for this session | `index.html#visibleBars` | `StatusBarVisible` |
+| M | View | Visibility and window layout controls | — | `FullScreen` `NormalViewMode` `Repaint` `SplitWindow` |
 | M | View | Navigator, sidebar, toolbar layout and preferences | — | `Navigator` `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
 | M | Print | Page setup, multiple areas, breaks, headers and footers | — | `AddPrintArea` `EditPrintArea` `EditHeaderAndFooter` `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` `Margins` `PageFormatDialog` `PagebreakMode` `ScalingFactor` |
 | M | Print | Paginated preview controls and native PDF export | — | `FirstPage` `LastPage` `NextPage` `PreviousPage` `ExportDirectToPDF` `ExportToPDF` |
