@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Copy array formulas](calc/README.md#copy-array-formulas)
+  as live blocks with adjusted relative references and independent results.
 - [Cut and move array formulas](calc/README.md#cut-and-move-array-formulas)
   on the same sheet or between sheets with linked results and undo.
 - [Shift intact array formulas](calc/README.md#shift-an-entire-array-formula)

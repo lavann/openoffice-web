@@ -102,6 +102,13 @@ selection may contain several intact arrays. Partial sources, unevaluated
 arrays, filtered transfers, automatic filter copies and destinations
 overlapping another array are refused.
 
+[Ordinary copy and paste](../calc/README.md#copy-array-formulas)
+preserves complete live array blocks and repeats them across an exact
+multiple of the source area. Keep the destination inside the sheet,
+within 100,000 cells, outside filtered targets and free of existing arrays.
+Partial-array copies, filtered transfers and automatic output ranges need
+separate handling.
+
 If Calc cannot update a formula reference after a row or column moves, it refuses to save
 the file. Undo the structural edit to save again. Local references to quoted sheet names
 containing `#` or `#REF!` retain their links through row and column insertion and can be

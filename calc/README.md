@@ -259,6 +259,13 @@ and press **Ctrl+V**. You can switch sheets between those steps.
 The array keeps its input references and any formulas that use the moved
 results follow it. Pick a destination that does not overlap an array.
 
+## Copy array formulas
+
+Select a complete array, press **Ctrl+C**, select the destination
+and press **Ctrl+V**. Relative references adjust to the new position.
+For a 2 × 2 array, select an empty 2 × 4 destination to paste two
+independent blocks. Edit an input to check which result changes.
+
 ## Shift an entire array formula
 
 Use **Shift cells** to insert space above a complete array or to its left.

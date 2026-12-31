@@ -5469,8 +5469,12 @@ impl Workbook {
         let mut trial=self.calculation_copy();
         // Use the original row offsets for formula adjustment, not their
         // positions in the condensed clipboard text.
-        trial.copy_range_rows(src,dst,selected.as_deref())?;
-        trial.finish_edit();
+        if let Some(rows) = selected.as_deref() {
+            trial.copy_range_rows(src, dst, Some(rows))?;
+            trial.finish_edit();
+        } else {
+            trial.copy_range(src, dst)?;
+        }
         self.transfer_text(&trial,dst,height,width,targets.as_deref())
     }
 
@@ -5523,8 +5527,48 @@ impl Workbook {
     }
 
     pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
+        let mut matrices = Vec::new();
+        for block in &self.native_arrays {
+            let a = block.area;
+            if !areas_overlap(src, a) { continue; }
+            if !block.evaluated || !src.contains(a.r1,a.c1) || !src.contains(a.r2,a.c2) {
+                return Err("Copy the complete native array formula or paste values instead.".into());
+            }
+            matrices.push(a);
+        }
+        if matrices.is_empty() {
+            self.copy_range_rows(src, dst, None)?;
+            return Ok(self.finish_edit());
+        }
+        let (h, w) = (src.r2-src.r1+1, src.c2-src.c1+1);
+        let (dh, dw) = (dst.r2-dst.r1+1, dst.c2-dst.c1+1);
+        let height = if dh % h == 0 { dh } else { h };
+        let width = if dw % w == 0 { dw } else { w };
+        if dst.r1+height > MAX_ROW || dst.c1+width > MAX_COL ||
+            u64::from(height)*u64::from(width) > 100_000 {
+            return Err("Copy up to 100,000 cells within the sheet when copying arrays.".into());
+        }
+        if self.paste_rows(dst.sheet,dst.r1,dst.r2,h)?.is_some() ||
+            self.filter_outputs.iter().any(|output| output.automatic) {
+            return Err("Choose a contiguous destination without automatic filter copies for arrays.".into());
+        }
+        // The ordinary copy path already adjusts relative and absolute references.
+        // Keep one matrix record for each translated block before recalculation.
         self.copy_range_rows(src, dst, None)?;
-        Ok(self.finish_edit())
+        let previous = self.native_arrays.clone();
+        for row in (dst.r1..dst.r1+height).step_by(h as usize) {
+            for col in (dst.c1..dst.c1+width).step_by(w as usize) {
+                for a in &matrices {
+                    self.native_arrays.push(NativeArray {
+                        area: Area { sheet: dst.sheet,
+                            r1: row + (a.r1-src.r1), r2: row + (a.r2-src.r1),
+                            c1: col + (a.c1-src.c1), c2: col + (a.c2-src.c1) },
+                        evaluated: true,
+                    });
+                }
+            }
+        }
+        Ok(self.finish_cells(Some(previous)))
     }
 
     fn selected_copy_rows(src: Area, mask: &str) -> Result<Vec<u32>, String> {
