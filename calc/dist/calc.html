@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-516+X6dp9B8GUWlJE01Hn6nwf4UTD7NB2vwv18zFymw=' 'wasm-unsafe-eval'; style-src 'sha256-Ng9aE46sWeFeZceasTrkFA6eUXVzl/SF/f8YG7Q2uV0='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-jer70/CD/+gVsvOA8FiPXYaIdLMidgEqHAM53UP3dOM=' 'wasm-unsafe-eval'; style-src 'sha256-Ng9aE46sWeFeZceasTrkFA6eUXVzl/SF/f8YG7Q2uV0='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2859,20 +2859,28 @@ const CalcDisplay = (() => {
         return sort ? [[name(field), { direction: sortOrder(sort), measure: attr(sort, 'table', 'data-field') }]] : [];
       }));
       const isManualSort = node => is(node, 'table', 'data-pilot-sort-info') && attr(node, 'table', 'sort-mode') === 'manual';
-      const fieldManualSort = new Map(axes.flatMap(field => {
-        if (!all(field, 'table', 'data-pilot-sort-info').some(isManualSort)) return [];
-        const members = all(field, 'table', 'data-pilot-member');
-        const concealed = member => ['false', '0'].includes(attr(member, 'table', 'display'))
-          || ['false', '0'].includes(attr(member, 'table', 'show-details'));
-        if (!members.length || members.some(concealed)) return [];
-        return [[name(field), new Map(members.map((member, order) => [attr(member, 'table', 'name'), order]))]];
-      }));
+      const fieldMembers=new Map(), fieldManualSort=new Map();
+      for (const field of axes) {
+        const members=all(field,'table','data-pilot-member');
+        if (!members.length) continue;
+        const items=new Map(), order=new Map();
+        for (const member of members) {
+          const label=attr(member,'table','name');
+          const hidden=['false','0'].includes(attr(member,'table','display'));
+          const collapsed=['false','0'].includes(attr(member,'table','show-details'));
+          order.set(label,order.size);
+          if (hidden || collapsed) items.set(label,hidden?'hidden':'collapsed');
+        }
+        if (items.size) fieldMembers.set(name(field),items);
+        const sorting=all(field,'table','data-pilot-sort-info');
+        if (!sorting.length || sorting.some(isManualSort)) fieldManualSort.set(name(field),order);
+      }
       function readSubtotals(field) {
         const levels = all(field, 'table', 'data-pilot-level');
         if (levels.length > 1 || levels.some(level => ['true', '1'].includes(attr(level, 'table', 'show-empty')))) return null;
         const manual = fieldManualSort.has(name(field));
         const children = elements(levels[0]).filter(node => !isNameSort(node) && !isValueSort(node)
-          && !(manual && (isManualSort(node) || is(node, 'table', 'data-pilot-members'))));
+          && !(manual && isManualSort(node)) && !is(node, 'table', 'data-pilot-members'));
         if (!children.length) return [];
         const [container] = children;
         const entries = elements(container);
@@ -2904,7 +2912,8 @@ const CalcDisplay = (() => {
         return levels?.length && (i===fields.length-1 ||
           new Set(levels).size!==levels.length || (levels.includes('Auto') && levels.length>1));
       }));
-      if ((deep || sourceFilter) && unsupportedSubtotal) return [];
+      if ((deep || sourceFilter || fieldMembers.size) && unsupportedSubtotal) return [];
+      if (fieldMembers.size && (singleAxis || !rowAxis || !columnAxis)) return [];
       if (measures.length > 1 && multipleFields) {
         // Keep the exact position of Data within the category fields.
         if (!dataLayout || unsupportedSubtotal) return [];
@@ -2924,7 +2933,7 @@ const CalcDisplay = (() => {
         singleAxis,
         availableFields: fields.map(name).filter(Boolean),
         defaultAxisLayout: !!rowAxis && !!columnAxis,
-        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort,
+        fieldSubtotals, fieldSort, fieldValueSort, fieldManualSort, fieldMembers,
         multiAxis: multipleFields ? { rows: rowAxis, columns: columnAxis } : null,
         page:pageFields[0] || null, pageFields,
         showFilter: !['false', '0'].includes(attr(table, 'table', 'show-filter-button')),
@@ -8999,6 +9008,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const next=items[i+1];
       for (let level=levels.length-1;level>=0;level--) {
         if (!levels[level].length) continue;
+        if (item.parts.collapsedAt<=level) {starts[level]=i+1;continue;}
         if (next && samePrefix(item.parts,next.parts,level+1)) break;
         const summary=subtotal(items.slice(starts[level],i+1));
         for (const [slot,method] of levels[level].entries()) {
@@ -9016,13 +9026,24 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   }
 
   async function pivotSourceMask(pivot,input,current) {
-    if (!pivot.sourceFilter) return null;
-    const {clauses,sizes}=pivot.sourceFilter;
-    const matches=analysisFilter(clauses,'groups',sizes);
+    const hidden=[];
+    if (pivot.fieldMembers?.size) {
+      const headings=new Map();
+      await screenCells(input.source,input.r,input.c,1,input.width,headings,true);
+      const active=new Set(measureSortFields(pivot));
+      for (let i=0;i<input.width;i++) {
+        const name=headings.get(input.r*MAX_COL+input.c+i)?.text;
+        const items=active.has(name) && pivot.fieldMembers.get(name);
+        if (items && [...items.values()].includes('hidden')) hidden.push([i,items]);
+      }
+    }
+    if (!pivot.sourceFilter && !hidden.length) return null;
+    const {clauses,sizes}=pivot.sourceFilter || {clauses:[],sizes:[]};
+    const matches=clauses.length?analysisFilter(clauses,'groups',sizes):()=>true;
     if (!matches || clauses.some(clause=>clause.field>=input.width))
       throw new Error('The pivot source filter does not match its source range.');
     const mask=new Uint8Array(input.height-1);
-    const fields=[...new Set(clauses.map(c=>c.field))];
+    const fields=[...new Set([...clauses.map(c=>c.field),...hidden.map(([column])=>column)])];
     const first=Math.min(...fields), width=Math.max(...fields)-first+1;
     const row=Array(input.width);
     for (let offset=0;offset<mask.length;offset+=256) {
@@ -9035,7 +9056,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           const cell=cells.get((start+i)*MAX_COL+input.c+col);
           row[col]={kind:cell?.kind,text:cell?.text || '',number:cell?.kind==='n'?Number(cell.raw):null};
         }
-        mask[offset+i]=Number(matches(row));
+        mask[offset+i]=Number(matches(row) && hidden.every(([col,items])=>items.get(row[col].text)!=='hidden'));
       }
     }
     return mask;
@@ -9069,6 +9090,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       const item=cells.get(r*MAX_COL+c);
       return {text:item?.text || '', kind:item?.kind, number:item?.raw ? Number(item.raw) : null};
     };
+    // Collapse a category to a single group. All contributing rows
+    // retain the same parent key for totals and source-record lookup.
+    const category=(cells,r,fields)=>{
+      const parts=[];
+      for (const col of fields) {
+        if (parts.collapsedAt!==undefined) {parts.push({text:'',number:null});continue;}
+        const value=part(cells,r,col);
+        parts.push(value);
+        if (pivot.fieldMembers?.get(names[col-input.c])?.get(value.text)==='collapsed')
+          parts.collapsedAt=parts.length-1;
+      }
+      return parts;
+    };
     for (let first=input.r+1; first<input.r+input.height; first+=256) {
       const cells=new Map(), count=Math.min(256,input.r+input.height-first);
       await screenCells(input.source,first,input.c,count,input.width,cells,true);
@@ -9081,7 +9115,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           if (value?.kind==='n') page.numeric=true;
           return true;
         })) continue;
-        const row=rowFields.map(c=>part(cells,r,c)), column=colFields.map(c=>part(cells,r,c));
+        const row=category(cells,r,rowFields), column=category(cells,r,colFields);
         const y=pivotPartsKey(row), x=pivotPartsKey(column);
         if (!groups.has(y)) groups.set(y,{ key:y, parts:row, columns:new Map(), totals:fresh() });
         if (!columns.has(x)) columns.set(x,{ key:x, parts:column, totals:fresh() });
@@ -9241,7 +9275,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
       if (!y || !x) throw new Error('Select a value inside the pivot first.');
       const matches=(item,fields,cells,r)=>{
         if (!item) return true;
-        const label=fields.map(c=>part(cells,r,c));
+        const label=category(cells,r,fields);
         return item.groupLabel!==undefined ? samePrefix(item.parts,label,item.groupLevel+1) : pivotPartsKey(label)===item.key;
       };
       detail.headings=names;
@@ -14397,7 +14431,7 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
           () => version === documentVersion && request === refreshRequest);
         return;
       }
-      if (pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
+      if (pivot.fieldMembers?.size || pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
         if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
         const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
         await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,

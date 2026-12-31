@@ -9,6 +9,9 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Refresh hidden and collapsed pivot items](calc/README.md#refresh-hidden-and-collapsed-categories)
+  without losing the source records behind a collapsed total.
+
 - [Use a pivot field more than once](calc/README.md#show-multiple-measures)
   to compare different calculations on the same data.
 

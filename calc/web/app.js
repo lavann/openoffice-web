@@ -4382,6 +4382,7 @@
       const next=items[i+1];
       for (let level=levels.length-1;level>=0;level--) {
         if (!levels[level].length) continue;
+        if (item.parts.collapsedAt<=level) {starts[level]=i+1;continue;}
         if (next && samePrefix(item.parts,next.parts,level+1)) break;
         const summary=subtotal(items.slice(starts[level],i+1));
         for (const [slot,method] of levels[level].entries()) {
@@ -4399,13 +4400,24 @@
   }
 
   async function pivotSourceMask(pivot,input,current) {
-    if (!pivot.sourceFilter) return null;
-    const {clauses,sizes}=pivot.sourceFilter;
-    const matches=analysisFilter(clauses,'groups',sizes);
+    const hidden=[];
+    if (pivot.fieldMembers?.size) {
+      const headings=new Map();
+      await screenCells(input.source,input.r,input.c,1,input.width,headings,true);
+      const active=new Set(measureSortFields(pivot));
+      for (let i=0;i<input.width;i++) {
+        const name=headings.get(input.r*MAX_COL+input.c+i)?.text;
+        const items=active.has(name) && pivot.fieldMembers.get(name);
+        if (items && [...items.values()].includes('hidden')) hidden.push([i,items]);
+      }
+    }
+    if (!pivot.sourceFilter && !hidden.length) return null;
+    const {clauses,sizes}=pivot.sourceFilter || {clauses:[],sizes:[]};
+    const matches=clauses.length?analysisFilter(clauses,'groups',sizes):()=>true;
     if (!matches || clauses.some(clause=>clause.field>=input.width))
       throw new Error('The pivot source filter does not match its source range.');
     const mask=new Uint8Array(input.height-1);
-    const fields=[...new Set(clauses.map(c=>c.field))];
+    const fields=[...new Set([...clauses.map(c=>c.field),...hidden.map(([column])=>column)])];
     const first=Math.min(...fields), width=Math.max(...fields)-first+1;
     const row=Array(input.width);
     for (let offset=0;offset<mask.length;offset+=256) {
@@ -4418,7 +4430,7 @@
           const cell=cells.get((start+i)*MAX_COL+input.c+col);
           row[col]={kind:cell?.kind,text:cell?.text || '',number:cell?.kind==='n'?Number(cell.raw):null};
         }
-        mask[offset+i]=Number(matches(row));
+        mask[offset+i]=Number(matches(row) && hidden.every(([col,items])=>items.get(row[col].text)!=='hidden'));
       }
     }
     return mask;
@@ -4452,6 +4464,19 @@
       const item=cells.get(r*MAX_COL+c);
       return {text:item?.text || '', kind:item?.kind, number:item?.raw ? Number(item.raw) : null};
     };
+    // Collapse a category to a single group. All contributing rows
+    // retain the same parent key for totals and source-record lookup.
+    const category=(cells,r,fields)=>{
+      const parts=[];
+      for (const col of fields) {
+        if (parts.collapsedAt!==undefined) {parts.push({text:'',number:null});continue;}
+        const value=part(cells,r,col);
+        parts.push(value);
+        if (pivot.fieldMembers?.get(names[col-input.c])?.get(value.text)==='collapsed')
+          parts.collapsedAt=parts.length-1;
+      }
+      return parts;
+    };
     for (let first=input.r+1; first<input.r+input.height; first+=256) {
       const cells=new Map(), count=Math.min(256,input.r+input.height-first);
       await screenCells(input.source,first,input.c,count,input.width,cells,true);
@@ -4464,7 +4489,7 @@
           if (value?.kind==='n') page.numeric=true;
           return true;
         })) continue;
-        const row=rowFields.map(c=>part(cells,r,c)), column=colFields.map(c=>part(cells,r,c));
+        const row=category(cells,r,rowFields), column=category(cells,r,colFields);
         const y=pivotPartsKey(row), x=pivotPartsKey(column);
         if (!groups.has(y)) groups.set(y,{ key:y, parts:row, columns:new Map(), totals:fresh() });
         if (!columns.has(x)) columns.set(x,{ key:x, parts:column, totals:fresh() });
@@ -4624,7 +4649,7 @@
       if (!y || !x) throw new Error('Select a value inside the pivot first.');
       const matches=(item,fields,cells,r)=>{
         if (!item) return true;
-        const label=fields.map(c=>part(cells,r,c));
+        const label=category(cells,r,fields);
         return item.groupLabel!==undefined ? samePrefix(item.parts,label,item.groupLevel+1) : pivotPartsKey(label)===item.key;
       };
       detail.headings=names;
@@ -9780,7 +9805,7 @@
           () => version === documentVersion && request === refreshRequest);
         return;
       }
-      if (pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
+      if (pivot.fieldMembers?.size || pivot.sourceFilter || deepPivot(pivot) || activePages(pivot).length>1) {
         if (!outputRange) throw new Error('The saved pivot needs an editable output range.');
         const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
         await refreshNestedMeasures({...effectiveAxes(pivot),measures},{source,r,c,height,width},outputRange,
