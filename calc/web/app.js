@@ -766,14 +766,40 @@
     if (recoveryKey) recoverySnapshot();
   }
 
+  // First scrollable row that fits the complete editor for r. Subtract
+  // the fixed pane before translating from pixels to a whole row.
+  function fitRow(r) {
+    const start=rowOffset(r)+Math.max(20,rowHeight(r)+1)-Math.max(0,scroller.clientHeight-pinY());
+    if (start<=rowOffset(freezeRows)) return freezeRows;
+    const i=rowAtOffset(start);
+    return Math.min(r,i+Number(rowOffset(i)<start));
+  }
+  function updateHeadingWidth() {
+    const visible=Math.max(0,rowAtOffset(scroller.clientHeight-headH-0.01)+1);
+    if (headH) headW=Math.max(46,16+8*String(Math.min(MAX_ROW,top+visible)).length);
+    return visible;
+  }
+
   // Sizes the scroll area to the used range plus some room, scaling when it would be too tall.
   function layout() {
     const used = info.sheets[sheet];
     const rows = Math.min(MAX_ROW, Math.max(used.rows, Math.min(sel.r, sel.r2), firstRow()) + fullRows() + 300);
-    rowScale = Math.max(1, rowOffset(rows) / MAX_SCROLL);
-    spacer.style.height = (headH + rowOffset(rows) / rowScale) + 'px';
+    // Scale only the travel. The browser subtracts an unscaled viewport
+    // from scrollHeight. Scaling that part too made the last rows unreachable.
+    const h=scroller.clientHeight, w=scroller.clientWidth;
+    let travel=Math.max(0,headH+rowOffset(rows)-h);
+    if (rows===MAX_ROW) travel=Math.max(travel,rowOffset(fitRow(MAX_ROW-1))-rowOffset(freezeRows));
+    rowScale=Math.max(1,travel/Math.max(1,MAX_SCROLL-h));
+    spacer.style.height=(h+Math.ceil(travel/rowScale))+'px';
+    updateHeadingWidth();
     const cols = Math.min(MAX_COL, Math.max(used.cols, Math.min(sel.c, sel.c2), firstCol()) + fullCols() + 20);
-    spacer.style.width = (headW + columnEdges[cols]) + 'px';
+    let width=headW+columnEdges[cols];
+    if (cols===MAX_COL && width>w) {
+      const start=columnAtOffset(width-w+columnEdges[freezeCols]);
+      const first=Math.min(MAX_COL-1,start+1);
+      width=Math.max(width,w+columnEdges[first]-columnEdges[freezeCols]);
+    }
+    spacer.style.width=Math.ceil(width)+'px';
     scroller.scrollTop = Math.round(scrollY() / rowScale);
     scroller.scrollLeft = scrollX();
     requestDraw();
@@ -794,8 +820,10 @@
   function ensureVisible(r, c) {
     if (r >= freezeRows) {
       if (r < firstRow()) top = r - freezeRows;
-      else if (r >= firstRow() + fullRows()) top = r - freezeRows - fullRows() + 1;
+      else if (rowY(r)+Math.max(20,rowHeight(r)+1)>scroller.clientHeight)
+        top=Math.max(0,fitRow(r)-freezeRows);
     }
+    updateHeadingWidth();
     if (c >= freezeCols) {
       if (c < firstCol()) left = c - freezeCols;
       else while (firstCol() < c && colX(c) + W(c) > scroller.clientWidth) left++;
@@ -1293,8 +1321,7 @@
       canvas.style.height = h + 'px';
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const visibleRows = Math.max(0, rowAtOffset(h - headH - 0.01) + 1);
-    if (headH) headW = Math.max(46, 16 + 8 * String(Math.min(MAX_ROW, top + visibleRows)).length);
+    const visibleRows=updateHeadingWidth();
     const vx = Math.min(w, pinX()), vy = Math.min(h, pinY());
     const rows = [], cols = [];
     if (freezeRows) rows.push({ begin: 0, end: Math.min(freezeRows, visibleRows), edge: headH, limit: vy });
