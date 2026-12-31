@@ -9313,3 +9313,31 @@ fn local_validation_lists_shift_each_axis_from_the_saved_origin() {
     assert!(copy.set_group_input(&[0,1],1,0,"mixed").is_err());
     assert_eq!(copy.input_text(1,1,0),"");
 }
+
+#[test]
+fn page_regions_preserve_literal_text_and_undo_together() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","Report");
+    let original=ods::save(&wb);
+    let fields=["A & B","{sheet}","<tag>","","{page} of {pages}",""].map(str::to_owned);
+    let mut invalid=fields.clone();
+    invalid[0]="a\nb".into();
+    assert!(wb.set_page_bands(0,invalid).is_err());
+    wb.set_page_bands(0,fields).unwrap();
+    wb.undo().unwrap();
+    assert_eq!(ods::save(&wb),original);
+    wb.redo().unwrap();
+    let bytes=ods::save(&wb);
+    let zip=zip::Zip::open(&bytes).unwrap();
+    let styles=String::from_utf8(zip.read("styles.xml",1_000_000).unwrap().unwrap()).unwrap();
+    assert_eq!(styles.matches("fo:min-height=\"10mm\"").count(),2);
+    for expected in ["A &amp; B","&lt;tag","<text:sheet-name","<text:page-number","<text:page-count"] {
+        assert!(styles.contains(expected),"{expected}");
+    }
+    let mut reopened=ods::load(&bytes).unwrap().wb;
+    reopened.set_page_bands(0,Default::default()).unwrap();
+    let cleared=ods::save_patched(&mut reopened,&ods::Original{package:bytes,sheets:1}).unwrap();
+    let zip=zip::Zip::open(&cleared).unwrap();
+    let styles=String::from_utf8(zip.read("styles.xml",1_000_000).unwrap().unwrap()).unwrap();
+    assert!(styles.contains(r#"<style:header style:display="false"/>"#));
+}

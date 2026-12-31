@@ -531,6 +531,14 @@ pub extern "C" fn wb_info() {
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if let Some(bands)=&sh.page_bands {
+                s.push_str(",\"pageBands\":[");
+                for (i,region) in bands.iter().enumerate() {
+                    if i>0 {s.push(',');}
+                    json_string(region,&mut s);
+                }
+                s.push(']');
+            }
             if let Some(page) = sh.layout_edit {
                 let paper = ["a4","letter","legal"][page.paper as usize];
                 let margins = page.margins.map(|v| v as f64 / 10.);
@@ -3587,6 +3595,20 @@ pub unsafe extern "C" fn wb_detach_pivot(ptr:*const u8,len:usize) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn wb_rename_sheet(sheet:u32,ptr:*const u8,len:usize) -> i32 {
     count_or_error(WB.with(|w|w.borrow_mut().rename_sheet(sheet as u16,input(ptr,len))))
+}
+
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_page_bands(sheet:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w|{
+        let mut fields=input(ptr,len).split('\n');
+        let bands=std::array::from_fn(|_| fields.next().map(str::to_owned));
+        if bands.iter().any(Option::is_none) || fields.next().is_some() {
+            return Err("Provide three header and three footer areas.".into());
+        }
+        w.borrow_mut().set_page_bands(sheet.min(u16::MAX as u32) as u16,bands.map(Option::unwrap))
+    }))
 }
 
 #[no_mangle]

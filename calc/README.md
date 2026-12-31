@@ -388,6 +388,15 @@ cell description includes breaks before its row or column. Choose
 **Normal** to hide the lines. New workbooks and reopened files use
 Normal. This view excludes automatic printer breaks and dragging.
 
+Choose **Print → Headers and footers** to edit the left, centre and
+right areas of the current sheet. Put the cursor in an area, then
+insert a sheet name, page number or page count. For example, enter
+**Page {page} of {pages}**. Save in ODS and print in OpenOffice to
+resolve the fields. Blank all three areas to turn a header or footer
+off. The editor preserves unsupported rich content and alternate pages
+by leaving those layouts read-only. The worksheet preview omits these
+areas.
+
 Use **Print → Page setup** to save A4, Letter or Legal paper,
 orientation, margins, scale and page order on the active worksheet.
 Sheets sharing the original page style keep their settings. Undo restores

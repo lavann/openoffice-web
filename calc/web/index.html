@@ -545,6 +545,7 @@
     </select>
     <button id="printSet" type="button">Set selection as print area</button>
     <button id="printAdd" type="button">Add selection to print ranges</button>
+    <button id="printBands" type="button" aria-haspopup="dialog">Headers and footers…</button>
     <button id="printSetup" type="button" aria-haspopup="dialog">Page setup…</button>
     <button id="printBreaks" type="button" aria-haspopup="dialog">Page breaks…</button>
     <button id="printTitles" type="button" aria-haspopup="dialog">Repeat headings…</button>
@@ -565,6 +566,31 @@
   </div>
   <div id="printContent"></div>
   <footer><button type="button" id="printCancel">Close</button><button type="button" id="pdfOptions" aria-haspopup="dialog">PDF options…</button><button type="button" id="directPdf" title="Download as PDF using all the previewed sections">Download PDF</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="bandsDialog" aria-labelledby="bandsTitle">
+  <form id="bandsForm">
+    <h2 id="bandsTitle">Headers and footers</h2>
+    <p id="bandsOwner"></p>
+    <fieldset><legend>Header</legend>
+      <label>Left<input id="headerLeft" maxlength="255"></label>
+      <label>Centre<input id="headerCentre" maxlength="255"></label>
+      <label>Right<input id="headerRight" maxlength="255"></label>
+    </fieldset>
+    <fieldset><legend>Footer</legend>
+      <label>Left<input id="footerLeft" maxlength="255"></label>
+      <label>Centre<input id="footerCentre" maxlength="255"></label>
+      <label>Right<input id="footerRight" maxlength="255"></label>
+    </fieldset>
+    <div class="checks" aria-label="Insert a field at the cursor" role="group">
+      <button type="button" data-field="sheet">Sheet name</button>
+      <button type="button" data-field="page">Page number</button>
+      <button type="button" data-field="pages">Page count</button>
+    </div>
+    <p>Choose an area, then insert a field. Blank areas print nothing. Save in ODS to print these in OpenOffice.</p>
+    <p id="bandsIssue" class="form-error" role="alert"></p>
+    <footer><button type="button" id="bandsCancel">Cancel</button>
+      <button type="submit" id="bandsApply" class="primary">Apply</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="pageDialog" aria-labelledby="pageTitle">
   <form id="pageForm">

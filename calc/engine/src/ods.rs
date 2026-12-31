@@ -3188,7 +3188,65 @@ fn page_name(styles: &str, index: usize) -> String {
     name
 }
 
-// Each sheet points at its own master and layout. Preserve header/footer regions,
+// With an enabled band but no dimensions, OpenOffice can give it the
+// height of the whole sheet of paper. Supply a minimum only where the
+// original page layout has no band style. Keep existing typography and spacing.
+fn finish_page_layout(out:&mut String, start:usize, bands:Option<&[String;6]>) {
+    if let Some(fields)=bands {
+        for (name,side,offset) in [("header","bottom",0),("footer","top",3)] {
+            if !fields[offset..offset+3].iter().any(|s|!s.is_empty()) {continue;}
+            let tag=format!("style:{name}-style");
+            let style=format!(r#"<{tag}><style:header-footer-properties fo:min-height="10mm" fo:margin-{side}="3mm"/></{tag}>"#);
+            let empty=format!("<{tag}/>");
+            if let Some(pos)=out[start..].find(&empty) {
+                out.replace_range(start+pos..start+pos+empty.len(),&style);
+            } else if !out[start..].contains(&format!("<{tag}")) {
+                let pos=if offset==0 {out[start..].find("<style:footer-style")} else {None};
+                out.insert_str(pos.map_or(out.len(),|p|start+p),&style);
+            }
+        }
+    }
+    out.push_str("</style:page-layout>");
+}
+
+fn page_regions(original:&str, bands:&[String;6], out:&mut String) -> Result<(),String> {
+    // Never silently discard a drawing, rich text or an alternate page.
+    let mut rd=Reader::new(original);
+    while let Some(event)=rd.next()? {
+        if let Ev::Start { name,attrs,empty }=event {
+            if matches!(name,"style:header-left"|"style:footer-left") && empty &&
+                xml::attr(attrs,"style:display").as_deref()==Some("false") {continue;}
+            if !matches!(name,"style:header"|"style:footer"|"style:region-left"|
+                "style:region-center"|"style:region-right"|"text:p"|"text:s"|
+                "text:page-number"|"text:page-count"|"text:sheet-name") ||
+                xml::attr(attrs,"text:style-name").is_some() {
+                return Err("Keep this header or footer in the original editor to preserve its layout.".into());
+            }
+        }
+    }
+    for (name,fields) in [("header",&bands[..3]),("footer",&bands[3..])] {
+        if fields.iter().all(String::is_empty) {
+            out.push_str(&format!("<style:{name} style:display=\"false\"/>"));
+            continue;
+        }
+        out.push_str(&format!("<style:{name}>"));
+        for (position,value) in ["left","center","right"].iter().zip(fields) {
+            if value.is_empty() {continue;}
+            out.push_str(&format!("<style:region-{position}>"));
+            let mut text=String::new();
+            write_text(value,&mut text);
+            // Only these three placeholders become fields. User XML was escaped above.
+            out.push_str(&text.replace("{page}","<text:page-number>1</text:page-number>")
+                .replace("{pages}","<text:page-count>1</text:page-count>")
+                .replace("{sheet}","<text:sheet-name/>"));
+            out.push_str(&format!("</style:region-{position}>"));
+        }
+        out.push_str(&format!("</style:{name}>"));
+    }
+    Ok(())
+}
+
+// Each sheet points at its own master and layout. Preserve unchanged regions,
 // print flags and other style content in the copy. Never alter shared originals.
 fn page_definitions(styles: &str, wb: &Workbook) -> Result<(String,String),String> {
     let mut masters = HashMap::new();
@@ -3207,7 +3265,7 @@ fn page_definitions(styles: &str, wb: &Workbook) -> Result<(String,String),Strin
     let mut pages = String::new();
     let mut copies = String::new();
     for (i,sh) in wb.sheets.iter().enumerate() {
-        let Some(page) = sh.layout_edit else {continue};
+        if sh.layout_edit.is_none() && sh.page_bands.is_none() {continue;}
         let original = sh.master_page.as_deref().filter(|id| !id.is_empty()).unwrap_or("Default");
         let (master,regions) = masters.get(original).copied().unwrap_or_default();
         if !styles.is_empty() && original!="Default" && master.is_empty() {
@@ -3222,13 +3280,25 @@ fn page_definitions(styles: &str, wb: &Workbook) -> Result<(String,String),Strin
         attr("style:name",&name,&mut copies);
         attr("style:page-layout-name",&name,&mut copies);
         copies.push('>');
-        copies.push_str(regions);
+        if let Some(bands)=&sh.page_bands {
+            page_regions(regions,bands,&mut copies)?;
+        } else {copies.push_str(regions);}
         copies.push_str("</style:master-page>");
 
         start_tag("style:page-layout",layout,&|k| matches!(k,"style:name" | "style:display-name" | "xmlns:fo"),&mut pages);
         attr("style:name",&name,&mut pages);
         attr("xmlns:fo","urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",&mut pages);
         pages.push('>');
+        let start=pages.len();
+        if sh.layout_edit.is_none() && !layout.is_empty() {
+            pages.push_str(body);
+            finish_page_layout(&mut pages,start,sh.page_bands.as_ref());
+            if pages.len()+copies.len()>MAX_XML {return Err("Page styles are too large to save.".into());}
+            continue;
+        }
+        let page=sh.layout_edit.unwrap_or(crate::workbook::PageSetup {
+            paper:0, landscape:false, margins:[127;4], scale:100, across:false,
+        });
         let mut props = Reader::new(body);
         let mut previous = "";
         let mut rest = 0;
@@ -3259,7 +3329,7 @@ fn page_definitions(styles: &str, wb: &Workbook) -> Result<(String,String),Strin
         }
         pages.push_str(if rest==0 || body[..rest].ends_with("/>") {"/>" } else {">"});
         pages.push_str(&body[rest..]);
-        pages.push_str("</style:page-layout>");
+        finish_page_layout(&mut pages,start,sh.page_bands.as_ref());
         if pages.len()+copies.len()>MAX_XML {return Err("Page styles are too large to save.".into());}
     }
     Ok((pages,copies))
@@ -3291,7 +3361,7 @@ fn add_page_sections(out: &mut String, (layouts,masters): &(String,String)) -> R
 // and retain the page style, writing direction and unrelated properties.
 fn apply_tab_styles(xml: String, styles: &str, wb: &Workbook, fresh: bool) -> Result<String,String> {
     let color_changed = |sh: &crate::workbook::Sheet| sh.tab_color != if fresh { None } else { sh.original_tab_color };
-    let changed = |sh: &crate::workbook::Sheet| sh.tab_hidden != (!fresh && sh.original_tab_hidden) || color_changed(sh) || sh.layout_edit.is_some();
+    let changed = |sh: &crate::workbook::Sheet| sh.tab_hidden != (!fresh && sh.original_tab_hidden) || color_changed(sh) || sh.layout_edit.is_some() || sh.page_bands.is_some();
     if !wb.sheets.iter().any(changed) { return Ok(xml); }
     let head = xml.split_once("<office:body").map_or(&xml[..], |v| v.0);
     let templates = style_templates(&[styles,head],"table")?;
@@ -3315,8 +3385,8 @@ fn apply_tab_styles(xml: String, styles: &str, wb: &Workbook, fresh: bool) -> Re
         let mut name = format!("owSheet{index}");
         while templates.contains_key(&name) { name.push('_'); }
         start_tag("style:style",properties,&|k| matches!(k,"style:name" | "style:family" | "style:display-name")
-            || (tab.layout_edit.is_some() && k=="style:master-page-name"),&mut defs);
-        if tab.layout_edit.is_some() {
+            || ((tab.layout_edit.is_some() || tab.page_bands.is_some()) && k=="style:master-page-name"),&mut defs);
+        if tab.layout_edit.is_some() || tab.page_bands.is_some() {
             attr("style:master-page-name",&page_name(styles,index),&mut defs);
         }
         attr("style:name",&name,&mut defs);
@@ -9476,7 +9546,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
         return Err("No manifest for adding the saved view.".into());
     }
     let new_meta = wb.openoffice_417 && !pkg.names().any(|n| n == "meta.xml");
-    let pages = if wb.sheets.iter().any(|s| s.layout_edit.is_some()) {
+    let pages = if wb.sheets.iter().any(|s| s.layout_edit.is_some() || s.page_bands.is_some()) {
         if styles.is_empty() {return Err("No styles.xml for worksheet page settings.".into());}
         Some(page_definitions(styles,wb)?)
     } else {None};

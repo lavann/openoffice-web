@@ -335,13 +335,56 @@ const CalcDisplay = (() => {
       return style;
     }
     const catalog = createFormatCatalog({ ns, attr, is, elements, definitions, formats, resolve, styleProperties, readFormat, formatValue, fonts, computed });
-    const layouts=new Map(), masters=new Map();
+    const layouts=new Map(), masters=new Map(), bands=new Map();
+    // null means the editor would lose content. Keep such masters intact.
+    function pageBands(master) {
+      const result=Array(6).fill(''), used=new Set();
+      for (const band of elements(master)) {
+        if ((is(band,'style','header-left') || is(band,'style','footer-left')) &&
+            attr(band,'style','display')==='false' && !band.hasChildNodes()) continue;
+        const offset=is(band,'style','header')?0:is(band,'style','footer')?3:-1;
+        if (offset<0 || used.has(offset)) return null;
+        used.add(offset);
+        if (attr(band,'style','display')==='false') {
+          if (elements(band).length) return null;
+          continue;
+        }
+        const seen=new Set();
+        for (const part of elements(band)) {
+          const direct=is(part,'text','p');
+          const region=direct?1:['left','center','right'].findIndex(side=>is(part,'style','region-'+side));
+          if (region<0 || seen.has(region)) return null;
+          seen.add(region);
+          const paragraphs=direct?[part]:elements(part);
+          if (paragraphs.length!==1 || !is(paragraphs[0],'text','p') ||
+              attr(paragraphs[0],'text','style-name')) return null;
+          let text='';
+          for (const child of paragraphs[0].childNodes) {
+            if (child.nodeType===3) {
+              if (/\{(?:page|pages|sheet)\}/.test(child.data)) return null;
+              text+=child.data;
+            } else if (is(child,'text','s')) {
+              const count=Number(attr(child,'text','c')||1);
+              if (!Number.isInteger(count) || count<1 || count>255) return null;
+              text+=' '.repeat(count);
+            } else if (is(child,'text','page-number')) text+='{page}';
+            else if (is(child,'text','page-count')) text+='{pages}';
+            else if (is(child,'text','sheet-name')) text+='{sheet}';
+            else return null;
+            if (text.length>255 || /[\r\n\t]/.test(text)) return null;
+          }
+          result[offset+region]=text;
+        }
+      }
+      return result;
+    }
     for (const xml of [styles,content]) {
       for (const page of all(xml,'style','page-layout')) {
         const props=elements(page).find(p=>is(p,'style','page-layout-properties'));
         if (props) layouts.set(attr(page,'style','name'),props);
       }
       for (const page of all(xml,'style','master-page')) {
+        bands.set(attr(page,'style','name'),pageBands(page));
         masters.set(attr(page,'style','name'),attr(page,'style','page-layout-name'));
       }
     }
@@ -370,6 +413,8 @@ const CalcDisplay = (() => {
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
       if (is(node, 'table', 'table')) {
         const data=await readSheet(node,pause);
+        const master=resolve('table',attr(node,'table','style-name')).masterPage || 'Default';
+        data.pageBands=bands.get(master);
         data.pageSetup=savedPage(node);
         sheetList.push(data);
       }
