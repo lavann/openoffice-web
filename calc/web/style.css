@@ -752,6 +752,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#pdfBandsLabel[hidden] { display:none; }
 #pdfLayout { margin-top:12px; }
 #pdfLayout summary { cursor:pointer; padding:5px 0; color:#195942; }
 :is(#pageMargins,#pdfMargins) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px; }

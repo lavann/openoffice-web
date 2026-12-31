@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-c09NWxsJ0ImYZXjPBE1E3vNRaClPRpTfspqdGmNGS3k=' 'wasm-unsafe-eval'; style-src 'sha256-g5yR88rkSk22Efh/jvhXVwPMua4+vsmq6HOlBPeOHsE='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-6Xc2MgbsTO0sLOSPxq1YTAm083ZtCU9khMjAznhzfe8=' 'wasm-unsafe-eval'; style-src 'sha256-SRd4gLwvxOLGJwConEt8IQnI9ih4EPgcPsWgPZlKdjg='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -759,6 +759,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
+#pdfBandsLabel[hidden] { display:none; }
 #pdfLayout { margin-top:12px; }
 #pdfLayout summary { cursor:pointer; padding:5px 0; color:#195942; }
 :is(#pageMargins,#pdfMargins) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px; }
@@ -1543,6 +1544,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <fieldset>
       <legend>Include</legend>
       <label><input type="checkbox" id="pdfGrid" checked> Grid lines</label>
+      <label id="pdfBandsLabel" hidden><input type="checkbox" id="pdfBands"> Worksheet headers and footers instead of standard labels and numbers</label>
       <label><input type="checkbox" id="pdfLabels" checked> Sheet names and cell addresses</label>
       <label><input type="checkbox" id="pdfNumbers" checked> Original page numbers</label>
     </fieldset>
@@ -5506,8 +5508,10 @@ function calcPreviewPdf(container, options={}) {
   if (margins.length!==4 || margins.some(x=>!Number.isFinite(x)||x<0) || !Number.isFinite(zoom) || zoom<0.1 || zoom>4)
     throw new Error('Set non-negative margins and a scale between 10% and 400%.');
   const [left,right,above,below]=margins.map(mm=>mm*72/25.4);
-  const printable=pageWidth-left-right, top=pageHeight-above-(options.labels===false?0:27);
-  const bottom=below+(options.numbers===false?0:22), lineHeight=12*zoom, fontSize=9*zoom;
+  const areas=options.bands;
+  const header=areas?.slice(0,3).some(Boolean),footer=areas?.slice(3).some(Boolean);
+  const printable=pageWidth-left-right, top=pageHeight-above-(header?22:options.labels===false?0:27);
+  const bottom=below+(footer || options.numbers!==false?22:0), lineHeight=12*zoom, fontSize=9*zoom;
   if (printable<72 || top-bottom<lineHeight+7)
     throw new Error('The margins leave too little space. Reduce them or choose larger paper.');
   const objects=[null,null,null], pageIds=[];
@@ -5664,7 +5668,32 @@ function calcPreviewPdf(container, options={}) {
       }
     } else show(text,x,null);
   }
+  const pending=[];
+  function drawBand(offset,baseline,total) {
+    let edge=left;
+    for (let part=0;part<3;part++) {
+      const label=areas[offset+part].replace(/\{(page|pages|sheet)\}/g,(_,key)=>
+        key==='sheet'?options.sheetName:key==='pages'?String(total):String(pageIds.length+1));
+      if (!label) continue;
+      const width=measure(label,0,9);
+      const x=left+(printable-width)*part/2;
+      if (x<edge-0.01 || x+width>left+printable+0.01)
+        throw new Error('Header or footer areas overlap. Shorten the text or choose wider paper.');
+      draw(label,x,baseline,9,0,'0.15 0.21 0.19');
+      edge=x+width+5;
+    }
+  }
   function finish() {
+    // Count physical pages before substituting page-count fields. Keep
+    // glyph banks with their own pages and apply range selection last.
+    if (areas) {
+      bytes+=stream.length;
+      if (bytes>48*1024*1024 || pending.length>=1000)
+        throw new Error('This PDF is too large. Select a smaller range.');
+      pending.push({stream,runSet});
+    } else emitPage();
+  }
+  function emitPage() {
     if (options.numbers!==false) draw('Page '+(pageIds.length+1),left,below+3,9,0,'0.3 0.35 0.33');
     const content=put('<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
     bytes+=stream.length;
@@ -5743,6 +5772,14 @@ function calcPreviewPdf(container, options={}) {
       render(row);
     }
     finish();
+  }
+  for (const page of pending) {
+    stream=page.stream;
+    runSet=page.runSet;
+    bytes-=stream.length;
+    if (header) drawBand(0,pageHeight-above-10,pending.length);
+    if (footer) drawBand(3,below+3,pending.length);
+    emitPage();
   }
   if (!pageIds.length) throw new Error('Choose a print range first.');
   if (options.pages?.trim()) {
@@ -13158,6 +13195,12 @@ function calcPreviewPdf(container, options={}) {
     $('pdfForm').reset();
     const indices=$('printScope').value==='selection' ? [sheet] :
       Array.from($('printSheets').querySelectorAll('input:checked'),input=>Number(input.value));
+    const areas=indices.length===1 && sheetBands(indices[0]);
+    $('pdfBandsLabel').hidden=!areas || !areas.some(Boolean);
+    $('pdfBands').onchange=()=>{
+      $('pdfLabels').disabled=$('pdfNumbers').disabled=$('pdfBands').checked;
+    };
+    $('pdfBands').onchange();
     const page=indices.length===1 && sheetPageSetup(indices[0]);
     const use=$('useSheetPaper'), label=$('sheetPaperSummary');
     use.hidden=!page?.supported;
@@ -13187,6 +13230,13 @@ function calcPreviewPdf(container, options={}) {
       pages:$('pdfPages').value,grid:$('pdfGrid').checked,labels:$('pdfLabels').checked,
       numbers:$('pdfNumbers').checked,scale:$('pdfScale').valueAsNumber,
       margins:['Left','Right','Top','Bottom'].map(key=>$('pdf'+key).valueAsNumber)};
+    if ($('pdfBands').checked && !$('pdfBandsLabel').hidden) {
+      const target=$('printScope').value==='selection'?sheet:
+        Number($('printSheets').querySelector('input:checked').value);
+      options.bands=sheetBands(target);
+      options.sheetName=info.sheets[target].name;
+      options.labels=options.numbers=false;
+    }
     if (exportPreview(options,$('pdfApply'),$('pdfIssue'))) $('pdfDialog').close();
   };
   $('printNow').onclick = () => window.print();

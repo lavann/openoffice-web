@@ -11,8 +11,10 @@ function calcPreviewPdf(container, options={}) {
   if (margins.length!==4 || margins.some(x=>!Number.isFinite(x)||x<0) || !Number.isFinite(zoom) || zoom<0.1 || zoom>4)
     throw new Error('Set non-negative margins and a scale between 10% and 400%.');
   const [left,right,above,below]=margins.map(mm=>mm*72/25.4);
-  const printable=pageWidth-left-right, top=pageHeight-above-(options.labels===false?0:27);
-  const bottom=below+(options.numbers===false?0:22), lineHeight=12*zoom, fontSize=9*zoom;
+  const areas=options.bands;
+  const header=areas?.slice(0,3).some(Boolean),footer=areas?.slice(3).some(Boolean);
+  const printable=pageWidth-left-right, top=pageHeight-above-(header?22:options.labels===false?0:27);
+  const bottom=below+(footer || options.numbers!==false?22:0), lineHeight=12*zoom, fontSize=9*zoom;
   if (printable<72 || top-bottom<lineHeight+7)
     throw new Error('The margins leave too little space. Reduce them or choose larger paper.');
   const objects=[null,null,null], pageIds=[];
@@ -169,7 +171,32 @@ function calcPreviewPdf(container, options={}) {
       }
     } else show(text,x,null);
   }
+  const pending=[];
+  function drawBand(offset,baseline,total) {
+    let edge=left;
+    for (let part=0;part<3;part++) {
+      const label=areas[offset+part].replace(/\{(page|pages|sheet)\}/g,(_,key)=>
+        key==='sheet'?options.sheetName:key==='pages'?String(total):String(pageIds.length+1));
+      if (!label) continue;
+      const width=measure(label,0,9);
+      const x=left+(printable-width)*part/2;
+      if (x<edge-0.01 || x+width>left+printable+0.01)
+        throw new Error('Header or footer areas overlap. Shorten the text or choose wider paper.');
+      draw(label,x,baseline,9,0,'0.15 0.21 0.19');
+      edge=x+width+5;
+    }
+  }
   function finish() {
+    // Count physical pages before substituting page-count fields. Keep
+    // glyph banks with their own pages and apply range selection last.
+    if (areas) {
+      bytes+=stream.length;
+      if (bytes>48*1024*1024 || pending.length>=1000)
+        throw new Error('This PDF is too large. Select a smaller range.');
+      pending.push({stream,runSet});
+    } else emitPage();
+  }
+  function emitPage() {
     if (options.numbers!==false) draw('Page '+(pageIds.length+1),left,below+3,9,0,'0.3 0.35 0.33');
     const content=put('<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
     bytes+=stream.length;
@@ -248,6 +275,14 @@ function calcPreviewPdf(container, options={}) {
       render(row);
     }
     finish();
+  }
+  for (const page of pending) {
+    stream=page.stream;
+    runSet=page.runSet;
+    bytes-=stream.length;
+    if (header) drawBand(0,pageHeight-above-10,pending.length);
+    if (footer) drawBand(3,below+3,pending.length);
+    emitPage();
   }
   if (!pageIds.length) throw new Error('Choose a print range first.');
   if (options.pages?.trim()) {
