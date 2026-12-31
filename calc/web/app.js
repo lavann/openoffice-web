@@ -1636,7 +1636,7 @@
         for (let c=Math.max(cc.begin,filter[4][0]);c<=Math.min(cc.end-1,filter[4][1]);c++) {
           if (W(c)<20 || yAt(filter[1])-y<14) continue;
           const x=xAt(c+1)-15;
-          ctx.fillStyle=filter[4][2]===c?'#155e47':'#52646c';
+          ctx.fillStyle=filter[4][7].some(([column])=>column===c)?'#155e47':'#52646c';
           ctx.fillRect(x,y+2,13,12);
           ctx.fillStyle='#fff';
           ctx.beginPath();
@@ -4902,7 +4902,9 @@
       if (!(single && range.r1>=current.r1 && range.r1<=current.r2 && range.c1>=current.c1 && range.c1<=current.c2)
           && Object.keys(current).some(k=>range[k]!==current[k]))
         return say('Select the active table or clear its grid filter first.',true);
-      if (filter[4][7]?.length>1) return say('Use Analyse to edit multiple conditions.',true);
+      const clauses=filter[4][7];
+      if (clauses.length>1 && (filter[4][6]!=='and' || new Set(clauses.map(c=>c[0])).size!==clauses.length))
+        return say('Use Analyse to edit this combination of conditions.',true);
       Object.assign(range,current);
     } else if (single) {
       const {text}=await call('wb_region',owner,range.r1,range.c1);
@@ -4914,6 +4916,9 @@
     const headers=new Map();
     await screenCells(owner,r1,c1,1,c2-c1+1,headers);
     if (version!==documentVersion || sheet!==owner) return;
+    const saved=filter?.[4][7] || [];
+    const keep=$('autoKeep');
+    keep.checked=saved.length>1;
     const dialog=$('autoDialog'), column=$('autoColumn'), values=$('autoValues');
     const search=$('autoSearch'), status=$('autoStatus'), apply=$('autoApply');
     $('autoRange').textContent=info.sheets[owner].name+' · '+cellLabel(r1,c1)+':'+cellLabel(r2,c2);
@@ -4931,14 +4936,16 @@
         if (++total<=500) values.add(new Option(label,String(i)));
       });
       values.selectedIndex=total?0:-1;
-      if (!query && filter && Number(column.value)===filter[4][2]) {
-        const selected=choices.findIndex(item=>item.operator===filter[4][4] && item.query===filter[4][3]);
+      const active=saved.find(([field])=>field===Number(column.value));
+      if (!query && active) {
+        const selected=choices.findIndex(item=>item.operator===active[2] && item.query===active[1]);
         if (selected>=0 && selected<500) values.value=String(selected);
       }
       status.textContent=total>500?'First 500 choices. Refine the search.':int(total)+' choices.';
       apply.disabled=!total;
     }
     async function load() {
+      $('autoKeepLabel').hidden=!saved.some(([field])=>field>=0 && field!==Number(column.value));
       const id=++generation, c=Number(column.value), items=[], distinct=new Map();
       search.disabled=apply.disabled=true;
       search.value='';
@@ -4972,6 +4979,41 @@
       if (apply.disabled || !valid(generation)) return;
       const choice=choices[Number(values.value)], c=Number(column.value);
       if (!choice) return;
+      if (keep.checked && !$('autoKeepLabel').hidden) {
+        const clauses=saved.filter(([field])=>field!==c);
+        if (choice.operator) clauses.push([c,choice.query,choice.operator,false]);
+        if (clauses.length*(r2-r1)>1000000 || clauses.some(([field,query])=>field<c1 || field>c2 || /[\n\r\t]/.test(query))) {
+          status.textContent='Use Analyse for this table or filter combination.';
+          return;
+        }
+        const id=++generation;
+        status.textContent='Updating the selected columns…';
+        say('Updating AutoFilter…');
+        apply.disabled=column.disabled=search.disabled=values.disabled=keep.disabled=true;
+        try {
+          const mask=new Uint8Array(r2-r1).fill(1);
+          for (const [field,query,operator,caseSensitive] of clauses) {
+            const match=analysisFilter([{field:0,query,operator,caseSensitive}],'and',[]);
+            if (!match) throw new Error('Use Analyse for this filter operator.');
+            const input=field===c?rows:readAnalysisRows(owner,{r1,r2,c1:field,c2:field},true);
+            let i=0;
+            for await (const row of input) {
+              if (!valid(id)) return;
+              if (!match(row)) mask[i]=0;
+              i++;
+            }
+            if (i!==mask.length) throw new Error('The table changed. Choose the range again.');
+          }
+          if (!valid(id)) return;
+          const wire=clauses.map(([field,query,op,exact])=>[field,op,exact,query].join('\t')).join('\n');
+          dialog.close();
+          scroller.focus();
+          await run('Applied AutoFilter',()=>send('wb_grid_filter_clauses',
+            enc.encode(wire+'\n\n'+mask.join('')),owner,r1+1,c1,c2,0));
+        } catch(error) {status.textContent=error.message;}
+        finally {apply.disabled=column.disabled=search.disabled=values.disabled=keep.disabled=false;}
+        return;
+      }
       dialog.close();
       scroller.focus();
       if (!choice.operator) {

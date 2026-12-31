@@ -511,7 +511,8 @@
     <label>Search values <input type="search" id="autoSearch" autocomplete="off"></label>
     <label>Show <select id="autoValues" size="8"></select></label>
     <p id="autoStatus" role="status"></p>
-    <p>Choose one value. Applying replaces this table’s current condition. Use Analyse for multiple conditions.</p>
+    <label id="autoKeepLabel" hidden><input type="checkbox" id="autoKeep"> Keep filters on other columns</label>
+    <p>Keeping other columns shows rows that match every condition. Choose All rows to clear the selected column. Use Analyse for other combinations.</p>
     <footer><button id="autoCancel" type="button">Cancel</button>
       <button id="autoApply" type="submit" class="primary">Apply</button></footer>
   </form>
