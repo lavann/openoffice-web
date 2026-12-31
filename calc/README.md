@@ -382,6 +382,12 @@ pages keep their original order and numbering. Omitted pages and their
 content streams are removed from the file. The options apply only to
 this download.
 
+Open **Margins and scale** to set the four margins in millimetres.
+Content scale changes cell text and line height. Widths still fit the
+page, so a higher scale can wrap text and create additional pages.
+Choose page numbers after setting the layout. The default margins are
+12.7 mm, with cell content at 100%.
+
 Direct export covers displayed cell values, grid lines and basic styles.
 Western European text uses standard PDF fonts. Other labels use
 high-resolution glyph masks from the fonts available to your browser

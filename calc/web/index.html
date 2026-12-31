@@ -575,6 +575,17 @@
       <label><input type="checkbox" id="pdfLabels" checked> Sheet names and cell addresses</label>
       <label><input type="checkbox" id="pdfNumbers" checked> Original page numbers</label>
     </fieldset>
+    <details id="pdfLayout">
+      <summary>Margins and scale</summary>
+      <div id="pdfMargins">
+        <label>Left (mm)<input id="pdfLeft" type="number" min="0" step="0.1" value="12.7" required></label>
+        <label>Right (mm)<input id="pdfRight" type="number" min="0" step="0.1" value="12.7" required></label>
+        <label>Top (mm)<input id="pdfTop" type="number" min="0" step="0.1" value="12.7" required></label>
+        <label>Bottom (mm)<input id="pdfBottom" type="number" min="0" step="0.1" value="12.7" required></label>
+      </div>
+      <label>Content scale (%)<input id="pdfScale" type="number" min="10" max="400" step="1" value="100" required></label>
+      <p>Controls cell text and row height for this PDF. Column widths fit the available space.</p>
+    </details>
     <p id="pdfIssue" class="form-error" role="alert"></p>
     <footer><button type="button" id="pdfCancel">Cancel</button>
       <button type="submit" id="pdfApply" class="primary">Export PDF</button></footer>
