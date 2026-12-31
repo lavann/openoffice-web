@@ -335,6 +335,13 @@ if you pasted at B4. The rule can be on another sheet or inside the
 moved selection. Copying a list or moving only part of it leaves the
 original address in place.
 
+## Move dropdown sources into filtered rows
+
+Select a destination with the same number of visible rows as the source.
+If each dropdown list fits a continuous run of cells, the lists follow
+the visible rows. If a hidden row would divide a list, the move stops
+before any values change. Choose a continuous destination instead.
+
 ## Copy a range with blank edges
 
 If a selected rectangle ends in blank cells, **Copy** and **Cut** keep

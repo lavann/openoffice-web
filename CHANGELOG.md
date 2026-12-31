@@ -189,6 +189,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Move dropdown sources into filtered rows](calc/README.md#move-dropdown-sources-into-filtered-rows)
+  without admitting hidden items or detaching the existing lists.
 - [Keep dropdowns linked after Cut](calc/README.md#keep-dropdowns-linked-after-cut)
   through repeated moves, row changes and ODS reopening.
 - [Keep blank edges of copied ranges](calc/README.md#copy-a-range-with-blank-edges)

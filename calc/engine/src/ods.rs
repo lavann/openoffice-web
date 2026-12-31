@@ -653,6 +653,26 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                 "office:spreadsheet" => {
                     wb.structure_protected = matches!(xml::attr(attrs,"table:structure-protected").as_deref(), Some("true" | "1"));
                 }
+                "table:content-validations" if !empty => {
+                    // Retain only address-based list conditions for filtered
+                    // move checks. Leave nested help and error text in the package.
+                    while let Some(item) = rd.next()? {
+                        match item {
+                            Ev::Start{name,attrs,empty} => {
+                                if name=="table:content-validation" {
+                                    if let Some(rule)=xml::attr(attrs,"table:condition") {
+                                        if rule.contains("cell-content-is-in-list([") {
+                                            wb.saved_list_rules.push(rule.as_ref().into());
+                                        }
+                                    }
+                                }
+                                if !empty {rd.skip()?;}
+                            }
+                            Ev::End{name:"table:content-validations"} => break,
+                            _ => {}
+                        }
+                    }
+                }
                 "table:null-date" => {
                     if let Some(day) = xml::attr(attrs, "table:date-value").and_then(|v| parse_date(&v)) {
                         wb.null_date = day;
@@ -4766,6 +4786,12 @@ pub(crate) fn map_validation_list(condition: &str, wb: &Workbook, moves: &[LineO
 pub(crate) fn map_list_edits(condition:&str, wb:&Workbook, moves:&[LineOp],
                              partial:&[(usize,crate::workbook::CellShift)]) -> Option<String> {
     map_list_history(condition,wb,moves,partial,&[])
+}
+
+pub(crate) fn list_source(wb:&Workbook,condition:&str) -> Option<Area> {
+    let expression=condition.strip_prefix("of:").or_else(||condition.strip_prefix("oooc:")).unwrap_or(condition);
+    let argument=expression.strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?.trim();
+    chart_local_area(wb,argument.strip_prefix('[')?.strip_suffix(']')?)
 }
 
 pub(crate) fn map_list_history(condition:&str,wb:&Workbook,moves:&[LineOp],

@@ -8298,3 +8298,42 @@ fn cut_list_routes_saved_addresses_across_sheets_then_through_line_edits() {
     wb.redo().unwrap();
     assert!(content(&mut wb).contains("$C$1:.$C$2"));
 }
+
+#[test]
+fn separate_horizontal_lists_follow_visible_rows_but_one_vertical_range_cannot_split() {
+    use calc_engine::workbook::cell_key;
+    for split in [false,true] {
+        let mut wb=Workbook::new();
+        for (at,v) in [("H7","Red"),("I7","Blue"),("H8","Green"),("I8","Grey"),("E3","Retain")] {
+            set(&mut wb,at,v);
+        }
+        wb.set_validation(ar("K1:K1"),"cell-content-is-in-list([$Sheet1.$H$7:.$I$7])").unwrap();
+        wb.set_validation(ar("K2:K2"),"cell-content-is-in-list([$Sheet1.$H$8:.$I$8])").unwrap();
+        if split {wb.set_validation(ar("K6:K6"),"cell-content-is-in-list([$Sheet1.$H$7:.$H$8])").unwrap();}
+        let mut imported=ods::load(&ods::save(&wb)).unwrap().wb;
+        for (i,book) in [&mut wb,&mut imported].into_iter().enumerate() {
+            book.set_grid_filter(0,1,vec![true,false,true,false]).unwrap();
+            let history=book.history();
+            let moved=book.move_visible(ar("H7:I8"),0,1,4,4);
+            if split {
+                assert!(moved.unwrap_err().contains("validation list"));
+                assert_eq!(book.history(),history);
+                assert_eq!(show(book,"H7"),"Red");
+                assert_eq!(show(book,"E2"),"");
+            } else {
+                moved.unwrap();
+                assert_eq!(show(book,"E2"),"Red");
+                assert_eq!(show(book,"E4"),"Green");
+                if i==0 {
+                    assert!(book.validations[&cell_key(0,0,10)].condition.contains("$E$2:.$F$2"));
+                    assert!(book.validations[&cell_key(0,1,10)].condition.contains("$E$4:.$F$4"));
+                }
+                book.undo().unwrap();
+                assert_eq!(show(book,"H8"),"Green");
+                book.redo().unwrap();
+                assert_eq!(show(book,"F4"),"Grey");
+            }
+            assert_eq!(show(book,"E3"),"Retain");
+        }
+    }
+}

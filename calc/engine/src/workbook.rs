@@ -1351,6 +1351,7 @@ pub struct Workbook {
     // Position in the whole-line edit log at which the partial edit occurred.
     // Imported list sources start at their saved coordinates. Replay cuts
     // between the corresponding line edits and partial cell shifts.
+    pub(crate) saved_list_rules: Vec<Rc<str>>,
     pub(crate) range_cuts: Vec<RangeCut>,
     pub(crate) cell_shifts: Vec<(usize,CellShift)>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
@@ -1493,6 +1494,7 @@ impl Workbook {
             edited: FxMap::default(),
             style_from: FxMap::default(),
             comments: FxMap::default(),
+            saved_list_rules: Vec::new(),
             range_cuts: Vec::new(),
             cell_shifts: Vec::new(),
             chart_changes: FxMap::default(),
@@ -3607,6 +3609,8 @@ impl Workbook {
         trial.name_last_sheet = self.name_last_sheet.clone();
         trial.unsupported_names = self.unsupported_names.clone();
         trial.grid_filters = self.grid_filters.clone();
+        trial.saved_list_rules = self.saved_list_rules.clone();
+        trial.original_titles = self.original_titles.clone();
         trial.range_cuts = self.range_cuts.clone();
         trial.cell_shifts = self.cell_shifts.clone();
         trial.line_ops = self.line_ops.clone();
@@ -6319,14 +6323,13 @@ impl Workbook {
 
     // A dropdown need not be in either rectangle. Update each authored
     // condition once, after resolving overlapping moves of the assignments.
-    fn follow_cut_lists(&self, changes:&mut FxMap<u64,Rc<ValidationRule>>, cut: RangeCut)
+    fn follow_cut_lists(&self, changes:&mut FxMap<u64,Rc<ValidationRule>>, cuts:&[RangeCut])
         -> Result<(),String>
     {
         let mut cache = FxMap::<Rc<ValidationRule>,Option<Rc<ValidationRule>>>::default();
         let mut mapped = |rule:&Rc<ValidationRule>| {
             cache.entry(rule.clone()).or_insert_with(|| {
-                let step = RangeCut { after:0, ..cut };
-                crate::ods::map_list_history(&rule.condition,self,&[],&[],&[step])
+                crate::ods::map_list_history(&rule.condition,self,&[],&[],cuts)
                     .map(|condition| Rc::new(ValidationRule {condition, ..(**rule).clone()}))
             }).clone()
         };
@@ -6340,6 +6343,54 @@ impl Workbook {
         }
         if changes.len() > 200_000 {return Err("Move a smaller set of validation rules.".into());}
         Ok(())
+    }
+
+    // Each contiguous group of visible rows is a different translation.
+    // A list running across a gap could admit hidden values, so preflight
+    // the current addresses before recording any of those translations.
+    fn list_cut_segments(&self, src:Area, dst:Area, visible:Option<&[u32]>)
+        -> Result<Vec<RangeCut>,String>
+    {
+        let Some(rows) = visible else {
+            return Ok(vec![RangeCut {after:0,source:src,target:dst}]);
+        };
+        let mut inputs = BTreeSet::new();
+        for rule in self.validations.values() {
+            if !rule.condition.is_empty() {inputs.insert(rule.condition.as_str());}
+        }
+        let mut referenced = BTreeSet::new();
+        let mut include = |condition:&str| -> Result<(),String> {
+            let Some(area) = crate::ods::list_source(self,condition) else {return Ok(());};
+            if area.sheet!=src.sheet || !src.contains(area.r1,area.c1) || !src.contains(area.r2,area.c2) {
+                return Ok(());
+            }
+            let first = rows[(area.r1-src.r1) as usize];
+            let last = rows[(area.r2-src.r1) as usize];
+            if last-first != area.r2-area.r1 {
+                return Err("A validation list would span filtered rows. Choose a contiguous destination.".into());
+            }
+            referenced.insert(area.r1);
+            Ok(())
+        };
+        for condition in inputs {include(condition)?;}
+        for saved in &self.saved_list_rules {
+            let current = crate::ods::renamed_formula(saved,self);
+            let moved = crate::ods::map_list_history(&current,self,&self.line_ops,&self.cell_shifts,&self.range_cuts);
+            include(moved.as_deref().unwrap_or(&current))?;
+        }
+        let mut cuts = Vec::new();
+        let mut start = 0;
+        while start<rows.len() {
+            let mut end=start;
+            while end+1<rows.len() && rows[end+1]==rows[end]+1 {end+=1;}
+            let (r1,r2)=(src.r1+start as u32,src.r1+end as u32);
+            if referenced.range(r1..=r2).next().is_some() {
+                cuts.push(RangeCut {after:0, source:Area{r1,r2,..src},
+                    target:Area{r1:rows[start],r2:rows[end],..dst}});
+            }
+            start=end+1;
+        }
+        Ok(cuts)
     }
 
     fn cut_rules(&self, src: Area, dst: Area, visible: Option<&[u32]>)
@@ -6821,10 +6872,8 @@ impl Workbook {
         } else {self.check_array_edit(dst)?;}
         let mut rules = self.cut_rules(src,dst,visible)?;
         let notes = self.cut_notes(src,dst,visible)?;
-        let cut = visible.is_none().then_some(RangeCut {
-            after:self.line_ops.len()+self.cell_shifts.len(), source:src, target:dst,
-        });
-        if let Some(cut) = cut {self.follow_cut_lists(&mut rules,cut)?;}
+        let cuts = self.list_cut_segments(src,dst,visible)?;
+        if !cuts.is_empty() {self.follow_cut_lists(&mut rules,&cuts)?;}
         let mut cells = self.lift(src);
         if let Some(indices)=visible {
             for (y,_,_) in &mut cells {*y=indices[*y as usize]-row;}
@@ -6861,9 +6910,12 @@ impl Workbook {
                 self.restyle_block(target,r,col,width,styles);
             }
         } else {self.restyle_block(target, row, col, width, &origins);}
-        if let Some(cut) = cut.filter(|_| self.tracking && self.sheets.iter().any(|sh| !sh.validity_spans.is_empty())) {
-            self.range_cuts.push(cut);
-            self.shift_history.push(Step::RangeCut(cut));
+        if self.tracking && !self.saved_list_rules.is_empty() {
+            for mut cut in cuts {
+                cut.after=self.line_ops.len()+self.cell_shifts.len();
+                self.range_cuts.push(cut);
+                self.shift_history.push(Step::RangeCut(cut));
+            }
         }
         self.apply_transferred_rules(rules);
         self.apply_transferred_notes(notes);
