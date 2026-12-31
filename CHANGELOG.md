@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Match text in formulas](calc/README.md#match-text-in-formulas) with case,
+  whole-cell and pattern options for the workbook.
 - [Calculate circular references](calc/README.md#calculate-circular-references)
   with a workbook step limit and minimum change. Undo the setting or save it in ODS.
 - [Calculate probabilities for a range](calc/README.md#calculate-probabilities-for-a-range)

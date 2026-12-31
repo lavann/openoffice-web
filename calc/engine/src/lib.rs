@@ -593,6 +593,13 @@ pub extern "C" fn wb_info() {
         }
         let (grid, zeros) = wb.display_edit.unwrap_or(wb.display_options);
         s.push_str(&format!(",\"showGrid\":{grid},\"showZeros\":{zeros}"));
+        let pattern = match wb.criteria_pattern {
+            workbook::CriteriaPattern::RegularExpression => "regex",
+            workbook::CriteriaPattern::Literal => "literal",
+            workbook::CriteriaPattern::Wildcard => "wildcard",
+        };
+        s.push_str(&format!(",\"matching\":{{\"caseSensitive\":{},\"wholeCell\":{},\"pattern\":\"{}\"}}",
+            wb.case_sensitive, wb.criteria_whole_cell, pattern));
         if let Some(iteration) = wb.iteration {
             s.push_str(&format!(",\"iteration\":{{\"steps\":{},\"tolerance\":{}}}", iteration.steps, iteration.tolerance));
         }
@@ -3348,6 +3355,25 @@ pub extern "C" fn wb_recalc() -> i32 {
 pub extern "C" fn wb_display_options(grid: u32, zeros: u32) -> i32 {
     WB.with(|w| w.borrow_mut().set_display_options(grid != 0, zeros != 0));
     0
+}
+
+#[no_mangle]
+pub extern "C" fn wb_set_calculation(enabled: u32, steps: u32, tolerance: f64,
+                                    case_sensitive: u32, whole_cell: u32, mode: u32) -> i32 {
+    use workbook::{CriteriaPattern, IterationSettings, MatchOptions};
+    let pattern = match mode {
+        0 => CriteriaPattern::RegularExpression,
+        1 => CriteriaPattern::Literal,
+        2 => CriteriaPattern::Wildcard,
+        _ => return count_or_error(Err("Choose how to match search criteria.".into())),
+    };
+    WB.with(|w| {
+        let mut wb = w.borrow_mut();
+        sync_now(&mut wb);
+        let iteration = (enabled != 0).then_some(IterationSettings { steps, tolerance });
+        let matching = MatchOptions { case_sensitive: case_sensitive != 0, whole_cell: whole_cell != 0, pattern };
+        count_or_error(wb.set_calculation(iteration, matching))
+    })
 }
 
 #[no_mangle]

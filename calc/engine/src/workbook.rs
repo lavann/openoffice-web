@@ -1023,7 +1023,7 @@ impl SubtotalSettings {
 
 // One undoable step.
 enum Step {
-    Iteration(Option<IterationSettings>),
+    Calculation(Option<IterationSettings>, MatchOptions),
     CalculationProfile(bool),
     DisplayOptions(Option<(bool, bool)>),
     ScenarioPositions {
@@ -1105,7 +1105,14 @@ pub struct IterationSettings {
 
 type MatrixResults = FxMap<u64, Result<Vec<Vec<Value>>, u16>>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchOptions {
+    pub case_sensitive: bool,
+    pub whole_cell: bool,
+    pub pattern: CriteriaPattern,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CriteriaPattern {
     Literal,
     RegularExpression,
@@ -1231,6 +1238,7 @@ pub struct Workbook {
     free: Vec<u32>,
     pub null_date: i64,
     pub iteration: Option<IterationSettings>,
+    pub(crate) loaded_matching: Option<MatchOptions>,
     pub(crate) loaded_iteration: Option<IterationSettings>,
     pub(crate) edited_names: BTreeSet<String>,
     pub(crate) scoped_names: BTreeSet<String>,
@@ -1370,6 +1378,7 @@ impl Workbook {
             free: Vec::new(),
             null_date: value::NULL_DATE_1899,
             iteration: None,
+            loaded_matching: None,
             loaded_iteration: None,
             edited_names: BTreeSet::new(),
             scoped_names: BTreeSet::new(),
@@ -4167,7 +4176,24 @@ impl Workbook {
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
     }
 
+    pub fn match_options(&self) -> MatchOptions {
+        MatchOptions {
+            case_sensitive: self.case_sensitive, whole_cell: self.criteria_whole_cell,
+            pattern: self.criteria_pattern,
+        }
+    }
+
+    fn apply_matching(&mut self, options: MatchOptions) {
+        self.case_sensitive = options.case_sensitive;
+        self.criteria_whole_cell = options.whole_cell;
+        self.criteria_pattern = options.pattern;
+    }
+
     pub fn set_iteration(&mut self, next: Option<IterationSettings>) -> Result<usize, String> {
+        self.set_calculation(next, self.match_options())
+    }
+
+    pub fn set_calculation(&mut self, next: Option<IterationSettings>, matching: MatchOptions) -> Result<usize, String> {
         if let Some(settings) = next {
             if !(1..=10_000).contains(&settings.steps) {
                 return Err("Choose between 1 and 10,000 steps.".into());
@@ -4176,8 +4202,10 @@ impl Workbook {
                 return Err("Enter a non-negative minimum change.".into());
             }
         }
-        if self.iteration == next { return Ok(0); }
-        self.undo.push(Step::Iteration(self.iteration));
+        let before = self.match_options();
+        if self.iteration == next && matching == before { return Ok(0); }
+        self.undo.push(Step::Calculation(self.iteration, before));
+        self.apply_matching(matching);
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
         self.iteration = next;
@@ -4395,9 +4423,11 @@ impl Workbook {
             Step::DisplayOptions(before) => {
                 (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before)), 0)
             }
-            Step::Iteration(before) => {
+            Step::Calculation(before, matching) => {
                 let previous = std::mem::replace(&mut self.iteration, before);
-                (Step::Iteration(previous), self.recalc_all())
+                let old_match = self.match_options();
+                self.apply_matching(matching);
+                (Step::Calculation(previous, old_match), self.recalc_all())
             }
             Step::CalculationProfile(before) => {
                 let previous = std::mem::replace(&mut self.openoffice_417, before);

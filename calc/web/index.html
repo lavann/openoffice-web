@@ -653,6 +653,30 @@
         </label>
       </div>
     </fieldset>
+    <details id="matchSettings">
+      <summary>Text comparisons and search</summary>
+      <label>Text comparisons
+        <select id="comparisonCase">
+          <option value="sensitive">Match case</option>
+          <option value="ignore">Ignore case</option>
+        </select>
+      </label>
+      <p>Applies to operators such as = and &lt;&gt;. EXACT always checks case.</p>
+      <label>Search criteria
+        <select id="criteriaScope">
+          <option value="whole">Match the whole cell</option>
+          <option value="part">Match part of a cell</option>
+        </select>
+      </label>
+      <label>Search patterns
+        <select id="criteriaMode">
+          <option value="regex">Regular expressions</option>
+          <option value="literal">Plain text</option>
+          <option value="wildcard" hidden>Keep imported wildcards</option>
+        </select>
+      </label>
+      <p>COUNTIF and SUMIF ignore case. Plain text treats characters such as * and . literally.</p>
+    </details>
     <p>Applies to this workbook. Save as ODS to keep these settings.</p>
     <footer><button type="button" id="calcSettingsCancel">Cancel</button>
       <button type="submit" class="primary" id="calcSettingsApply">Apply and recalculate</button></footer>

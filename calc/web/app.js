@@ -4008,6 +4008,12 @@
   $('iterationMode').onchange = updateIterationControls;
   $('calcSettings').onclick = async () => {
     await finishEdit();
+    const matching = info.matching;
+    $('comparisonCase').value = matching.caseSensitive ? 'sensitive' : 'ignore';
+    $('criteriaScope').value = matching.wholeCell ? 'whole' : 'part';
+    $('criteriaMode').querySelector('[value=wildcard]').hidden = matching.pattern !== 'wildcard';
+    $('criteriaMode').value = matching.pattern;
+    $('matchSettings').open = false;
     $('iterationMode').value = info.iteration ? 'on' : 'off';
     $('iterationSteps').value = info.iteration?.steps ?? 100;
     $('iterationChange').value = info.iteration?.tolerance ?? 0.001;
@@ -4020,9 +4026,15 @@
     const enabled = $('iterationMode').value === 'on';
     const steps = $('iterationSteps').valueAsNumber;
     const tolerance = $('iterationChange').valueAsNumber;
+    const sensitive = $('comparisonCase').value === 'sensitive';
+    const whole = $('criteriaScope').value === 'whole';
+    const pattern = ['regex', 'literal', 'wildcard'].indexOf($('criteriaMode').value);
+    const iterationChanged = Boolean(info.iteration) !== enabled ||
+      (enabled && (steps !== info.iteration.steps || tolerance !== info.iteration.tolerance));
+    const verb = iterationChanged ? (enabled ? 'Iteration enabled' : 'Iteration disabled') : 'Calculation settings applied';
     calcSettingsDialog.close();
-    await run(enabled ? 'Iteration enabled' : 'Iteration disabled',
-      () => call('wb_set_iteration', Number(enabled), steps, tolerance));
+    await run(verb, () => call('wb_set_calculation', Number(enabled), steps,
+      tolerance, Number(sensitive), Number(whole), pattern));
     scroller.focus();
   };
 

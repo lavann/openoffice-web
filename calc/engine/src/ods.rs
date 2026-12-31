@@ -925,6 +925,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
     if wb.sheets.iter().all(|sh| sh.tab_hidden || sh.scenario.is_some()) {
         return Err("This file has no visible worksheet.".into());
     }
+    wb.loaded_matching = Some(wb.match_options());
     wb.loaded_iteration = wb.iteration;
     Ok(Loaded { wb, compared, differing, unsupported })
 }
@@ -2446,18 +2447,7 @@ fn content_xml(wb: &Workbook) -> String {
     write_imported_cell_styles(wb, &mut out);
     out.push_str("</office:automatic-styles>");
     out.push_str("<office:body><office:spreadsheet><table:calculation-settings");
-    if !wb.case_sensitive {
-        attr("table:case-sensitive", "false", &mut out);
-    }
-    if !wb.criteria_whole_cell {
-        attr("table:search-criteria-must-apply-to-whole-cell", "false", &mut out);
-    }
-    if wb.criteria_pattern != CriteriaPattern::RegularExpression {
-        attr("table:use-regular-expressions", "false", &mut out);
-        if wb.criteria_pattern == CriteriaPattern::Wildcard {
-            attr("table:use-wildcards", "true", &mut out);
-        }
-    }
+    write_matching(wb, &mut out);
     out.push_str("><table:null-date");
     let (y, m, d) = value::civil_from_days(wb.null_date);
     attr("table:date-value", &format!("{:04}-{:02}-{:02}", y, m, d), &mut out);
@@ -8723,7 +8713,55 @@ fn set_root_media_type(manifest: &mut String, media_type: &str) -> Result<(), St
     Ok(())
 }
 
-// Saves into a copy of the original package, patching cells and authored document changes.
+fn write_matching(wb: &Workbook, out: &mut String) {
+    if !wb.case_sensitive {
+        attr("table:case-sensitive", "false", out);
+    }
+    if !wb.criteria_whole_cell {
+        attr("table:search-criteria-must-apply-to-whole-cell", "false", out);
+    }
+    if wb.criteria_pattern != CriteriaPattern::RegularExpression {
+        attr("table:use-regular-expressions", "false", out);
+        if wb.criteria_pattern == CriteriaPattern::Wildcard {
+            attr("table:use-wildcards", "true", out);
+        }
+    }
+}
+
+// Preserve the settings body, including iteration and date information.
+fn patch_matching(mut content: String, wb: &Workbook) -> Result<String, String> {
+    if wb.loaded_matching.is_none_or(|before| before == wb.match_options()) {
+        return Ok(content);
+    }
+    let mut rd = Reader::new(&content);
+    let mut spreadsheet = None;
+    while let Some(event) = rd.next()? {
+        let Ev::Start { name, attrs, empty } = event else { continue; };
+        match name {
+            "office:spreadsheet" if !empty => spreadsheet = Some(rd.pos()),
+            "table:calculation-settings" if spreadsheet.is_some() => {
+                let end = rd.pos();
+                let start = end - attrs.len() - name.len() - if empty { 3 } else { 2 };
+                let mut replacement = String::new();
+                start_tag(name, attrs, &|k| matches!(k, "table:case-sensitive" |
+                    "table:search-criteria-must-apply-to-whole-cell" |
+                    "table:use-wildcards" | "table:use-regular-expressions"), &mut replacement);
+                write_matching(wb, &mut replacement);
+                replacement.push_str(if empty { "/>" } else { ">" });
+                content.replace_range(start..end, &replacement);
+                return Ok(content);
+            }
+            "table:table" if spreadsheet.is_some() => break,
+            _ => {}
+        }
+    }
+    let mut tag = String::from("<table:calculation-settings");
+    write_matching(wb, &mut tag);
+    tag.push_str("/>");
+    content.insert_str(spreadsheet.ok_or("Missing spreadsheet for search settings.")?, &tag);
+    Ok(content)
+}
+
 fn write_iteration(attrs: &str, empty: bool, settings: Option<IterationSettings>, out: &mut String) {
     start_tag("table:iteration", attrs, &|k| matches!(k,
         "table:status" | "table:steps" | "table:maximum-difference"), out);
@@ -8790,6 +8828,7 @@ fn patch_calculation_settings(mut content: String, wb: &Workbook) -> Result<Stri
     Ok(content)
 }
 
+// Saves into a copy of the original package, patching cells and authored document changes.
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
     save_patched_as(wb, original, false)
 }
@@ -8816,6 +8855,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     let titles = rename_sheet_parts(xml,wb,false,false)?;
     let xml = if moved || !wb.cell_shifts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
+    let content = patch_matching(content, wb)?;
     let content = patch_calculation_settings(content, wb)?;
     let content = save_review(content,wb)?;
     let content = patch_names(content, wb)?;

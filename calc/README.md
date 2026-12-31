@@ -31,6 +31,18 @@ Try `=(B1+10)/2` in A1 and `=A1/2` in B1. With iteration off you see
 `Err:522`. With 200 steps and a minimum change of 0.000000001, the cells
 approach 6.667 and 3.333. Some circular calculations never converge.
 
+## Match text in formulas
+
+Open **Workbook → Options → Text comparisons and search**. Choose
+**Ignore case** for `=A1=A2` to treat Red and red as equal. `EXACT`
+always checks case. Search criteria in `COUNTIF` and `SUMIF` ignore case
+independently of this option.
+
+With Red, red and Redwood in A1:A3, `=COUNTIF(A1:A3;"red")` returns 2
+for **Match the whole cell** and 3 for **Match part of a cell**. Choose
+**Plain text** to look for a literal pattern like `red.*`. Use **Regular
+expressions** to match text patterns. ODS saves the workbook choices.
+
 ## Workbook calculation
 
 When a workbook contains BESSELK, ODDFPRICE or ODDFYIELD, open

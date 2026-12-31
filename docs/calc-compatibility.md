@@ -252,6 +252,14 @@ result displayed as `31104` here and `31103.9999999999` in OpenOffice. Collinear
 return `#VALUE!`. OpenOffice 4.1.17 returned unstable coefficients for the collinear test
 fixture.
 
+## Text matching options
+
+[Workbook options](../calc/README.md#match-text-in-formulas) control case
+for comparisons, the whole-cell search rule and the choice between regular
+expressions and literal criteria. An imported wildcard mode can be kept.
+The available regular expression syntax follows the browser engine's Rust
+matcher. Some OpenOffice expressions require different syntax.
+
 ## Iteration
 
 Choose [Workbook → Options](../calc/README.md#calculate-circular-references)
