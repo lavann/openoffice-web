@@ -4166,6 +4166,58 @@ impl Workbook {
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
     }
 
+    /// Build a nested row outline for a selection with trailing summaries.
+    /// Use direct, local range operands only. A total outside the selection
+    /// must not group unrelated rows just because it references the selection.
+    pub fn auto_outline_rows(&mut self, area:Area) -> Result<usize,String> {
+        use formula::F;
+        let sheet = area.sheet;
+        self.check_editable(sheet,area.r2,area.c2)?;
+        if area.r1>=area.r2 || area.c1>area.c2 {
+            return Err("Select detail rows and the summary formulas beneath them.".into());
+        }
+        let mut proposed = BTreeSet::new();
+        for fc in self.live_formulas().filter(|f|f.sheet==sheet && area.contains(f.row,f.col)) {
+            let Expr::Func(function,args) = &fc.expr else {continue;};
+            let operand = match (function,args.as_slice()) {
+                (F::Sum|F::Average|F::Min|F::Max|F::Count|F::CountA|F::Product,[input]) => input,
+                (F::Subtotal,[Expr::Num(_),input]) => input,
+                _ => continue,
+            };
+            if !matches!(operand,Expr::Range(..)) || fc.refs.len()!=1 {continue;}
+            let a=fc.refs[0];
+            if a.sheet==sheet && a.c1==fc.col && a.c2==fc.col &&
+                a.r1>=area.r1 && a.r2==fc.row.saturating_sub(1) && a.r1<a.r2 {
+                proposed.insert((a.r1,a.r2+1));
+            }
+        }
+        if proposed.is_empty() {return Err("Select a column of values with a range total directly below it.".into());}
+        let mut groups=self.row_outlines.clone();
+        let mut index=groups.iter().filter(|g|g.sheet==sheet).map(|g|g.index).max().map_or(0,|i|i+1);
+        for g in groups.iter().filter(|g|g.sheet==sheet && !g.removed) {proposed.remove(&(g.start,g.end));}
+        if proposed.is_empty() {return Err("The selection is already outlined.".into());}
+        for (start,end) in proposed {
+            groups.push(RowOutline {sheet,index,start,end,level:1,saved_collapsed:false,collapsed:false,
+                authored:true,removed:false});
+            index+=1;
+        }
+        // Longer intervals that share a start precede the enclosed intervals.
+        let mut ordered: Vec<_> = groups.iter_mut().filter(|g|g.sheet==sheet && !g.removed).collect();
+        ordered.sort_by_key(|g|(g.start,std::cmp::Reverse(g.end)));
+        let mut ends=Vec::new();
+        for g in ordered {
+            while ends.last().is_some_and(|&end|end<=g.start) {ends.pop();}
+            if ends.last().is_some_and(|&end|end<g.end) {
+                return Err("The summary ranges cross. Choose nested or separate groups.".into());
+            }
+            g.level=ends.len()+1;
+            ends.push(g.end);
+        }
+        let before = std::mem::replace(&mut self.row_outlines,groups);
+        self.record_outline_groups(before,None);
+        Ok(0)
+    }
+
     /// The requested depth counts the levels to show above the collapsed
     /// boundary, so depth zero shows only the summary rows.
     pub fn show_row_level(&mut self, sheet:u16, depth:usize) -> Result<usize, String> {
