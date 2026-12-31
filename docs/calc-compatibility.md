@@ -162,6 +162,11 @@ The inputs must have matching shapes and nonconstant known x values.
 `CONCATENATE` joins corresponding array members using the same text
 conversion and scalar expansion as the `&` operator.
 
+`TDIST`, `TINV`, `FDIST`, `FINV`, `CHIDIST`, `CHIINV`, `GAMMADIST`,
+`GAMMAINV`, `BETADIST` and `BETAINV` accept explicit arrays. A single
+parameter applies to the entire range. Matching parameter ranges vary
+by position. An invalid parameter only affects that result.
+
 Decimal `TEXT` masks round ties away from zero, as OpenOffice does. Trigonometry,
 logarithms, exponentials, sign, integer rounding and truncation follow the same matrix
 rules, with native domain errors and signed zero display. Array information tests
