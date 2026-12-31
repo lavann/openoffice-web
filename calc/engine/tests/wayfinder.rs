@@ -7422,3 +7422,20 @@ fn forecast_array_uses_one_model_for_all_targets_and_refreshes_the_fit() {
     copy.fill_matrix(0,0,5,"=FORECAST(A1:A5;B1:B2;E1:E2)").unwrap();
     for r in 0..5 {assert!(matches!(copy.value_at(0,r,5),Value::Err(_)));}
 }
+
+#[test]
+fn concatenate_arrays_share_operator_coercion_and_keep_text_typed() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","7"),("A2","9"),("A3","=1/0"),("B1","Blue"),("B2","'002"),("B3","Keep")] {
+        set(&mut wb,a,v);
+    }
+    wb.fill_matrix(0,0,2,"=CONCATENATE(B1:B3;\"-\";A1:A3)").unwrap();
+    wb.fill_matrix(0,0,3,"=B1:B3&\"-\"&A1:A3").unwrap();
+    assert_eq!(show(&wb,"C1"),"Blue-7");
+    assert_eq!(show(&wb,"C2"),"002-9");
+    assert!(matches!(wb.value_at(0,2,2),Value::Err(_)));
+    for r in 1..=3 {assert_eq!(show(&wb,&format!("C{r}")),show(&wb,&format!("D{r}")));}
+    let mut loaded=ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut loaded,"B1","Purple");
+    assert_eq!(show(&loaded,"C1"),"Purple-7");
+}
