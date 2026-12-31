@@ -888,9 +888,24 @@
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="pickTabs" aria-labelledby="pickTitle">
+  <form id="pickForm">
+    <h2 id="pickTitle">Select sheets</h2>
+    <p id="pickHelp">Print the selected sheets together. Cell edits apply to the active sheet only.</p>
+    <fieldset><legend>Visible sheets</legend>
+      <div id="pickList" aria-describedby="pickHelp"></div>
+      <button type="button" id="pickAll">Select all</button>
+      <button type="button" id="pickOne">Active only</button>
+    </fieldset>
+    <p>Ctrl or ⌘ + click toggles another tab. Shift + click selects a range. Click one tab to work on it alone.</p>
+    <footer><button type="button" id="pickCancel">Cancel</button>
+      <button type="submit" class="primary" id="pickApply">Select</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="tabsDialog" aria-labelledby="tabsTitle">
   <form id="tabsForm">
     <h2 id="tabsTitle">Worksheet tabs</h2>
+    <button type="button" id="selectTabs" aria-haspopup="dialog">Select sheets…</button>
     <label for="tabChoice">Worksheet</label>
     <select id="tabChoice" aria-label="Worksheet visibility"></select>
     <fieldset id="tabColours">
@@ -1597,7 +1612,7 @@
 </dialog>
 <div id="sheetStrip">
   <nav id="tabs" aria-label="Sheets"></nav>
-  <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" aria-description="Set tab colours or change visibility" hidden>Sheets…</button>
+  <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" aria-description="Select sheets, set tab colours or change visibility" hidden>Sheets…</button>
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
 </div>
 <footer id="status">

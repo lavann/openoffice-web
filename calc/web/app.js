@@ -345,6 +345,61 @@
   };
 
   const visibleTab=item=>item && !item.scenario && !item.hiddenTab;
+  // View state only. Never treat a hidden worksheet, scenario or expired
+  // index as an implicit destination after a refresh or undo.
+  let markedSheets = new Set([0]);
+  function paintSheetMarks() {
+    for (const tab of tabs.querySelectorAll('[data-worksheet]')) {
+      const pressed=markedSheets.has(Number(tab.dataset.worksheet));
+      tab.classList.toggle('group-tab',pressed && markedSheets.size>1);
+      tab.setAttribute('aria-pressed',String(pressed));
+    }
+  }
+  function showSheetMarks() {
+    paintSheetMarks();
+    say(markedSheets.size>1 ? markedSheets.size+' sheets selected for printing. Edits apply to '+info.sheets[sheet].name+' only.'
+      : info.sheets[sheet].name+' selected.');
+  }
+  function markTab(index, event) {
+    if (event.shiftKey) {
+      markedSheets=new Set();
+      for (let i=Math.min(sheet,index); i<=Math.max(sheet,index); i++)
+        if (visibleTab(info.sheets[i])) markedSheets.add(i);
+    } else if (event.ctrlKey || event.metaKey) {
+      if (index!==sheet && markedSheets.has(index)) markedSheets.delete(index);
+      else markedSheets.add(index);
+    } else return activateSheet(index);
+    showSheetMarks();
+    scroller.focus();
+  }
+  $('selectTabs').onclick=()=>{
+    const version=documentVersion, dialog=$('pickTabs'), list=$('pickList');
+    $('tabsDialog').close();
+    list.replaceChildren();
+    info.sheets.forEach((item,i)=>{
+      if (!visibleTab(item)) return;
+      const label=document.createElement('label'), input=document.createElement('input');
+      input.type='checkbox';
+      input.value=String(i);
+      input.checked=markedSheets.has(i);
+      input.disabled=i===sheet;
+      label.append(input,document.createTextNode(item.name+(i===sheet?' (active)':'')));
+      list.append(label);
+    });
+    const items=list.querySelectorAll('input');
+    $('pickAll').onclick=()=>items.forEach(item=>item.checked=true);
+    $('pickOne').onclick=()=>items.forEach(item=>item.checked=item.disabled);
+    $('pickCancel').onclick=()=>dialog.close();
+    $('pickForm').onsubmit=event=>{
+      event.preventDefault();
+      if (version!==documentVersion) return;
+      markedSheets=new Set(Array.from(items).filter(item=>item.checked).map(item=>Number(item.value)));
+      dialog.close();
+      showSheetMarks();
+      scroller.focus();
+    };
+    dialog.showModal();
+  };
   $('manageTabs').onclick=async()=>{
     const version=documentVersion;
     await finishEdit();
@@ -576,11 +631,14 @@
     sheetViews.set(sheet, { selection: { ...sel }, top, left, magnification,
       lines: JSON.stringify(info.lineOps.filter(op => op[0] === sheet)) });
   }
-  async function activateSheet(index, focusTab = false) {
+  async function activateSheet(index, focusTab = false, extend = false) {
     const version = documentVersion;
     await finishEdit();
     if (info.sheets[index]?.hiddenTab) return say('Show the worksheet in Sheets first.',true);
-    if (version !== documentVersion || index < 0 || info.sheets[index]?.scenario) return;
+    // A newly appended tab does not exist in the cached snapshot until refresh().
+    if (editing || version !== documentVersion || index < 0 || info.sheets[index]?.scenario) return;
+    if (extend) markedSheets.add(index);
+    else markedSheets=new Set([index]);
     if (sheet !== index) {
       rememberSheet();
       sheet = index;
@@ -599,13 +657,15 @@
         select(nextVisibleRow(0,1),visibleColumn(0,1),false,true);
       }
     }
+    if (extend) showSheetMarks();
+    else paintSheetMarks();
     if (focusTab) tabs.querySelector('.active')?.focus();
     else if (!editing && document.activeElement !== nameBox) scroller.focus();
   }
 
-  function adjacentSheet(index, direction, focusTab = false) {
+  function adjacentSheet(index, direction, focusTab = false, extend = false) {
     for (let i = index + direction; i >= 0 && i < info.sheets.length; i += direction) {
-      if (visibleTab(info.sheets[i])) return activateSheet(i,focusTab);
+      if (visibleTab(info.sheets[i])) return activateSheet(i,focusTab,extend);
     }
   }
 
@@ -644,6 +704,8 @@
       sel={r:0,c:0,r2:0,c2:0};
       zoomSheet(100,false);
     }
+    if (!markedSheets.has(sheet)) markedSheets=new Set([sheet]);
+    for (const i of markedSheets) if (!visibleTab(info.sheets[i])) markedSheets.delete(i);
     $('manageTabs').hidden=false;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
@@ -695,7 +757,7 @@
       b.addEventListener('keydown', event => {
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
           event.preventDefault();
-          adjacentSheet(i, event.key === 'ArrowRight' ? 1 : -1, true);
+          adjacentSheet(i, event.key === 'ArrowRight' ? 1 : -1, true, event.shiftKey);
         } else if (event.key === 'Home' || event.key === 'End') {
           event.preventDefault();
           const last = event.key === 'End';
@@ -706,9 +768,11 @@
         }
         if (event.key === 'F2') { event.preventDefault(); renameSheet(i); }
       });
-      b.addEventListener('click', () => activateSheet(i));
+      b.dataset.worksheet=String(i);
+      b.addEventListener('click', event => markTab(i,event));
       tabs.append(b);
     });
+    paintSheetMarks();
     const rename = document.createElement('button');
     rename.type = 'button';
     rename.id = 'renameSheet';
@@ -3322,7 +3386,7 @@
     }
     if (ctrl && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
       e.preventDefault();
-      adjacentSheet(sheet,e.key === 'PageDown' ? 1 : -1);
+      adjacentSheet(sheet,e.key === 'PageDown' ? 1 : -1,false,e.shiftKey);
       return;
     }
     if (e.altKey && !ctrl && e.key==='ArrowDown' && !$('pickAllowed').hidden) {
@@ -3937,6 +4001,7 @@
     widths.clear();
     widthSheet = -1;
     sheet = 0;
+    markedSheets=new Set([0]);
     top = left = 0;
     sel = { r: 0, c: 0, r2: 0, c2: 0 };
     await refresh();
@@ -4626,6 +4691,7 @@
         if (result < 0) throw new Error(msg.textContent);
         if (target !== sheet) {
           sheet = target;
+          markedSheets=new Set([target]);
           top = left = 0;
           await refresh();
         }
@@ -6775,7 +6841,7 @@
     await finishEdit();
     const area = box();
     const multi = area.r1 !== area.r2 || area.c1 !== area.c2;
-    $('printScope').value = multi ? 'selection' : 'sheets';
+    $('printScope').value = multi && markedSheets.size===1 ? 'selection' : 'sheets';
     const list = $('printSheets');
     list.replaceChildren();
     info.sheets.forEach((current,i) => {
@@ -6783,7 +6849,7 @@
       const label = document.createElement('label'), input = document.createElement('input');
       input.type = 'checkbox';
       input.value = i;
-      input.checked = i === sheet;
+      input.checked = markedSheets.has(i);
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });

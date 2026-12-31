@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Select worksheets together](calc/README.md#select-worksheets-together)
+  with the keyboard, tab strip or Sheets dialog and preview them together.
 - [Group rows from summary formulas](calc/README.md#group-rows-from-summary-formulas)
   and collapse nested totals with the row outline controls.
 - [Choose a row outline level](calc/README.md#choose-a-row-outline-level)
