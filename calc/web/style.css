@@ -311,7 +311,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 }
 #sheetStrip { display:flex; align-items:stretch; background:#f5f5f5; }
 #sheetStrip #tabs { flex:1; min-width:0; }
-#tabViewOptions { flex:none; color:#18513d; border-radius:0; border-width:1px 0 0 1px; }
+#tabsDialog { width:min(410px,94vw); }
+#tabChoice { width:100%; margin-top:5px; }
+#manageTabs, #tabViewOptions { flex:none; color:#18513d; border-radius:0; border-width:1px 0 0 1px; }
 #status.collapsed:not(:has(#msg.error)), #status.collapsed > :not(#msg) { display:none; }
 #visibleBars { flex:1; min-width:0; }
 #tabs { display: flex; gap: 2px; padding: 3px 8px 0; background: #f5f5f5; border-top: 1px solid #d9d9d9; overflow-x: auto; }

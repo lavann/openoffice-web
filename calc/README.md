@@ -1016,6 +1016,19 @@ Stopping automatic copies keeps the last one. Choose **Delete** twice to
 remove it. Storage limits, clearing browser data and private sessions can
 make copies unavailable. Recovery omits unsent typing and undo history.
 
+## Hide and show sheets
+
+With more than one worksheet, choose **Sheets…** beside the tabs.
+Pick a worksheet and choose **Hide sheet**. To restore one, select
+its hidden entry and choose **Show sheet**. One worksheet must stay
+visible. Undo and redo restore the visibility change.
+
+Hidden worksheets still calculate. Their data remains in the ODS.
+Hiding a tab does not protect the data. Calc skips hidden tabs in sheet
+navigation, workbook search and print selection. This covers direct
+OpenDocument sheet display properties. Inherited visibility and other
+file formats need separate checks.
+
 ## Insert sheets
 
 Use **+** beside the sheet tabs to add a blank worksheet. To name it

@@ -506,6 +506,7 @@ pub extern "C" fn wb_info() {
             s.push_str("{\"name\":");
             json_string(&sh.name, &mut s);
             s.push_str(&format!(",\"rows\":{},\"cols\":{},\"protected\":{}", rows, cols, sh.protected));
+            if sh.tab_hidden { s.push_str(",\"hiddenTab\":true"); }
             if !sh.unlocked.is_empty() {
                 s.push_str(",\"unlocked\":[");
                 for (i,a) in sh.unlocked.iter().enumerate() {
@@ -3232,6 +3233,13 @@ pub unsafe extern "C" fn wb_detach_pivot(ptr:*const u8,len:usize) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn wb_rename_sheet(sheet:u32,ptr:*const u8,len:usize) -> i32 {
     count_or_error(WB.with(|w|w.borrow_mut().rename_sheet(sheet as u16,input(ptr,len))))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_sheet_visibility(sheet: u32, hidden: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().set_tab_hidden(
+        sheet.min(u16::MAX as u32) as u16, hidden!=0
+    )))
 }
 
 #[no_mangle]

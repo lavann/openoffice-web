@@ -138,7 +138,7 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     }
     let content = pkg.read("content.xml", MAX_XML)?.ok_or("This package has no content.xml, so it is not an OpenDocument file.")?;
     let text = std::str::from_utf8(&content).map_err(|_| "The document content is not valid UTF-8.")?;
-    let styles = if text.contains("table:protected") {
+    let styles = if text.contains("table:protected") || text.contains("table:style-name") {
         pkg.read("styles.xml",MAX_XML)?.unwrap_or_default()
     } else {Vec::new()};
     let profile = pkg.read("meta.xml", MAX_XML)?.as_deref()
@@ -593,6 +593,8 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
 }
 
 fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String> {
+    let head = text.split_once("<office:body").map_or(text, |v| v.0);
+    let tabs = style_templates(&[styles, head], "table")?;
     let mut inputs=InputStyles::default();
     if text.contains("table:protected") {
         inputs.read(styles)?;
@@ -613,6 +615,9 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
     while let Some(ev) = rd.next()? {
         match ev {
             Ev::Start { name, attrs, empty } => match name {
+                "office:spreadsheet" => {
+                    wb.structure_protected = matches!(xml::attr(attrs,"table:structure-protected").as_deref(), Some("true" | "1"));
+                }
                 "table:null-date" => {
                     if let Some(day) = xml::attr(attrs, "table:date-value").and_then(|v| parse_date(&v)) {
                         wb.null_date = day;
@@ -653,6 +658,17 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                         Ok(i) => i,
                         Err(_) => wb.add_default_sheet()?,
                     };
+                    if let Some(style) = xml::attr(attrs, "table:style-name").and_then(|id| tabs.get(id.as_ref())) {
+                        let mut properties = Reader::new(style.1);
+                        while let Some(event) = properties.next()? {
+                            if let Ev::Start { name: "style:table-properties", attrs, .. } = event {
+                                let sh = &mut wb.sheets[idx as usize];
+                                sh.tab_hidden = matches!(xml::attr(attrs,"table:display").as_deref(), Some("false" | "0"));
+                                sh.original_tab_hidden = sh.tab_hidden;
+                                break;
+                            }
+                        }
+                    }
                     let sh = &mut wb.sheets[idx as usize];
                     inputs.columns.clear();
                     sh.protected = matches!(xml::attr(attrs,"table:protected").as_deref(),Some("true"|"1"));
@@ -880,6 +896,9 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
         }
     }
     wb.tracking = true;
+    if wb.sheets.iter().all(|sh| sh.tab_hidden || sh.scenario.is_some()) {
+        return Err("This file has no visible worksheet.".into());
+    }
     Ok(Loaded { wb, compared, differing, unsupported })
 }
 
@@ -2697,7 +2716,7 @@ fn apply_widths(xml: String, wb: &Workbook) -> Result<String, String> {
     Ok(output)
 }
 
-fn row_style_templates<'a>(sources: &[&'a str]) -> Result<HashMap<String, (&'a str, &'a str)>, String> {
+fn style_templates<'a>(sources: &[&'a str], family: &str) -> Result<HashMap<String, (&'a str, &'a str)>, String> {
     let mut result = HashMap::new();
     for source in sources {
         let mut rd = Reader::new(source);
@@ -2707,7 +2726,7 @@ fn row_style_templates<'a>(sources: &[&'a str]) -> Result<HashMap<String, (&'a s
                 if !empty {
                     rd.skip()?;
                 }
-                if xml::attr(attrs, "style:family").as_deref() == Some("table-row") {
+                if xml::attr(attrs, "style:family").as_deref() == Some(family) {
                     if let Some(name) = xml::attr(attrs, "style:name") {
                         result.insert(name.into_owned(), (attrs, element_body(source, body, rd.pos(), empty)));
                     }
@@ -2716,6 +2735,68 @@ fn row_style_templates<'a>(sources: &[&'a str]) -> Result<HashMap<String, (&'a s
         }
     }
     Ok(result)
+}
+
+// A sheet style can be shared. Derive a private style for an edited tab
+// and retain the page style, writing direction and unrelated properties.
+fn apply_tab_styles(xml: String, styles: &str, wb: &Workbook, fresh: bool) -> Result<String,String> {
+    let changed = |sh: &crate::workbook::Sheet| sh.tab_hidden != (!fresh && sh.original_tab_hidden);
+    if !wb.sheets.iter().any(changed) { return Ok(xml); }
+    let head = xml.split_once("<office:body").map_or(&xml[..], |v| v.0);
+    let templates = style_templates(&[styles,head],"table")?;
+    let mut reader = Reader::new(&xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut copied = 0;
+    let mut defs = String::new();
+    let mut index = 0;
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name:"table:table",attrs,empty } = event else { continue };
+        let end = reader.pos();
+        if !empty { reader.skip()?; }
+        let Some(tab) = wb.sheets.get(index) else { break };
+        index += 1;
+        if !changed(tab) { continue; }
+        let prior = xml::attr(attrs,"table:style-name");
+        let (properties,body) = match prior {
+            Some(name) => *templates.get(name.as_ref()).ok_or("The original sheet style could not be found.")?,
+            None => ("",""),
+        };
+        let mut name = format!("owSheet{index}");
+        while templates.contains_key(&name) { name.push('_'); }
+        start_tag("style:style",properties,&|k| matches!(k,"style:name" | "style:family" | "style:display-name"),&mut defs);
+        attr("style:name",&name,&mut defs);
+        attr("style:family","table",&mut defs);
+        defs.push('>');
+        let mut props = Reader::new(body);
+        let mut rest = 0;
+        while let Some(part) = props.next()? {
+            let Ev::Start { name:"style:table-properties",attrs,empty } = part else {continue};
+            let start = attrs.as_ptr() as usize - body.as_ptr() as usize - "<style:table-properties".len();
+            defs.push_str(&body[..start]);
+            start_tag("style:table-properties",attrs,&|key| key=="table:display",&mut defs);
+            attr("table:display",if tab.tab_hidden { "false" } else { "true" }, &mut defs);
+            defs.push_str(if empty { "/>" } else { ">" });
+            rest = props.pos();
+            break;
+        }
+        if rest==0 {
+            defs.push_str("<style:table-properties");
+            attr("table:display",if tab.tab_hidden { "false" } else { "true" }, &mut defs);
+            defs.push_str("/>");
+        }
+        defs.push_str(&body[rest..]);
+        defs.push_str("</style:style>");
+        let start = attrs.as_ptr() as usize - xml.as_ptr() as usize - "<table:table".len();
+        output.push_str(&xml[copied..start]);
+        start_tag("table:table",attrs,&|key| key=="table:style-name",&mut output);
+        attr("table:style-name",&name,&mut output);
+        output.push_str(if empty { "/>" } else { ">" });
+        copied = end;
+    }
+    if index < wb.sheets.len() { return Err("Sheet layout changed during save.".into()); }
+    output.push_str(&xml[copied..]);
+    add_automatic_styles(&mut output,&defs);
+    Ok(output)
 }
 
 fn resized_row_style(name: &str, pixels: u32, template: Option<(&str, &str)>, out: &mut String) -> Result<(), String> {
@@ -3052,7 +3133,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
     let outlines = row_outline_edges(&xml, wb)?;
     let templates = if wb.heights.is_empty() { HashMap::new() } else {
         let before_body = xml.find("<office:body").unwrap_or(xml.len());
-        row_style_templates(&[style_xml, &xml[..before_body]])?
+        style_templates(&[style_xml, &xml[..before_body]], "table-row")?
     };
     let mut prefix = String::from("ow_height_");
     while xml.contains(&prefix) {
@@ -3352,6 +3433,7 @@ pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let charts = inserted_charts(wb)?;
     let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
+    let content = apply_tab_styles(content,"",wb,true)?;
     let content = insert_captures(content,wb)?;
     let settings = frozen_view_settings(wb);
     Ok(package_with_charts(&content, &charts, settings.as_deref(), &named_formats(wb), Some(wb), template))
@@ -5456,6 +5538,10 @@ fn add_cell_formats(out: &mut String, wb: &Workbook) {
     if active.is_empty() { return; }
     let mut defs = String::new();
     for xml in active.values() { defs.push_str(xml.split('\x1f').next().unwrap_or_default()); }
+    add_automatic_styles(out,&defs);
+}
+
+fn add_automatic_styles(out:&mut String, defs:&str) {
     if let Some(i) = out.find("</office:automatic-styles>") {
         out.insert_str(i, &defs);
     } else {
@@ -8579,6 +8665,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
         return Err("No manifest for adding the saved view.".into());
     }
     let new_meta = wb.openoffice_417 && !pkg.names().any(|n| n == "meta.xml");
+    let content = apply_tab_styles(content,styles,wb,false)?;
     let content = insert_captures(content,wb)?;
     let mut patched = Some(content.into_bytes());
     if (!charts.is_empty() || !wb.pictures.is_empty()) && !pkg.names().any(|name| name == "META-INF/manifest.xml") {

@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Hide and show worksheets](calc/README.md#hide-and-show-sheets) while
+  keeping their formulas, values and individual print styles intact.
 - [Capitalize words or sentences](calc/README.md#change-text-case) with
   a preview before applying the change to a range.
 - [Change text case](calc/README.md#change-text-case) in a selection with

@@ -207,6 +207,8 @@ pub struct Sheet {
     pub name: String,
     pub cols: Vec<Column>,
     pub protected: bool,
+    pub tab_hidden: bool,
+    pub(crate) original_tab_hidden: bool,
     pub(crate) unlocked: Vec<Area>,
     pub(crate) scenario: Option<Scenario>,
     pub protection_key: Option<String>,
@@ -226,6 +228,8 @@ impl Sheet {
             cols: Vec::new(),
             hidden: Vec::new(),
             protected: false,
+            tab_hidden: false,
+            original_tab_hidden: false,
             unlocked: Vec::new(),
             scenario: None,
             protection_key: None,
@@ -989,6 +993,7 @@ enum Step {
         ranges: Vec<(u16,Vec<Area>)>,
         removed: Vec<(usize,u32,u32,Cell)>,
     },
+    TabVisibility { sheet: u16, hidden: bool },
     AppendedSheets { first: usize, removed: Vec<Sheet> },
     Capture(Option<Box<Sheet>>),
     Cells(Vec<Change>),
@@ -1174,6 +1179,7 @@ pub(crate) enum PasteRule<'a> {
 }
 
 pub struct Workbook {
+    pub structure_protected: bool,
     pub openoffice_417: bool,
     // (grid lines, zero values). Retain imported defaults separately for undo.
     pub display_options: (bool, bool),
@@ -1335,6 +1341,7 @@ impl Workbook {
             volatile: BTreeSet::new(),
             now: 0.0,
             openoffice_417: false,
+            structure_protected: false,
             display_options: (true, true),
             display_edit: None,
             captures: Vec::new(),
@@ -1673,6 +1680,7 @@ impl Workbook {
     }
 
     pub fn rename_sheet(&mut self, sheet:u16, name:&str) -> Result<usize,String> {
+        if self.structure_protected { return Err("The workbook structure is protected.".into()); }
         self.check_editable(sheet,0,0)?;
         let name = name.trim();
         Self::validate_sheet_name(name)?;
@@ -1729,9 +1737,31 @@ impl Workbook {
         Ok(self.sheets.len() as u16 - 1)
     }
 
+    pub fn set_tab_hidden(&mut self, sheet: u16, hidden: bool) -> Result<usize, String> {
+        if self.structure_protected {
+            return Err("The workbook structure is protected.".into());
+        }
+        let tab = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
+        if tab.scenario.is_some() {
+            return Err("Use the scenario controls to change scenarios.".into());
+        }
+        if tab.tab_hidden == hidden { return Ok(0); }
+        if hidden && !self.sheets.iter().enumerate().any(|(index, sh)| {
+            index != sheet as usize && !sh.tab_hidden && sh.scenario.is_none()
+        }) {
+            return Err("Keep at least one worksheet visible.".into());
+        }
+        self.undo.push(Step::TabVisibility { sheet, hidden: tab.tab_hidden });
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        self.sheets[sheet as usize].tab_hidden = hidden;
+        Ok(1)
+    }
+
     // Only user-initiated appends belong in history. Importers use add_sheet
     // or add_default_sheet directly while constructing the original document.
     pub fn append_blank_sheets(&mut self, count: usize, name: &str) -> Result<usize, String> {
+        if self.structure_protected { return Err("The workbook structure is protected.".into()); }
         let first = self.sheets.len();
         let name = name.trim();
         if count == 0 || count > MAX_SHEETS.saturating_sub(first + self.captures.len()) {
@@ -4231,6 +4261,10 @@ impl Workbook {
             }
             Step::ScenarioPositions { op, ranges, removed } => {
                 (self.move_scenario_positions(op.inverse(), ranges, removed),0)
+            }
+            Step::TabVisibility { sheet, hidden } => {
+                let previous = std::mem::replace(&mut self.sheets[sheet as usize].tab_hidden, hidden);
+                (Step::TabVisibility { sheet, hidden: previous }, 0)
             }
             Step::AppendedSheets { first, removed } => {
                 let inverse = if removed.is_empty() {
