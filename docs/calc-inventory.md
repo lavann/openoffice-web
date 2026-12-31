@@ -113,7 +113,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | Structure | Set or remove an RGB tab colour on an ODS worksheet | `index.html#tabColour` | `SetTabBgColor` |
 | M | Structure | Sheet management, appearance, visibility and selection | — | `InsertSheetFromFile` `Move` `Remove` `SheetRightToLeft` |
 | P | Structure | Clear row or column outlines separately. Column header containers remain guarded. | `index.html#clearRowOutlines` | `ClearOutline` |
-| P | Structure | Create nested row groups from trailing summary formulas. Column groups and non-adjacent inputs excluded. | `index.html#autoOutlineRows` | `AutoOutline` |
+| P | Structure | Group rows or columns from trailing summaries. Non-adjacent inputs and preceding formulas excluded. | `index.html#autoOutlineRows` | `AutoOutline` |
 | P | Data | Delimited and fixed-width text with per-field choices. Locale-specific date detection remains open | `index.html#splitColumn` | `TextToColumns` |
 | P | Entry | Choose existing text with Alt+Down. Ctrl+D retains Fill down. Restricted ranges excluded | `index.html#columnChoices` | `DataSelect` |
 | P | Entry | Suggest column labels in blank grid cells. Matching order and international input still need comparison. | `app.js#completeLabel` | `AutoComplete` |

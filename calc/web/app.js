@@ -10136,6 +10136,12 @@
     $('columnOutlineSelection').textContent='Selected '+(c1===c2?'column '+colName(c1):'columns '+colName(c1)+'–'+colName(c2))+'.';
     $('clearColumnOutlines').onclick=()=>change(()=>call('wb_remove_column_outline',owner,0,1),
       'Cleared column outlines.',()=>$('groupColumns'));
+    $('autoOutlineColumns').disabled=locked;
+    $('autoOutlineColumns').onclick=()=>{
+      const {r1,r2}=box();
+      return change(()=>call('wb_auto_outline_columns',owner,r1,c1,r2,c2),
+        'Outlined the summary columns.',()=>$('autoOutlineColumns'));
+    };
     $('groupColumns').disabled=locked;
     $('groupColumns').onclick=()=>change(()=>call('wb_group_columns',owner,c1,c2+1),
       'Grouped the selected columns.',()=>$('groupColumns'));
