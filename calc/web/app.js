@@ -2250,7 +2250,69 @@
     // A new control may already have received the next keystroke.
     if (document.activeElement === document.body) scroller.focus();
   };
-  $('rangeNames').onclick = openNames;
+  function insertWorkbookName() {
+    if (cellLocked()) return say('This cell is protected. Choose an unlocked input.', true);
+    const dialog = $('insertNameDialog'), search = $('insertNameSearch'), list = $('insertNameList');
+    const fromEditor = editing, input = editor.hidden ? fbar : editor;
+    if (fromEditor && input.readOnly) return;
+    const text = fromEditor ? input.value : '';
+    const left = fromEditor ? input.selectionStart : 0, right = fromEditor ? input.selectionEnd : 0;
+    const nested = text.startsWith('=') && left > 0;
+    const owner = sheet, version = documentVersion, source = sel.r, column = sel.c;
+    const names = (info.namedRanges || []).filter(([name]) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)).sort((a,b) => a[0].localeCompare(b[0]));
+    const preview = () => {
+      const range = info.namedRangeIndex.get(list.value.toUpperCase());
+      $('insertNameApply').disabled = !range;
+      $('insertNamePreview').textContent = range
+        ? traceAddress([range.source,range.r,range.c,range.r+range.height-1,range.c+range.width-1])
+        : names.length ? 'No matching names.' : 'Define a range name first.';
+    };
+    const filter = () => {
+      const query = search.value.toUpperCase();
+      const matches = names.filter(([name]) => name.toUpperCase().includes(query));
+      // Prefer the exact name, then a prefix, before an interior match.
+      const rank = ([name]) => name.toUpperCase() === query ? 0 : name.toUpperCase().startsWith(query) ? 1 : 2;
+      if (query) matches.sort((a,b) => rank(a) - rank(b));
+      const options = document.createDocumentFragment();
+      for (const [name] of matches) options.append(new Option(name,name));
+      list.replaceChildren(options);
+      list.selectedIndex = list.options.length ? 0 : -1;
+      preview();
+    };
+    search.value = '';
+    search.oninput = filter;
+    search.onkeydown = e => {
+      if (e.key === 'ArrowDown' && list.options.length) { e.preventDefault(); list.focus(); }
+    };
+    list.onchange = preview;
+    list.ondblclick = () => { if (list.value) $('insertNameForm').requestSubmit(); };
+    $('insertNameCancel').onclick = () => dialog.close('cancel');
+    $('insertNameForm').onsubmit = event => {
+      event.preventDefault();
+      if (list.value) dialog.close('insert');
+    };
+    dialog.returnValue = 'cancel';
+    dialog.onclose = () => {
+      if (owner !== sheet || version !== documentVersion || sel.r !== source || sel.c !== column) return;
+      if (dialog.returnValue !== 'insert' || !list.value) {
+        if (fromEditor) {input.focus(); input.setSelectionRange(left,right);}
+        else scroller.focus();
+        return;
+      }
+      const prefix = nested ? text.slice(0,left) : '=';
+      const suffix = nested ? text.slice(right) : '';
+      const first = prefix + list.value;
+      draftFormula(first + suffix, first.length);
+    };
+    filter();
+    dialog.showModal();
+    search.focus();
+  }
+  $('rangeNames').onclick = () => editing ? insertWorkbookName() : openNames();
+  $('insertName').onclick = () => {
+    rangeDialog.close();
+    insertWorkbookName();
+  };
   rangeChoice.onchange = selectRangeName;
   $('rangeClose').onclick = () => rangeDialog.close();
   rangeDialog.onclose = () => {
@@ -2515,6 +2577,12 @@
   }
 
   function editKey(e) {
+    if (e.key === 'F3' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      insertWorkbookName();
+      return;
+    }
     if (e.key === 'F4' && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       e.stopPropagation();

@@ -908,6 +908,18 @@
     <footer><button type="button" id="renameCancel">Cancel</button><button id="renameApply" class="primary">Rename</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="insertNameDialog" aria-labelledby="insertNameTitle">
+  <form id="insertNameForm">
+    <h2 id="insertNameTitle">Insert name</h2>
+    <label>Search names
+      <input type="search" id="insertNameSearch" autocomplete="off" placeholder="Filter workbook names">
+    </label>
+    <label>Workbook names<select id="insertNameList" size="7"></select></label>
+    <p id="insertNamePreview" role="status"></p>
+    <footer><button type="button" id="insertNameCancel">Cancel</button>
+      <button id="insertNameApply" class="primary" type="submit">Insert</button></footer>
+  </form>
+</dialog>
 <dialog class="author" id="headingDialog" aria-labelledby="headingTitle">
   <form id="headingForm">
     <h2 id="headingTitle">Create names from headings</h2>
@@ -932,7 +944,8 @@
 <dialog id="rangeDialog" class="author" aria-labelledby="rangeTitle">
   <form id="rangeForm">
     <h2 id="rangeTitle">Named ranges</h2>
-    <div class="nameActions"><button id="fromHeadings" type="button">Create from headings…</button></div>
+    <div class="nameActions"><button id="insertName" type="button">Insert name…</button>
+      <button id="fromHeadings" type="button">Create from headings…</button></div>
     <label>Workbook names<select id="rangeChoice"></select></label>
     <label>Name<input id="rangeLabel" maxlength="255" placeholder="Sales" required autocomplete="off"></label>
     <label>Worksheet<select id="rangeSheet"></select></label>
