@@ -841,7 +841,13 @@ pub(crate) struct PivotGrandTotals {
     pub right: bool,
 }
 
-pub(crate) type PivotMemberEdits = Vec<(u64, Vec<(String, &'static str)>)>;
+#[derive(Clone, Copy)]
+pub(crate) struct PivotLimit {
+    pub highest: bool,
+    pub count: u32,
+    pub measure: u64,
+}
+pub(crate) type PivotMemberEdits = Vec<(u64, Vec<(String, &'static str)>, Option<PivotLimit>)>;
 
 // Row and column axes, then the ordered list of calculations at each level.
 pub(crate) type PivotSubtotals = [Vec<Vec<&'static str>>; 2];
@@ -4368,7 +4374,8 @@ impl Workbook {
         if self.resized_pivots.values().flat_map(|pivot| pivot.fields.into_iter().flatten()
             .chain(pivot.secondary_fields.into_iter().flatten().flatten())
             .chain(pivot.measure_bases.iter().flatten().copied())
-            .chain(pivot.member_edits.iter().map(|(key,_)|*key))
+            .chain(pivot.member_edits.iter().map(|(key,_,_)|*key))
+            .chain(pivot.member_edits.iter().filter_map(|(_,_,limit)|limit.map(|v|v.measure)))
             .chain(pivot.axis_fields.iter().flatten().flatten().copied())
             .chain(pivot.measures.iter().flat_map(|(_,items)|items.iter().map(|&(key,_)|key)))
             .chain(pivot.page_fields.iter().flatten().filter_map(|page|page.field))
@@ -4561,7 +4568,10 @@ impl Workbook {
             for key in edit.measure_bases.iter_mut().flatten() {
                 *key=op.key(*key).expect("pivot header removal was checked");
             }
-            for (key,_) in &mut edit.member_edits {
+            for (key,_,limit) in &mut edit.member_edits {
+                if let Some(entry)=limit {
+                    entry.measure=op.key(entry.measure).expect("pivot heading removal was checked");
+                }
                 *key=op.key(*key).expect("pivot header removal was checked");
             }
             for key in edit.axis_fields.iter_mut().flatten().flatten() {
