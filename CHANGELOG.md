@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Colour sheet tabs](calc/README.md#colour-a-sheet-tab) and keep their
+  colours in ODS files, including on hidden worksheets.
 - [Hide and show worksheets](calc/README.md#hide-and-show-sheets) while
   keeping their formulas, values and individual print styles intact.
 - [Capitalize words or sentences](calc/README.md#change-text-case) with

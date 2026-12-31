@@ -356,12 +356,30 @@
     });
     choice.value=String(sheet);
     choice.onchange=()=>{
-      const hidden=info.sheets[Number(choice.value)].hiddenTab;
+      const item=info.sheets[Number(choice.value)], hidden=item.hiddenTab;
+      $('tabColour').value=item.tabColor || '#196247';
+      $('colourReset').disabled=!item.tabColor;
       apply.textContent=hidden?'Show sheet':'Hide sheet';
       apply.disabled=!hidden && info.sheets.filter(visibleTab).length===1;
       issue.textContent=apply.disabled?'Keep at least one worksheet visible.':'';
     };
     choice.onchange();
+    async function setTabColour(value) {
+      const index=Number(choice.value), name=info.sheets[index].name;
+      if (version!==documentVersion || !dialog.open) return;
+      $('tabColours').disabled=true;
+      try {
+        const result=await call('wb_tab_color',index,value);
+        if (version!==documentVersion) return;
+        if (result.result<0) { issue.textContent=result.text; return; }
+        dialog.close();
+        await refresh();
+        scroller.focus();
+        say((value<0?'Removed tab colour from ':'Set tab colour for ')+name+'.');
+      } finally { $('tabColours').disabled=false; }
+    }
+    $('colourApply').onclick=()=>setTabColour(parseInt($('tabColour').value.slice(1),16));
+    $('colourReset').onclick=()=>setTabColour(-1);
     $('tabsCancel').onclick=()=>dialog.close();
     $('tabsForm').onsubmit=async event=>{
       event.preventDefault();
@@ -626,7 +644,7 @@
       sel={r:0,c:0,r2:0,c2:0};
       zoomSheet(100,false);
     }
-    $('manageTabs').hidden=info.sheets.filter(item=>!item.scenario).length<2;
+    $('manageTabs').hidden=false;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
@@ -655,6 +673,12 @@
         b.setAttribute('aria-current', 'page');
       }
       b.title = 'Double-click to rename ' + s.name;
+      if (s.tabColor) {
+        b.classList.add('coloured-tab');
+        b.style.setProperty('--tab-colour',s.tabColor);
+        b.title+=' · Tab colour '+s.tabColor;
+        b.setAttribute('aria-description','Tab colour '+s.tabColor);
+      }
       b.addEventListener('dblclick', () => renameSheet(i));
       b.addEventListener('keydown', event => {
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
