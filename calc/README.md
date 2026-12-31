@@ -409,6 +409,15 @@ resolved dynamic ranges. It reports when there are more than 128 links.
 Arrows connect visible cells on the current worksheet. Unresolved external
 references and arbitrary chains are outside this view.
 
+## Calculate probabilities for a range
+
+Enter 1, 2, 3 and 4 in A1:A4. In C1 enter `=CHIDIST(A1:A4;2)`
+and press **Ctrl+Shift+Enter**. C1:C4 shows the right-tail probabilities
+for two degrees of freedom. Change A2 to 4 and the second probability
+changes from about 0.368 to 0.135. Use `=CHIINV(C1:C4;2)` in E1
+with the same shortcut to recover the input values. Keep both output
+ranges clear. See [supported distributions](../docs/calc-compatibility.md#native-arrays).
+
 ## Check each number in an array
 
 Enter `=ISEVEN(A1:A4)` in a blank cell and press **Ctrl+Shift+Enter**.

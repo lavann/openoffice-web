@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Calculate probabilities for a range](calc/README.md#calculate-probabilities-for-a-range)
+  with ten distribution and inverse functions in live array formulas.
 - [Join text across matching rows](calc/README.md#join-text-across-matching-rows)
   with CONCATENATE in an array, including separators and nested text operations.
 - [Forecast several points from one series](calc/README.md#forecast-several-points-from-one-series)

@@ -7462,3 +7462,22 @@ fn address_uses_r1c1_offsets_and_escapes_sheet_names() {
     set(&mut saved,"C2","15");
     assert_eq!(show(&saved,"D4"),"15");
 }
+
+#[test]
+fn distribution_arrays_reuse_scalar_rules_and_report_member_errors() {
+    let mut wb = Workbook::new();
+    for (cell, value) in [("A1","1"),("A2","2"),("A3","3"),("B1","2"),("B2","0"),("B3","4")] {
+        set(&mut wb, cell, value);
+    }
+    wb.fill_matrix(0, 0, 2, "=CHIDIST(A1:A3;B1:B3)").unwrap();
+    assert_eq!(show(&wb, "C2"), "Err:502");
+    assert!(matches!(wb.value_at(0, 2, 2), Value::Num(_)));
+    set(&mut wb, "B2", "2");
+    assert!(matches!(wb.value_at(0, 1, 2), Value::Num(p) if (p - (-1.0_f64).exp()).abs() < 1e-10));
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "C2"), "Err:502");
+    wb.redo().unwrap();
+    let mut reopened = ods::load(&ods::save(&wb)).unwrap().wb;
+    set(&mut reopened, "A2", "4");
+    assert!(matches!(reopened.value_at(0, 1, 2), Value::Num(p) if (p - (-2.0_f64).exp()).abs() < 1e-10));
+}
