@@ -200,6 +200,63 @@ function analysisFilter(clauses, join, sizes) {
 
 const filterRowKey = row => JSON.stringify(row.map(cell => cell.text));
 
+async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,isCurrent) {
+  const panel=$('pivotDetails'), data=$('detailRows'), description=$('detailStatus');
+  const chosen=detail.columns[index];
+  const records=[];
+  let current=0, count=0;
+  const limit=Math.max(1,Math.floor(1000000/Math.max(1,headings.length)));
+  const draw = () => {
+    data.replaceChildren();
+    const header=data.insertRow();
+    for (const label of headings) {
+      const cell=document.createElement('th');
+      cell.textContent=label;
+      header.append(cell);
+    }
+    for (const fields of records.slice(current,current+100)) {
+      const tr=data.insertRow();
+      for (const field of fields) tr.insertCell().textContent=field.text;
+    }
+    $('detailPrev').disabled=current===0;
+    $('detailNext').disabled=current+100>=records.length;
+    description.textContent=count+' source '+(count===1?'row':'rows')+(count ? ' · showing '+(current+1)+'–'+Math.min(current+100,records.length) : '')
+      +(count>records.length?' · filter further to export all matches.':'');
+    $('detailSave').disabled=!count || count>records.length;
+  };
+  $('detailTitle').textContent=title;
+  description.textContent='Reading source rows…';
+  data.replaceChildren();
+  for(const key of ['detailPrev','detailNext','detailSave']) $(key).disabled=true;
+  $('detailPrev').onclick=()=>{current-=100;draw();};
+  $('detailNext').onclick=()=>{current+=100;draw();};
+  $('detailClose').onclick=()=>panel.close();
+  $('detailSave').onclick=async()=>{
+    const encode=text=>'t'+text.replace(/[\r\n\t\f]/g,' ');
+    const lines=[headings.map(encode).join('\t')];
+    for (const row of records) lines.push(row.map(c=>c.number===null ? encode(c.text) : 'n'+c.number).join('\t'));
+    try { await saveOds(lines.join('\n')); }
+    catch(error) { description.textContent=error.message; }
+  };
+  panel.onclose=()=>{records.length=0;data.replaceChildren();};
+  panel.showModal();
+  let scanned=0;
+  for await (const row of readRows(detail.fullText)) {
+    if (!isCurrent() || !panel.open) return;
+    if (++scanned%4096===0) await new Promise(requestAnimationFrame);
+    if (!detail.matches(row)) continue;
+    if (!detail.preselected) {
+      const key = detail.axes ? pivotPartsKey(detail.axes.rows.map(i=>row[i])) : row[detail.group].text;
+      const category = detail.axes ? pivotPartsKey(detail.axes.columns.map(i=>row[i])) : row[detail.pivot].text;
+      if (detail.rows && !detail.rows.has(key)) continue;
+      if (chosen && !chosen.has(category)) continue;
+    }
+    count++;
+    if (count<=limit) records.push(row);
+  }
+  if (isCurrent() && panel.open) draw();
+}
+
 function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
@@ -376,60 +433,9 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   let detailsFor = null;
   // Re-read just the contributing records on demand. Avoid retaining a second
   // copy of the input table while grouping a large worksheet.
-  async function drillInto(detail, index, title) {
-    const panel=$('pivotDetails'), data=$('detailRows'), description=$('detailStatus');
+  function drillInto(detail,index,title) {
     const run=generation;
-    const chosen=detail.columns[index];
-    const records=[];
-    let current=0, count=0;
-    const limit=Math.max(1,Math.floor(1000000/Math.max(1,headings.length)));
-    const draw = () => {
-      data.replaceChildren();
-      const header=data.insertRow();
-      for (const label of headings) {
-        const cell=document.createElement('th');
-        cell.textContent=label;
-        header.append(cell);
-      }
-      for (const fields of records.slice(current,current+100)) {
-        const tr=data.insertRow();
-        for (const field of fields) tr.insertCell().textContent=field.text;
-      }
-      $('detailPrev').disabled=current===0;
-      $('detailNext').disabled=current+100>=records.length;
-      description.textContent=count+' source '+(count===1?'row':'rows')+(count ? ' · showing '+(current+1)+'–'+Math.min(current+100,records.length) : '')
-        +(count>records.length?' · filter further to export all matches.':'');
-      $('detailSave').disabled=!count || count>records.length;
-    };
-    $('detailTitle').textContent=title;
-    description.textContent='Reading source rows…';
-    data.replaceChildren();
-    for(const key of ['detailPrev','detailNext','detailSave']) $(key).disabled=true;
-    $('detailPrev').onclick=()=>{current-=100;draw();};
-    $('detailNext').onclick=()=>{current+=100;draw();};
-    $('detailClose').onclick=()=>panel.close();
-    $('detailSave').onclick=async()=>{
-      const encode=text=>'t'+text.replace(/[\r\n\t\f]/g,' ');
-      const lines=[headings.map(encode).join('\t')];
-      for (const row of records) lines.push(row.map(c=>c.number===null ? encode(c.text) : 'n'+c.number).join('\t'));
-      try { await saveOds(lines.join('\n')); }
-      catch(error) { description.textContent=error.message; }
-    };
-    panel.onclose=()=>{records.length=0;data.replaceChildren();};
-    panel.showModal();
-    let scanned=0;
-    for await (const row of readRows(detail.fullText)) {
-      if (run!==generation || !panel.open) return;
-      if (++scanned%4096===0) await new Promise(requestAnimationFrame);
-      if (!detail.matches(row)) continue;
-      const key = detail.axes ? pivotPartsKey(detail.axes.rows.map(i=>row[i])) : row[detail.group].text;
-      const category = detail.axes ? pivotPartsKey(detail.axes.columns.map(i=>row[i])) : row[detail.pivot].text;
-      if (detail.rows && !detail.rows.has(key)) continue;
-      if (chosen && !chosen.has(category)) continue;
-      count++;
-      if (count<=limit) records.push(row);
-    }
-    if (run===generation && panel.open) draw();
+    return showPivotRecords(headings,readRows,$,saveOds,detail,index,title,()=>run===generation);
   }
 
   function render() {

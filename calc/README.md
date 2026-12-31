@@ -622,6 +622,14 @@ whole worksheet and save with it. One **Undo** restores the previous widths.
 
 ## Inspect a pivot total
 
+For a saved two-axis report, select a populated result and choose
+**Pivots → Source rows**. This includes group subtotals and grand totals.
+Page fields apply together. Before showing records Calc compares the
+current grouping with the worksheet. If a source edit changed the report,
+refresh it first. Layouts that do not match the calculated grid are
+excluded. The source list shows all records matching the group, including
+records with blank measure values.
+
 In **Analyse**, choose a row group, pivot column and value field. Select
 an underlined amount to inspect the underlying records in source order.
 Active filters and page selections apply. Choose **Save details as ODS** for
