@@ -2509,6 +2509,22 @@ pub extern "C" fn wb_formula_links(sheet: u32, row: u32, col: u32, downstream: u
 }
 
 #[no_mangle]
+pub extern "C" fn wb_column_choices(sheet:u32,row:u32,col:u32)->i32 {
+    count_or_error(WB.with(|w| {
+        let wb=w.borrow();
+        let values=wb.column_choices(sheet.min(u16::MAX as u32) as u16,row,col)?;
+        let mut json=String::from("[");
+        for (i,value) in values.iter().enumerate() {
+            if i>0 { json.push(','); }
+            json_string(value,&mut json);
+        }
+        json.push(']');
+        out(json.into_bytes());
+        Ok(values.len())
+    }))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_input(sheet: u32, row: u32, col: u32) {
     out(WB.with(|w| w.borrow().input_text(sheet as u16, row, col)).into_bytes());
 }

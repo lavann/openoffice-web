@@ -1380,6 +1380,20 @@ leave existing values alone, including those outside the current rule.
 Validated transfers support up to 100,000 cells.
 Copy text with embedded tabs or newlines individually.
 
+## Choose text already in a column
+
+Select a single blank cell and choose **List** beside the formula bar
+or press **Alt+Down**. Filter the existing text, press Down to focus
+the list and Enter to use an entry. The list includes distinct
+single-line text in the same column. It leaves out numbers, formulas
+and other columns. A label like **=2+2** remains text.
+
+The list is available on unprotected sheets outside merged cells,
+arrays and validation rules. Existing validation and pivot actions take
+priority. The limit is 10,000 distinct labels and 4 MiB of text.
+OpenOffice uses Ctrl+D for a selection list. Here Ctrl+D keeps its
+existing Fill down behaviour.
+
 ## Choose an allowed value
 
 On a cell with a visible validation list, select **Values** beside the

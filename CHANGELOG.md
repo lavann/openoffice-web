@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Pick text from the current column](calc/README.md#choose-text-already-in-a-column)
+  with Alt+Down in a blank cell, with search and one-step undo.
 - [Choose which fields to keep](calc/README.md#choose-field-types) when
   splitting text. Preserve identifiers as text and keep amounts numeric.
 - [Split fixed-width text](calc/README.md#fixed-width) at character
