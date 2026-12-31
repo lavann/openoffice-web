@@ -3365,6 +3365,7 @@ impl Workbook {
         trial.null_date = self.null_date;
         trial.names = self.names.clone();
         trial.name_index = self.name_index.clone();
+        trial.scoped_names = self.scoped_names.clone();
         trial.name_last_sheet = self.name_last_sheet.clone();
         trial.unsupported_names = self.unsupported_names.clone();
         trial.grid_filters = self.grid_filters.clone();
@@ -5847,6 +5848,19 @@ impl Workbook {
         }
     }
 
+    fn follow_names(&mut self, mut names: Vec<(String, Area, bool)>) {
+        if !names.is_empty() {
+            self.swap_shifted_names(&mut names);
+            if self.tracking { self.shift_history.push(Step::ShiftNames(names)); }
+            self.rebuild_deps();
+            // A moved or resized name can change a result even when no
+            // previously populated cell in the shifted strip was read.
+            for (id,fc) in self.formulas.iter_mut().enumerate() {
+                if fc.live && fc.state==CLEAN { fc.state=DIRTY; self.dirty.push(id as u32); }
+            }
+        }
+    }
+
     fn swap_shifted_names(&mut self, changes:&mut [(String,Area,bool)]) {
         for (key,area,edited) in changes {
             let previous = self.edited_names.contains(key);
@@ -6138,16 +6152,7 @@ impl Workbook {
             formula::rewrite(expr,&mut |a,b|follow(sheet,a,b)).unwrap_or_else(||expr.clone())
         });
         self.restyle_block(sheet,r1,c1,width,&styles);
-        if !names.is_empty() {
-            self.swap_shifted_names(&mut names);
-            if self.tracking { self.shift_history.push(Step::ShiftNames(names)); }
-            self.rebuild_deps();
-            // A moved or resized name can change a result even when no
-            // previously populated cell in the shifted strip was read.
-            for (id,fc) in self.formulas.iter_mut().enumerate() {
-                if fc.live && fc.state==CLEAN { fc.state=DIRTY; self.dirty.push(id as u32); }
-            }
-        }
+        self.follow_names(names);
         let previous = (!array_moves.is_empty()).then(|| self.native_arrays.clone());
         // Reverse index order keeps the unprocessed positions valid.
         for (index, next) in array_moves.into_iter().rev() {
@@ -6217,6 +6222,25 @@ impl Workbook {
             r2: (row + (src.r2 - src.r1)).min(MAX_ROW - 1),
             c2: (col + (src.c2 - src.c1)).min(MAX_COL - 1),
         };
+        // Only complete workbook rectangles follow a cut. A name that also
+        // covers cells outside the source continues to point at its old area.
+        let mut names = Vec::new();
+        for (label, a) in &self.names {
+            if a.sheet != src.sheet || !src.contains(a.r1,a.c1) || !src.contains(a.r2,a.c2) {
+                continue;
+            }
+            let key = label.to_uppercase();
+            if self.scoped_names.contains(&key) || self.name_last_sheet.contains_key(&key) {
+                return Err(format!("This move crosses a scoped or multi-sheet name: {label}."));
+            }
+            let to_row = |r: u32| visible.map_or(row + (r-src.r1), |indices| indices[(r-src.r1) as usize]);
+            let (r1, r2) = (to_row(a.r1), to_row(a.r2));
+            if r2-r1 != a.r2-a.r1 {
+                return Err(format!("The move would split named range {label} across filtered rows."));
+            }
+            let next = Area { sheet: target, r1, r2, c1: col+(a.c1-src.c1), c2: col+(a.c2-src.c1) };
+            names.push((key, next, true));
+        }
         // A matrix travels as a unit. Do not turn a partial selection into
         // independently editable INDEX expressions or overwrite another array.
         let mut arrays = Vec::new();
@@ -6296,6 +6320,7 @@ impl Workbook {
                 self.restyle_block(target,r,col,width,styles);
             }
         } else {self.restyle_block(target, row, col, width, &origins);}
+        self.follow_names(names);
         let previous = (!arrays.is_empty()).then(|| self.native_arrays.clone());
         for (index, next) in arrays {
             self.native_arrays[index].area = next;

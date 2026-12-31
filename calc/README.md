@@ -274,6 +274,13 @@ and choose **Shift cells** to move neighbouring cells up or left.
 A formula that points only to deleted cells shows `#REF!`.
 **Undo** restores the array, its linked formulas and the cells that moved.
 
+## Move named ranges with Cut
+
+If you cut a block that contains a whole workbook name, the name
+follows the data. Formulas that refer to the name recalculate when the
+new cells change. A larger named range that only partly overlaps the cut
+keeps its old coordinates. Moving a blank named block works too.
+
 ## Shift an entire array formula
 
 Use **Shift cells** to insert space above a complete array or to its left.

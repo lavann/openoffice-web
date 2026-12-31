@@ -7788,3 +7788,53 @@ fn a_matrix_ending_at_the_sheet_limit_keeps_its_height_when_rows_above_are_delet
     set(&mut wb,"C1048576","15");
     assert_eq!(show(&wb,"C1048576"),"15");
 }
+
+#[test]
+fn cut_moves_contained_names_rebinds_formula_dependants_and_preserves_wider_ranges() {
+    let mut wb = Workbook::new();
+    for (a,v) in [("A1","3"),("A2","5"),("A3","7")] { set(&mut wb,a,v); }
+    for (label,cells) in [("Inputs","A1:A3"),("UnitCost","A2:A2"),("Wider","A1:B3")] {
+        wb.set_range_name(label,Some(ar(cells))).unwrap();
+    }
+    set(&mut wb,"F1","=SUM(Inputs)");
+    set(&mut wb,"F2","=UnitCost*2");
+    set(&mut wb,"F3","=SUM(Wider)");
+    wb.move_range(ar("A1:A3"),1,2).unwrap();
+    assert_eq!(wb.named("inputs"),Some(ar("C2:C4")));
+    assert_eq!(wb.named("UnitCost"),Some(ar("C3:C3")));
+    assert_eq!(wb.named("Wider"),Some(ar("A1:B3")));
+    assert_eq!(show(&wb,"F3"),"0");
+    assert_eq!(show(&wb,"F2"),"10");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"F3"),"15");
+    assert_eq!(wb.named("Inputs"),Some(ar("A1:A3")));
+    wb.redo().unwrap();
+    set(&mut wb,"C3","9");
+    assert_eq!(show(&wb,"F1"),"19");
+    assert_eq!(show(&wb,"F2"),"18");
+    set(&mut wb,"A2","40");
+    assert_eq!(show(&wb,"F2"),"18");
+    assert_eq!(show(&wb,"F3"),"40");
+}
+
+#[test]
+fn moving_a_blank_name_to_a_new_sheet_records_a_future_dependency() {
+    let mut wb = Workbook::new();
+    wb.add_sheet("Future Data").unwrap();
+    wb.set_range_name("Reserve",Some(ar("B4:B5"))).unwrap();
+    set(&mut wb,"F1","=SUM(Reserve)");
+    let original = ods::Original {package:ods::save(&wb),sheets:2};
+    let mut loaded = ods::load(&original.package).unwrap().wb;
+    loaded.move_to_sheet(ar("B4:B5"),1,5,3).unwrap();
+    let mut dest = ar("D6:D7");
+    dest.sheet=1;
+    assert_eq!(loaded.named("Reserve"),Some(dest));
+    loaded.undo().unwrap();
+    assert_eq!(loaded.named("Reserve"),Some(ar("B4:B5")));
+    loaded.redo().unwrap();
+    let content=ods::save_patched(&mut loaded,&original).unwrap();
+    let mut again=ods::load(&content).unwrap().wb;
+    assert_eq!(again.named("Reserve"),Some(dest));
+    again.set_input(1,6,3,"17").unwrap();
+    assert_eq!(show(&again,"F1"),"17");
+}
