@@ -9252,3 +9252,21 @@ fn grouped_entry_does_not_assume_consent_to_an_imported_warning() {
         for sheet in [0,1] {assert_eq!(book.input_text(sheet,0,0),"");}
     }
 }
+
+#[test]
+fn grouped_predicate_sees_the_combined_recalculated_values() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    set(&mut wb,"B1","=Other.A1*2");
+    wb.set_validation(ar("A1:A1"),"is-true-formula(AND([.A1]>0;[.B1]=2*[.A1]))").unwrap();
+    wb.set_group_input(&[0,1],0,0,"6").unwrap();
+    assert_eq!(show(&wb,"B1"),"12");
+    assert!(wb.set_group_input(&[0,1],0,0,"-1").is_err());
+    assert_eq!(show(&wb,"B1"),"12");
+    assert_eq!(wb.input_text(1,0,0),"6");
+    wb.undo().unwrap();
+    for s in 0..2 {assert_eq!(wb.input_text(s,0,0),"");}
+    wb.set_validation(ar("A1:A1"),"is-true-formula(RAND()>0)").unwrap();
+    assert!(wb.set_group_input(&[0,1],0,0,"7").is_err());
+    for s in 0..2 {assert_eq!(wb.input_text(s,0,0),"");}
+}

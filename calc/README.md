@@ -539,6 +539,16 @@ Undo reverses the entire entry at once. For example, if one sheet accepts
 and entering 6 or 4.5 leaves every sheet unchanged. Use a single sheet
 for other rules or for entering formulas into validated cells.
 
+Custom validation formulas also see all the proposed group values
+together. Relative references shift from the saved origin of the rule.
+A formula that compares A2 with the new A2 on another selected sheet
+can therefore see both new values. Use a separate entry for volatile
+formulas or for imported predicates after structural changes. The check
+uses the same 250,000-cell and formula limits as grouped list checks.
+OpenOffice 4.1.17 can reopen a custom predicate as **Any**. For a
+shared document, prefer a native numeric, length or list constraint
+where it expresses the rule.
+
 For a list, enter a choice allowed by **all** selected worksheets. If the
 first list allows North and Blue and the second allows South and Blue,
 typing Blue updates both. Punctuation inside a quoted choice is preserved.

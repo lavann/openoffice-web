@@ -641,6 +641,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
     let mut rd = Reader::new(text);
     let mut pending: Vec<Pending> = Vec::new();
     let mut displayed_number_errors = HashMap::new();
+    let mut validation_bases = HashMap::new();
     let mut names: Vec<(String, String)> = Vec::new();
     let mut sheet: Option<u16> = None;
     let mut row: u32 = 0;
@@ -670,6 +671,9 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                                             wb.saved_list_rules.push(rule.as_ref().into());
                                         }
                                         if let Some(id)=xml::attr(attrs,"table:name").filter(|_|!empty) {
+                                            if let Some(address)=xml::attr(attrs,"table:base-cell-address") {
+                                                validation_bases.insert(id.to_string(),address.into_owned());
+                                            }
                                             let mut definition=ValidationRule::reference(None);
                                             definition.condition=rule.strip_prefix("of:").or_else(||rule.strip_prefix("oooc:"))
                                                 .unwrap_or(rule.as_ref()).to_owned();
@@ -956,6 +960,17 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
     wb.column_outlines.retain(|group|group.start<group.end);
     wb.row_outlines.retain(|group| group.start < group.end);
 
+    // Validation definitions precede the worksheets they reference. Resolve
+    // the saved origin only after the complete sheet list is available.
+    for (id,address) in validation_bases {
+        if let Some((a,b))=formula::parse_odf_address(&address,&|name|wb.sheet_index(name)) {
+            if a==b && a.sheet>=0 && (a.sheet as usize)<wb.sheets.len() {
+                if let Some(rule)=wb.saved_entry_rules.get_mut(&id) {
+                    std::rc::Rc::make_mut(rule).base=Some((a.sheet as u16,a.row,a.col));
+                }
+            }
+        }
+    }
     for (name, addr) in names {
         let area = match formula::parse_odf_address(&addr, &|n| wb.sheet_index(n)) {
             Some((a, b)) if a.sheet >= 0 => {
