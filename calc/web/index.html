@@ -281,7 +281,7 @@
   </div>
   <span class="assistive" id="gridFeedback" role="status" aria-live="polite" aria-atomic="true"></span>
   <span class="assistive" id="cellSpeech" aria-hidden="true"></span>
-  <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F2 edits. Ctrl+Alt+I opens cell details. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
+  <span class="assistive" id="gridHelp">Arrow keys move between cells. Shift and arrows select a range. F8 toggles extended selection. F2 edits. Ctrl+Alt+I opens cell details. F6 moves between the grid, sheet tabs, toolbar and address box.</span>
   <datalist id="allowedValues"></datalist>
   <span id="fillGrip" hidden aria-hidden="true" title="Drag to extend. Hold Ctrl to copy. Escape cancels."></span>
   <input list="allowedValues" id="editor" spellcheck="false" autocomplete="off" aria-label="Cell editor" hidden>
@@ -1912,6 +1912,7 @@
   <span id="manualIndicator" role="status" hidden></span>
   <span id="msg">Loading&hellip;</span>
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
+  <button type="button" id="extendMode" aria-label="Extend selection" title="Extend selection (F8)" aria-pressed="false" aria-keyshortcuts="F8">STD</button>
   <button id="viewOptions" type="button" aria-haspopup="dialog" title="Worksheet display options">View…</button>
   <div id="zoomTools" role="group" aria-label="Sheet zoom">
     <button type="button" id="zoomLess" aria-label="Zoom out" title="Zoom out">−</button>

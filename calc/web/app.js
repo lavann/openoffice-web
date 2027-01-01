@@ -1882,6 +1882,7 @@
       if (r && printBreakBefore(sheet,r,true,changes)) label.push('Manual page break before row '+(r+1));
       if (c && printBreakBefore(sheet,c,false,changes)) label.push('Manual page break before column '+colName(c));
     }
+    if (extendSelection) label.push('Extended selection');
     if (r1 !== r2 || c1 !== c2) label.push('Selected ' + address(r1, c1) + ' through ' + address(r2, c2));
     const report=reportViews.length && reportAt(r,c);
     if (report) {
@@ -2328,6 +2329,28 @@
       prepareCopy().then(data => { if (request === activeRequest) copyCache = data; });
     }
   }
+
+  let extendSelection=false;
+  function setExtendMode(enabled,announce=true) {
+    if (extendSelection && !enabled && announce) {
+      // Keep the rectangle while moving the active corner to its far end.
+      sel={r:sel.r2,c:sel.c2,r2:sel.r,c2:sel.c};
+    }
+    extendSelection=enabled;
+    const button=$('extendMode');
+    button.setAttribute('aria-pressed',String(enabled));
+    button.textContent=enabled?'EXT':'STD';
+    if (announce) {
+      showActive();
+      requestDraw();
+      say(enabled?'Extended selection. Arrows or a click extend the range. F8 returns to standard selection.':'Standard selection.');
+      scroller.focus();
+    }
+  }
+  $('extendMode').onclick=async()=>{
+    await finishEdit();
+    if (!editing) setExtendMode(!extendSelection);
+  };
 
   function select(r, c, extend, reveal) {
     r = clamp(r, 0, MAX_ROW - 1);
@@ -3479,7 +3502,7 @@
     if (at.colHead && at.rowHead) sel = { r: 0, c: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1 };
     else if (at.colHead) sel = { r: 0, c: at.c, r2: MAX_ROW - 1, c2: at.c };
     else if (at.rowHead) sel = { r: at.r, c: 0, r2: at.r, c2: MAX_COL - 1 };
-    else { select(at.r, at.c, e.shiftKey, false); dragging = true; return; }
+    else { select(at.r, at.c, e.shiftKey || extendSelection, false); dragging = true; return; }
     showActive();
     requestDraw();
   });
@@ -3702,6 +3725,11 @@
       inspectCell();
       return;
     }
+    if (!ctrl && !e.altKey && !e.shiftKey && e.key==='F8') {
+      e.preventDefault();
+      if (!e.repeat) setExtendMode(!extendSelection);
+      return;
+    }
     if (ctrl && !e.altKey && !e.shiftKey && e.key === 'F8') {
       e.preventDefault();
       highlightValues=!highlightValues;
@@ -3809,7 +3837,7 @@
     }
     if (ctrl && !e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       e.preventDefault();
-      jumpData(e.key, e.shiftKey);
+      jumpData(e.key, e.shiftKey || extendSelection);
       return;
     }
     if (!e.altKey && ((e.key === ' ' && (e.shiftKey || ctrl)) || (ctrl && e.key.toLowerCase() === 'a'))) {
@@ -3828,7 +3856,8 @@
       });
       return;
     }
-    const r = e.shiftKey ? sel.r2 : sel.r, c = e.shiftKey ? sel.c2 : sel.c;
+    const extend=e.shiftKey || (extendSelection && /^(Arrow|Page|Home|End)/.test(e.key));
+    const r = extend ? sel.r2 : sel.r, c = extend ? sel.c2 : sel.c;
     // Both reference shortcuts are navigation, never a request to clear
     // the selected data. Text editors keep their own Backspace handling.
     if (e.key==='Backspace' && (e.shiftKey || ctrl || e.altKey)) {
@@ -3841,7 +3870,7 @@
       }
       return;
     }
-    const go = (nr, nc) => { e.preventDefault(); select(nr, nc, e.shiftKey, true); };
+    const go = (nr, nc) => { e.preventDefault(); select(nr, nc, extend, true); };
     const merge = mergeAt(r, c);
     const below = merge ? merge.r + merge.down : r + 1;
     const right = merge ? merge.c + merge.across : c + 1;
@@ -4388,6 +4417,7 @@
   async function reset(name) {
     lastSearch = null;
     stopPainting();
+    setExtendMode(false,false);
     sheetViews.clear();
     setBars('both');
     setHeadings(true);
