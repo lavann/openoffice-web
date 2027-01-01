@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Fill number series](calc/README.md#fill-a-number-series) in either direction with a preview of values and cells to clear.
 - Download the [standalone editor](https://office.harten.io/apps/calc/offline/) when browser settings prevent offline installation.
 - [Warn before leaving an edited workbook](calc/README.md#leaving-a-tab-with-unsaved-edits) where supported by the browser.
 - [Enable offline Calc](calc/README.md#use-calc-offline) on this device and open the editor without a connection. Installation is optional.

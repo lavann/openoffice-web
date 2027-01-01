@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-djyvwBlFK66XLbPpQsX3xsodg5iEAyX4KdHby6+ttCc=' 'wasm-unsafe-eval'; style-src 'sha256-7OJtM4koE+bQrTKmM5sT1yWUpJBQni3ugvWS2JxlkIQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-L9nKJo7HfQGVFTSvX9x5KC6fPcYqzDQHL1WI+aDQTes=' 'wasm-unsafe-eval'; style-src 'sha256-WfGjYkUoY/z0kyifIIvFUV4cZ94llKqihlS2hTiTXUs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -113,6 +113,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .fill-actions #fillDown { border-radius: 5px 0 0 5px; padding-inline: 2px; font-size: 12px; }
 .fill-actions #fillDirections { flex: none; border-left: 0; border-radius: 0 5px 5px 0; padding-inline: 5px; }
 #fillDialog { width: min(365px, 94vw); }
+#seriesDialog { width: min(440px, 94vw); }
+#seriesForm > label:not([hidden]) { display: grid; grid-template-columns: 1fr 1.6fr; align-items: center; gap: 8px; margin: 8px 0; }
+#seriesPreview { background: #e8f4ed; color: #164b36; padding: 10px; border-radius: 6px; overflow-wrap: anywhere; }
 .fill-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .fill-choices button { min-height: 36px; }
 #pivots { max-width: 14em; }
@@ -1108,7 +1111,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <div class="tool-row">
         <span class="fill-actions">
           <button id="fillDown" type="button" title="Fill from the first row (Ctrl+D)">Fill down</button>
-          <button id="fillDirections" type="button" aria-label="More fill directions" aria-haspopup="dialog" title="Fill down, up, right or left">▾</button>
+          <button id="fillDirections" type="button" aria-label="More fill directions" aria-haspopup="dialog" title="Fill down, up, right, left or create a series">▾</button>
         </span>
         <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
       </div>
@@ -1501,8 +1504,27 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <button type="button" id="fillForward">↓ Fill down</button>
       <button type="button" id="fillRight">→ Fill right</button>
     </div>
+    <button type="button" id="fillSeries" aria-haspopup="dialog">Fill series…</button>
     <button type="button" id="fillTabsMenu" aria-haspopup="dialog">Fill sheets…</button>
     <footer><button type="submit">Cancel</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="seriesDialog" aria-labelledby="seriesTitle" aria-describedby="seriesRange">
+  <form id="seriesForm">
+    <h2 id="seriesTitle">Fill series</h2>
+    <p id="seriesRange"></p>
+    <label>Direction
+      <select id="seriesDirection">
+        <option value="down">Down</option><option value="up">Up</option>
+        <option value="right">Right</option><option value="left">Left</option>
+      </select>
+    </label>
+    <label>Start value <input type="number" id="seriesStart" step="any" required></label>
+    <label>Increment <input type="number" id="seriesStep" step="any" value="1" required></label>
+    <label>End value <input type="number" id="seriesEnd" step="any" placeholder="Optional"></label>
+    <p id="seriesPreview" role="status"></p>
+    <footer><button type="button" id="seriesCancel">Cancel</button>
+      <button class="primary" type="submit" id="seriesApply">Fill series</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="shiftDialog" aria-labelledby="shiftTitle">
@@ -20094,6 +20116,74 @@ function calcPreviewPdf(container, options={}) {
     if (markedSheets.size>1) fillSelectedSheets();
     else $('selectTabs').click();
   };
+  const seriesDialog=$('seriesDialog');
+  let seriesTarget=null;
+  function seriesValues() {
+    const {count}=seriesTarget;
+    const start=$('seriesStart').valueAsNumber, step=$('seriesStep').valueAsNumber;
+    const end=$('seriesEnd').valueAsNumber;
+    if (!Number.isFinite(start) || !Number.isFinite(step) || !$('seriesEnd').validity.valid)
+      return {error:'Enter a numeric start and increment.'};
+    const values=[];
+    for (let i=0;i<count;i++) {
+      const n=start+i*step;
+      if (i && (step<0 ? n<end : n>end)) break;
+      if (!Number.isFinite(n)) return {error:'The series exceeds the numeric limit.'};
+      values.push(String(n));
+    }
+    return {values};
+  }
+  function previewSeries() {
+    const {values,error}=seriesValues();
+    $('seriesApply').disabled=!!error;
+    const extra=error ? 0 : seriesTarget.count-values.length;
+    $('seriesPreview').textContent=error || (values.slice(0,4).join(', ')+(values.length>4?' …':'')+
+      ' · '+values.length+' to fill'+(extra?' · '+extra+' remaining cells will be cleared.':''));
+  }
+  $('seriesForm').oninput=previewSeries;
+  $('fillSeries').onclick=async()=>{
+    const b=box(), owner=sheet, version=documentVersion, request=activeRequest;
+    fillDialog.close();
+    const vertical=b.c1===b.c2, count=vertical ? b.r2-b.r1+1 : b.c2-b.c1+1;
+    if ((!vertical && b.r1!==b.r2) || count<2 || count>100000)
+      return say('Select 2 to 100,000 cells in one row or column.',true);
+    for (let i=0;i<count;i++) {
+      const r=b.r1+(vertical?i:0), c=b.c1+(vertical?0:i);
+      if (!rowHeight(r) || !W(c) || mergeAt(r,c))
+        return say('Choose visible, unmerged cells for a series.',true);
+    }
+    const current=()=>sheet===owner && version===documentVersion && request===activeRequest && !editing;
+    const {text}=await call('wb_input',owner,b.r1,b.c1);
+    if (!current()) return;
+    seriesTarget={b,owner,count,vertical,current};
+    $('seriesRange').textContent=nameBox.value+' · This replaces the selected cells.';
+    for (const option of $('seriesDirection').options)
+      option.disabled=vertical!==['up','down'].includes(option.value);
+    $('seriesDirection').value=vertical?'down':'right';
+    $('seriesStart').value=text.trim() && Number.isFinite(Number(text))?String(Number(text)):'1';
+    $('seriesStep').value='1';
+    $('seriesEnd').value='';
+    previewSeries();
+    seriesDialog.showModal();
+    $('seriesStart').focus();
+    $('seriesStart').select();
+  };
+  $('seriesCancel').onclick=()=>seriesDialog.close();
+  $('seriesForm').onsubmit=async event=>{
+    event.preventDefault();
+    const {b,owner,count,vertical,current}=seriesTarget;
+    const {values,error}=seriesValues();
+    if (error) return previewSeries();
+    // Calc clears the remainder when the end value is reached.
+    while (values.length<count) values.push('');
+    if (['up','left'].includes($('seriesDirection').value)) values.reverse();
+    const text=values.join(vertical?'\n':'\t');
+    seriesDialog.close();
+    scroller.focus();
+    if (!current() || !await validateTransfer(text,text.split('\n'),b,null,null,null,'Fill') || !current()) return;
+    await run('Filled series',()=>send('wb_paste_exact',enc.encode(text),owner,b.r1,b.c1));
+  };
+
   $('fillDirections').onclick=async()=>{
     await finishEdit();
     if (editing) return;

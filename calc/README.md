@@ -867,6 +867,18 @@ previous contents. A Stop validation failure cancels the entire fill.
 **Fill down** and **Fill right** are also available here. The one-click
 Fill down button, Ctrl+D and Ctrl+R still work.
 
+## Fill a number series
+
+Select 2 to 100,000 visible, unmerged cells in one row or column.
+Use the arrow beside **Fill down** and choose **Fill series**. Enter the
+first value, a positive or negative increment and optionally an end value.
+Choose the direction. The start value goes at the end you fill from.
+
+The preview shows how many values fit. **Any remaining selected cells
+are cleared** when the next value passes the limit. Decimal calculations
+can cross the limit by a small rounding difference. Use Undo to restore
+all previous values together. This writes numbers, without linking them.
+
 ## Drag the fill handle
 
 Drag the small blue square at the lower-right corner of a selection to
