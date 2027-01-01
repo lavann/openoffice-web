@@ -2255,6 +2255,13 @@ change file permissions or sheet protection. **New**, ordinary **Open**
 and dropping a replacement file use the normal editing mode. A failed
 open leaves the existing mode in place.
 
+### Search without editing
+
+Use **Find** or **Ctrl+F** while viewing a read-only workbook. Choose
+**All sheets** to include other visible tabs, or search the current
+selection. **Ctrl+Shift+F** repeats the previous search. Replace controls
+stay hidden until you switch to an editable workbook.
+
 ### Edit a copy
 
 Choose **Edit a copy** in the read-only banner to continue editing
