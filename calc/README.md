@@ -2064,6 +2064,28 @@ indent** change each cell by ten points and switch it to left
 alignment. Indentation stops at zero or 900 points. Undo restores
 the previous settings in one step.
 
+## Filter with a criteria range
+
+Select a table with column headings, choose **Analyse**, and expand
+**Advanced filter from cells**. For example, enter this in E1:G3.
+
+| Region | Amount | Amount |
+| --- | --- | --- |
+| North | >=10 | <=20 |
+| South | <=5 | |
+
+Enter **E1:G3** as the criteria range and choose **Load conditions**.
+The preview includes North amounts from 10 to 20 and South amounts up
+to 5. Check the results and choose **Apply filter to sheet**. Loading
+replaces the conditions in the preview. Until you apply, it leaves
+the worksheet alone.
+
+Use up to eight conditions. Repeat a heading to set multiple limits on
+one column. A blank criterion is ignored. Use literal text or numbers
+with a decimal point. Criteria are read once from a visible, unprotected
+sheet. Reload to pick up later edits. Regular expressions, localised date
+comparisons and live links to the criteria range are outside this route.
+
 ## Search offline help
 
 Press **F1** in the grid or choose **Help** in the Workbook card if your

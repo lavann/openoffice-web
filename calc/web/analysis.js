@@ -297,7 +297,46 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
   }
 }
 
-function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot) {
+// A criteria row is one conjunction. Repeated headings let one column
+// carry both a lower and an upper bound. Validate before replacing a preview.
+function advancedConditions(headings, [labels,...rows]) {
+  const names=headings.map(name=>name?.toLowerCase());
+  const fields=labels.map(label=>{
+    const name=label?.text.toLowerCase();
+    const index=names.indexOf(name);
+    if (!name || index<0 || names.lastIndexOf(name)!==index)
+      throw new Error('Each criteria heading must match exactly one table column.');
+    return index;
+  });
+  const clauses=[], groups=[];
+  for (const row of rows) {
+    const start=clauses.length;
+    row.forEach((cell,i)=>{
+      if (!cell || cell.text==='') return;
+      if (clauses.length>=8) throw new Error('Load no more than eight conditions.');
+      const field=fields[i];
+      if (cell.kind==='n') {
+        clauses.push({field,operator:'=',query:cell.raw});
+        return;
+      }
+      if (cell.kind!=='t' || /[\r\n\t]/.test(cell.text) || new TextEncoder().encode(cell.text).length>4096)
+        throw new Error('Use numbers or short, single-line text conditions.');
+      const [,op='',value]=/^(<=|>=|<>|=|<|>)?(.*)$/.exec(cell.text);
+      if (!value && (op==='=' || op==='<>')) {
+        clauses.push({field,operator:op==='='?'empty':'!empty',query:''});
+      } else if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))) {
+        clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(Number(value))});
+      } else if ((!op || op==='=') && value && !/^[<>=]/.test(value)) {
+        clauses.push({field,operator:'text-equal',query:value});
+      } else throw new Error('Use exact text or compare a number with =, <>, <, <=, > or >=.');
+    });
+    if (clauses.length>start) groups.push(clauses.length-start);
+  }
+  if (!clauses.length) throw new Error('Enter at least one condition under the headings.');
+  return {clauses,groups};
+}
+
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot, readCriteria) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
   const matchCase = $('filterMatchCase');
@@ -394,23 +433,51 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   pivot.value = '-1';
   columns(value);
   value.selectedIndex = headings.length - 1;
-  filter.value = String(filterSeed?.field ?? -1);
-  comparison.value = filterSeed?.operator || 'match';
-  matchCase.checked = !!filterSeed?.caseSensitive;
-  setFilterInput(conditions[0]);
-  query.value = filterSeed?.query ?? '';
-  additional.replaceChildren();
-  join.value = filterSeed?.join || 'and';
-  const boundaries = new Set();
-  let first = 0;
-  for (const size of filterSeed?.groups || []) {
-    first += size;
-    boundaries.add(first);
+  function setConditions(seed) {
+    conditions.length=1;
+    filter.value = String(seed?.field ?? -1);
+    comparison.value = seed?.operator || 'match';
+    matchCase.checked = !!seed?.caseSensitive;
+    setFilterInput(conditions[0]);
+    query.value = seed?.query ?? '';
+    additional.replaceChildren();
+    join.value = seed?.join || 'and';
+    const boundaries = new Set();
+    let first = 0;
+    for (const size of seed?.groups || []) {
+      first += size;
+      boundaries.add(first);
+    }
+    for (const [index, initial] of (seed?.clauses?.slice(1) || []).entries()) {
+      appendCondition(initial, boundaries.has(index + 1));
+    }
+    showFilterConnections();
   }
-  for (const [index, initial] of (filterSeed?.clauses?.slice(1) || []).entries()) {
-    appendCondition(initial, boundaries.has(index + 1));
-  }
-  showFilterConnections();
+  setConditions(filterSeed);
+  const advanced=$('advancedFilter'), address=$('criteriaAddress'), load=$('loadCriteria'), feedback=$('criteriaFeedback');
+  advanced.hidden=!readCriteria;
+  advanced.open=false;
+  address.value=feedback.textContent='';
+  load.disabled=false;
+  address.onkeydown=event=>{
+    if (event.key==='Enter') {event.preventDefault();load.click();}
+  };
+  load.onclick=async()=>{
+    const run=generation, input=address.value.trim();
+    load.disabled=true;
+    feedback.textContent='';
+    try {
+      const {clauses,groups}=await readCriteria(input);
+      if (!dialog.open || run!==generation || address.value.trim()!==input) return;
+      setConditions({...clauses[0],clauses,groups,join:groups.length>1?'groups':'and'});
+      feedback.textContent='Loaded '+clauses.length+(clauses.length===1?' condition.':' conditions.')+' Reload after editing the criteria cells.';
+      update();
+    } catch (error) {
+      if (dialog.open && run===generation) feedback.textContent=error.message;
+    } finally {
+      load.disabled=false;
+    }
+  };
   operation.selectedIndex = 0;
   $('analysisTitle').textContent = preset ? 'Refreshed pivot · ' + preset.name : 'Analyse selection';
   if (preset) {

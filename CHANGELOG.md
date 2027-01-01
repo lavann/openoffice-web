@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Load filter conditions from a worksheet range](calc/README.md#filter-with-a-criteria-range) and preview alternative groups.
 - [Search offline help](calc/README.md#search-offline-help) for worksheet tasks and shortcuts with F1.
 - [Repeat a format](calc/README.md#repeat-a-format) on the next selection with Ctrl+Shift+Y.
 - [Extend a worksheet selection](calc/README.md#extend-a-selection-with-f8) with F8 or the status bar.
