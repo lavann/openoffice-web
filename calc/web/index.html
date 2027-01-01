@@ -20,6 +20,7 @@
       <div class="tool-row">
         <button id="new" type="button">New</button>
         <button id="open" type="button">Open&hellip;</button>
+        <button id="documentProperties" type="button" aria-haspopup="dialog">Properties…</button>
         <button id="findCells" type="button" title="Find and replace (Ctrl+F). Repeat the last search (Ctrl+Shift+F)">Find</button>
         <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
         <button id="save" type="button">Save</button>
@@ -528,6 +529,20 @@
     <p id="databaseIssue" class="form-error" role="alert"></p>
     <footer><button id="databaseCancel" type="button">Cancel</button>
       <button id="databaseApply" type="submit" class="primary">Define</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="propertiesDialog" aria-labelledby="propertiesHeading">
+  <form id="propertiesForm">
+    <h2 id="propertiesHeading">Document properties</h2>
+    <p id="propertiesFile"></p>
+    <label>Title<input id="documentTitle" maxlength="512" autocomplete="off"></label>
+    <label>Subject<input id="documentSubject" maxlength="512" autocomplete="off"></label>
+    <label>Keywords, one per line<textarea id="documentKeywords" rows="3" maxlength="8192"></textarea></label>
+    <label>Comments<textarea id="documentComments" rows="4" maxlength="8192"></textarea></label>
+    <p>These details travel with the saved ODS or OTS file. Changing the title leaves the file name unchanged.</p>
+    <p id="propertiesIssue" role="alert" class="form-error"></p>
+    <footer><button id="propertiesCancel" type="button">Cancel</button>
+      <button id="propertiesApply" type="submit" class="primary">Apply</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="viewDialog" aria-labelledby="viewTitle">

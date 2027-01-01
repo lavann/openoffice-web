@@ -769,6 +769,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #autoForm #autoKeep { width:auto; }
 #autoValues { height:auto; }
 #autoValues option { padding:4px; }
+#propertiesDialog { width:min(32rem,94vw); }
+#propertiesForm label { display:grid; gap:3px; margin-block:9px; }
+#propertiesForm input, #propertiesForm textarea { width:100%; min-width:0; box-sizing:border-box; }
+#propertiesForm textarea { resize:vertical; }
+#propertiesFile { overflow-wrap:anywhere; }
 #bandsDialog { width:min(32rem,94vw); }
 #bandsForm fieldset { min-width:0; margin-block:10px; }
 #bandsForm label { display:grid; grid-template-columns:4rem minmax(0,1fr); align-items:center; margin-block:4px; }

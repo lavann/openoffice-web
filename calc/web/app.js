@@ -4748,6 +4748,42 @@
     scroller.focus();
   };
 
+  $('documentProperties').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    if (editing || version!==documentVersion) return;
+    const dialog=$('propertiesDialog'), issue=$('propertiesIssue'), apply=$('propertiesApply');
+    const fields=['documentTitle','documentSubject','documentComments','documentKeywords'].map($);
+    const data=info.documentDescription;
+    $('propertiesFile').textContent=fileName;
+    issue.textContent=data?'':'The file uses additional metadata formatting. Edit its properties in the original application.';
+    apply.disabled=!data;
+    fields.forEach((field,i)=>{
+      field.value=data?.[i] || '';
+      field.disabled=!data;
+    });
+    $('propertiesForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (apply.disabled || version!==documentVersion) return;
+      const values=fields.map(field=>field.value);
+      values[3]=values[3].split('\n').filter(line=>line.trim()).join('\n');
+      apply.disabled=true;
+      try {
+        const result=await send('wb_description',enc.encode(values.join('\0')));
+        if (result.result<0) throw new Error(result.text);
+        dialog.close();
+        if (version!==documentVersion) return;
+        await refresh();
+        say(result.result?'Document properties updated. Save to keep them.':'Document properties unchanged.');
+        scroller.focus();
+      } catch(error) { issue.textContent=error.message; }
+      finally {apply.disabled=false;}
+    };
+    dialog.showModal();
+    (data?fields[0]:$('propertiesCancel')).focus();
+  };
+  $('propertiesCancel').onclick=()=>$('propertiesDialog').close();
+
   const profileDialog = $('profileDialog');
   $('calculationProfile').onclick = async () => {
     await finishEdit();

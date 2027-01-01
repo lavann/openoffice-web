@@ -9552,3 +9552,52 @@ fn replace_uses_the_same_positions_as_find_and_len() {
         assert_eq!(show(&w,"B1"),want,"{expr}");
     }
 }
+
+#[test]
+fn descriptive_properties_and_profile_survive_creation_edit_and_clear() {
+    use calc_engine::workbook::DocumentDescription;
+    let mut w=Workbook::new();
+    set(&mut w,"A1","=2+5");
+    let details=DocumentDescription {
+        title:"Q1 <sales> & costs".into(),subject:"Actuals".into(),
+        comments:"First line\nSecond line".into(),keywords:"Sales\nMarch".into(),
+    };
+    let empty=ods::save(&w);
+    w.set_description(details.clone()).unwrap();
+    assert_eq!(w.set_description(details.clone()).unwrap(),0);
+    w.undo().unwrap();
+    assert_eq!(ods::save(&w),empty);
+    w.redo().unwrap();
+    w.set_openoffice_417(true);
+    let original=ods::Original{package:ods::save(&w),sheets:1};
+    let mut loaded=ods::load(&original.package).unwrap().wb;
+    assert!(loaded.description.as_ref()==Some(&details));
+    assert!(loaded.openoffice_417);
+    assert!(loaded.set_description(DocumentDescription{title:"bad\nline".into(),..details.clone()}).is_err());
+    loaded.set_description(DocumentDescription::default()).unwrap();
+    let saved=ods::save_patched(&mut loaded,&original).unwrap();
+    let copy=ods::load(&saved).unwrap().wb;
+    assert!(copy.description==Some(DocumentDescription::default()));
+    assert!(copy.openoffice_417);
+    assert_eq!(show(&copy,"A1"),"7");
+}
+
+#[test]
+fn document_properties_preserve_unrelated_fields_and_decline_ambiguous_metadata() {
+    use calc_engine::workbook::DocumentDescription;
+    let base=sheet_xml("<table:table-row><table:table-cell/></table:table-row>");
+    for (title,can_edit) in [("<dc:title>Old</dc:title>",true),
+        ("<dc:title>First</dc:title><dc:title>Second</dc:title>",false),
+        ("<dc:title><text:span>Rich</text:span></dc:title>",false)] {
+        let extra="<meta:user-defined meta:name=\"Colour\">blue</meta:user-defined><dc:creator>Owner</dc:creator>";
+        let raw=format!("<office:document-meta><office:meta>{extra}{title}</office:meta></office:document-meta>");
+        let original=ods::Original{package:zip::write(&[("content.xml",base.as_bytes(),true),("meta.xml",raw.as_bytes(),true)]),sheets:1};
+        let mut copy=ods::load(&original.package).unwrap().wb;
+        let result=copy.set_description(DocumentDescription{title:"New".into(),..Default::default()});
+        assert_eq!(result.is_ok(),can_edit);
+        let saved=ods::save_patched(&mut copy,&original).unwrap();
+        let meta=String::from_utf8(zip::Zip::open(&saved).unwrap().read("meta.xml",100000).unwrap().unwrap()).unwrap();
+        assert!(meta.contains(extra));
+        if can_edit {assert!(meta.contains(">New</dc:title>"));} else {assert_eq!(raw,meta);}
+    }
+}

@@ -89,11 +89,112 @@ fn profile_property(enabled: bool) -> String {
     format!(r#"<meta:user-defined xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" meta:name="{PROFILE_NAME}" meta:value-type="string">{value}</meta:user-defined>"#)
 }
 
-fn new_metadata(enabled: bool) -> String {
+use crate::workbook::DocumentDescription;
+
+fn description_xml(fields:&DocumentDescription) -> String {
+    let mut xml=String::new();
+    let mut add=|tag:&str,value:&str| {
+        if value.is_empty() {return;}
+        let ns=if tag.starts_with("dc:") {r#"xmlns:dc="http://purl.org/dc/elements/1.1/""#}
+            else {r#"xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0""#};
+        xml.push_str(&format!("<{tag} {ns}>"));
+        xml::escape(value,&mut xml);
+        xml.push_str(&format!("</{tag}>"));
+    };
+    add("dc:title",&fields.title);
+    add("dc:subject",&fields.subject);
+    add("dc:description",&fields.comments);
+    for keyword in fields.keywords.lines() {add("meta:keyword",keyword);}
+    xml
+}
+
+// Locate only direct children of office:meta. A nested extension can use
+// the same tag names and must remain byte-for-byte intact.
+fn document_description(source:&str, replace:Option<&DocumentDescription>)
+    -> Result<(DocumentDescription,String),String>
+{
+    let source=source.trim_start_matches('\u{feff}');
+    let invalid="This metadata layout cannot be edited safely.";
+    let mut rd=Reader::new(source);
+    let mut fields=DocumentDescription::default();
+    let mut seen=std::collections::HashSet::new();
+    let mut output=String::new();
+    let mut copied=0;
+    let mut inside=false;
+    let mut found=false;
+    while let Some(event)=rd.next()? {
+        match event {
+            Ev::Start {name:"office:document-meta",..} if !inside=>{},
+            Ev::Start {name:"office:meta",attrs,empty}=>{
+                if found {return Err(invalid.into());}
+                found=true;
+                inside=!empty;
+                if empty {
+                    if let Some(data)=replace {
+                        let start=source[..rd.pos()].rfind('<').ok_or(invalid)?;
+                        output.push_str(&source[..start]);
+                        start_tag("office:meta",attrs,&|_|false,&mut output);
+                        output.push('>');
+                        output.push_str(&description_xml(data));
+                        output.push_str("</office:meta>");
+                        copied=rd.pos();
+                    }
+                }
+            }
+            Ev::Start {name,attrs,empty}=>{
+                let body=rd.pos();
+                if !empty {rd.skip()?;}
+                if !inside {continue;}
+                if !matches!(name,"dc:title"|"dc:subject"|"dc:description"|"meta:keyword") {
+                    if matches!(name.rsplit(':').next(),Some("title"|"subject"|"description"|"keyword")) {
+                        return Err(invalid.into());
+                    }
+                    continue;
+                }
+                if xml::attrs(attrs).any(|(k,_)|!k.starts_with("xmlns:")) ||
+                    (name!="meta:keyword" && !seen.insert(name)) {return Err(invalid.into());}
+                let raw=element_body(source,body,rd.pos(),empty);
+                if raw.contains('<') || raw.len()>50000 {return Err(invalid.into());}
+                let text=xml::unescape(raw).into_owned();
+                match name {
+                    "dc:title"=>fields.title=text,
+                    "dc:subject"=>fields.subject=text,
+                    "dc:description"=>fields.comments=text,
+                    _=>{
+                        if text.is_empty() || text.contains(['\r','\n']) || fields.keywords.len()>32768 {return Err(invalid.into());}
+                        if !fields.keywords.is_empty() {fields.keywords.push('\n');}
+                        fields.keywords.push_str(&text);
+                    }
+                }
+                if replace.is_some() {
+                    let start=source[..body].rfind('<').ok_or(invalid)?;
+                    output.push_str(&source[copied..start]);
+                    copied=rd.pos();
+                }
+            }
+            Ev::End{name:"office:meta"} if inside=>{
+                inside=false;
+                if let Some(data)=replace {
+                    let end=source[..rd.pos()].rfind("</").ok_or(invalid)?;
+                    output.push_str(&source[copied..end]);
+                    output.push_str(&description_xml(data));
+                    copied=end;
+                }
+            }
+            _=>{}
+        }
+    }
+    if !found || inside || !fields.valid() {return Err(invalid.into());}
+    if replace.is_some() {output.push_str(&source[copied..]);}
+    Ok((fields,output))
+}
+
+fn new_metadata(enabled:bool,fields:Option<&DocumentDescription>)->String {
+    let details=fields.map(description_xml).unwrap_or_default();
     let property = if enabled { profile_property(true) } else { String::new() };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta{}><office:meta>\
-         <meta:generator>openoffice-web calc slice/0.1</meta:generator>{property}</office:meta></office:document-meta>",
+         <meta:generator>openoffice-web calc slice/0.1</meta:generator>{property}{details}</office:meta></office:document-meta>",
         NAMESPACES
     )
 }
@@ -141,11 +242,16 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     let styles = if text.contains("table:protected") || text.contains("table:style-name") {
         pkg.read("styles.xml",MAX_XML)?.unwrap_or_default()
     } else {Vec::new()};
-    let profile = pkg.read("meta.xml", MAX_XML)?.as_deref()
+    let metadata=pkg.read("meta.xml",MAX_XML)?;
+    let profile = metadata.as_deref()
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|text| read_profile(text.trim_start_matches('\u{feff}')).ok())
         .is_some_and(|(enabled, _)| enabled);
     let mut loaded = parse_content(text,std::str::from_utf8(&styles).unwrap_or(""),profile)?;
+    if let Some(bytes)=metadata {
+        loaded.wb.description=std::str::from_utf8(&bytes).ok()
+            .and_then(|doc|document_description(doc,None).ok()).map(|parsed|parsed.0);
+    }
     if let Some(settings) = pkg.read("settings.xml", MAX_XML)? {
         if let Ok(raw) = std::str::from_utf8(&settings) {
             if let Ok(display) = display_settings(raw.trim_start_matches('\u{feff}')) {
@@ -4822,7 +4928,7 @@ fn package_with_charts(content: &str, charts: &[ChartPart], settings: Option<&st
     );
     // This generated document always has the two insertion points.
     add_page_sections(&mut styles,pages).expect("generated style document");
-    let meta = new_metadata(workbook.is_some_and(|wb| wb.openoffice_417));
+    let meta = new_metadata(workbook.is_some_and(|wb| wb.openoffice_417),workbook.and_then(|w|w.description.as_ref()));
     let settings_entry = if settings.is_some() {
         r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#
     } else {
@@ -9600,7 +9706,10 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     if new_view.is_some() && !pkg.names().any(|name| name=="META-INF/manifest.xml") {
         return Err("No manifest for adding the saved view.".into());
     }
-    let new_meta = wb.openoffice_417 && !pkg.names().any(|n| n == "meta.xml");
+    let new_meta = (wb.openoffice_417 || wb.description_changed) && !pkg.names().any(|n| n == "meta.xml");
+    if new_meta && !pkg.names().any(|n|n=="META-INF/manifest.xml") {
+        return Err("A package manifest is needed to add document properties.".into());
+    }
     let pages = if wb.sheets.iter().any(|s| s.layout_edit.is_some() || s.page_bands.is_some()) {
         if styles.is_empty() {return Err("No styles.xml for worksheet page settings.".into());}
         Some(page_definitions(styles,wb)?)
@@ -9625,7 +9734,13 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     for name in pkg.names() {
         if converting && name == "mimetype" { continue; }
         let data = match name {
-            "meta.xml" => saved_metadata(pkg.read(name, MAX_XML)?.unwrap_or_default(), wb.openoffice_417)?,
+            "meta.xml" => {
+                let bytes=saved_metadata(pkg.read(name,MAX_XML)?.unwrap_or_default(),wb.openoffice_417)?;
+                if wb.description_changed {
+                    let raw=std::str::from_utf8(&bytes).map_err(|_|"Non-UTF-8 document properties.")?;
+                    document_description(raw,wb.description.as_ref())?.1.into_bytes()
+                } else {bytes}
+            }
             "settings.xml" if wb.display_edit.is_some() || wb.automatic_calculation != wb.loaded_automatic || !wb.pane_edits.is_empty() || !wb.original_titles.is_empty() => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let xml = std::str::from_utf8(&bytes).map_err(|_| "The saved view is not UTF-8.")?;
@@ -9683,7 +9798,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
         }
     }
     let mut refs: Vec<(&str, &[u8], bool)> = entries.iter().map(|e| (e.0.as_str(), e.1.as_slice(), e.2)).collect();
-    let added_meta = new_meta.then(|| new_metadata(true));
+    let added_meta = new_meta.then(|| new_metadata(wb.openoffice_417,wb.description.as_ref()));
     if let Some(meta) = &added_meta { refs.push(("meta.xml", meta.as_bytes(), false)); }
     if let Some(view) = &new_view { refs.push(("settings.xml", view.as_bytes(), false)); }
     refs.extend(wb.pictures.values().map(|p|(p.path.as_str(),p.bytes.as_ref(),false)));
