@@ -994,6 +994,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #detailRows th { background:#e5f1eb; position:sticky; top:0; }
 
 #versionsList { width: 100%; }
+#fileComparison { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#compareAddress { color: #355a49; overflow-wrap: anywhere; }
 #versionsDialog footer { flex-wrap: wrap; }
 #versionDiff { width: 100%; border-collapse: collapse; table-layout: fixed; }
 #versionDiff caption { text-align: left; font-weight: 600; margin: 8px 0; }

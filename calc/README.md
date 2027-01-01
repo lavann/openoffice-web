@@ -2265,6 +2265,17 @@ up to 200 differences in row order. Numbers use their underlying values.
 The comparison excludes formula text, formatting and tracked changes.
 Time-dependent formulas may differ when recalculated. No cells are changed.
 
+### Compare with another file
+
+Select the cells to check and open **File → Versions → Compare with file**.
+Choose an ODS, OTS or XLSX file up to 64 MiB. The same selection and
+sheet-name rules apply. The comparison uses the other workbook’s
+calculated values and includes your current unsaved edits. You can use
+it even if the active workbook has no stored versions. It does not
+record changes, merge the files or add the other file to Recent.
+
+### Keep a stored version
+
 Choose **Download version** to extract the selected ODS without
 replacing the current view. This keeps the original snapshot bytes,
 including any embedded content, and leaves current edits in place.
