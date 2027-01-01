@@ -2125,8 +2125,10 @@ the previous values. A manual refresh can reuse its own saved output area.
 The count excludes formatting and comments on otherwise empty cells.
 
 Use up to eight conditions. Repeat a heading to set multiple limits on
-one column. A blank criterion is ignored. Use literal text or numbers
-with a decimal point. Criteria are read once from a visible, unprotected
+one column. A blank criterion is ignored. Use literal text, numbers with a decimal point or dates in YYYY-MM-DD
+form. For example, type `>=2024-02-29` below a date heading. The filter
+uses your workbook's date origin and displays the resulting serial number.
+An impossible date leaves the existing preview unchanged. Criteria are read once from a visible, unprotected
 sheet. Reload to pick up later edits. Regular expressions, localised date
 comparisons and live links to the criteria range are outside this route.
 

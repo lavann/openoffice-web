@@ -5546,7 +5546,11 @@
     const fields=Array.from({length:widthOfSource},(_,i)=>labels.get(headerRow*MAX_COL+headerCol+i)?.text);
     const cells=Array.from({length:height},(_,i)=>
       Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
-    return advancedConditions(fields,cells);
+    return advancedConditions(fields,cells,value=>{
+      const date=calendarDate(value);
+      if (!date) throw new Error('Use a valid calendar date in YYYY-MM-DD form.');
+      return Date.parse(date.iso+'T00:00:00Z')/86400000-info.nullDate;
+    });
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values
