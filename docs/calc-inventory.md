@@ -177,7 +177,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Data | Define a named local database rectangle and choose whether it has headings. Updating existing descriptors and import settings remains open. | `index.html#defineDatabase` | `DefineDBName` |
 | P | Data | Pick a value, empty or nonempty from a headed table. Alt+Down on an active header changes the condition. Combine distinct columns with AND. Other combinations open in Analyse. | `index.html#autoFilter` | `DataFilterAutoFilter` |
 | P | Data | Hide or show buttons on the active grid filter without clearing conditions. Unfiltered imported ranges are separate. | `index.html#filterButtons` | `DataFilterHideAutoFilter` |
-| P | Data | Load a named or explicit criteria rectangle with matching headings, numeric limits and exact text. Choose a named output cell. Conditions are a snapshot. | `index.html#advancedFilter` | `DataFilterSpecialFilter` |
+| P | Data | Load a named or explicit criteria rectangle with matching headings, numeric limits and text comparisons. Choose a named output cell. Conditions are a snapshot. | `index.html#advancedFilter` | `DataFilterSpecialFilter` |
 | M | Data | Multiple operations and currency conversion | — | `TableOperationDialog` `EuroConverter` |
 | M | Review | Password and protection authoring, change tracking, comparing and merging | — | `Protect` `ToolProtectionDocument` `CommentChange` `CompareDocuments` `MergeDocuments` `ProtectTraceChangeMode` `TraceChangeMode` |
 | P | Workbook | Create a working copy by opening a local OTS template | `app.js#Save creates a separate ODS workbook` | `NewDoc` |

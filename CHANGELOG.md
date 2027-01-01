@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Compare text in filters](calc/README.md#filter-with-a-criteria-range) with unequal, before, after and inclusive comparisons. Save the conditions with the sheet.
 - [Preview and apply table formats](calc/README.md#format-a-table) with optional column headings, row bands and borders.
 - Choose [named filter criteria and a destination cell](calc/README.md#filter-with-a-criteria-range) before copying matching rows.
 - [Load filter conditions from a worksheet range](calc/README.md#filter-with-a-criteria-range) and preview alternative groups.
