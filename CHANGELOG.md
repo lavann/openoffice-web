@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Choose [named filter criteria and a destination cell](calc/README.md#filter-with-a-criteria-range) before copying matching rows.
 - [Load filter conditions from a worksheet range](calc/README.md#filter-with-a-criteria-range) and preview alternative groups.
 - [Search offline help](calc/README.md#search-offline-help) for worksheet tasks and shortcuts with F1.
 - [Repeat a format](calc/README.md#repeat-a-format) on the next selection with Ctrl+Shift+Y.

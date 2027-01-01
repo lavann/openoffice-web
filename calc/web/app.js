@@ -5396,6 +5396,15 @@
     }
     const readRows = fullText => readAnalysisRows(source, range, fullText);
     const copySheets = info.sheets.flatMap((item,index)=>!visibleTab(item) || item.protected ? [] : [{name:item.name,index}]);
+    const filterNames=[];
+    if (!preset) {
+      const permitted=new Set(copySheets.map(item=>item.index));
+      for (const [name,index,r,c,r2,c2] of info.namedRanges || []) {
+        if (!permitted.has(index)) continue;
+        if (r===r2 && c===c2) filterNames.push({name,index,cell:colName(c)+(r+1)});
+        else if (r2>r && (r2-r+1)*(c2-c+1)<=4096) filterNames.push({name,index});
+      }
+    }
     return openAnalysis(headings, readRows, $, async (data, method) => {
       const bytes = enc.encode(data);
       const reply = typeof method === 'number' ? await send('wb_export_pivot', bytes, method)
@@ -5438,6 +5447,7 @@
     }, filterSeed, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
+      names:filterNames,
       refresh: refreshOutput,
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
         cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique,
@@ -5499,8 +5509,9 @@
         select(r, c, false, true);
       },
     } : null, preset ? null : async address => {
-      if (address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3.');
-      const {source:index,r,c,height,width}=localRange(address,source);
+      const named=info.namedRangeIndex.get(address.toUpperCase());
+      if (!named && address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3 or a workbook name.');
+      const {source:index,r,c,height,width}=named || localRange(address,source);
       if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
         throw new Error('Choose a visible, unprotected sheet for the criteria.');
       if (height<2 || height*width>4096)

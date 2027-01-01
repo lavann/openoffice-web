@@ -2080,6 +2080,14 @@ to 5. Check the results and choose **Apply filter to sheet**. Loading
 replaces the conditions in the preview. Until you apply, it leaves
 the worksheet alone.
 
+You can also define a name for E1:G3 with **Ctrl+F3** and type or pick
+that name in **Criteria range**. To copy matches, define a separate name
+for a single starting cell. Choose it in **Named destination**, check
+the displayed sheet and address, then choose **Copy matching rows**.
+Changing the sheet or address switches back to manual entry. A remembered
+output uses the resolved address and conditions, so changing either name
+later does not retarget the saved filter.
+
 Use up to eight conditions. Repeat a heading to set multiple limits on
 one column. A blank criterion is ignored. Use literal text or numbers
 with a decimal point. Criteria are read once from a visible, unprotected
