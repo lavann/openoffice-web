@@ -7621,6 +7621,17 @@
     const source = display || await CalcDisplay.load('', '', '');
     if (version !== documentVersion || target !== sheet) return;
     display = source;
+    const unlocked=display.catalog.resolve(cellStyleName(sel.r,sel.c))?.editableInput;
+    const permissionHint=()=>{
+      const hint=area.r1===area.r2 && area.c1===area.c2
+        ? (unlocked?'This cell permits input on a protected sheet.':'This cell locks with the sheet.')
+        : 'Choose an option to change the entire selection.';
+      $('permissionHint').textContent=fields.permission.value==='none'
+        ? 'After you protect the sheet, these cells will still accept input.'
+        : fields.permission.value==='protected' ? 'These cells will lock when you protect the sheet.' : hint;
+    };
+    fields.permission.onchange=permissionHint;
+    permissionHint();
     const currentCode = display.catalog.formatCode(cellStyleName(sel.r, sel.c));
     fields.code.value = currentCode || '#,##0.00';
     if (currentCode) fields.number.value = 'custom';
@@ -7711,6 +7722,7 @@
       if (fields.number.value === 'custom' && (changed.has('number') || changed.has('code'))) {
         Object.assign(patch, { number: 'custom', code: fields.code.value });
       }
+      if (!patch.permission) {delete patch.permission;changed.delete('permission');}
       if (patch.number) Object.assign(patch, { digits: fields.digits.value, currency: fields.currency.value });
       if (patch.border) patch.edge = fields.edge.value;
       if (!changed.size || await applyFormat(patch, area)) formatDialog.close();

@@ -338,6 +338,7 @@ html:fullscreen #bar { display:none; }
 }
 #sheetStrip { display:flex; align-items:stretch; background:#f5f5f5; }
 #sheetStrip #tabs { flex:1; min-width:0; }
+#permissionHint { margin:8px 0 0; font-size:12px; line-height:1.4; color:#466052; }
 #structureTools, #sheetPermission { margin:12px 0; }
 #structureState, #protectionState { margin:0 0 8px; line-height:1.4; }
 #tabColours { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:12px 0; border:1px solid #d6e0d9; border-radius:6px; }

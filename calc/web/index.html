@@ -1582,6 +1582,16 @@
         <label>Rotation (°)<input name="rotation" type="number" min="-90" max="359" required></label>
         <div class="checks"><label><input type="checkbox" name="wrap">Wrap text</label><label><input type="checkbox" name="fit">Shrink to fit</label></div>
       </fieldset>
+      <fieldset><legend>Sheet protection</legend>
+        <label>When the sheet is protected
+          <select name="permission">
+            <option value="">Keep current permissions</option>
+            <option value="none">Allow input</option>
+            <option value="protected">Lock cells</option>
+          </select>
+        </label>
+        <p id="permissionHint"></p>
+      </fieldset>
       <fieldset><legend>Colours &amp; borders</legend>
         <label>Text<input name="ink" type="color"></label>
         <label>Background<input name="fill" type="color"></label>

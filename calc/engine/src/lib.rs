@@ -573,9 +573,9 @@ pub extern "C" fn wb_info() {
             if let Some(color) = sh.tab_color { s.push_str(&format!(",\"tabColor\":\"#{color:06x}\"")); }
             if sh.tab_hidden { s.push_str(",\"hiddenTab\":true"); }
             if sh.protection_fixed || sh.protection_key.is_some() { s.push_str(",\"protectionFixed\":true"); }
-            if sh.protected && !sh.unlocked.is_empty() {
+            if sh.protected && !sh.input_areas().is_empty() {
                 s.push_str(",\"unlocked\":[");
-                for (i,a) in sh.unlocked.iter().enumerate() {
+                for (i,a) in sh.input_areas().iter().enumerate() {
                     if i!=0 {s.push(',');}
                     s.push_str(&format!("[{},{},{},{}]",a.r1,a.c1,a.r2,a.c2));
                 }

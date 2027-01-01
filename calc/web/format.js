@@ -258,6 +258,10 @@ function createFormatCatalog({ ns, attr, is, elements, definitions, formats, res
       text().removeAttributeNS(ns.style, 'use-window-font-color');
       set(text(), 'fo:color', patch.ink);
     }
+    if (patch.clear && resolve('table-cell',base)?.editableInput)
+      set(cell(), 'style:cell-protect', 'protected');
+    if (patch.permission==='none' || patch.permission==='protected')
+      set(cell(), 'style:cell-protect', patch.permission);
     if (patch.fill) set(cell(), 'fo:background-color', patch.fill);
     if (patch.border) {
       for (const side of ['', '-left', '-right', '-bottom', '-top']) {
