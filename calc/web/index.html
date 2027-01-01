@@ -514,8 +514,11 @@
         <option value="right">Right</option><option value="left">Left</option>
       </select>
     </label>
+    <label>Series type
+      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option></select>
+    </label>
     <label>Start value <input type="number" id="seriesStart" step="any" required></label>
-    <label>Increment <input type="number" id="seriesStep" step="any" value="1" required></label>
+    <label><span id="seriesStepLabel">Increment</span> <input type="number" id="seriesStep" step="any" value="1" required></label>
     <label>End value <input type="number" id="seriesEnd" step="any" placeholder="Optional"></label>
     <p id="seriesPreview" role="status"></p>
     <footer><button type="button" id="seriesCancel">Cancel</button>

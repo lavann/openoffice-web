@@ -13644,8 +13644,10 @@
     if (!Number.isFinite(start) || !Number.isFinite(step) || !$('seriesEnd').validity.valid)
       return {error:'Enter a numeric start and increment.'};
     const values=[];
+    const growth=$('seriesType').value==='growth';
+    let n=start;
     for (let i=0;i<count;i++) {
-      const n=start+i*step;
+      if (i) n=growth ? n*step : start+i*step;
       if (i && (step<0 ? n<end : n>end)) break;
       if (!Number.isFinite(n)) return {error:'The series exceeds the numeric limit.'};
       values.push(String(n));
@@ -13653,6 +13655,7 @@
     return {values};
   }
   function previewSeries() {
+    $('seriesStepLabel').textContent=$('seriesType').value==='growth'?'Multiplier':'Increment';
     const {values,error}=seriesValues();
     $('seriesApply').disabled=!!error;
     const extra=error ? 0 : seriesTarget.count-values.length;
@@ -13680,6 +13683,7 @@
       option.disabled=vertical!==['up','down'].includes(option.value);
     $('seriesDirection').value=vertical?'down':'right';
     $('seriesStart').value=text.trim() && Number.isFinite(Number(text))?String(Number(text)):'1';
+    $('seriesType').value='linear';
     $('seriesStep').value='1';
     $('seriesEnd').value='';
     previewSeries();
