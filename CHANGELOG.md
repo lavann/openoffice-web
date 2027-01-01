@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Match case in pivot text conditions](calc/README.md#filter-the-pivot-source) and group repeated labels using their first spelling.
 - [Filter pivot sources](calc/README.md#filter-the-pivot-source) by text inequalities and retain the conditions through refresh and reopen.
 - [Compare text in filters](calc/README.md#filter-with-a-criteria-range) with unequal, before, after and inclusive comparisons. Save the conditions with the sheet.
 - [Preview and apply table formats](calc/README.md#format-a-table) with optional column headings, row bands and borders.
