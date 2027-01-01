@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-D1cS6ewDYSEJ4H1ddsdJgW1zQtG6poxsjfTpz+Dcvnc=' 'wasm-unsafe-eval'; style-src 'sha256-WfGjYkUoY/z0kyifIIvFUV4cZ94llKqihlS2hTiTXUs='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-zeTbX1iUdTV9WmdEkhww/Pu3Dmr3cAW1syJO7aT02LM=' 'wasm-unsafe-eval'; style-src 'sha256-WfGjYkUoY/z0kyifIIvFUV4cZ94llKqihlS2hTiTXUs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1520,11 +1520,17 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       </select>
     </label>
     <label>Series type
-      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option></select>
+      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option><option value="date">Date</option></select>
     </label>
+    <label hidden>Date unit
+      <select id="seriesUnit"><option value="day">Day</option><option value="weekday">Weekday</option>
+        <option value="month">Month</option><option value="year">Year</option></select>
+    </label>
+    <label hidden>Start date <input id="seriesFrom" type="date" min="1000-01-01" max="9999-12-31"></label>
     <label>Start value <input type="number" id="seriesStart" step="any" required></label>
     <label><span id="seriesStepLabel">Increment</span> <input type="number" id="seriesStep" step="any" value="1" required></label>
     <label>End value <input type="number" id="seriesEnd" step="any" placeholder="Optional"></label>
+    <label hidden>End date <input id="seriesUntil" type="date" min="1000-01-01" max="9999-12-31"></label>
     <p id="seriesPreview" role="status"></p>
     <footer><button type="button" id="seriesCancel">Cancel</button>
       <button class="primary" type="submit" id="seriesApply">Fill series</button></footer>
@@ -20121,9 +20127,39 @@ function calcPreviewPdf(container, options={}) {
   };
   const seriesDialog=$('seriesDialog');
   let seriesTarget=null;
+  function calendarSeries(count,step) {
+    const first=$('seriesFrom').valueAsNumber, end=$('seriesUntil').valueAsNumber;
+    if (!Number.isFinite(first) || !$('seriesUntil').validity.valid)
+      return {error:'Choose a start date and an optional end date.'};
+    if (!Number.isSafeInteger(step)) return {error:'Enter a whole number for the date increment.'};
+    const unit=$('seriesUnit').value, values=[], date=new Date(first);
+    const anchor=date.getUTCDate();
+    for (let i=0;i<count;i++) {
+      if (i) {
+        if (unit==='year') date.setUTCFullYear(date.getUTCFullYear()+step);
+        else if (unit==='month') {
+          // Clamp short months without losing the original day for March.
+          date.setUTCMonth(date.getUTCMonth()+step+1,0);
+          date.setUTCDate(Math.min(anchor,date.getUTCDate()));
+        } else {
+          date.setUTCDate(date.getUTCDate()+step);
+          if (step && unit==='weekday') {
+            // Calc adds the interval first and skips a weekend landing.
+            while ([0,6].includes(date.getUTCDay())) date.setUTCDate(date.getUTCDate()+Math.sign(step));
+          }
+        }
+      }
+      if (i && (step<0 ? date.getTime()<end : date.getTime()>end)) break;
+      if (!Number.isFinite(date.getTime()) || date.getUTCFullYear()<1000 || date.getUTCFullYear()>9999)
+        return {error:'Use dates between 1000 and 9999.'};
+      values.push(date.toISOString().slice(0,10));
+    }
+    return {values};
+  }
   function seriesValues() {
     const {count}=seriesTarget;
     const start=$('seriesStart').valueAsNumber, step=$('seriesStep').valueAsNumber;
+    if ($('seriesType').value==='date') return calendarSeries(count,step);
     const end=$('seriesEnd').valueAsNumber;
     if (!Number.isFinite(start) || !Number.isFinite(step) || !$('seriesEnd').validity.valid)
       return {error:'Enter a numeric start and increment.'};
@@ -20139,6 +20175,11 @@ function calcPreviewPdf(container, options={}) {
     return {values};
   }
   function previewSeries() {
+    const dates=$('seriesType').value==='date';
+    for (const name of ['seriesStart','seriesEnd','seriesUnit','seriesFrom','seriesUntil']) {
+      const field=$(name);
+      field.disabled=field.parentElement.hidden=dates===['seriesStart','seriesEnd'].includes(name);
+    }
     $('seriesStepLabel').textContent=$('seriesType').value==='growth'?'Multiplier':'Increment';
     const {values,error}=seriesValues();
     $('seriesApply').disabled=!!error;
@@ -20168,12 +20209,19 @@ function calcPreviewPdf(container, options={}) {
     $('seriesDirection').value=vertical?'down':'right';
     $('seriesStart').value=text.trim() && Number.isFinite(Number(text))?String(Number(text)):'1';
     $('seriesType').value='linear';
+    $('seriesFrom').value=/^\d{4}-\d{2}-\d{2}$/.test(text)?text:'';
+    $('seriesUntil').value='';
+    $('seriesUnit').value='day';
+    if ($('seriesFrom').value) $('seriesType').value='date';
     $('seriesStep').value='1';
     $('seriesEnd').value='';
     previewSeries();
     seriesDialog.showModal();
-    $('seriesStart').focus();
-    $('seriesStart').select();
+    if ($('seriesType').value==='date') $('seriesFrom').focus();
+    else {
+      $('seriesStart').focus();
+      $('seriesStart').select();
+    }
   };
   $('seriesCancel').onclick=()=>seriesDialog.close();
   $('seriesForm').onsubmit=async event=>{
