@@ -3995,7 +3995,7 @@
     if (readOnlyFile) {
       const key=e.key.toLowerCase();
       const navigation=/^(arrow(up|down|left|right)|pageup|pagedown|tab|home|end|enter|escape|f6|f8|control|alt|meta|shift)$/.test(key);
-      const inspect=ctrl && !e.altKey && ['a','c','o','/','*',' '].includes(key);
+      const inspect=ctrl && !e.altKey && ['a','c','f','o','/','*',' '].includes(key);
       if (!(navigation || inspect || (e.shiftKey && ['f5','f7',' '].includes(key)))) {
         e.preventDefault();
         return say(readOnlyNotice,true);
@@ -8908,7 +8908,7 @@
     $('findStatus').textContent = '';
     $('findProblem').textContent = '';
     $('replaceOne').disabled = true;
-    const readOnly = $('findSheets').checked || $('findValues').checked;
+    const readOnly = !!readOnlyFile || $('findSheets').checked || $('findValues').checked;
     $('replaceAll').disabled = readOnly || !$('findTextOnly').checked || info.sheets[sheet].protected;
     $('replacement').disabled = readOnly;
   }
@@ -8995,6 +8995,7 @@
     $('replaceOne').disabled = $('replaceAll').disabled;
   }
   async function replaceFound(all) {
+    if (readOnlyFile) return;
     if ($('findSheets').checked || $('findValues').checked || !$('findTextOnly').checked || info.sheets[sheet].protected) return;
     const list = await loadMatches();
     if (!list?.length || (!all && matchIndex < 0)) return;
@@ -9050,6 +9051,8 @@
   }
   function openSearch(replacing) {
     if (editing || !info) return;
+    $('findTitle').textContent=readOnlyFile?'Find in read-only workbook':'Find and replace';
+    $('replacement').parentElement.hidden=$('replaceOne').hidden=$('replaceAll').hidden=!!readOnlyFile;
     $('findSheets').checked = false;
     $('findSheets').disabled = !info.sheets.some((item,i) => visibleTab(item) && i !== sheet);
     searchBox = box();
@@ -9063,6 +9066,7 @@
     queryText.select();
   }
   $('findCells').onclick = async () => { await finishEdit(); openSearch(false); };
+  $('viewFind').onclick=()=>openSearch(false);
   $('findForm').onsubmit = e => { e.preventDefault(); searchNext(1); };
   $('findForm').oninput = e => {
     if (e.target.id === 'findValues' && e.target.checked) $('findTextOnly').checked = false;

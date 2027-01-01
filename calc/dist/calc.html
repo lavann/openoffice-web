@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-tMzlhYtRbotY9Bn0Fh9etvnRz8bcvRE0oYGUVpIS3yQ=' 'wasm-unsafe-eval'; style-src 'sha256-Um5fO++QjvKtl7HprZpmuZvH/TDWtguuqwdJofTuUnY='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-9wW1j0/KgqkJS8ywcLuocW4XuMev1RI0n0YdyiEM3Ic=' 'wasm-unsafe-eval'; style-src 'sha256-66xBhDc8HphT9g6a94QehZYgNuiHBWrPX8mTBy5q7mE='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -777,7 +777,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #goalCancel { margin-right: auto; }
 
 #findDialog { margin: min(18vh,140px) auto auto; width: min(560px,94vw); }
-#findForm > label { display: grid; grid-template-columns: 30% 1fr; align-items: center; margin-bottom: 9px; }
+#findForm > label:not([hidden]) { display: grid; grid-template-columns: 30% 1fr; align-items: center; margin-bottom: 9px; }
 #findForm footer { flex-wrap: wrap; }
 #findClose { margin-right:auto; }
 #findStatus { color: #19563e; overflow-wrap: anywhere; }
@@ -1054,7 +1054,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <div id="readOnlyTools" hidden>
       <strong>Read-only</strong>
       <span id="readOnlyFile"></span>
-      <button id="editCopy" type="button">Edit a copy</button>
+      <div class="tool-row">
+        <button id="viewFind" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+F">Find…</button>
+        <button id="editCopy" type="button">Edit a copy</button>
+      </div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
@@ -10519,7 +10522,7 @@ function calcPreviewPdf(container, options={}) {
     if (readOnlyFile) {
       const key=e.key.toLowerCase();
       const navigation=/^(arrow(up|down|left|right)|pageup|pagedown|tab|home|end|enter|escape|f6|f8|control|alt|meta|shift)$/.test(key);
-      const inspect=ctrl && !e.altKey && ['a','c','o','/','*',' '].includes(key);
+      const inspect=ctrl && !e.altKey && ['a','c','f','o','/','*',' '].includes(key);
       if (!(navigation || inspect || (e.shiftKey && ['f5','f7',' '].includes(key)))) {
         e.preventDefault();
         return say(readOnlyNotice,true);
@@ -15432,7 +15435,7 @@ function calcPreviewPdf(container, options={}) {
     $('findStatus').textContent = '';
     $('findProblem').textContent = '';
     $('replaceOne').disabled = true;
-    const readOnly = $('findSheets').checked || $('findValues').checked;
+    const readOnly = !!readOnlyFile || $('findSheets').checked || $('findValues').checked;
     $('replaceAll').disabled = readOnly || !$('findTextOnly').checked || info.sheets[sheet].protected;
     $('replacement').disabled = readOnly;
   }
@@ -15519,6 +15522,7 @@ function calcPreviewPdf(container, options={}) {
     $('replaceOne').disabled = $('replaceAll').disabled;
   }
   async function replaceFound(all) {
+    if (readOnlyFile) return;
     if ($('findSheets').checked || $('findValues').checked || !$('findTextOnly').checked || info.sheets[sheet].protected) return;
     const list = await loadMatches();
     if (!list?.length || (!all && matchIndex < 0)) return;
@@ -15574,6 +15578,8 @@ function calcPreviewPdf(container, options={}) {
   }
   function openSearch(replacing) {
     if (editing || !info) return;
+    $('findTitle').textContent=readOnlyFile?'Find in read-only workbook':'Find and replace';
+    $('replacement').parentElement.hidden=$('replaceOne').hidden=$('replaceAll').hidden=!!readOnlyFile;
     $('findSheets').checked = false;
     $('findSheets').disabled = !info.sheets.some((item,i) => visibleTab(item) && i !== sheet);
     searchBox = box();
@@ -15587,6 +15593,7 @@ function calcPreviewPdf(container, options={}) {
     queryText.select();
   }
   $('findCells').onclick = async () => { await finishEdit(); openSearch(false); };
+  $('viewFind').onclick=()=>openSearch(false);
   $('findForm').onsubmit = e => { e.preventDefault(); searchNext(1); };
   $('findForm').oninput = e => {
     if (e.target.id === 'findValues' && e.target.checked) $('findTextOnly').checked = false;
