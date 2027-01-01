@@ -2167,6 +2167,14 @@ between available inputs. To reverse the choice, unprotect the worksheet,
 select the range and choose **Lock cells**. Clearing formatting also
 resets an editable cell to locked. Save as ODS to keep the settings.
 
+## Save to a different file
+
+Choose **File → Save as** or press **Ctrl+Shift+S** in the grid. If your
+browser supports a save picker, choose a new name or location. Subsequent
+**Save** actions use that destination after the new file is written.
+Cancelling or failing to write the new file keeps the previous destination.
+Browsers without the picker download an ODS copy instead.
+
 ## Reopen a recent workbook
 
 Choose **File → Recent** and turn on **Remember files opened in this tab**.

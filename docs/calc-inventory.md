@@ -38,7 +38,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | --- | --- | --- | --- | --- |
 | S | Workbook | New ODS workbook | `index.html#new` | `AddDirect` |
 | P | Workbook | Open local files in the supported formats below | `index.html#open` | `Open` |
-| P | Workbook | Save through the browser file picker or download an ODS copy | `index.html#save` | `Save` `SaveAs` |
+| P | Workbook | Save through the browser file picker or download an ODS copy. Save as requests a new destination before changing subsequent saves. | `index.html#save` | `Save` `SaveAs` |
 | P | Workbook | Selected Excel features and OpenOffice copy | `index.html#excelCopy` | `ExportTo` |
 | P | Workbook | Inspect tracked cell changes and accept or reject supported edits | `index.html#reviewChanges` | `ShowChanges` `AcceptChanges` |
 | P | Workbook | Local restricted example language. No execution of arbitrary Basic | `index.html#macroEditor` | `RunMacro` |
