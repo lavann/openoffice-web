@@ -571,7 +571,7 @@ LEN, FIND and SEARCH count UTF-16 units. For example,
 base letter plus a combining accent also counts as two. Empty search
 text returns `#VALUE!`.
 
-LEFT, RIGHT and MID use the same units. For example, `MID("a𐐀b";2;2)`
+LEFT, RIGHT, MID and REPLACE use the same units. For example, `MID("a𐐀b";2;2)`
 returns the complete supplementary character. Cutting through the middle
 of the pair produces the replacement character U+FFFD for the isolated
 unit. This keeps the result valid for UTF-8 and XML. It cannot preserve
