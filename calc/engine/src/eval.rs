@@ -4725,7 +4725,9 @@ impl<'a> Ctx<'a> {
             }
             Len => {
                 argc(a, 1, 1)?;
-                num(self.text(&a[0])?.chars().count() as f64)
+                // Calc counts UTF-16 code units, including both halves of
+                // a supplementary character. Do not normalise combining marks.
+                num(self.text(&a[0])?.encode_utf16().count() as f64)
             }
             Left | Right => {
                 argc(a, 1, 2)?;

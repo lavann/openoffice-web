@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Count supplementary Unicode characters as two UTF-16 units in LEN, matching OpenOffice and text-length validation.
 - Keep the format painter active for several selections and undo each application separately.
 - Open a specific worksheet chart by title in Navigator, including charts on other sheets.
 - Find anchored images by title and description in Navigator and move to their cells across worksheets.

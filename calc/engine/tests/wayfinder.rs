@@ -9452,3 +9452,15 @@ fn a_painted_cell_can_reuse_a_percentage_style_from_an_open_document() {
     let mut copy=ods::load(&saved).unwrap().wb;
     assert_eq!(show(&mut copy,"D3"),"55.00%");
 }
+
+#[test]
+fn len_counts_utf16_units_for_supplementary_and_combining_text() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"C1","=LEN(A1)");
+    for (sample,expected) in [("𐐀","2"),("a𐐀b","4"),("e\u{301}","2"),("é","1"),("","0"),("🙂🙂","4")] {
+        set(&mut wb,"A1",sample);
+        assert_eq!(show(&wb,"C1"),expected);
+        let mut copy=ods::load(&ods::save(&wb)).unwrap().wb;
+        assert_eq!(show(&mut copy,"C1"),expected);
+    }
+}
