@@ -9784,3 +9784,33 @@ fn unlocked_format_follows_protection_history_and_survives_reopen() {
     set(&mut w,"A2","9");
     assert_eq!(show(&w,"A2"),"9");
 }
+
+#[test]
+fn revision_identifies_undo_redo_branches_and_truncated_history() {
+    let mut w = Workbook::new();
+    let empty = w.revision();
+    set(&mut w,"A1","2");
+    let saved = w.revision();
+    assert_ne!(saved, empty);
+    w.undo().unwrap();
+    assert_eq!(w.revision(),empty);
+    w.redo().unwrap();
+    assert_eq!(w.revision(),saved);
+    w.undo().unwrap();
+    set(&mut w,"B1","4");
+    assert_ne!(w.revision(),saved);
+    for i in 1..=1024 {
+        let before=w.revision();
+        set(&mut w,"A1",&i.to_string());
+        assert_ne!(w.revision(),before);
+    }
+    let tip=w.revision();
+    let depth=w.history().0;
+    assert!(depth<1024);
+    for _ in 0..depth {w.undo().unwrap();}
+    assert_ne!(w.revision(),empty);
+    for _ in 0..depth {w.redo().unwrap();}
+    assert_eq!(w.revision(),tip);
+    w.set_structure_protection(true).unwrap();
+    assert_ne!(w.revision(),tip);
+}

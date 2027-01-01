@@ -2167,6 +2167,18 @@ between available inputs. To reverse the choice, unprotect the worksheet,
 select the range and choose **Lock cells**. Clearing formatting also
 resets an editable cell to locked. Save as ODS to keep the settings.
 
+## Keep edits when switching workbooks
+
+New, Open, dropping a file, importing text and building demo data can
+replace the current workbook. If it has unsaved edits, choose **Keep
+editing** or press Escape to cancel. **Save first** continues after a
+successful write. If your browser downloads a copy, check that file and
+then confirm before continuing. Discarding changes clears the undo history.
+
+Undoing back to the last directly saved version clears the warning.
+Undoing and making a different edit brings it back, even when the number
+of edits stays the same. A failed open keeps the previous workbook.
+
 ## Save to a different file
 
 Choose **File → Save as** or press **Ctrl+Shift+S** in the grid. If your

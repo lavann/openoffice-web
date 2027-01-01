@@ -795,6 +795,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #recentDialog p, #recentConfirm p { line-height:1.45; overflow-wrap:anywhere; }
 #recentList { width:100%; }
 #recentDialog footer, #recentConfirm footer, #recentManage { display:flex; flex-wrap:wrap; gap:8px; }
+#switchDialog { width:min(30rem,94vw); }
+#switchDialog p { overflow-wrap:anywhere; line-height:1.45; }
+#switchDialog footer { flex-wrap:wrap; }
 #webPreviewDialog { width:min(900px,96vw); }
 #webPreviewDialog footer { flex-wrap:wrap; }
 #webContent { overflow:auto; max-height:58dvh; overscroll-behavior:contain; padding:10px; border:1px solid #cadbd2; }

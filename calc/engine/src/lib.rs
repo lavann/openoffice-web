@@ -427,6 +427,11 @@ fn step(result: Option<usize>) -> i32 {
 
 /// Reverses the last edit. Returns the number of formulas recalculated, or -1 if there was nothing to undo.
 #[no_mangle]
+pub extern "C" fn wb_revision() -> f64 {
+    WB.with(|wb| wb.borrow().revision() as f64)
+}
+
+#[no_mangle]
 pub extern "C" fn wb_undo() -> i32 {
     step(WB.with(|w| {
         let mut wb = w.borrow_mut();

@@ -81,6 +81,59 @@
   const send = (name, input, ...args) => dispatch({ name, args, input });
   let activeRequest = 0, drawRequest = 0, refreshRequest = 0, documentVersion = 0;
   let copyCache = null, inputReady = false, editRequest = 0;
+  let savedRevision=0, downloadedRevision=null;
+  async function allowReplacement(action) {
+    const version=documentVersion;
+    await finishEdit();
+    if (editing || version!==documentVersion || document.body.inert) return false;
+    const {result:revision}=await call('wb_revision');
+    if (editing || version!==documentVersion || document.querySelector('dialog[open]')) return false;
+    if (revision===savedRevision) return true;
+    const dialog=$('switchDialog'), status=$('switchStatus'), keep=$('switchKeep');
+    const write=$('switchSave'), proceed=$('switchReplace');
+    const current=()=>version===documentVersion && dialog.open;
+    $('switchNote').textContent=action+' replaces '+fileName+' and clears its undo history.';
+    const downloaded=()=>{
+      status.textContent='Check the downloaded copy before continuing. The current workbook is still open.';
+      proceed.textContent='Continue without saving';
+    };
+    write.textContent=window.showSaveFilePicker?'Save first':'Download a copy';
+    proceed.textContent='Discard and continue';
+    status.textContent='You have unsaved changes.';
+    if (revision===downloadedRevision) downloaded();
+    const accepted=await new Promise(resolve=>{
+      const busy=on=>{keep.disabled=write.disabled=proceed.disabled=on;};
+      busy(false);
+      dialog.returnValue='keep';
+      dialog.oncancel=event=>{if (write.disabled) event.preventDefault();};
+      keep.onclick=()=>dialog.close('keep');
+      proceed.onclick=()=>dialog.close('continue');
+      write.onclick=async()=>{
+        if (!current() || write.disabled) return;
+        busy(true);
+        try {
+          const result=await save();
+          if (!current()) return;
+          if (result==='saved' && savedRevision===revision) dialog.close('continue');
+          else if (result==='download') downloaded();
+          else status.textContent='Save cancelled or unsuccessful. Your workbook is still open.';
+        } finally {
+          busy(false);
+          if (dialog.open) keep.focus();
+        }
+      };
+      dialog.onclose=()=>{
+        keep.onclick=proceed.onclick=write.onclick=dialog.oncancel=dialog.onclose=null;
+        resolve(dialog.returnValue==='continue');
+      };
+      dialog.showModal();
+      keep.focus();
+    });
+    if (!accepted || version!==documentVersion) return false;
+    const state=await call('wb_revision');
+    return state.result===revision && version===documentVersion && !editing;
+  }
+
   async function replaceDocument(operation) {
     const version = ++documentVersion;
     document.body.inert = true;
@@ -4636,7 +4689,7 @@
       if (version!==documentVersion || !recentConfirm.open || !recents.includes(file)) return;
       recentConfirm.close();
       recentDialog.close();
-      await openFile(file,true);
+      await openFile(file,true,true);
     };
     recentConfirm.showModal();
   };
@@ -4648,6 +4701,8 @@
     $('reloadFile').disabled=!reloadSource;
   }
   async function reset(name) {
+    savedRevision=(await call('wb_revision')).result;
+    downloadedRevision=null;
     repeatableFormat=null;
     lastSearch = null;
     stopPainting();
@@ -4914,6 +4969,7 @@
       const sep = Number(separator.value), skip = Number(first.value) - 1;
       const label = file.name.replace(/\.(csv|tsv|txt)$/i, '') + '.ods';
       dialog.close();
+      if (!await allowReplacement('Importing '+file.name)) return;
       await replaceDocument(async current => {
         const reply = await send('wb_text_import', packet, sep, skip);
         if (current !== documentVersion) return;
@@ -5007,9 +5063,11 @@
     $('reloadCancel').focus();
   };
 
-  async function openFile(file, userSelected=false) {
+  async function openFile(file, userSelected=false, confirmed=false) {
     await finishEdit();
+    if (editing) return;
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
+    if (userSelected && !confirmed && !await allowReplacement('Opening '+file.name)) return;
     return replaceDocument(async version=>{
       if (await loadFile(file,version) && userSelected && version===documentVersion) recordOpenedFile(file);
     });
@@ -5277,7 +5335,7 @@
     const version=documentVersion;
     await finishEdit();
     if (editing || version!==documentVersion) return;
-    const { result, text, bytes: data } = await call('wb_save');
+    const { result, text, bytes: data, revision } = await call('wb_save');
     if (version !== documentVersion) return;
     if (!result) {
       say('Not saved: ' + text, true);
@@ -5306,6 +5364,8 @@
           throw error;
         }
         if (version!==documentVersion || previous!==fileHandle) return;
+        savedRevision=revision;
+        downloadedRevision=null;
         fileHandle=destination;
         fileName = destination.name;
         if (typeof destination.getFile==='function') rememberSource(null,destination);
@@ -5318,6 +5378,7 @@
         a.href = URL.createObjectURL(copy);
         a.download = fileName;
         a.click();
+        downloadedRevision=revision;
         rememberSource(copy,null,true);
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
         say(`${fileName} (${int(data.length)} bytes) was handed to the browser's downloads.${kept}`);
@@ -13481,7 +13542,16 @@
     scroller.focus();
   };
 
-  $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
+  $('new').addEventListener('click', async () => {
+    if (!await allowReplacement('Creating a new workbook')) return;
+    await replaceDocument(async current=>{
+      await call('wb_new');
+      if (current!==documentVersion) return;
+      display=null;
+      await reset('Untitled.ods');
+      say('New workbook.');
+    });
+  });
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f,true); });
   $('save').addEventListener('click', () => save());
@@ -13626,8 +13696,8 @@
       scroller.focus();
     });
   }
-  $('demo').addEventListener('click', () => {
-    cancelEdit();
+  $('demo').addEventListener('click', async () => {
+    if (!await allowReplacement('Building demo data')) return;
     const rows = +$('demoRows').value;
     say('Building\u2026');
     replaceDocument(async version => {
@@ -13646,6 +13716,7 @@
   window.addEventListener('drop', e => {
     e.preventDefault();
     document.body.classList.remove('dragover');
+    if (document.querySelector('dialog[open]') || document.body.inert) return;
     const f = e.dataTransfer.files[0];
     if (f) openFile(f,true);
   });
