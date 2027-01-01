@@ -116,7 +116,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Structure | Group rows or columns from trailing summaries. Non-adjacent inputs and preceding formulas excluded. | `index.html#autoOutlineRows` | `AutoOutline` |
 | P | Data | Delimited and fixed-width text with per-field choices. Locale-specific date detection remains open | `index.html#splitColumn` | `TextToColumns` |
 | P | Entry | Choose existing text with Alt+Down. Ctrl+D retains Fill down. Restricted ranges excluded | `index.html#columnChoices` | `DataSelect` |
-| P | Entry | Suggest column labels in blank grid cells. Matching order and international input still need comparison. | `app.js#completeLabel` | `AutoComplete` |
+| P | Entry | Suggest column labels in blank grid cells and preserve typed prefixes of uppercase words. Mixed case, matching order and international input still need comparison. | `app.js#completeLabel` | `AutoComplete` |
 | M | Entry | Automatic correction and transformation | — | `AutoCorrectDlg` |
 | P | Entry | Unicode text case with preview. Locale-specific rules remain open | `index.html#caseText` | `ChangeCaseToUpper` |
 | P | Entry | Unicode text case with preview. Locale-specific rules remain open | `index.html#caseText` | `ChangeCaseToLower` |
