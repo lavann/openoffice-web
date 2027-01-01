@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 150 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 385 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 151 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 384 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -180,7 +180,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Workbook | Download an OTS copy. No managed template library | `index.html#templateCopy` | `SaveAsTemplate` |
 | M | Workbook | Templates and new document choices | — | `OpenTemplate` `Organizer` `AutoPilotMenu` |
 | P | Workbook | Inspect, change or clear ODS title, subject, keywords and comments. Creator, dates and custom properties remain outside this editor. | `index.html#documentProperties` | `SetDocumentProperties` |
-| M | Workbook | File management and metadata | — | `CloseDoc` `EditDoc` `OpenReadOnly` `RecentFileList` `Reload` `SaveAll` `VersionDialog` `WebHtml` |
+| P | Workbook | Confirm a reload from the open file, last ODS download snapshot or a saved file handle. Text imports need an ODS save first. | `index.html#reloadFile` | `Reload` |
+| M | Workbook | File management and metadata | — | `CloseDoc` `EditDoc` `OpenReadOnly` `RecentFileList` `SaveAll` `VersionDialog` `WebHtml` |
 | M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |
 | M | Workbook | Local macro authoring and events | — | `BasicBreak` `MacroDialog` `MacroOrganizer?TabId:short=1` `MacroRecorder` `ScriptOrganizer` `TableEvents` |
 | M | Help | Built-in help and product information | — | `About` `ExtendedHelp` `HelpIndex` |

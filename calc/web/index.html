@@ -20,6 +20,7 @@
       <div class="tool-row">
         <button id="new" type="button">New</button>
         <button id="open" type="button">Open&hellip;</button>
+        <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
         <button id="documentProperties" type="button" aria-haspopup="dialog">Properties…</button>
         <button id="findCells" type="button" title="Find and replace (Ctrl+F). Repeat the last search (Ctrl+Shift+F)">Find</button>
         <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
@@ -529,6 +530,15 @@
     <p id="databaseIssue" class="form-error" role="alert"></p>
     <footer><button id="databaseCancel" type="button">Cancel</button>
       <button id="databaseApply" type="submit" class="primary">Define</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="reloadDialog" aria-labelledby="reloadTitle" aria-describedby="reloadSource reloadWarning">
+  <form id="reloadForm">
+    <h2 id="reloadTitle">Reload workbook?</h2>
+    <p id="reloadSource"></p>
+    <p id="reloadWarning">Reloading discards unsaved changes and clears undo and redo history.</p>
+    <footer><button type="button" id="reloadCancel" autofocus>Cancel</button>
+      <button type="submit" class="primary" id="reloadApply">Reload</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="propertiesDialog" aria-labelledby="propertiesHeading">

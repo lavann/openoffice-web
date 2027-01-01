@@ -4380,6 +4380,11 @@
   $('recoveryClose').onclick=()=>recoveryDialog.close();
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
+  let reloadSource=null;
+  function rememberSource(file,handle=null,download=false) {
+    reloadSource=file || handle ? {file,handle,download} : null;
+    $('reloadFile').disabled=!reloadSource;
+  }
   async function reset(name) {
     lastSearch = null;
     stopPainting();
@@ -4399,6 +4404,7 @@
     stopRecovery();
     fileName = name;
     fileHandle = null;
+    rememberSource(null);
     clip = null;
     $('pasteSpecial').hidden = true;
     markInvalid = false;
@@ -4657,6 +4663,34 @@
     await show();
   }
 
+  $('reloadCancel').onclick=()=>$('reloadDialog').close();
+  $('reloadFile').onclick=async()=>{
+    const source=reloadSource, initial=documentVersion;
+    if (!source) return;
+    await finishEdit();
+    if (editing || source!==reloadSource || initial!==documentVersion) return;
+    const dialog=$('reloadDialog');
+    $('reloadSource').textContent=source.handle ?
+      'Read the last saved file on this computer, '+source.handle.name :
+      (source.download?'Restore the last copy sent to Downloads, ':'Restore the opened copy of ')+source.file.name;
+    $('reloadForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (!dialog.open || source!==reloadSource || initial!==documentVersion) return;
+      dialog.close();
+      await replaceDocument(async version=>{
+        const file=source.handle?await source.handle.getFile():source.file;
+        if (version!==documentVersion) return;
+        if (await loadFile(file,version)) {
+          if (version!==documentVersion) return;
+          fileHandle=source.handle;
+          rememberSource(source.file,source.handle,source.download);
+        }
+      });
+    };
+    dialog.showModal();
+    $('reloadCancel').focus();
+  };
+
   async function openFile(file) {
     await finishEdit();
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
@@ -4689,6 +4723,8 @@
     if (version !== documentVersion) return;
     display = loadedDisplay;
     await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'));
+    if (version!==documentVersion) return;
+    rememberSource(file);
     const check = info.load || {};
     let note = '';
     if (check.compared) {
@@ -4703,6 +4739,7 @@
     if (/\.ots$/i.test(file.name)) note += ' Save creates a separate ODS workbook.';
     if (xlsx) note += ' Save this working copy as ODS.';
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
+    return true;
   }
 
   const calcSettingsDialog = $('calcSettingsDialog');
@@ -4897,26 +4934,34 @@
     try {
       if (window.showSaveFilePicker) {
         if (!fileHandle) {
-          fileHandle = await window.showSaveFilePicker({
+          const chosen = await window.showSaveFilePicker({
             suggestedName: fileName,
             types: [{ description: 'OpenDocument Spreadsheet', accept: { [MIME]: ['.ods'] } }],
           });
+          if (version!==documentVersion) return;
+          fileHandle=chosen;
         }
-        const out = await fileHandle.createWritable();
+        const destination=fileHandle;
+        const out = await destination.createWritable();
         await out.write(data);
         await out.close();
-        fileName = fileHandle.name;
+        if (version!==documentVersion || destination!==fileHandle) return;
+        fileName = destination.name;
+        if (typeof destination.getFile==='function') rememberSource(null,destination);
+        else rememberSource(new File([data],fileName,{type:MIME}),null,true);
         say(`Saved ${fileName} (${int(data.length)} bytes) to this computer.${kept}`);
       } else {
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([data], { type: MIME }));
+        const copy=new File([data],fileName,{type:MIME});
+        a.href = URL.createObjectURL(copy);
         a.download = fileName;
         a.click();
+        rememberSource(copy,null,true);
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
         say(`${fileName} (${int(data.length)} bytes) was handed to the browser's downloads.${kept}`);
       }
     } catch (e) {
-      if (e.name !== 'AbortError') { fileHandle = null; say('Not saved: ' + e.message, true); }
+      if (version===documentVersion && e.name !== 'AbortError') { fileHandle = null; say('Not saved: ' + e.message, true); }
     }
   }
 

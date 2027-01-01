@@ -19,6 +19,18 @@ a separate .ods document, including the correct document type in the
 package and manifest. Use Template to export another .ots copy. There
 is no managed template library.
 
+## Reload a local workbook
+
+Choose **Workbook → Reload** to discard unsaved changes and return
+to the opened file. Cancel keeps the workbook and its history. Reload
+clears undo and redo after a successful open.
+
+If Calc saved directly to a file, Reload reads that file again.
+If Calc sent a file to Downloads, it uses the last downloaded copy held
+by this tab. It cannot read later changes to that download. Open the
+file again to use a different copy. A new workbook, demo or text import
+needs an ODS save before Reload becomes available.
+
 ## Edit document properties
 
 Choose **Workbook → Properties** to add a title, subject, keywords
