@@ -661,8 +661,9 @@
     <button type="button" id="versionDownload">Download version</button>
     <button type="button" id="versionOpen" class="primary">Open read-only</button></footer>
   <section id="currentCopyOptions" hidden>
-    <p id="versionCopyScope">Export the workbook on screen, including unsaved edits. Only stored versions are removed. Comments, tracked changes and other information can remain.</p>
+    <p id="versionCopyScope">Keep the current workbook and its unsaved edits. Exclude all stored versions or just the selected one from a separate download. Other versions, comments, tracked changes and other information can still contain earlier data.</p>
     <button type="button" id="versionCurrent" aria-describedby="versionCopyScope">Download without versions</button>
+    <button type="button" id="versionExclude" aria-describedby="versionCopyScope" hidden>Exclude selected version</button>
   </section>
   <details id="storeVersion">
     <summary>Create a versioned copy</summary>

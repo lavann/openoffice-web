@@ -23,7 +23,8 @@ async function createEngine(binary) {
       result = wasm[name](...args);
     }
     if ((name === 'wb_picture' || name === 'wb_save' || name === 'wb_template_copy' || name === 'wb_compatible_copy' || name === 'wb_xlsx' || name === 'wb_export_table' || name === 'wb_export_pivot' || name === 'wb_export_chart') && result) return { result, bytes: bytes().slice(), revision:wasm.wb_revision() };
-    if (name === 'wb_version_part' || name === 'wb_current_copy' || name === 'wb_versioned_copy')
+    if (name === 'wb_version_part' || name === 'wb_current_copy' ||
+        name === 'wb_versioned_copy' || name === 'wb_exclude_version')
       return result ? { result, bytes: bytes().slice() } : { result, text: text() };
     if ((name === 'wb_display_xml' || name === 'wb_chart_xml') && !result) return { result, text: '' };
     const output = ['wb_info', 'wb_opening_results', 'wb_group_decision', 'wb_heading_names', 'wb_check_visible_paste', 'wb_masked_inputs', 'wb_move_inputs', 'wb_check_move', 'wb_visible_move', 'wb_validated_autofill', 'wb_validated_special', 'wb_copy_inputs', 'wb_check_paste', 'wb_formula_links', 'wb_error_links', 'wb_trace_levels', 'wb_view_formulas', 'wb_split_fields', 'wb_split_fixed', 'wb_split_column', 'wb_text_preview', 'wb_case_preview', 'wb_replacement_preview', 'wb_find', 'wb_goal_seek', 'wb_solve', 'wb_sum_proposal', 'wb_function_names', 'wb_chart_preview', 'wb_input', 'wb_region', 'wb_screen', 'wb_analysis_screen', 'wb_stat', 'wb_copy', 'wb_copy_row_mask', 'wb_display_xml', 'wb_chart_xml', 'wb_validation_formula', 'wb_style_formulas', 'wb_check_range_members', 'wb_check_literal_members', 'wb_range_list_choices', 'wb_range_list_search', 'wb_column_choices', 'wb_navigation_notes'];

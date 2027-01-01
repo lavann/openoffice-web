@@ -4909,7 +4909,8 @@
     const version=documentVersion, request=++versionRequest;
     const current=()=>versionsDialog.open && version===documentVersion && request===versionRequest;
     const choose=$('compareFile'), picker=$('otherVersionFile');
-    const latest=$('versionCurrent');
+    const latest=$('versionCurrent'), exclude=$('versionExclude');
+    exclude.hidden=true;
     const form=$('storeVersionForm'), create=$('versionCreate'), status=$('versionCreateStatus');
     $('storeVersion').open=false;
     $('storeVersion').hidden=!!readOnlyFile;
@@ -4947,24 +4948,29 @@
     };
     $('currentCopyOptions').hidden=true;
     latest.disabled=true;
-    latest.onclick=async()=>{
+    latest.onclick=exclude.onclick=async event=>{
       if (!current() || latest.disabled || choose.disabled) return;
-      latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
-      notice.textContent='Preparing the current workbook without stored versions…';
+      const omitOne=event.currentTarget===exclude;
+      const number=Number(versionsList.value);
+      if (omitOne && (!number || exclude.hidden || readOnlyFile)) return;
+      exclude.disabled=latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
+      const label=omitOne?'Version'+number:'stored versions';
+      notice.textContent='Preparing the current workbook without '+label+'…';
       try {
-        const copy=await call('wb_current_copy');
+        const copy=omitOne?await call('wb_exclude_version',number):await call('wb_current_copy');
         if (!current()) return;
         if (!copy.result) { notice.textContent=copy.text;return; }
         const link=document.createElement('a');
-        link.download=fileName.replace(/\.ods$/i,'')+'-current.ods';
+        const suffix=omitOne?'-without-Version'+number:'-current';
+        link.download=fileName.replace(/\.ods$/i,'')+suffix+'.ods';
         link.href=URL.createObjectURL(new Blob([copy.bytes],{type:MIME}));
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-        notice.textContent=link.download+' sent to Downloads without stored versions. The original history is unchanged.';
+        notice.textContent=link.download+' sent to Downloads without '+label+'. The original history is unchanged.';
       } catch (error) {
         if (current()) notice.textContent=error.message;
       } finally {
-        if (current()) latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=false;
+        if (current()) exclude.disabled=latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=false;
       }
     };
     $('compareAddress').textContent=info.sheets[sheet].name+' · '+nameBox.value+' · Values only';
@@ -5013,6 +5019,9 @@
       }
       const describe=()=>{
         const entry=rows[versionsList.selectedIndex];
+        exclude.hidden=!!readOnlyFile || !entry;
+        exclude.disabled=!entry;
+        if (entry) exclude.textContent='Download without '+entry.title;
         details.textContent=entry?.comment || 'No comment.';
         notice.textContent=rows.length+(rows.length===1?' stored version.':' stored versions.');
         $('versionDiff').hidden=true;
@@ -5071,7 +5080,7 @@
     versionRequest++;
     stopComparison?.();
     $('otherVersionFile').onchange=$('compareFile').onclick=null;
-    $('versionCurrent').onclick=null;
+    $('versionCurrent').onclick=$('versionExclude').onclick=null;
     $('storeVersionForm').onsubmit=null;
     $('storeVersionForm').reset();
     $('versionDiff').hidden=true;

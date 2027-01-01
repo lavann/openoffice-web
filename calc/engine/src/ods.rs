@@ -9748,6 +9748,10 @@ pub(crate) fn history_member(path: &str) -> Result<bool, String> {
 }
 
 pub(crate) fn manifest_without_history(source: &str) -> Result<String, String> {
+    filter_history_manifest(source, None)
+}
+
+pub(crate) fn filter_history_manifest(source: &str, omit: Option<&str>) -> Result<String, String> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut reader = Reader::new(source);
     let mut kept = String::with_capacity(source.len());
@@ -9772,7 +9776,7 @@ pub(crate) fn manifest_without_history(source: &str) -> Result<String, String> {
         if name.rsplit(':').next() != Some("file-entry") { continue; }
         let path = xml::attr(attrs, "manifest:full-path")
             .ok_or("An entry in the package manifest has no supported path.")?;
-        if !history_member(&path)? { continue; }
+        if !history_member(&path)? || omit.is_some_and(|target| target != path.as_ref()) { continue; }
         if !seen.insert(path.into_owned()) {
             return Err("A version appears twice in the package manifest.".into());
         }

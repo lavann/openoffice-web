@@ -2312,6 +2312,15 @@ This removes only top-level stored versions and their manifest entries.
 Other content, such as comments, tracked changes, metadata and embedded
 files, may still be present. Check the copy before sharing.
 
+### Exclude one version
+
+In an editable document, select an entry in **File → Versions**.
+Choose **Download without Version2** to omit that entry, for example.
+The button follows the selected version. The other snapshots keep their
+original identifiers and comments. The copy contains the current edits.
+The source document and its history are unchanged. Other snapshots may
+contain the same information. Check them before sharing.
+
 **Check the history before sharing a file.** Hart Office can retain
 earlier versions in a saved ODS copy. The [OpenOffice guide](https://wiki.openoffice.org/wiki/Documentation/AOO4_User_Guides/Calc_Guide/Sharing_And_Reviewing_Documents/Saving_Versions)
 describes dropping versions on Save As. We verified this in the
