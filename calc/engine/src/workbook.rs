@@ -1297,7 +1297,7 @@ enum Step {
     Calculation(Option<IterationSettings>, MatchOptions, bool),
     Description(Box<DocumentDescription>,bool),
     CalculationProfile(bool),
-    DisplayOptions(Option<(bool, bool)>, Option<u32>),
+    DisplayOptions(Option<(bool, bool)>, Option<u32>, bool),
     ScenarioPositions {
         op: LineOp,
         ranges: Vec<(u16,Vec<Area>)>,
@@ -1613,6 +1613,8 @@ pub struct Workbook {
     pub display_edit: Option<(bool, bool)>,
     pub grid_color: Option<u32>,
     pub loaded_grid_color: Option<u32>,
+    pub sheet_tabs: bool,
+    pub loaded_sheet_tabs: bool,
     pub(crate) captures: Vec<Sheet>,
     pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
@@ -1799,6 +1801,8 @@ impl Workbook {
             display_edit: None,
             grid_color: None,
             loaded_grid_color: None,
+            sheet_tabs: true,
+            loaded_sheet_tabs: true,
             captures: Vec::new(),
             case_sensitive: true,
             criteria_pattern: CriteriaPattern::RegularExpression,
@@ -5716,12 +5720,18 @@ impl Workbook {
     }
 
     pub fn set_grid_options(&mut self, grid: bool, zeros: bool, color: Option<u32>) {
+        self.set_view_options(grid, zeros, color, self.sheet_tabs);
+    }
+
+    pub fn set_view_options(&mut self, grid: bool, zeros: bool, color: Option<u32>, tabs: bool) {
         let options = (grid, zeros);
         let color = color.filter(|v| *v <= 0xffffff);
-        if self.display_edit.unwrap_or(self.display_options) == options && color == self.grid_color { return; }
-        self.undo.push(Step::DisplayOptions(self.display_edit, self.grid_color));
+        if self.display_edit.unwrap_or(self.display_options) == options && color == self.grid_color && tabs == self.sheet_tabs { return; }
+        self.undo.push(Step::DisplayOptions(self.display_edit, self.grid_color, self.sheet_tabs));
         self.grid_color = color;
-        self.display_edit = (options != self.display_options || color != self.loaded_grid_color).then_some(options);
+        self.sheet_tabs = tabs;
+        self.display_edit = (options != self.display_options || color != self.loaded_grid_color ||
+            tabs != self.loaded_sheet_tabs).then_some(options);
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
     }
@@ -6033,9 +6043,10 @@ impl Workbook {
                 } else { self.captures.pop().map(Box::new) };
                 (Step::Capture(redo), self.recalc_all())
             }
-            Step::DisplayOptions(before,color) => {
+            Step::DisplayOptions(before,color,tabs) => {
                 let old_color = std::mem::replace(&mut self.grid_color,color);
-                (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before),old_color), 0)
+                let old_tabs = std::mem::replace(&mut self.sheet_tabs,tabs);
+                (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before),old_color,old_tabs), 0)
             }
             Step::Calculation(before, matching, automatic) => {
                 let previous_mode = std::mem::replace(&mut self.automatic_calculation, automatic);

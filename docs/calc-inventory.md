@@ -242,7 +242,7 @@ The 387 property names include aliases, technical metadata and read-only values.
 | Surface | Properties | Evidence and remaining checks |
 | --- | ---: | --- |
 | Global settings | 18 | Selection statistics and print scope have local controls. Compare entry direction, reference expansion, overwrite warnings, autocomplete, units, user lists, print metrics and application defaults. |
-| View | 29 | Gridlines, grid colour, zero values, formula display and zoom have controls. Audit header, scrollbar, tab, object, outline, note, drawing, anchor, page-break and spelling visibility, value highlighting and zoom persistence. |
+| View | 29 | Gridlines, grid colour, sheet tabs, zero values, formula display and zoom have controls. Audit header, scrollbar, object, outline, note, drawing, anchor, page-break and spelling visibility, value highlighting and zoom persistence. |
 | Document | 41 | Check calculation defaults, iteration, date system, matching, links, named ranges, revision and protection state. |
 | Sheet | 104 | Check visibility, tab colour, ranges, print settings, validation, outlines and protected ranges across reopen. |
 | Cell | 90 | Check text runs, scripts, borders, padding, style inheritance, alignment, number formats and conditional display. |
