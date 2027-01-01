@@ -1311,6 +1311,7 @@ enum Step {
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { index: usize, before: Option<bool>, changes: Vec<Change> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
+    StructureProtection(bool),
     RenameSheet { sheet: u16, name: String },
     ShiftNames(Vec<(String,Area,bool)>),
     HeadingNames { names:Vec<(String,Area,bool)>, remove:bool },
@@ -1553,6 +1554,8 @@ impl ResultDifference {
 }
 
 pub struct Workbook {
+    pub(crate) original_structure_protected: bool,
+    pub(crate) structure_fixed: bool,
     pub structure_protected: bool,
     pub(crate) opening_results: Vec<ResultDifference>,
     pub description: Option<DocumentDescription>,
@@ -1740,6 +1743,8 @@ impl Workbook {
             description: Some(DocumentDescription::default()),
             description_changed: false,
             openoffice_417: false,
+            original_structure_protected: false,
+            structure_fixed: false,
             structure_protected: false,
             display_options: (true, true),
             display_edit: None,
@@ -2085,6 +2090,19 @@ impl Workbook {
             return Err("Enter a valid sheet name without brackets, slashes, colon, star or question mark.".into());
         }
         Ok(())
+    }
+
+    /// Passwordless structure protection restricts sheet operations only.
+    pub fn set_structure_protection(&mut self, enabled: bool) -> Result<usize, String> {
+        if self.structure_fixed {
+            return Err("Use the original application to change this workbook's protection.".into());
+        }
+        if enabled == self.structure_protected { return Ok(0); }
+        self.undo.push(Step::StructureProtection(self.structure_protected));
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        self.structure_protected = enabled;
+        Ok(1)
     }
 
     pub fn rename_sheet(&mut self, sheet:u16, name:&str) -> Result<usize,String> {
@@ -5737,6 +5755,10 @@ impl Workbook {
                 }
                 let changes = self.apply(changes);
                 (Step::Scenario { flags, changes }, self.recalc())
+            }
+            Step::StructureProtection(value) => {
+                let old = std::mem::replace(&mut self.structure_protected, value);
+                (Step::StructureProtection(old), 0)
             }
             Step::RenameSheet { sheet,name } => {
                 let old=self.sheets[sheet as usize].name.clone();

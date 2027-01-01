@@ -1292,6 +1292,11 @@
     <h2 id="tabsTitle">Worksheet tabs</h2>
     <button type="button" id="openNavigator" aria-haspopup="dialog" aria-keyshortcuts="F5">Navigator…</button>
     <button type="button" id="selectTabs" aria-haspopup="dialog">Select sheets…</button>
+    <fieldset id="structureTools">
+      <legend>Workbook structure</legend>
+      <p id="structureState"></p>
+      <button type="button" id="protectStructure" aria-describedby="structureState">Protect structure</button>
+    </fieldset>
     <label for="tabChoice">Worksheet</label>
     <select id="tabChoice" aria-label="Worksheet visibility"></select>
     <fieldset id="tabColours">
@@ -2059,7 +2064,7 @@
 <div id="sheetStrip">
   <button type="button" id="leaveFull" hidden aria-label="Exit full screen" title="Exit full screen (Esc)">Exit full screen</button>
   <nav id="tabs" aria-label="Sheets"></nav>
-  <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" aria-description="Select sheets, set tab colours or change visibility" hidden>Sheets…</button>
+  <button type="button" id="manageTabs" aria-haspopup="dialog" title="Show or hide sheets" aria-description="Select sheets, protect workbook structure, set tab colours or change visibility" hidden>Sheets…</button>
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
 </div>
 <footer id="status">

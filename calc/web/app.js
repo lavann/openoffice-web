@@ -418,6 +418,25 @@
     await finishEdit();
     if (editing || version!==documentVersion) return;
     const dialog=$('tabsDialog'), choice=$('tabChoice'), apply=$('tabsApply'), issue=$('tabIssue');
+    const protect=$('protectStructure'), locked=!!info.structureProtected;
+    protect.textContent=locked?'Unprotect structure':'Protect structure';
+    protect.disabled=!!info.structureFixed;
+    $('tabColours').disabled=locked;
+    $('structureState').textContent=info.structureFixed?
+      'Use the original application to change this protection.':
+      locked?'Sheet insertion, names, colours and visibility are locked. Cell editing follows each sheet’s settings.':
+      'Prevent accidental changes to worksheet tabs without a password. This leaves cell permissions unchanged.';
+    protect.onclick=async()=>{
+      if (protect.disabled || version!==documentVersion || !dialog.open) return;
+      protect.disabled=true;
+      const reply=await call('wb_protect_structure', Number(!locked));
+      if (version!==documentVersion) return;
+      if (reply.result<0) { issue.textContent=reply.text; protect.disabled=false; return; }
+      dialog.close();
+      await refresh();
+      scroller.focus();
+      say(locked?'Workbook structure is editable.':'Workbook structure protected without a password.');
+    };
     choice.replaceChildren();
     info.sheets.forEach((item,i)=>{
       if (!item.scenario) choice.add(new Option(item.name+(item.hiddenTab?' (hidden)':''),String(i)));
@@ -428,8 +447,8 @@
       $('tabColour').value=item.tabColor || '#196247';
       $('colourReset').disabled=!item.tabColor;
       apply.textContent=hidden?'Show sheet':'Hide sheet';
-      apply.disabled=!hidden && info.sheets.filter(visibleTab).length===1;
-      issue.textContent=apply.disabled?'Keep at least one worksheet visible.':'';
+      apply.disabled=locked || (!hidden && info.sheets.filter(visibleTab).length===1);
+      issue.textContent=!locked && apply.disabled?'Keep at least one worksheet visible.':'';
     };
     choice.onchange();
     async function setTabColour(value) {
@@ -502,7 +521,7 @@
   async function renameSheet(index) {
     await finishEdit();
     const current = info.sheets[index], version = documentVersion;
-    if (!current || current.protected || $('renameDialog').open) return;
+    if (!current || info.structureProtected || current.protected || $('renameDialog').open) return;
     const dialog = $('renameDialog'), input = $('sheetTitle');
     $('renameError').textContent = '';
     input.value = current.name;
@@ -763,6 +782,8 @@
     }
     if (!markedSheets.has(sheet)) markedSheets=new Set([sheet]);
     for (const i of markedSheets) if (!visibleTab(info.sheets[i])) markedSheets.delete(i);
+    $('manageTabs').textContent=info.structureProtected?'Sheets (locked)…':'Sheets…';
+    $('manageTabs').title=info.structureProtected?'Workbook structure protected':'Show or hide sheets';
     $('manageTabs').hidden=false;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
@@ -784,7 +805,7 @@
     $('calculationProfile').hidden = !info.portableCopy && !info.openOffice417;
     $('calculationProfile').textContent = info.openOffice417 ? 'OpenOffice 4.1.17…' : 'Calculation…';
     $('compatibleCopy').hidden = !info.portableCopy;
-    $('captureScenario').disabled = info.sheets[sheet].protected;
+    $('captureScenario').disabled = info.structureProtected || info.sheets[sheet].protected;
     $('scenarioPicker').hidden = !scenarioItems().some(item => item.scenario.base === sheet);
     $('scenarioPicker').disabled = info.sheets[sheet].protected;
     if (!resizing) {
@@ -835,7 +856,7 @@
     rename.id = 'renameSheet';
     rename.textContent = 'Rename…';
     rename.title = 'Rename active sheet';
-    rename.disabled = info.sheets[sheet].protected;
+    rename.disabled = info.structureProtected || info.sheets[sheet].protected;
     rename.onclick = () => renameSheet(sheet);
     tabs.append(rename);
     tabs.querySelector('.active')?.scrollIntoView({ block:'nearest', inline:'nearest' });
@@ -844,11 +865,13 @@
     insert.id = 'appendSheets';
     insert.textContent = 'Insert…';
     insert.title = 'Insert sheets';
+    insert.disabled=!!info.structureProtected;
     insert.onclick = appendSheets;
     tabs.append(insert);
     const add = document.createElement('button');
     add.type = 'button';
     add.textContent = '+';
+    add.disabled=!!info.structureProtected;
     add.title = 'Add a sheet';
     add.addEventListener('click', async () => {
       const version = documentVersion;
