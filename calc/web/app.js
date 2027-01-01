@@ -13660,6 +13660,24 @@
     });
   });
   $('open').addEventListener('click', () => $('file').click());
+  $('editCopy').onclick=async()=>{
+    if (!readOnlyFile || document.body.inert) return;
+    // Work from the loaded snapshot, even when the source has changed
+    // outside Calc. No writable destination belongs to this copy.
+    const name=readOnlyFile.name.replace(/\.(ods|ots|xlsx)$/i,'')+'-copy.ods';
+    await replaceDocument(async version=>{
+      setReadOnly(null);
+      rememberSource(null);
+      fileHandle=null;
+      fileName=name;
+      savedRevision=null;
+      downloadedRevision=null;
+      updateLeaveWarning();
+      await refresh();
+      if (version===documentVersion) say('Editing '+name+'. Save to keep the new workbook.');
+    });
+    scroller.focus();
+  };
   $('openReadOnly').onclick=()=>$('readOnlyInput').click();
   $('readOnlyInput').onchange=event=>{
     const file=event.target.files[0];

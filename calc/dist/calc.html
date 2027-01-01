@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-/DlHJGz/oPVdnUMyKi7VIrqjaZMam9G6l9nrX8sDYnA=' 'wasm-unsafe-eval'; style-src 'sha256-Um5fO++QjvKtl7HprZpmuZvH/TDWtguuqwdJofTuUnY='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-tMzlhYtRbotY9Bn0Fh9etvnRz8bcvRE0oYGUVpIS3yQ=' 'wasm-unsafe-eval'; style-src 'sha256-Um5fO++QjvKtl7HprZpmuZvH/TDWtguuqwdJofTuUnY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1054,6 +1054,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <div id="readOnlyTools" hidden>
       <strong>Read-only</strong>
       <span id="readOnlyFile"></span>
+      <button id="editCopy" type="button">Edit a copy</button>
     </div>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
@@ -20183,6 +20184,24 @@ function calcPreviewPdf(container, options={}) {
     });
   });
   $('open').addEventListener('click', () => $('file').click());
+  $('editCopy').onclick=async()=>{
+    if (!readOnlyFile || document.body.inert) return;
+    // Work from the loaded snapshot, even when the source has changed
+    // outside Calc. No writable destination belongs to this copy.
+    const name=readOnlyFile.name.replace(/\.(ods|ots|xlsx)$/i,'')+'-copy.ods';
+    await replaceDocument(async version=>{
+      setReadOnly(null);
+      rememberSource(null);
+      fileHandle=null;
+      fileName=name;
+      savedRevision=null;
+      downloadedRevision=null;
+      updateLeaveWarning();
+      await refresh();
+      if (version===documentVersion) say('Editing '+name+'. Save to keep the new workbook.');
+    });
+    scroller.focus();
+  };
   $('openReadOnly').onclick=()=>$('readOnlyInput').click();
   $('readOnlyInput').onchange=event=>{
     const file=event.target.files[0];

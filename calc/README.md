@@ -2255,6 +2255,16 @@ change file permissions or sheet protection. **New**, ordinary **Open**
 and dropping a replacement file use the normal editing mode. A failed
 open leaves the existing mode in place.
 
+### Edit a copy
+
+Choose **Edit a copy** in the read-only banner to continue editing
+the version on screen. The current sheet and selection stay in place.
+Protected sheets and locked cells keep their permissions.
+
+The new workbook starts unsaved. Save suggests a separate ODS file
+ending in **-copy.ods**. Choose a different destination from your original.
+Reload becomes available after a successful save or download.
+
 ## Keep edits when switching workbooks
 
 New, Open, dropping a file, importing text and building demo data can
