@@ -2118,6 +2118,12 @@ or **Text after** in the condition list. Turn on **Match case** to distinguish
 uppercase and lowercase. Ordered text filters skip numbers and empty cells.
 The browser's sorting language can affect accented letters and punctuation.
 
+If copying would overwrite values or formulas, Calc shows the destination
+and the number of occupied cells. Choose **Cancel** to keep the preview and
+change the destination, or **Replace cells** to continue. Undo restores
+the previous values. A manual refresh can reuse its own saved output area.
+The count excludes formatting and comments on otherwise empty cells.
+
 Use up to eight conditions. Repeat a heading to set multiple limits on
 one column. A blank criterion is ignored. Use literal text or numbers
 with a decimal point. Criteria are read once from a visible, unprotected

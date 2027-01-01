@@ -894,8 +894,10 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
         }
         mask = rows.join('');
       }
-      await copyFilter.copy(target, address, mask, clauses, mode, groups, unique, autoCopy.checked && !autoCopy.disabled);
-      if (run === generation && dialog.open) dialog.close();
+      const current=()=>run===generation && dialog.open;
+      const copied=await copyFilter.copy(target, address, mask, clauses, mode, groups, unique,
+        autoCopy.checked && !autoCopy.disabled, current);
+      if (current() && copied) dialog.close();
     } catch (error) {
       if (run === generation && dialog.open) status.textContent = error.message;
     } finally {
