@@ -26,6 +26,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
+        <button type="button" id="calcHelp" aria-keyshortcuts="F1" aria-haspopup="dialog" title="Calc help (F1)">Help…</button>
         <button type="button" id="recover" title="Browse local recovery copies">Recovery…</button>
         <button type="button" id="templateCopy" title="Download spreadsheet template (.ots)" aria-label="Download spreadsheet template (.ots)"><span>Template</span><span>OTS</span></button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
@@ -1171,6 +1172,56 @@
     <p id="pictureProblem" class="form-error" role="alert"></p>
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
+</dialog>
+<dialog class="author" id="helpDialog" aria-labelledby="helpTitleCalc">
+  <h2 id="helpTitleCalc">Calc help <small>Offline</small></h2>
+  <label for="helpQuery">Search topics and shortcuts</label>
+  <input id="helpQuery" type="search" placeholder="Try print, formulas or F8" autocomplete="off" autofocus aria-controls="helpTopics">
+  <p role="status" id="helpCount"></p>
+  <div id="helpTopics" role="region" aria-label="Help topics" tabindex="0">
+    <details>
+      <summary>Open, save and recover a workbook</summary>
+      <p>Choose Open or press <kbd>Ctrl+O</kbd>. Edit locally and use <kbd>Ctrl+S</kbd> to save. If your browser downloads a copy, keep it and check the filename before closing this tab. Recovery copies stay in this browser profile.</p>
+      <p>Choose Reload to return to the opened workbook or your last local save. Check the confirmation before discarding changes.</p>
+    </details>
+    <details>
+      <summary>Move to a cell or find a sheet</summary>
+      <p><kbd>Ctrl+Shift+F5</kbd> focuses the address box. Enter a cell, a range such as B2:D10, or a sheet address such as Sheet2.B5 and press Enter. <kbd>F5</kbd> opens the Navigator for sheets, names, comments and objects.</p>
+    </details>
+    <details>
+      <summary>Select a range or fill cells</summary>
+      <p>Hold Shift and use the arrows. Or press <kbd>F8</kbd> to start extended selection, move to the opposite corner and press F8 again. <kbd>Ctrl+D</kbd> fills down from the first row. <kbd>Ctrl+R</kbd> fills right from the first column.</p>
+    </details>
+    <details>
+      <summary>Enter formulas and change references</summary>
+      <p>Press <kbd>F2</kbd> to edit the cell or <kbd>Ctrl+Shift+F2</kbd> for the input line. Start a formula with = or open the function picker with <kbd>Ctrl+F2</kbd>. While editing, use <kbd>Shift+F4</kbd> on a cell reference to change its fixed row or column.</p>
+    </details>
+    <details>
+      <summary>Recalculate and compare saved formulas</summary>
+      <p>In manual mode press <kbd>F9</kbd> to update results. Review results appears if loading reveals different values. Check the saved and calculated results before using <kbd>Ctrl+Shift+F9</kbd> to recalculate all formulas. Save a copy to keep the updated results.</p>
+    </details>
+    <details>
+      <summary>Find and replace text</summary>
+      <p>Open Find with <kbd>Ctrl+F</kbd> or Replace with <kbd>Ctrl+H</kbd>. Check the search scope before replacing text. Use <kbd>Ctrl+Shift+F</kbd> to repeat a search from the sheet.</p>
+    </details>
+    <details>
+      <summary>Format cells and repeat changes</summary>
+      <p>Use <kbd>Ctrl+1</kbd> for cell formats or <kbd>Ctrl+B</kbd>, <kbd>Ctrl+I</kbd> and <kbd>Ctrl+U</kbd> for bold, italic and underline. Select the next range and press <kbd>Ctrl+Shift+Y</kbd> to repeat a direct format. Undo with <kbd>Ctrl+Z</kbd> and redo with <kbd>Ctrl+Y</kbd>.</p>
+    </details>
+    <details>
+      <summary>Check validation and inspect a cell</summary>
+      <p>Review invalid data with <kbd>Ctrl+Alt+V</kbd>. To check the active cell’s formula, value and validation guidance, open Details with <kbd>Ctrl+Alt+I</kbd>.</p>
+    </details>
+    <details>
+      <summary>Read the grid using the keyboard</summary>
+      <p>Use <kbd>F6</kbd> and <kbd>Shift+F6</kbd> to move between controls. Use the arrow keys in the grid to hear cell details with a screen reader. <kbd>Ctrl+F8</kbd> toggles value highlighting on unprotected sheets.</p>
+    </details>
+    <details>
+      <summary>Print a range or export a PDF</summary>
+      <p>Select the cells, then press <kbd>Ctrl+P</kbd>. Check the preview, print range, paper and orientation before printing or saving a PDF.</p>
+    </details>
+  </div>
+  <footer><button type="button" id="helpDone" class="primary">Close help</button></footer>
 </dialog>
 <dialog class="author" id="navDialog" aria-labelledby="navTitle">
   <form id="navForm">

@@ -2064,6 +2064,14 @@ indent** change each cell by ten points and switch it to left
 alignment. Indentation stops at zero or 900 points. Undo restores
 the previous settings in one step.
 
+## Search offline help
+
+Press **F1** in the grid or choose **Help** in the Workbook card if your
+browser reserves F1. Type words or a shortcut, such as **F8**. Matches
+expand as you type. Press **Down** to focus the first topic and **Escape**
+to leave help. The ten introductory topics are included in the offline
+file. Searches stay in this tab and only cover the help text.
+
 ## Repeat a format
 
 Change a cell format, select the next range and press **Ctrl+Shift+Y**

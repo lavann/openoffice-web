@@ -339,6 +339,14 @@ html:fullscreen #bar { display:none; }
 #tabs button.group-tab { background:#d8eee4; color:#124b36; border-color:#6eac93; }
 #tabs button.group-tab.active { background:white; border-top:3px solid #196247; }
 #tabs .group-tab::before { content:'✓ '; }
+#helpQuery { width:100%; box-sizing:border-box; margin-top:5px; }
+#helpCount { margin:10px 0 6px; font-size:13px; color:#466052; }
+#helpTopics { overflow:auto; max-height:min(26rem,50dvh); overscroll-behavior:contain; }
+#helpTopics details { border-bottom:1px solid #d9e3dd; }
+#helpTopics summary { padding:11px 5px; font-weight:600; color:#14523c; cursor:pointer; }
+#helpTopics summary:focus-visible { outline-offset:-2px; }
+#helpTopics p { margin:0 7px 12px 22px; line-height:1.55; overflow-wrap:anywhere; }
+#helpTopics kbd { padding:1px 4px; border-radius:4px; background:#eff4f1; font-size:.92em; }
 #navDialog { width:min(29rem,94vw); }
 #navForm > label { display:block; margin-top:10px; margin-bottom:4px; }
 #navSearch, #navResults { box-sizing:border-box; width:100%; max-width:100%; }
