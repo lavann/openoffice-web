@@ -411,10 +411,18 @@ const CalcDisplay = (() => {
       const across=attr(props,'style','print-page-order')==='ltr';
       const rawFit=attr(props,'style','scale-to-pages');
       const fitPages=/^\d+$/.test(rawFit) ? Number(rawFit) : 0;
-      const perAxis=Array.from(props.attributes).some(a=>/^scale-to-[xy]$/i.test(a.localName));
-      const supported=!!paper && margins.every(n=>n!==null) && !perAxis &&
-        (rawFit ? fitPages>=1 && fitPages<=1000 && !attr(props,'style','scale-to') : scale>=10 && scale<=400);
-      return {paper,landscape,margins,scale,fitPages:supported?fitPages:0,across,supported};
+      const axisAttrs=Array.from(props.attributes).filter(a=>/^scale-to-[xy]$/i.test(a.localName));
+      const fitAxes=['X','Y'].map(axis=>{
+        const found=axisAttrs.filter(a=>a.localName.toUpperCase()==='SCALE-TO-'+axis);
+        if (!found.length) return 0;
+        if (found.length!==1 || found[0].namespaceURI!==ns.style || !/^\d+$/.test(found[0].value)) return NaN;
+        return Number(found[0].value);
+      });
+      const perAxis=axisAttrs.length>0 && fitAxes.some(n=>n>0) && fitAxes.every(n=>n<=1000);
+      const supported=!!paper && margins.every(n=>n!==null) && (axisAttrs.length ?
+        perAxis && !rawFit && !attr(props,'style','scale-to') :
+        rawFit ? fitPages>=1 && fitPages<=1000 && !attr(props,'style','scale-to') : scale>=10 && scale<=400);
+      return {paper,landscape,margins,scale,fitPages:supported?fitPages:0,fitAxes:supported?fitAxes:[0,0],across,supported};
     }
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {

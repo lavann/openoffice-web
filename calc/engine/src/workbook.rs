@@ -268,8 +268,10 @@ pub struct PageSetup {
     pub landscape: bool,
     pub margins: [u32; 4],
     pub scale: u32,
-    /// Zero selects the existing percentage mode.
+    /// A zero page count and no axis bounds select percentage mode.
     pub fit_pages: u32,
+    /// Width and height in pages. Zero leaves that axis unconstrained.
+    pub fit_axes: [u32; 2],
     pub across: bool,
 }
 
@@ -2167,6 +2169,10 @@ impl Workbook {
         let [left,right,top,bottom] = layout.margins;
         if tab.scenario.is_some() || !(10..=400).contains(&layout.scale) {
             return Err("Choose a worksheet and a scale from 10 to 400%.".into());
+        }
+        if layout.fit_axes != [0,0] && (layout.scale != 100 || layout.fit_pages != 0 ||
+            layout.fit_axes.iter().any(|&bound| bound > 1000)) {
+            return Err("Set width and height separately from percentage or total pages.".into());
         }
         if layout.fit_pages > 1000 || (layout.fit_pages > 0 && layout.scale != 100) {
             return Err("Choose either a percentage or a maximum of 1 to 1,000 pages.".into());

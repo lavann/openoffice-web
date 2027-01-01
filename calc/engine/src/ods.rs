@@ -3477,7 +3477,7 @@ fn page_definitions(styles: &str, wb: &Workbook) -> Result<(String,String),Strin
             continue;
         }
         let page=sh.layout_edit.unwrap_or(crate::workbook::PageSetup {
-            paper:0, landscape:false, margins:[127;4], scale:100, fit_pages:0, across:false,
+            paper:0, landscape:false, margins:[127;4], scale:100, fit_pages:0, fit_axes:[0,0], across:false,
         });
         let mut props = Reader::new(body);
         let mut previous = "";
@@ -3503,7 +3503,11 @@ fn page_definitions(styles: &str, wb: &Workbook) -> Result<(String,String),Strin
         attr("fo:page-height",&mm(height),&mut pages);
         attr("style:print-orientation",if page.landscape {"landscape"} else {"portrait"},&mut pages);
         attr("style:print-page-order",if page.across {"ltr"} else {"ttb"},&mut pages);
-        if page.fit_pages > 0 {
+        if page.fit_axes != [0,0] {
+            for (field, bound) in ["style:scale-to-X", "style:scale-to-Y"].into_iter().zip(page.fit_axes) {
+                if bound > 0 { attr(field,&bound.to_string(),&mut pages); }
+            }
+        } else if page.fit_pages > 0 {
             attr("style:scale-to-pages",&page.fit_pages.to_string(),&mut pages);
         } else {
             attr("style:scale-to",&format!("{}%",page.scale),&mut pages);
