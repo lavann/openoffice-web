@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Search offline help](calc/README.md#search-offline-help) for worksheet tasks and shortcuts with F1.
 - [Repeat a format](calc/README.md#repeat-a-format) on the next selection with Ctrl+Shift+Y.
 - [Extend a worksheet selection](calc/README.md#extend-a-selection-with-f8) with F8 or the status bar.
 - [Review stored and recalculated results](calc/README.md#check-formula-results-when-opening-and-saving) side by side when a workbook opens with differences.

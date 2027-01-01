@@ -2457,6 +2457,37 @@
     $('databaseName').focus();
   };
   $('databaseCancel').onclick=()=>$('databaseDialog').close();
+  const helpDialog=$('helpDialog'), helpQuery=$('helpQuery');
+  const helpTopics=[...$('helpTopics').querySelectorAll('details')].map(node=>({
+    node, text:node.textContent.toLowerCase()
+  }));
+  function filterHelp() {
+    const terms=helpQuery.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    let count=0;
+    for (const {node,text} of helpTopics) {
+      node.hidden=!terms.every(word=>text.includes(word));
+      node.open=!node.hidden && terms.length>0;
+      if (!node.hidden) count++;
+    }
+    $('helpTopics').scrollTop=0;
+    $('helpCount').textContent=count ? count+(count===1?' topic':' topics') : 'No matching topics. Try a shorter search.';
+  }
+  function openCalcHelp() {
+    helpQuery.value='';
+    filterHelp();
+    helpDialog.showModal();
+    helpQuery.focus();
+  }
+  $('calcHelp').onclick=openCalcHelp;
+  $('helpDone').onclick=()=>helpDialog.close();
+  helpQuery.oninput=filterHelp;
+  helpQuery.onkeydown=event=>{
+    if (event.key==='Enter' || event.key==='ArrowDown') {
+      event.preventDefault();
+      $('helpTopics').querySelector('details:not([hidden]) summary')?.focus();
+    }
+  };
+
   async function openNavigator() {
     const version=documentVersion;
     await finishEdit();
@@ -3688,6 +3719,12 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
+    if (e.key==='F1' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && info &&
+        !editing && !document.body.inert && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      openCalcHelp();
+      return;
+    }
     // File, print, search and entry focus shortcuts also work from the
     // sheet tabs or toolbar. Keep editing keys with the active control.
     const workbookCommand = el?.matches('#tabs button, #toolStrip button, #status button')
