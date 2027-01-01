@@ -268,6 +268,8 @@ pub struct PageSetup {
     pub landscape: bool,
     pub margins: [u32; 4],
     pub scale: u32,
+    /// Zero selects the existing percentage mode.
+    pub fit_pages: u32,
     pub across: bool,
 }
 
@@ -2165,6 +2167,9 @@ impl Workbook {
         let [left,right,top,bottom] = layout.margins;
         if tab.scenario.is_some() || !(10..=400).contains(&layout.scale) {
             return Err("Choose a worksheet and a scale from 10 to 400%.".into());
+        }
+        if layout.fit_pages > 1000 || (layout.fit_pages > 0 && layout.scale != 100) {
+            return Err("Choose either a percentage or a maximum of 1 to 1,000 pages.".into());
         }
         if left.saturating_add(right) >= w || top.saturating_add(bottom) >= h {
             return Err("Reduce the margins to leave space on the page.".into());

@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - Preserve keyboard focus when a recalculation finishes while you are typing a new cell address.
+- Save a worksheet page-count limit and fit direct PDF output to that limit per print section.
 - Preserve typed capitalisation when AutoInput suggests the remaining letters of an uppercase word.
 - [Load time limits](calc/README.md#filter-with-a-criteria-range) in filter criteria down to the second, including 24:00 as an end-of-day boundary.
 - [Filter by ISO calendar dates](calc/README.md#filter-with-a-criteria-range) in worksheet criteria, including leap days and workbooks with a 1904 date origin.

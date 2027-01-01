@@ -159,7 +159,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
 | S | Print | Insert or remove a manual break before a row or column inside the used area | `index.html#printBreaks` | `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` |
-| P | Print | Save millimetre margins and percentage scale per sheet and reuse them in PDF options. Fit-to-page modes remain open. | `index.html#pdfLayout` | `Margins` `ScalingFactor` |
+| P | Print | Save margins and a percentage or maximum page count per sheet and reuse them in PDF options. Separate width and height limits remain open. | `index.html#pdfLayout` | `Margins` `ScalingFactor` |
 | P | Print | Set paper, orientation, margins, percentage scale and page order on the active sheet. Custom paper and shared style editing remain open. | `index.html#printSetup` | `PageFormatDialog` |
 | P | Print | View and announce manual page breaks. Automatic breaks and dragging remain open. | `index.html#pageView` | `PagebreakMode` |
 | P | Print | Edit left, centre and right ODS text areas with page, page count and sheet fields. Alternate pages and rich text remain open. | `index.html#printBands` | `EditHeaderAndFooter` |
@@ -215,7 +215,7 @@ The 30 filter registrations include versions, templates and import-only adapters
 | ODF Spreadsheet | 1 | Partial. [ODS editing and preservation](calc-compatibility.md) cover a subset of content. Check unrecognised objects on structural edits. |
 | Microsoft Excel 2007 XML workbook | 1 | Partial. [Import and export](../calc/README.md#download-an-excel-copy) use a separate working copy. Check styles, charts, formulas and names independently. |
 | Text CSV | 1 | Partial. [Delimited import](../calc/README.md#import-a-csv-or-tsv-file) and selected output paths. Check full sheet export, escaping, encodings and locale. |
-| PDF | 1 | Direct export missing. Check paginated layout separately from browser printing. |
+| PDF | 1 | Direct export supports a maximum page count per section. Check layout separately from browser printing. |
 | ODF spreadsheet template | 1 | Partial. [Open a local template and download OTS](../calc/README.md#create-and-use-a-spreadsheet-template). Normal Save writes ODS. No template registry. |
 | Legacy XML and Excel templates | 6 | No verified template lifecycle. |
 | Excel 4, 5, 95, 97, 2003 XML, 2007 Binary and Pocket Excel | 7 | No equivalent established for these adapters. Check read and write direction per registration. |
