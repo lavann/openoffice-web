@@ -2469,6 +2469,26 @@
         add('Pivot sources',pivot.title,area.source,area.r,area.c,area.r+area.height-1,area.c+area.width-1);
       } catch { skippedSources++; }
     }
+    // Use the same coordinates as painting, including changes on other tabs.
+    let skippedPictures=0;
+    const picture=(index,r,c,title,description)=>{
+      if (r==null || c==null || r<0 || c<0 || r>=MAX_ROW || c>=MAX_COL) {
+        skippedPictures++;
+        return;
+      }
+      const label=[title || 'Image',description].filter(Boolean).join(' — ').replace(/\s+/g,' ');
+      add('Images',label,index,r,c);
+    };
+    for (const [index,tab] of (display?.sheets || []).entries()) {
+      for (const image of tab.pictures || []) {
+        const frame=image.placement;
+        if (frame?.row===undefined || frame.column===undefined) {skippedPictures++;continue;}
+        const [r,c]=drawingAnchor(frame,index);
+        picture(index,r,c,image.title,image.description);
+      }
+    }
+    for (const [owner,r,c,,,,title,description] of info.pictures || [])
+      picture(owner,r,c,title,description);
     const notes=await call('wb_navigation_notes');
     if (version!==documentVersion || editing || dialog.open) return;
     for (const [source,r,c,text] of notes.result<0 ? [] : JSON.parse(notes.text)) {
@@ -2501,6 +2521,7 @@
       $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
         int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'')+
         (notes.result?' Some comments are omitted.':'')+
+        (skippedPictures?' Some images have no cell anchor.':'')+
         (skippedDatabases?' Some database ranges could not be located.':'')+
         (skippedSources?' Some pivot sources could not be located.':'');
     }
@@ -2511,7 +2532,7 @@
     };
     list.ondblclick=()=>$('navGo').click();
     list.onkeydown=event=>{
-      if (event.key==='Enter') { event.preventDefault(); $('navGo').click(); }
+      if (event.key==='Enter') { event.preventDefault(); event.stopPropagation(); $('navGo').click(); }
     };
     $('navCancel').onclick=()=>dialog.close();
     $('navForm').onsubmit=async event=>{
@@ -8979,7 +9000,7 @@
     return { categories, series };
   }
 
-  function drawingAnchor(frame) {
+  function drawingAnchor(frame,source=sheet) {
     if (frame.row===undefined || frame.column===undefined) return [0,0];
     let r=frame.row, c=frame.column, pos=0;
     const partial=info.cellShifts || [];
@@ -8993,10 +9014,10 @@
       while (pos<partial.length && partial[pos][0]===i) {
         const [,owner,vertical,at,n,insert,first,last]=partial[pos++];
         const axis=vertical ? c : r;
-        if (sheet===owner && first<=axis && axis<=last) move(vertical,at,n,insert);
+        if (source===owner && first<=axis && axis<=last) move(vertical,at,n,insert);
       }
       const line=info.lineOps[i];
-      if (line && line[0]===sheet) move(...line.slice(1));
+      if (line && line[0]===source) move(...line.slice(1));
     }
     return [r,c];
   }

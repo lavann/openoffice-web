@@ -5,6 +5,12 @@
 Application changes are grouped by date on the main branch, newest first.
 The [build log](docs/build-log.md) keeps the original prompts, timings and intermediate checks.
 
+## 2027-01-01
+
+### Added
+
+- Find anchored images by title and description in Navigator and move to their cells across worksheets.
+
 ## 2026-12-31
 
 ### Added

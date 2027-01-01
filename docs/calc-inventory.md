@@ -152,7 +152,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | View | Enter full screen and return to the previous layout where the browser allows it | `app.js#toggleFullView` | `FullScreen` |
 | S | View | Return to the normal worksheet view after viewing manual breaks. | `index.html#pageView` | `NormalViewMode` |
 | M | View | Refresh and split window controls | — | `Repaint` `SplitWindow` |
-| P | View | Search sheets, workbook names, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
+| P | View | Search sheets, workbook names, database ranges, images, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
 | P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |

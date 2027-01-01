@@ -376,6 +376,10 @@ Search **Database ranges** or the database name to select its saved
 rectangle on a visible sheet. This uses the local ODS cells. It never
 opens a connection or runs an external query.
 
+Search **Images**, a picture title or its description to move to the
+anchor cell. Pictures on hidden sheets stay hidden. A floating picture
+without a cell anchor is omitted.
+
 Navigator warns when results are incomplete.
 
 ## Download a PDF offline
