@@ -4735,8 +4735,11 @@
   // or opt the user in when a recovery copy is restored.
   let keepRecents=false;
   const recents=[], recentDialog=$('recentDialog'), recentList=$('recentList');
-  function recordOpenedFile(file) {
+  const recentReadOnly=new WeakSet();
+  function recordOpenedFile(file,view=false) {
     if (!keepRecents || !/\.(ods|ots|xlsx)$/i.test(file.name)) return;
+    if (view) recentReadOnly.add(file);
+    else recentReadOnly.delete(file);
     const previous=recents.indexOf(file);
     if (previous>=0) recents.splice(previous,1);
     recents.unshift(file);
@@ -4744,7 +4747,8 @@
   }
   function recentSelection() {
     const file=recents[recentList.selectedIndex];
-    $('recentOpen').disabled=$('recentRemove').disabled=!file;
+    $('recentOpen').disabled=$('recentView').disabled=$('recentRemove').disabled=!file;
+    $('recentView').checked=!!file && recentReadOnly.has(file);
     $('recentClear').disabled=!recents.length;
     $('recentNote').textContent=file ? file.name+' · '+int(file.size)+' bytes · '+new Date(file.lastModified).toLocaleString() :
       keepRecents?'Open a workbook to add it here.':'This tab is not keeping a list.';
@@ -4783,13 +4787,14 @@
   $('recentOpen').onclick=()=>{
     const file=recents[recentList.selectedIndex], version=documentVersion;
     if (!file) return;
-    $('recentWarning').textContent='Opening '+file.name+' replaces '+fileName+
+    const view=$('recentView').checked;
+    $('recentWarning').textContent='Opening '+file.name+(view?' read-only':' for editing')+' replaces '+fileName+
       ' and discards unsaved changes and undo history. Save your changes first if you need them.';
     $('recentReplace').onclick=async()=>{
       if (version!==documentVersion || !recentConfirm.open || !recents.includes(file)) return;
       recentConfirm.close();
       recentDialog.close();
-      await openFile(file,true,true);
+      await openFile(file,true,true,view);
     };
     recentConfirm.showModal();
   };
@@ -5173,7 +5178,7 @@
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
     if (userSelected && !confirmed && !await allowReplacement('Opening '+file.name)) return;
     return replaceDocument(async version=>{
-      if (await loadFile(file,version,view) && userSelected && !view && version===documentVersion) recordOpenedFile(file);
+      if (await loadFile(file,version,view) && userSelected && version===documentVersion) recordOpenedFile(file,view);
     });
   }
 

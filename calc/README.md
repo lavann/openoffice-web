@@ -2320,6 +2320,11 @@ copies nor downloaded edits. Remove individual entries, clear the list
 or turn the option off. Reloading the application or closing the tab
 also clears the list. These actions leave the files on disk alone.
 
+The **Open selected workbook read-only** box follows the mode used
+when the entry was last opened. Change it to inspect a file or open
+it for editing. Merely selecting another entry does not change how
+the first file will reopen. Recent files never retain a save destination.
+
 ## Preview a workbook as a web page
 
 Open **Print**, choose the selection or worksheets, then choose **Web preview**.
