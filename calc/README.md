@@ -2167,6 +2167,19 @@ between available inputs. To reverse the choice, unprotect the worksheet,
 select the range and choose **Lock cells**. Clearing formatting also
 resets an editable cell to locked. Save as ODS to keep the settings.
 
+## Preview a workbook as a web page
+
+Open **Print**, choose the selection or worksheets, then choose **Web preview**.
+Check the values and use the section links to move between tables.
+**Download HTML** saves a standalone page you can open offline. Nothing is
+published. A sheet name and range appear above each section. Repeated row
+and column titles become table headings.
+
+The copy uses the same visible cells and limits as print preview. It
+includes displayed values and basic formatting. Formulas, interactive
+links, charts, drawings and comments stay in the original workbook.
+Review the preview before sharing, especially when choosing several sheets.
+
 ## Protect one worksheet
 
 Open **Sheets**, choose a worksheet and select **Protect sheet**.

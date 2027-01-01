@@ -780,6 +780,16 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 @media screen {
   #printContent section.current-print-section { outline:2px solid #317358; outline-offset:-2px; }
 }
+#webPreviewDialog { width:min(900px,96vw); }
+#webPreviewDialog footer { flex-wrap:wrap; }
+#webContent { overflow:auto; max-height:58dvh; overscroll-behavior:contain; padding:10px; border:1px solid #cadbd2; }
+#webContent nav { display:flex; flex-wrap:wrap; gap:8px; }
+#webContent a { color:#155e47; text-decoration:underline; }
+#webContent section { margin:18px 0; overflow-x:auto; }
+#webContent h2 { font-size:1rem; margin:0 0 8px; }
+#webContent table { border-collapse:collapse; min-width:100%; }
+#webContent :is(td,th) { border:1px solid #ccd9d2; padding:6px 10px; min-width:5em; white-space:pre-wrap; overflow-wrap:anywhere; }
+#webContent th { background:#eaf2ee; }
 #printContent { background: #eaf0ed; max-height: 54vh; overflow: auto; padding: 12px; }
 #printContent:empty { display: none; }
 #pdfBandsLabel[hidden] { display:none; }

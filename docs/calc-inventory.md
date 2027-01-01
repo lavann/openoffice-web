@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 160 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 375 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 161 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 374 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -189,7 +189,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Workbook | Inspect, change or clear ODS title, subject, keywords and comments. Creator, dates and custom properties remain outside this editor. | `index.html#documentProperties` | `SetDocumentProperties` |
 | P | Workbook | Confirm a reload from the open file, last ODS download snapshot or a saved file handle. Text imports need an ODS save first. | `index.html#reloadFile` | `Reload` |
 | P | Workbook | Close the current workbook into a blank grid, keeping the browser tab open. Preserve recovery copies. | `index.html#closeFile` | `CloseDoc` |
-| M | Workbook | File management and metadata | — | `EditDoc` `OpenReadOnly` `RecentFileList` `SaveAll` `VersionDialog` `WebHtml` |
+| M | Workbook | File management and metadata | — | `EditDoc` `OpenReadOnly` `RecentFileList` `SaveAll` `VersionDialog` |
+| P | Workbook | Preview selected worksheet sections in the tab and download a local HTML snapshot. Basic formatting only. | `index.html#previewWeb` | `WebHtml` |
 | M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |
 | M | Workbook | Local macro authoring and events | — | `BasicBreak` `MacroDialog` `MacroOrganizer?TabId:short=1` `MacroRecorder` `ScriptOrganizer` `TableEvents` |
 | P | Help | Search local help topics and keyboard shortcuts with F1 or Help. Limited English topics. | `index.html#calcHelp` | `HelpIndex` |
@@ -222,7 +223,8 @@ The 30 filter registrations include versions, templates and import-only adapters
 | ODF spreadsheet template | 1 | Partial. [Open a local template and download OTS](../calc/README.md#create-and-use-a-spreadsheet-template). Normal Save writes ODS. No template registry. |
 | Legacy XML and Excel templates | 6 | No verified template lifecycle. |
 | Excel 4, 5, 95, 97, 2003 XML, 2007 Binary and Pocket Excel | 7 | No equivalent established for these adapters. Check read and write direction per registration. |
-| HTML, Web Page Query, XHTML, RTF | 4 | Unconfirmed local exchange. Remote queries require an offline alternative. |
+| HTML | 1 | Export a static page of displayed cells and headings. Import remains open. |
+| Web Page Query, XHTML, RTF | 3 | Unconfirmed local exchange. Remote queries require an offline alternative. |
 | dBASE, DIF, SYLK, Lotus, Quattro Pro, OpenOffice XML, UOF and UOF2 | 8 | Unconfirmed. Check each local adapter with independent fixtures. |
 
 ## Options and contextual behaviour
