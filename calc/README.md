@@ -2179,7 +2179,9 @@ In the offline editor, the **Calc** link opens the setup page in another tab.
 Offline access applies to this browser and device. The setup page can
 remove the app files without deleting saved workbooks or recovery copies.
 If the browser clears its cache, reconnect and enable offline access again.
-The standalone Calc HTML file also remains available without installation.
+If registration is unavailable, use **Download standalone Calc** on
+the setup page. Open the downloaded file in a desktop browser to run the
+embedded calculation engine offline. Download it again for updates.
 
 ## Leaving a tab with unsaved edits
 

@@ -66,7 +66,9 @@ writeFileSync(join(calc, 'index.html'), calcPage(csp,
 // Reuse the standalone editor so an already open document never needs new assets.
 const offline = join(calc, 'offline');
 cpSync(new URL('./offline/', import.meta.url), offline, { recursive: true });
-const offlinePage = standaloneCalc(wasm)
+const standalone = standaloneCalc(wasm);
+writeFileSync(join(calc, 'download.html'), standalone);
+const offlinePage = standalone
   .replace("default-src 'none';", "default-src 'none'; manifest-src 'self';")
   .replace('<strong id="brand">Calc</strong>',
     '<a id="brand" href="./" target="_blank" rel="noopener" title="Manage offline access in a new tab">Calc</a>')

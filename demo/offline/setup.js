@@ -54,6 +54,13 @@ function render(ready, message) {
   statusLine.textContent = message;
 }
 
+function offerDownload(message) {
+  render(false, message);
+  button.hidden = true;
+  document.querySelector('.actions').append(document.getElementById('fallback'));
+  document.getElementById('alternative').hidden = true;
+}
+
 async function inspect(message) {
   const reg = await registration();
   clear.hidden = !reg && !(await caches.keys()).some(key => key.startsWith('hart-office-calc-offline-v1-'));
@@ -85,7 +92,11 @@ async function run(action) {
   button.disabled = clear.disabled = true;
   try {
     await action();
-  } catch {
+  } catch (error) {
+    if (['NotAllowedError','SecurityError'].includes(error.name)) {
+      offerDownload('This browser blocked offline storage. Download standalone Calc instead.');
+      return;
+    }
     render(false, 'Offline access could not be verified. Check the connection and available storage, then try again.');
   } finally {
     button.disabled = clear.disabled = false;
@@ -96,7 +107,16 @@ button.onclick = () => run(async () => {
   statusLine.textContent = 'Preparing Calc for offline use…';
   const prior = await registration();
   if (prior?.active && !(await state(prior.active)).ready) await prior.unregister();
-  const reg = await navigator.serviceWorker.register('./worker.js', { scope, updateViaCache:'none' });
+  let reg;
+  try {
+    reg = await navigator.serviceWorker.register('./worker.js', { scope, updateViaCache:'none' });
+  } catch (error) {
+    if (!['NotAllowedError','SecurityError'].includes(error.name)) throw error;
+  }
+  if (!reg) {
+    offerDownload('This browser blocked offline registration. Download standalone Calc instead.');
+    return;
+  }
   const worker = reg.installing || reg.waiting || reg.active;
   if (!worker) throw new Error('No worker');
   await activated(worker);
@@ -116,6 +136,5 @@ clear.onclick = () => run(async () => {
 if (isSecureContext && 'serviceWorker' in navigator && 'caches' in window) {
   run(() => inspect());
 } else {
-  button.hidden = true;
-  statusLine.textContent = 'This browser cannot store the offline app. You can still use the regular editor.';
+  offerDownload('This browser cannot store the offline app. Download standalone Calc or use the regular editor.');
 }
