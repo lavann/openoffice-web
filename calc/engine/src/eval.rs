@@ -793,6 +793,34 @@ fn radix_text(mut n:u64, base:u32, width:usize)->String {
     reversed.into_iter().rev().collect()
 }
 
+// Offsets in Calc are one-based UTF-16 positions, even though the
+// workbook stores UTF-8. A starting offset inside a pair cannot match
+// the complete character that began before it.
+fn text_position(value: &str, query: &str, start: usize, fold: bool) -> Option<usize> {
+    if query.is_empty() { return None; }
+    let mut units = 0;
+    let mut tail = value;
+    while units < start {
+        let ch = tail.chars().next()?;
+        units += ch.len_utf16();
+        tail = &tail[ch.len_utf8()..];
+    }
+    if !fold {
+        let byte = tail.find(query)?;
+        return Some(units + tail[..byte].encode_utf16().count() + 1);
+    }
+    // Lowercasing can expand a character. Count the original positions
+    // occupied by the folded prefix, not the positions in the new text.
+    let byte = tail.to_lowercase().find(&query.to_lowercase())?;
+    let mut folded = 0;
+    for ch in tail.chars() {
+        folded += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+        if folded > byte { return Some(units + 1); }
+        units += ch.len_utf16();
+    }
+    None
+}
+
 fn text(s: String) -> Result<Arg, u16> {
     if s.len() > MAX_STRING {
         Err(err::STRING_OVERFLOW)
@@ -4788,25 +4816,15 @@ impl<'a> Ctx<'a> {
             }
             Find | Search => {
                 argc(a, 2, 3)?;
-                let (mut needle, mut hay) = (self.text(&a[0])?.to_string(), self.text(&a[1])?.to_string());
+                let needle = self.text(&a[0])?;
+                let hay = self.text(&a[1])?;
                 let start = self.opt_num(a, 2, 1.0)?;
                 if start < 1.0 {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
-                if f == Search {
-                    needle = needle.to_lowercase();
-                    hay = hay.to_lowercase();
-                }
-                let chars: Vec<char> = hay.chars().collect();
-                let pat: Vec<char> = needle.chars().collect();
-                let from = start.floor() as usize - 1;
-                if from > chars.len() {
-                    return Err(err::NO_VALUE);
-                }
-                (from..=chars.len().saturating_sub(pat.len()))
-                    .find(|&i| chars[i..].starts_with(&pat))
-                    .filter(|_| pat.len() <= chars.len())
-                    .map(|i| num(i as f64 + 1.0))
+                let from = (start.floor() as usize).saturating_sub(1);
+                text_position(&hay, &needle, from, f == Search)
+                    .map(|position| num(position as f64))
                     .unwrap_or(Err(err::NO_VALUE))
             }
             Substitute => {
