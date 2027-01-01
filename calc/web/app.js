@@ -871,6 +871,7 @@
     $('filterButtons').hidden=!activeAutoFilter();
     $('filterButtons').disabled=info.sheets[sheet].protected;
     $('filterButtons').textContent=info.sheets[sheet].filterButtonsHidden?'Show filter buttons':'Hide filter buttons';
+    $('openingResults').hidden=!info.load?.differing;
     $('clearGridFilter').hidden = !info.gridFilters?.some(([index, , , active]) => index === sheet && active);
     $('refreshFilterOutput').hidden = !info.filterOutputs?.some(output => output.sheet === sheet);
     if (info.autoFilterBlocked) say('Automatic filter refresh kept the previous output. Check the saved destination.', true);
@@ -4865,6 +4866,40 @@
     await run(verb, () => call('wb_set_calculation', Number(enabled), steps,
       tolerance, Number(sensitive), Number(whole), pattern, Number(manual)));
     scroller.focus();
+  };
+
+  $('openingResults').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    const stats=info.load;
+    if (!stats?.differing || version!==documentVersion || editing) return;
+    const {text}=await call('wb_opening_results');
+    if (version!==documentVersion) return;
+    const rows=JSON.parse(text);
+    const body=$('resultTable').tBodies[0];
+    body.replaceChildren();
+    for (const [name,r,c,prior,actual] of rows) {
+      const tr=body.insertRow();
+      tr.insertCell().textContent=name;
+      const heading=document.createElement('th');
+      heading.scope='row';
+      heading.textContent=cellLabel(r,c);
+      tr.append(heading);
+      tr.insertCell().textContent=prior;
+      tr.insertCell().textContent=actual;
+    }
+    $('resultCount').textContent=int(stats.differing)+(stats.differing===1?' difference among ':' differences among ')+int(stats.compared)+
+      (stats.compared===1?' comparable result. ':' comparable results. ')+int(stats.unsupported)+' excluded.';
+    $('resultOmitted').textContent=rows.length<stats.differing?
+      'Showing '+int(rows.length)+'. Up to 200 visible results are listed. Protected and hidden sheets are omitted.':'';
+    $('resultDialog').showModal();
+    $('resultDone').focus();
+  };
+  $('resultDone').onclick=()=>$('resultDialog').close();
+  $('resultDialog').onclose=()=>$('resultTable').tBodies[0].replaceChildren();
+  $('resultRecalc').onclick=()=>{
+    $('resultDialog').close();
+    recalculate(true);
   };
 
   $('documentProperties').onclick=async()=>{

@@ -919,7 +919,11 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
             unsupported += 1;
         } else if let Some(cached) = &formula.cached {
             compared += 1;
-            differing += usize::from(!ods::same_result(cached, &formula.value));
+            if !ods::same_result(cached,&formula.value) {
+                differing+=1;
+                crate::workbook::ResultDifference::record(&mut wb.opening_results,
+                    &wb.sheets[formula.sheet as usize],formula,cached);
+            }
         }
     }
     Ok((Loaded { wb, compared, differing, unsupported }, replaced_formulas))

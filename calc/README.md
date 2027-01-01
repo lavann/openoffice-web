@@ -61,6 +61,17 @@ answer. Check the formula and its inputs before saving. A normal save
 updates stale numeric, text and Boolean results that Calc can compare,
 even if you did not edit their cells. It keeps the formulas.
 
+If Calc detects differences, choose **Workbook → Review results**.
+The report shows the saved and recalculated values from when the file
+opened. A later edit does not rewrite this record. It shows up to
+200 differences on visible, unprotected worksheets. Text longer than
+256 characters is shortened in the report.
+
+If you have checked the inputs and want to replace an old value with
+a newly calculated error, choose **Recalculate all** and then save a
+copy. Reopen the copy to check the results. This also recalculates
+time-dependent formulas.
+
 This automatic comparison excludes changing values, unsupported formulas,
 external caches and their dependants. An evaluation failure alone does
 not replace a stored answer. In manual mode, press **F9** to include
