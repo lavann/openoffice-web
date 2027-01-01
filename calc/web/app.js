@@ -4692,8 +4692,32 @@
       const row=document.createElement('li'), title=document.createElement('span');
       title.textContent=record.name+' · '+new Date(record.when).toLocaleString()+(key===recoveryKey?' · current':'');
       const restore=document.createElement('button'), remove=document.createElement('button');
+      const download=document.createElement('button');
       restore.textContent='Restore';
       remove.textContent='Delete';
+      download.textContent='Download';
+      download.onclick=async()=>{
+        download.disabled=true;
+        try {
+          const copy=await recoveryStore('readonly',store=>store.get(key));
+          if (!recoveryDialog.open || !download.isConnected) return;
+          if (!copy) {
+            await showCopies();
+            $('recoveryStatus').textContent='That recovery copy is no longer available.';
+            return;
+          }
+          const link=document.createElement('a');
+          link.download=copy.name.replace(/\.ods$/i,'')+' recovered.ods';
+          link.href=URL.createObjectURL(new Blob([copy.bytes],{type:MIME}));
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+          $('recoveryStatus').textContent=link.download+' sent to Downloads. Your open workbook is unchanged.';
+        } catch (error) {
+          if (recoveryDialog.open) $('recoveryStatus').textContent='Download failed. '+error.message;
+        } finally {
+          download.disabled=false;
+        }
+      };
       restore.onclick=async()=>{
         if (restore.textContent==='Restore') {
           restore.textContent='Confirm restore';
@@ -4723,7 +4747,7 @@
         await recoveryStore('readwrite',store=>store.delete(key));
         await showCopies();
       };
-      row.append(title,restore,remove);
+      row.append(title,restore,download,remove);
       list.append(row);
     }
   }
