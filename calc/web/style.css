@@ -427,6 +427,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #analysis .controls { margin-top: 16px; }
 #analysis label:not([hidden]) { display: grid; gap: 4px; }
 #analysis input, #analysis select { font: inherit; padding: 5px; border: 1px solid #b4bcc6; border-radius: 4px; max-width: 165px; }
+#advancedFilter { margin-top:12px; }
+#advancedFilter summary { cursor:pointer; color:#155e47; font-weight:600; }
+#advancedFilter p { margin:8px 0; line-height:1.4; }
+#advancedFilter .controls { margin-top:6px; align-items:end; }
+#criteriaFeedback { flex:1 1 14rem; align-self:center; overflow-wrap:anywhere; }
 #analysis .results { max-height: 52vh; overflow: auto; }
 #analysis table { border-collapse: collapse; width: 100%; }
 #analysis th, #analysis td { padding: 6px 10px; border-bottom: 1px solid #e4e4e4; text-align: left; white-space: nowrap; }

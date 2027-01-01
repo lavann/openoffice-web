@@ -5498,7 +5498,22 @@
         }
         select(r, c, false, true);
       },
-    } : null);
+    } : null, preset ? null : async address => {
+      if (address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3.');
+      const {source:index,r,c,height,width}=localRange(address,source);
+      if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
+        throw new Error('Choose a visible, unprotected sheet for the criteria.');
+      if (height<2 || height*width>4096)
+        throw new Error('Include headings and at least one condition in up to 4,096 cells.');
+      const input=new Map(), labels=new Map();
+      await screenCells(index,r,c,height,width,input,true);
+      await screenCells(source,range.r1,range.c1,1,headings.length,labels,true);
+      if (version!==documentVersion) throw new Error('The workbook changed. Open Analyse again.');
+      const fields=headings.map((_,i)=>labels.get(range.r1*MAX_COL+range.c1+i)?.text);
+      const cells=Array.from({length:height},(_,i)=>
+        Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
+      return advancedConditions(fields,cells);
+    });
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-cA3pBihWv9Yu6NMnzlU0wElG7y+7zwyrkFQH3Ym9YFU=' 'wasm-unsafe-eval'; style-src 'sha256-4gsyV1E3D2/BVzDKTWJ//5s5fkf/BBeZ7XO0ba8D4Oc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-QQHUDCSBSX0xWuZjFVCHnlQtRzavbM9uWd447i3f0Ec=' 'wasm-unsafe-eval'; style-src 'sha256-J47JGLGUCBfnK3jmcqV+yaS/DnfSOuzimA4z6z30/sQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -434,6 +434,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #analysis .controls { margin-top: 16px; }
 #analysis label:not([hidden]) { display: grid; gap: 4px; }
 #analysis input, #analysis select { font: inherit; padding: 5px; border: 1px solid #b4bcc6; border-radius: 4px; max-width: 165px; }
+#advancedFilter { margin-top:12px; }
+#advancedFilter summary { cursor:pointer; color:#155e47; font-weight:600; }
+#advancedFilter p { margin:8px 0; line-height:1.4; }
+#advancedFilter .controls { margin-top:6px; align-items:end; }
+#criteriaFeedback { flex:1 1 14rem; align-self:center; overflow-wrap:anywhere; }
 #analysis .results { max-height: 52vh; overflow: auto; }
 #analysis table { border-collapse: collapse; width: 100%; }
 #analysis th, #analysis td { padding: 6px 10px; border-bottom: 1px solid #e4e4e4; text-align: left; white-space: nowrap; }
@@ -2849,6 +2854,15 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <option value="groups">All conditions in any group</option>
     </select></label>
   </div>
+  <details id="advancedFilter">
+    <summary>Advanced filter from cells</summary>
+    <p id="criteriaHint">Use the same headings as your table. Conditions on one row must all match. Each new row adds an alternative. Load up to eight conditions, then check the preview before applying.</p>
+    <div class="controls">
+      <label>Criteria range <input id="criteriaAddress" placeholder="E1:G3" spellcheck="false" autocomplete="off" aria-describedby="criteriaHint"></label>
+      <button type="button" id="loadCriteria">Load conditions</button>
+      <span id="criteriaFeedback" role="status"></span>
+    </div>
+  </details>
   <div id="additionalFilters"></div>
   <template id="filterConditionTemplate">
     <div class="controls">
@@ -4979,7 +4993,46 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
   }
 }
 
-function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot) {
+// A criteria row is one conjunction. Repeated headings let one column
+// carry both a lower and an upper bound. Validate before replacing a preview.
+function advancedConditions(headings, [labels,...rows]) {
+  const names=headings.map(name=>name?.toLowerCase());
+  const fields=labels.map(label=>{
+    const name=label?.text.toLowerCase();
+    const index=names.indexOf(name);
+    if (!name || index<0 || names.lastIndexOf(name)!==index)
+      throw new Error('Each criteria heading must match exactly one table column.');
+    return index;
+  });
+  const clauses=[], groups=[];
+  for (const row of rows) {
+    const start=clauses.length;
+    row.forEach((cell,i)=>{
+      if (!cell || cell.text==='') return;
+      if (clauses.length>=8) throw new Error('Load no more than eight conditions.');
+      const field=fields[i];
+      if (cell.kind==='n') {
+        clauses.push({field,operator:'=',query:cell.raw});
+        return;
+      }
+      if (cell.kind!=='t' || /[\r\n\t]/.test(cell.text) || new TextEncoder().encode(cell.text).length>4096)
+        throw new Error('Use numbers or short, single-line text conditions.');
+      const [,op='',value]=/^(<=|>=|<>|=|<|>)?(.*)$/.exec(cell.text);
+      if (!value && (op==='=' || op==='<>')) {
+        clauses.push({field,operator:op==='='?'empty':'!empty',query:''});
+      } else if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))) {
+        clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(Number(value))});
+      } else if ((!op || op==='=') && value && !/^[<>=]/.test(value)) {
+        clauses.push({field,operator:'text-equal',query:value});
+      } else throw new Error('Use exact text or compare a number with =, <>, <, <=, > or >=.');
+    });
+    if (clauses.length>start) groups.push(clauses.length-start);
+  }
+  if (!clauses.length) throw new Error('Enter at least one condition under the headings.');
+  return {clauses,groups};
+}
+
+function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filterSeed, copyFilter, insertPivot, readCriteria) {
   const dialog = $('analysis'), table = $('summary');
   const filter = $('filterColumn'), comparison = $('filterOperator'), query = $('filterText'), group = $('groupColumn');
   const matchCase = $('filterMatchCase');
@@ -5076,23 +5129,51 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   pivot.value = '-1';
   columns(value);
   value.selectedIndex = headings.length - 1;
-  filter.value = String(filterSeed?.field ?? -1);
-  comparison.value = filterSeed?.operator || 'match';
-  matchCase.checked = !!filterSeed?.caseSensitive;
-  setFilterInput(conditions[0]);
-  query.value = filterSeed?.query ?? '';
-  additional.replaceChildren();
-  join.value = filterSeed?.join || 'and';
-  const boundaries = new Set();
-  let first = 0;
-  for (const size of filterSeed?.groups || []) {
-    first += size;
-    boundaries.add(first);
+  function setConditions(seed) {
+    conditions.length=1;
+    filter.value = String(seed?.field ?? -1);
+    comparison.value = seed?.operator || 'match';
+    matchCase.checked = !!seed?.caseSensitive;
+    setFilterInput(conditions[0]);
+    query.value = seed?.query ?? '';
+    additional.replaceChildren();
+    join.value = seed?.join || 'and';
+    const boundaries = new Set();
+    let first = 0;
+    for (const size of seed?.groups || []) {
+      first += size;
+      boundaries.add(first);
+    }
+    for (const [index, initial] of (seed?.clauses?.slice(1) || []).entries()) {
+      appendCondition(initial, boundaries.has(index + 1));
+    }
+    showFilterConnections();
   }
-  for (const [index, initial] of (filterSeed?.clauses?.slice(1) || []).entries()) {
-    appendCondition(initial, boundaries.has(index + 1));
-  }
-  showFilterConnections();
+  setConditions(filterSeed);
+  const advanced=$('advancedFilter'), address=$('criteriaAddress'), load=$('loadCriteria'), feedback=$('criteriaFeedback');
+  advanced.hidden=!readCriteria;
+  advanced.open=false;
+  address.value=feedback.textContent='';
+  load.disabled=false;
+  address.onkeydown=event=>{
+    if (event.key==='Enter') {event.preventDefault();load.click();}
+  };
+  load.onclick=async()=>{
+    const run=generation, input=address.value.trim();
+    load.disabled=true;
+    feedback.textContent='';
+    try {
+      const {clauses,groups}=await readCriteria(input);
+      if (!dialog.open || run!==generation || address.value.trim()!==input) return;
+      setConditions({...clauses[0],clauses,groups,join:groups.length>1?'groups':'and'});
+      feedback.textContent='Loaded '+clauses.length+(clauses.length===1?' condition.':' conditions.')+' Reload after editing the criteria cells.';
+      update();
+    } catch (error) {
+      if (dialog.open && run===generation) feedback.textContent=error.message;
+    } finally {
+      load.disabled=false;
+    }
+  };
   operation.selectedIndex = 0;
   $('analysisTitle').textContent = preset ? 'Refreshed pivot · ' + preset.name : 'Analyse selection';
   if (preset) {
@@ -11547,7 +11628,22 @@ function calcPreviewPdf(container, options={}) {
         }
         select(r, c, false, true);
       },
-    } : null);
+    } : null, preset ? null : async address => {
+      if (address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3.');
+      const {source:index,r,c,height,width}=localRange(address,source);
+      if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
+        throw new Error('Choose a visible, unprotected sheet for the criteria.');
+      if (height<2 || height*width>4096)
+        throw new Error('Include headings and at least one condition in up to 4,096 cells.');
+      const input=new Map(), labels=new Map();
+      await screenCells(index,r,c,height,width,input,true);
+      await screenCells(source,range.r1,range.c1,1,headings.length,labels,true);
+      if (version!==documentVersion) throw new Error('The workbook changed. Open Analyse again.');
+      const fields=headings.map((_,i)=>labels.get(range.r1*MAX_COL+range.c1+i)?.text);
+      const cells=Array.from({length:height},(_,i)=>
+        Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
+      return advancedConditions(fields,cells);
+    });
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values

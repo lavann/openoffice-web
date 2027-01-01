@@ -1903,6 +1903,15 @@
       <option value="groups">All conditions in any group</option>
     </select></label>
   </div>
+  <details id="advancedFilter">
+    <summary>Advanced filter from cells</summary>
+    <p id="criteriaHint">Use the same headings as your table. Conditions on one row must all match. Each new row adds an alternative. Load up to eight conditions, then check the preview before applying.</p>
+    <div class="controls">
+      <label>Criteria range <input id="criteriaAddress" placeholder="E1:G3" spellcheck="false" autocomplete="off" aria-describedby="criteriaHint"></label>
+      <button type="button" id="loadCriteria">Load conditions</button>
+      <span id="criteriaFeedback" role="status"></span>
+    </div>
+  </details>
   <div id="additionalFilters"></div>
   <template id="filterConditionTemplate">
     <div class="controls">
