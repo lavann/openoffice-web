@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Repeat a format](calc/README.md#repeat-a-format) on the next selection with Ctrl+Shift+Y.
 - [Extend a worksheet selection](calc/README.md#extend-a-selection-with-f8) with F8 or the status bar.
 - [Review stored and recalculated results](calc/README.md#check-formula-results-when-opening-and-saving) side by side when a workbook opens with differences.
 - Group local file actions and add [Close](calc/README.md#close-the-current-workbook) with explicit save, discard and cancellation choices.

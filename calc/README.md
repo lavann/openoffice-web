@@ -2064,6 +2064,15 @@ indent** change each cell by ten points and switch it to left
 alignment. Indentation stops at zero or 900 points. Undo restores
 the previous settings in one step.
 
+## Repeat a format
+
+Change a cell format, select the next range and press **Ctrl+Shift+Y**
+or choose **Repeat format**. For example, repeating Bold on an italic cell
+keeps its italics. Each repetition has its own undo step. **Ctrl+Y**
+still redoes an undone edit. Repeat is available for the latest direct
+cell format, including a repeated format. It does not replay named styles,
+conditional rules, the format painter or unrelated edits.
+
 ## Extend a selection with F8
 
 Choose **STD** in the status bar or press **F8** in the grid. The button

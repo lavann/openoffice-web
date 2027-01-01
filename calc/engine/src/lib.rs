@@ -1192,6 +1192,10 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{sheet},{row},{height}]"));
         }
         s.push(']');
+        if let Some(name)=wb.latest_cell_format() {
+            s.push_str(",\"latestCellFormat\":");
+            json_string(name,&mut s);
+        }
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });

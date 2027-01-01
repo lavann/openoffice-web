@@ -3898,6 +3898,7 @@
     if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
     else if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); $('file').click(); }
     else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); step(e.shiftKey); }
+    else if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y') { e.preventDefault(); repeatFormat(); }
     else if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); step(true); }
     else if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); fill(false); }
     else if (ctrl && e.key.toLowerCase() === 'r') { e.preventDefault(); fill(true); }
@@ -4416,6 +4417,7 @@
     $('reloadFile').disabled=!reloadSource;
   }
   async function reset(name) {
+    repeatableFormat=null;
     lastSearch = null;
     stopPainting();
     setExtendMode(false,false);
@@ -7166,7 +7168,17 @@
       if (await applyFormat({align:'left',indentStep})) scroller.focus();
     };
   }
+  let repeatableFormat=null;
+  function canRepeatFormat() {
+    return !!repeatableFormat && !info.sheets[sheet].protected && repeatableFormat.name===info.latestCellFormat;
+  }
+  async function repeatFormat() {
+    if (!canRepeatFormat()) return say('Apply a cell format before repeating it.');
+    if (await applyFormat({...repeatableFormat.patch})) scroller.focus();
+  }
+  $('repeatFormat').onclick=repeatFormat;
   function syncFormat() {
+    $('repeatFormat').disabled=!canRepeatFormat();
     const f = currentFormat();
     for (const key of ['Font', 'Size', 'Ink', 'Fill']) chooseField($('quick' + key), f[key.toLowerCase()]);
     for (const key of ['Bold', 'Italic', 'Underline']) $('quick' + key).setAttribute('aria-pressed', f[key.toLowerCase()]);
@@ -7302,6 +7314,9 @@
     const payload = enc.encode([indices.join(','), ...defs].join('\0'));
     const { result, text } = await send('wb_format', payload, target, r1, c1, r2, c2);
     if (result < 0) { say(text, true); return false; }
+    // The generated style identifies the history entry. Repeat only the
+    // requested changes so other properties on the target survive.
+    repeatableFormat=patch.rules || patch.named ? null : {name:defs[0].split('\n',1)[0],patch:{...patch}};
     await refresh();
     say('Formatted ' + int(result) + (result === 1 ? ' cell.' : ' cells.'));
     if ($('formatCard').contains(document.activeElement)) scroller.focus();
