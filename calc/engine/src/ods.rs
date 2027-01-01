@@ -260,6 +260,8 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
                 loaded.wb.display_options = display.values;
                 loaded.wb.grid_color = display.grid_color;
                 loaded.wb.loaded_grid_color = display.grid_color;
+                loaded.wb.sheet_tabs = display.sheet_tabs;
+                loaded.wb.loaded_sheet_tabs = display.sheet_tabs;
             }
         }
     }
@@ -4877,13 +4879,14 @@ fn patch_pane_settings(xml: &str, wb: &Workbook) -> Result<String,String> {
 struct DisplaySettings {
     automatic: bool,
     grid_color: Option<u32>,
+    sheet_tabs: bool,
     values: (bool, bool),
     set: Option<std::ops::Range<usize>>,
     entries: Vec<std::ops::Range<usize>>,
 }
 
 fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
-    let mut result = DisplaySettings { automatic:true, grid_color:None, values: (true, true), set: None, entries: Vec::new() };
+    let mut result = DisplaySettings { automatic:true, grid_color:None, sheet_tabs:true, values: (true, true), set: None, entries: Vec::new() };
     let mut reader = Reader::new(xml);
     while let Some(event) = reader.next()? {
         let Ev::Start { name: "config:config-item-set", attrs, empty } = event else { continue };
@@ -4899,6 +4902,10 @@ fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
                         if name != "config:config-item" { continue; }
                         let key = xml::attr(attrs, "config:name");
                         let value = match key.as_deref() {
+                            Some("HasSheetTabs") => {
+                                result.sheet_tabs = !matches!(element_body(xml,body,reader.pos(),empty).trim(),"false"|"0");
+                                continue;
+                            }
                             Some("GridColor") => {
                                 result.grid_color = element_body(xml, body, reader.pos(), empty)
                                     .trim().parse::<u32>().ok().filter(|c| *c <= 0xffffff);
@@ -4923,15 +4930,18 @@ fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
     Ok(result)
 }
 
-// Native Calc may repeat GridColor in saved views. Keep those consistent
-// with the document setting when the user changes the colour.
 fn write_grid_color(xml: &str, color: Option<u32>) -> Result<String,String> {
+    write_view_item(xml,"GridColor","long",color.map(|c|c.to_string()))
+}
+
+// Keep repeated entries in saved views aligned with the edited workbook setting.
+fn write_view_item(xml: &str, key:&str, kind:&str, value:Option<String>) -> Result<String,String> {
     let mut reader=Reader::new(xml);
     let mut output=String::new();
     let mut offset=0;
     let mut section=None;
     let mut configured=false;
-    let item=color.map(|v| format!(r#"<config:config-item config:name="GridColor" config:type="long">{v}</config:config-item>"#))
+    let item=value.map(|v| format!(r#"<config:config-item config:name="{key}" config:type="{kind}">{v}</config:config-item>"#))
         .unwrap_or_default();
     while let Some(event)=reader.next()? {
         match event {
@@ -4950,8 +4960,8 @@ fn write_grid_color(xml: &str, color: Option<u32>) -> Result<String,String> {
             }
             Ev::Start { name:"config:config-item", attrs, empty }
                 if matches!(section.as_deref(),Some("ooo:view-settings"|"ooo:configuration-settings"))
-                    && xml::attr(attrs,"config:name").as_deref()==Some("GridColor") => {
-                let start=xml[..reader.pos()].rfind('<').ok_or("Missing grid colour start.")?;
+                    && xml::attr(attrs,"config:name").as_deref()==Some(key) => {
+                let start=xml[..reader.pos()].rfind('<').ok_or("Missing view setting start.")?;
                 output.push_str(&xml[offset..start]);
                 if section.as_deref()==Some("ooo:view-settings") {output.push_str(&item);}
                 if !empty { reader.skip()?; }
@@ -4995,7 +5005,7 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
         let (rows,columns) = wb.pane_edits.get(&(index as u16)).copied().unwrap_or((sheet.frozen_rows,sheet.frozen_columns));
         if rows != 0 || columns != 0 { tables.push_str(&pane_table(&sheet.name,rows,columns)); }
     }
-    if tables.is_empty() && wb.display_edit.is_none() && wb.display_options == (true,true) && wb.automatic_calculation {
+    if tables.is_empty() && wb.display_edit.is_none() && wb.display_options == (true,true) && wb.automatic_calculation && wb.sheet_tabs {
         return None;
     }
     let mut settings = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -5010,10 +5020,13 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     settings.push_str("</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed>\
         </config:config-item-set></office:settings></office:document-settings>");
     let options = wb.display_edit.unwrap_or(wb.display_options);
-    if options != (true,true) || !wb.automatic_calculation || wb.grid_color.is_some() {
+    if options != (true,true) || !wb.automatic_calculation || wb.grid_color.is_some() || !wb.sheet_tabs {
         settings = save_display_settings(&settings, options, wb.automatic_calculation).expect("generated display settings");
         if wb.grid_color.is_some() {
             settings = write_grid_color(&settings,wb.grid_color).expect("generated grid settings");
+        }
+        if !wb.sheet_tabs {
+            settings=write_view_item(&settings,"HasSheetTabs","boolean",Some("false".into())).expect("generated sheet tabs");
         }
     }
     Some(settings)
@@ -9971,6 +9984,9 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
                     if wb.grid_color != wb.loaded_grid_color {
                         settings = write_grid_color(&settings,wb.grid_color)?;
                     }
+                    if wb.sheet_tabs != wb.loaded_sheet_tabs {
+                        settings=write_view_item(&settings,"HasSheetTabs","boolean",Some(wb.sheet_tabs.to_string()))?;
+                    }
                 }
                 settings.into_bytes()
             }
@@ -10032,6 +10048,19 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
 #[cfg(test)]
 mod grid_color_tests {
     use super::*;
+
+    #[test]
+    fn tabs_and_grid_are_a_single_view_edit() {
+        let mut wb=Workbook::new();
+        wb.set_view_options(true, false,Some(0x285e82),false);
+        let loaded=load(&try_save(&wb).unwrap()).unwrap();
+        assert!(!loaded.wb.sheet_tabs);
+        assert_eq!(loaded.wb.grid_color,Some(0x285e82));
+        wb.undo().unwrap();
+        assert!(wb.sheet_tabs && wb.grid_color.is_none());
+        wb.redo().unwrap();
+        assert!(!wb.sheet_tabs);
+    }
 
     #[test]
     fn grid_and_visibility_undo_together() {

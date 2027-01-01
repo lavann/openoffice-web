@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Choose the grid line colour in View and keep the setting in an ODS file. | [Grid line colour](calc/README.md#choose-the-grid-line-colour) |
-| Calc | Exclude one version in a downloaded copy. Keep the original and the other snapshots intact. | [Exclude one version](calc/README.md#exclude-one-version) |
+| Calc | Hide the sheet tabs and bring them back with the current sheet name still visible. | [Sheet tabs](calc/README.md#show-or-hide-sheet-tabs) |
+
+### 1 January 2027 · Grid colour and selective version export
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Choose the grid line colour in View and keep the setting in an ODS file. | [#556](https://github.com/lavann/openoffice-web/pull/556) |
+| Calc | Exclude one version in a downloaded copy. Keep the original and the other snapshots intact. | [#555](https://github.com/lavann/openoffice-web/pull/555) |
 
 ### 1 January 2027 · Versioned exports
 

@@ -400,6 +400,15 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Show or hide sheet tabs
+
+In **View**, clear **Show sheet tabs** to hide the row of tabs.
+The sheets and data stay in the workbook. Press **Ctrl+Page Up** or
+**Ctrl+Page Down** to move between them. Choose **Show tabs** next
+to the current sheet name to restore the tabs, even if the status bar
+is hidden. The setting is saved with ODS files. Revealing tabs in
+read-only mode changes only the current view.
+
 ## Choose the grid line colour
 
 Open **View**, turn on **Show gridlines**, choose **Grid line colour**

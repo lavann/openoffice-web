@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Hide or show the row of sheet tabs](calc/README.md#show-or-hide-sheet-tabs) with keyboard navigation and ODS persistence.
 - [Choose a grid line colour](calc/README.md#choose-the-grid-line-colour) and keep it when saving ODS.
 - [Exclude one stored version](calc/README.md#exclude-one-version) in a separate ODS download without renumbering the remaining snapshots.
 - [Create a versioned ODS copy](calc/README.md#create-a-versioned-copy) with a new snapshot, comment and optional author.

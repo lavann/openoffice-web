@@ -701,6 +701,26 @@
     $('status').classList.toggle('collapsed',!status);
     $('tabViewOptions').hidden=status;
   }
+  let revealForViewing=false;
+  function updateTabVisibility() {
+    const hidden=info.sheetTabs===false && !(readOnlyFile && revealForViewing);
+    tabs.hidden=hidden;
+    const reveal=$('showTabsAgain');
+    reveal.hidden=!hidden;
+    reveal.textContent=info.sheets[sheet].name+' · Show tabs';
+  }
+  $('showTabsAgain').onclick=async()=>{
+    if (!info || !tabs.hidden) return;
+    if (readOnlyFile) {
+      revealForViewing=true;
+      updateTabVisibility();
+    } else {
+      await call('wb_view_options',Number(info.showGrid),Number(info.showZeros),
+        info.gridColor?parseInt(info.gridColor.slice(1),16):0x1000000,1);
+      await refresh();
+    }
+    scroller.focus();
+  };
   $('tabViewOptions').onclick=()=>$('viewOptions').click();
   const viewDialog = $('viewDialog');
   const inFullView=()=>document.fullscreenElement===document.documentElement;
@@ -775,6 +795,7 @@
     $('pageView').value=showPageBreaks?'breaks':'normal';
     $('showHeaders').checked = !!headH;
     $('showGrid').checked = info.showGrid;
+    $('showSheetTabs').checked=info.sheetTabs!==false;
     gridChoice=info.gridColor || null;
     updateGridColour();
     $('showZeros').checked = info.showZeros;
@@ -813,9 +834,11 @@
     highlightValues=$('highlightValues').checked;
     extraSpeech = $('extraSpeech').checked;
     displayExpressions($('showFormulas').checked);
-    if (grid !== info.showGrid || zeros !== info.showZeros || gridChoice!==(info.gridColor || null)) {
+    const showTabs=$('showSheetTabs').checked;
+    if (grid !== info.showGrid || zeros !== info.showZeros || gridChoice!==(info.gridColor || null) ||
+        showTabs!==(info.sheetTabs!==false)) {
       const rgb=gridChoice ? parseInt(gridChoice.slice(1),16) : 0x1000000;
-      await call('wb_grid_options',Number(grid),Number(zeros),rgb);
+      await call('wb_view_options',Number(grid),Number(zeros),rgb,Number(showTabs));
       await refresh();
       say('Workbook display updated.');
     }
@@ -912,7 +935,7 @@
     }
     if (extend) showSheetMarks();
     else paintSheetMarks();
-    if (focusTab) tabs.querySelector('.active')?.focus();
+    if (focusTab) (tabs.hidden ? $('showTabsAgain') : tabs.querySelector('.active'))?.focus();
     else if (!editing && document.activeElement !== nameBox) scroller.focus();
   }
 
@@ -993,6 +1016,7 @@
     }
     updateDisplay();
     tabs.replaceChildren();
+    updateTabVisibility();
     info.sheets.forEach((s, i) => {
       if (!visibleTab(s)) return;
       const b = document.createElement('button');
@@ -4110,7 +4134,8 @@
     }
     if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
       e.preventDefault();
-      const regions = [scroller, $('tabs').querySelector('.active'), inFullView() ? $('leaveFull') : $('new'), !$('fbar').hidden && nameBox].filter(Boolean);
+      const tabFocus=tabs.hidden ? $('showTabsAgain') : tabs.querySelector('.active');
+      const regions = [scroller, tabFocus, inFullView() ? $('leaveFull') : $('new'), !$('fbar').hidden && nameBox].filter(Boolean);
       const current = el?.closest('#tabs') ? 1 : el?.closest('#toolStrip') ? 2 : regions.indexOf(el);
       regions[(current + (e.shiftKey ? -1 : 1) + regions.length) % regions.length].focus();
       return;
@@ -5186,6 +5211,7 @@
     downloadedRevision=null;
     updateLeaveWarning();
     setReadOnly(viewFile);
+    revealForViewing=false;
     showVersionCount(null);
     repeatableFormat=null;
     lastSearch = null;
