@@ -2250,6 +2250,25 @@ Check the downloaded copy before leaving.
 The browser controls the warning. It may be unavailable on mobile or when
 an app is terminated. Keep a saved copy and consider local recovery.
 
+## Open a stored version
+
+Use **File → Versions** to see the history embedded in the original
+ODS file. Select a version to read its comment, then choose **Open
+read-only**. This replaces the current view. Save any pending edits
+when prompted. To return to the latest version, open the original file
+again. Local browser recovery copies are listed separately in **Recovery**.
+
+The reader accepts a UTF-8 OpenOffice version list up to 1 MiB, at most
+1,000 entries and individual ODS snapshots up to 64 MiB. It does not
+create, compare or delete stored versions. A missing, unreadable or
+unsupported version leaves the current workbook open.
+
+**Check the history before sharing a file.** Hart Office can retain
+earlier versions in a saved ODS copy. The [OpenOffice guide](https://wiki.openoffice.org/wiki/Documentation/AOO4_User_Guides/Calc_Guide/Sharing_And_Reviewing_Documents/Saving_Versions)
+describes dropping versions on Save As. The OpenOffice 4.1.17 API
+retained them when we tested `storeAsURL`. Do not rely on Save As to
+remove earlier content.
+
 ## Open read-only
 
 Choose **File → Open read-only** for an ODS, OTS or XLSX workbook.
