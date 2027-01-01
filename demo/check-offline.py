@@ -95,6 +95,34 @@ def check(context):
                 expect(status).to_contain_text("Ready offline", timeout=30000)
                 original = versions(page)
                 assert len(original) == 1
+                # A matching URL alone must not count as a working editor.
+                for damage in ("replace", "remove"):
+                    browser.set_offline(True)
+                    page.evaluate("""async ([cacheName, damage]) => {
+                        const cache = await caches.open(cacheName);
+                        const path = new URL('calc.html', location.href);
+                        if (damage === 'replace') await cache.put(path, new Response('partial'));
+                        else await cache.delete(path);
+                    }""", [original[0], damage])
+                    page.locator("#verify").click()
+                    expect(status).to_contain_text("missing or damaged")
+                    expect(page.locator("#launch")).to_be_hidden()
+                    browser.set_offline(False)
+                    if damage == "replace":
+                        server.broken = True
+                        page.locator("#enable").click()
+                        expect(status).to_contain_text("Could not restore", timeout=30000)
+                        assert versions(page) == original
+                        assert page.evaluate("""async name => !!(await caches.match(
+                            new URL('setup.js', location.href), {cacheName:name}))""", original[0])
+                        server.broken = False
+                    page.locator("#enable").click()
+                    expect(status).to_contain_text("Ready offline", timeout=30000)
+                    assert versions(page) == original
+                browser.set_offline(True)
+                page.locator("#verify").click()
+                expect(status).to_contain_text("All app files checked")
+                browser.set_offline(False)
                 editor = browser.new_page()
                 editor.goto(url + "calc.html")
                 expect(editor.locator("#msg")).to_contain_text("Ready.")

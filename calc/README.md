@@ -2222,6 +2222,10 @@ resets an editable cell to locked. Save as ODS to keep the settings.
 In the offline editor, the **Calc** link opens the setup page in another tab.
 Offline access applies to this browser and device. The setup page can
 remove the app files without deleting saved workbooks or recovery copies.
+Use **Check offline files** before disconnecting or while offline. Calc
+compares the local app files with the release checksums. If files are
+missing or damaged, reconnect and choose **Enable offline access** again.
+This check covers app files only. Keep your own copies of spreadsheets.
 If the browser clears its cache, reconnect and enable offline access again.
 If registration is unavailable, use **Download standalone Calc** on
 the setup page. Open the downloaded file in a desktop browser to run the
