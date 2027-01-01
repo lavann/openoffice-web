@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-6YXIQ2kDnnCKr4SVq6NFOx1CtzgRc1OJB7TNek+FL54=' 'wasm-unsafe-eval'; style-src 'sha256-DhYRN3WMqco/7Z2DJKi/zzw3dTaY5Wez3PqtRG5NS80='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-czHHEsqpNqCBaPLziBifRHxW9rJboqrz5mJd8Slpl3A=' 'wasm-unsafe-eval'; style-src 'sha256-DhYRN3WMqco/7Z2DJKi/zzw3dTaY5Wez3PqtRG5NS80='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1609,6 +1609,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       This view does not change calculations, printing or saved values.</p>
     <p>Gridline and zero-value settings are saved in ODS.
       Hidden zeros still take part in calculations. Cell borders stay visible.</p>
+    <button type="button" id="redrawSheet" aria-keyshortcuts="Control+Shift+R" title="Redraw the worksheet (Ctrl+Shift+R)">Redraw worksheet</button>
     <footer><button type="button" id="viewCancel">Cancel</button>
       <button type="submit" class="primary" id="viewApply">Apply</button></footer>
   </form>
@@ -7023,6 +7024,15 @@ function calcPreviewPdf(container, options={}) {
     $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
+  function redrawSheet() {
+    requestDraw();
+    say('Redrawing worksheet.');
+  }
+  $('redrawSheet').onclick=()=>{
+    viewDialog.close();
+    scroller.focus();
+    redrawSheet();
+  };
   $('viewCancel').onclick = () => viewDialog.close();
   $('viewForm').onsubmit = async event => {
     event.preventDefault();
@@ -10368,13 +10378,19 @@ function calcPreviewPdf(container, options={}) {
       case 'F2': e.preventDefault(); return startEdit(null, false);
       case 'Delete': case 'Backspace': e.preventDefault(); return clearSelection();
     }
+    // Redraw must never fall through to the worksheet fill shortcut.
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase()==='r') {
+      e.preventDefault();
+      redrawSheet();
+      return;
+    }
     if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
     else if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); $('file').click(); }
     else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); step(e.shiftKey); }
     else if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y') { e.preventDefault(); repeatFormat(); }
-    else if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); step(true); }
-    else if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); fill(false); }
-    else if (ctrl && e.key.toLowerCase() === 'r') { e.preventDefault(); fill(true); }
+    else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y') { e.preventDefault(); step(true); }
+    else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') { e.preventDefault(); fill(false); }
+    else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); fill(true); }
     else if (!ctrl && !e.altKey && e.key.length === 1) { e.preventDefault(); startEdit(e.key, false); }
   });
 

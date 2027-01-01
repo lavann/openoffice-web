@@ -2191,6 +2191,13 @@ This control uses no password. Anyone with a copy can turn it off.
 Use the original application for password-protected files. Sheet-level
 permissions are separate.
 
+## Redraw the worksheet
+
+Choose **View → Redraw worksheet** to refresh the grid without changing
+your selection, undo history or cell contents. In the grid you can use
+**Ctrl+Shift+R** if your browser passes the shortcut to Calc. Some browsers
+reserve it for a page reload. **Ctrl+R** remains Fill right in Hart Office.
+
 ## Search offline help
 
 Press **F1** in the grid or choose **Help** in the Workbook card if your
