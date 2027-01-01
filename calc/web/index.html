@@ -741,6 +741,15 @@
     </details>
     <label><input id="showGrid" type="checkbox"> Show gridlines</label>
     <label><input id="showSheetTabs" type="checkbox"> Show sheet tabs</label>
+    <label>Worksheet scrollbars
+      <select id="scrollbars">
+        <option value="both">Both</option>
+        <option value="horizontal">Horizontal only</option>
+        <option value="vertical">Vertical only</option>
+        <option value="none">Hide both</option>
+      </select>
+    </label>
+    <p>This view only. Arrow keys and the cell address still move around the sheet.</p>
     <div id="gridColourRow">
       <label>Grid line colour <input id="gridColour" type="color" value="#e4e4e4"></label>
       <button id="resetGridColour" type="button">Default</button>

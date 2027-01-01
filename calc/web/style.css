@@ -336,6 +336,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .assistive { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; top: 0; left: 0; }
 #scroller:focus-visible { outline: 2px solid #276851; outline-offset: -2px; }
 #scroller { position: absolute; inset: 0; overflow: scroll; outline: none; }
+#scroller:is([data-bars="vertical"],[data-bars="none"]) { overflow-x: hidden; }
+#scroller:is([data-bars="horizontal"],[data-bars="none"]) { overflow-y: hidden; }
 #fillGrip {
   position: absolute; width: 9px; height: 9px; transform: translate(-50%, -50%);
   border: 1px solid #fff; background: #1a73e8; cursor: crosshair; touch-action: none;
