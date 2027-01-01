@@ -9691,3 +9691,45 @@ fn last_format_is_available_only_on_the_current_history_branch() {
     assert!(w.redo().is_none());
     assert_eq!(w.latest_cell_format(),None);
 }
+
+#[test]
+fn passwordless_structure_protection_roundtrips_without_locking_cells() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","3");
+    set(&mut wb,"B1","=A1*2");
+    assert_eq!(wb.set_structure_protection(true).unwrap(),1);
+    assert_eq!(wb.set_structure_protection(true).unwrap(),0);
+    assert!(wb.rename_sheet(0,"Changed").is_err());
+    assert!(wb.append_blank_sheets(1,"").is_err());
+    assert!(wb.set_tab_color(0,Some(42)).is_err());
+    assert!(wb.set_tab_hidden(0,true).is_err());
+    wb.undo().unwrap();
+    assert!(!wb.structure_protected);
+    wb.redo().unwrap();
+    set(&mut wb,"A1","6");
+    assert_eq!(show(&wb,"B1"),"12");
+    let original=ods::Original {package:ods::save(&wb),sheets:1};
+    let mut book=ods::load(&original.package).unwrap().wb;
+    assert!(book.structure_protected);
+    book.set_structure_protection(false).unwrap();
+    let bytes=ods::save_patched(&mut book,&original).unwrap();
+    let mut restored=ods::load(&bytes).unwrap().wb;
+    assert!(!restored.structure_protected);
+    restored.rename_sheet(0,"Changed").unwrap();
+    restored.set_structure_protection(true).unwrap();
+    let exported=ods::save_patched(&mut restored,&ods::Original{package:bytes,sheets:1}).unwrap();
+    assert!(ods::load(&exported).unwrap().wb.structure_protected);
+}
+
+#[test]
+fn sheet_structure_with_existing_key_is_left_to_the_original_application() {
+    let src=ods::save(&Workbook::new());
+    let zip=zip::Zip::open(&src).unwrap();
+    let text=String::from_utf8(zip.read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    let text=text.replace("<office:spreadsheet>",r#"<office:spreadsheet table:structure-protected="true" table:protection-key="existing">"#);
+    let bytes=zip::write(&[("mimetype",b"application/vnd.oasis.opendocument.spreadsheet",true),("content.xml",text.as_bytes(),false)]);
+    let mut loaded=ods::load(&bytes).unwrap().wb;
+    assert!(loaded.set_structure_protection(false).is_err());
+    assert!(loaded.structure_protected);
+    assert!(loaded.append_blank_sheets(1,"").is_err());
+}

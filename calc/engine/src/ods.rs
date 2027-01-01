@@ -763,7 +763,12 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
         match ev {
             Ev::Start { name, attrs, empty } => match name {
                 "office:spreadsheet" => {
-                    wb.structure_protected = matches!(xml::attr(attrs,"table:structure-protected").as_deref(), Some("true" | "1"));
+                    let flag = xml::attr(attrs, "table:structure-protected");
+                    let known = matches!(flag.as_deref(), None | Some("0" | "false" | "1" | "true"));
+                    wb.structure_fixed = !known || xml::attr(attrs, "table:protection-key").is_some()
+                        || xml::attr(attrs, "table:protection-key-digest-algorithm").is_some();
+                    wb.structure_protected = !known || matches!(flag.as_deref(), Some("true" | "1"));
+                    wb.original_structure_protected = wb.structure_protected;
                 }
                 "table:content-validations" if !empty => {
                     // Keep the original XML for saving. Group input needs
@@ -2786,7 +2791,9 @@ fn content_xml(wb: &Workbook) -> String {
     out.push_str(STYLE_DEFS);
     write_imported_cell_styles(wb, &mut out);
     out.push_str("</office:automatic-styles>");
-    out.push_str("<office:body><office:spreadsheet><table:calculation-settings");
+    out.push_str("<office:body><office:spreadsheet");
+    if wb.structure_protected { attr("table:structure-protected", "true", &mut out); }
+    out.push_str("><table:calculation-settings");
     write_matching(wb, &mut out);
     out.push_str("><table:null-date");
     let (y, m, d) = value::civil_from_days(wb.null_date);
@@ -9683,6 +9690,28 @@ fn patch_calculation_settings(mut content: String, wb: &Workbook) -> Result<Stri
 }
 
 // Saves into a copy of the original package, patching cells and authored document changes.
+fn patch_structure_protection(mut content: String, wb: &Workbook) -> Result<String, String> {
+    if wb.structure_protected == wb.original_structure_protected { return Ok(content); }
+    if wb.structure_fixed { return Err("Cannot replace existing structure protection.".into()); }
+    let mut reader = Reader::new(&content);
+    while let Some(event) = reader.next()? {
+        let Ev::Start { name: "office:spreadsheet", attrs, empty: false } = event else { continue; };
+        let name = "office:spreadsheet";
+        let end = reader.pos();
+        let start = end - attrs.len() - name.len() - 2;
+        if xml::attr(attrs, "table:protection-key").is_some() {
+            return Err("Cannot replace existing structure protection.".into());
+        }
+        let mut replacement = String::new();
+        start_tag(name, attrs, &|key| key == "table:structure-protected", &mut replacement);
+        if wb.structure_protected { attr("table:structure-protected", "true", &mut replacement); }
+        replacement.push('>');
+        content.replace_range(start..end, &replacement);
+        return Ok(content);
+    }
+    Err("Missing spreadsheet body for structure protection.".into())
+}
+
 pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
     save_patched_as(wb, original, false)
 }
@@ -9709,6 +9738,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     let titles = rename_sheet_parts(xml,wb,false,false)?;
     let xml = if moved || !wb.cell_shifts.is_empty() || !wb.range_cuts.is_empty() { rewrite_addresses(&titles, wb, false) } else { titles };
     let content = patch_content(&xml, styles, wb, &excluded, original.sheets)?;
+    let content = patch_structure_protection(content, wb)?;
     let content = patch_matching(content, wb)?;
     let content = patch_calculation_settings(content, wb)?;
     let content = save_review(content,wb)?;

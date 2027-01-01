@@ -1196,6 +1196,8 @@ pub extern "C" fn wb_info() {
             s.push_str(",\"latestCellFormat\":");
             json_string(name,&mut s);
         }
+        if wb.structure_protected { s.push_str(",\"structureProtected\":true"); }
+        if wb.structure_fixed { s.push_str(",\"structureFixed\":true"); }
         let (undo, redo) = wb.history();
         s.push_str(&format!(",\"undo\":{},\"redo\":{}", undo, redo));
     });
@@ -3741,6 +3743,11 @@ pub extern "C" fn wb_sheet_visibility(sheet: u32, hidden: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().set_tab_hidden(
         sheet.min(u16::MAX as u32) as u16, hidden!=0
     )))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_protect_structure(enabled: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().set_structure_protection(enabled != 0)))
 }
 
 #[no_mangle]

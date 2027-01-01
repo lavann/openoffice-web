@@ -2157,6 +2157,18 @@ An invalid date or time leaves the existing preview unchanged. Criteria are read
 sheet. Reload to pick up later edits. Regular expressions, localised date
 comparisons and live links to the criteria range are outside this route.
 
+## Protect workbook structure
+
+Choose **Sheets → Protect structure** to prevent accidental sheet
+insertion, renaming, changes to tab colours or visibility, and scenario
+creation. You can continue editing permitted cells. Choose **Sheets
+(locked) → Unprotect structure** to reverse the setting. Undo and redo
+work before saving. Save an ODS file to keep the choice.
+
+This control uses no password. Anyone with a copy can turn it off.
+Use the original application for password-protected files. Sheet-level
+permissions are separate.
+
 ## Search offline help
 
 Press **F1** in the grid or choose **Help** in the Workbook card if your
