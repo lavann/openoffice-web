@@ -224,6 +224,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 @media(max-width:400px) { #itemsRows label { grid-template-columns:minmax(0,1fr); } }
 #itemsRows select { min-width:0; }
 #criteriaDialog { width:min(680px,94vw); }
+#pivotCriteriaRange { margin:12px 0; }
+#pivotCriteriaRange summary { cursor:pointer; font-weight:600; color:#155e47; }
+#pivotCriteriaRange label { display:inline-grid; gap:4px; max-width:100%; }
+#pivotCriteriaAddress { width:min(15rem,100%); box-sizing:border-box; }
+#pivotLoadCriteria { margin-top:6px; }
+#pivotLoadStatus { overflow-wrap:anywhere; }
 #criteriaGroups fieldset { min-width:0; margin:10px 0; padding:10px; border:1px solid #ccdcd5; border-radius:6px; }
 #criteriaGroups legend { font-weight:600; color:#165238; }
 .criteria-row { display:grid; grid-template-columns:1fr 1.1fr 1fr auto; gap:6px; align-items:end; margin:6px 0; }

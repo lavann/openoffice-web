@@ -5508,23 +5508,26 @@
         }
         select(r, c, false, true);
       },
-    } : null, preset ? null : async address => {
-      const named=info.namedRangeIndex.get(address.toUpperCase());
-      if (!named && address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3 or a workbook name.');
-      const {source:index,r,c,height,width}=named || localRange(address,source);
-      if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
-        throw new Error('Choose a visible, unprotected sheet for the criteria.');
-      if (height<2 || height*width>4096)
-        throw new Error('Include headings and at least one condition in up to 4,096 cells.');
-      const input=new Map(), labels=new Map();
-      await screenCells(index,r,c,height,width,input,true);
-      await screenCells(source,range.r1,range.c1,1,headings.length,labels,true);
-      if (version!==documentVersion) throw new Error('The workbook changed. Open Analyse again.');
-      const fields=headings.map((_,i)=>labels.get(range.r1*MAX_COL+range.c1+i)?.text);
-      const cells=Array.from({length:height},(_,i)=>
-        Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
-      return advancedConditions(fields,cells);
-    });
+    } : null, preset ? null : address =>
+      readCriteriaCells(address,source,range.r1,range.c1,headings.length,version));
+  }
+
+  async function readCriteriaCells(address,source,headerRow,headerCol,widthOfSource,version) {
+    const named=info.namedRangeIndex.get(address.toUpperCase());
+    if (!named && address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3 or a workbook name.');
+    const {source:index,r,c,height,width}=named || localRange(address,source);
+    if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
+      throw new Error('Choose a visible, unprotected sheet for the criteria.');
+    if (height<2 || height*width>4096)
+      throw new Error('Include headings and at least one condition in up to 4,096 cells.');
+    const input=new Map(), labels=new Map();
+    await screenCells(index,r,c,height,width,input,true);
+    await screenCells(source,headerRow,headerCol,1,widthOfSource,labels,true);
+    if (version!==documentVersion) throw new Error('The workbook changed. Reopen the filter.');
+    const fields=Array.from({length:widthOfSource},(_,i)=>labels.get(headerRow*MAX_COL+headerCol+i)?.text);
+    const cells=Array.from({length:height},(_,i)=>
+      Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
+    return advancedConditions(fields,cells);
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values
@@ -12314,12 +12317,44 @@
       }
       add.onclick=()=>{groups.push([create()]);render(groups.length-1,0);};
       clear.onclick=()=>{groups.length=0;render(-1,0);};
+      const address=$('pivotCriteriaAddress'), load=$('pivotLoadCriteria'), feedback=$('pivotLoadStatus');
+      $('pivotCriteriaRange').open=false;
+      address.value=feedback.textContent='';
+      load.disabled=false;
+      address.onkeydown=event=>{
+        if (event.key==='Enter') {event.preventDefault();load.click();}
+      };
+      load.onclick=async()=>{
+        const input=address.value.trim(), request=generation;
+        feedback.textContent='';
+        load.disabled=true;
+        try {
+          const loaded=await readCriteriaCells(input,source.source,r,c,width,version);
+          if (!current() || request!==generation || input!==address.value.trim()) return;
+          if (loaded.clauses.some(term=>term.query.length>1024))
+            throw new Error('Keep pivot filter values within 1,024 characters.');
+          let start=0;
+          groups.length=0;
+          for (const size of loaded.groups) {
+            groups.push(loaded.clauses.slice(start,start+size));
+            start+=size;
+          }
+          matchCase.indeterminate=false;
+          render();
+          const count=loaded.clauses.length;
+          feedback.textContent='Loaded '+count+(count===1?' condition.':' conditions.')+' Reload after editing the cells.';
+        } catch(e) {
+          if (current() && request===generation) feedback.textContent=e.message;
+        } finally {
+          if (current()) load.disabled=false;
+        }
+      };
       root.inert=add.disabled=matchCase.disabled=false;
       $('criteriaForm').onsubmit=async event=>{
         event.preventDefault();
         if (!current() || apply.disabled) return;
         cancel();
-        root.inert=add.disabled=matchCase.disabled=clear.disabled=apply.disabled=true;
+        root.inert=add.disabled=load.disabled=matchCase.disabled=clear.disabled=apply.disabled=true;
         try {
           const sourceFilter=selection();
           const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
@@ -12339,7 +12374,7 @@
           scroller.focus();
           say(sourceFilter?'Updated pivot source filter.':'Cleared pivot source filter.');
         } catch(e){error(e);}
-        finally {root.inert=add.disabled=matchCase.disabled=apply.disabled=false;clear.disabled=!groups.length;}
+        finally {root.inert=add.disabled=load.disabled=matchCase.disabled=apply.disabled=false;clear.disabled=!groups.length;}
       };
       criteriaDialog.showModal();
       render();
