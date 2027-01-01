@@ -1871,7 +1871,9 @@ Use **Workbook → Recovery… → Enable for this workbook** to keep one
 automatically updated local ODS copy for this editing session. Wait for
 **Copy saved**. After reloading or reopening Calc in the same browser
 profile and site, choose **Recovery…** and confirm **Restore**. The document
-opens as a new copy. Save it to a local file.
+opens as a new unsaved copy. No earlier save destination is reused.
+The title shows an asterisk and Calc warns before replacing the workbook.
+Save it to a local file. Restoring leaves the recovery snapshot in the list.
 
 Recovery is off by default. It stores committed edits after a short pause
 in IndexedDB. Anyone with access to the profile can read these copies.

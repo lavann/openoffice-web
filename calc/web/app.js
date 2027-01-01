@@ -4700,11 +4700,21 @@
           $('recoveryStatus').textContent='Restore replaces the current view. Save any other work first.';
           return;
         }
-        const copy=await recoveryStore('readonly',store=>store.get(key));
-        if (!copy) { await showCopies();return; }
-        recoveryDialog.close();
-        const name=copy.name.replace(/\.ods$/i,'')+' recovered.ods';
-        await openFile(new File([copy.bytes],name,{type:MIME}));
+        const version=documentVersion;
+        restore.disabled=true;
+        try {
+          const copy=await recoveryStore('readonly',store=>store.get(key));
+          if (version!==documentVersion || !recoveryDialog.open || !restore.isConnected) return;
+          if (!copy) { await showCopies();return; }
+          recoveryDialog.close();
+          const name=copy.name.replace(/\.ods$/i,'')+' recovered.ods';
+          await openFile(new File([copy.bytes],name,{type:MIME}),false);
+        } catch (error) {
+          if (version===documentVersion && recoveryDialog.open)
+            $('recoveryStatus').textContent='Could not restore this copy. '+error.message;
+        } finally {
+          restore.disabled=false;
+        }
       };
       remove.onclick=async()=>{
         if (remove.textContent==='Delete') { remove.textContent='Confirm delete';return; }
@@ -5170,7 +5180,7 @@
     $('reloadCancel').focus();
   };
 
-  async function openFile(file, userSelected=false, confirmed=false, view=false) {
+  async function openFile(file, userSelected=true, confirmed=false, view=false) {
     await finishEdit();
     if (editing) return;
     if (view && !/\.(ods|ots|xlsx)$/i.test(file.name))
@@ -5178,7 +5188,14 @@
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
     if (userSelected && !confirmed && !await allowReplacement('Opening '+file.name)) return;
     return replaceDocument(async version=>{
-      if (await loadFile(file,version,view) && userSelected && version===documentVersion) recordOpenedFile(file,view);
+      if (!await loadFile(file,version,view) || version!==documentVersion) return;
+      if (userSelected) recordOpenedFile(file,view);
+      else {
+        // Recovery supplies an in-memory snapshot, not a saved document.
+        rememberSource(null);
+        savedRevision=null;
+        updateLeaveWarning();
+      }
     });
   }
 
