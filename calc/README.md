@@ -2258,6 +2258,10 @@ read-only**. This replaces the current view. Save any pending edits
 when prompted. To return to the latest version, open the original file
 again. Local browser recovery copies are listed separately in **Recovery**.
 
+Choose **Download version** to extract the selected ODS without
+replacing the current view. This keeps the original snapshot bytes,
+including any embedded content, and leaves current edits in place.
+
 The reader accepts a UTF-8 OpenOffice version list up to 1 MiB, at most
 1,000 entries and individual ODS snapshots up to 64 MiB. It does not
 create, compare or delete stored versions. A missing, unreadable or
