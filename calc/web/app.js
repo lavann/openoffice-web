@@ -70,7 +70,12 @@
         }
         const finished = await engine({ name: 'wb_finish_filter_refresh', args: [],
           input: enc.encode(masks.join('\n')), duringFilterRefresh: true });
+        reply.revision=finished.revision;
         reply.result += finished.result;
+      }
+      if (reply.revision!==undefined && revisionNow!==reply.revision) {
+        revisionNow=reply.revision;
+        updateLeaveWarning();
       }
       return reply;
     });
@@ -82,6 +87,21 @@
   let activeRequest = 0, drawRequest = 0, refreshRequest = 0, documentVersion = 0;
   let copyCache = null, inputReady = false, editRequest = 0;
   let savedRevision=0, downloadedRevision=null;
+  const cleanTitle=document.title;
+  let revisionNow=0, leaveWarning=false, finishingEdits=0;
+  function warnOnLeave(event) {
+    event.preventDefault();
+    event.returnValue=true;
+  }
+  function updateLeaveWarning() {
+    const needed=revisionNow!==savedRevision || (editing && editTouched) || finishingEdits>0;
+    if (needed===leaveWarning) return;
+    leaveWarning=needed;
+    document.title=(needed?'* ':'')+cleanTitle;
+    if (needed) window.addEventListener('beforeunload',warnOnLeave);
+    else window.removeEventListener('beforeunload',warnOnLeave);
+  }
+
   async function allowReplacement(action) {
     const version=documentVersion;
     await finishEdit();
@@ -3090,6 +3110,7 @@
       });
     }
     editing = true;
+    updateLeaveWarning();
     fillGrip.hidden = true;
     updateEntryTools();
     editCell = { r: sel.r, c: sel.c };
@@ -3109,7 +3130,13 @@
     columnLabels=null;
     completionRequest++;
     referencePick = null;
+    // Keep the draft protected until its queued edit has reached the engine.
+    if (editTouched) {
+      finishingEdits++;
+      engineQueue.then(()=>{finishingEdits--;updateLeaveWarning();});
+    }
     editing = false;
+    updateLeaveWarning();
     editor.readOnly = false;
     editor.removeAttribute('aria-busy');
     // Hiding a focused input first moves focus to the document, where
@@ -3356,13 +3383,14 @@
   fbar.addEventListener('keydown', editKey);
   editor.addEventListener('input', event => {
     editTouched = true;
+    updateLeaveWarning();
     completionRequest++;
     fbar.value = editor.value;
     placeEditor();
     if (!event.isComposing && event.inputType==='insertText' && event.data?.length===1) completeLabel();
   });
   fbar.addEventListener('focus', () => startEdit(null, true));
-  fbar.addEventListener('input', () => { editTouched = true; if (!editor.hidden) editor.value = fbar.value; });
+  fbar.addEventListener('input', () => { editTouched = true; updateLeaveWarning(); if (!editor.hidden) editor.value = fbar.value; });
 
   // The input line and in-cell editor share the same edit. Quick commands
   // prepare a draft. Enter and the check mark go through normal validation.
@@ -3381,6 +3409,7 @@
     editor.hidden = true;
     fbar.value = text;
     editTouched = true;
+    updateLeaveWarning();
     $('fbar').hidden=false;
     fbar.focus();
     fbar.setSelectionRange(start, end);
@@ -3660,6 +3689,7 @@
     pick.end = before.length + range.length;
     pick.draft = before + range + after;
     editTouched = true;
+    updateLeaveWarning();
     fbar.value = input.value = pick.draft;
     input.setSelectionRange(pick.end,pick.end);
     placeEditor();
@@ -4703,6 +4733,7 @@
   async function reset(name) {
     savedRevision=(await call('wb_revision')).result;
     downloadedRevision=null;
+    updateLeaveWarning();
     repeatableFormat=null;
     lastSearch = null;
     stopPainting();
@@ -5366,6 +5397,7 @@
         if (version!==documentVersion || previous!==fileHandle) return;
         savedRevision=revision;
         downloadedRevision=null;
+        updateLeaveWarning();
         fileHandle=destination;
         fileName = destination.name;
         if (typeof destination.getFile==='function') rememberSource(null,destination);

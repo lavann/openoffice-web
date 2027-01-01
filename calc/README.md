@@ -2181,6 +2181,18 @@ remove the app files without deleting saved workbooks or recovery copies.
 If the browser clears its cache, reconnect and enable offline access again.
 The standalone Calc HTML file also remains available without installation.
 
+## Leaving a tab with unsaved edits
+
+An asterisk in the title indicates an edited cell or unsaved workbook.
+After you interact with the page, Calc asks the browser to warn before
+leaving or reloading a tab with these changes. A completed direct save
+or undo back to the saved version clears the warning. Downloads keep the
+warning because the browser cannot confirm that the file was kept.
+Check the downloaded copy before leaving.
+
+The browser controls the warning. It may be unavailable on mobile or when
+an app is terminated. Keep a saved copy and consider local recovery.
+
 ## Keep edits when switching workbooks
 
 New, Open, dropping a file, importing text and building demo data can
