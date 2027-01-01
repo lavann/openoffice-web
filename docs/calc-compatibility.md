@@ -558,6 +558,10 @@ Date and time rules support Stop, Warning and Information alerts with between, n
 and six comparisons against constants, cell references or supported worksheet formulas.
 Retyping the stored value checks its current validity limits.
 
+The LEN formula counts UTF-16 units, including two for U+10400.
+A base letter plus a combining accent also counts as two. Text slicing
+and cursor movement need separate comparisons.
+
 Text length rules support the same alerts, comparisons and ranges. They count UTF-16 code
 units, as OpenOffice does for supplementary characters and combining marks. Numeric limits
 keep their saved coordinates after inserting rows or columns, including when the rule itself
