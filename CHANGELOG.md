@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Preview and apply table formats](calc/README.md#format-a-table) with optional column headings, row bands and borders.
 - Choose [named filter criteria and a destination cell](calc/README.md#filter-with-a-criteria-range) before copying matching rows.
 - [Load filter conditions from a worksheet range](calc/README.md#filter-with-a-criteria-range) and preview alternative groups.
 - [Search offline help](calc/README.md#search-offline-help) for worksheet tasks and shortcuts with F1.

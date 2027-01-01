@@ -7351,7 +7351,54 @@
     if (document.activeElement===$('paintFormat')) scroller.focus();
   }
 
-  async function applyFormat(patch, area = box()) {
+  const tableStyle=$('tableStyle');
+  function tablePatches() {
+    const [head,stripe,edge]={
+      green:['#155e47','#e6f3ed','#94bca9'],
+      blue:['#184b7c','#e7f2fc','#92b8d5'],
+      black:['#000000','#eeeeee','#999999']
+    }[$('tablePalette').value];
+    const columns=$('tableFirst').checked, bands=$('tableBands').checked;
+    const border=$('tableEdges').checked?{border:'all',edge}:{};
+    const header={fill:head,ink:'#ffffff',bold:true,...border};
+    const plain={fill:'#ffffff',ink:'#000000',...border};
+    const alternate={...plain,fill:stripe};
+    return (r,c)=>r===0 || (columns && c===0) ? header : bands && r%2===0 ? alternate : plain;
+  }
+  function previewTable() {
+    const patch=tablePatches();
+    for (const row of $('tableSample').rows) for (const cell of row.cells) {
+      const style=patch(row.rowIndex,cell.cellIndex);
+      cell.style.backgroundColor=style.fill;
+      cell.style.color=style.ink;
+      cell.style.fontWeight=style.bold?'bold':'normal';
+      cell.style.border=style.border?'1px solid '+style.edge:'none';
+    }
+  }
+  $('tableStyleForm').onchange=previewTable;
+  $('tableCancel').onclick=()=>tableStyle.close();
+  $('autoFormat').onclick=async()=>{
+    await finishEdit();
+    if (editing || info.sheets[sheet].protected) return;
+    const area=box(), {r1,c1,r2,c2}=area;
+    if (r2-r1<2 || c2-c1<2) return say('Select at least three rows and three columns including headings.',true);
+    if ((r2-r1+1)*(c2-c1+1)>100000) return say('Select up to 100,000 cells to format.',true);
+    $('tableStyleArea').textContent=colName(c1)+(r1+1)+':'+colName(c2)+(r2+1);
+    previewTable();
+    const version=documentVersion, owner=sheet;
+    $('tableStyleForm').onsubmit=async e=>{
+      e.preventDefault();
+      if (version!==documentVersion || owner!==sheet || $('tableApply').disabled) return;
+      $('tableApply').disabled=true;
+      try {
+        if (await applyFormat({},area,tablePatches())) tableStyle.close();
+      } finally { $('tableApply').disabled=false; }
+    };
+    say("");
+    tableStyle.showModal();
+  };
+
+  async function applyFormat(patch, area = box(), pattern = null) {
     const { r1, c1, r2, c2 } = area, target = sheet, version = documentVersion;
     if ((r2 - r1 + 1) * (c2 - c1 + 1) > 100000) {
       say('Select up to 100,000 cells to format.', true);
@@ -7367,19 +7414,23 @@
     if (version !== documentVersion || target !== sheet) return false;
     for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
       const base = cellStyleName(r, c, cells.get(r * MAX_COL + c)?.origin);
-      if (!seen.has(base)) {
-        const next = source.catalog.derive(base, patch);
-        seen.set(base, defs.length);
+      // Reuse one derived style per original style and table role.
+      const change=pattern ? pattern(r-r1,c-c1) : patch;
+      if (!seen.has(change)) seen.set(change,new Map());
+      const styles=seen.get(change);
+      if (!styles.has(base)) {
+        const next = source.catalog.derive(base, change);
+        styles.set(base, defs.length);
         defs.push(source.catalog.register(next));
       }
-      indices.push(seen.get(base));
+      indices.push(styles.get(base));
     }
     const payload = enc.encode([indices.join(','), ...defs].join('\0'));
     const { result, text } = await send('wb_format', payload, target, r1, c1, r2, c2);
     if (result < 0) { say(text, true); return false; }
     // The generated style identifies the history entry. Repeat only the
     // requested changes so other properties on the target survive.
-    repeatableFormat=patch.rules || patch.named ? null : {name:defs[0].split('\n',1)[0],patch:{...patch}};
+    repeatableFormat=pattern || patch.rules || patch.named ? null : {name:defs[0].split('\n',1)[0],patch:{...patch}};
     await refresh();
     say('Formatted ' + int(result) + (result === 1 ? ' cell.' : ' cells.'));
     if ($('formatCard').contains(document.activeElement)) scroller.focus();
