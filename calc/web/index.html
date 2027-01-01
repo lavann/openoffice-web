@@ -106,7 +106,7 @@
       <div class="tool-row">
         <span class="fill-actions">
           <button id="fillDown" type="button" title="Fill from the first row (Ctrl+D)">Fill down</button>
-          <button id="fillDirections" type="button" aria-label="More fill directions" aria-haspopup="dialog" title="Fill down, up, right or left">▾</button>
+          <button id="fillDirections" type="button" aria-label="More fill directions" aria-haspopup="dialog" title="Fill down, up, right, left or create a series">▾</button>
         </span>
         <button id="comment" type="button" title="View or edit the active cell comment">Comment</button>
       </div>
@@ -499,8 +499,27 @@
       <button type="button" id="fillForward">↓ Fill down</button>
       <button type="button" id="fillRight">→ Fill right</button>
     </div>
+    <button type="button" id="fillSeries" aria-haspopup="dialog">Fill series…</button>
     <button type="button" id="fillTabsMenu" aria-haspopup="dialog">Fill sheets…</button>
     <footer><button type="submit">Cancel</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="seriesDialog" aria-labelledby="seriesTitle" aria-describedby="seriesRange">
+  <form id="seriesForm">
+    <h2 id="seriesTitle">Fill series</h2>
+    <p id="seriesRange"></p>
+    <label>Direction
+      <select id="seriesDirection">
+        <option value="down">Down</option><option value="up">Up</option>
+        <option value="right">Right</option><option value="left">Left</option>
+      </select>
+    </label>
+    <label>Start value <input type="number" id="seriesStart" step="any" required></label>
+    <label>Increment <input type="number" id="seriesStep" step="any" value="1" required></label>
+    <label>End value <input type="number" id="seriesEnd" step="any" placeholder="Optional"></label>
+    <p id="seriesPreview" role="status"></p>
+    <footer><button type="button" id="seriesCancel">Cancel</button>
+      <button class="primary" type="submit" id="seriesApply">Fill series</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="shiftDialog" aria-labelledby="shiftTitle">

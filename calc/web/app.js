@@ -13635,6 +13635,74 @@
     if (markedSheets.size>1) fillSelectedSheets();
     else $('selectTabs').click();
   };
+  const seriesDialog=$('seriesDialog');
+  let seriesTarget=null;
+  function seriesValues() {
+    const {count}=seriesTarget;
+    const start=$('seriesStart').valueAsNumber, step=$('seriesStep').valueAsNumber;
+    const end=$('seriesEnd').valueAsNumber;
+    if (!Number.isFinite(start) || !Number.isFinite(step) || !$('seriesEnd').validity.valid)
+      return {error:'Enter a numeric start and increment.'};
+    const values=[];
+    for (let i=0;i<count;i++) {
+      const n=start+i*step;
+      if (i && (step<0 ? n<end : n>end)) break;
+      if (!Number.isFinite(n)) return {error:'The series exceeds the numeric limit.'};
+      values.push(String(n));
+    }
+    return {values};
+  }
+  function previewSeries() {
+    const {values,error}=seriesValues();
+    $('seriesApply').disabled=!!error;
+    const extra=error ? 0 : seriesTarget.count-values.length;
+    $('seriesPreview').textContent=error || (values.slice(0,4).join(', ')+(values.length>4?' …':'')+
+      ' · '+values.length+' to fill'+(extra?' · '+extra+' remaining cells will be cleared.':''));
+  }
+  $('seriesForm').oninput=previewSeries;
+  $('fillSeries').onclick=async()=>{
+    const b=box(), owner=sheet, version=documentVersion, request=activeRequest;
+    fillDialog.close();
+    const vertical=b.c1===b.c2, count=vertical ? b.r2-b.r1+1 : b.c2-b.c1+1;
+    if ((!vertical && b.r1!==b.r2) || count<2 || count>100000)
+      return say('Select 2 to 100,000 cells in one row or column.',true);
+    for (let i=0;i<count;i++) {
+      const r=b.r1+(vertical?i:0), c=b.c1+(vertical?0:i);
+      if (!rowHeight(r) || !W(c) || mergeAt(r,c))
+        return say('Choose visible, unmerged cells for a series.',true);
+    }
+    const current=()=>sheet===owner && version===documentVersion && request===activeRequest && !editing;
+    const {text}=await call('wb_input',owner,b.r1,b.c1);
+    if (!current()) return;
+    seriesTarget={b,owner,count,vertical,current};
+    $('seriesRange').textContent=nameBox.value+' · This replaces the selected cells.';
+    for (const option of $('seriesDirection').options)
+      option.disabled=vertical!==['up','down'].includes(option.value);
+    $('seriesDirection').value=vertical?'down':'right';
+    $('seriesStart').value=text.trim() && Number.isFinite(Number(text))?String(Number(text)):'1';
+    $('seriesStep').value='1';
+    $('seriesEnd').value='';
+    previewSeries();
+    seriesDialog.showModal();
+    $('seriesStart').focus();
+    $('seriesStart').select();
+  };
+  $('seriesCancel').onclick=()=>seriesDialog.close();
+  $('seriesForm').onsubmit=async event=>{
+    event.preventDefault();
+    const {b,owner,count,vertical,current}=seriesTarget;
+    const {values,error}=seriesValues();
+    if (error) return previewSeries();
+    // Calc clears the remainder when the end value is reached.
+    while (values.length<count) values.push('');
+    if (['up','left'].includes($('seriesDirection').value)) values.reverse();
+    const text=values.join(vertical?'\n':'\t');
+    seriesDialog.close();
+    scroller.focus();
+    if (!current() || !await validateTransfer(text,text.split('\n'),b,null,null,null,'Fill') || !current()) return;
+    await run('Filled series',()=>send('wb_paste_exact',enc.encode(text),owner,b.r1,b.c1));
+  };
+
   $('fillDirections').onclick=async()=>{
     await finishEdit();
     if (editing) return;
