@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Download a recovery snapshot](calc/README.md#recover-an-interrupted-workbook) while keeping the current workbook open.
 - [Mark restored workbooks as unsaved](calc/README.md#recover-an-interrupted-workbook) and warn before replacing them.
 - [Queue a second save to the same file](calc/README.md#save-to-a-different-file) so a slow write cannot replace more recent changes.
 - [Reopen a recent workbook read-only](calc/README.md#reopen-a-recent-workbook) or change the mode for this open.

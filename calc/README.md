@@ -1875,6 +1875,11 @@ opens as a new unsaved copy. No earlier save destination is reused.
 The title shows an asterisk and Calc warns before replacing the workbook.
 Save it to a local file. Restoring leaves the recovery snapshot in the list.
 
+To keep a file without replacing your current workbook, choose
+**Download** beside a recovery entry. This sends the last stored snapshot
+to your browser as an ODS file and leaves your current edits and undo
+history in place. Check the timestamp if a new copy is still being saved.
+
 Recovery is off by default. It stores committed edits after a short pause
 in IndexedDB. Anyone with access to the profile can read these copies.
 Stopping automatic copies keeps the last one. Choose **Delete** twice to

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-s1wM535g2efWWpd8OyfqR8ranWn3S/CSIor4ZX226h0=' 'wasm-unsafe-eval'; style-src 'sha256-iphE0UNn0/DyV4YhhGDK4djtnK7bzyRvhhbGBzetE0E='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-LRj3ntpE9uwqcm1TJaFN6vSzVeWljVKnUypF5BuIERM=' 'wasm-unsafe-eval'; style-src 'sha256-iphE0UNn0/DyV4YhhGDK4djtnK7bzyRvhhbGBzetE0E='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -11222,8 +11222,32 @@ function calcPreviewPdf(container, options={}) {
       const row=document.createElement('li'), title=document.createElement('span');
       title.textContent=record.name+' · '+new Date(record.when).toLocaleString()+(key===recoveryKey?' · current':'');
       const restore=document.createElement('button'), remove=document.createElement('button');
+      const download=document.createElement('button');
       restore.textContent='Restore';
       remove.textContent='Delete';
+      download.textContent='Download';
+      download.onclick=async()=>{
+        download.disabled=true;
+        try {
+          const copy=await recoveryStore('readonly',store=>store.get(key));
+          if (!recoveryDialog.open || !download.isConnected) return;
+          if (!copy) {
+            await showCopies();
+            $('recoveryStatus').textContent='That recovery copy is no longer available.';
+            return;
+          }
+          const link=document.createElement('a');
+          link.download=copy.name.replace(/\.ods$/i,'')+' recovered.ods';
+          link.href=URL.createObjectURL(new Blob([copy.bytes],{type:MIME}));
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+          $('recoveryStatus').textContent=link.download+' sent to Downloads. Your open workbook is unchanged.';
+        } catch (error) {
+          if (recoveryDialog.open) $('recoveryStatus').textContent='Download failed. '+error.message;
+        } finally {
+          download.disabled=false;
+        }
+      };
       restore.onclick=async()=>{
         if (restore.textContent==='Restore') {
           restore.textContent='Confirm restore';
@@ -11253,7 +11277,7 @@ function calcPreviewPdf(container, options={}) {
         await recoveryStore('readwrite',store=>store.delete(key));
         await showCopies();
       };
-      row.append(title,restore,remove);
+      row.append(title,restore,download,remove);
       list.append(row);
     }
   }
