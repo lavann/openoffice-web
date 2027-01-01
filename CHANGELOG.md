@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit a separate copy](calc/README.md#edit-a-copy) of a read-only spreadsheet with its original sheet protection.
 - [Open workbooks read-only](calc/README.md#open-read-only) to browse and copy values without editing the spreadsheet.
 - Check cached Calc files offline and detect incomplete copies before launching the editor from setup.
 - [Choose toolbar groups](calc/README.md#choose-toolbar-groups) from View and restore hidden groups without changing the spreadsheet.
