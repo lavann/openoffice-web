@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-qz3Pa5aSSWOEPodObBq9oQSS2orDG3BG52qU+Okf0SY=' 'wasm-unsafe-eval'; style-src 'sha256-dO2NyxcSTeFtcQ36YeVqcsuz94EM0LWrsYIMbTFzw8I='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-klTdm8pMzc82+5jcBIquLWCzRDhe90ygRo0NRFMBTdg=' 'wasm-unsafe-eval'; style-src 'sha256-dO2NyxcSTeFtcQ36YeVqcsuz94EM0LWrsYIMbTFzw8I='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -9237,7 +9237,9 @@ function calcPreviewPdf(container, options={}) {
       (el.disabled?'This control is unavailable for the current selection.':'Press F1 to search the offline guide.');
     tip.classList.toggle('above',el.getBoundingClientRect().top>innerHeight/2);
   }
+  let tipPointerTarget=null;
   function extendedHelp(target) {
+    tipPointerTarget=null;
     tip.hidden=false;
     explainControl(target?.closest('button,select,input,#scroller') || scroller);
   }
@@ -9246,8 +9248,17 @@ function calcPreviewPdf(container, options={}) {
     $('new').focus();
     extendedHelp($('new'));
   };
-  document.addEventListener('pointerover',event=>explainControl(event.target));
-  document.addEventListener('focusin',event=>explainControl(event.target));
+  // Closing a dialog can fire pointerover on the uncovered grid without
+  // mouse movement. Keep the keyboard tip until the pointer actually moves.
+  document.addEventListener('pointermove',event=>{
+    if (tip.hidden || event.target===tipPointerTarget) return;
+    tipPointerTarget=event.target;
+    explainControl(event.target);
+  });
+  document.addEventListener('focusin',event=>{
+    tipPointerTarget=null;
+    explainControl(event.target);
+  });
   document.addEventListener('pointerdown',()=>{tip.hidden=true;},true);
   document.addEventListener('keydown',event=>{
     if (event.key==='F1' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&

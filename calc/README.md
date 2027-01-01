@@ -2429,7 +2429,9 @@ reserve it for a page reload. **Ctrl+R** remains Fill right in Hart Office.
 ## Inspect worksheet controls
 
 Press **Shift+F1** in the grid or choose **Help → Extended help**.
-Point at a control or use F6 and Tab to move between controls.
+Move the pointer over a control or use F6 and Tab to move between
+controls. A stationary pointer leaves the keyboard tip in place when
+the help dialog closes.
 Press **Escape** to dismiss the tip. Clicking a button closes the tip
 and runs the button's command. Detailed guidance covers selected
 worksheet controls. Other controls show their existing hints.

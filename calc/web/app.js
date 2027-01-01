@@ -2666,7 +2666,9 @@
       (el.disabled?'This control is unavailable for the current selection.':'Press F1 to search the offline guide.');
     tip.classList.toggle('above',el.getBoundingClientRect().top>innerHeight/2);
   }
+  let tipPointerTarget=null;
   function extendedHelp(target) {
+    tipPointerTarget=null;
     tip.hidden=false;
     explainControl(target?.closest('button,select,input,#scroller') || scroller);
   }
@@ -2675,8 +2677,17 @@
     $('new').focus();
     extendedHelp($('new'));
   };
-  document.addEventListener('pointerover',event=>explainControl(event.target));
-  document.addEventListener('focusin',event=>explainControl(event.target));
+  // Closing a dialog can fire pointerover on the uncovered grid without
+  // mouse movement. Keep the keyboard tip until the pointer actually moves.
+  document.addEventListener('pointermove',event=>{
+    if (tip.hidden || event.target===tipPointerTarget) return;
+    tipPointerTarget=event.target;
+    explainControl(event.target);
+  });
+  document.addEventListener('focusin',event=>{
+    tipPointerTarget=null;
+    explainControl(event.target);
+  });
   document.addEventListener('pointerdown',()=>{tip.hidden=true;},true);
   document.addEventListener('keydown',event=>{
     if (event.key==='F1' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
