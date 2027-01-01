@@ -99,6 +99,17 @@ comparison. See the [Apache OpenOffice product description](https://www.openoffi
 | 5 | Base | Add local database tables, queries, forms and reports. Verify saved database documents, validation, transactions and report generation. Qualify external database connections as a separate deployment capability. |
 | 6 | Suite interoperability | Exercise linked and embedded objects across apps. Qualify legacy and Microsoft Office formats, document protection, printing and PDF export, plus the supported automation and extension interfaces. |
 
+### Open Calc issue · Repeated edits to a tracked cell
+
+Calc can save the correct result while losing an intermediate change.
+Until linked edits are supported, [keep the original workbook and avoid
+editing a cell with a pending change](calc/README.md#review-tracked-cell-changes).
+
+To verify a fix, record a change from 1 to 8, then edit the same cell to 9.
+Save and reopen the copy in both applications. Check that both changes
+remain linked, rejecting the latest restores 8 and Undo returns to 9.
+Verify dependent formulas after each step.
+
 ## How to check a workflow
 
 Start with reusable fixtures and a pinned OpenOffice build. Perform the same
