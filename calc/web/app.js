@@ -751,6 +751,19 @@
   $('showAllTools').onclick=()=>{
     for (const {box} of toolChoices) box.checked=true;
   };
+  const defaultGridColour='#e4e4e4';
+  let gridChoice=null;
+  function updateGridColour() {
+    $('gridColour').value=gridChoice || defaultGridColour;
+    $('gridColour').disabled=!$('showGrid').checked;
+    $('resetGridColour').disabled=!$('showGrid').checked || !gridChoice;
+  }
+  $('showGrid').onchange=updateGridColour;
+  $('gridColour').oninput=()=>{
+    gridChoice=$('gridColour').value;
+    $('resetGridColour').disabled=false;
+  };
+  $('resetGridColour').onclick=()=>{gridChoice=null;updateGridColour();};
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
@@ -762,6 +775,8 @@
     $('pageView').value=showPageBreaks?'breaks':'normal';
     $('showHeaders').checked = !!headH;
     $('showGrid').checked = info.showGrid;
+    gridChoice=info.gridColor || null;
+    updateGridColour();
     $('showZeros').checked = info.showZeros;
     $('showFormulas').checked = formulaView;
     $('highlightValues').checked = highlightValues;
@@ -798,8 +813,9 @@
     highlightValues=$('highlightValues').checked;
     extraSpeech = $('extraSpeech').checked;
     displayExpressions($('showFormulas').checked);
-    if (grid !== info.showGrid || zeros !== info.showZeros) {
-      await call('wb_display_options', Number(grid), Number(zeros));
+    if (grid !== info.showGrid || zeros !== info.showZeros || gridChoice!==(info.gridColor || null)) {
+      const rgb=gridChoice ? parseInt(gridChoice.slice(1),16) : 0x1000000;
+      await call('wb_grid_options',Number(grid),Number(zeros),rgb);
       await refresh();
       say('Workbook display updated.');
     }
@@ -1577,7 +1593,7 @@
     }
     if (active || info.showGrid) {
       ctx.lineWidth = active ? 2 : 1;
-      ctx.strokeStyle = active ? '#1a73e8' : '#e4e4e4';
+      ctx.strokeStyle = active ? '#1a73e8' : (info.gridColor || defaultGridColour);
       ctx.strokeRect(x + (active ? 1 : 0.5), y + (active ? 1 : 0.5), cw - (active ? 1 : 0), ch - (active ? 1 : 0));
     }
     if (!cell || cw <= 2 || ch <= 2) return;

@@ -400,6 +400,14 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Choose the grid line colour
+
+Open **View**, turn on **Show gridlines**, choose **Grid line colour**
+and select **Apply**. Hiding gridlines keeps the colour for the next
+time you show them. **Default** clears your choice. The colour is saved
+in the ODS view settings and changes with Undo and Redo. It does not
+add borders to cells or change what prints.
+
 ## Choose toolbar groups
 
 Use **View → Toolbar groups** to clear the groups you rarely use,
