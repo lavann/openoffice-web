@@ -1907,7 +1907,8 @@
     <summary>Advanced filter from cells</summary>
     <p id="criteriaHint">Use the same headings as your table. Conditions on one row must all match. Each new row adds an alternative. Load up to eight conditions, then check the preview before applying.</p>
     <div class="controls">
-      <label>Criteria range <input id="criteriaAddress" placeholder="E1:G3" spellcheck="false" autocomplete="off" aria-describedby="criteriaHint"></label>
+      <label>Criteria range <input id="criteriaAddress" placeholder="E1:G3 or a name" list="criteriaNames" spellcheck="false" autocomplete="off" aria-describedby="criteriaHint"></label>
+      <datalist id="criteriaNames"></datalist>
       <button type="button" id="loadCriteria">Load conditions</button>
       <span id="criteriaFeedback" role="status"></span>
     </div>
@@ -1971,6 +1972,7 @@
     <button id="insertPivot" type="button">Insert pivot in this workbook</button>
   </div>
   <div id="filterCopyOutput" class="controls" hidden>
+    <label hidden>Named destination <select id="filterCopyName"></select></label>
     <label>Destination sheet <select id="filterCopySheet"></select></label>
     <label>Starting cell <input id="filterCopyCell" type="text" placeholder="A1" autocomplete="off" spellcheck="false"></label>
     <label><input id="uniqueFilterCopy" type="checkbox"> Unique rows only</label>

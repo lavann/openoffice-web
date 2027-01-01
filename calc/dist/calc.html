@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-QQHUDCSBSX0xWuZjFVCHnlQtRzavbM9uWd447i3f0Ec=' 'wasm-unsafe-eval'; style-src 'sha256-J47JGLGUCBfnK3jmcqV+yaS/DnfSOuzimA4z6z30/sQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-BsskdIIm4bVHVBD4ijB4VlzPbRB6b5lxdvG2OSG39Q4=' 'wasm-unsafe-eval'; style-src 'sha256-J47JGLGUCBfnK3jmcqV+yaS/DnfSOuzimA4z6z30/sQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2858,7 +2858,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <summary>Advanced filter from cells</summary>
     <p id="criteriaHint">Use the same headings as your table. Conditions on one row must all match. Each new row adds an alternative. Load up to eight conditions, then check the preview before applying.</p>
     <div class="controls">
-      <label>Criteria range <input id="criteriaAddress" placeholder="E1:G3" spellcheck="false" autocomplete="off" aria-describedby="criteriaHint"></label>
+      <label>Criteria range <input id="criteriaAddress" placeholder="E1:G3 or a name" list="criteriaNames" spellcheck="false" autocomplete="off" aria-describedby="criteriaHint"></label>
+      <datalist id="criteriaNames"></datalist>
       <button type="button" id="loadCriteria">Load conditions</button>
       <span id="criteriaFeedback" role="status"></span>
     </div>
@@ -2922,6 +2923,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <button id="insertPivot" type="button">Insert pivot in this workbook</button>
   </div>
   <div id="filterCopyOutput" class="controls" hidden>
+    <label hidden>Named destination <select id="filterCopyName"></select></label>
     <label>Destination sheet <select id="filterCopySheet"></select></label>
     <label>Starting cell <input id="filterCopyCell" type="text" placeholder="A1" autocomplete="off" spellcheck="false"></label>
     <label><input id="uniqueFilterCopy" type="checkbox"> Unique rows only</label>
@@ -5080,6 +5082,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pivotName.value = '';
     pivotCell.value = '';
   }
+  const copyName=$('filterCopyName');
+  const destinations=(copyFilter?.names || []).filter(item=>item.cell);
+  const criteriaNames=(copyFilter?.names || []).filter(item=>!item.cell);
+  $('criteriaNames').replaceChildren(...criteriaNames.map(item=>new Option(item.name,item.name)));
+  copyName.parentElement.hidden=!destinations.length;
+  copyName.replaceChildren(new Option('Enter a cell',''),...destinations.map(({name},i)=>new Option(name,String(i))));
+  copyName.onchange=()=>{
+    if (!copyName.value) return;
+    const target=destinations[Number(copyName.value)];
+    copySheet.value=String(target.index);
+    copyCell.value=target.cell;
+  };
+  copySheet.onchange=copyCell.oninput=()=>{ copyName.value=''; };
   copyControls.hidden = !copyFilter;
   if (copyFilter) {
     copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
@@ -11526,6 +11541,15 @@ function calcPreviewPdf(container, options={}) {
     }
     const readRows = fullText => readAnalysisRows(source, range, fullText);
     const copySheets = info.sheets.flatMap((item,index)=>!visibleTab(item) || item.protected ? [] : [{name:item.name,index}]);
+    const filterNames=[];
+    if (!preset) {
+      const permitted=new Set(copySheets.map(item=>item.index));
+      for (const [name,index,r,c,r2,c2] of info.namedRanges || []) {
+        if (!permitted.has(index)) continue;
+        if (r===r2 && c===c2) filterNames.push({name,index,cell:colName(c)+(r+1)});
+        else if (r2>r && (r2-r+1)*(c2-c+1)<=4096) filterNames.push({name,index});
+      }
+    }
     return openAnalysis(headings, readRows, $, async (data, method) => {
       const bytes = enc.encode(data);
       const reply = typeof method === 'number' ? await send('wb_export_pivot', bytes, method)
@@ -11568,6 +11592,7 @@ function calcPreviewPdf(container, options={}) {
     }, filterSeed, !preset && copySheets.length ? {
       sheets: copySheets,
       source,
+      names:filterNames,
       refresh: refreshOutput,
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
         cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique,
@@ -11629,8 +11654,9 @@ function calcPreviewPdf(container, options={}) {
         select(r, c, false, true);
       },
     } : null, preset ? null : async address => {
-      if (address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3.');
-      const {source:index,r,c,height,width}=localRange(address,source);
+      const named=info.namedRangeIndex.get(address.toUpperCase());
+      if (!named && address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3 or a workbook name.');
+      const {source:index,r,c,height,width}=named || localRange(address,source);
       if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
         throw new Error('Choose a visible, unprotected sheet for the criteria.');
       if (height<2 || height*width>4096)

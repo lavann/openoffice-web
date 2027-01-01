@@ -384,6 +384,19 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
     pivotName.value = '';
     pivotCell.value = '';
   }
+  const copyName=$('filterCopyName');
+  const destinations=(copyFilter?.names || []).filter(item=>item.cell);
+  const criteriaNames=(copyFilter?.names || []).filter(item=>!item.cell);
+  $('criteriaNames').replaceChildren(...criteriaNames.map(item=>new Option(item.name,item.name)));
+  copyName.parentElement.hidden=!destinations.length;
+  copyName.replaceChildren(new Option('Enter a cell',''),...destinations.map(({name},i)=>new Option(name,String(i))));
+  copyName.onchange=()=>{
+    if (!copyName.value) return;
+    const target=destinations[Number(copyName.value)];
+    copySheet.value=String(target.index);
+    copyCell.value=target.cell;
+  };
+  copySheet.onchange=copyCell.oninput=()=>{ copyName.value=''; };
   copyControls.hidden = !copyFilter;
   if (copyFilter) {
     copySheet.replaceChildren(...copyFilter.sheets.map(({ name, index }) => new Option(name, String(index))));
