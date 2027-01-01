@@ -515,8 +515,10 @@
       </select>
     </label>
     <label>Series type
-      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option><option value="date">Date</option></select>
+      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option><option value="date">Date</option><option value="list">AutoFill names</option></select>
     </label>
+    <label hidden>Start name <input id="seriesName" maxlength="12" placeholder="Monday or Jan" list="seriesNames"></label>
+    <datalist id="seriesNames"></datalist>
     <label hidden>Date unit
       <select id="seriesUnit"><option value="day">Day</option><option value="weekday">Weekday</option>
         <option value="month">Month</option><option value="year">Year</option></select>

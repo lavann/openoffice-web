@@ -13637,6 +13637,24 @@
   };
   const seriesDialog=$('seriesDialog');
   let seriesTarget=null;
+  const nameCycles=[
+    'Sun Mon Tue Wed Thu Fri Sat',
+    'Sunday Monday Tuesday Wednesday Thursday Friday Saturday',
+    'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+    'January February March April May June July August September October November December'
+  ].map(line=>line.split(' '));
+  for (const name of new Set(nameCycles.flat())) $('seriesNames').append(new Option(name,name));
+  function seriesList(name) {
+    return nameCycles.find(list=>list.some(x=>x.toLowerCase()===name.toLowerCase()));
+  }
+  function fillNames(count) {
+    const first=$('seriesName').value.trim(), list=seriesList(first);
+    if (!list) return {error:'Start with a day or month in English, such as Saturday or Jan.'};
+    const start=list.findIndex(x=>x.toLowerCase()===first.toLowerCase());
+    const sign=['up','left'].includes($('seriesDirection').value)?-1:1;
+    return {values:Array.from({length:count},(_,i)=>i ?
+      list[(start+sign*(i%list.length)+list.length)%list.length] : first)};
+  }
   function calendarSeries(count,step) {
     const first=$('seriesFrom').valueAsNumber, end=$('seriesUntil').valueAsNumber;
     if (!Number.isFinite(first) || !$('seriesUntil').validity.valid)
@@ -13669,6 +13687,7 @@
   function seriesValues() {
     const {count}=seriesTarget;
     const start=$('seriesStart').valueAsNumber, step=$('seriesStep').valueAsNumber;
+    if ($('seriesType').value==='list') return fillNames(count);
     if ($('seriesType').value==='date') return calendarSeries(count,step);
     const end=$('seriesEnd').valueAsNumber;
     if (!Number.isFinite(start) || !Number.isFinite(step) || !$('seriesEnd').validity.valid)
@@ -13685,10 +13704,12 @@
     return {values};
   }
   function previewSeries() {
-    const dates=$('seriesType').value==='date';
-    for (const name of ['seriesStart','seriesEnd','seriesUnit','seriesFrom','seriesUntil']) {
-      const field=$(name);
-      field.disabled=field.parentElement.hidden=dates===['seriesStart','seriesEnd'].includes(name);
+    const dates=$('seriesType').value==='date', names=$('seriesType').value==='list';
+    const visible={Start:!dates&&!names, End:!dates&&!names, Step:!names,
+      Unit:dates, From:dates, Until:dates, Name:names};
+    for (const [name,shown] of Object.entries(visible)) {
+      const field=$('series'+name);
+      field.disabled=field.parentElement.hidden=!shown;
     }
     $('seriesStepLabel').textContent=$('seriesType').value==='growth'?'Multiplier':'Increment';
     const {values,error}=seriesValues();
@@ -13719,6 +13740,8 @@
     $('seriesDirection').value=vertical?'down':'right';
     $('seriesStart').value=text.trim() && Number.isFinite(Number(text))?String(Number(text)):'1';
     $('seriesType').value='linear';
+    $('seriesName').value=seriesList(text)?text:'';
+    if ($('seriesName').value) $('seriesType').value='list';
     $('seriesFrom').value=/^\d{4}-\d{2}-\d{2}$/.test(text)?text:'';
     $('seriesUntil').value='';
     $('seriesUnit').value='day';
@@ -13727,7 +13750,8 @@
     $('seriesEnd').value='';
     previewSeries();
     seriesDialog.showModal();
-    if ($('seriesType').value==='date') $('seriesFrom').focus();
+    if ($('seriesType').value==='list') $('seriesName').focus();
+    else if ($('seriesType').value==='date') $('seriesFrom').focus();
     else {
       $('seriesStart').focus();
       $('seriesStart').select();

@@ -48,7 +48,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Transfer | Select supported cell contents, transpose and skip blanks | `index.html#pasteSpecial` | `PasteSpecial` `InsertContents` |
 | P | Transfer | Up and left from the last row or column, using the same validation and copy limits | `index.html#fillDirections` | `FillUp` `FillLeft` |
 | P | Transfer | Fill from selection edge with validation. Restricted mixed content and special ranges | `app.js#function fill(` | `FillDown` `FillRight` |
-| P | Transfer | Drag to extend common series or fill a linear, growth or calendar sequence in one row or column. Other series types remain limited | `index.html#fillSeries` | `FillSeries` |
+| P | Transfer | Drag to extend common series or fill a linear, growth, calendar or English name sequence in one row or column. Custom lists remain open | `index.html#fillSeries` | `FillSeries` |
 | P | Transfer | Clear selected cells. Subsets of contents and structure are restricted | `app.js#clearSelection` | `Delete` `ClearContents` |
 | P | Search | Find and replace across sheets or in selection | `index.html#findCells` | `SearchDialog` `FindText` `vnd.sun.star.findbar:FocusToFindbar` |
 | P | Search | Previous and next inside the dialog | `index.html#findNext` | `DownSearch` `UpSearch` |
