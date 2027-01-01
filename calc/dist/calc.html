@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-klTdm8pMzc82+5jcBIquLWCzRDhe90ygRo0NRFMBTdg=' 'wasm-unsafe-eval'; style-src 'sha256-dO2NyxcSTeFtcQ36YeVqcsuz94EM0LWrsYIMbTFzw8I='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-awbThGBPE3WMG/dmim+yDCuf2BdJ0SbvyrxoYIpmNAA=' 'wasm-unsafe-eval'; style-src 'sha256-UckIxC1WithBPYHgJ7npOHx9xptNWtHPkdRWSnSPKSw='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -24,6 +24,19 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   background: #eff4f1;
   border-bottom: 1px solid #d3ded7;
 }
+#officeHome {
+  flex: 0 0 36px; display: grid; place-items: center; color: #155b43;
+  border-right: 1px solid #d3ded7; text-decoration: none;
+}
+#officeHome span {
+  width: 10px; height: 10px; border: solid currentColor;
+  border-width: 0 0 2px 2px; transform: translateX(2px) rotate(45deg);
+}
+#officeHome:hover, #officeHome:focus-visible { background: #deebe4; }
+#officeHome:focus-visible { outline: 2px solid #1a73e8; outline-offset: -3px; }
+#toolPaging { display: flex; flex-direction: column; flex: none; }
+#toolPaging .tool-scroll { flex: 1; width: 34px; min-height: 36px; }
+#toolPaging .tool-scroll + .tool-scroll { border-top: 1px solid #d3ded7; }
 #readOnlyTools:not([hidden]) {
   display: flex; flex-direction: column; justify-content: center; gap: 5px;
   padding: 7px 12px; border-radius: 8px; background: #e0ece7; color: #174e3b;
@@ -6593,8 +6606,21 @@ function calcPreviewPdf(container, options={}) {
 
   // Keep each group together and expose the rest of the strip on smaller screens.
   const strip = $('toolStrip'), previousTools = $('previousTools'), nextTools = $('nextTools');
+  const officeHome=$('officeHome');
+  if (officeHome) {
+    const controls=document.createElement('div');
+    controls.id='toolPaging';
+    $('bar').append(controls);
+    controls.append(previousTools,nextTools);
+    officeHome.addEventListener('click',event=>{
+      if (navigator.onLine!==false) return;
+      event.preventDefault();
+      say('Reconnect to open Hart Office. You can continue working in Calc offline.');
+    });
+  }
   function updateToolScroll() {
-    previousTools.hidden = nextTools.hidden = strip.scrollWidth <= $('bar').clientWidth;
+    const available=$('bar').clientWidth-(officeHome?.offsetWidth || 0);
+    previousTools.hidden = nextTools.hidden = strip.scrollWidth <= available;
     previousTools.disabled = strip.scrollLeft < 1;
     nextTools.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
   }
@@ -10560,6 +10586,7 @@ function calcPreviewPdf(container, options={}) {
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
+    if (officeHome && el===officeHome && e.key!=='F6') return;
     if (e.key==='F1' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && info &&
         !editing && !document.body.inert && !document.querySelector('dialog[open]')) {
       e.preventDefault();

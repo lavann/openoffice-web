@@ -1,15 +1,66 @@
 # Roadmap to Apache OpenOffice parity
 
-[Hart Office](https://office.harten.io/) · [Calc roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Wayfinder inputs](README.md#inputs)
+[Hart Office](https://office.harten.io/) · [Feature releases](#feature-releases) · [Calc roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Wayfinder inputs](README.md#inputs)
 
 ## Available now
 
 - [Calc](calc/README.md) opens and saves ODS workbooks. Its first milestone
-  covers the seven stages in the [Calc roadmap](ROADMAP.md). More recent
-  work adds formatting, conditional rules and the chart wizard.
+  covers the seven stages in the [Calc roadmap](ROADMAP.md). Later releases
+  added offline access, formatting, charts, recovery and version comparison.
+  The [command inventory](docs/calc-inventory.md) tracks remaining gaps.
 - [Writer](writer/README.md) opens, edits and saves ODT documents. Its first
   release includes paragraph editing, tables, pictures and review of supported
   changes. Broader pagination and tracked-change coverage remain open.
+
+## Feature releases
+
+[Open Hart Office](https://office.harten.io/) · [Use Calc offline](https://office.harten.io/apps/calc/offline/) · [Full changelog](CHANGELOG.md)
+
+The newest changes appear first. **Next release** lists features in the source
+that are awaiting a live check. Dated releases have been checked on the
+[public site](https://office.harten.io/). Each link leads to the change or
+its instructions. For older milestones, see the [build log](docs/build-log.md).
+
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Return to the Office app tiles with the left chevron. Use the arrows on the right to scroll the tools. | [Navigation](calc/README.md#return-to-hart-office) |
+| Calc | Tab from New to Open without losing the keyboard help tip when the dialog closes. | [#551](https://github.com/lavann/openoffice-web/pull/551) |
+
+### 1 January 2027 · Read-only files, recovery and version history
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | See how many earlier versions a file lists and get a reminder before sharing a copy. | [#550](https://github.com/lavann/openoffice-web/pull/550) |
+| Calc | Compare selected results with another local workbook without changing the active file. | [#549](https://github.com/lavann/openoffice-web/pull/549) |
+| Calc | Compare selected results with an earlier version stored in the file. | [#548](https://github.com/lavann/openoffice-web/pull/548) |
+| Calc | Download an earlier version without replacing current edits. | [#547](https://github.com/lavann/openoffice-web/pull/547) |
+| Calc | Inspect stored ODS versions, read comments and open a version read-only. | [#546](https://github.com/lavann/openoffice-web/pull/546) |
+| Calc | Download a recovery copy without closing the current workbook. | [#545](https://github.com/lavann/openoffice-web/pull/545) |
+| Calc | Get a warning before replacing a restored workbook that has yet to be saved. | [#544](https://github.com/lavann/openoffice-web/pull/544) |
+| Calc | Save again while the first write is finishing, without losing the newer edit. | [#543](https://github.com/lavann/openoffice-web/pull/543) |
+| Calc | Reopen a recent file in its previous viewing mode or change that choice. | [#542](https://github.com/lavann/openoffice-web/pull/542) |
+| Calc | Download the original file from read-only mode with its contents unchanged. | [#541](https://github.com/lavann/openoffice-web/pull/541) |
+| Calc | Print or export selected cells from a read-only workbook. | [#540](https://github.com/lavann/openoffice-web/pull/540) |
+| Calc | Find text or calculated values in read-only workbooks. | [#539](https://github.com/lavann/openoffice-web/pull/539) |
+| Calc | Edit a separate copy while preserving sheet protection. | [#538](https://github.com/lavann/openoffice-web/pull/538) |
+| Calc | Open ODS, OTS and XLSX files read-only. | [#537](https://github.com/lavann/openoffice-web/pull/537) |
+
+### 1 January 2027 · Offline access and data entry
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Check and repair cached app files before travelling. | [#536](https://github.com/lavann/openoffice-web/pull/536) |
+| Calc | Choose which toolbar groups are visible. | [#535](https://github.com/lavann/openoffice-web/pull/535) |
+| Calc | Fill weekday and month names forwards or backwards. | [#534](https://github.com/lavann/openoffice-web/pull/534) |
+| Calc | Fill dates by day, weekday, month or year. | [#533](https://github.com/lavann/openoffice-web/pull/533) |
+| Calc | Multiply each term in a growth series. | [#532](https://github.com/lavann/openoffice-web/pull/532) |
+| Calc | Preview a linear series and see which cells the end limit will clear. | [#531](https://github.com/lavann/openoffice-web/pull/531) |
+| Calc | Download a standalone editor if your browser blocks offline installation. | [#530](https://github.com/lavann/openoffice-web/pull/530) |
+| Calc | Get a browser warning before leaving unsaved edits where supported. | [#529](https://github.com/lavann/openoffice-web/pull/529) |
+| Calc | Opt in to offline access and reopen the editor without a connection. | [#528](https://github.com/lavann/openoffice-web/pull/528) |
+| Calc | Save, discard or keep editing before replacing a workbook. | [#527](https://github.com/lavann/openoffice-web/pull/527) |
 
 ## Work towards parity
 
