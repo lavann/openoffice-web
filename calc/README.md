@@ -19,6 +19,19 @@ a separate .ods document, including the correct document type in the
 package and manifest. Use Template to export another .ots copy. There
 is no managed template library.
 
+## Check formula results when opening and saving
+
+Calc compares supported local formulas with the results stored in an ODS
+file. A difference on opening can mean the original file has an old
+answer. Check the formula and its inputs before saving. A normal save
+updates stale numeric, text and Boolean results that Calc can compare,
+even if you did not edit their cells. It keeps the formulas.
+
+This automatic comparison excludes changing values, unsupported formulas,
+external caches and their dependants. An evaluation failure alone does
+not replace a stored answer. In manual mode, press **F9** to include
+pending edits before saving.
+
 ## Recalculate formulas manually
 
 Choose **Workbook → Options → Recalculate formulas** and select

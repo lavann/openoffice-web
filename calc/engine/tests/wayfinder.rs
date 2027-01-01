@@ -9464,3 +9464,30 @@ fn len_counts_utf16_units_for_supplementary_and_combining_text() {
         assert_eq!(show(&mut copy,"C1"),expected);
     }
 }
+
+#[test]
+fn immediate_save_refreshes_supported_mismatches_and_preserves_excluded_caches() {
+    let xml=sheet_xml(r#"<table:table-row>
+      <table:table-cell table:formula="of:=LEN(&quot;𐐀&quot;)" office:value-type="float" office:value="1"><text:p>1</text:p></table:table-cell>
+      <table:table-cell table:formula="of:=[.A1]+3" office:value-type="float" office:value="4"><text:p>4</text:p></table:table-cell>
+      <table:table-cell table:formula="of:=UNSUPPORTEDX(2)" office:value-type="float" office:value="71"><text:p>71</text:p></table:table-cell>
+      <table:table-cell table:formula="of:=[.C1]+1" office:value-type="float" office:value="72"><text:p>72</text:p></table:table-cell>
+      <table:table-cell table:formula="of:=RAND()" office:value-type="float" office:value="0.625"><text:p>0.625</text:p></table:table-cell>
+      <table:table-cell table:formula="of:=1/0" office:value-type="float" office:value="93"><text:p>93</text:p></table:table-cell>
+    </table:table-row>"#);
+    let original=ods::Original{package:package(&xml),sheets:1};
+    let mut loaded=ods::load(&original.package).unwrap();
+    assert_eq!(show(&loaded.wb,"A1"),"2");
+    assert_eq!(show(&loaded.wb,"B1"),"5");
+    assert_eq!(loaded.differing,3);
+    assert_eq!(loaded.unsupported,3);
+    let bytes=ods::save_patched(&mut loaded.wb,&original).unwrap();
+    let out=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",100_000).unwrap().unwrap()).unwrap();
+    for value in ["2","5","71","72","0.625","93"] {
+        assert!(out.contains(&format!("office:value=\"{value}\"")),"{value} missing in {out}");
+    }
+    assert!(out.contains("of:=[.A1]+3") && out.contains("of:=UNSUPPORTEDX(2)"));
+    let next=ods::load(&bytes).unwrap();
+    assert_eq!(next.differing,1);
+    assert_eq!(next.unsupported,3);
+}
