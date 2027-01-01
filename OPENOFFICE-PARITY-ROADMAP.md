@@ -21,13 +21,13 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 1 January 2027 · Worksheet view and offline help
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Open offline help from a read-only workbook and find guidance for the home chevron, version history and scrollbars. | [Read-only help](calc/README.md#open-read-only) |
-| Calc | Show both scrollbars, either one or neither in the current view. | [Worksheet scrollbars](calc/README.md#worksheet-scrollbars) |
-| Calc | Hide the sheet tabs and bring them back with the current sheet name still visible. | [Sheet tabs](calc/README.md#show-or-hide-sheet-tabs) |
+| Calc | Open offline help from a read-only workbook and find guidance for the home chevron, version history and scrollbars. | [#559](https://github.com/lavann/openoffice-web/pull/559) |
+| Calc | Show both scrollbars, either one or neither in the current view. | [#558](https://github.com/lavann/openoffice-web/pull/558) |
+| Calc | Hide sheet tabs, navigate with the keyboard and bring tabs back from the current sheet. | [#557](https://github.com/lavann/openoffice-web/pull/557) |
 
 ### 1 January 2027 · Grid colour and selective version export
 
