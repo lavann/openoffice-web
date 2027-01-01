@@ -1600,6 +1600,10 @@ a comparison and an input. **Add AND condition** narrows a group.
 **Add OR group** accepts another set of matching rows. The count is
 shown before page selections. Select **Update report** to apply or
 **Clear filter** and then **Update report** to remove the filter.
+For example, choose **Text differs** and enter North to exclude that
+region, or **Text at or after** to set an inclusive lower bound.
+These comparisons use the browser's sorting language. Numbers and
+blank cells are excluded from ordered text comparisons.
 The source worksheet stays visible and unchanged.
 
 ## Keep the Filter heading
@@ -1612,7 +1616,7 @@ For supported saved layouts, **Page fields** and **Measures** keep the
 OpenOffice **Filter** heading above the page selections and leave a
 blank line before the data. The heading is a label in the browser.
 Choose page items in **Page fields**. Saved source filters are applied before the page selections. Supported
-conditions include numeric comparisons, text equality and groups of
+conditions include numeric and text comparisons and groups of
 conditions joined by AND or OR. Filtering also affects the matching
 record count and **Source rows**. Unsupported combinations are skipped
 as a whole to avoid presenting an unfiltered total.

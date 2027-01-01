@@ -472,7 +472,8 @@ const CalcDisplay = (() => {
           const field=Number(position), caseSensitive=['true','1'].includes(read(condition,'case-sensitive'));
           let operator;
           if (op==='empty' || op==='!empty') operator=op;
-          else if (type==='text' && op==='=' && query) operator='text-equal';
+          else if (type==='text' && query && ['=','!=','>','<','>=','<='].includes(op))
+            operator=textComparisons[op==='!='?'<>' : op];
           else if (type==='number' && ['=','!=','>','<','>=','<='].includes(op) &&
                    query.trim() && Number.isFinite(Number(query))) operator=op;
           else return null;
