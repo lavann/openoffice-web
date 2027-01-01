@@ -793,6 +793,17 @@ fn radix_text(mut n:u64, base:u32, width:usize)->String {
     reversed.into_iter().rev().collect()
 }
 
+// XML and the UTF-8 workbook cannot store an isolated surrogate.
+// Decode only the selected units, substituting U+FFFD at a split pair.
+fn utf16_fragment(source: &str, start: usize, count: usize) -> String {
+    if source.is_ascii() {
+        let from = start.min(source.len());
+        return source[from..from + count.min(source.len() - from)].to_owned();
+    }
+    char::decode_utf16(source.encode_utf16().skip(start).take(count))
+        .map(|ch| ch.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+}
+
 // Offsets in Calc are one-based UTF-16 positions, even though the
 // workbook stores UTF-8. A starting offset inside a pair cannot match
 // the complete character that began before it.
@@ -4764,9 +4775,9 @@ impl<'a> Ctx<'a> {
                 if n < 0.0 {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
-                let len = s.chars().count();
+                let len = s.encode_utf16().count();
                 let n = (n.floor() as usize).min(len);
-                text(if f == Left { s.chars().take(n).collect() } else { s.chars().skip(len - n).collect() })
+                text(utf16_fragment(&s, if f == Left { 0 } else { len - n }, n))
             }
             Mid => {
                 argc(a, 3, 3)?;
@@ -4775,7 +4786,7 @@ impl<'a> Ctx<'a> {
                 if start < 1.0 || n < 0.0 {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
-                text(s.chars().skip(start.floor() as usize - 1).take(n.floor().min(1e9) as usize).collect())
+                text(utf16_fragment(&s, (start.floor() as usize).saturating_sub(1), n.floor() as usize))
             }
             Upper => {
                 argc(a, 1, 1)?;

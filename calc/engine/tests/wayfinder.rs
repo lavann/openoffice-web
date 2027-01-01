@@ -9513,3 +9513,23 @@ fn search_and_find_use_original_utf16_positions() {
     assert_eq!(show(&w,"B1"),"4");
     assert_eq!(show(&ods::load(&ods::save(&w)).unwrap().wb,"B1"),"4");
 }
+
+#[test]
+fn left_right_and_mid_index_utf16_without_emitting_broken_text() {
+    let mut w=Workbook::new();
+    set(&mut w,"A1","a𐐀b");
+    for (expr,want) in [
+        ("=LEFT(A1;3)","a𐐀"),("=RIGHT(A1;3)","𐐀b"),
+        ("=MID(A1;2;2)","𐐀"),("=MID(A1;4;5)","b"),
+        ("=LEFT(A1;2)","a�"),("=RIGHT(A1;2)","�b"),
+        ("=LEN(MID(A1;3;1))","1"),("=MID(A1;99;2)",""),
+        ("=LEFT(A1;0)",""),("=RIGHT(A1;1000)","a𐐀b"),
+        ("=MID(\"e\u{301}Z\";2;1)","\u{301}"),("=MID(\"abc\";2;1e20)","bc"),
+        ("=LEFT(A1;FIND(\"b\";A1)-1)","a𐐀")
+    ] {
+        set(&mut w,"B1",expr);
+        assert_eq!(show(&w,"B1"),want,"{expr}");
+    }
+    let copy=ods::load(&ods::save(&w)).unwrap().wb;
+    assert_eq!(show(&copy,"B1"),"a𐐀");
+}

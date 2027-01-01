@@ -569,8 +569,14 @@ Retyping the stored value checks its current validity limits.
 LEN, FIND and SEARCH count UTF-16 units. For example,
 `FIND("b";"a𐐀b")` returns 4. U+10400 occupies two positions, and a
 base letter plus a combining accent also counts as two. Empty search
-text returns `#VALUE!`. Text slicing and cursor movement need separate
-comparisons.
+text returns `#VALUE!`.
+
+LEFT, RIGHT and MID use the same units. For example, `MID("a𐐀b";2;2)`
+returns the complete supplementary character. Cutting through the middle
+of the pair produces the replacement character U+FFFD for the isolated
+unit. This keeps the result valid for UTF-8 and XML. It cannot preserve
+an isolated surrogate as a distinct string value. Cursor movement needs
+a separate comparison.
 
 Text length rules support the same alerts, comparisons and ranges. They count UTF-16 code
 units, as OpenOffice does for supplementary characters and combining marks. Numeric limits
