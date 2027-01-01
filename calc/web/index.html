@@ -642,6 +642,11 @@
 </dialog>
 <dialog id="versionsDialog" class="author" aria-labelledby="versionsTitle">
   <h2 id="versionsTitle">Stored versions</h2>
+  <div id="fileComparison">
+    <button type="button" id="compareFile">Compare with file…</button>
+    <span id="compareAddress"></span>
+    <input type="file" id="otherVersionFile" accept=".ods,.ots,.xlsx" hidden>
+  </div>
   <p>Earlier versions inside the original ODS file. Opening one replaces the current view with a read-only workbook.</p>
   <select id="versionsList" aria-label="Stored versions" size="6"></select>
   <p id="versionDetails"></p>

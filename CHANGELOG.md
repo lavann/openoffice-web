@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Compare selected values with another local file](calc/README.md#compare-with-another-file) while keeping your current edits.
 - [Compare selected values with a stored ODS version](calc/README.md#open-a-stored-version) without changing either sheet.
 - [Download a stored ODS version](calc/README.md#open-a-stored-version) while retaining your active edits.
 - [Inspect stored ODS versions](calc/README.md#open-a-stored-version) and open earlier snapshots read-only.

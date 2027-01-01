@@ -4768,7 +4768,7 @@
   // Compare calculated cell values in the current selection, never live
   // references between documents. A separate engine owns the historic file.
   let stopComparison=null;
-  async function compareVersion(bytes,title,current) {
+  async function compareVersion(bytes,title,current,xlsx=false) {
     const owner=sheet, area=box(), name=info.sheets[owner].name;
     const height=area.r2-area.r1+1, width=area.c2-area.c1+1;
     const notice=$('versionsNote'), table=$('versionDiff');
@@ -4783,13 +4783,13 @@
     stopComparison=close;
     const oldCall=(name,...args)=>oldEngine({name,args});
     try {
-      const opened=await oldEngine({name:'wb_load',args:[],input:bytes});
+      const opened=await oldEngine({name:xlsx?'wb_load_xlsx':'wb_load',args:[],input:bytes});
       if (!current()) return;
       if (!opened.result) throw new Error(opened.text || 'The stored workbook cannot be read.');
       const historic=JSON.parse((await oldCall('wb_info')).text);
       const index=historic.sheets.findIndex(item=>item.name===name && visibleTab(item));
-      if (index<0) throw new Error('No visible sheet with this name in the stored version.');
-      if (historic.sheets[index].protected) throw new Error('The stored sheet is protected.');
+      if (index<0) throw new Error('No visible sheet with this name in the other workbook.');
+      if (historic.sheets[index].protected) throw new Error('The other sheet is protected.');
       if (!current()) return;
       const [prior,now]=[new Map(),new Map()];
       await Promise.all([
@@ -4863,6 +4863,34 @@
     const download=$('versionDownload'), compare=$('versionCompare');
     const version=documentVersion, request=++versionRequest;
     const current=()=>versionsDialog.open && version===documentVersion && request===versionRequest;
+    const choose=$('compareFile'), picker=$('otherVersionFile');
+    $('compareAddress').textContent=info.sheets[sheet].name+' · '+nameBox.value+' · Values only';
+    choose.disabled=true;
+    choose.onclick=()=>picker.click();
+    picker.onchange=async()=>{
+      const file=picker.files[0];
+      picker.value='';
+      if (!file || !current() || choose.disabled) return;
+      $('versionDiff').hidden=true;
+      if (!/\.(ods|ots|xlsx)$/i.test(file.name) || file.size>64*1024*1024) {
+        notice.textContent='Choose an ODS, OTS or XLSX file up to 64 MiB.';
+        return;
+      }
+      const noHistory=versionsList.disabled;
+      choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
+      notice.textContent='Reading '+file.name+'…';
+      try {
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        if (current()) await compareVersion(bytes,file.name,current,/\.xlsx$/i.test(file.name));
+      } catch (error) {
+        if (current()) notice.textContent=error.message;
+      } finally {
+        if (current()) {
+          choose.disabled=false;
+          versionsList.disabled=open.disabled=download.disabled=compare.disabled=noHistory;
+        }
+      }
+    };
     versionsList.replaceChildren();
     versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
     details.textContent='';
@@ -4896,7 +4924,7 @@
         const selected=rows[versionsList.selectedIndex];
         if (!current() || !selected || open.disabled) return;
         $('versionDiff').hidden=true;
-        versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
+        choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
         notice.textContent='Reading '+selected.title+'…';
         try {
           const part=await call('wb_version_part',selected.number);
@@ -4923,11 +4951,13 @@
         } catch (error) {
           if (current()) notice.textContent=error.message;
         } finally {
-          if (current()) versionsList.disabled=open.disabled=download.disabled=compare.disabled=false;
+          if (current()) choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=false;
         }
       };
     } catch (error) {
       if (current()) notice.textContent=error.message;
+    } finally {
+      if (current()) choose.disabled=false;
     }
   };
   $('versionsClose').onclick=()=>versionsDialog.close();
@@ -4935,6 +4965,7 @@
     if (versionsDialog.open) return;
     versionRequest++;
     stopComparison?.();
+    $('otherVersionFile').onchange=$('compareFile').onclick=null;
     $('versionDiff').hidden=true;
     $('versionDiff').tBodies[0].replaceChildren();
     versionsList.onchange=$('versionOpen').onclick=$('versionDownload').onclick=$('versionCompare').onclick=null;
