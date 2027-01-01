@@ -2167,6 +2167,19 @@ between available inputs. To reverse the choice, unprotect the worksheet,
 select the range and choose **Lock cells**. Clearing formatting also
 resets an editable cell to locked. Save as ODS to keep the settings.
 
+## Reopen a recent workbook
+
+Choose **File → Recent** and turn on **Remember files opened in this tab**.
+This keeps references to the last five ODS, OTS or XLSX files you open
+after enabling it. Choose a file and **Open selected**. Save any current
+edits before confirming. The browser may require you to use Open again
+if the original file has changed on disk.
+
+The list starts off. It stays in memory and includes neither recovery
+copies nor downloaded edits. Remove individual entries, clear the list
+or turn the option off. Reloading the application or closing the tab
+also clears the list. These actions leave the files on disk alone.
+
 ## Preview a workbook as a web page
 
 Open **Print**, choose the selection or worksheets, then choose **Web preview**.

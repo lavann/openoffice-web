@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-14u4sA6tEsl1akz/u8zXIWs9Giagm43BzFxIst+nBOI=' 'wasm-unsafe-eval'; style-src 'sha256-sE69gii4t5V/lXG1okLxPixk2UFDgioAu33bFaB76Qc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uEa0bXjPyQRrKSWl8VkEppRp/pGE5/I8htc/PloPSf0=' 'wasm-unsafe-eval'; style-src 'sha256-rmpMOj7ByaaOs4giwfVl1i0UKJuECj8yd85wpbZFMHI='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -787,6 +787,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 @media screen {
   #printContent section.current-print-section { outline:2px solid #317358; outline-offset:-2px; }
 }
+#recentDialog, #recentConfirm { width:min(28rem,94vw); }
+#recentDialog p, #recentConfirm p { line-height:1.45; overflow-wrap:anywhere; }
+#recentList { width:100%; }
+#recentDialog footer, #recentConfirm footer, #recentManage { display:flex; flex-wrap:wrap; gap:8px; }
 #webPreviewDialog { width:min(900px,96vw); }
 #webPreviewDialog footer { flex-wrap:wrap; }
 #webContent { overflow:auto; max-height:58dvh; overscroll-behavior:contain; padding:10px; border:1px solid #cadbd2; }
@@ -1005,6 +1009,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       </div>
       <div class="tool-row">
         <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
+        <button id="recentFiles" type="button" aria-haspopup="dialog">Recent…</button>
         <button id="closeFile" type="button" aria-haspopup="dialog">Close…</button>
       </div>
     </div>
@@ -1569,6 +1574,25 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <p>Check the inputs before saving. Recalculate all refreshes the entire workbook, including changing values. Save separately to keep those results.</p>
   <footer><button id="resultDone" type="button" autofocus>Close</button>
     <button id="resultRecalc" type="button" class="primary">Recalculate all</button></footer>
+</dialog>
+<dialog class="author" id="recentDialog" aria-labelledby="recentTitle">
+  <h2 id="recentTitle">Recent workbooks</h2>
+  <label><input type="checkbox" id="recentEnabled" autocomplete="off"> Remember files opened in this tab</label>
+  <p>Keep the last five ODS, OTS or XLSX files you open here. Turning this off, reloading the app or closing the tab clears the list. Edits and downloads do not update the original copy.</p>
+  <select id="recentList" size="5" aria-label="Recent workbooks, newest first"></select>
+  <p id="recentNote" role="status"></p>
+  <div id="recentManage">
+    <button type="button" id="recentRemove">Remove from list</button>
+    <button type="button" id="recentClear">Clear list</button>
+  </div>
+  <footer><button type="button" id="recentCancel">Close</button>
+    <button type="button" class="primary" id="recentOpen" aria-haspopup="dialog">Open selected…</button></footer>
+</dialog>
+<dialog class="author" id="recentConfirm" aria-labelledby="recentConfirmHeading" aria-describedby="recentWarning">
+  <h2 id="recentConfirmHeading">Replace the current workbook?</h2>
+  <p id="recentWarning"></p>
+  <footer><button type="button" id="recentKeep" autofocus>Keep current</button>
+    <button type="button" id="recentReplace" class="primary">Replace and open</button></footer>
 </dialog>
 <dialog class="author" id="propertiesDialog" aria-labelledby="propertiesHeading">
   <form id="propertiesForm">
@@ -10917,6 +10941,70 @@ function calcPreviewPdf(container, options={}) {
   $('recoveryClose').onclick=()=>recoveryDialog.close();
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
+  // File references live only in this tab. Never retain a writable handle
+  // or opt the user in when a recovery copy is restored.
+  let keepRecents=false;
+  const recents=[], recentDialog=$('recentDialog'), recentList=$('recentList');
+  function recordOpenedFile(file) {
+    if (!keepRecents || !/\.(ods|ots|xlsx)$/i.test(file.name)) return;
+    const previous=recents.indexOf(file);
+    if (previous>=0) recents.splice(previous,1);
+    recents.unshift(file);
+    if (recents.length>5) recents.pop();
+  }
+  function recentSelection() {
+    const file=recents[recentList.selectedIndex];
+    $('recentOpen').disabled=$('recentRemove').disabled=!file;
+    $('recentClear').disabled=!recents.length;
+    $('recentNote').textContent=file ? file.name+' · '+int(file.size)+' bytes · '+new Date(file.lastModified).toLocaleString() :
+      keepRecents?'Open a workbook to add it here.':'This tab is not keeping a list.';
+  }
+  function updateRecents() {
+    recentList.replaceChildren(...recents.map(file=>new Option(file.name)));
+    recentList.disabled=!recents.length;
+    recentList.selectedIndex=recents.length?0:-1;
+    recentSelection();
+  }
+  $('recentFiles').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    if (editing || version!==documentVersion) return;
+    $('recentEnabled').checked=keepRecents;
+    updateRecents();
+    recentDialog.showModal();
+    (recents.length ? recentList : $('recentEnabled')).focus();
+  };
+  recentList.onchange=recentSelection;
+  $('recentEnabled').onchange=event=>{
+    keepRecents=event.target.checked;
+    if (!keepRecents) recents.length=0;
+    updateRecents();
+  };
+  $('recentClear').onclick=()=>{recents.length=0;updateRecents();$('recentEnabled').focus();};
+  $('recentRemove').onclick=()=>{
+    if (recentList.selectedIndex>=0) recents.splice(recentList.selectedIndex,1);
+    updateRecents();
+    (recents.length ? recentList : $('recentEnabled')).focus();
+  };
+  $('recentCancel').onclick=()=>recentDialog.close();
+  recentDialog.onclose=()=>{recentList.replaceChildren();$('recentNote').textContent='';};
+  const recentConfirm=$('recentConfirm');
+  $('recentKeep').onclick=()=>recentConfirm.close();
+  $('recentOpen').onclick=()=>{
+    const file=recents[recentList.selectedIndex], version=documentVersion;
+    if (!file) return;
+    $('recentWarning').textContent='Opening '+file.name+' replaces '+fileName+
+      ' and discards unsaved changes and undo history. Save your changes first if you need them.';
+    $('recentReplace').onclick=async()=>{
+      if (version!==documentVersion || !recentConfirm.open || !recents.includes(file)) return;
+      recentConfirm.close();
+      recentDialog.close();
+      await openFile(file,true);
+    };
+    recentConfirm.showModal();
+  };
+  recentConfirm.onclose=()=>{$('recentReplace').onclick=null;$('recentWarning').textContent='';};
+
   let reloadSource=null;
   function rememberSource(file,handle=null,download=false) {
     reloadSource=file || handle ? {file,handle,download} : null;
@@ -11282,10 +11370,12 @@ function calcPreviewPdf(container, options={}) {
     $('reloadCancel').focus();
   };
 
-  async function openFile(file) {
+  async function openFile(file, userSelected=false) {
     await finishEdit();
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
-    return replaceDocument(version => loadFile(file, version));
+    return replaceDocument(async version=>{
+      if (await loadFile(file,version) && userSelected && version===documentVersion) recordOpenedFile(file);
+    });
   }
 
   async function loadFile(file, version) {
@@ -19747,7 +19837,7 @@ function calcPreviewPdf(container, options={}) {
 
   $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
-  $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
+  $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f,true); });
   $('save').addEventListener('click', save);
   $('recalculate').addEventListener('click', () => recalculate(true));
   $('undo').addEventListener('click', () => { step(false); scroller.focus(); });
@@ -19910,7 +20000,7 @@ function calcPreviewPdf(container, options={}) {
     e.preventDefault();
     document.body.classList.remove('dragover');
     const f = e.dataTransfer.files[0];
-    if (f) openFile(f);
+    if (f) openFile(f,true);
   });
   new ResizeObserver(() => { if (info) layout(); }).observe(scroller);
 

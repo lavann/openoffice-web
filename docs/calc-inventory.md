@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 161 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 374 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 162 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 373 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -189,7 +189,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Workbook | Inspect, change or clear ODS title, subject, keywords and comments. Creator, dates and custom properties remain outside this editor. | `index.html#documentProperties` | `SetDocumentProperties` |
 | P | Workbook | Confirm a reload from the open file, last ODS download snapshot or a saved file handle. Text imports need an ODS save first. | `index.html#reloadFile` | `Reload` |
 | P | Workbook | Close the current workbook into a blank grid, keeping the browser tab open. Preserve recovery copies. | `index.html#closeFile` | `CloseDoc` |
-| M | Workbook | File management and metadata | — | `EditDoc` `OpenReadOnly` `RecentFileList` `SaveAll` `VersionDialog` |
+| P | Workbook | Opt into a recent list of five workbook files in the current tab. No history across sessions. | `index.html#recentFiles` | `RecentFileList` |
+| M | Workbook | File management and metadata | — | `EditDoc` `OpenReadOnly` `SaveAll` `VersionDialog` |
 | P | Workbook | Preview selected worksheet sections in the tab and download a local HTML snapshot. Basic formatting only. | `index.html#previewWeb` | `WebHtml` |
 | M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |
 | M | Workbook | Local macro authoring and events | — | `BasicBreak` `MacroDialog` `MacroOrganizer?TabId:short=1` `MacroRecorder` `ScriptOrganizer` `TableEvents` |

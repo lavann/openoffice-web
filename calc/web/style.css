@@ -780,6 +780,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 @media screen {
   #printContent section.current-print-section { outline:2px solid #317358; outline-offset:-2px; }
 }
+#recentDialog, #recentConfirm { width:min(28rem,94vw); }
+#recentDialog p, #recentConfirm p { line-height:1.45; overflow-wrap:anywhere; }
+#recentList { width:100%; }
+#recentDialog footer, #recentConfirm footer, #recentManage { display:flex; flex-wrap:wrap; gap:8px; }
 #webPreviewDialog { width:min(900px,96vw); }
 #webPreviewDialog footer { flex-wrap:wrap; }
 #webContent { overflow:auto; max-height:58dvh; overscroll-behavior:contain; padding:10px; border:1px solid #cadbd2; }

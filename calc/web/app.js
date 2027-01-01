@@ -4513,6 +4513,70 @@
   $('recoveryClose').onclick=()=>recoveryDialog.close();
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
+  // File references live only in this tab. Never retain a writable handle
+  // or opt the user in when a recovery copy is restored.
+  let keepRecents=false;
+  const recents=[], recentDialog=$('recentDialog'), recentList=$('recentList');
+  function recordOpenedFile(file) {
+    if (!keepRecents || !/\.(ods|ots|xlsx)$/i.test(file.name)) return;
+    const previous=recents.indexOf(file);
+    if (previous>=0) recents.splice(previous,1);
+    recents.unshift(file);
+    if (recents.length>5) recents.pop();
+  }
+  function recentSelection() {
+    const file=recents[recentList.selectedIndex];
+    $('recentOpen').disabled=$('recentRemove').disabled=!file;
+    $('recentClear').disabled=!recents.length;
+    $('recentNote').textContent=file ? file.name+' · '+int(file.size)+' bytes · '+new Date(file.lastModified).toLocaleString() :
+      keepRecents?'Open a workbook to add it here.':'This tab is not keeping a list.';
+  }
+  function updateRecents() {
+    recentList.replaceChildren(...recents.map(file=>new Option(file.name)));
+    recentList.disabled=!recents.length;
+    recentList.selectedIndex=recents.length?0:-1;
+    recentSelection();
+  }
+  $('recentFiles').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    if (editing || version!==documentVersion) return;
+    $('recentEnabled').checked=keepRecents;
+    updateRecents();
+    recentDialog.showModal();
+    (recents.length ? recentList : $('recentEnabled')).focus();
+  };
+  recentList.onchange=recentSelection;
+  $('recentEnabled').onchange=event=>{
+    keepRecents=event.target.checked;
+    if (!keepRecents) recents.length=0;
+    updateRecents();
+  };
+  $('recentClear').onclick=()=>{recents.length=0;updateRecents();$('recentEnabled').focus();};
+  $('recentRemove').onclick=()=>{
+    if (recentList.selectedIndex>=0) recents.splice(recentList.selectedIndex,1);
+    updateRecents();
+    (recents.length ? recentList : $('recentEnabled')).focus();
+  };
+  $('recentCancel').onclick=()=>recentDialog.close();
+  recentDialog.onclose=()=>{recentList.replaceChildren();$('recentNote').textContent='';};
+  const recentConfirm=$('recentConfirm');
+  $('recentKeep').onclick=()=>recentConfirm.close();
+  $('recentOpen').onclick=()=>{
+    const file=recents[recentList.selectedIndex], version=documentVersion;
+    if (!file) return;
+    $('recentWarning').textContent='Opening '+file.name+' replaces '+fileName+
+      ' and discards unsaved changes and undo history. Save your changes first if you need them.';
+    $('recentReplace').onclick=async()=>{
+      if (version!==documentVersion || !recentConfirm.open || !recents.includes(file)) return;
+      recentConfirm.close();
+      recentDialog.close();
+      await openFile(file,true);
+    };
+    recentConfirm.showModal();
+  };
+  recentConfirm.onclose=()=>{$('recentReplace').onclick=null;$('recentWarning').textContent='';};
+
   let reloadSource=null;
   function rememberSource(file,handle=null,download=false) {
     reloadSource=file || handle ? {file,handle,download} : null;
@@ -4878,10 +4942,12 @@
     $('reloadCancel').focus();
   };
 
-  async function openFile(file) {
+  async function openFile(file, userSelected=false) {
     await finishEdit();
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
-    return replaceDocument(version => loadFile(file, version));
+    return replaceDocument(async version=>{
+      if (await loadFile(file,version) && userSelected && version===documentVersion) recordOpenedFile(file);
+    });
   }
 
   async function loadFile(file, version) {
@@ -13343,7 +13409,7 @@
 
   $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
-  $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
+  $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f,true); });
   $('save').addEventListener('click', save);
   $('recalculate').addEventListener('click', () => recalculate(true));
   $('undo').addEventListener('click', () => { step(false); scroller.focus(); });
@@ -13506,7 +13572,7 @@
     e.preventDefault();
     document.body.classList.remove('dragover');
     const f = e.dataTransfer.files[0];
-    if (f) openFile(f);
+    if (f) openFile(f,true);
   });
   new ResizeObserver(() => { if (info) layout(); }).observe(scroller);
 

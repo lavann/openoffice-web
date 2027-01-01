@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - Preserve keyboard focus when a recalculation finishes while you are typing a new cell address.
+- [Reopen a recent workbook](calc/README.md#reopen-a-recent-workbook) from an optional five-file list that clears when the tab closes.
 - [Preview and save a local HTML page](calc/README.md#preview-a-workbook-as-a-web-page) from the selected worksheet sections.
 - Fix a shortcut that could fill a selection to the right on Ctrl+Shift+R. [Redraw worksheet](calc/README.md#redraw-the-worksheet) now refreshes the grid without editing cells.
 - [Mark cells as editable inputs](calc/README.md#leave-input-cells-editable) before protecting a sheet.
