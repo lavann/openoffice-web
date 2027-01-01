@@ -2514,6 +2514,7 @@
     new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
     open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
     save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
+    saveAs:'Choose a different ODS destination. Your next Save uses it after a successful write. Ctrl+Shift+S.',
     recentFiles:'Opt into a list of up to five recently opened files for this tab only.',
     reloadFile:'Return to the opened file or your latest save. Reloading discards edits and history after confirmation.',
     closeFile:'Close the current workbook and start a blank one in the same tab.',
@@ -3849,7 +3850,7 @@
     // sheet tabs or toolbar. Keep editing keys with the active control.
     const workbookCommand = el?.matches('#tabs button, #toolStrip button, #status button')
       && (e.ctrlKey || e.metaKey) && !e.altKey
-      && (e.shiftKey ? ['F2','F5'].includes(e.key) : ['o', 's', 'p', 'f', 'h'].includes(e.key.toLowerCase()))
+      && (e.shiftKey ? ['F2','F5'].includes(e.key) || e.key.toLowerCase()==='s' : ['o', 's', 'p', 'f', 'h'].includes(e.key.toLowerCase()))
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
@@ -4058,7 +4059,10 @@
       redrawSheet();
       return;
     }
-    if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+    if (ctrl && !e.altKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (!e.repeat) save(e.shiftKey);
+    }
     else if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); $('file').click(); }
     else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); step(e.shiftKey); }
     else if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y') { e.preventDefault(); repeatFormat(); }
@@ -5269,9 +5273,10 @@
     finally { button.disabled=false; }
   };
 
-  async function save() {
+  async function save(asNew=false) {
+    const version=documentVersion;
     await finishEdit();
-    const version = documentVersion;
+    if (editing || version!==documentVersion) return;
     const { result, text, bytes: data } = await call('wb_save');
     if (version !== documentVersion) return;
     if (!result) {
@@ -5281,19 +5286,27 @@
     const kept = info.fromFile ? ' The formatting and other content of the file you opened were kept.' : '';
     try {
       if (window.showSaveFilePicker) {
-        if (!fileHandle) {
-          const chosen = await window.showSaveFilePicker({
+        const previous=fileHandle;
+        let destination=previous;
+        if (asNew || !destination) {
+          destination = await window.showSaveFilePicker({
             suggestedName: fileName,
             types: [{ description: 'OpenDocument Spreadsheet', accept: { [MIME]: ['.ods'] } }],
           });
-          if (version!==documentVersion) return;
-          fileHandle=chosen;
+          if (version!==documentVersion || previous!==fileHandle) return;
         }
-        const destination=fileHandle;
         const out = await destination.createWritable();
-        await out.write(data);
-        await out.close();
-        if (version!==documentVersion || destination!==fileHandle) return;
+        try {
+          if (version!==documentVersion || previous!==fileHandle) { await out.abort?.(); return; }
+          await out.write(data);
+          if (version!==documentVersion || previous!==fileHandle) { await out.abort?.(); return; }
+          await out.close();
+        } catch (error) {
+          try { await out.abort?.(); } catch { /* The stream may have already closed. */ }
+          throw error;
+        }
+        if (version!==documentVersion || previous!==fileHandle) return;
+        fileHandle=destination;
         fileName = destination.name;
         if (typeof destination.getFile==='function') rememberSource(null,destination);
         else rememberSource(new File([data],fileName,{type:MIME}),null,true);
@@ -5311,7 +5324,7 @@
         return 'download';
       }
     } catch (e) {
-      if (version===documentVersion && e.name !== 'AbortError') { fileHandle = null; say('Not saved: ' + e.message, true); }
+      if (version===documentVersion && e.name !== 'AbortError') { if (!asNew) fileHandle = null; say('Not saved: ' + e.message, true); }
     }
   }
 
@@ -13471,7 +13484,8 @@
   $('new').addEventListener('click', async () => { cancelEdit(); documentVersion++; await call('wb_new'); display = null; await reset('Untitled.ods'); say('New workbook.'); });
   $('open').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f,true); });
-  $('save').addEventListener('click', save);
+  $('save').addEventListener('click', () => save());
+  $('saveAs').addEventListener('click', () => save(true));
   $('recalculate').addEventListener('click', () => recalculate(true));
   $('undo').addEventListener('click', () => { step(false); scroller.focus(); });
   $('redo').addEventListener('click', () => { step(true); scroller.focus(); });
