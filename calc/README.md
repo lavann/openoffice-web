@@ -2301,6 +2301,11 @@ of edits stays the same. A failed open keeps the previous workbook.
 
 ## Save to a different file
 
+If you save again while a write to the same file is still running,
+Calc queues one snapshot. Later edits stay marked as unsaved. Wait
+until the queue finishes before using Save as or requesting another
+save. If the first write fails, save again to choose a destination.
+
 Choose **File → Save as** or press **Ctrl+Shift+S** in the grid. If your
 browser supports a save picker, choose a new name or location. Subsequent
 **Save** actions use that destination after the new file is written.
