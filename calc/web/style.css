@@ -354,6 +354,17 @@ html:fullscreen #bar { display:none; }
 #tableSample { width:100%; border-collapse:collapse; margin:16px 0; }
 #tableSample :is(td,th) { padding:7px; text-align:right; }
 #tableSample :is(td,th):first-child { text-align:left; }
+#extendedTip {
+  position:fixed; z-index:100; left:50%; bottom:14px; transform:translateX(-50%);
+  width:min(26rem,92vw); max-height:45dvh; overflow:hidden; overflow-wrap:anywhere;
+  box-sizing:border-box; background:#123d33; color:white; border:1px solid #d6eee6;
+  box-shadow:0 6px 18px #0a271f36; border-radius:10px; padding:12px 16px;
+  line-height:1.4; pointer-events:none;
+}
+#extendedTip.above { top:14px; bottom:auto; }
+#extendedTip span, #extendedTip small { display:block; margin-top:4px; }
+#extendedTip small { color:#cde8df; }
+#helpDialog footer { flex-wrap:wrap; }
 #helpQuery { width:100%; box-sizing:border-box; margin-top:5px; }
 #helpCount { margin:10px 0 6px; font-size:13px; color:#466052; }
 #helpTopics { overflow:auto; max-height:min(26rem,50dvh); overscroll-behavior:contain; }

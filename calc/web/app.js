@@ -2509,6 +2509,67 @@
     $('databaseName').focus();
   };
   $('databaseCancel').onclick=()=>$('databaseDialog').close();
+  const tip=$('extendedTip');
+  const controlHelp={
+    new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
+    open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
+    save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
+    recentFiles:'Opt into a list of up to five recently opened files for this tab only.',
+    reloadFile:'Return to the opened file or your latest save. Reloading discards edits and history after confirmation.',
+    closeFile:'Close the current workbook and start a blank one in the same tab.',
+    manageTabs:'Show or hide tabs, set their colour or manage protection for the workbook and individual sheets.',
+    printCells:'Choose worksheets or a selection, then check page settings, download a PDF or save a web page. Ctrl+P.',
+    formatCells:'Set number formats, appearance and permissions for the selection. Ctrl+1.',
+    paintFormat:'Copy a format or rectangular pattern. Select the target and choose Paint format again. Escape cancels.',
+    repeatFormat:'Repeat the last direct format on another range. Ctrl+Shift+Y.',
+    analyse:'Choose a table with headings. Filter it, group matching rows or build a pivot report.',
+    validation:'Set allowed inputs and the message to show when a value falls outside the rule.',
+    name:'Enter an address such as B2:D7 or a workbook name. Press Enter to select it. Ctrl+Shift+F5.',
+    formula:'Inspect the active cell or enter a formula beginning with =. Press Enter to apply it. Ctrl+Shift+F2.',
+    scroller:'Move with the arrow keys. F2 edits the cell. F6 moves between controls. Press F8 to extend a selection.',
+    viewOptions:'Change display options or redraw the grid without editing cells.',
+    recalculate:'Update calculated values. F9 recalculates pending work. Ctrl+Shift+F9 recalculates every formula.',
+  };
+  function explainControl(target) {
+    if (tip.hidden || !(target instanceof Element)) return;
+    const el=target.closest('button,select,input,#scroller');
+    if (!el || !el.closest('#bar,#sheetStrip,#fbar,#status,#scroller')) return;
+    const name=el.getAttribute('aria-label') || (el.tagName==='BUTTON' && el.textContent.trim()) || el.title;
+    const text=controlHelp[el.id] || el.getAttribute('aria-description') || el.title;
+    if (!name && !text) return;
+    $('tipName').textContent=name || 'Worksheet control';
+    $('tipBody').textContent=text && text!==name ? text :
+      (el.disabled?'This control is unavailable for the current selection.':'Press F1 to search the offline guide.');
+    tip.classList.toggle('above',el.getBoundingClientRect().top>innerHeight/2);
+  }
+  function extendedHelp(target) {
+    tip.hidden=false;
+    explainControl(target?.closest('button,select,input,#scroller') || scroller);
+  }
+  $('extendedHelp').onclick=()=>{
+    $('helpDialog').close();
+    $('new').focus();
+    extendedHelp($('new'));
+  };
+  document.addEventListener('pointerover',event=>explainControl(event.target));
+  document.addEventListener('focusin',event=>explainControl(event.target));
+  document.addEventListener('pointerdown',()=>{tip.hidden=true;},true);
+  document.addEventListener('keydown',event=>{
+    if (event.key==='F1' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        info && !editing && !document.body.inert && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      if (tip.hidden) extendedHelp(document.activeElement);
+      else tip.hidden=true;
+    } else if (!tip.hidden && event.key==='Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      tip.hidden=true;
+    } else if (!tip.hidden && !['Shift','Control','Alt','Tab','F6'].includes(event.key)) {
+      tip.hidden=true;
+    }
+  },true);
   const helpDialog=$('helpDialog'), helpQuery=$('helpQuery');
   const helpTopics=[...$('helpTopics').querySelectorAll('details')].map(node=>({
     node, text:node.textContent.toLowerCase()

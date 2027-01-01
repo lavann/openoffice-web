@@ -1239,6 +1239,11 @@
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
+<aside id="extendedTip" hidden role="status" aria-live="polite" aria-atomic="true">
+  <strong id="tipName"></strong>
+  <span id="tipBody"></span>
+  <small>Extended help. Esc closes help. Clicking a control runs its command.</small>
+</aside>
 <dialog class="author" id="helpDialog" aria-labelledby="helpTitleCalc">
   <h2 id="helpTitleCalc">Calc help <small>Offline</small></h2>
   <label for="helpQuery">Search topics and shortcuts</label>
@@ -1287,7 +1292,8 @@
       <p>Select the cells, then press <kbd>Ctrl+P</kbd>. Check the preview, print range, paper and orientation before printing or saving a PDF.</p>
     </details>
   </div>
-  <footer><button type="button" id="helpDone" class="primary">Close help</button></footer>
+  <footer><button type="button" id="extendedHelp" aria-keyshortcuts="Shift+F1">Extended help (Shift+F1)</button>
+    <button type="button" id="helpDone" class="primary">Close help</button></footer>
 </dialog>
 <dialog class="author" id="navDialog" aria-labelledby="navTitle">
   <form id="navForm">

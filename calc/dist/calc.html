@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-uEa0bXjPyQRrKSWl8VkEppRp/pGE5/I8htc/PloPSf0=' 'wasm-unsafe-eval'; style-src 'sha256-rmpMOj7ByaaOs4giwfVl1i0UKJuECj8yd85wpbZFMHI='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-gOXz+r3WQNwkjdCe5Ulu/gLyiVDijH6k38vfoXIl7yw=' 'wasm-unsafe-eval'; style-src 'sha256-4/GJr1dex62DuyY8kqNtajuu6n23l4OP/+/x+sWVvBM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -361,6 +361,17 @@ html:fullscreen #bar { display:none; }
 #tableSample { width:100%; border-collapse:collapse; margin:16px 0; }
 #tableSample :is(td,th) { padding:7px; text-align:right; }
 #tableSample :is(td,th):first-child { text-align:left; }
+#extendedTip {
+  position:fixed; z-index:100; left:50%; bottom:14px; transform:translateX(-50%);
+  width:min(26rem,92vw); max-height:45dvh; overflow:hidden; overflow-wrap:anywhere;
+  box-sizing:border-box; background:#123d33; color:white; border:1px solid #d6eee6;
+  box-shadow:0 6px 18px #0a271f36; border-radius:10px; padding:12px 16px;
+  line-height:1.4; pointer-events:none;
+}
+#extendedTip.above { top:14px; bottom:auto; }
+#extendedTip span, #extendedTip small { display:block; margin-top:4px; }
+#extendedTip small { color:#cde8df; }
+#helpDialog footer { flex-wrap:wrap; }
 #helpQuery { width:100%; box-sizing:border-box; margin-top:5px; }
 #helpCount { margin:10px 0 6px; font-size:13px; color:#466052; }
 #helpTopics { overflow:auto; max-height:min(26rem,50dvh); overscroll-behavior:contain; }
@@ -2227,6 +2238,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <footer><button type="button" id="pictureCancel">Cancel</button><button id="pictureInsert" class="primary">Insert</button></footer>
   </form>
 </dialog>
+<aside id="extendedTip" hidden role="status" aria-live="polite" aria-atomic="true">
+  <strong id="tipName"></strong>
+  <span id="tipBody"></span>
+  <small>Extended help. Esc closes help. Clicking a control runs its command.</small>
+</aside>
 <dialog class="author" id="helpDialog" aria-labelledby="helpTitleCalc">
   <h2 id="helpTitleCalc">Calc help <small>Offline</small></h2>
   <label for="helpQuery">Search topics and shortcuts</label>
@@ -2275,7 +2291,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <p>Select the cells, then press <kbd>Ctrl+P</kbd>. Check the preview, print range, paper and orientation before printing or saving a PDF.</p>
     </details>
   </div>
-  <footer><button type="button" id="helpDone" class="primary">Close help</button></footer>
+  <footer><button type="button" id="extendedHelp" aria-keyshortcuts="Shift+F1">Extended help (Shift+F1)</button>
+    <button type="button" id="helpDone" class="primary">Close help</button></footer>
 </dialog>
 <dialog class="author" id="navDialog" aria-labelledby="navTitle">
   <form id="navForm">
@@ -8937,6 +8954,67 @@ function calcPreviewPdf(container, options={}) {
     $('databaseName').focus();
   };
   $('databaseCancel').onclick=()=>$('databaseDialog').close();
+  const tip=$('extendedTip');
+  const controlHelp={
+    new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
+    open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
+    save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
+    recentFiles:'Opt into a list of up to five recently opened files for this tab only.',
+    reloadFile:'Return to the opened file or your latest save. Reloading discards edits and history after confirmation.',
+    closeFile:'Close the current workbook and start a blank one in the same tab.',
+    manageTabs:'Show or hide tabs, set their colour or manage protection for the workbook and individual sheets.',
+    printCells:'Choose worksheets or a selection, then check page settings, download a PDF or save a web page. Ctrl+P.',
+    formatCells:'Set number formats, appearance and permissions for the selection. Ctrl+1.',
+    paintFormat:'Copy a format or rectangular pattern. Select the target and choose Paint format again. Escape cancels.',
+    repeatFormat:'Repeat the last direct format on another range. Ctrl+Shift+Y.',
+    analyse:'Choose a table with headings. Filter it, group matching rows or build a pivot report.',
+    validation:'Set allowed inputs and the message to show when a value falls outside the rule.',
+    name:'Enter an address such as B2:D7 or a workbook name. Press Enter to select it. Ctrl+Shift+F5.',
+    formula:'Inspect the active cell or enter a formula beginning with =. Press Enter to apply it. Ctrl+Shift+F2.',
+    scroller:'Move with the arrow keys. F2 edits the cell. F6 moves between controls. Press F8 to extend a selection.',
+    viewOptions:'Change display options or redraw the grid without editing cells.',
+    recalculate:'Update calculated values. F9 recalculates pending work. Ctrl+Shift+F9 recalculates every formula.',
+  };
+  function explainControl(target) {
+    if (tip.hidden || !(target instanceof Element)) return;
+    const el=target.closest('button,select,input,#scroller');
+    if (!el || !el.closest('#bar,#sheetStrip,#fbar,#status,#scroller')) return;
+    const name=el.getAttribute('aria-label') || (el.tagName==='BUTTON' && el.textContent.trim()) || el.title;
+    const text=controlHelp[el.id] || el.getAttribute('aria-description') || el.title;
+    if (!name && !text) return;
+    $('tipName').textContent=name || 'Worksheet control';
+    $('tipBody').textContent=text && text!==name ? text :
+      (el.disabled?'This control is unavailable for the current selection.':'Press F1 to search the offline guide.');
+    tip.classList.toggle('above',el.getBoundingClientRect().top>innerHeight/2);
+  }
+  function extendedHelp(target) {
+    tip.hidden=false;
+    explainControl(target?.closest('button,select,input,#scroller') || scroller);
+  }
+  $('extendedHelp').onclick=()=>{
+    $('helpDialog').close();
+    $('new').focus();
+    extendedHelp($('new'));
+  };
+  document.addEventListener('pointerover',event=>explainControl(event.target));
+  document.addEventListener('focusin',event=>explainControl(event.target));
+  document.addEventListener('pointerdown',()=>{tip.hidden=true;},true);
+  document.addEventListener('keydown',event=>{
+    if (event.key==='F1' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        info && !editing && !document.body.inert && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      if (tip.hidden) extendedHelp(document.activeElement);
+      else tip.hidden=true;
+    } else if (!tip.hidden && event.key==='Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      tip.hidden=true;
+    } else if (!tip.hidden && !['Shift','Control','Alt','Tab','F6'].includes(event.key)) {
+      tip.hidden=true;
+    }
+  },true);
   const helpDialog=$('helpDialog'), helpQuery=$('helpQuery');
   const helpTopics=[...$('helpTopics').querySelectorAll('details')].map(node=>({
     node, text:node.textContent.toLowerCase()

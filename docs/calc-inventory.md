@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 162 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 373 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 163 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 372 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -195,7 +195,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |
 | M | Workbook | Local macro authoring and events | — | `BasicBreak` `MacroDialog` `MacroOrganizer?TabId:short=1` `MacroRecorder` `ScriptOrganizer` `TableEvents` |
 | P | Help | Search local help topics and keyboard shortcuts with F1 or Help. Limited English topics. | `index.html#calcHelp` | `HelpIndex` |
-| M | Help | Context help and product information | — | `About` `ExtendedHelp` |
+| P | Help | Inspect worksheet and toolbar controls by hover or keyboard focus. Modal controls and full topic coverage remain open. | `index.html#extendedHelp` | `ExtendedHelp` |
+| M | Help | Product information | — | `About` |
 | M | Objects | Object insertion tools and gallery | — | `InsertCtrl` `InsObjCtrl` `InsertDraw` `Gallery` `InsertObjectStarMath` |
 | M | Objects | Object selection, grouping and positioning | — | `AlignBlock` `AlignBottom` `AlignCenter` `AlignDown` `AlignHorizontalCenter` `AlignLeft` `AlignMiddle` `AlignRight` `AlignTop` `AlignUp` `AlignVCenter` `BringToFront` `EnterGroup` `FormatGroup` `FormatUngroup` `LeaveGroup` `ObjectAlign` `ObjectAlignLeft` `ObjectAlignRight` `ObjectBackOne` `ObjectForwardOne` `ObjectMenue` `ObjectMirrorHorizontal` `ObjectMirrorVertical` `SelectObject` `SendToBack` `SetAnchorToPage` `SetObjectToBackground` `SetObjectToForeground` `ToggleAnchorType` `ToggleObjectBezierMode` `ToggleObjectRotateMode` |
 | M | Objects | Drawing, text boxes and geometry | — | `Arc` `Bezier_Unfilled` `CircleCut` `DrawCaption` `DrawText` `Ellipse` `Freeline_Unfilled` `Line` `Pie` `Polygon_Unfilled` `Rect` `TextAttributes` `Text_Marquee` `VerticalCaption` `VerticalText` |
