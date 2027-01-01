@@ -22,6 +22,10 @@ blocks outgoing connections. The service worker never caches documents.
 Browser-managed storage can be cleared or evicted. Check readiness after
 an update and keep separate copies of your workbooks.
 
+The setup page also offers a [standalone editor](https://office.harten.io/apps/calc/download.html)
+for browsers that cannot register a service worker. It is the original
+single-file bundle. This separate download is outside the worker scope.
+
 ## Verify offline launch and recovery
 
 After assembling a fresh image context, run `python demo/check-offline.py <context>`
