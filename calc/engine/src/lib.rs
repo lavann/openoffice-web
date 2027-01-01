@@ -567,8 +567,8 @@ pub extern "C" fn wb_info() {
             if let Some(page) = sh.layout_edit {
                 let paper = ["a4","letter","legal"][page.paper as usize];
                 let margins = page.margins.map(|v| v as f64 / 10.);
-                s.push_str(&format!(r#","pageSetup":{{"paper":"{paper}","landscape":{},"margins":{margins:?},"scale":{},"fitPages":{},"across":{},"supported":true}}"#,
-                    page.landscape,page.scale,page.fit_pages,page.across));
+                s.push_str(&format!(r#","pageSetup":{{"paper":"{paper}","landscape":{},"margins":{margins:?},"scale":{},"fitPages":{},"fitAxes":{:?},"across":{},"supported":true}}"#,
+                    page.landscape,page.scale,page.fit_pages,page.fit_axes,page.across));
             }
             if let Some(color) = sh.tab_color { s.push_str(&format!(",\"tabColor\":\"#{color:06x}\"")); }
             if sh.tab_hidden { s.push_str(",\"hiddenTab\":true"); }
@@ -3700,12 +3700,24 @@ pub unsafe extern "C" fn wb_page_bands(sheet:u32,ptr:*const u8,len:usize)->i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_page_fit_axes(sheet: u32, paper: u32, landscape: u32,
+    left: u32, right: u32, top: u32, bottom: u32, width: u32, height: u32, across: u32) -> i32
+{
+    if width == 0 && height == 0 {
+        return count_or_error(Err("Enter a width or a height in pages.".into()));
+    }
+    let layout = workbook::PageSetup { paper, landscape: landscape != 0,
+        margins: [left,right,top,bottom], scale: 100, fit_pages: 0, fit_axes: [width,height], across: across != 0 };
+    count_or_error(WB.with(|w| w.borrow_mut().set_page_setup(sheet.min(u16::MAX as u32) as u16,layout)))
+}
+
+#[no_mangle]
 pub extern "C" fn wb_page_fit(sheet: u32, paper: u32, landscape: u32,
     left: u32, right: u32, top: u32, bottom: u32, pages: u32, across: u32) -> i32
 {
     if pages == 0 { return count_or_error(Err("Choose a positive page count.".into())); }
     let layout = workbook::PageSetup { paper, landscape: landscape != 0,
-        margins: [left,right,top,bottom], scale: 100, fit_pages: pages, across: across != 0 };
+        margins: [left,right,top,bottom], scale: 100, fit_pages: pages, fit_axes: [0,0], across: across != 0 };
     count_or_error(WB.with(|w| w.borrow_mut().set_page_setup(sheet.min(u16::MAX as u32) as u16,layout)))
 }
 
@@ -3714,7 +3726,7 @@ pub extern "C" fn wb_page_setup(sheet: u32, paper: u32, landscape: u32,
     left: u32, right: u32, top: u32, bottom: u32, scale: u32, across: u32) -> i32
 {
     let layout = workbook::PageSetup { paper, landscape: landscape != 0,
-        margins: [left,right,top,bottom], scale, fit_pages: 0, across: across != 0 };
+        margins: [left,right,top,bottom], scale, fit_pages: 0, fit_axes: [0,0], across: across != 0 };
     count_or_error(WB.with(|w| w.borrow_mut().set_page_setup(sheet.min(u16::MAX as u32) as u16,layout)))
 }
 

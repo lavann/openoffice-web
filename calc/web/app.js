@@ -8149,15 +8149,24 @@
     const fit=$(key+'Sizing').value==='fit';
     const count=$(key+'Fit'), percent=$(key+'Scale');
     count.disabled=count.parentElement.hidden=!fit;
-    percent.disabled=percent.parentElement.hidden=fit;
+    const axes=$(key+'Sizing').value==='axes';
+    percent.disabled=percent.parentElement.hidden=fit || axes;
+    if (key==='page') $('sheetFitAxes').hidden=$('sheetFitAxes').disabled=!axes;
     if (key==='pdf') {
       $('pdfFitHint').hidden=!fit;
       $('pdfScaleHint').hidden=fit;
     }
   }
   function setPageSizing(key,settings) {
-    $(key+'Sizing').value=settings?.fitPages?'fit':'percent';
-    $(key+'Fit').value=settings?.fitPages || 1;
+    const [wide,tall]=settings?.fitAxes || [0,0];
+    if (key==='page') {
+      $('pageWide').value=wide || '';
+      $('pageTall').value=tall || '';
+    }
+    // Direct PDF output already fits every section to one page across.
+    const pages=key==='pdf' && tall ? tall : settings?.fitPages;
+    $(key+'Sizing').value=key==='page' && (wide || tall) ? 'axes' : pages?'fit':'percent';
+    $(key+'Fit').value=pages || 1;
     $(key+'Scale').value=settings?.scale ?? 100;
     pageSizing(key);
   }
@@ -8175,6 +8184,7 @@
     setPageSizing('page',page);
     $('pageOrder').value=page?.across?'across':'down';
     issue.textContent='';
+    $('pageForm').oninput=()=>{issue.textContent='';};
     $('pageCancel').onclick=()=>dialog.close();
     $('pageForm').onsubmit=async event=>{
       event.preventDefault();
@@ -8182,10 +8192,12 @@
       apply.disabled=true;
       try {
         const margins=sides.map(side=>Math.round($('page'+side).valueAsNumber*10));
-        const fit=$('pageSizing').value==='fit';
-        const result=await call(fit?'wb_page_fit':'wb_page_setup',owner,$('pagePaper').selectedIndex,
-          Number($('pageLandscape').checked),...margins,$(fit?'pageFit':'pageScale').valueAsNumber,
-          Number($('pageOrder').value==='across'));
+        const mode=$('pageSizing').value;
+        const command={axes:'wb_page_fit_axes',fit:'wb_page_fit',percent:'wb_page_setup'}[mode];
+        const bounds=mode==='axes' ? ['pageWide','pageTall'].map(id=>Number($(id).value)) :
+          [$(mode==='fit'?'pageFit':'pageScale').valueAsNumber];
+        const result=await call(command,owner,$('pagePaper').selectedIndex,
+          Number($('pageLandscape').checked),...margins,...bounds,Number($('pageOrder').value==='across'));
         if (result.result<0) throw new Error(result.text);
         dialog.close();
         await refresh();
@@ -8213,9 +8225,12 @@
     use.hidden=!page?.supported;
     label.hidden=!page;
     if (page) {
+      const [wide,tall]=page.fitAxes || [0,0];
+      const sizing=wide || tall ? (wide || 'auto')+' wide, '+(tall || 'auto')+' tall. PDF fits one page across' :
+        page.fitPages?'fit to '+page.fitPages+(page.fitPages===1?' page':' pages'):page.scale+'%';
       label.textContent=page.supported ? info.sheets[indices[0]].name+' · '+page.paper.toUpperCase()+
         (page.landscape?' landscape':' portrait')+' · '+
-        (page.fitPages?'fit to '+page.fitPages+(page.fitPages===1?' page':' pages'):page.scale+'%')+
+        sizing+
         ' · '+(page.across?'across then down':'down then across')
         : 'Use the fields below for this worksheet’s paper settings.';
       use.onclick=()=>{

@@ -9209,12 +9209,38 @@ fn inserted_rows_do_not_clone_the_manual_page_break_on_the_previous_row() {
 }
 
 #[test]
+fn print_axes_are_optional_mutually_exclusive_and_reversible() {
+    use calc_engine::workbook::PageSetup;
+    let mut wb = Workbook::new();
+    let page = PageSetup { paper: 0, margins: [120;4], landscape: true,
+        across: true, scale: 100, fit_pages: 0, fit_axes: [1,2] };
+    for invalid in [
+        PageSetup { fit_axes:[0,1001], ..page }, PageSetup { scale:95, ..page },
+        PageSetup { fit_pages:1, ..page }
+    ] {
+        assert!(wb.set_page_setup(0,invalid).is_err());
+    }
+    for bounds in [[1,0],[0,2],[1,2]] {
+        wb.set_page_setup(0,PageSetup { fit_axes:bounds, ..page }).unwrap();
+        let bytes=ods::save(&wb);
+        let zip=zip::Zip::open(&bytes).unwrap();
+        let xml=String::from_utf8(zip.read("styles.xml",1_000_000).unwrap().unwrap()).unwrap();
+        assert_eq!(xml.contains("style:scale-to-X=\"1\""),bounds[0]>0);
+        assert_eq!(xml.contains("style:scale-to-Y=\"2\""),bounds[1]>0);
+        assert!(!xml.contains("style:scale-to-pages="));
+        wb.undo().unwrap();
+        wb.redo().unwrap();
+        assert_eq!(bytes,ods::save(&wb));
+    }
+}
+
+#[test]
 fn page_fit_replaces_scale_and_keeps_siblings_and_history() {
     use calc_engine::workbook::PageSetup;
     let mut wb = Workbook::new();
     wb.add_sheet("Fixed").unwrap();
     let fixed = PageSetup { paper: 0, landscape: false, margins: [120; 4],
-        scale: 85, fit_pages: 0, across: false };
+        scale: 85, fit_pages: 0, fit_axes: [0,0], across: false };
     let fit = PageSetup { scale: 100, fit_pages: 2, ..fixed };
     let styles = |book: &Workbook| {
         let pkg = ods::save(book);
@@ -9239,7 +9265,7 @@ fn worksheet_page_setup_has_history_and_private_master_pages() {
     use calc_engine::workbook::PageSetup;
     let mut wb = Workbook::new();
     wb.add_sheet("Second").unwrap();
-    let page = PageSetup {paper:1,landscape:true,margins:[100,121,130,140],scale:125,fit_pages:0,across:true};
+    let page = PageSetup {paper:1,landscape:true,margins:[100,121,130,140],scale:125,fit_pages:0,fit_axes:[0,0],across:true};
     assert!(wb.set_page_setup(1,PageSetup{margins:[u32::MAX;4],..page}).is_err());
     assert!(wb.set_page_setup(1,PageSetup{scale:401,..page}).is_err());
     wb.sheets[1].protected=true;
