@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SlU2Y9zw6VvTjE66UjN51eWNBOXUFfqs8zkf8fEzM+s=' 'wasm-unsafe-eval'; style-src 'sha256-66xBhDc8HphT9g6a94QehZYgNuiHBWrPX8mTBy5q7mE='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-cIcgjgYhOhgxdeJiehS5tcF2cz2Cm204uvPaT9g+r2g=' 'wasm-unsafe-eval'; style-src 'sha256-iphE0UNn0/DyV4YhhGDK4djtnK7bzyRvhhbGBzetE0E='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -34,7 +34,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .read-only #readOnlyTools { order: -1; flex: 0 0 auto; scroll-snap-align: start; }
 .read-only #brand { order: -2; }
 .read-only #toolStrip .tool-card:not([aria-labelledby="fileTools"]),
-.read-only #bar :is(#save,#saveAs,#recentFiles,#closeFile,#reloadFile),
+.read-only #bar :is(#save,#saveAs,#closeFile,#reloadFile),
 .read-only #fbar :is(#entryTools,#rangeNames,#columnChoices,#pickAllowed),
 .read-only #tabs button:not([data-worksheet]),
 .read-only #sheetStrip :is(#manageTabs,#tabViewOptions), .read-only #status #viewOptions,
@@ -1668,6 +1668,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <label><input type="checkbox" id="recentEnabled" autocomplete="off"> Remember files opened in this tab</label>
   <p>Keep the last five ODS, OTS or XLSX files you open here. Turning this off, reloading the app or closing the tab clears the list. Edits and downloads do not update the original copy.</p>
   <select id="recentList" size="5" aria-label="Recent workbooks, newest first"></select>
+  <label><input type="checkbox" id="recentView" autocomplete="off"> Open selected workbook read-only</label>
   <p id="recentNote" role="status"></p>
   <div id="recentManage">
     <button type="button" id="recentRemove">Remove from list</button>
@@ -11264,8 +11265,11 @@ function calcPreviewPdf(container, options={}) {
   // or opt the user in when a recovery copy is restored.
   let keepRecents=false;
   const recents=[], recentDialog=$('recentDialog'), recentList=$('recentList');
-  function recordOpenedFile(file) {
+  const recentReadOnly=new WeakSet();
+  function recordOpenedFile(file,view=false) {
     if (!keepRecents || !/\.(ods|ots|xlsx)$/i.test(file.name)) return;
+    if (view) recentReadOnly.add(file);
+    else recentReadOnly.delete(file);
     const previous=recents.indexOf(file);
     if (previous>=0) recents.splice(previous,1);
     recents.unshift(file);
@@ -11273,7 +11277,8 @@ function calcPreviewPdf(container, options={}) {
   }
   function recentSelection() {
     const file=recents[recentList.selectedIndex];
-    $('recentOpen').disabled=$('recentRemove').disabled=!file;
+    $('recentOpen').disabled=$('recentView').disabled=$('recentRemove').disabled=!file;
+    $('recentView').checked=!!file && recentReadOnly.has(file);
     $('recentClear').disabled=!recents.length;
     $('recentNote').textContent=file ? file.name+' · '+int(file.size)+' bytes · '+new Date(file.lastModified).toLocaleString() :
       keepRecents?'Open a workbook to add it here.':'This tab is not keeping a list.';
@@ -11312,13 +11317,14 @@ function calcPreviewPdf(container, options={}) {
   $('recentOpen').onclick=()=>{
     const file=recents[recentList.selectedIndex], version=documentVersion;
     if (!file) return;
-    $('recentWarning').textContent='Opening '+file.name+' replaces '+fileName+
+    const view=$('recentView').checked;
+    $('recentWarning').textContent='Opening '+file.name+(view?' read-only':' for editing')+' replaces '+fileName+
       ' and discards unsaved changes and undo history. Save your changes first if you need them.';
     $('recentReplace').onclick=async()=>{
       if (version!==documentVersion || !recentConfirm.open || !recents.includes(file)) return;
       recentConfirm.close();
       recentDialog.close();
-      await openFile(file,true,true);
+      await openFile(file,true,true,view);
     };
     recentConfirm.showModal();
   };
@@ -11702,7 +11708,7 @@ function calcPreviewPdf(container, options={}) {
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
     if (userSelected && !confirmed && !await allowReplacement('Opening '+file.name)) return;
     return replaceDocument(async version=>{
-      if (await loadFile(file,version,view) && userSelected && !view && version===documentVersion) recordOpenedFile(file);
+      if (await loadFile(file,version,view) && userSelected && version===documentVersion) recordOpenedFile(file,view);
     });
   }
 

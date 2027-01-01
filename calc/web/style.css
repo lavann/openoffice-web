@@ -27,7 +27,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .read-only #readOnlyTools { order: -1; flex: 0 0 auto; scroll-snap-align: start; }
 .read-only #brand { order: -2; }
 .read-only #toolStrip .tool-card:not([aria-labelledby="fileTools"]),
-.read-only #bar :is(#save,#saveAs,#recentFiles,#closeFile,#reloadFile),
+.read-only #bar :is(#save,#saveAs,#closeFile,#reloadFile),
 .read-only #fbar :is(#entryTools,#rangeNames,#columnChoices,#pickAllowed),
 .read-only #tabs button:not([data-worksheet]),
 .read-only #sheetStrip :is(#manageTabs,#tabViewOptions), .read-only #status #viewOptions,
