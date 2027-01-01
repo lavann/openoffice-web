@@ -894,6 +894,15 @@ Monthly fills starting on 31 January reach the end of February and
 return to the 31st in March. A yearly fill from 29 February continues
 on 1 March in a non-leap year. The editor supports years 1000 to 9999.
 
+### Fill weekday and month names
+
+Choose **AutoFill names** and enter a full or abbreviated English
+weekday or month. Fill right or down to continue the list, left or up
+to go backwards. The list wraps. The first label keeps its spelling.
+As in the English reference installation, **May** continues with **Jun**.
+The dialog uses a single starting label. Custom lists and other locales
+remain open.
+
 ## Drag the fill handle
 
 Drag the small blue square at the lower-right corner of a selection to
