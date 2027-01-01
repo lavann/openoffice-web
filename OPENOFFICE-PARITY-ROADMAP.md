@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Show both scrollbars, either one or neither in the current view. | [Worksheet scrollbars](calc/README.md#worksheet-scrollbars) |
 | Calc | Hide the sheet tabs and bring them back with the current sheet name still visible. | [Sheet tabs](calc/README.md#show-or-hide-sheet-tabs) |
 
 ### 1 January 2027 · Grid colour and selective version export

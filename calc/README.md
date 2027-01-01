@@ -400,6 +400,13 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Worksheet scrollbars
+
+Choose **View → Worksheet scrollbars** and select both, either axis,
+or neither. Use the arrow keys or enter a cell address to move beyond
+the visible cells. Scrollbar visibility affects only the current view.
+Opening a different document or reopening the file restores both bars.
+
 ## Show or hide sheet tabs
 
 In **View**, clear **Show sheet tabs** to hide the row of tabs.

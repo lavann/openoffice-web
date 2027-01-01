@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-7rm7xgpu5+TV7UJvP0XBGnVLSMMvr4WXZj8XJZEAk7o=' 'wasm-unsafe-eval'; style-src 'sha256-9s4cEm9R/L+uuOXcvgP2I1aMYhDu6lSWxECj5EludOk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Qt38FzhphVA6PEVUMSWxHIyS31BtbWYRfEUe2zYXvvA=' 'wasm-unsafe-eval'; style-src 'sha256-f6zo697aMvLNDaBKN2Sit4jfIg2VytUWtKck3I2TQkQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -343,6 +343,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .assistive { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; top: 0; left: 0; }
 #scroller:focus-visible { outline: 2px solid #276851; outline-offset: -2px; }
 #scroller { position: absolute; inset: 0; overflow: scroll; outline: none; }
+#scroller:is([data-bars="vertical"],[data-bars="none"]) { overflow-x: hidden; }
+#scroller:is([data-bars="horizontal"],[data-bars="none"]) { overflow-y: hidden; }
 #fillGrip {
   position: absolute; width: 9px; height: 9px; transform: translate(-50%, -50%);
   border: 1px solid #fff; background: #1a73e8; cursor: crosshair; touch-action: none;
@@ -1797,6 +1799,15 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </details>
     <label><input id="showGrid" type="checkbox"> Show gridlines</label>
     <label><input id="showSheetTabs" type="checkbox"> Show sheet tabs</label>
+    <label>Worksheet scrollbars
+      <select id="scrollbars">
+        <option value="both">Both</option>
+        <option value="horizontal">Horizontal only</option>
+        <option value="vertical">Vertical only</option>
+        <option value="none">Hide both</option>
+      </select>
+    </label>
+    <p>This view only. Arrow keys and the cell address still move around the sheet.</p>
     <div id="gridColourRow">
       <label>Grid line colour <input id="gridColour" type="color" value="#e4e4e4"></label>
       <button id="resetGridColour" type="button">Default</button>
@@ -7319,6 +7330,13 @@ function calcPreviewPdf(container, options={}) {
     $('tabViewOptions').hidden=status;
   }
   let revealForViewing=false;
+  function setScrollbars(mode) {
+    scroller.dataset.bars=mode;
+    if (info) {
+      layout();
+      ensureVisible(sel.r,sel.c);
+    }
+  }
   function updateTabVisibility() {
     const hidden=info.sheetTabs===false && !(readOnlyFile && revealForViewing);
     tabs.hidden=hidden;
@@ -7413,6 +7431,7 @@ function calcPreviewPdf(container, options={}) {
     $('showHeaders').checked = !!headH;
     $('showGrid').checked = info.showGrid;
     $('showSheetTabs').checked=info.sheetTabs!==false;
+    $('scrollbars').value=scroller.dataset.bars || 'both';
     gridChoice=info.gridColor || null;
     updateGridColour();
     $('showZeros').checked = info.showZeros;
@@ -7442,6 +7461,7 @@ function calcPreviewPdf(container, options={}) {
     for (const {card,box} of toolChoices) card.classList.toggle('user-hidden',!box.checked);
     updateToolScroll();
     setBars($('visibleBars').value);
+    if ($('scrollbars').value!==(scroller.dataset.bars || 'both')) setScrollbars($('scrollbars').value);
     if ($('showHeaders').checked !== !!headH) {
       setHeadings($('showHeaders').checked);
       layout();
@@ -11829,6 +11849,7 @@ function calcPreviewPdf(container, options={}) {
     updateLeaveWarning();
     setReadOnly(viewFile);
     revealForViewing=false;
+    scroller.dataset.bars='both';
     showVersionCount(null);
     repeatableFormat=null;
     lastSearch = null;

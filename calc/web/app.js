@@ -702,6 +702,13 @@
     $('tabViewOptions').hidden=status;
   }
   let revealForViewing=false;
+  function setScrollbars(mode) {
+    scroller.dataset.bars=mode;
+    if (info) {
+      layout();
+      ensureVisible(sel.r,sel.c);
+    }
+  }
   function updateTabVisibility() {
     const hidden=info.sheetTabs===false && !(readOnlyFile && revealForViewing);
     tabs.hidden=hidden;
@@ -796,6 +803,7 @@
     $('showHeaders').checked = !!headH;
     $('showGrid').checked = info.showGrid;
     $('showSheetTabs').checked=info.sheetTabs!==false;
+    $('scrollbars').value=scroller.dataset.bars || 'both';
     gridChoice=info.gridColor || null;
     updateGridColour();
     $('showZeros').checked = info.showZeros;
@@ -825,6 +833,7 @@
     for (const {card,box} of toolChoices) card.classList.toggle('user-hidden',!box.checked);
     updateToolScroll();
     setBars($('visibleBars').value);
+    if ($('scrollbars').value!==(scroller.dataset.bars || 'both')) setScrollbars($('scrollbars').value);
     if ($('showHeaders').checked !== !!headH) {
       setHeadings($('showHeaders').checked);
       layout();
@@ -5212,6 +5221,7 @@
     updateLeaveWarning();
     setReadOnly(viewFile);
     revealForViewing=false;
+    scroller.dataset.bars='both';
     showVersionCount(null);
     repeatableFormat=null;
     lastSearch = null;
