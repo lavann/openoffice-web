@@ -168,7 +168,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Format | Left, centre and right alignment and ten-point indent steps for cell selections. Rich paragraphs and bidirectional text remain open. | `index.html#alignmentCard` | `LeftPara` `CenterPara` `RightPara` `IncrementIndent` `DecrementIndent` |
 | P | Format | Justify wrapped cell text in the grid and save the paragraph alignment. PDF word spacing and complex scripts need separate checks. | `index.html#alignJustify` | `CommonAlignJustified` `JustifyPara` |
 | M | Format | Additional text and paragraph controls | — | `SubScript` `SuperScript` `FontDialog` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
-| P | Format | Paint one source cell’s format across a selection. Repeated painting and conditional styles remain open. | `index.html#paintFormat` | `FormatPaintbrush` |
+| P | Format | Paint one source cell’s format across a selection. Repeat over separate selections. Conditional styles remain open. | `index.html#paintFormat` | `FormatPaintbrush` |
 | M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` |
 | P | Data | Select named database ranges on visible worksheets from Navigator. Unnamed ranges and connected data remain outside this view. | `index.html#navResults` | `SelectDB` |
 | P | Data | Define a named local database rectangle and choose whether it has headings. Updating existing descriptors and import settings remains open. | `index.html#defineDatabase` | `DefineDBName` |
