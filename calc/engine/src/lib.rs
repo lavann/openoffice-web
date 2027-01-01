@@ -405,6 +405,12 @@ pub unsafe extern "C" fn wb_versioned_copy(ptr: *const u8, len: usize) -> i32 {
     save_result(ods_bytes().and_then(|bytes| versions::append(&bytes,author,comment,stamp)))
 }
 
+/// Exclude one stored version in a new file. Never modify the input package.
+#[no_mangle]
+pub extern "C" fn wb_exclude_version(number: u32) -> i32 {
+    save_result(ods_bytes().and_then(|bytes| versions::excluding(&bytes,number)))
+}
+
 /// A separate ODS export. The active package still owns its full version history.
 #[no_mangle]
 pub extern "C" fn wb_current_copy() -> i32 {

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Exclude one stored version](calc/README.md#exclude-one-version) in a separate ODS download without renumbering the remaining snapshots.
 - [Create a versioned ODS copy](calc/README.md#create-a-versioned-copy) with a new snapshot, comment and optional author.
 - [Download an ODS without earlier versions](calc/README.md#download-without-stored-versions) while preserving current edits and the original file.
 - [Return to Hart Office](calc/README.md#return-to-hart-office) from the left edge of Calc. The toolbar arrows are grouped on the right.

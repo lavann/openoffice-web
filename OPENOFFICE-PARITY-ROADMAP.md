@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Add a snapshot with an optional author and comment to a downloaded copy. | [Versioned copies](calc/README.md#create-a-versioned-copy) |
-| Calc | Download an ODS copy without earlier stored versions while preserving the original and its history. | [Export instructions](calc/README.md#download-without-stored-versions) |
+| Calc | Exclude one version in a downloaded copy. Keep the original and the other snapshots intact. | [Exclude one version](calc/README.md#exclude-one-version) |
+
+### 1 January 2027 · Versioned exports
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Add a snapshot with an optional author and comment to a downloaded copy. | [#554](https://github.com/lavann/openoffice-web/pull/554) |
+| Calc | Download an ODS copy without earlier stored versions while preserving the original and its history. | [#553](https://github.com/lavann/openoffice-web/pull/553) |
 
 ### 1 January 2027 · Home navigation and keyboard help
 

@@ -118,6 +118,70 @@ pub(crate) fn append(bytes: &[u8], author: &str, comment: &str, stamp: &str) -> 
     Ok(zip::write(&outer))
 }
 
+// Remove just the selected version from a separate copy. The other
+// streams retain their titles, byte contents and order in the version list.
+pub(crate) fn excluding(bytes: &[u8], number: u32) -> Result<Vec<u8>, String> {
+    if number == 0 { return Err("Select a stored version.".into()); }
+    let pkg = Zip::open(bytes)?;
+    let raw = pkg.read("VersionList.xml", MAX_INDEX)?.ok_or("The version list is missing.")?;
+    let index = std::str::from_utf8(&raw).map_err(|_| "The version list must be UTF-8.")?;
+    let index = index.strip_prefix('\u{feff}').unwrap_or(index);
+    let titles = read_index(index)?;
+    let title = format!("Version{number}");
+    let path = format!("Versions/{title}");
+    if !titles.contains(&path) {
+        return Err("That version is no longer listed.".into());
+    }
+    let mut previous = BTreeSet::new();
+    for name in pkg.names() {
+        if name.starts_with("META-INF/") && name.ends_with("signatures.xml") {
+            return Err("This export does not support signed files.".into());
+        }
+        if ods::history_member(name)? && name != "VersionList.xml" && name != "Versions/" {
+            previous.insert(name.to_string());
+        }
+    }
+    if previous != titles {
+        return Err("The stored versions and the version list disagree.".into());
+    }
+    let mut rd = Reader::new(index);
+    let mut span = None;
+    while let Some(event) = rd.next()? {
+        if let Ev::Start { name:tag @ "VL:version-entry", attrs, empty:true } = event {
+            if xml::attr(attrs,"VL:title").as_deref()==Some(title.as_str()) {
+                let start = tag.as_ptr() as usize - index.as_ptr() as usize - 1;
+                span=Some(start..rd.pos());
+                break;
+            }
+        }
+    }
+    let mut new_index=index.to_string();
+    new_index.replace_range(span.ok_or("Could not find the selected version.")?, "");
+    let last = titles.len() == 1;
+    let mut parts = Vec::new();
+    let mut total = 0usize;
+    if !pkg.names().any(|n| n == "META-INF/manifest.xml") {
+        return Err("The manifest is missing.".into());
+    }
+    for name in pkg.names() {
+        if name == path || (last && (name == "VersionList.xml" || name == "Versions/")) { continue; }
+        let payload = match name {
+            "VersionList.xml" => new_index.as_bytes().to_vec(),
+            "META-INF/manifest.xml" => {
+                let data=pkg.read(name,16<<20)?.ok_or("Missing manifest.")?;
+                let text=std::str::from_utf8(&data).map_err(|_| "Invalid manifest.")?;
+                ods::filter_history_manifest(text, if last { None } else { Some(&path) })?.into_bytes()
+            }
+            _ => pkg.read(name,ods::MAX_XML)?.ok_or("Missing package entry.")?,
+        };
+        total=total.checked_add(payload.len()).ok_or("Workbook too large.")?;
+        if total>ods::MAX_XML { return Err("The expanded package is too large.".into()); }
+        parts.push((name,payload));
+    }
+    let refs:Vec<_>=parts.iter().map(|(n,data)|(*n,data.as_slice(),*n=="mimetype")).collect();
+    Ok(zip::write(&refs))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +207,38 @@ mod tests {
         let old = pkg.read("Versions/Version2", MAX_VERSION).unwrap().unwrap();
         let inner = Zip::open(&old).unwrap();
         assert!(!inner.names().any(|name| name.starts_with("Version")));
+    }
+
+    #[test]
+    fn omit_a_single_snapshot_without_renumbering_the_rest() {
+        let one = append(&book(), "", "one", STAMP).unwrap();
+        let two = append(&one, "", "two", STAMP).unwrap();
+        let three = append(&two, "", "three", STAMP).unwrap();
+        let filtered = excluding(&three, 2).unwrap();
+        let before = Zip::open(&three).unwrap();
+        let after = Zip::open(&filtered).unwrap();
+        for keep in ["Versions/Version1", "Versions/Version3", "content.xml"] {
+            assert_eq!(before.read(keep, MAX_VERSION).unwrap(), after.read(keep, MAX_VERSION).unwrap());
+        }
+        assert_eq!(after.read("Versions/Version2", MAX_VERSION).unwrap(), None);
+        for stream in ["VersionList.xml", "META-INF/manifest.xml"] {
+            let data = String::from_utf8(after.read(stream, MAX_INDEX).unwrap().unwrap()).unwrap();
+            assert!(data.contains("Version1") && data.contains("Version3") && !data.contains("Version2"));
+        }
+        assert!(excluding(&filtered, 2).is_err());
+        assert!(excluding(&filtered, 0).is_err());
+        let four = append(&filtered, "", "four", STAMP).unwrap();
+        assert!(Zip::open(&four).unwrap().names().any(|n| n=="Versions/Version4"));
+    }
+
+    #[test]
+    fn excluding_the_last_version_clears_index_and_manifest() {
+        let one = append(&book(), "", "one", STAMP).unwrap();
+        let filtered = excluding(&one, 1).unwrap();
+        let after = Zip::open(&filtered).unwrap();
+        assert!(!after.names().any(|n| n.starts_with("Version")));
+        let data = String::from_utf8(after.read("META-INF/manifest.xml", MAX_INDEX).unwrap().unwrap()).unwrap();
+        assert!(!data.contains("Version"));
     }
 
     #[test]
