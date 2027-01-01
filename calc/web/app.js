@@ -46,10 +46,10 @@
   toolResize.observe(strip);
   for (const group of strip.children) toolResize.observe(group);
 
-  let engine;
+  let engine, workbookEngineBytes;
   try {
-    const binary = await calcEngineBytes();
-    engine = await connectEngine(binary, say);
+    workbookEngineBytes = await calcEngineBytes();
+    engine = await connectEngine(workbookEngineBytes, say);
   } catch (e) {
     say('This browser could not start the WebAssembly engine: ' + e.message, true);
     return;
@@ -4765,6 +4765,71 @@
   $('recoveryClose').onclick=()=>recoveryDialog.close();
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
+  // Compare calculated cell values in the current selection, never live
+  // references between documents. A separate engine owns the historic file.
+  let stopComparison=null;
+  async function compareVersion(bytes,title,current) {
+    const owner=sheet, area=box(), name=info.sheets[owner].name;
+    const height=area.r2-area.r1+1, width=area.c2-area.c1+1;
+    const notice=$('versionsNote'), table=$('versionDiff');
+    if (height*width>10000) throw new Error('Select up to 10,000 cells to compare.');
+    if (info.sheets[owner].protected) throw new Error('Comparison is unavailable on a protected sheet.');
+    const oldEngine=await connectEngine(workbookEngineBytes,()=>{});
+    function close() {
+      oldEngine.dispose?.();
+      if (stopComparison===close) stopComparison=null;
+    }
+    if (!current()) { close();return; }
+    stopComparison=close;
+    const oldCall=(name,...args)=>oldEngine({name,args});
+    try {
+      const opened=await oldEngine({name:'wb_load',args:[],input:bytes});
+      if (!current()) return;
+      if (!opened.result) throw new Error(opened.text || 'The stored workbook cannot be read.');
+      const historic=JSON.parse((await oldCall('wb_info')).text);
+      const index=historic.sheets.findIndex(item=>item.name===name && visibleTab(item));
+      if (index<0) throw new Error('No visible sheet with this name in the stored version.');
+      if (historic.sheets[index].protected) throw new Error('The stored sheet is protected.');
+      if (!current()) return;
+      const [prior,now]=[new Map(),new Map()];
+      await Promise.all([
+        screenCells(index,area.r1,area.c1,height,width,prior,true,oldCall),
+        screenCells(owner,area.r1,area.c1,height,width,now,true)
+      ]);
+      if (!current()) return;
+      const content=cell=>cell ? (cell.raw!==''?cell.raw:cell.text) : 'Blank';
+      const body=table.tBodies[0];
+      body.replaceChildren();
+      let count=0;
+      for (let r=area.r1;r<=area.r2;r++) for (let c=area.c1;c<=area.c2;c++) {
+        const key=r*MAX_COL+c, before=prior.get(key), after=now.get(key);
+        if (before?.kind===after?.kind && content(before)===content(after)) continue;
+        if (++count>200) continue;
+        const row=body.insertRow(), address=document.createElement('th');
+        address.scope='row';
+        address.textContent=cellLabel(r,c);
+        row.append(address);
+        for (const cell of [before,after]) {
+          const td=row.insertCell();
+          td.textContent=content(cell);
+          if (!cell) td.className='absent';
+          if (cell && content(before)===content(after)) {
+            const kind={n:'number',b:'logical',t:'text',e:'error'}[cell.kind];
+            td.append(' ('+kind+')');
+          }
+        }
+      }
+      table.caption.textContent=name+' · '+cellLabel(area.r1,area.c1)+':'+cellLabel(area.r2,area.c2);
+      $('versionBefore').textContent=title;
+      table.hidden=!count;
+      notice.textContent=(count ? int(count)+(count===1?' difference':' differences') : 'No value differences')+
+        ' in '+int(width*height)+' cells.'+(count>200?' Showing the first 200.':'')+
+        ' Values only. Formulas and formatting are not compared.';
+    } finally {
+      close();
+    }
+  }
+
   // Inspect only the source package, without changing the open workbook.
   const versionsDialog=$('versionsDialog'), versionsList=$('versionsList');
   let versionRequest=0;
@@ -4795,11 +4860,11 @@
     await finishEdit();
     if (editing || !info || versionsDialog.open) return;
     const notice=$('versionsNote'), details=$('versionDetails'), open=$('versionOpen');
-    const download=$('versionDownload');
+    const download=$('versionDownload'), compare=$('versionCompare');
     const version=documentVersion, request=++versionRequest;
     const current=()=>versionsDialog.open && version===documentVersion && request===versionRequest;
     versionsList.replaceChildren();
-    versionsList.disabled=open.disabled=download.disabled=true;
+    versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
     details.textContent='';
     notice.textContent='Reading the version list…';
     versionsDialog.showModal();
@@ -4817,23 +4882,30 @@
         const entry=rows[versionsList.selectedIndex];
         details.textContent=entry?.comment || 'No comment.';
         notice.textContent=rows.length+(rows.length===1?' stored version.':' stored versions.');
-        download.disabled=open.disabled=!entry;
+        $('versionDiff').hidden=true;
+        compare.disabled=download.disabled=open.disabled=!entry;
       };
       versionsList.disabled=false;
       versionsList.selectedIndex=0;
       versionsList.onchange=describe;
       describe();
       versionsList.focus();
-      open.onclick=download.onclick=async event=>{
+      open.onclick=download.onclick=compare.onclick=async event=>{
+        const compareCells=event.currentTarget===compare;
         const keepOpen=event.currentTarget===download;
         const selected=rows[versionsList.selectedIndex];
         if (!current() || !selected || open.disabled) return;
-        versionsList.disabled=open.disabled=download.disabled=true;
+        $('versionDiff').hidden=true;
+        versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
         notice.textContent='Reading '+selected.title+'…';
         try {
           const part=await call('wb_version_part',selected.number);
           if (!current()) return;
           if (!part.result) { notice.textContent=part.text;return; }
+          if (compareCells) {
+            await compareVersion(part.bytes,selected.title,current);
+            return;
+          }
           const name=fileName.replace(/\.ods$/i,'')+'-'+selected.title+'.ods';
           const file=new File([part.bytes],name,{type:MIME});
           if (keepOpen) {
@@ -4851,7 +4923,7 @@
         } catch (error) {
           if (current()) notice.textContent=error.message;
         } finally {
-          if (current()) versionsList.disabled=open.disabled=download.disabled=false;
+          if (current()) versionsList.disabled=open.disabled=download.disabled=compare.disabled=false;
         }
       };
     } catch (error) {
@@ -4862,7 +4934,10 @@
   versionsDialog.onclose=()=>{
     if (versionsDialog.open) return;
     versionRequest++;
-    versionsList.onchange=$('versionOpen').onclick=$('versionDownload').onclick=null;
+    stopComparison?.();
+    $('versionDiff').hidden=true;
+    $('versionDiff').tBodies[0].replaceChildren();
+    versionsList.onchange=$('versionOpen').onclick=$('versionDownload').onclick=$('versionCompare').onclick=null;
     versionsList.replaceChildren();
     $('versionDetails').textContent='';
     if (!document.querySelector('dialog[open]') && !editing && document.activeElement!==nameBox) scroller.focus();
