@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-G8jS/BsVUiOCoDBAOaw0njmTKBPZw+s92kzrcssnggA=' 'wasm-unsafe-eval'; style-src 'sha256-7OJtM4koE+bQrTKmM5sT1yWUpJBQni3ugvWS2JxlkIQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-djyvwBlFK66XLbPpQsX3xsodg5iEAyX4KdHby6+ttCc=' 'wasm-unsafe-eval'; style-src 'sha256-7OJtM4koE+bQrTKmM5sT1yWUpJBQni3ugvWS2JxlkIQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -3176,7 +3176,7 @@ async function createEngine(binary) {
     if ((name === 'wb_display_xml' || name === 'wb_chart_xml') && !result) return { result, text: '' };
     const output = ['wb_info', 'wb_opening_results', 'wb_group_decision', 'wb_heading_names', 'wb_check_visible_paste', 'wb_masked_inputs', 'wb_move_inputs', 'wb_check_move', 'wb_visible_move', 'wb_validated_autofill', 'wb_validated_special', 'wb_copy_inputs', 'wb_check_paste', 'wb_formula_links', 'wb_error_links', 'wb_trace_levels', 'wb_view_formulas', 'wb_split_fields', 'wb_split_fixed', 'wb_split_column', 'wb_text_preview', 'wb_case_preview', 'wb_replacement_preview', 'wb_find', 'wb_goal_seek', 'wb_solve', 'wb_sum_proposal', 'wb_function_names', 'wb_chart_preview', 'wb_input', 'wb_region', 'wb_screen', 'wb_analysis_screen', 'wb_stat', 'wb_copy', 'wb_copy_row_mask', 'wb_display_xml', 'wb_chart_xml', 'wb_validation_formula', 'wb_style_formulas', 'wb_check_range_members', 'wb_check_literal_members', 'wb_range_list_choices', 'wb_range_list_search', 'wb_column_choices', 'wb_navigation_notes'];
     const failed = result < 0 || (!result && (name === 'wb_load' || name === 'wb_load_xlsx' || name === 'wb_save' || name === 'wb_template_copy' || name === 'wb_compatible_copy' || name === 'wb_xlsx' || name === 'wb_export_table' || name === 'wb_export_pivot' || name === 'wb_export_chart'));
-    const reply = { result, text: failed || output.includes(name) ? text() : '' };
+    const reply = { result, revision: wasm.wb_revision(), text: failed || output.includes(name) ? text() : '' };
     if (!duringFilterRefresh && wasm.wb_filter_refresh_pending()) {
       wasm.wb_filter_refresh_jobs();
       reply.filterJobs = JSON.parse(text());
@@ -6529,7 +6529,12 @@ function calcPreviewPdf(container, options={}) {
         }
         const finished = await engine({ name: 'wb_finish_filter_refresh', args: [],
           input: enc.encode(masks.join('\n')), duringFilterRefresh: true });
+        reply.revision=finished.revision;
         reply.result += finished.result;
+      }
+      if (reply.revision!==undefined && revisionNow!==reply.revision) {
+        revisionNow=reply.revision;
+        updateLeaveWarning();
       }
       return reply;
     });
@@ -6541,6 +6546,21 @@ function calcPreviewPdf(container, options={}) {
   let activeRequest = 0, drawRequest = 0, refreshRequest = 0, documentVersion = 0;
   let copyCache = null, inputReady = false, editRequest = 0;
   let savedRevision=0, downloadedRevision=null;
+  const cleanTitle=document.title;
+  let revisionNow=0, leaveWarning=false, finishingEdits=0;
+  function warnOnLeave(event) {
+    event.preventDefault();
+    event.returnValue=true;
+  }
+  function updateLeaveWarning() {
+    const needed=revisionNow!==savedRevision || (editing && editTouched) || finishingEdits>0;
+    if (needed===leaveWarning) return;
+    leaveWarning=needed;
+    document.title=(needed?'* ':'')+cleanTitle;
+    if (needed) window.addEventListener('beforeunload',warnOnLeave);
+    else window.removeEventListener('beforeunload',warnOnLeave);
+  }
+
   async function allowReplacement(action) {
     const version=documentVersion;
     await finishEdit();
@@ -9549,6 +9569,7 @@ function calcPreviewPdf(container, options={}) {
       });
     }
     editing = true;
+    updateLeaveWarning();
     fillGrip.hidden = true;
     updateEntryTools();
     editCell = { r: sel.r, c: sel.c };
@@ -9568,7 +9589,13 @@ function calcPreviewPdf(container, options={}) {
     columnLabels=null;
     completionRequest++;
     referencePick = null;
+    // Keep the draft protected until its queued edit has reached the engine.
+    if (editTouched) {
+      finishingEdits++;
+      engineQueue.then(()=>{finishingEdits--;updateLeaveWarning();});
+    }
     editing = false;
+    updateLeaveWarning();
     editor.readOnly = false;
     editor.removeAttribute('aria-busy');
     // Hiding a focused input first moves focus to the document, where
@@ -9815,13 +9842,14 @@ function calcPreviewPdf(container, options={}) {
   fbar.addEventListener('keydown', editKey);
   editor.addEventListener('input', event => {
     editTouched = true;
+    updateLeaveWarning();
     completionRequest++;
     fbar.value = editor.value;
     placeEditor();
     if (!event.isComposing && event.inputType==='insertText' && event.data?.length===1) completeLabel();
   });
   fbar.addEventListener('focus', () => startEdit(null, true));
-  fbar.addEventListener('input', () => { editTouched = true; if (!editor.hidden) editor.value = fbar.value; });
+  fbar.addEventListener('input', () => { editTouched = true; updateLeaveWarning(); if (!editor.hidden) editor.value = fbar.value; });
 
   // The input line and in-cell editor share the same edit. Quick commands
   // prepare a draft. Enter and the check mark go through normal validation.
@@ -9840,6 +9868,7 @@ function calcPreviewPdf(container, options={}) {
     editor.hidden = true;
     fbar.value = text;
     editTouched = true;
+    updateLeaveWarning();
     $('fbar').hidden=false;
     fbar.focus();
     fbar.setSelectionRange(start, end);
@@ -10119,6 +10148,7 @@ function calcPreviewPdf(container, options={}) {
     pick.end = before.length + range.length;
     pick.draft = before + range + after;
     editTouched = true;
+    updateLeaveWarning();
     fbar.value = input.value = pick.draft;
     input.setSelectionRange(pick.end,pick.end);
     placeEditor();
@@ -11162,6 +11192,7 @@ function calcPreviewPdf(container, options={}) {
   async function reset(name) {
     savedRevision=(await call('wb_revision')).result;
     downloadedRevision=null;
+    updateLeaveWarning();
     repeatableFormat=null;
     lastSearch = null;
     stopPainting();
@@ -11825,6 +11856,7 @@ function calcPreviewPdf(container, options={}) {
         if (version!==documentVersion || previous!==fileHandle) return;
         savedRevision=revision;
         downloadedRevision=null;
+        updateLeaveWarning();
         fileHandle=destination;
         fileName = destination.name;
         if (typeof destination.getFile==='function') rememberSource(null,destination);
