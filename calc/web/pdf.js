@@ -7,9 +7,12 @@ function calcPreviewPdf(container, options={}) {
     options.paper==='legal'?[612,1008]:[595.28,841.89];
   if (options.landscape) [pageWidth,pageHeight]=[pageHeight,pageWidth];
   const margins=options.margins??[12.7,12.7,12.7,12.7];
-  const fit=options.fitPages ?? 0;
+  const axes=options.fitAxes;
+  if (axes && (!axes.some(Boolean) || axes.some(n=>!Number.isInteger(n) || n<0 || n>1000)))
+    throw new Error('Set a width or height between 1 and 1,000 pages.');
+  const fit=axes ? axes[1] : options.fitPages ?? 0;
   if (!Number.isInteger(fit) || fit<0 || fit>1000) throw new Error('Choose 1 to 1,000 pages.');
-  const zoom=fit ? 1 : (options.scale??100)/100;
+  const zoom=fit || axes ? 1 : (options.scale??100)/100;
   if (margins.length!==4 || margins.some(x=>!Number.isFinite(x)||x<0) || !Number.isFinite(zoom) || zoom<0.1 || zoom>4)
     throw new Error('Set non-negative margins and a scale between 10% and 400%.');
   const [left,right,above,below]=margins.map(mm=>mm*72/25.4);
@@ -230,7 +233,41 @@ function calcPreviewPdf(container, options={}) {
     for (const row of layout) row.fields.forEach(({face,text},i)=>{
       widths[i]=Math.max(widths[i],Math.min(260,measure(text,face)+14));
     });
-    const factor=printable/widths.reduce((a,b)=>a+b,0);
+    const indices=widths.map((_,i)=>i);
+    const titles=axes ? Number(table.dataset.titleColumns || 0) : 0;
+    const shared=indices.slice(0,titles);
+    const widthOf=list=>list.reduce((sum,i)=>sum+widths[i],0);
+    // Keep a whole column together and repeat the leading title columns.
+    // Find the largest width scale that stays inside the requested limit.
+    function splitColumns(percent) {
+      const room=printable*100/percent-widthOf(shared);
+      if (room<0) return null;
+      const parts=[shared.slice()];
+      let space=room;
+      for (let c=titles;c<columnCount;c++) {
+        if (widths[c]>room) return null;
+        if (widths[c]>space) {
+          if (axes[0] && parts.length>=axes[0]) return null;
+          parts.push(shared.slice());
+          space=room;
+        }
+        parts[parts.length-1].push(c);
+        space-=widths[c];
+      }
+      return parts;
+    }
+    let strips=[indices];
+    if (axes) {
+      let lo=10, hi=100;
+      if (!splitColumns(lo)) throw new Error('Too many columns for these page limits. Use more pages or fewer headings.');
+      while (lo<hi) {
+        const mid=Math.ceil((lo+hi)/2);
+        if (splitColumns(mid)) lo=mid;
+        else hi=mid-1;
+      }
+      strips=splitColumns(lo);
+    }
+    const factor=printable/Math.max(...strips.map(widthOf));
     for (let c=0;c<widths.length;c++) widths[c]*=factor;
     let repeated=0;
     for (const row of layout) {
@@ -273,10 +310,11 @@ function calcPreviewPdf(container, options={}) {
       repeated*=ratio;
     }
     const size=Number((fontSize*ratio).toFixed(3));
-    function render(row) {
+    function render(row,strip) {
       const h=row.height;
       let x=left;
-      row.fields.forEach((field,col)=>{
+      for (const col of strip) {
+        const field=row.fields[col];
         const w=widths[col];
         const rect=[x,y-h,w,h].map(fixed).join(' ')+' re ';
         const fill=field.background || (row.header?'0.92 0.96 0.94':null);
@@ -288,26 +326,35 @@ function calcPreviewPdf(container, options={}) {
           draw(line,x+4+offset,y-(4+i*lineHeight)*ratio-size,size,field.face,field.foreground);
         }
         x+=w;
-      });
+      }
       y-=h;
     }
-    function begin() {
+    function pageFor(strip,rows) {
       runSet={refs:new Map(),banks:[]};
       stream='';
       if (measure(title,1,12)>printable) throw new Error('The sheet title is too long for this page. Use Print instead.');
       draw(title,left,pageHeight-above-12,12,1,'0.07 0.27 0.2');
       y=top;
-      for (const row of layout) if (row.header) render(row);
+      for (const row of headings) render(row,strip);
+      for (const row of rows) render(row,strip);
+      finish();
     }
     if (repeated>top-bottom) throw new Error('The headings are taller than the page. Change the repeating rows.');
-    begin();
+    const headings=layout.filter(row=>row.header), blocks=[[]];
+    let space=top-bottom-repeated;
     for (const row of layout) {
       if (row.header) continue;
       if (row.height+repeated>top-bottom) throw new Error('A row is taller than the PDF page. Use Print instead.');
-      if (y-row.height<bottom) {finish();begin();}
-      render(row);
+      if (row.height>space) {blocks.push([]);space=top-bottom-repeated;}
+      blocks[blocks.length-1].push(row);
+      space-=row.height;
     }
-    finish();
+    if (blocks.length*strips.length>1000) throw new Error('Export up to 1,000 PDF pages.');
+    if (options.across) {
+      for (const rows of blocks) for (const strip of strips) pageFor(strip,rows);
+    } else {
+      for (const strip of strips) for (const rows of blocks) pageFor(strip,rows);
+    }
   }
   for (const page of pending) {
     stream=page.stream;
