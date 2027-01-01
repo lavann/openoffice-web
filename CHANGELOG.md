@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- Check cached Calc files offline and detect incomplete copies before launching the editor from setup.
 - [Choose toolbar groups](calc/README.md#choose-toolbar-groups) from View and restore hidden groups without changing the spreadsheet.
 - [AutoFill weekday and month names](calc/README.md#fill-weekday-and-month-names) from a single English starting label.
 - [Fill calendar dates](calc/README.md#calendar-series) by day, weekday, month or year, including month ends and leap days.

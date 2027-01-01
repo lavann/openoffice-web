@@ -7,6 +7,7 @@ const launch = document.getElementById('launch');
 const clear = document.getElementById('clear');
 const install = document.getElementById('install');
 const instructions = document.getElementById('instructions');
+const verify = document.getElementById('verify');
 let promptEvent;
 
 window.addEventListener('beforeinstallprompt', event => {
@@ -31,24 +32,24 @@ async function registration() {
   return active?.scope === scope ? active : null;
 }
 
-function state(worker) {
+function state(worker, repair = false) {
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
     const timeout = setTimeout(() => {
       channel.port1.close();
       reject(new Error('No offline response'));
-    }, 10000);
+    }, repair ? 60000 : 10000);
     channel.port1.onmessage = event => {
       clearTimeout(timeout);
       channel.port1.close();
       resolve(event.data);
     };
-    worker.postMessage('calc-offline-state', [channel.port2]);
+    worker.postMessage(repair ? 'calc-offline-repair' : 'calc-offline-state', [channel.port2]);
   });
 }
 
 function render(ready, message) {
-  launch.hidden = instructions.hidden = !ready;
+  launch.hidden = instructions.hidden = verify.hidden = !ready;
   install.hidden = !ready || !promptEvent;
   button.hidden = ready;
   statusLine.textContent = message;
@@ -71,7 +72,7 @@ async function inspect(message) {
       return;
     }
   }
-  render(false, message || (reg ? 'Some app files are missing. Reconnect and enable offline access again.' :
+  render(false, message || (reg ? 'Some app files are missing or damaged. Reconnect and enable offline access again.' :
     'Offline access is off on this device.'));
 }
 
@@ -89,7 +90,7 @@ function activated(worker) {
 }
 
 async function run(action) {
-  button.disabled = clear.disabled = true;
+  button.disabled = clear.disabled = verify.disabled = true;
   try {
     await action();
   } catch (error) {
@@ -99,14 +100,20 @@ async function run(action) {
     }
     render(false, 'Offline access could not be verified. Check the connection and available storage, then try again.');
   } finally {
-    button.disabled = clear.disabled = false;
+    button.disabled = clear.disabled = verify.disabled = false;
   }
 }
 
+verify.onclick = () => run(async () => {
+  statusLine.textContent = 'Checking offline files…';
+  launch.hidden = true;
+  await inspect();
+  if (!launch.hidden) statusLine.textContent = 'Ready offline. All app files checked on this device.';
+  else button.focus();
+});
+
 button.onclick = () => run(async () => {
   statusLine.textContent = 'Preparing Calc for offline use…';
-  const prior = await registration();
-  if (prior?.active && !(await state(prior.active)).ready) await prior.unregister();
   let reg;
   try {
     reg = await navigator.serviceWorker.register('./worker.js', { scope, updateViaCache:'none' });
@@ -120,6 +127,10 @@ button.onclick = () => run(async () => {
   const worker = reg.installing || reg.waiting || reg.active;
   if (!worker) throw new Error('No worker');
   await activated(worker);
+  if (!(await state(worker)).ready && !(await state(worker, true)).ready) {
+    render(false, 'Could not restore the offline files. Check your connection and try again.');
+    return;
+  }
   await inspect();
 });
 
