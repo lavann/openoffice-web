@@ -12,19 +12,27 @@
   <button type="button" class="tool-scroll" id="previousTools" aria-label="Previous tool groups" aria-controls="toolStrip" hidden>‹</button>
   <div id="toolStrip">
     <strong id="brand">Calc</strong>
+    <div class="tool-card" role="group" aria-labelledby="fileTools">
+      <span class="tool-label" id="fileTools">File</span>
+      <div class="tool-row">
+        <button id="new" type="button">New</button>
+        <button id="open" type="button">Open&hellip;</button>
+        <button id="save" type="button">Save</button>
+      </div>
+      <div class="tool-row">
+        <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
+        <button id="closeFile" type="button" aria-haspopup="dialog">Close…</button>
+      </div>
+    </div>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
         <button type="button" id="recover" title="Browse local recovery copies">Recovery…</button>
         <button type="button" id="templateCopy" title="Download spreadsheet template (.ots)" aria-label="Download spreadsheet template (.ots)"><span>Template</span><span>OTS</span></button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
-        <button id="new" type="button">New</button>
-        <button id="open" type="button">Open&hellip;</button>
-        <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
         <button id="documentProperties" type="button" aria-haspopup="dialog">Properties…</button>
         <button id="findCells" type="button" title="Find and replace (Ctrl+F). Repeat the last search (Ctrl+Shift+F)">Find</button>
         <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
-        <button id="save" type="button">Save</button>
       </div>
       <div class="tool-row">
         <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
@@ -531,6 +539,16 @@
     <footer><button id="databaseCancel" type="button">Cancel</button>
       <button id="databaseApply" type="submit" class="primary">Define</button></footer>
   </form>
+</dialog>
+<dialog class="author" id="closeDialog" aria-labelledby="closeTitle" aria-describedby="closeNote">
+  <h2 id="closeTitle">Close workbook?</h2>
+  <p id="closeNote"></p>
+  <p role="status" id="closeStatus"></p>
+  <footer>
+    <button type="button" id="closeCancel" autofocus>Keep open</button>
+    <button type="button" id="closeSave">Save and close</button>
+    <button type="button" id="closeDiscard">Discard changes and close</button>
+  </footer>
 </dialog>
 <dialog class="author" id="reloadDialog" aria-labelledby="reloadTitle" aria-describedby="reloadSource reloadWarning">
   <form id="reloadForm">

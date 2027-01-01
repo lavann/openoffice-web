@@ -769,6 +769,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #autoForm #autoKeep { width:auto; }
 #autoValues { height:auto; }
 #autoValues option { padding:4px; }
+#closeDialog { width:min(31rem,94vw); overflow-wrap:anywhere; }
+#closeDialog footer { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
+#closeDiscard { color:#933329; }
+#closeStatus:empty { display:none; }
 #reloadDialog { width:min(25rem,94vw); overflow-wrap:anywhere; }
 #propertiesDialog { width:min(32rem,94vw); }
 #propertiesForm label { display:grid; gap:3px; margin-block:9px; }

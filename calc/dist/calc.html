@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-gNCjs9yMZ0gkzGfTLR8h5nZJRAsUe//CPOmrkf3mupI=' 'wasm-unsafe-eval'; style-src 'sha256-DHv+bkL3HtVBfdbyi33KNgkAyJZ51lSno0qqizIm9Ok='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-9YIKmvFb+E6nRDrfWRh5GwcokQtnYoLAgsmbUYuPPKw=' 'wasm-unsafe-eval'; style-src 'sha256-In2tGIVGcPE7brFtL9oPWIiAAMs+eIF2YXwuk41iCCY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -776,6 +776,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #autoForm #autoKeep { width:auto; }
 #autoValues { height:auto; }
 #autoValues option { padding:4px; }
+#closeDialog { width:min(31rem,94vw); overflow-wrap:anywhere; }
+#closeDialog footer { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
+#closeDiscard { color:#933329; }
+#closeStatus:empty { display:none; }
 #reloadDialog { width:min(25rem,94vw); overflow-wrap:anywhere; }
 #propertiesDialog { width:min(32rem,94vw); }
 #propertiesForm label { display:grid; gap:3px; margin-block:9px; }
@@ -935,19 +939,27 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <button type="button" class="tool-scroll" id="previousTools" aria-label="Previous tool groups" aria-controls="toolStrip" hidden>‹</button>
   <div id="toolStrip">
     <strong id="brand">Calc</strong>
+    <div class="tool-card" role="group" aria-labelledby="fileTools">
+      <span class="tool-label" id="fileTools">File</span>
+      <div class="tool-row">
+        <button id="new" type="button">New</button>
+        <button id="open" type="button">Open&hellip;</button>
+        <button id="save" type="button">Save</button>
+      </div>
+      <div class="tool-row">
+        <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
+        <button id="closeFile" type="button" aria-haspopup="dialog">Close…</button>
+      </div>
+    </div>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
         <button type="button" id="recover" title="Browse local recovery copies">Recovery…</button>
         <button type="button" id="templateCopy" title="Download spreadsheet template (.ots)" aria-label="Download spreadsheet template (.ots)"><span>Template</span><span>OTS</span></button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
-        <button id="new" type="button">New</button>
-        <button id="open" type="button">Open&hellip;</button>
-        <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
         <button id="documentProperties" type="button" aria-haspopup="dialog">Properties…</button>
         <button id="findCells" type="button" title="Find and replace (Ctrl+F). Repeat the last search (Ctrl+Shift+F)">Find</button>
         <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
-        <button id="save" type="button">Save</button>
       </div>
       <div class="tool-row">
         <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
@@ -1454,6 +1466,16 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <footer><button id="databaseCancel" type="button">Cancel</button>
       <button id="databaseApply" type="submit" class="primary">Define</button></footer>
   </form>
+</dialog>
+<dialog class="author" id="closeDialog" aria-labelledby="closeTitle" aria-describedby="closeNote">
+  <h2 id="closeTitle">Close workbook?</h2>
+  <p id="closeNote"></p>
+  <p role="status" id="closeStatus"></p>
+  <footer>
+    <button type="button" id="closeCancel" autofocus>Keep open</button>
+    <button type="button" id="closeSave">Save and close</button>
+    <button type="button" id="closeDiscard">Discard changes and close</button>
+  </footer>
 </dialog>
 <dialog class="author" id="reloadDialog" aria-labelledby="reloadTitle" aria-describedby="reloadSource reloadWarning">
   <form id="reloadForm">
@@ -10602,6 +10624,58 @@ function calcPreviewPdf(container, options={}) {
     await show();
   }
 
+  // Closing ends only this tab's current document. Stored recovery copies
+  // and files already written to disk are independent of that document.
+  $('closeFile').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    if (version!==documentVersion || editing) return;
+    const dialog=$('closeDialog'), status=$('closeStatus');
+    const keep=$('closeCancel'), saveCopy=$('closeSave'), discard=$('closeDiscard');
+    const picker=!!window.showSaveFilePicker;
+    $('closeNote').textContent='Closing '+fileName+' clears the workbook and undo history in this tab.'+
+      (recoveryKey?' Existing recovery copies stay on this device.':'');
+    status.textContent='';
+    saveCopy.textContent=picker?'Save and close':'Download a copy';
+    let busy=false;
+    function busyState(value) {
+      busy=value;
+      keep.disabled=saveCopy.disabled=discard.disabled=busy;
+    }
+    busyState(false);
+    dialog.oncancel=event=>{if (busy) event.preventDefault();};
+    keep.onclick=()=>dialog.close();
+    async function closeCurrent() {
+      if (version!==documentVersion || !dialog.open) return;
+      dialog.close();
+      await replaceDocument(async current=>{
+        await call('wb_new');
+        if (current!==documentVersion) return;
+        display=null;
+        await reset('Untitled.ods');
+        say('Workbook closed. New workbook ready.');
+      });
+    }
+    discard.onclick=closeCurrent;
+    saveCopy.onclick=async()=>{
+      if (busy || version!==documentVersion || !dialog.open) return;
+      busyState(true);
+      try {
+        const result=await save();
+        if (version!==documentVersion || !dialog.open) return;
+        if (result==='saved') await closeCurrent();
+        else status.textContent=result==='download'?
+          'Check the downloaded copy before closing. The workbook is still open.':
+          'Save cancelled or unsuccessful. The workbook is still open.';
+      } finally {
+        busyState(false);
+        if (dialog.open) keep.focus();
+      }
+    };
+    dialog.showModal();
+    keep.focus();
+  };
+
   $('reloadCancel').onclick=()=>$('reloadDialog').close();
   $('reloadFile').onclick=async()=>{
     const source=reloadSource, initial=documentVersion;
@@ -10889,6 +10963,7 @@ function calcPreviewPdf(container, options={}) {
         if (typeof destination.getFile==='function') rememberSource(null,destination);
         else rememberSource(new File([data],fileName,{type:MIME}),null,true);
         say(`Saved ${fileName} (${int(data.length)} bytes) to this computer.${kept}`);
+        return 'saved';
       } else {
         const a = document.createElement('a');
         const copy=new File([data],fileName,{type:MIME});
@@ -10898,6 +10973,7 @@ function calcPreviewPdf(container, options={}) {
         rememberSource(copy,null,true);
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
         say(`${fileName} (${int(data.length)} bytes) was handed to the browser's downloads.${kept}`);
+        return 'download';
       }
     } catch (e) {
       if (version===documentVersion && e.name !== 'AbortError') { fileHandle = null; say('Not saved: ' + e.message, true); }

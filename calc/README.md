@@ -19,9 +19,19 @@ a separate .ods document, including the correct document type in the
 package and manifest. Use Template to export another .ots copy. There
 is no managed template library.
 
+## Close the current workbook
+
+Choose **File → Close**. **Keep open** is selected by default. If
+your browser supports direct file saving, **Save and close** closes the
+workbook only after a successful write. With **Download a copy**, check
+the download before choosing **Discard changes and close**.
+
+Closing opens an empty workbook in the same tab and clears its undo
+history. Previously saved files and local recovery copies remain available.
+
 ## Reload a local workbook
 
-Choose **Workbook → Reload** to discard unsaved changes and return
+Choose **File → Reload** to discard unsaved changes and return
 to the opened file. Cancel keeps the workbook and its history. Reload
 clears undo and redo after a successful open.
 

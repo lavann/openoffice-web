@@ -4663,6 +4663,58 @@
     await show();
   }
 
+  // Closing ends only this tab's current document. Stored recovery copies
+  // and files already written to disk are independent of that document.
+  $('closeFile').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    if (version!==documentVersion || editing) return;
+    const dialog=$('closeDialog'), status=$('closeStatus');
+    const keep=$('closeCancel'), saveCopy=$('closeSave'), discard=$('closeDiscard');
+    const picker=!!window.showSaveFilePicker;
+    $('closeNote').textContent='Closing '+fileName+' clears the workbook and undo history in this tab.'+
+      (recoveryKey?' Existing recovery copies stay on this device.':'');
+    status.textContent='';
+    saveCopy.textContent=picker?'Save and close':'Download a copy';
+    let busy=false;
+    function busyState(value) {
+      busy=value;
+      keep.disabled=saveCopy.disabled=discard.disabled=busy;
+    }
+    busyState(false);
+    dialog.oncancel=event=>{if (busy) event.preventDefault();};
+    keep.onclick=()=>dialog.close();
+    async function closeCurrent() {
+      if (version!==documentVersion || !dialog.open) return;
+      dialog.close();
+      await replaceDocument(async current=>{
+        await call('wb_new');
+        if (current!==documentVersion) return;
+        display=null;
+        await reset('Untitled.ods');
+        say('Workbook closed. New workbook ready.');
+      });
+    }
+    discard.onclick=closeCurrent;
+    saveCopy.onclick=async()=>{
+      if (busy || version!==documentVersion || !dialog.open) return;
+      busyState(true);
+      try {
+        const result=await save();
+        if (version!==documentVersion || !dialog.open) return;
+        if (result==='saved') await closeCurrent();
+        else status.textContent=result==='download'?
+          'Check the downloaded copy before closing. The workbook is still open.':
+          'Save cancelled or unsuccessful. The workbook is still open.';
+      } finally {
+        busyState(false);
+        if (dialog.open) keep.focus();
+      }
+    };
+    dialog.showModal();
+    keep.focus();
+  };
+
   $('reloadCancel').onclick=()=>$('reloadDialog').close();
   $('reloadFile').onclick=async()=>{
     const source=reloadSource, initial=documentVersion;
@@ -4950,6 +5002,7 @@
         if (typeof destination.getFile==='function') rememberSource(null,destination);
         else rememberSource(new File([data],fileName,{type:MIME}),null,true);
         say(`Saved ${fileName} (${int(data.length)} bytes) to this computer.${kept}`);
+        return 'saved';
       } else {
         const a = document.createElement('a');
         const copy=new File([data],fileName,{type:MIME});
@@ -4959,6 +5012,7 @@
         rememberSource(copy,null,true);
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
         say(`${fileName} (${int(data.length)} bytes) was handed to the browser's downloads.${kept}`);
+        return 'download';
       }
     } catch (e) {
       if (version===documentVersion && e.name !== 'AbortError') { fileHandle = null; say('Not saved: ' + e.message, true); }
