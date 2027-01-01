@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { standaloneCalc } from '../calc/standalone.mjs';
 import { calcPage, calcScript, calcStyle } from '../calc/web-assets.mjs';
 
 const [directory, wasmFile = new URL('../calc/web/calc.wasm', import.meta.url)] = process.argv.slice(2);
@@ -60,6 +61,31 @@ const csp = [
 writeFileSync(join(calc, 'index.html'), calcPage(csp,
   `<link rel="stylesheet" href="${styleName}">`,
   `<script src="${scriptName}" defer></script>`));
+
+// The optional installation is deliberately isolated from regular Calc and Writer.
+// Reuse the standalone editor so an already open document never needs new assets.
+const offline = join(calc, 'offline');
+cpSync(new URL('./offline/', import.meta.url), offline, { recursive: true });
+const offlinePage = standaloneCalc(wasm)
+  .replace("default-src 'none';", "default-src 'none'; manifest-src 'self';")
+  .replace('<strong id="brand">Calc</strong>',
+    '<a id="brand" href="./" target="_blank" rel="noopener" title="Manage offline access in a new tab">Calc</a>')
+  .replace('<title>Calc</title>', '<title>Hart Office Calc</title>\n' +
+    '<meta name="theme-color" content="#153d32">\n<link rel="manifest" href="manifest.json">');
+writeFileSync(join(offline, 'calc.html'), offlinePage);
+const names = ['index.html', 'setup.css', 'setup.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'calc.html'];
+const files = Object.fromEntries(names.map(name => [
+  name, 'sha256-' + createHash('sha256').update(readFileSync(join(offline, name))).digest('base64'),
+]));
+const worker = readFileSync(new URL('./calc-worker.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+const release = sha256(JSON.stringify(files) + worker);
+writeFileSync(join(offline, 'worker.js'), [
+  "'use strict';",
+  "const PREFIX = 'hart-office-calc-offline-v1-';",
+  'const RELEASE = ' + JSON.stringify(release) + ';',
+  'const FILES = ' + JSON.stringify(files, null, 2) + ';',
+  worker,
+].join('\n'));
 
 console.log(`Image context: ${output}`);
 console.log(`Calc Wasm SHA-256: ${sha256(wasm)}`);

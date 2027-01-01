@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; manifest-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153d32">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="setup.css">
+  <title>Offline Calc | Hart Office</title>
+  <script defer src="setup.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="icon-192.png" width="52" height="52" alt="">Hart Office</header>
+    <h1>Use Calc offline</h1>
+    <p>Open, edit and save spreadsheets even without a connection. Enable offline access once in this browser.</p>
+    <section aria-label="Offline access">
+      <p id="status" role="status">Checking this device…</p>
+      <div class="actions">
+        <button type="button" id="enable" disabled>Enable offline access</button>
+        <a id="launch" href="calc.html" hidden>Open offline Calc</a>
+        <button type="button" id="install" hidden>Install Calc</button>
+      </div>
+      <p id="instructions" hidden>Bookmark this page or use your browser’s installation menu if available. Test an offline launch on this device before travelling.</p>
+    </section>
+    <h2>What stays on this device?</h2>
+    <p>This downloads about 6 MB of app files, including the calculation engine. Save your own workbook separately. Local recovery is a separate option in Calc.</p>
+    <p>Browsers can clear offline files to free space. Revisit this page while online to restore access.</p>
+    <footer>
+      <a href="../">Open regular Calc</a>
+      <button type="button" id="clear" hidden>Remove offline app files</button>
+    </footer>
+    <noscript>JavaScript is required to prepare and run Calc.</noscript>
+  </main>
+</body>
+</html>

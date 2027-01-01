@@ -2167,6 +2167,20 @@ between available inputs. To reverse the choice, unprotect the worksheet,
 select the range and choose **Lock cells**. Clearing formatting also
 resets an editable cell to locked. Save as ODS to keep the settings.
 
+## Use Calc offline
+
+1. Open [Use offline](https://office.harten.io/apps/calc/offline/) while connected.
+2. Choose **Enable offline access** and wait for **Ready offline**.
+3. Bookmark the setup page or use the browser's install option if offered.
+   Choose **Open offline Calc**. Open your workbook from the device.
+4. Save an ODS copy. The app cache does not store workbook edits.
+
+In the offline editor, the **Calc** link opens the setup page in another tab.
+Offline access applies to this browser and device. The setup page can
+remove the app files without deleting saved workbooks or recovery copies.
+If the browser clears its cache, reconnect and enable offline access again.
+The standalone Calc HTML file also remains available without installation.
+
 ## Keep edits when switching workbooks
 
 New, Open, dropping a file, importing text and building demo data can
