@@ -23,6 +23,7 @@
       <div class="tool-row">
         <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
         <button id="openReadOnly" type="button" title="Inspect an ODS, OTS or XLSX file without editing">Open read-only…</button>
+        <button id="versions" type="button" aria-haspopup="dialog">Versions…</button>
         <button id="recentFiles" type="button" aria-haspopup="dialog">Recent…</button>
         <button id="closeFile" type="button" aria-haspopup="dialog">Close…</button>
       </div>
@@ -638,6 +639,15 @@
   <p>Check the inputs before saving. Recalculate all refreshes the entire workbook, including changing values. Save separately to keep those results.</p>
   <footer><button id="resultDone" type="button" autofocus>Close</button>
     <button id="resultRecalc" type="button" class="primary">Recalculate all</button></footer>
+</dialog>
+<dialog id="versionsDialog" class="author" aria-labelledby="versionsTitle">
+  <h2 id="versionsTitle">Stored versions</h2>
+  <p>Earlier versions inside the original ODS file. Opening one replaces the current view with a read-only workbook.</p>
+  <select id="versionsList" aria-label="Stored versions" size="6"></select>
+  <p id="versionDetails"></p>
+  <p id="versionsNote" role="status"></p>
+  <footer><button type="button" id="versionsClose">Close</button>
+    <button type="button" id="versionOpen" class="primary">Open read-only</button></footer>
 </dialog>
 <dialog class="author" id="recentDialog" aria-labelledby="recentTitle">
   <h2 id="recentTitle">Recent workbooks</h2>

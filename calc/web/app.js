@@ -59,7 +59,7 @@
   // File viewing is independent of the locks and permissions stored in a sheet.
   // Keep this a read list so new write commands do not become available by default.
   const viewCommands = new Set([
-    'wb_info','wb_revision','wb_display_xml','wb_input','wb_screen','wb_analysis_screen',
+    'wb_info','wb_revision','wb_display_xml','wb_version_part','wb_input','wb_screen','wb_analysis_screen',
     'wb_view_formulas','wb_chart_xml','wb_picture','wb_chart_preview','wb_navigation_notes',
     'wb_formula_links','wb_error_links','wb_trace_levels','wb_opening_results',
     'wb_validation_formula','wb_style_formulas','wb_check_literal_members','wb_check_range_members',
@@ -4764,6 +4764,98 @@
   $('stopRecovery').onclick=()=>{ stopRecovery();showCopies(); };
   $('recoveryClose').onclick=()=>recoveryDialog.close();
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
+
+  // Inspect only the source package, without changing the open workbook.
+  const versionsDialog=$('versionsDialog'), versionsList=$('versionsList');
+  let versionRequest=0;
+  const versionNamespace='http://openoffice.org/2001/versions-list';
+  function readVersions(bytes) {
+    const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    if (/<!(DOCTYPE|ENTITY)/i.test(xml)) throw new Error('Unsupported declarations in the version list.');
+    const parsed=new DOMParser().parseFromString(xml,'application/xml');
+    const root=parsed.documentElement;
+    if (root.localName!=='version-list' || root.namespaceURI!==versionNamespace ||
+        parsed.querySelector('parsererror')) throw new Error('This version list cannot be read.');
+    const rows=[],seen=new Set();
+    for (const node of root.children) {
+      if (node.namespaceURI!==versionNamespace || node.localName!=='version-entry') continue;
+      if (rows.length>=1000) throw new Error('This file has more than 1,000 versions.');
+      const attr=name=>node.getAttributeNS(versionNamespace,name) || '';
+      const title=attr('title');
+      const match=/^Version([1-9][0-9]{0,9})$/.exec(title);
+      if (!match || Number(match[1])>4294967295 || seen.has(title))
+        throw new Error('This version list contains an unsupported or repeated identifier.');
+      seen.add(title);
+      rows.push({title,number:Number(match[1]),comment:attr('comment'),creator:attr('creator'),
+        date:node.getAttributeNS('http://purl.org/dc/elements/1.1/','date-time') || ''});
+    }
+    return rows.reverse();
+  }
+  $('versions').onclick=async()=>{
+    await finishEdit();
+    if (editing || !info || versionsDialog.open) return;
+    const notice=$('versionsNote'), details=$('versionDetails'), open=$('versionOpen');
+    const version=documentVersion, request=++versionRequest;
+    const current=()=>versionsDialog.open && version===documentVersion && request===versionRequest;
+    versionsList.replaceChildren();
+    versionsList.disabled=open.disabled=true;
+    details.textContent='';
+    notice.textContent='Reading the version list…';
+    versionsDialog.showModal();
+    try {
+      const reply=await call('wb_version_part',0);
+      if (!current()) return;
+      if (!reply.result) { notice.textContent=reply.text;return; }
+      const rows=readVersions(reply.bytes);
+      if (!rows.length) { notice.textContent='No stored versions in this workbook.';return; }
+      for (const entry of rows) {
+        const label=[entry.title,entry.date.replace('T',' '),entry.creator].filter(Boolean).join(' · ');
+        versionsList.add(new Option(label,String(entry.number)));
+      }
+      const describe=()=>{
+        const entry=rows[versionsList.selectedIndex];
+        details.textContent=entry?.comment || 'No comment.';
+        notice.textContent=rows.length+(rows.length===1?' stored version.':' stored versions.');
+        open.disabled=!entry;
+      };
+      versionsList.disabled=false;
+      versionsList.selectedIndex=0;
+      versionsList.onchange=describe;
+      describe();
+      versionsList.focus();
+      open.onclick=async()=>{
+        const selected=rows[versionsList.selectedIndex];
+        if (!current() || !selected || open.disabled) return;
+        versionsList.disabled=open.disabled=true;
+        notice.textContent='Opening '+selected.title+'…';
+        try {
+          const part=await call('wb_version_part',selected.number);
+          if (!current()) return;
+          if (!part.result) { notice.textContent=part.text;return; }
+          const name=fileName.replace(/\.ods$/i,'')+'-'+selected.title+'.ods';
+          const file=new File([part.bytes],name,{type:MIME});
+          versionsDialog.close();
+          if (!await allowReplacement('Opening '+name+' read-only') || version!==documentVersion) return;
+          await replaceDocument(next=>loadFile(file,next,true));
+        } catch (error) {
+          if (current()) notice.textContent=error.message;
+        } finally {
+          if (current()) versionsList.disabled=open.disabled=false;
+        }
+      };
+    } catch (error) {
+      if (current()) notice.textContent=error.message;
+    }
+  };
+  $('versionsClose').onclick=()=>versionsDialog.close();
+  versionsDialog.onclose=()=>{
+    if (versionsDialog.open) return;
+    versionRequest++;
+    versionsList.onchange=$('versionOpen').onclick=null;
+    versionsList.replaceChildren();
+    $('versionDetails').textContent='';
+    if (!document.querySelector('dialog[open]') && !editing && document.activeElement!==nameBox) scroller.focus();
+  };
 
   // File references live only in this tab. Never retain a writable handle
   // or opt the user in when a recovery copy is restored.

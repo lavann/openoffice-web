@@ -993,6 +993,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #detailRows th[scope=row] button { min-width:3.2em; padding:3px 7px; }
 #detailRows th { background:#e5f1eb; position:sticky; top:0; }
 
+#versionsList { width: 100%; }
+#versionDetails { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 #recoveryList { padding: 0; list-style: none; }
 #recoveryList li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block: 8px; border-top: 1px solid #dce6e0; }
 #recoveryList li span { flex: 1 1 200px; overflow-wrap: anywhere; }

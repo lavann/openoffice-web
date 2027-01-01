@@ -2910,6 +2910,69 @@ pub unsafe extern "C" fn wb_replace_matrix(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32
     }))
 }
 
+// VersionList.xml is an optional OpenOffice file history. Accept only a
+// positive numeric identifier, never an arbitrary archive path from XML.
+fn version_part(package: &[u8], number: u32) -> Result<Vec<u8>, String> {
+    let outer = zip::Zip::open(package)?;
+    if number == 0 {
+        return outer.read("VersionList.xml", 1 << 20)?
+            .ok_or_else(|| "No stored versions in this workbook.".to_string());
+    }
+    let path = format!("Versions/Version{number}");
+    let bytes = outer.read(&path, 64 << 20)?
+        .ok_or_else(|| "This version is missing from the workbook.".to_string())?;
+    let inner = zip::Zip::open(&bytes)?;
+    if inner.read("mimetype", 128)?.as_deref() != Some(b"application/vnd.oasis.opendocument.spreadsheet") ||
+        !inner.names().any(|name| name == "content.xml")
+    {
+        return Err("This version is not an ODS workbook.".to_string());
+    }
+    Ok(bytes)
+}
+
+#[no_mangle]
+pub extern "C" fn wb_version_part(number: u32) -> i32 {
+    save_result(ORIGINAL.with(|slot| {
+        let file = slot.borrow();
+        let original = file.as_ref().ok_or("Open a workbook with stored versions first.")?;
+        version_part(&original.package, number)
+    }))
+}
+
+#[cfg(test)]
+mod stored_version_tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_explicitly_selected_and_returned_unchanged() {
+        let old = zip::write(&[
+            ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet", true),
+            ("content.xml", b"<old/>", false),
+        ]);
+        let book = zip::write(&[
+            ("VersionList.xml", b"<index/>", false),
+            ("Versions/Version13", &old, false),
+            ("Versions/Version2", b"incomplete", true),
+            ("Versions/Version0", b"shadow", true),
+        ]);
+        assert_eq!(version_part(&book, 0).unwrap(), b"<index/>");
+        assert_eq!(version_part(&book, 13).unwrap(), old);
+        for n in [1, 2, 3, u32::MAX] {
+            assert!(version_part(&book, n).is_err());
+        }
+    }
+
+    #[test]
+    fn reject_non_spreadsheets_and_oversized_history() {
+        let other = zip::write(&[("mimetype", b"text/plain", true), ("content.xml", b"data", true)]);
+        let large = vec![b'x'; (1 << 20) + 1];
+        let book = zip::write(&[("VersionList.xml", &large, false), ("Versions/Version1", &other, true)]);
+        assert!(version_part(&book, 0).is_err());
+        assert!(version_part(&book, 1).is_err());
+        assert!(version_part(&other, 0).is_err());
+    }
+}
+
 /// Returns an XML stream used for display. Reuse the same package reader as load and save.
 #[no_mangle]
 pub extern "C" fn wb_display_xml(part: u32) -> i32 {
