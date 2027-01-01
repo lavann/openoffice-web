@@ -57,6 +57,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="formatTools" id="formatCard">
       <div class="format-heading"><span class="tool-label" id="formatTools">Format</span>
+        <button id="autoFormat" type="button" aria-haspopup="dialog" title="AutoFormat a table">AutoFormat…</button>
         <button id="cellStyles" type="button" title="Create and edit shared cell styles">Styles…</button>
         <button id="editRules" type="button" title="Conditional formatting">Conditional formatting…</button></div>
       <div class="tool-row">
@@ -1446,6 +1447,30 @@
     <footer><button type="button" id="stylesClose">Close</button>
       <button id="styleSave">Save style</button>
       <button class="primary" id="styleApply" type="button">Apply to selection</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="tableStyle" aria-labelledby="tableStyleTitle">
+  <form id="tableStyleForm">
+    <h2 id="tableStyleTitle">AutoFormat table <small id="tableStyleArea"></small></h2>
+    <label>Palette <select id="tablePalette">
+      <option value="green">Forest</option>
+      <option value="blue">Ocean</option>
+      <option value="black">Monochrome</option>
+    </select></label>
+    <table id="tableSample" aria-label="Format preview">
+      <tr><th>Region</th><th>Q1</th><th>Q2</th></tr>
+      <tr><td>North</td><td>20</td><td>26</td></tr>
+      <tr><td>South</td><td>18</td><td>24</td></tr>
+      <tr><td>East</td><td>12</td><td>34</td></tr>
+    </table>
+    <fieldset><legend>Format options</legend>
+      <label><input id="tableFirst" type="checkbox" checked> First column as headings</label>
+      <label><input id="tableBands" type="checkbox" checked> Alternate row colours</label>
+      <label><input id="tableEdges" type="checkbox"> Cell borders</label>
+    </fieldset>
+    <p>Applies colours and bold headings. Keeps your data, number formats and column widths.</p>
+    <footer><button id="tableCancel" type="button">Cancel</button>
+      <button type="submit" id="tableApply" class="primary">Apply format</button></footer>
   </form>
 </dialog>
 <dialog id="formatDialog" class="author" aria-labelledby="formatTitle">

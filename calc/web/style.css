@@ -339,6 +339,12 @@ html:fullscreen #bar { display:none; }
 #tabs button.group-tab { background:#d8eee4; color:#124b36; border-color:#6eac93; }
 #tabs button.group-tab.active { background:white; border-top:3px solid #196247; }
 #tabs .group-tab::before { content:'✓ '; }
+#tableStyle { width:min(400px,94vw); }
+#tableStyle fieldset { display:grid; gap:8px; }
+#tableStyle p { margin:12px 0; line-height:1.45; }
+#tableSample { width:100%; border-collapse:collapse; margin:16px 0; }
+#tableSample :is(td,th) { padding:7px; text-align:right; }
+#tableSample :is(td,th):first-child { text-align:left; }
 #helpQuery { width:100%; box-sizing:border-box; margin-top:5px; }
 #helpCount { margin:10px 0 6px; font-size:13px; color:#466052; }
 #helpTopics { overflow:auto; max-height:min(26rem,50dvh); overscroll-behavior:contain; }
@@ -635,8 +641,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 
 .format-heading { display: flex; align-items: center; justify-content: space-between; }
 .cell-heading { grid-column: 1 / -1; }
-#templateCopy, #reviewInvalid, #sizeColumns, #recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
-#templateCopy:hover, #reviewInvalid:hover, #sizeColumns:hover, #recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
+#autoFormat, #calcHelp, #templateCopy, #reviewInvalid, #sizeColumns, #recover, #picture, #cellStyles, #printCells, #editRules, #mergeCells, #shiftCells { flex: none; padding: 0 4px; min-height: 15px; border: 0; line-height: 15px; font-size: 12px; font-weight: 550; background: transparent; color: #196247; }
+#autoFormat:hover, #calcHelp:hover, #templateCopy:hover, #reviewInvalid:hover, #sizeColumns:hover, #recover:hover, #picture:hover, #cellStyles:hover, #printCells:hover, #editRules:hover, #mergeCells:hover, #shiftCells:hover { text-decoration: underline; }
 
 #insertChartDialog { width: min(920px, 96vw); }
 #wizardSteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 18px; }

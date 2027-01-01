@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 156 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 379 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 157 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 378 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -171,7 +171,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Format | Justify wrapped cell text in the grid and save the paragraph alignment. PDF word spacing and complex scripts need separate checks. | `index.html#alignJustify` | `CommonAlignJustified` `JustifyPara` |
 | M | Format | Additional text and paragraph controls | — | `SubScript` `SuperScript` `FontDialog` `ParaLeftToRight` `ParaRightToLeft` `ParagraphDialog` `SpacePara1` `SpacePara15` `SpacePara2` `TextdirectionLeftToRight` `TextdirectionTopToBottom` |
 | P | Format | Repeat rectangular style patterns across matching selections and paint separate targets. Conditional styles remain open. | `index.html#paintFormat` | `FormatPaintbrush` |
-| M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` |
+| P | Format | Preview and apply a table palette with optional first column headings, bands and borders. Limited presets and properties. | `index.html#autoFormat` | `AutoFormat` |
+| M | Format | Design and format transfer | — | `ChooseDesign` `DesignerDialog` |
 | P | Data | Select named database ranges on visible worksheets from Navigator. Unnamed ranges and connected data remain outside this view. | `index.html#navResults` | `SelectDB` |
 | P | Data | Define a named local database rectangle and choose whether it has headings. Updating existing descriptors and import settings remains open. | `index.html#defineDatabase` | `DefineDBName` |
 | P | Data | Pick a value, empty or nonempty from a headed table. Alt+Down on an active header changes the condition. Combine distinct columns with AND. Other combinations open in Analyse. | `index.html#autoFilter` | `DataFilterAutoFilter` |

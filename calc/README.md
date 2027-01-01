@@ -2064,6 +2064,16 @@ indent** change each cell by ten points and switch it to left
 alignment. Indentation stops at zero or 900 points. Undo restores
 the previous settings in one step.
 
+## Format a table
+
+Select at least three rows and three columns including the headings.
+In **Format**, choose **AutoFormat**. Preview Forest, Ocean or Monochrome,
+then choose whether to emphasise the first column, alternate row fills
+and add borders. **Apply format** changes the entire selection in one
+undo step. It preserves formulas, number formats and column widths.
+These are three local palettes. Loading and saving custom AutoFormat
+presets, automatic sizing and the complete desktop gallery remain open.
+
 ## Filter with a criteria range
 
 Select a table with column headings, choose **Analyse**, and expand
