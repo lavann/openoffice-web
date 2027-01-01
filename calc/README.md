@@ -2285,6 +2285,10 @@ The reader accepts a UTF-8 OpenOffice version list up to 1 MiB, at most
 create, compare or delete stored versions. A missing, unreadable or
 unsupported version leaves the current workbook open.
 
+The **Versions** button shows how many entries are listed. A question
+mark means the index could not be read. A listed entry may still have
+missing or damaged content. New workbooks have no count.
+
 **Check the history before sharing a file.** Hart Office can retain
 earlier versions in a saved ODS copy. The [OpenOffice guide](https://wiki.openoffice.org/wiki/Documentation/AOO4_User_Guides/Calc_Guide/Sharing_And_Reviewing_Documents/Saving_Versions)
 describes dropping versions on Save As. The OpenOffice 4.1.17 API

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-TlB1pfv++3OK50pOWfv+VPdaGrzyZiGR70M6vbTJyF0=' 'wasm-unsafe-eval'; style-src 'sha256-dO2NyxcSTeFtcQ36YeVqcsuz94EM0LWrsYIMbTFzw8I='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-qz3Pa5aSSWOEPodObBq9oQSS2orDG3BG52qU+Okf0SY=' 'wasm-unsafe-eval'; style-src 'sha256-dO2NyxcSTeFtcQ36YeVqcsuz94EM0LWrsYIMbTFzw8I='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -11404,6 +11404,26 @@ function calcPreviewPdf(container, options={}) {
   // Inspect only the source package, without changing the open workbook.
   const versionsDialog=$('versionsDialog'), versionsList=$('versionsList');
   let versionRequest=0;
+  let versionNotice='';
+  function showVersionCount(index) {
+    const button=$('versions');
+    versionNotice='';
+    button.textContent='Versions…';
+    button.title='View stored versions or compare selected values';
+    if (!index) return;
+    try {
+      if (!index.result && index.text==='No stored versions in this workbook.') return;
+      if (!index.result) throw new Error(index.text);
+      const count=readVersions(index.bytes).length;
+      if (!count) return;
+      button.textContent='Versions ('+int(count)+')…';
+      versionNotice='Saved copies can include earlier versions. Check the history before sharing.';
+    } catch {
+      button.textContent='Versions (?)…';
+      versionNotice='The version list could not be checked. Earlier content may be present.';
+    }
+    button.title=versionNotice;
+  }
   const versionNamespace='http://openoffice.org/2001/versions-list';
   function readVersions(bytes) {
     const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
@@ -11624,6 +11644,7 @@ function calcPreviewPdf(container, options={}) {
     downloadedRevision=null;
     updateLeaveWarning();
     setReadOnly(viewFile);
+    showVersionCount(null);
     repeatableFormat=null;
     lastSearch = null;
     stopPainting();
@@ -12018,6 +12039,7 @@ function calcPreviewPdf(container, options={}) {
     }
     let loadedDisplay = null;
     const streams = await Promise.all([3, 1, 2].map(part => call('wb_display_xml', part)));
+    const versionIndex=xlsx ? null : await call('wb_version_part',0);
     if (streams[0].text) {
       if (version !== documentVersion) return;
       try {
@@ -12033,6 +12055,7 @@ function calcPreviewPdf(container, options={}) {
     const snapshot=view?new File([data],file.name,{type:file.type,lastModified:file.lastModified}):null;
     await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'),snapshot);
     if (version!==documentVersion) return;
+    showVersionCount(versionIndex);
     rememberSource(snapshot || file);
     const check = info.load || {};
     let note = '';
@@ -12047,6 +12070,7 @@ function calcPreviewPdf(container, options={}) {
     }
     if (/\.ots$/i.test(file.name)) note += ' Save creates a separate ODS workbook.';
     if (xlsx) note += ' Save this working copy as ODS.';
+    if (versionNotice) note+=' '+versionNotice;
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
     return true;
   }
@@ -12281,7 +12305,8 @@ function calcPreviewPdf(container, options={}) {
       say('Not saved: ' + text, true);
       return;
     }
-    const kept = info.fromFile ? ' The formatting and other content of the file you opened were kept.' : '';
+    const kept = versionNotice ? ' '+versionNotice :
+      info.fromFile ? ' The formatting and other content of the file you opened were kept.' : '';
     let slot;
     try {
       if (window.showSaveFilePicker) {
