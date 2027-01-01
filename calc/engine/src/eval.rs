@@ -4866,12 +4866,15 @@ impl<'a> Ctx<'a> {
                 if pos < 1.0 || n < 0.0 {
                     return Err(err::ILLEGAL_ARGUMENT);
                 }
-                let chars: Vec<char> = s.chars().collect();
-                let start = (pos.floor() as usize - 1).min(chars.len());
-                let end = (start + n.floor().min(1e9) as usize).min(chars.len());
-                let mut out: String = chars[..start].iter().collect();
+                let length = s.encode_utf16().count();
+                let start = (pos.floor() as usize).saturating_sub(1).min(length);
+                let end = start + (n.floor() as usize).min(length - start);
+                // Preserve the original pair if a zero-width replacement
+                // inserts nothing between its halves.
+                if start == end && new.is_empty() { return text(s.to_string()); }
+                let mut out = utf16_fragment(&s, 0, start);
                 out.push_str(&new);
-                out.extend(chars[end..].iter());
+                out.push_str(&utf16_fragment(&s, end, length - end));
                 text(out)
             }
             Rept => {

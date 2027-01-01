@@ -9533,3 +9533,22 @@ fn left_right_and_mid_index_utf16_without_emitting_broken_text() {
     let copy=ods::load(&ods::save(&w)).unwrap().wb;
     assert_eq!(show(&copy,"B1"),"a𐐀");
 }
+
+#[test]
+fn replace_uses_the_same_positions_as_find_and_len() {
+    let mut w=Workbook::new();
+    set(&mut w,"A1","a𐐀b");
+    for (expr,want) in [
+        ("=REPLACE(A1;2;2;\"XY\")","aXYb"),
+        ("=REPLACE(A1;FIND(\"b\";A1);1;\"!\")","a𐐀!"),
+        ("=REPLACE(A1;2;LEN(\"𐐀\");\"🙂\")","a🙂b"),
+        ("=REPLACE(A1;4;0;\"c\")","a𐐀cb"),
+        ("=REPLACE(A1;3;0;\"\")","a𐐀b"),
+        ("=REPLACE(A1;2;1;\"x\")","ax�b"),
+        ("=REPLACE(A1;6;2;\"!\")","a𐐀b!"),
+        ("=REPLACE(A1;2;1e20;\"X\")","aX")
+    ] {
+        set(&mut w,"B1",expr);
+        assert_eq!(show(&w,"B1"),want,"{expr}");
+    }
+}

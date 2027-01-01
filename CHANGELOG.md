@@ -17,6 +17,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- Use UTF-16 offsets for REPLACE so positions returned by FIND work after supplementary characters.
 - Slice text in LEFT, RIGHT and MID using the same positions as LEN and FIND.
 - Count FIND and SEARCH positions in UTF-16 units. Empty search text returns a value error.
 - Refresh differing supported [ODS formula results](calc/README.md#check-formula-results-when-opening-and-saving) on save even when the cells were not edited.
