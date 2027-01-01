@@ -2493,6 +2493,8 @@ reserve it for a page reload. **Ctrl+R** remains Fill right in Hart Office.
 ## Inspect worksheet controls
 
 Press **Shift+F1** in the grid or choose **Help → Extended help**.
+In read-only mode the Help button is beside Edit a copy. Search for
+**versions**, **chevron** or **scrollbars** to find the relevant steps.
 Move the pointer over a control or use F6 and Tab to move between
 controls. A stationary pointer leaves the keyboard tip in place when
 the help dialog closes.
