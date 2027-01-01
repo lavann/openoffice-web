@@ -8034,7 +8034,7 @@
     $('printNavigation').hidden=true;
     const selectOnly = $('printScope').value === 'selection';
     $('printSheets').hidden = selectOnly;
-    $('pdfOptions').disabled = $('directPdf').disabled = $('printNow').disabled = true;
+    $('previewWeb').disabled = $('pdfOptions').disabled = $('directPdf').disabled = $('printNow').disabled = true;
     $('printIssue').textContent = '';
     printContent.replaceChildren();
     const sheets = selectOnly ? [sheet] : Array.from($('printSheets').querySelectorAll('input:checked'), el => Number(el.value));
@@ -8114,7 +8114,7 @@
       }
       printContent.append(pages);
       setupPrintNavigation();
-      $('pdfOptions').disabled = $('directPdf').disabled = $('printNow').disabled = false;
+      $('previewWeb').disabled = $('pdfOptions').disabled = $('directPdf').disabled = $('printNow').disabled = false;
     } catch (error) {
       if (request === printRequest) $('printIssue').textContent = error.message;
     }
@@ -8150,6 +8150,91 @@
   $('printCells').onclick = openPrint;
   $('printScope').onchange = $('printSheets').onchange = renderPrint;
   $('printCancel').onclick = () => printDialog.close();
+  const webDialog=$('webPreviewDialog'), webContent=$('webContent');
+  $('previewWeb').onclick=()=>{
+    if (!printDialog.open || $('printNow').disabled || !printContent.children.length) return;
+    const page=document.implementation.createHTMLDocument('Worksheet preview');
+    page.documentElement.lang='en';
+    const make=tag=>page.createElement(tag);
+    const charset=make('meta'), policy=make('meta'), viewport=make('meta');
+    charset.setAttribute('charset','utf-8');
+    policy.httpEquiv='Content-Security-Policy';
+    policy.content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+    viewport.name='viewport';
+    viewport.content='width=device-width,initial-scale=1';
+    page.head.prepend(charset,policy,viewport);
+    const css=make('style');
+    css.textContent='body{font:15px/1.45 sans-serif;color:#20362c;margin:2rem auto;padding:0 1rem;max-width:74rem}'+
+      'nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#155e47}section{overflow-x:auto;margin:2rem 0}'+
+      'h2{font-size:1.1rem}table{border-collapse:collapse;min-width:100%}th,td{padding:6px 10px;min-width:5em;'+
+      'border:1px solid #ccd9d2;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#eaf2ee}';
+    page.head.append(css);
+    const index=make('nav'), title=make('h1');
+    title.textContent='Worksheet preview';
+    index.setAttribute('aria-label','Sections');
+    page.body.append(title,index);
+    // Build a value-only document. Never copy markup or attributes from
+    // workbook content, including hyperlinks, external URLs and raw formulas.
+    for (const source of printContent.children) {
+      const section=make('section'), heading=make('h2'), link=make('a'), table=make('table');
+      const sheetTable=source.querySelector('table');
+      section.id='section-'+(index.children.length+1);
+      link.setAttribute('href','#'+section.id);
+      heading.id=section.id+'-title';
+      link.textContent=heading.textContent=source.querySelector('h3').textContent;
+      table.setAttribute('aria-labelledby',heading.id);
+      index.append(link);
+      section.append(heading,table);
+      page.body.append(section);
+      const titles=Number(sheetTable.dataset.titleColumns || 0);
+      for (const block of sheetTable.children) {
+        if (!['THEAD','TBODY'].includes(block.tagName)) continue;
+        const rows=make(block.localName);
+        table.append(rows);
+        for (const original of block.rows) {
+          const row=rows.insertRow();
+          for (const cell of original.cells) {
+            const scope=block.tagName==='THEAD'?'col':cell.cellIndex<titles?'row':'';
+            const copy=make(scope?'th':'td');
+            if (scope) copy.scope=scope;
+            copy.textContent=cell.textContent;
+            for (const key of ['color','backgroundColor','fontWeight','fontStyle','textAlign'])
+              if (cell.style[key]) copy.style[key]=cell.style[key];
+            row.append(copy);
+          }
+        }
+      }
+    }
+    if (index.children.length<2) index.remove();
+    webContent.replaceChildren(...Array.from(page.body.children).slice(1).map(node=>document.importNode(node,true)));
+    // Do not navigate the application or change its URL when previewing.
+    for (const link of webContent.querySelectorAll('nav a')) link.onclick=event=>{
+      event.preventDefault();
+      const target=webContent.querySelector(link.getAttribute('href'));
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'start'});
+    };
+    $('webDownload').onclick=()=>{
+      const content='<!doctype html>\n'+page.documentElement.outerHTML;
+      const url=URL.createObjectURL(new Blob([content],{type:'text/html;charset=utf-8'}));
+      try {
+        const link=document.createElement('a');
+        link.href=url;
+        link.download=fileName.replace(/\.(ods|ots|xlsx|csv)$/i,'')+'.html';
+        link.click();
+        say('Prepared a local HTML copy.');
+      } finally {setTimeout(()=>URL.revokeObjectURL(url),30000);}
+    };
+    webDialog.showModal();
+    webContent.scrollTop=0;
+    webContent.focus();
+  };
+  $('webBack').onclick=()=>webDialog.close();
+  webDialog.onclose=()=>{
+    webContent.replaceChildren();
+    $('webDownload').onclick=null;
+  };
   function exportPreview(options,button,issue) {
     if (!printDialog.open || $('printNow').disabled || button.disabled) return false;
     button.disabled=true;

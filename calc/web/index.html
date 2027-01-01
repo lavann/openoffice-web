@@ -682,7 +682,14 @@
     <span id="printPosition" role="status"></span>
   </div>
   <div id="printContent"></div>
-  <footer><button type="button" id="printCancel">Close</button><button type="button" id="pdfOptions" aria-haspopup="dialog">PDF options…</button><button type="button" id="directPdf" title="Download as PDF using all the previewed sections">Download PDF</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+  <footer><button type="button" id="printCancel">Close</button><button type="button" id="previewWeb" aria-haspopup="dialog">Web preview…</button><button type="button" id="pdfOptions" aria-haspopup="dialog">PDF options…</button><button type="button" id="directPdf" title="Download as PDF using all the previewed sections">Download PDF</button><button type="button" class="primary" id="printNow">Print…</button></footer>
+</dialog>
+<dialog class="author" id="webPreviewDialog" aria-labelledby="webPreviewHeading">
+  <h2 id="webPreviewHeading">Web page preview</h2>
+  <p>Only the values and basic formatting shown below are included. The HTML copy contains no live formulas or scripts.</p>
+  <div id="webContent" role="region" tabindex="0" aria-label="Web page sections"></div>
+  <footer><button type="button" id="webBack">Back to print preview</button>
+    <button type="button" class="primary" id="webDownload">Download HTML</button></footer>
 </dialog>
 <dialog class="author" id="bandsDialog" aria-labelledby="bandsTitle">
   <form id="bandsForm">
