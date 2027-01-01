@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-L9nKJo7HfQGVFTSvX9x5KC6fPcYqzDQHL1WI+aDQTes=' 'wasm-unsafe-eval'; style-src 'sha256-WfGjYkUoY/z0kyifIIvFUV4cZ94llKqihlS2hTiTXUs='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-D1cS6ewDYSEJ4H1ddsdJgW1zQtG6poxsjfTpz+Dcvnc=' 'wasm-unsafe-eval'; style-src 'sha256-WfGjYkUoY/z0kyifIIvFUV4cZ94llKqihlS2hTiTXUs='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1519,8 +1519,11 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
         <option value="right">Right</option><option value="left">Left</option>
       </select>
     </label>
+    <label>Series type
+      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option></select>
+    </label>
     <label>Start value <input type="number" id="seriesStart" step="any" required></label>
-    <label>Increment <input type="number" id="seriesStep" step="any" value="1" required></label>
+    <label><span id="seriesStepLabel">Increment</span> <input type="number" id="seriesStep" step="any" value="1" required></label>
     <label>End value <input type="number" id="seriesEnd" step="any" placeholder="Optional"></label>
     <p id="seriesPreview" role="status"></p>
     <footer><button type="button" id="seriesCancel">Cancel</button>
@@ -20125,8 +20128,10 @@ function calcPreviewPdf(container, options={}) {
     if (!Number.isFinite(start) || !Number.isFinite(step) || !$('seriesEnd').validity.valid)
       return {error:'Enter a numeric start and increment.'};
     const values=[];
+    const growth=$('seriesType').value==='growth';
+    let n=start;
     for (let i=0;i<count;i++) {
-      const n=start+i*step;
+      if (i) n=growth ? n*step : start+i*step;
       if (i && (step<0 ? n<end : n>end)) break;
       if (!Number.isFinite(n)) return {error:'The series exceeds the numeric limit.'};
       values.push(String(n));
@@ -20134,6 +20139,7 @@ function calcPreviewPdf(container, options={}) {
     return {values};
   }
   function previewSeries() {
+    $('seriesStepLabel').textContent=$('seriesType').value==='growth'?'Multiplier':'Increment';
     const {values,error}=seriesValues();
     $('seriesApply').disabled=!!error;
     const extra=error ? 0 : seriesTarget.count-values.length;
@@ -20161,6 +20167,7 @@ function calcPreviewPdf(container, options={}) {
       option.disabled=vertical!==['up','down'].includes(option.value);
     $('seriesDirection').value=vertical?'down':'right';
     $('seriesStart').value=text.trim() && Number.isFinite(Number(text))?String(Number(text)):'1';
+    $('seriesType').value='linear';
     $('seriesStep').value='1';
     $('seriesEnd').value='';
     previewSeries();

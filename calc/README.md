@@ -879,6 +879,12 @@ are cleared** when the next value passes the limit. Decimal calculations
 can cross the limit by a small rounding difference. Use Undo to restore
 all previous values together. This writes numbers, without linking them.
 
+Choose **Growth** to multiply each term by a constant instead of
+adding the increment. For example, start at 3 with a multiplier of 2
+to fill 3, 6, 12, 24. A negative multiplier alternates signs. As in
+Calc, the sign of the multiplier determines the end check. Leave the
+end blank to fill the selection with a decreasing fractional series.
+
 ## Drag the fill handle
 
 Drag the small blue square at the lower-right corner of a selection to
