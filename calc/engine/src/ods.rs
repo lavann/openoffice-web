@@ -9728,7 +9728,82 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
     save_patched_as(wb, original, false)
 }
 
+// A dedicated export leaves the normal Save path and its source package
+// unchanged. Only the top-level OpenOffice version streams are omitted.
+fn history_member(path: &str) -> Result<bool, String> {
+    if matches!(path, "VersionList.xml" | "Versions/") {
+        return Ok(true);
+    }
+    if let Some(id) = path.strip_prefix("Versions/Version") {
+        if id.parse::<u32>().is_ok_and(|n| n > 0 && n.to_string() == id) {
+            return Ok(true);
+        }
+    }
+    let canonical = path.trim_start_matches("./").trim_start_matches('/');
+    if canonical.eq_ignore_ascii_case("VersionList.xml")
+        || canonical.split(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case("Versions")) {
+        return Err("The version directory contains an unrecognised item. No copy was made.".into());
+    }
+    Ok(false)
+}
+
+fn manifest_without_history(source: &str) -> Result<String, String> {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut reader = Reader::new(source);
+    let mut kept = String::with_capacity(source.len());
+    let mut position = 0;
+    let mut root = false;
+    let mut closed = false;
+    let mut seen = std::collections::HashSet::new();
+    while let Some(event) = reader.next()? {
+        if let Ev::End { name: "manifest:manifest" } = event {
+            closed = true;
+            continue;
+        }
+        let Ev::Start { name, attrs, empty } = event else { continue };
+        if closed { return Err("Unexpected data after the package manifest.".into()); }
+        if !root {
+            if name != "manifest:manifest" || empty {
+                return Err("The package manifest is not supported for this export.".into());
+            }
+            root = true;
+            continue;
+        }
+        if name.rsplit(':').next() != Some("file-entry") { continue; }
+        let path = xml::attr(attrs, "manifest:full-path")
+            .ok_or("An entry in the package manifest has no supported path.")?;
+        if !history_member(&path)? { continue; }
+        if !seen.insert(path.into_owned()) {
+            return Err("A version appears twice in the package manifest.".into());
+        }
+        // Use the tag's own offset. The XML reader skips comments and instructions.
+        let start = name.as_ptr() as usize - source.as_ptr() as usize - 1;
+        kept.push_str(&source[position..start]);
+        if !empty {
+            loop {
+                match reader.next()? {
+                    Some(Ev::Text(text)) if text.trim().is_empty() => continue,
+                    Some(Ev::End { name: end }) if end == name => break,
+                    _ => return Err("Unexpected data in a version manifest entry.".into()),
+                }
+            }
+        }
+        position = reader.pos();
+    }
+    if !root || !closed { return Err("The package manifest is incomplete.".into()); }
+    kept.push_str(&source[position..]);
+    Ok(kept)
+}
+
+pub(crate) fn save_current_only(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, String> {
+    save_package(wb, original, false, true)
+}
+
 pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -> Result<Vec<u8>, String> {
+    save_package(wb, original, template, false)
+}
+
+fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_history: bool) -> Result<Vec<u8>, String> {
     let moved = wb.structure_changed();
     if moved && wb.unreadable_formulas() > 0 {
         // Their references cannot be updated, so the saved file would calculate wrongly.
@@ -9739,6 +9814,14 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
         ));
     }
     let pkg = zip::Zip::open(&original.package).map_err(|e| format!("The original file can no longer be read: {}.", e))?;
+    if omit_history {
+        if !pkg.names().any(|n| n == "META-INF/manifest.xml") {
+            return Err("The package manifest is missing. No copy was made.".into());
+        }
+        if pkg.names().any(|n| n.starts_with("META-INF/") && n.ends_with("signatures.xml")) {
+            return Err("This export does not support signed spreadsheets.".into());
+        }
+    }
     let content = pkg.read("content.xml", MAX_XML)?.ok_or("The original file has no content.xml.")?;
     let xml = std::str::from_utf8(&content).map_err(|_| "The original content is not valid UTF-8.")?;
     let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
@@ -9811,6 +9894,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     }
     for name in pkg.names() {
         if converting && name == "mimetype" { continue; }
+        if omit_history && history_member(name)? { continue; }
         let data = match name {
             "meta.xml" => {
                 let bytes=saved_metadata(pkg.read(name,MAX_XML)?.unwrap_or_default(),wb.openoffice_417)?;
@@ -9841,10 +9925,11 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
                 }
             }
             "content.xml" => patched.take().unwrap_or_default(),
-            "META-INF/manifest.xml" if converting || !charts.is_empty() || !wb.pictures.is_empty() || new_view.is_some() || new_meta => {
+            "META-INF/manifest.xml" if omit_history || converting || !charts.is_empty() || !wb.pictures.is_empty() || new_view.is_some() || new_meta => {
                 let bytes = pkg.read(name, MAX_XML)?.unwrap_or_default();
                 let manifest = std::str::from_utf8(&bytes).map_err(|_| "The manifest is not valid UTF-8.")?;
                 let mut xml = add_chart_manifest(manifest, &charts)?;
+                if omit_history { xml = manifest_without_history(&xml)?; }
                 if converting { set_root_media_type(&mut xml, media_type)?; }
                 add_picture_manifest(&mut xml,wb)?;
                 if new_meta && !xml.contains("meta.xml") {
@@ -9882,6 +9967,35 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     refs.extend(wb.pictures.values().map(|p|(p.path.as_str(),p.bytes.as_ref(),false)));
     refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     Ok(zip::write(&refs))
+}
+
+#[cfg(test)]
+mod current_copy_tests {
+    use super::*;
+
+    #[test]
+    fn history_is_limited_to_top_level_version_streams() {
+        for name in ["Versions/", "Versions/Version1", "VersionList.xml", "Versions/Version1234"] {
+            assert_eq!(history_member(name), Ok(true));
+        }
+        for name in ["Pictures/Versions.png", "Object 1/VersionList.xml", "content.xml"] {
+            assert_eq!(history_member(name), Ok(false));
+        }
+        for name in ["Versions/notes", "Versions/Version0", "Versions/Version-1", "./VersionList.xml", "versions/Version1"] {
+            assert!(history_member(name).is_err());
+        }
+    }
+
+    #[test]
+    fn history_manifest_keeps_unrelated_content() {
+        let prefix = "<manifest:manifest><!--keep-->";
+        let suffix = "<manifest:file-entry manifest:full-path='content.xml'/></manifest:manifest>";
+        let versions = "<manifest:file-entry manifest:full-path='VersionList.xml'/><manifest:file-entry manifest:full-path='Versions/Version1'> </manifest:file-entry>";
+        assert_eq!(manifest_without_history(&format!("{prefix}{versions}{suffix}")).unwrap(), format!("{prefix}{suffix}"));
+        assert!(manifest_without_history(&format!("{prefix}{versions}{versions}{suffix}")).is_err());
+        assert!(manifest_without_history(&format!("{prefix}{versions}")).is_err());
+        assert!(manifest_without_history("<manifest:manifest><manifest:file-entry/></manifest:manifest>").is_err());
+    }
 }
 
 #[cfg(test)]
