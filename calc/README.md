@@ -1600,6 +1600,11 @@ a comparison and an input. **Add AND condition** narrows a group.
 **Add OR group** accepts another set of matching rows. The count is
 shown before page selections. Select **Update report** to apply or
 **Clear filter** and then **Update report** to remove the filter.
+To start from a worksheet, expand **Load conditions from cells**.
+Enter a workbook name or a [criteria range](#filter-with-a-criteria-range)
+such as N1:O3 on the source sheet. Choose **Load conditions**, review the
+groups and the match count, then choose **Update report**. The saved
+report stores the conditions. Reload the cells to pick up new limits.
 For example, choose **Text differs** and enter North to exclude that
 region, or **Text at or after** to set an inclusive lower bound.
 These comparisons use the browser's sorting language. Numbers and

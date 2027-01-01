@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-8ikYSOrtEF+8E6thCJwfw6exovFmA2k73P/CVT6HCdg=' 'wasm-unsafe-eval'; style-src 'sha256-kUGP9dPC/EGP42o+M/zDZ7aMHCae5dLjrLqotj/YwsM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-642/8ua47G/golwwYq1pFPozGu+fZosmbdAJUjkwa/U=' 'wasm-unsafe-eval'; style-src 'sha256-jp2hy1d/2yKlSO1uJIwe4z+mYcpFfFcUczpSa7oh1C8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -231,6 +231,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 @media(max-width:400px) { #itemsRows label { grid-template-columns:minmax(0,1fr); } }
 #itemsRows select { min-width:0; }
 #criteriaDialog { width:min(680px,94vw); }
+#pivotCriteriaRange { margin:12px 0; }
+#pivotCriteriaRange summary { cursor:pointer; font-weight:600; color:#155e47; }
+#pivotCriteriaRange label { display:inline-grid; gap:4px; max-width:100%; }
+#pivotCriteriaAddress { width:min(15rem,100%); box-sizing:border-box; }
+#pivotLoadCriteria { margin-top:6px; }
+#pivotLoadStatus { overflow-wrap:anywhere; }
 #criteriaGroups fieldset { min-width:0; margin:10px 0; padding:10px; border:1px solid #ccdcd5; border-radius:6px; }
 #criteriaGroups legend { font-weight:600; color:#165238; }
 .criteria-row { display:grid; grid-template-columns:1fr 1.1fr 1fr auto; gap:6px; align-items:end; margin:6px 0; }
@@ -1310,6 +1316,13 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <p id="criteriaSource"></p>
     <p>All conditions in a group must match. A record can match any group. Page selections still apply.</p>
     <label><input type="checkbox" id="criteriaMatchCase"> Match case in text conditions</label>
+    <details id="pivotCriteriaRange">
+      <summary>Load conditions from cells</summary>
+      <p>Enter a workbook name or range. An address without a sheet uses the pivot source sheet. The first row must match its headings.</p>
+      <label>Criteria range <input id="pivotCriteriaAddress" placeholder="E1:G3 or a name" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="pivotLoadCriteria">Load conditions</button>
+      <p id="pivotLoadStatus" role="status"></p>
+    </details>
     <div id="criteriaGroups"></div>
     <div class="criteria-tools">
       <button id="criteriaAdd" type="button">Add group</button>
@@ -11712,23 +11725,26 @@ function calcPreviewPdf(container, options={}) {
         }
         select(r, c, false, true);
       },
-    } : null, preset ? null : async address => {
-      const named=info.namedRangeIndex.get(address.toUpperCase());
-      if (!named && address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3 or a workbook name.');
-      const {source:index,r,c,height,width}=named || localRange(address,source);
-      if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
-        throw new Error('Choose a visible, unprotected sheet for the criteria.');
-      if (height<2 || height*width>4096)
-        throw new Error('Include headings and at least one condition in up to 4,096 cells.');
-      const input=new Map(), labels=new Map();
-      await screenCells(index,r,c,height,width,input,true);
-      await screenCells(source,range.r1,range.c1,1,headings.length,labels,true);
-      if (version!==documentVersion) throw new Error('The workbook changed. Open Analyse again.');
-      const fields=headings.map((_,i)=>labels.get(range.r1*MAX_COL+range.c1+i)?.text);
-      const cells=Array.from({length:height},(_,i)=>
-        Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
-      return advancedConditions(fields,cells);
-    });
+    } : null, preset ? null : address =>
+      readCriteriaCells(address,source,range.r1,range.c1,headings.length,version));
+  }
+
+  async function readCriteriaCells(address,source,headerRow,headerCol,widthOfSource,version) {
+    const named=info.namedRangeIndex.get(address.toUpperCase());
+    if (!named && address.split(':').length!==2) throw new Error('Enter a range with headings such as E1:G3 or a workbook name.');
+    const {source:index,r,c,height,width}=named || localRange(address,source);
+    if (!visibleTab(info.sheets[index]) || info.sheets[index].protected)
+      throw new Error('Choose a visible, unprotected sheet for the criteria.');
+    if (height<2 || height*width>4096)
+      throw new Error('Include headings and at least one condition in up to 4,096 cells.');
+    const input=new Map(), labels=new Map();
+    await screenCells(index,r,c,height,width,input,true);
+    await screenCells(source,headerRow,headerCol,1,widthOfSource,labels,true);
+    if (version!==documentVersion) throw new Error('The workbook changed. Reopen the filter.');
+    const fields=Array.from({length:widthOfSource},(_,i)=>labels.get(headerRow*MAX_COL+headerCol+i)?.text);
+    const cells=Array.from({length:height},(_,i)=>
+      Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
+    return advancedConditions(fields,cells);
   }
 
   // Embedded chart addresses are local sheet ranges. Read their current values
@@ -18518,12 +18534,44 @@ function calcPreviewPdf(container, options={}) {
       }
       add.onclick=()=>{groups.push([create()]);render(groups.length-1,0);};
       clear.onclick=()=>{groups.length=0;render(-1,0);};
+      const address=$('pivotCriteriaAddress'), load=$('pivotLoadCriteria'), feedback=$('pivotLoadStatus');
+      $('pivotCriteriaRange').open=false;
+      address.value=feedback.textContent='';
+      load.disabled=false;
+      address.onkeydown=event=>{
+        if (event.key==='Enter') {event.preventDefault();load.click();}
+      };
+      load.onclick=async()=>{
+        const input=address.value.trim(), request=generation;
+        feedback.textContent='';
+        load.disabled=true;
+        try {
+          const loaded=await readCriteriaCells(input,source.source,r,c,width,version);
+          if (!current() || request!==generation || input!==address.value.trim()) return;
+          if (loaded.clauses.some(term=>term.query.length>1024))
+            throw new Error('Keep pivot filter values within 1,024 characters.');
+          let start=0;
+          groups.length=0;
+          for (const size of loaded.groups) {
+            groups.push(loaded.clauses.slice(start,start+size));
+            start+=size;
+          }
+          matchCase.indeterminate=false;
+          render();
+          const count=loaded.clauses.length;
+          feedback.textContent='Loaded '+count+(count===1?' condition.':' conditions.')+' Reload after editing the cells.';
+        } catch(e) {
+          if (current() && request===generation) feedback.textContent=e.message;
+        } finally {
+          if (current()) load.disabled=false;
+        }
+      };
       root.inert=add.disabled=matchCase.disabled=false;
       $('criteriaForm').onsubmit=async event=>{
         event.preventDefault();
         if (!current() || apply.disabled) return;
         cancel();
-        root.inert=add.disabled=matchCase.disabled=clear.disabled=apply.disabled=true;
+        root.inert=add.disabled=load.disabled=matchCase.disabled=clear.disabled=apply.disabled=true;
         try {
           const sourceFilter=selection();
           const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
@@ -18543,7 +18591,7 @@ function calcPreviewPdf(container, options={}) {
           scroller.focus();
           say(sourceFilter?'Updated pivot source filter.':'Cleared pivot source filter.');
         } catch(e){error(e);}
-        finally {root.inert=add.disabled=matchCase.disabled=apply.disabled=false;clear.disabled=!groups.length;}
+        finally {root.inert=add.disabled=load.disabled=matchCase.disabled=apply.disabled=false;clear.disabled=!groups.length;}
       };
       criteriaDialog.showModal();
       render();

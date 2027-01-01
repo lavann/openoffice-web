@@ -353,6 +353,13 @@
     <p id="criteriaSource"></p>
     <p>All conditions in a group must match. A record can match any group. Page selections still apply.</p>
     <label><input type="checkbox" id="criteriaMatchCase"> Match case in text conditions</label>
+    <details id="pivotCriteriaRange">
+      <summary>Load conditions from cells</summary>
+      <p>Enter a workbook name or range. An address without a sheet uses the pivot source sheet. The first row must match its headings.</p>
+      <label>Criteria range <input id="pivotCriteriaAddress" placeholder="E1:G3 or a name" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="pivotLoadCriteria">Load conditions</button>
+      <p id="pivotLoadStatus" role="status"></p>
+    </details>
     <div id="criteriaGroups"></div>
     <div class="criteria-tools">
       <button id="criteriaAdd" type="button">Add group</button>
