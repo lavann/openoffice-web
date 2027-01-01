@@ -2224,6 +2224,14 @@ your selection, undo history or cell contents. In the grid you can use
 **Ctrl+Shift+R** if your browser passes the shortcut to Calc. Some browsers
 reserve it for a page reload. **Ctrl+R** remains Fill right in Hart Office.
 
+## Inspect worksheet controls
+
+Press **Shift+F1** in the grid or choose **Help → Extended help**.
+Point at a control or use F6 and Tab to move between controls.
+Press **Escape** to dismiss the tip. Clicking a button closes the tip
+and runs the button's command. Detailed guidance covers selected
+worksheet controls. Other controls show their existing hints.
+
 ## Search offline help
 
 Press **F1** in the grid or choose **Help** in the Workbook card if your
