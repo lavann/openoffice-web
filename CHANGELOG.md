@@ -11,6 +11,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - Shift local validation lists from each saved base cell for grouped entry and sheet fills. Preserve fixed rows and columns.
 - Check grouped whole and decimal entries against relative limits and formulas with nested arguments.
+- Combine AutoFilter choices across columns and remove a single condition while retaining the others.
 - Justify wrapped text on the grid and save the paragraph alignment in ODS.
 - Align cells from the toolbar and adjust their individual indents in ten-point steps.
 - Apply double underlines in Format cells and preserve the distinction from single underlines in ODS.

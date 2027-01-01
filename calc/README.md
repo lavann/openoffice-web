@@ -2016,7 +2016,10 @@ Cells with conditional formatting require the rules editor.
   or **Not empty**. Search narrows lists over 500 choices. The picker
   handles up to 100,000 data rows. On an active heading, **Alt+Down**
   opens the picker again. Choose **All rows** to remove the filter.
-  Use Analyse for multiple conditions.
+  Select **Keep filters on other columns** to combine column choices.
+  Each visible row must match every retained condition. With this option
+  selected, **All rows** removes only the current column's condition.
+  Use Analyse for OR combinations or several tests on one field.
 
   **Hide filter buttons** removes the header controls while keeping the
   conditions and hidden rows. Use **Show filter buttons** to restore

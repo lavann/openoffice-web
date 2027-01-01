@@ -172,7 +172,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Format | Design and format transfer | — | `AutoFormat` `ChooseDesign` `DesignerDialog` |
 | P | Data | Select named database ranges on visible worksheets from Navigator. Unnamed ranges and connected data remain outside this view. | `index.html#navResults` | `SelectDB` |
 | P | Data | Define a named local database rectangle and choose whether it has headings. Updating existing descriptors and import settings remains open. | `index.html#defineDatabase` | `DefineDBName` |
-| P | Data | Pick a value, empty or nonempty from a headed table. Alt+Down on an active header changes the condition. One column at a time. | `index.html#autoFilter` | `DataFilterAutoFilter` |
+| P | Data | Pick a value, empty or nonempty from a headed table. Alt+Down on an active header changes the condition. Combine distinct columns with AND. Other combinations open in Analyse. | `index.html#autoFilter` | `DataFilterAutoFilter` |
 | P | Data | Hide or show buttons on the active grid filter without clearing conditions. Unfiltered imported ranges are separate. | `index.html#filterButtons` | `DataFilterHideAutoFilter` |
 | M | Data | Advanced criteria, multiple operations and currency conversion | — | `DataFilterSpecialFilter` `TableOperationDialog` `EuroConverter` |
 | M | Review | Password and protection authoring, change tracking, comparing and merging | — | `Protect` `ToolProtectionDocument` `CommentChange` `CompareDocuments` `MergeDocuments` `ProtectTraceChangeMode` `TraceChangeMode` |
