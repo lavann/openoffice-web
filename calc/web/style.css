@@ -442,6 +442,9 @@ html:fullscreen #bar { display:none; }
 #toolChoices { display: grid; grid-template-columns: repeat(auto-fit,minmax(128px,1fr)); gap: 4px; margin: 8px 0; }
 #viewDialog #toolChoices label { margin: 0; min-height: 30px; }
 #viewDialog { width: min(370px, 92vw); }
+#gridColourRow { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+#viewDialog #gridColourRow label { margin: 0; }
+#viewDialog #gridColour { padding: 1px 3px; height: 31px; width: 52px; cursor: pointer; }
 #viewDialog label { display: flex; gap: 8px; margin: 12px 0; align-items: center; }
 #zoomTools { display: flex; gap: 3px; align-items: center; flex: none; order: 1; }
 #zoomTools button {

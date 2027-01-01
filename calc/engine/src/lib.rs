@@ -681,6 +681,7 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         let (grid, zeros) = wb.display_edit.unwrap_or(wb.display_options);
+        if let Some(rgb)=wb.grid_color { s.push_str(&format!(",\"gridColor\":\"#{rgb:06x}\"")); }
         s.push_str(&format!(",\"showGrid\":{grid},\"showZeros\":{zeros}"));
         if let Some(data)=&wb.description {
             s.push_str(",\"documentDescription\":[");
@@ -3887,6 +3888,12 @@ pub extern "C" fn wb_recalc() -> i32 {
         sync_now(&mut wb);
         wb.recalc().min(i32::MAX as usize) as i32
     })
+}
+
+#[no_mangle]
+pub extern "C" fn wb_grid_options(grid: u32, zeros: u32, color: u32) -> i32 {
+    WB.with(|w| w.borrow_mut().set_grid_options(grid != 0, zeros != 0, Some(color)));
+    0
 }
 
 #[no_mangle]

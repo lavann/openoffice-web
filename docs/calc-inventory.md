@@ -157,7 +157,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | View | Split window controls | — | `SplitWindow` |
 | P | View | Search sheets, workbook names, database ranges, images, charts, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | P | View | Hide or restore optional toolbar groups in this tab. File and Workbook remain visible | `index.html#toolGroups` | `AvailableToolbars` |
-| M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
+| M | Drawing | Colour controls on the graphic object toolbar | — | `ColorSettings` |
+| M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `Config` `ConfigureDialog` `OptionsTreeDialog` |
 | P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
 | S | Print | Insert or remove a manual break before a row or column inside the used area | `index.html#printBreaks` | `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` |
@@ -241,7 +242,7 @@ The 387 property names include aliases, technical metadata and read-only values.
 | Surface | Properties | Evidence and remaining checks |
 | --- | ---: | --- |
 | Global settings | 18 | Selection statistics and print scope have local controls. Compare entry direction, reference expansion, overwrite warnings, autocomplete, units, user lists, print metrics and application defaults. |
-| View | 29 | Gridlines, zero values, formula display and zoom have controls. Audit header, scrollbar, tab, object, outline, note, drawing, anchor, page-break and spelling visibility, grid colour, value highlighting and zoom persistence. |
+| View | 29 | Gridlines, grid colour, zero values, formula display and zoom have controls. Audit header, scrollbar, tab, object, outline, note, drawing, anchor, page-break and spelling visibility, value highlighting and zoom persistence. |
 | Document | 41 | Check calculation defaults, iteration, date system, matching, links, named ranges, revision and protection state. |
 | Sheet | 104 | Check visibility, tab colour, ranges, print settings, validation, outlines and protected ranges across reopen. |
 | Cell | 90 | Check text runs, scripts, borders, padding, style inheritance, alignment, number formats and conditional display. |

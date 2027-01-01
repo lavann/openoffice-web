@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Choose the grid line colour in View and keep the setting in an ODS file. | [Grid line colour](calc/README.md#choose-the-grid-line-colour) |
 | Calc | Exclude one version in a downloaded copy. Keep the original and the other snapshots intact. | [Exclude one version](calc/README.md#exclude-one-version) |
 
 ### 1 January 2027 · Versioned exports

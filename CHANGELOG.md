@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Choose a grid line colour](calc/README.md#choose-the-grid-line-colour) and keep it when saving ODS.
 - [Exclude one stored version](calc/README.md#exclude-one-version) in a separate ODS download without renumbering the remaining snapshots.
 - [Create a versioned ODS copy](calc/README.md#create-a-versioned-copy) with a new snapshot, comment and optional author.
 - [Download an ODS without earlier versions](calc/README.md#download-without-stored-versions) while preserving current edits and the original file.

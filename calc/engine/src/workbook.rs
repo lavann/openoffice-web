@@ -1297,7 +1297,7 @@ enum Step {
     Calculation(Option<IterationSettings>, MatchOptions, bool),
     Description(Box<DocumentDescription>,bool),
     CalculationProfile(bool),
-    DisplayOptions(Option<(bool, bool)>),
+    DisplayOptions(Option<(bool, bool)>, Option<u32>),
     ScenarioPositions {
         op: LineOp,
         ranges: Vec<(u16,Vec<Area>)>,
@@ -1611,6 +1611,8 @@ pub struct Workbook {
     // (grid lines, zero values). Retain imported defaults separately for undo.
     pub display_options: (bool, bool),
     pub display_edit: Option<(bool, bool)>,
+    pub grid_color: Option<u32>,
+    pub loaded_grid_color: Option<u32>,
     pub(crate) captures: Vec<Sheet>,
     pub(crate) original_titles: BTreeMap<u16,String>,
     pub sheets: Vec<Sheet>,
@@ -1795,6 +1797,8 @@ impl Workbook {
             structure_protected: false,
             display_options: (true, true),
             display_edit: None,
+            grid_color: None,
+            loaded_grid_color: None,
             captures: Vec::new(),
             case_sensitive: true,
             criteria_pattern: CriteriaPattern::RegularExpression,
@@ -5708,10 +5712,16 @@ impl Workbook {
     }
 
     pub fn set_display_options(&mut self, grid: bool, zeros: bool) {
+        self.set_grid_options(grid, zeros, self.grid_color);
+    }
+
+    pub fn set_grid_options(&mut self, grid: bool, zeros: bool, color: Option<u32>) {
         let options = (grid, zeros);
-        if self.display_edit.unwrap_or(self.display_options) == options { return; }
-        self.undo.push(Step::DisplayOptions(self.display_edit));
-        self.display_edit = (options != self.display_options).then_some(options);
+        let color = color.filter(|v| *v <= 0xffffff);
+        if self.display_edit.unwrap_or(self.display_options) == options && color == self.grid_color { return; }
+        self.undo.push(Step::DisplayOptions(self.display_edit, self.grid_color));
+        self.grid_color = color;
+        self.display_edit = (options != self.display_options || color != self.loaded_grid_color).then_some(options);
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
     }
@@ -6023,8 +6033,9 @@ impl Workbook {
                 } else { self.captures.pop().map(Box::new) };
                 (Step::Capture(redo), self.recalc_all())
             }
-            Step::DisplayOptions(before) => {
-                (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before)), 0)
+            Step::DisplayOptions(before,color) => {
+                let old_color = std::mem::replace(&mut self.grid_color,color);
+                (Step::DisplayOptions(std::mem::replace(&mut self.display_edit, before),old_color), 0)
             }
             Step::Calculation(before, matching, automatic) => {
                 let previous_mode = std::mem::replace(&mut self.automatic_calculation, automatic);

@@ -258,6 +258,8 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
                 loaded.wb.loaded_automatic = display.automatic;
                 loaded.wb.automatic_calculation = display.automatic;
                 loaded.wb.display_options = display.values;
+                loaded.wb.grid_color = display.grid_color;
+                loaded.wb.loaded_grid_color = display.grid_color;
             }
         }
     }
@@ -4874,13 +4876,14 @@ fn patch_pane_settings(xml: &str, wb: &Workbook) -> Result<String,String> {
 // the current cursor or pane. Limit replacement to that configuration set.
 struct DisplaySettings {
     automatic: bool,
+    grid_color: Option<u32>,
     values: (bool, bool),
     set: Option<std::ops::Range<usize>>,
     entries: Vec<std::ops::Range<usize>>,
 }
 
 fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
-    let mut result = DisplaySettings { automatic:true, values: (true, true), set: None, entries: Vec::new() };
+    let mut result = DisplaySettings { automatic:true, grid_color:None, values: (true, true), set: None, entries: Vec::new() };
     let mut reader = Reader::new(xml);
     while let Some(event) = reader.next()? {
         let Ev::Start { name: "config:config-item-set", attrs, empty } = event else { continue };
@@ -4896,6 +4899,11 @@ fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
                         if name != "config:config-item" { continue; }
                         let key = xml::attr(attrs, "config:name");
                         let value = match key.as_deref() {
+                            Some("GridColor") => {
+                                result.grid_color = element_body(xml, body, reader.pos(), empty)
+                                    .trim().parse::<u32>().ok().filter(|c| *c <= 0xffffff);
+                                continue;
+                            }
                             Some("AutoCalculate") => &mut result.automatic,
                             Some("ShowGrid") => &mut result.values.0,
                             Some("ShowZeroValues") => &mut result.values.1,
@@ -4913,6 +4921,48 @@ fn display_settings(xml: &str) -> Result<DisplaySettings, String> {
         break;
     }
     Ok(result)
+}
+
+// Native Calc may repeat GridColor in saved views. Keep those consistent
+// with the document setting when the user changes the colour.
+fn write_grid_color(xml: &str, color: Option<u32>) -> Result<String,String> {
+    let mut reader=Reader::new(xml);
+    let mut output=String::new();
+    let mut offset=0;
+    let mut section=None;
+    let mut configured=false;
+    let item=color.map(|v| format!(r#"<config:config-item config:name="GridColor" config:type="long">{v}</config:config-item>"#))
+        .unwrap_or_default();
+    while let Some(event)=reader.next()? {
+        match event {
+            Ev::Start { name:"config:config-item-set", attrs, empty:false } => {
+                section=xml::attr(attrs,"config:name").map(|v|v.into_owned());
+            }
+            Ev::End { name:"config:config-item-set" } => {
+                if section.as_deref()==Some("ooo:configuration-settings") && !configured {
+                    let end=xml[..reader.pos()].rfind('<').ok_or("Missing configuration end.")?;
+                    output.push_str(&xml[offset..end]);
+                    output.push_str(&item);
+                    offset=end;
+                    configured=true;
+                }
+                section=None;
+            }
+            Ev::Start { name:"config:config-item", attrs, empty }
+                if matches!(section.as_deref(),Some("ooo:view-settings"|"ooo:configuration-settings"))
+                    && xml::attr(attrs,"config:name").as_deref()==Some("GridColor") => {
+                let start=xml[..reader.pos()].rfind('<').ok_or("Missing grid colour start.")?;
+                output.push_str(&xml[offset..start]);
+                if section.as_deref()==Some("ooo:view-settings") {output.push_str(&item);}
+                if !empty { reader.skip()?; }
+                offset=reader.pos();
+            }
+            _ => {}
+        }
+    }
+    if !configured {return Err("Missing grid configuration.".into());}
+    output.push_str(&xml[offset..]);
+    Ok(output)
 }
 
 fn save_display_settings(xml: &str, options: (bool, bool), automatic: bool) -> Result<String,String> {
@@ -4960,8 +5010,11 @@ fn frozen_view_settings(wb: &Workbook) -> Option<String> {
     settings.push_str("</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed>\
         </config:config-item-set></office:settings></office:document-settings>");
     let options = wb.display_edit.unwrap_or(wb.display_options);
-    if options != (true,true) || !wb.automatic_calculation {
+    if options != (true,true) || !wb.automatic_calculation || wb.grid_color.is_some() {
         settings = save_display_settings(&settings, options, wb.automatic_calculation).expect("generated display settings");
+        if wb.grid_color.is_some() {
+            settings = write_grid_color(&settings,wb.grid_color).expect("generated grid settings");
+        }
     }
     Some(settings)
 }
@@ -9915,6 +9968,9 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
                     else { patch_pane_settings(&xml, wb)? };
                 if wb.display_edit.is_some() || wb.automatic_calculation != wb.loaded_automatic {
                     settings = save_display_settings(&settings, wb.display_edit.unwrap_or(wb.display_options), wb.automatic_calculation)?;
+                    if wb.grid_color != wb.loaded_grid_color {
+                        settings = write_grid_color(&settings,wb.grid_color)?;
+                    }
                 }
                 settings.into_bytes()
             }
@@ -9971,6 +10027,36 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
     refs.extend(wb.pictures.values().map(|p|(p.path.as_str(),p.bytes.as_ref(),false)));
     refs.extend(charts.iter().map(|chart| (chart.path.as_str(), chart.content.as_bytes(), false)));
     Ok(zip::write(&refs))
+}
+
+#[cfg(test)]
+mod grid_color_tests {
+    use super::*;
+
+    #[test]
+    fn grid_and_visibility_undo_together() {
+        let mut wb=Workbook::new();
+        wb.set_grid_options(false,false,Some(0x285e82));
+        wb.undo().unwrap();
+        assert_eq!(wb.grid_color,None);
+        assert_eq!(wb.display_edit,None);
+        wb.redo().unwrap();
+        let saved=try_save(&wb).unwrap();
+        let loaded=load(&saved).unwrap();
+        assert_eq!(loaded.wb.grid_color,Some(0x285e82));
+        assert_eq!(loaded.wb.display_options,(false,false));
+    }
+
+    #[test]
+    fn update_duplicate_grid_settings_without_touching_other_sections() {
+        let view="<config:config-item config:name='GridColor' config:type='long'>12</config:config-item>";
+        let source=format!("<doc><config:config-item-set config:name='ooo:view-settings'>{view}</config:config-item-set><config:config-item-set config:name='ooo:configuration-settings'>{view}</config:config-item-set><config:config-item-set config:name='other'>{view}</config:config-item-set></doc>");
+        let changed=write_grid_color(&source,Some(1)).unwrap();
+        assert_eq!(changed.matches(">1<").count(),2);
+        assert_eq!(changed.matches(">12<").count(),1);
+        assert_eq!(display_settings(&changed).unwrap().grid_color,Some(1));
+        assert_eq!(write_grid_color(&source,None).unwrap().matches("GridColor").count(),1);
+    }
 }
 
 #[cfg(test)]
