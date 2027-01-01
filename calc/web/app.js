@@ -4795,10 +4795,11 @@
     await finishEdit();
     if (editing || !info || versionsDialog.open) return;
     const notice=$('versionsNote'), details=$('versionDetails'), open=$('versionOpen');
+    const download=$('versionDownload');
     const version=documentVersion, request=++versionRequest;
     const current=()=>versionsDialog.open && version===documentVersion && request===versionRequest;
     versionsList.replaceChildren();
-    versionsList.disabled=open.disabled=true;
+    versionsList.disabled=open.disabled=download.disabled=true;
     details.textContent='';
     notice.textContent='Reading the version list…';
     versionsDialog.showModal();
@@ -4816,31 +4817,41 @@
         const entry=rows[versionsList.selectedIndex];
         details.textContent=entry?.comment || 'No comment.';
         notice.textContent=rows.length+(rows.length===1?' stored version.':' stored versions.');
-        open.disabled=!entry;
+        download.disabled=open.disabled=!entry;
       };
       versionsList.disabled=false;
       versionsList.selectedIndex=0;
       versionsList.onchange=describe;
       describe();
       versionsList.focus();
-      open.onclick=async()=>{
+      open.onclick=download.onclick=async event=>{
+        const keepOpen=event.currentTarget===download;
         const selected=rows[versionsList.selectedIndex];
         if (!current() || !selected || open.disabled) return;
-        versionsList.disabled=open.disabled=true;
-        notice.textContent='Opening '+selected.title+'…';
+        versionsList.disabled=open.disabled=download.disabled=true;
+        notice.textContent='Reading '+selected.title+'…';
         try {
           const part=await call('wb_version_part',selected.number);
           if (!current()) return;
           if (!part.result) { notice.textContent=part.text;return; }
           const name=fileName.replace(/\.ods$/i,'')+'-'+selected.title+'.ods';
           const file=new File([part.bytes],name,{type:MIME});
+          if (keepOpen) {
+            const link=document.createElement('a');
+            link.download=name;
+            link.href=URL.createObjectURL(file);
+            link.click();
+            setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+            notice.textContent=name+' sent to Downloads. The current workbook is unchanged.';
+            return;
+          }
           versionsDialog.close();
           if (!await allowReplacement('Opening '+name+' read-only') || version!==documentVersion) return;
           await replaceDocument(next=>loadFile(file,next,true));
         } catch (error) {
           if (current()) notice.textContent=error.message;
         } finally {
-          if (current()) versionsList.disabled=open.disabled=false;
+          if (current()) versionsList.disabled=open.disabled=download.disabled=false;
         }
       };
     } catch (error) {
@@ -4851,7 +4862,7 @@
   versionsDialog.onclose=()=>{
     if (versionsDialog.open) return;
     versionRequest++;
-    versionsList.onchange=$('versionOpen').onclick=null;
+    versionsList.onchange=$('versionOpen').onclick=$('versionDownload').onclick=null;
     versionsList.replaceChildren();
     $('versionDetails').textContent='';
     if (!document.querySelector('dialog[open]') && !editing && document.activeElement!==nameBox) scroller.focus();
