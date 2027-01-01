@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-go6xOKJwZd7hyQieja5KRkjYF15H7BIDfkdMdxM/A8k=' 'wasm-unsafe-eval'; style-src 'sha256-Ml5T5byd8dqSJTDoGkWFsyyBCy1ZgNrJKkTAkIQJi/8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-D1pwtB0fanqj2NvqNjzKqb/D7VOLqZdY0HRBK/73GkA=' 'wasm-unsafe-eval'; style-src 'sha256-Ml5T5byd8dqSJTDoGkWFsyyBCy1ZgNrJKkTAkIQJi/8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -966,7 +966,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <div class="tool-row">
         <select id="quickFont" aria-label="Font family"></select>
         <select id="quickSize" aria-label="Font size"></select>
-        <button type="button" id="paintFormat" aria-pressed="false" title="Copy the active format. Shift-click to paint more than once.">Paint format</button>
+        <button type="button" id="paintFormat" aria-pressed="false" title="Copy the selected formats. Shift-click to paint more than once.">Paint format</button>
         <button id="repeatPaint" type="button" aria-pressed="false" hidden>Keep painting</button>
         <button id="quickBold" type="button" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
         <button id="quickItalic" type="button" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
@@ -12916,34 +12916,52 @@ function calcPreviewPdf(container, options={}) {
     const version=documentVersion, owner=sheet;
     await finishEdit();
     if (sheet!==owner || version!==documentVersion || editing) return;
-    const {r,c}=sel, source=display || await CalcDisplay.load('','','');
+    const {r1,c1,r2,c2}=box(), height=r2-r1+1, width=c2-c1+1;
+    if (height*width>100000) return say('Select up to 100,000 source cells.',true);
+    const source=display || await CalcDisplay.load('','','');
     const cells=new Map();
-    await screenCells(owner,r,c,1,1,cells);
-    if (version!==documentVersion || sheet!==owner || r!==sel.r || c!==sel.c) return;
+    await screenCells(owner,r1,c1,height,width,cells);
+    const current=box();
+    if (version!==documentVersion || sheet!==owner || r1!==current.r1 || c1!==current.c1 ||
+        r2!==current.r2 || c2!==current.c2) return;
     display=source;
-    const base=cellStyleName(r,c,cells.get(r*MAX_COL+c)?.origin);
-    if (source.catalog.rules(base).length)
-      return say('Choose a source without conditional formatting.',true);
     try {
-      const style=source.catalog.register(source.catalog.derive(base,{}));
-      paintSource={version,style};
+      const seen=new Map(), pattern=[], definitions=[];
+      for (let r=r1;r<=r2;r++) for (let c=c1;c<=c2;c++) {
+        const base=cellStyleName(r,c,cells.get(r*MAX_COL+c)?.origin);
+        if (!seen.has(base)) {
+          if (source.catalog.rules(base).length)
+            return say('Choose a source without conditional formatting.',true);
+          seen.set(base,seen.size);
+        }
+        pattern.push(seen.get(base));
+      }
+      let bytes=0;
+      for (const base of seen.keys()) {
+        const style=source.catalog.register(source.catalog.derive(base,{}));
+        if ((bytes+=enc.encode(style).length)>8388608) return say('Choose a smaller style pattern.',true);
+        definitions.push(style);
+      }
+      paintSource={version,pattern,height,width,definitions};
       repeatPainting(event.shiftKey);
       $('paintFormat').setAttribute('aria-pressed','true');
       $('paintFormat').textContent='Apply format';
       scroller.classList.add('painting');
       scroller.focus();
-      say('Format from '+cellLabel(r,c)+'. Drag over cells or select a range and press Enter. Escape cancels.');
+      say('Format from '+cellLabel(r1,c1)+(height*width>1?':'+cellLabel(r2,c2):'')+'. Drag over cells or select a range and press Enter. Escape cancels.');
     } catch(error) {say(error.message,true);}
   };
   async function paintSelection() {
     if (!paintSource) return;
-    const {version,style,repeat}=paintSource;
+    const {version,pattern,height,width,definitions,repeat}=paintSource;
     if (!repeat) stopPainting();
     if (version!==documentVersion) return;
     const {r1,c1,r2,c2}=box(),owner=sheet;
     const count=(r2-r1+1)*(c2-c1+1);
     if (count>100000 || info.sheets[owner].protected)
       return say('Choose up to 100,000 cells on an unprotected sheet.',true);
+    if ((r2-r1+1)%height || (c2-c1+1)%width)
+      return say('Select a multiple of '+height+' rows by '+width+' columns. No formats changed.',true);
     const cells=new Map();
     await screenCells(owner,r1,c1,r2-r1+1,c2-c1+1,cells);
     if (version!==documentVersion || owner!==sheet) return;
@@ -12955,7 +12973,10 @@ function calcPreviewPdf(container, options={}) {
       if (display.catalog.rules(base).length)
         return say('The destination contains conditional formatting. The selection is unchanged.',true);
     }
-    const payload=enc.encode('0,'.repeat(count-1)+'0\0'+style);
+    const indices=[];
+    for (let r=0;r<=r2-r1;r++) for (let c=0;c<=c2-c1;c++)
+      indices.push(pattern[(r%height)*width+c%width]);
+    const payload=enc.encode([indices.join(','),...definitions].join('\0'));
     const result=await send('wb_format',payload,owner,r1,c1,r2,c2);
     if (result.result<0) return say(result.text,true);
     await refresh();
