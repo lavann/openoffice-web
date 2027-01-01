@@ -321,7 +321,7 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
 
 // A criteria row is one conjunction. Repeated headings let one column
 // carry both a lower and an upper bound. Validate before replacing a preview.
-function advancedConditions(headings, [labels,...rows]) {
+function advancedConditions(headings, [labels,...rows], dateNumber) {
   const names=headings.map(name=>name?.toLowerCase());
   const fields=labels.map(label=>{
     const name=label?.text.toLowerCase();
@@ -346,6 +346,8 @@ function advancedConditions(headings, [labels,...rows]) {
       const [,op='',value]=/^(<=|>=|<>|=|<|>)?(.*)$/.exec(cell.text);
       if (!value && (op==='=' || op==='<>')) {
         clauses.push({field,operator:op==='='?'empty':'!empty',query:''});
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(dateNumber(value))});
       } else if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))) {
         clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(Number(value))});
       } else if (value && !/^[<>=]/.test(value)) {
