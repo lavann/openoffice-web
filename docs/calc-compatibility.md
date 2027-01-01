@@ -184,6 +184,14 @@ excluded 319 formulas. Of these, 41 call macros or add-ins, 140 are volatile and
 on exclusions. Live edits refresh `RAND`, `NOW` and `TODAY` and their dependants, and the
 current results are cached on save.
 
+The original 44-workbook check remains a measurement of the inputs.
+When saving an opened ODS, Calc now writes supported recalculated
+results that differed on opening. In the DGET example, a fresh saved
+copy reopens with all 16 comparable results in agreement. The input
+document still has four differences. This distinction also applies
+to a stored LEN result of 1 for a supplementary character, where
+recalculation and the new saved result both give 2.
+
 ### Native arrays
 
 Ctrl+Shift+Enter writes a native ODS array block. Supported native arrays reopen with live

@@ -14,6 +14,10 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 - Open a specific worksheet chart by title in Navigator, including charts on other sheets.
 - Find anchored images by title and description in Navigator and move to their cells across worksheets.
 
+### Fixed
+
+- Refresh differing supported [ODS formula results](calc/README.md#check-formula-results-when-opening-and-saving) on save even when the cells were not edited.
+
 ## 2026-12-31
 
 ### Added

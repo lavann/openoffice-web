@@ -1046,12 +1046,19 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
 
     let (mut compared, mut differing, mut unsupported) = (0, 0, 0);
     let excluded = not_comparable(&mut wb);
-    for (i, f) in wb.formulas.iter().enumerate() {
+    for (i, f) in wb.formulas.iter_mut().enumerate() {
         if !excluded[i] {
             if let Some(stored) = &f.cached {
                 compared += 1;
                 if !same_result(stored, &f.value) {
                     differing += 1;
+                    // Opening recalculates before edit tracking starts. Keep
+                    // the original comparison, but write the new result on
+                    // an explicit save even if the user made no other edits.
+                    // Do not replace a stored value on an evaluation failure.
+                    if matches!(f.value, Value::Num(_) | Value::Text(_) | Value::Bool(_)) {
+                        f.touched = true;
+                    }
                 }
             }
         } else {
