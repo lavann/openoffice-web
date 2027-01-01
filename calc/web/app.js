@@ -55,8 +55,35 @@
     return;
   }
   let engineQueue = Promise.resolve();
+  let readOnlyFile = null;
+  // File viewing is independent of the locks and permissions stored in a sheet.
+  // Keep this a read list so new write commands do not become available by default.
+  const viewCommands = new Set([
+    'wb_info','wb_revision','wb_display_xml','wb_input','wb_screen','wb_analysis_screen',
+    'wb_view_formulas','wb_chart_xml','wb_picture','wb_chart_preview','wb_navigation_notes',
+    'wb_formula_links','wb_error_links','wb_trace_levels','wb_opening_results',
+    'wb_validation_formula','wb_style_formulas','wb_check_literal_members','wb_check_range_members',
+    'wb_check_range_input','wb_check_literal_input','wb_check_custom','wb_check_numeric_comparison',
+    'wb_range_list_choices','wb_range_list_search','wb_region','wb_stat','wb_data_edge',
+    'wb_copy','wb_copy_row_mask','wb_find','wb_function_names','wb_column_choices','wb_text_preview'
+  ]);
+  const replacementCommands = new Set(['wb_load','wb_load_xlsx','wb_text_import','wb_new','wb_demo']);
+  const readOnlyNotice = 'Read-only workbook. Open an editable copy to make changes.';
+  function setReadOnly(file) {
+    readOnlyFile = file;
+    document.body.classList.toggle('read-only', !!file);
+    $('readOnlyTools').hidden = !file;
+    $('readOnlyFile').textContent = file?.name || '';
+    scroller.setAttribute('aria-readonly',String(!!file));
+    document.title = file ? 'Read-only · '+file.name+' · '+cleanTitle : cleanTitle;
+  }
   function dispatch(command) {
     const next = engineQueue.then(async () => {
+      if (readOnlyFile && !viewCommands.has(command.name) &&
+          !(document.body.inert && replacementCommands.has(command.name))) {
+        say(readOnlyNotice,true);
+        return {result:-1,text:readOnlyNotice};
+      }
       const reply = await engine(command);
       if (reply.filterJobs) {
         // Complete the saved outputs before releasing the source edit's undo step.
@@ -611,6 +638,7 @@
   }
 
   async function renameSheet(index) {
+    if (readOnlyFile) return say(readOnlyNotice,true);
     await finishEdit();
     const current = info.sheets[index], version = documentVersion;
     if (!current || info.structureProtected || current.protected || $('renameDialog').open) return;
@@ -945,7 +973,7 @@
         b.className = 'active';
         b.setAttribute('aria-current', 'page');
       }
-      b.title = 'Double-click to rename ' + s.name;
+      b.title = readOnlyFile ? s.name : 'Double-click to rename ' + s.name;
       if (s.tabColor) {
         b.classList.add('coloured-tab');
         b.style.setProperty('--tab-colour',s.tabColor);
@@ -1886,6 +1914,7 @@
   // Keep the physical focus on the scrolling grid. Expose just the active
   // cell to assistive technologies, even for a million-row worksheet.
   function cellLocked(r = sel.r, c = sel.c) {
+    if (readOnlyFile) return true;
     const current = info?.sheets[sheet];
     if (!current?.protected) return false;
     const runs = current.unlocked || [];
@@ -2054,7 +2083,8 @@
     if (state==='Not checked') label.push('Validation not checked');
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
     const locked=cellLocked();
-    if (locked) label.push('Locked');
+    if (readOnlyFile) label.push('Read-only');
+    else if (locked) label.push('Locked');
     const description=speechText(label);
     const id = 'cell-' + sheet + '-' + r + '-' + c;
     // Chromium and AT-SPI may retain the physical indices of a reused
@@ -3098,6 +3128,10 @@
   }
 
   function startEdit(text, inBar) {
+    if (readOnlyFile) {
+      if (!inBar) say(readOnlyNotice,true);
+      return;
+    }
     if (editing) return;
     if (cellLocked()) {
       say('This cell is protected. Choose an unlocked input.', true);
@@ -3741,16 +3775,16 @@
       e.preventDefault();
       return;
     }
-    const hit=frameHit(e);
+    const hit=!readOnlyFile && frameHit(e);
     if (hit) { e.preventDefault(); frameDrag=hit; return; }
-    if (!at.rowHead && !at.colHead && autoHeading(at.r,at.c) && W(at.c)>=20 &&
+    if (!readOnlyFile && !at.rowHead && !at.colHead && autoHeading(at.r,at.c) && W(at.c)>=20 &&
         at.x>=colX(at.c)+W(at.c)-15 && at.y<=rowY(at.r)+14) {
       e.preventDefault();
       select(at.r,at.c,false,false);
       openAutoFilter();
       return;
     }
-    if (at.edge >= 0) { resizing = { c: at.edge, x: at.x, w: W(at.edge) }; e.preventDefault(); return; }
+    if (!readOnlyFile && at.edge >= 0) { resizing = { c: at.edge, x: at.x, w: W(at.edge) }; e.preventDefault(); return; }
     if (at.colHead && at.rowHead) sel = { r: 0, c: 0, r2: MAX_ROW - 1, c2: MAX_COL - 1 };
     else if (at.colHead) sel = { r: 0, c: at.c, r2: MAX_ROW - 1, c2: at.c };
     else if (at.rowHead) sel = { r: at.r, c: 0, r2: at.r, c2: MAX_COL - 1 };
@@ -3775,7 +3809,7 @@
     }
     if (!dragging) {
       const at = scroller.contains(e.target) ? cellAt(e) : null;
-      scroller.style.cursor = at && at.edge >= 0 ? 'col-resize' : '';
+      scroller.style.cursor = !readOnlyFile && at && at.edge >= 0 ? 'col-resize' : '';
       return;
     }
     const at = cellAt(e);
@@ -3803,6 +3837,7 @@
     }
   });
   scroller.addEventListener('dblclick', e => {
+    if (readOnlyFile) return say(readOnlyNotice,true);
     const at = cellAt(e);
     if (at?.edge>=0) {
       if (!info.sheets[sheet].protected) sizeColumns(at.edge,true);
@@ -3957,6 +3992,15 @@
       && !document.querySelector('dialog[open]');
     if (!info || document.body.inert || document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || (e.key !== 'F6' && !workbookCommand && el && el !== scroller && el !== document.body && /^(INPUT|SELECT|BUTTON)$/.test(el.tagName))) return;
     const used = info.sheets[sheet], ctrl = e.ctrlKey || e.metaKey;
+    if (readOnlyFile) {
+      const key=e.key.toLowerCase();
+      const navigation=/^(arrow(up|down|left|right)|pageup|pagedown|tab|home|end|enter|escape|f6|f8|control|alt|meta|shift)$/.test(key);
+      const inspect=ctrl && !e.altKey && ['a','c','o','/','*',' '].includes(key);
+      if (!(navigation || inspect || (e.shiftKey && ['f5','f7',' '].includes(key)))) {
+        e.preventDefault();
+        return say(readOnlyNotice,true);
+      }
+    }
     if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase()==='j') {
       e.preventDefault();
       toggleFullView();
@@ -4228,6 +4272,7 @@
   }
 
   async function copyOut(e, cut) {
+    if (cut && readOnlyFile) { e.preventDefault(); return say(readOnlyNotice,true); }
     if (document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     const request = activeRequest;
@@ -4463,6 +4508,11 @@
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
+    if (readOnlyFile) {
+      if (e.target===nameBox) return;
+      e.preventDefault();
+      return say(readOnlyNotice,true);
+    }
     if (document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
     let text = e.clipboardData.getData('text/plain');
@@ -4750,10 +4800,11 @@
     reloadSource=file || handle ? {file,handle,download} : null;
     $('reloadFile').disabled=!reloadSource;
   }
-  async function reset(name) {
+  async function reset(name, viewFile=null) {
     savedRevision=(await call('wb_revision')).result;
     downloadedRevision=null;
     updateLeaveWarning();
+    setReadOnly(viewFile);
     repeatableFormat=null;
     lastSearch = null;
     stopPainting();
@@ -5114,17 +5165,19 @@
     $('reloadCancel').focus();
   };
 
-  async function openFile(file, userSelected=false, confirmed=false) {
+  async function openFile(file, userSelected=false, confirmed=false, view=false) {
     await finishEdit();
     if (editing) return;
+    if (view && !/\.(ods|ots|xlsx)$/i.test(file.name))
+      return say('Choose an ODS, OTS or XLSX workbook to open read-only.',true);
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
     if (userSelected && !confirmed && !await allowReplacement('Opening '+file.name)) return;
     return replaceDocument(async version=>{
-      if (await loadFile(file,version) && userSelected && version===documentVersion) recordOpenedFile(file);
+      if (await loadFile(file,version,view) && userSelected && !view && version===documentVersion) recordOpenedFile(file);
     });
   }
 
-  async function loadFile(file, version) {
+  async function loadFile(file, version, view=false) {
     say(`Opening ${file.name}\u2026`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
@@ -5149,7 +5202,7 @@
     }
     if (version !== documentVersion) return;
     display = loadedDisplay;
-    await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'));
+    await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'),view?file:null);
     if (version!==documentVersion) return;
     rememberSource(file);
     const check = info.load || {};
@@ -5383,6 +5436,7 @@
   };
 
   async function save(asNew=false) {
+    if (readOnlyFile) return say(readOnlyNotice,true);
     const version=documentVersion;
     await finishEdit();
     if (editing || version!==documentVersion) return;
@@ -8003,6 +8057,7 @@
   $('formatCells').onclick = openFormats;
   formatDialog.onclose = () => { if (!editing && document.activeElement !== nameBox) scroller.focus(); };
   scroller.addEventListener('contextmenu', e => {
+    if (readOnlyFile) { e.preventDefault(); return; }
     if (editing) return;
     const at = cellAt(e);
     if (!at || at.rowHead || at.colHead) return;
@@ -13605,6 +13660,12 @@
     });
   });
   $('open').addEventListener('click', () => $('file').click());
+  $('openReadOnly').onclick=()=>$('readOnlyInput').click();
+  $('readOnlyInput').onchange=event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if (file) openFile(file,true,false,true);
+  };
   $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f,true); });
   $('save').addEventListener('click', () => save());
   $('saveAs').addEventListener('click', () => save(true));

@@ -2243,6 +2243,18 @@ Check the downloaded copy before leaving.
 The browser controls the warning. It may be unavailable on mobile or when
 an app is terminated. Keep a saved copy and consider local recovery.
 
+## Open read-only
+
+Choose **File → Open read-only** for an ODS, OTS or XLSX workbook.
+The grid still supports navigation, formula inspection, tracing, zoom
+and copying. A read-only label identifies the document. Editing commands
+are unavailable even for cells that the sheet leaves unlocked.
+
+This setting applies to the current workbook in this tab. It does not
+change file permissions or sheet protection. **New**, ordinary **Open**
+and dropping a replacement file use the normal editing mode. A failed
+open leaves the existing mode in place.
+
 ## Keep edits when switching workbooks
 
 New, Open, dropping a file, importing text and building demo data can
