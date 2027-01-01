@@ -6981,9 +6981,29 @@
     paintSource=null;
     $('paintFormat').setAttribute('aria-pressed','false');
     $('paintFormat').textContent='Paint format';
+    $('repeatPaint').textContent='Keep painting';
+    $('repeatPaint').hidden=true;
+    $('repeatPaint').setAttribute('aria-pressed','false');
     scroller.classList.remove('painting');
   }
-  $('paintFormat').onclick=async()=>{
+  function repeatPainting(enabled) {
+    paintSource.repeat=enabled;
+    $('repeatPaint').hidden=false;
+    $('repeatPaint').setAttribute('aria-pressed',String(enabled));
+    $('repeatPaint').textContent=enabled?'Stop painting':'Keep painting';
+  }
+  $('repeatPaint').onclick=()=>{
+    if (!paintSource) return;
+    if (paintSource.repeat) {
+      stopPainting();
+      say('Format painting stopped.');
+    } else {
+      repeatPainting(true);
+      say('Select each destination. Escape stops format painting.');
+    }
+    scroller.focus();
+  };
+  $('paintFormat').onclick=async event=>{
     if (paintSource) return paintSelection();
     const version=documentVersion, owner=sheet;
     await finishEdit();
@@ -6999,6 +7019,7 @@
     try {
       const style=source.catalog.register(source.catalog.derive(base,{}));
       paintSource={version,style};
+      repeatPainting(event.shiftKey);
       $('paintFormat').setAttribute('aria-pressed','true');
       $('paintFormat').textContent='Apply format';
       scroller.classList.add('painting');
@@ -7008,8 +7029,8 @@
   };
   async function paintSelection() {
     if (!paintSource) return;
-    const {version,style}=paintSource;
-    stopPainting();
+    const {version,style,repeat}=paintSource;
+    if (!repeat) stopPainting();
     if (version!==documentVersion) return;
     const {r1,c1,r2,c2}=box(),owner=sheet;
     const count=(r2-r1+1)*(c2-c1+1);
@@ -7030,7 +7051,7 @@
     const result=await send('wb_format',payload,owner,r1,c1,r2,c2);
     if (result.result<0) return say(result.text,true);
     await refresh();
-    say('Painted '+int(count)+(count===1?' cell.':' cells.'));
+    say('Painted '+int(count)+(count===1?' cell.':' cells.')+(repeat && paintSource?' Escape stops painting.':''));
     if (document.activeElement===$('paintFormat')) scroller.focus();
   }
 

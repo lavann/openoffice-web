@@ -5694,7 +5694,15 @@ impl<'a> Patch<'a> {
             prefix,
             can_style: xml.contains("xmlns:number=") && xml.contains("xmlns:style="),
             styled: std::cell::Cell::new(false),
-            kinds: style_kinds(&[styles, &xml[..xml.find("<office:body").unwrap_or(xml.len())]]),
+            // A newly derived cell style can point to a number style from
+            // the original package. Resolve both before choosing value types.
+            kinds: {
+                let active:BTreeMap<_,_>=wb.formatted_cells().map(|(_, (name,xml))|
+                    (name,xml.split('\x1f').next().unwrap_or_default())).collect();
+                let mut sources=vec![styles,&xml[..xml.find("<office:body").unwrap_or(xml.len())]];
+                sources.extend(active.into_values());
+                style_kinds(&sources)
+            },
             columns: RefCell::new(Vec::new()),
             has_default: styles.contains("style:name=\"Default\""),
             origin_styles: collect_styles(xml, wb),

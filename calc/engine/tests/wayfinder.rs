@@ -9434,3 +9434,21 @@ fn group_date_and_time_rules_require_calendar_and_clock_entries() {
         assert!(w.set_group_input(&[0,1],1,0,v).is_err());
     }
 }
+
+#[test]
+fn a_painted_cell_can_reuse_a_percentage_style_from_an_open_document() {
+    let mut w=Workbook::new();
+    set(&mut w,"A1","0.125");
+    let base=r#"<number:percentage-style style:name="share"><number:number number:decimal-places="2"/><number:text>%</number:text></number:percentage-style><style:style style:name="hf_original" style:family="table-cell" style:data-style-name="share"/>"#;
+    w.format_cells(ar("A1:A1"),&format!("0\0hf_original\n{base}")).unwrap();
+    let bytes=ods::save(&w);
+    let mut loaded=ods::load(&bytes).unwrap().wb;
+    set(&mut loaded,"D3","0.55");
+    set(&mut loaded,"E3","=D3+0.1");
+    loaded.format_cells(ar("D3:E3"),"0,0\0hf_painted\n<style:style style:name=\"hf_painted\" style:family=\"table-cell\" style:data-style-name=\"share\"/>").unwrap();
+    let saved=ods::save_patched(&mut loaded,&ods::Original{package:bytes,sheets:1}).unwrap();
+    let xml=String::from_utf8(zip::Zip::open(&saved).unwrap().read("content.xml",1_000_000).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("office:value-type=\"percentage\"").count(),3);
+    let mut copy=ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&mut copy,"D3"),"55.00%");
+}

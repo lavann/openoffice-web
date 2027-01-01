@@ -2015,6 +2015,12 @@ Escape in the grid cancels. Undo restores all destination formats
 together. The values, formulas and validation rules stay in place.
 Cells with conditional formatting require the rules editor.
 
+To use the same format on several selections, choose **Keep painting**
+after picking up the source, or Shift-click **Paint format**. Each
+selection has its own undo step. Press Escape in the grid or choose
+**Stop painting** when finished. Opening another document cancels the
+tool.
+
 ## Filter and analyse
 
 - **Analyse** groups values and applies text, numeric or empty-cell criteria.
