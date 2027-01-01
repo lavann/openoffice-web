@@ -9601,3 +9601,15 @@ fn document_properties_preserve_unrelated_fields_and_decline_ambiguous_metadata(
         if can_edit {assert!(meta.contains(">New</dc:title>"));} else {assert_eq!(raw,meta);}
     }
 }
+
+#[test]
+fn result_diagnostics_keep_original_totals_and_leave_history_untouched() {
+    let formula=r#"<table:table-cell table:formula="of:=1+1" office:value-type="float" office:value="99"/>"#;
+    let xml=sheet_xml(&format!("<table:table-row>{}</table:table-row>",formula.repeat(240)));
+    let mut load=ods::load(&package(&xml)).unwrap();
+    assert_eq!((load.compared,load.differing),(240,240));
+    assert!(load.wb.undo().is_none());
+    set(&mut load.wb,"A1","11");
+    load.wb.undo().unwrap();
+    assert_eq!(show(&load.wb,"A1"),"2");
+}

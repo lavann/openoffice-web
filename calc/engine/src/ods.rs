@@ -1158,6 +1158,8 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                 compared += 1;
                 if !same_result(stored, &f.value) {
                     differing += 1;
+                    crate::workbook::ResultDifference::record(&mut wb.opening_results,
+                        &wb.sheets[f.sheet as usize],f,stored);
                     // Opening recalculates before edit tracking starts. Keep
                     // the original comparison, but write the new result on
                     // an explicit save even if the user made no other edits.

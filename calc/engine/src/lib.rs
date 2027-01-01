@@ -519,6 +519,28 @@ fn json_line_ops(wb: &Workbook, json: &mut String) {
 }
 
 #[no_mangle]
+pub extern "C" fn wb_opening_results() {
+    let mut result=String::from("[");
+    WB.with(|w|{
+        let book=w.borrow();
+        for entry in &book.opening_results {
+            let Some(sheet)=book.sheets.get(entry.sheet as usize) else {continue};
+            if sheet.tab_hidden || sheet.protected || sheet.scenario.is_some() {continue;}
+            if result.len()>1 {result.push(',');}
+            result.push('[');
+            json_string(&entry.name,&mut result);
+            result.push_str(&format!(",{},{},",entry.row,entry.col));
+            json_string(&entry.saved,&mut result);
+            result.push(',');
+            json_string(&entry.calculated,&mut result);
+            result.push(']');
+        }
+    });
+    result.push(']');
+    out(result.into_bytes());
+}
+
+#[no_mangle]
 pub extern "C" fn wb_info() {
     let mut s = String::from("{\"sheets\":[");
     WB.with(|w| {

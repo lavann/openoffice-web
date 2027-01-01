@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - [Extend a worksheet selection](calc/README.md#extend-a-selection-with-f8) with F8 or the status bar.
+- [Review stored and recalculated results](calc/README.md#check-formula-results-when-opening-and-saving) side by side when a workbook opens with differences.
 - Group local file actions and add [Close](calc/README.md#close-the-current-workbook) with explicit save, discard and cancellation choices.
 - [Reload a local workbook](calc/README.md#reload-a-local-workbook) with a confirmation and a safe default of Cancel.
 - Inspect and edit [document properties](calc/README.md#edit-document-properties), including the title, subject, comments and keywords in ODS files and templates.

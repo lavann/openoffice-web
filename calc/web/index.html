@@ -30,6 +30,7 @@
         <button type="button" id="templateCopy" title="Download spreadsheet template (.ots)" aria-label="Download spreadsheet template (.ots)"><span>Template</span><span>OTS</span></button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
+        <button id="openingResults" type="button" aria-haspopup="dialog" hidden>Review results…</button>
         <button id="documentProperties" type="button" aria-haspopup="dialog">Properties…</button>
         <button id="findCells" type="button" title="Find and replace (Ctrl+F). Repeat the last search (Ctrl+Shift+F)">Find</button>
         <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
@@ -558,6 +559,21 @@
     <footer><button type="button" id="reloadCancel" autofocus>Cancel</button>
       <button type="submit" class="primary" id="reloadApply">Reload</button></footer>
   </form>
+</dialog>
+<dialog class="author" id="resultDialog" aria-labelledby="resultTitle">
+  <h2 id="resultTitle">Results on opening</h2>
+  <p id="resultCount"></p>
+  <p>These values and addresses are from when you opened the file. Later edits are separate. Numbers use their underlying values and text appears in quotes.</p>
+  <div class="result-scroll" tabindex="0" role="region" aria-label="Formula differences">
+    <table id="resultTable">
+      <thead><tr><th scope="col">Worksheet</th><th scope="col">Cell</th><th scope="col">Saved</th><th scope="col">Recalculated</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p id="resultOmitted"></p>
+  <p>Check the inputs before saving. Recalculate all refreshes the entire workbook, including changing values. Save separately to keep those results.</p>
+  <footer><button id="resultDone" type="button" autofocus>Close</button>
+    <button id="resultRecalc" type="button" class="primary">Recalculate all</button></footer>
 </dialog>
 <dialog class="author" id="propertiesDialog" aria-labelledby="propertiesHeading">
   <form id="propertiesForm">

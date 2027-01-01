@@ -1481,8 +1481,39 @@ impl DocumentDescription {
     }
 }
 
+// A compact diagnostic snapshot. Addresses refer to the opened file and
+// are never reused as edit targets after a structural change.
+pub(crate) struct ResultDifference {
+    pub sheet: u16,
+    pub name: String,
+    pub row: u32,
+    pub col: u32,
+    pub saved: String,
+    pub calculated: String,
+}
+
+impl ResultDifference {
+    pub fn record(items:&mut Vec<Self>,sheet:&Sheet,formula:&FCell,stored:&Value) {
+        if items.len()>=200 || sheet.tab_hidden || sheet.protected || sheet.scenario.is_some() {return;}
+        let describe=|value:&Value|match value {
+            Value::Text(s)=>{
+                let mut label=s.chars().take(256).collect::<String>();
+                if label.len()<s.len(){label.push('…');}
+                format!("“{label}”")
+            }
+            Value::Num(n)=>n.to_string(),
+            Value::Bool(b)=>if *b {"TRUE".into()} else {"FALSE".into()},
+            Value::Err(e)=>value::err_string(*e),
+            Value::Empty=>"(empty)".into(),
+        };
+        items.push(Self{sheet:formula.sheet,name:sheet.name.chars().take(128).collect(),
+            row:formula.row,col:formula.col,saved:describe(stored),calculated:describe(&formula.value)});
+    }
+}
+
 pub struct Workbook {
     pub structure_protected: bool,
+    pub(crate) opening_results: Vec<ResultDifference>,
     pub description: Option<DocumentDescription>,
     pub(crate) description_changed: bool,
     pub openoffice_417: bool,
@@ -1664,6 +1695,7 @@ impl Workbook {
             dirty: Vec::new(),
             volatile: BTreeSet::new(),
             now: 0.0,
+            opening_results: Vec::new(),
             description: Some(DocumentDescription::default()),
             description_changed: false,
             openoffice_417: false,

@@ -776,6 +776,15 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #closeDiscard { color:#933329; }
 #closeStatus:empty { display:none; }
 #reloadDialog { width:min(25rem,94vw); overflow-wrap:anywhere; }
+#resultDialog { width:min(44rem,94vw); }
+.result-scroll { max-height:42vh; overflow:auto; border:1px solid #cbd7d0; border-radius:5px; }
+#resultTable { width:100%; border-collapse:collapse; text-align:left; }
+#resultTable th, #resultTable td { padding:7px 9px; border-bottom:1px solid #dce6de; }
+#resultTable td { white-space:pre-wrap; overflow-wrap:anywhere; }
+#resultTable thead th { position:sticky; top:0; background:#edf6ef; }
+#resultTable tbody th { white-space:nowrap; }
+#resultOmitted:empty { display:none; }
+#openingResults { font-weight:600; color:#854508; }
 #propertiesDialog { width:min(32rem,94vw); }
 #propertiesForm label { display:grid; gap:3px; margin-block:9px; }
 #propertiesForm input, #propertiesForm textarea { width:100%; min-width:0; box-sizing:border-box; }
