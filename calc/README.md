@@ -380,6 +380,10 @@ Search **Images**, a picture title or its description to move to the
 anchor cell. Pictures on hidden sheets stay hidden. A floating picture
 without a cell anchor is omitted.
 
+Search **Charts** or a chart title. Select a result to open that
+particular chart in the editor. To keep navigation responsive, the
+search checks up to 40 local embedded objects on visible sheets.
+
 Navigator warns when results are incomplete.
 
 ## Download a PDF offline

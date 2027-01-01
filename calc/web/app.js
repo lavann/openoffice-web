@@ -2489,6 +2489,23 @@
     }
     for (const [owner,r,c,,,,title,description] of info.pictures || [])
       picture(owner,r,c,title,description);
+    // Embedded objects may be charts or another document type. Resolve
+    // only local chart XML and bound this optional work for large files.
+    let missedCharts=false, objectsRead=0;
+    for (const [owner,tab] of info.sheets.entries()) {
+      if (!visibleTab(tab)) continue;
+      for (const [index,object] of chartObjects(owner).entries()) {
+        if (objectsRead++>=40) { missedCharts=true; break; }
+        try {
+          const chart=await linkedChart(object);
+          if (version!==documentVersion || editing || dialog.open) return;
+          const name=chart.title || object.name || 'Chart';
+          items.push({category:'Charts',label:name+' · '+tab.name+' · Chart '+(index+1),
+            source:owner,chartPath:object.path});
+        } catch { missedCharts=true; }
+      }
+      if (objectsRead>40) break;
+    }
     const notes=await call('wb_navigation_notes');
     if (version!==documentVersion || editing || dialog.open) return;
     for (const [source,r,c,text] of notes.result<0 ? [] : JSON.parse(notes.text)) {
@@ -2521,6 +2538,7 @@
       $('navStatus').textContent=(!count?'No matches.':count>500?'First 500 of '+int(count)+'. Refine your search.':
         int(count)+(count===1?' destination.':' destinations.'))+(skipped?' Some print ranges could not be read.':'')+
         (notes.result?' Some comments are omitted.':'')+
+        (missedCharts?' Some embedded objects are omitted.':'')+
         (skippedPictures?' Some images have no cell anchor.':'')+
         (skippedDatabases?' Some database ranges could not be located.':'')+
         (skippedSources?' Some pivot sources could not be located.':'');
@@ -2542,6 +2560,12 @@
       dialog.close();
       await activateSheet(item.source);
       if (version!==documentVersion || sheet!==item.source) return;
+      if (item.chartPath) {
+        const index=chartObjects(sheet).findIndex(object=>object.path===item.chartPath);
+        if (index<0) return say('This chart is no longer available.',true);
+        await openSheetChart(index);
+        return;
+      }
       if (item.target) await jumpToName(item.target);
       say('Navigated to '+item.label+'.');
     };
@@ -9806,7 +9830,7 @@
     return canvas;
   }
 
-  $('charts').addEventListener('click', async () => {
+  async function openSheetChart(index=0) {
     await finishEdit();
     const dialog = $('chartDialog'), choice = $('chartChoice'), bars = $('chartBars');
     const status = $('chartStatus'), objects = chartObjects(sheet);
@@ -9830,7 +9854,7 @@
     const logarithmicAxis = $('chartScaleLogarithmic');
     choice.replaceChildren();
     objects.forEach((item, i) => choice.append(new Option(item.name || item.path, String(i))));
-    choice.value = '0';
+    choice.value = String(index);
     let request = 0, seriesObject, preferredSeries;
     choice.onchange = async () => {
       const current = ++request;
@@ -10095,7 +10119,8 @@
     dialog.onclose = () => { request++; bars.replaceChildren(); };
     dialog.showModal();
     return choice.onchange();
-  });
+  }
+  $('charts').addEventListener('click',()=>openSheetChart());
 
   $('sortOptions').addEventListener('click', async () => {
     await finishEdit();
