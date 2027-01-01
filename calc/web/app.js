@@ -637,6 +637,15 @@
     $('extraSpeech').checked = extraSpeech;
     viewDialog.showModal();
   };
+  function redrawSheet() {
+    requestDraw();
+    say('Redrawing worksheet.');
+  }
+  $('redrawSheet').onclick=()=>{
+    viewDialog.close();
+    scroller.focus();
+    redrawSheet();
+  };
   $('viewCancel').onclick = () => viewDialog.close();
   $('viewForm').onsubmit = async event => {
     event.preventDefault();
@@ -3982,13 +3991,19 @@
       case 'F2': e.preventDefault(); return startEdit(null, false);
       case 'Delete': case 'Backspace': e.preventDefault(); return clearSelection();
     }
+    // Redraw must never fall through to the worksheet fill shortcut.
+    if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase()==='r') {
+      e.preventDefault();
+      redrawSheet();
+      return;
+    }
     if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
     else if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); $('file').click(); }
     else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); step(e.shiftKey); }
     else if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y') { e.preventDefault(); repeatFormat(); }
-    else if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); step(true); }
-    else if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); fill(false); }
-    else if (ctrl && e.key.toLowerCase() === 'r') { e.preventDefault(); fill(true); }
+    else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y') { e.preventDefault(); step(true); }
+    else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') { e.preventDefault(); fill(false); }
+    else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); fill(true); }
     else if (!ctrl && !e.altKey && e.key.length === 1) { e.preventDefault(); startEdit(e.key, false); }
   });
 
