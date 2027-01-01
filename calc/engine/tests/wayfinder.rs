@@ -9613,3 +9613,24 @@ fn result_diagnostics_keep_original_totals_and_leave_history_untouched() {
     load.wb.undo().unwrap();
     assert_eq!(show(&load.wb,"A1"),"2");
 }
+
+#[test]
+fn last_format_is_available_only_on_the_current_history_branch() {
+    let mut w=Workbook::new();
+    let style="0\0hf_bold\n<style:style style:name=\"hf_bold\" style:family=\"table-cell\"/>";
+    assert_eq!(w.latest_cell_format(),None);
+    w.format_cells(ar("A1:A1"),style).unwrap();
+    assert_eq!(w.latest_cell_format(),Some("hf_bold"));
+    set(&mut w,"B1","12");
+    assert_eq!(w.latest_cell_format(),None);
+    w.undo().unwrap();
+    assert_eq!(w.latest_cell_format(),Some("hf_bold"));
+    w.redo().unwrap();
+    assert_eq!(w.latest_cell_format(),None);
+    w.undo().unwrap();
+    w.undo().unwrap();
+    assert_eq!(w.latest_cell_format(),None);
+    set(&mut w,"C1","1");
+    assert!(w.redo().is_none());
+    assert_eq!(w.latest_cell_format(),None);
+}

@@ -6546,6 +6546,13 @@ impl Workbook {
         }
     }
 
+    /// Only a format at the top of the current undo history may be
+    /// repeated. History length alone can stay fixed at the undo limit.
+    pub fn latest_cell_format(&self)->Option<&str> {
+        let Step::Formats(changes)=self.undo.last()? else {return None};
+        self.format_at(changes.first()?.0).map(|(name,_)|name.as_str())
+    }
+
     pub fn history(&self) -> (usize, usize) {
         (self.undo.len(), self.redo.len())
     }
