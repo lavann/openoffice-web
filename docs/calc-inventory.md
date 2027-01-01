@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 158 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 377 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 159 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 376 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -180,7 +180,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Data | Load a named or explicit criteria rectangle with matching headings, numeric limits and text comparisons. Choose a named output cell. Conditions are a snapshot. | `index.html#advancedFilter` | `DataFilterSpecialFilter` |
 | M | Data | Multiple operations and currency conversion | — | `TableOperationDialog` `EuroConverter` |
 | P | Review | Toggle passwordless ODS workbook structure protection. Existing keyed protection stays read-only. | `index.html#protectStructure` | `ToolProtectionDocument` |
-| M | Review | Sheet protection authoring, change tracking, comparing and merging | — | `Protect` `CommentChange` `CompareDocuments` `MergeDocuments` `ProtectTraceChangeMode` `TraceChangeMode` |
+| P | Review | Toggle protection on individual passwordless sheets while retaining declared inputs. Keyed documents remain outside the editor. | `index.html#protectTab` | `Protect` |
+| M | Review | Change tracking, comparing and merging | — | `CommentChange` `CompareDocuments` `MergeDocuments` `ProtectTraceChangeMode` `TraceChangeMode` |
 | P | Workbook | Create a working copy by opening a local OTS template | `app.js#Save creates a separate ODS workbook` | `NewDoc` |
 | P | Workbook | Download an OTS copy. No managed template library | `index.html#templateCopy` | `SaveAsTemplate` |
 | M | Workbook | Templates and new document choices | — | `OpenTemplate` `Organizer` `AutoPilotMenu` |

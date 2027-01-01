@@ -1299,6 +1299,11 @@
     </fieldset>
     <label for="tabChoice">Worksheet</label>
     <select id="tabChoice" aria-label="Worksheet visibility"></select>
+    <fieldset id="sheetPermission">
+      <legend>Selected worksheet</legend>
+      <p id="protectionState"></p>
+      <button type="button" id="protectTab" aria-describedby="protectionState">Protect sheet</button>
+    </fieldset>
     <fieldset id="tabColours">
       <legend>Tab colour</legend>
       <label>Colour <input id="tabColour" type="color" aria-label="Tab colour" value="#196247"></label>

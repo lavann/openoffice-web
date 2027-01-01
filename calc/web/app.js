@@ -441,9 +441,28 @@
     info.sheets.forEach((item,i)=>{
       if (!item.scenario) choice.add(new Option(item.name+(item.hiddenTab?' (hidden)':''),String(i)));
     });
+    const sheetPermission=$('protectTab');
+    sheetPermission.onclick=async()=>{
+      const target=Number(choice.value), item=info.sheets[target];
+      if (!item || sheetPermission.disabled || !dialog.open || version!==documentVersion) return;
+      sheetPermission.disabled=true;
+      const reply=await call('wb_protect_sheet',target,Number(!item.protected));
+      if (version!==documentVersion) return;
+      if (reply.result<0) { issue.textContent=reply.text; sheetPermission.disabled=false; return; }
+      dialog.close();
+      await refresh();
+      scroller.focus();
+      say(item.name+(item.protected?' is editable.':' protected without a password.'));
+    };
     choice.value=String(sheet);
     choice.onchange=()=>{
       const item=info.sheets[Number(choice.value)], hidden=item.hiddenTab;
+      sheetPermission.textContent=item.protected?'Unprotect sheet':'Protect sheet';
+      sheetPermission.disabled=!!item.protectionFixed;
+      $('protectionState').textContent=item.protectionFixed?
+        'Use the original application to change protection on this sheet.':
+        item.protected?'Locked cells are read-only. Declared input cells remain editable.':
+        'Prevent accidental edits to locked cells without a password. Other sheets are unchanged.';
       $('tabColour').value=item.tabColor || '#196247';
       $('colourReset').disabled=!item.tabColor;
       apply.textContent=hidden?'Show sheet':'Hide sheet';

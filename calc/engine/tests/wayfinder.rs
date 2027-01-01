@@ -9733,3 +9733,31 @@ fn sheet_structure_with_existing_key_is_left_to_the_original_application() {
     assert!(loaded.structure_protected);
     assert!(loaded.append_blank_sheets(1,"").is_err());
 }
+
+#[test]
+fn sheet_protection_and_structure_history_are_independent() {
+    let mut wb=Workbook::new();
+    wb.add_sheet("Other").unwrap();
+    set(&mut wb,"A1","10");
+    set(&mut wb,"B1","=A1*2");
+    assert_eq!(wb.set_sheet_protection(0,true).unwrap(),1);
+    assert_eq!(wb.set_sheet_protection(0,true).unwrap(),0);
+    assert!(!wb.structure_protected);
+    assert!(!wb.sheets[1].protected);
+    wb.undo().unwrap();
+    assert!(!wb.sheets[0].protected);
+    wb.redo().unwrap();
+    let original=ods::Original{package:ods::save(&wb),sheets:2};
+    let mut copy=ods::load(&original.package).unwrap().wb;
+    assert!(copy.sheets[0].protected);
+    copy.set_sheet_protection(0,false).unwrap();
+    set(&mut copy,"A1","15");
+    copy.set_sheet_protection(1,true).unwrap();
+    let saved=ods::save_patched(&mut copy,&original).unwrap();
+    let restored=ods::load(&saved).unwrap().wb;
+    assert!(!restored.sheets[0].protected && restored.sheets[1].protected);
+    assert_eq!(show(&restored,"B1"),"30");
+    copy.sheets[1].protection_key=Some("existing".into());
+    assert!(copy.set_sheet_protection(1,false).is_err());
+    assert!(copy.sheets[1].protected);
+}

@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - Preserve keyboard focus when a recalculation finishes while you are typing a new cell address.
+- [Protect a single worksheet](calc/README.md#protect-one-worksheet) while keeping its existing input cells available.
 - [Protect workbook structure](calc/README.md#protect-workbook-structure) without a password and retain the setting when saving an ODS workbook.
 - Export wide tables to PDF with separate width and height limits, repeating headings and both page orders.
 - Store separate worksheet width and height limits in pages and apply the height limit in PDF export.
