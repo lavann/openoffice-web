@@ -769,6 +769,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #autoForm #autoKeep { width:auto; }
 #autoValues { height:auto; }
 #autoValues option { padding:4px; }
+#reloadDialog { width:min(25rem,94vw); overflow-wrap:anywhere; }
 #propertiesDialog { width:min(32rem,94vw); }
 #propertiesForm label { display:grid; gap:3px; margin-block:9px; }
 #propertiesForm input, #propertiesForm textarea { width:100%; min-width:0; box-sizing:border-box; }

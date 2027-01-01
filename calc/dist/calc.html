@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SNeXViWowMqnslRrTMOOYZIzeurPDAsUVfBZ4DI8p1g=' 'wasm-unsafe-eval'; style-src 'sha256-RUzWNJ+oittlRqUM8o/86pDenaZfVq6hoZA0YsmpZPA='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-gNCjs9yMZ0gkzGfTLR8h5nZJRAsUe//CPOmrkf3mupI=' 'wasm-unsafe-eval'; style-src 'sha256-DHv+bkL3HtVBfdbyi33KNgkAyJZ51lSno0qqizIm9Ok='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -776,6 +776,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #autoForm #autoKeep { width:auto; }
 #autoValues { height:auto; }
 #autoValues option { padding:4px; }
+#reloadDialog { width:min(25rem,94vw); overflow-wrap:anywhere; }
 #propertiesDialog { width:min(32rem,94vw); }
 #propertiesForm label { display:grid; gap:3px; margin-block:9px; }
 #propertiesForm input, #propertiesForm textarea { width:100%; min-width:0; box-sizing:border-box; }
@@ -942,6 +943,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <div class="tool-row">
         <button id="new" type="button">New</button>
         <button id="open" type="button">Open&hellip;</button>
+        <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
         <button id="documentProperties" type="button" aria-haspopup="dialog">Properties…</button>
         <button id="findCells" type="button" title="Find and replace (Ctrl+F). Repeat the last search (Ctrl+Shift+F)">Find</button>
         <button id="excelCopy" type="button" title="Download an Excel copy">Excel…</button>
@@ -1451,6 +1453,15 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <p id="databaseIssue" class="form-error" role="alert"></p>
     <footer><button id="databaseCancel" type="button">Cancel</button>
       <button id="databaseApply" type="submit" class="primary">Define</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="reloadDialog" aria-labelledby="reloadTitle" aria-describedby="reloadSource reloadWarning">
+  <form id="reloadForm">
+    <h2 id="reloadTitle">Reload workbook?</h2>
+    <p id="reloadSource"></p>
+    <p id="reloadWarning">Reloading discards unsaved changes and clears undo and redo history.</p>
+    <footer><button type="button" id="reloadCancel" autofocus>Cancel</button>
+      <button type="submit" class="primary" id="reloadApply">Reload</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="propertiesDialog" aria-labelledby="propertiesHeading">
@@ -10308,6 +10319,11 @@ function calcPreviewPdf(container, options={}) {
   $('recoveryClose').onclick=()=>recoveryDialog.close();
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
+  let reloadSource=null;
+  function rememberSource(file,handle=null,download=false) {
+    reloadSource=file || handle ? {file,handle,download} : null;
+    $('reloadFile').disabled=!reloadSource;
+  }
   async function reset(name) {
     lastSearch = null;
     stopPainting();
@@ -10327,6 +10343,7 @@ function calcPreviewPdf(container, options={}) {
     stopRecovery();
     fileName = name;
     fileHandle = null;
+    rememberSource(null);
     clip = null;
     $('pasteSpecial').hidden = true;
     markInvalid = false;
@@ -10585,6 +10602,34 @@ function calcPreviewPdf(container, options={}) {
     await show();
   }
 
+  $('reloadCancel').onclick=()=>$('reloadDialog').close();
+  $('reloadFile').onclick=async()=>{
+    const source=reloadSource, initial=documentVersion;
+    if (!source) return;
+    await finishEdit();
+    if (editing || source!==reloadSource || initial!==documentVersion) return;
+    const dialog=$('reloadDialog');
+    $('reloadSource').textContent=source.handle ?
+      'Read the last saved file on this computer, '+source.handle.name :
+      (source.download?'Restore the last copy sent to Downloads, ':'Restore the opened copy of ')+source.file.name;
+    $('reloadForm').onsubmit=async event=>{
+      event.preventDefault();
+      if (!dialog.open || source!==reloadSource || initial!==documentVersion) return;
+      dialog.close();
+      await replaceDocument(async version=>{
+        const file=source.handle?await source.handle.getFile():source.file;
+        if (version!==documentVersion) return;
+        if (await loadFile(file,version)) {
+          if (version!==documentVersion) return;
+          fileHandle=source.handle;
+          rememberSource(source.file,source.handle,source.download);
+        }
+      });
+    };
+    dialog.showModal();
+    $('reloadCancel').focus();
+  };
+
   async function openFile(file) {
     await finishEdit();
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
@@ -10617,6 +10662,8 @@ function calcPreviewPdf(container, options={}) {
     if (version !== documentVersion) return;
     display = loadedDisplay;
     await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'));
+    if (version!==documentVersion) return;
+    rememberSource(file);
     const check = info.load || {};
     let note = '';
     if (check.compared) {
@@ -10631,6 +10678,7 @@ function calcPreviewPdf(container, options={}) {
     if (/\.ots$/i.test(file.name)) note += ' Save creates a separate ODS workbook.';
     if (xlsx) note += ' Save this working copy as ODS.';
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
+    return true;
   }
 
   const calcSettingsDialog = $('calcSettingsDialog');
@@ -10825,26 +10873,34 @@ function calcPreviewPdf(container, options={}) {
     try {
       if (window.showSaveFilePicker) {
         if (!fileHandle) {
-          fileHandle = await window.showSaveFilePicker({
+          const chosen = await window.showSaveFilePicker({
             suggestedName: fileName,
             types: [{ description: 'OpenDocument Spreadsheet', accept: { [MIME]: ['.ods'] } }],
           });
+          if (version!==documentVersion) return;
+          fileHandle=chosen;
         }
-        const out = await fileHandle.createWritable();
+        const destination=fileHandle;
+        const out = await destination.createWritable();
         await out.write(data);
         await out.close();
-        fileName = fileHandle.name;
+        if (version!==documentVersion || destination!==fileHandle) return;
+        fileName = destination.name;
+        if (typeof destination.getFile==='function') rememberSource(null,destination);
+        else rememberSource(new File([data],fileName,{type:MIME}),null,true);
         say(`Saved ${fileName} (${int(data.length)} bytes) to this computer.${kept}`);
       } else {
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([data], { type: MIME }));
+        const copy=new File([data],fileName,{type:MIME});
+        a.href = URL.createObjectURL(copy);
         a.download = fileName;
         a.click();
+        rememberSource(copy,null,true);
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
         say(`${fileName} (${int(data.length)} bytes) was handed to the browser's downloads.${kept}`);
       }
     } catch (e) {
-      if (e.name !== 'AbortError') { fileHandle = null; say('Not saved: ' + e.message, true); }
+      if (version===documentVersion && e.name !== 'AbortError') { fileHandle = null; say('Not saved: ' + e.message, true); }
     }
   }
 

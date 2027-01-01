@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Reload a local workbook](calc/README.md#reload-a-local-workbook) with a confirmation and a safe default of Cancel.
 - Inspect and edit [document properties](calc/README.md#edit-document-properties), including the title, subject, comments and keywords in ODS files and templates.
 - Count supplementary Unicode characters as two UTF-16 units in LEN, matching OpenOffice and text-length validation.
 - Repeat a rectangular format pattern across a matching selection while preserving values and formulas.
