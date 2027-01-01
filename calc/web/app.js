@@ -12178,7 +12178,10 @@
       await screenCells(source.source,r,c,1,width,cells,true);
       if (version!==documentVersion || document.querySelector('dialog[open]')) return;
       const names=Array.from({length:width},(_,i)=>cells.get(r*MAX_COL+c+i)?.text || colName(c+i));
-      const operators=[['text-equal','Text equals'],['=','Number equals'],['!=','Number differs'],
+      const operators=[['text-equal','Text equals'],['text-not-equal','Text differs'],
+        ['text-less','Text before'],['text-at-most','Text at or before'],
+        ['text-greater','Text after'],['text-at-least','Text at or after'],
+        ['=','Number equals'],['!=','Number differs'],
         ['>','Greater than'],['>=','At least'],['<','Less than'],['<=','At most'],['empty','Empty'],['!empty','Not empty']];
       const create=()=>({field:0,operator:'text-equal',caseSensitive:false,query:''});
       const groups=[], existing=pivot.sourceFilter;
@@ -12200,7 +12203,7 @@
           if (field>=width) throw new Error('Choose a source column.');
           if (operator==='empty' || operator==='!empty') continue;
           if (!query || /[\n\t\r\0]/.test(query)) throw new Error('Enter one value for each condition.');
-          if (operator!=='text-equal' && (!numericLiteral.test(query) || !Number.isFinite(Number(query))))
+          if (!textFilter(operator) && (!numericLiteral.test(query) || !Number.isFinite(Number(query))))
             throw new Error('Enter a number for each numeric condition.');
         }
         return clauses.length ? {clauses,sizes:groups.map(group=>group.length)} : null;
