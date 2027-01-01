@@ -17,6 +17,21 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   background: #eff4f1;
   border-bottom: 1px solid #d3ded7;
 }
+#readOnlyTools:not([hidden]) {
+  display: flex; flex-direction: column; justify-content: center; gap: 5px;
+  padding: 7px 12px; border-radius: 8px; background: #e0ece7; color: #174e3b;
+}
+#readOnlyFile { max-width: min(40vw, 24rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.read-only #toolStrip .tool-card { flex: 0 0 auto; }
+.read-only #toolStrip { align-items: center; }
+.read-only #readOnlyTools { order: -1; flex: 0 0 auto; scroll-snap-align: start; }
+.read-only #brand { order: -2; }
+.read-only #toolStrip .tool-card:not([aria-labelledby="fileTools"]),
+.read-only #bar :is(#save,#saveAs,#recentFiles,#closeFile,#reloadFile),
+.read-only #fbar :is(#entryTools,#rangeNames,#columnChoices,#pickAllowed),
+.read-only #tabs button:not([data-worksheet]),
+.read-only #sheetStrip :is(#manageTabs,#tabViewOptions), .read-only #status #viewOptions,
+.read-only #fillGrip { display: none; }
 #toolStrip {
   display: flex;
   flex: 1;

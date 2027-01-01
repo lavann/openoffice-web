@@ -22,9 +22,14 @@
       </div>
       <div class="tool-row">
         <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
+        <button id="openReadOnly" type="button" title="Inspect an ODS, OTS or XLSX file without editing">Open read-only…</button>
         <button id="recentFiles" type="button" aria-haspopup="dialog">Recent…</button>
         <button id="closeFile" type="button" aria-haspopup="dialog">Close…</button>
       </div>
+    </div>
+    <div id="readOnlyTools" hidden>
+      <strong>Read-only</strong>
+      <span id="readOnlyFile"></span>
     </div>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
       <div class="format-heading"><span class="tool-label" id="workbookTools">Workbook</span>
@@ -2177,6 +2182,7 @@
   </div>
   <button id="agg" type="button" aria-haspopup="dialog" disabled></button>
 </footer>
+<input type="file" id="readOnlyInput" accept=".ods,.ots,.xlsx" hidden>
 <input type="file" id="file" accept=".ods,.ots,.xlsx,.csv,.tsv,.txt,application/vnd.oasis.opendocument.spreadsheet-template,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 {{SCRIPT}}
 </body>
