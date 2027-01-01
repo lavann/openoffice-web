@@ -6225,6 +6225,18 @@
     return pivot.pageFields?.length>1 ? pivot.pageFields : pivot.page ? [pivot.page] : [];
   }
 
+  // A pivot item keeps the first spelling encountered in its source field.
+  // Preserve original cells for the source rows view and for numeric measures.
+  function pivotItemLabels() {
+    const byField=new Map();
+    return (field,item)=>{
+      if (item.kind!=='t') return item.text;
+      if (!byField.has(field)) byField.set(field,new Map());
+      const labels=byField.get(field), key=item.text.toLowerCase();
+      if (!labels.has(key)) labels.set(key,item.text);
+      return labels.get(key);
+    };
+  }
   async function pivotSourceMask(pivot,input,current) {
     const hidden=[];
     if (pivot.fieldMembers?.size) {
@@ -6245,6 +6257,8 @@
     const mask=new Uint8Array(input.height-1);
     const fields=[...new Set([...clauses.map(c=>c.field),...hidden.map(([column])=>column)])];
     const first=Math.min(...fields), width=Math.max(...fields)-first+1;
+    const spelling=pivotItemLabels();
+    const sensitive=new Set(clauses.filter(term=>term.caseSensitive && textFilter(term.operator)).map(term=>term.field));
     const row=Array(input.width);
     for (let offset=0;offset<mask.length;offset+=256) {
       const start=input.r+offset+1, count=Math.min(256,mask.length-offset);
@@ -6256,6 +6270,7 @@
           const cell=cells.get((start+i)*MAX_COL+input.c+col);
           row[col]={kind:cell?.kind,text:cell?.text || '',number:cell?.kind==='n'?Number(cell.raw):null};
         }
+        for (const col of sensitive) row[col].text=spelling(col,row[col]);
         mask[offset+i]=Number(matches(row) && hidden.every(([col,items])=>items.get(row[col].text)!=='hidden'));
       }
     }
@@ -6290,6 +6305,7 @@
       const item=cells.get(r*MAX_COL+c);
       return {text:item?.text || '', kind:item?.kind, number:item?.raw ? Number(item.raw) : null};
     };
+    const spelling=pivotItemLabels();
     // Collapse a category to a single group. All contributing rows
     // retain the same parent key for totals and source-record lookup.
     const category=(cells,r,fields)=>{
@@ -6297,6 +6313,7 @@
       for (const col of fields) {
         if (parts.collapsedAt!==undefined) {parts.push({text:'',number:null});continue;}
         const value=part(cells,r,col);
+        value.text=spelling(col,value);
         parts.push(value);
         if (pivot.fieldMembers?.get(names[col-input.c])?.get(value.text)==='collapsed')
           parts.collapsedAt=parts.length-1;
@@ -12190,6 +12207,11 @@
         groups.push(existing.clauses.slice(offset,offset+n).map(entry=>({...entry})));
         offset+=n;
       }
+      const matchCase=$('criteriaMatchCase');
+      const textTerms=groups.flat().filter(term=>textFilter(term.operator));
+      matchCase.checked=textTerms.some(term=>term.caseSensitive);
+      matchCase.indeterminate=matchCase.checked && textTerms.some(term=>!term.caseSensitive);
+      matchCase.onchange=preview;
       const root=$('criteriaGroups'), add=$('criteriaAdd'), clear=$('criteriaClear');
       const apply=$('criteriaApply'), status=$('criteriaStatus');
       $('criteriaSource').textContent=pivot.title+' · '+(height-1)+' source rows';
@@ -12198,7 +12220,10 @@
       function cancel(){clearTimeout(timer);generation++;}
       criteriaDialog.onclose=cancel;
       function selection(){
-        const clauses=groups.flat().map(clause=>({...clause}));
+        const clauses=groups.flat().map(clause=>({
+          ...clause,caseSensitive:textFilter(clause.operator) &&
+            (matchCase.indeterminate ? clause.caseSensitive : matchCase.checked),
+        }));
         for (const {field,operator,query} of clauses) {
           if (field>=width) throw new Error('Choose a source column.');
           if (operator==='empty' || operator==='!empty') continue;
@@ -12289,12 +12314,12 @@
       }
       add.onclick=()=>{groups.push([create()]);render(groups.length-1,0);};
       clear.onclick=()=>{groups.length=0;render(-1,0);};
-      root.inert=add.disabled=false;
+      root.inert=add.disabled=matchCase.disabled=false;
       $('criteriaForm').onsubmit=async event=>{
         event.preventDefault();
         if (!current() || apply.disabled) return;
         cancel();
-        root.inert=add.disabled=clear.disabled=apply.disabled=true;
+        root.inert=add.disabled=matchCase.disabled=clear.disabled=apply.disabled=true;
         try {
           const sourceFilter=selection();
           const measures=pivot.measures || [{name:pivot.fields[2],method:pivot.method}];
@@ -12314,7 +12339,7 @@
           scroller.focus();
           say(sourceFilter?'Updated pivot source filter.':'Cleared pivot source filter.');
         } catch(e){error(e);}
-        finally {root.inert=add.disabled=apply.disabled=false;clear.disabled=!groups.length;}
+        finally {root.inert=add.disabled=matchCase.disabled=apply.disabled=false;clear.disabled=!groups.length;}
       };
       criteriaDialog.showModal();
       render();

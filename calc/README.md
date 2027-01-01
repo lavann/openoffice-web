@@ -1604,6 +1604,11 @@ For example, choose **Text differs** and enter North to exclude that
 region, or **Text at or after** to set an inclusive lower bound.
 These comparisons use the browser's sorting language. Numbers and
 blank cells are excluded from ordered text comparisons.
+Use **Match case in text conditions** to compare the exact spelling of
+a pivot item. In these reports, labels differing only by case share
+the spelling of the first occurrence in their column. For example, if
+North comes before north, both contribute to the North group. Original
+spellings remain visible in the source rows.
 The source worksheet stays visible and unchanged.
 
 ## Keep the Filter heading
