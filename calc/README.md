@@ -2028,6 +2028,11 @@ Escape in the grid cancels. Undo restores all destination formats
 together. The values, formulas and validation rules stay in place.
 Cells with conditional formatting require the rules editor.
 
+Pick a source rectangle to repeat a pattern. For example, copy the
+formats in **A1:B2** onto **D1:G4**. The target must contain a whole
+number of copies in each direction. No cell contents move. Undo
+restores the entire destination in one step.
+
 To use the same format on several selections, choose **Keep painting**
 after picking up the source, or Shift-click **Paint format**. Each
 selection has its own undo step. Press Escape in the grid or choose
