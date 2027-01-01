@@ -8010,10 +8010,15 @@
         heading.textContent = current.name + ' · ' + colName(a.c1) + (a.r1+1) + ':' + colName(a.c2) + (a.r2+1);
         page.append(heading, table);
         const columns = [];
+        let titleColumns=0;
         for (const span of cc) for (let c=span.begin; c<span.end; c++) {
           const hidden = index === sheet ? !W(c) : isHiddenColumn(index, c, originalIndex(c, false, true, changes));
-          if (!hidden) columns.push(c);
+          if (!hidden) {
+            columns.push(c);
+            if (span.title) titleColumns++;
+          }
         }
+        table.dataset.titleColumns=String(titleColumns);
         if (!rowResolvers.has(index)) rowResolvers.set(index,worksheetRows(index,changes).heightAt);
         const heightAt=rowResolvers.get(index);
         for (const segment of rr) {
@@ -8151,21 +8156,20 @@
     count.disabled=count.parentElement.hidden=!fit;
     const axes=$(key+'Sizing').value==='axes';
     percent.disabled=percent.parentElement.hidden=fit || axes;
-    if (key==='page') $('sheetFitAxes').hidden=$('sheetFitAxes').disabled=!axes;
+    const box=$(key==='page'?'sheetFitAxes':'pdfFitAxes');
+    box.hidden=box.disabled=!axes;
     if (key==='pdf') {
-      $('pdfFitHint').hidden=!fit;
-      $('pdfScaleHint').hidden=fit;
+      $('pdfFitHint').hidden=!(fit || axes);
+      $('pdfScaleHint').hidden=fit || axes;
     }
   }
   function setPageSizing(key,settings) {
     const [wide,tall]=settings?.fitAxes || [0,0];
-    if (key==='page') {
-      $('pageWide').value=wide || '';
-      $('pageTall').value=tall || '';
-    }
-    // Direct PDF output already fits every section to one page across.
-    const pages=key==='pdf' && tall ? tall : settings?.fitPages;
-    $(key+'Sizing').value=key==='page' && (wide || tall) ? 'axes' : pages?'fit':'percent';
+    $(key+'Wide').value=wide || '';
+    $(key+'Tall').value=tall || '';
+    if (key==='pdf') $('pdfOrder').value=settings?.across?'across':'down';
+    const pages=settings?.fitPages;
+    $(key+'Sizing').value=wide || tall ? 'axes' : pages?'fit':'percent';
     $(key+'Fit').value=pages || 1;
     $(key+'Scale').value=settings?.scale ?? 100;
     pageSizing(key);
@@ -8226,7 +8230,7 @@
     label.hidden=!page;
     if (page) {
       const [wide,tall]=page.fitAxes || [0,0];
-      const sizing=wide || tall ? (wide || 'auto')+' wide, '+(tall || 'auto')+' tall. PDF fits one page across' :
+      const sizing=wide || tall ? (wide || 'auto')+' wide, '+(tall || 'auto')+' tall' :
         page.fitPages?'fit to '+page.fitPages+(page.fitPages===1?' page':' pages'):page.scale+'%';
       label.textContent=page.supported ? info.sheets[indices[0]].name+' · '+page.paper.toUpperCase()+
         (page.landscape?' landscape':' portrait')+' · '+
@@ -8253,6 +8257,8 @@
     const options={paper:$('pdfPaper').value,landscape:$('pdfLandscape').checked,
       pages:$('pdfPages').value,grid:$('pdfGrid').checked,labels:$('pdfLabels').checked,
       numbers:$('pdfNumbers').checked,scale:$('pdfScale').valueAsNumber,
+      fitAxes:$('pdfSizing').value==='axes'?['pdfWide','pdfTall'].map(id=>Number($(id).value)):null,
+      across:$('pdfOrder').value==='across',
       fitPages:$('pdfSizing').value==='fit'?$('pdfFit').valueAsNumber:0,
       margins:['Left','Right','Top','Bottom'].map(key=>$('pdf'+key).valueAsNumber)};
     if ($('pdfBands').checked && !$('pdfBandsLabel').hidden) {

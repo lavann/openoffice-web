@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-tCsHDvXEEPynHxkRb2tJRNYnFRTYd2YRdWcsyn8E4mo=' 'wasm-unsafe-eval'; style-src 'sha256-63u3X5v9+rdUaiIahIpRq4T11zp/nGo5kX9VbH5bEzk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-IKjSXObcRwf6xs7hpTNuD1OHNIHopXq9iE2jnbmmUlY=' 'wasm-unsafe-eval'; style-src 'sha256-JzqLTu4ZihIV7nVzj3BAazADGQkKTwmGLC9qp25iDL4='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -828,10 +828,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #bandsForm input { min-width:0; width:100%; }
 #pageDialog, #pdfDialog { width:min(25rem,94vw); }
 #pageForm > label:not([hidden]), #pdfForm label:not([hidden]) { display:flex; gap:8px; align-items:center; margin-block:9px; }
-#sheetFitAxes:not([hidden]) { display:grid; gap:8px; }
-#sheetFitAxes label { display:flex; align-items:center; gap:10px; justify-content:space-between; }
-#sheetFitAxes input { width:8rem; min-width:0; }
-#sheetFitAxes p { margin:0; font-size:12px; color:#466052; }
+:is(#sheetFitAxes,#pdfFitAxes):not([hidden]) { display:grid; gap:8px; }
+:is(#sheetFitAxes,#pdfFitAxes) label { display:flex; align-items:center; gap:10px; justify-content:space-between; }
+:is(#sheetFitAxes,#pdfFitAxes) input { width:8rem; min-width:0; }
+:is(#sheetFitAxes,#pdfFitAxes) p { margin:0; font-size:12px; color:#466052; }
+#pdfFitAxes select { flex:1; min-width:0; }
+#pdfFitAxes[hidden] { display:none; }
 #pdfLayout > label select { flex:1; min-width:0; }
 #pdfLayout > label input { max-width:7rem; min-width:0; }
 #pageForm > label select, #pdfForm > label select, #pdfPages { flex:1; min-width:0; }
@@ -1749,8 +1751,19 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <label>Scaling<select id="pdfSizing">
         <option value="percent">Percentage</option>
         <option value="fit">Fit to a page count</option>
+        <option value="axes">Fit width or height</option>
       </select></label>
       <label hidden>Maximum pages<input id="pdfFit" type="number" min="1" max="1000" step="1" value="1" required disabled></label>
+      <fieldset id="pdfFitAxes" hidden>
+        <legend>Page limits</legend>
+        <label>Pages wide<input id="pdfWide" type="number" min="1" max="1000" step="1" placeholder="Automatic"></label>
+        <label>Pages tall<input id="pdfTall" type="number" min="1" max="1000" step="1" placeholder="Automatic"></label>
+        <label>Page order<select id="pdfOrder">
+          <option value="down">Down, then across</option>
+          <option value="across">Across, then down</option>
+        </select></label>
+        <p>Enter at least one limit. Headings repeat on each page.</p>
+      </fieldset>
       <p id="pdfFitHint" hidden>Each print section shrinks separately. Manual breaks start a new section. Content stays at or above 10%.</p>
       <label>Content scale (%)<input id="pdfScale" type="number" min="10" max="400" step="1" value="100" required></label>
       <p id="pdfScaleHint">Controls cell text and row height for this PDF. Column widths fit the available space.</p>
@@ -5943,9 +5956,12 @@ function calcPreviewPdf(container, options={}) {
     options.paper==='legal'?[612,1008]:[595.28,841.89];
   if (options.landscape) [pageWidth,pageHeight]=[pageHeight,pageWidth];
   const margins=options.margins??[12.7,12.7,12.7,12.7];
-  const fit=options.fitPages ?? 0;
+  const axes=options.fitAxes;
+  if (axes && (!axes.some(Boolean) || axes.some(n=>!Number.isInteger(n) || n<0 || n>1000)))
+    throw new Error('Set a width or height between 1 and 1,000 pages.');
+  const fit=axes ? axes[1] : options.fitPages ?? 0;
   if (!Number.isInteger(fit) || fit<0 || fit>1000) throw new Error('Choose 1 to 1,000 pages.');
-  const zoom=fit ? 1 : (options.scale??100)/100;
+  const zoom=fit || axes ? 1 : (options.scale??100)/100;
   if (margins.length!==4 || margins.some(x=>!Number.isFinite(x)||x<0) || !Number.isFinite(zoom) || zoom<0.1 || zoom>4)
     throw new Error('Set non-negative margins and a scale between 10% and 400%.');
   const [left,right,above,below]=margins.map(mm=>mm*72/25.4);
@@ -6166,7 +6182,41 @@ function calcPreviewPdf(container, options={}) {
     for (const row of layout) row.fields.forEach(({face,text},i)=>{
       widths[i]=Math.max(widths[i],Math.min(260,measure(text,face)+14));
     });
-    const factor=printable/widths.reduce((a,b)=>a+b,0);
+    const indices=widths.map((_,i)=>i);
+    const titles=axes ? Number(table.dataset.titleColumns || 0) : 0;
+    const shared=indices.slice(0,titles);
+    const widthOf=list=>list.reduce((sum,i)=>sum+widths[i],0);
+    // Keep a whole column together and repeat the leading title columns.
+    // Find the largest width scale that stays inside the requested limit.
+    function splitColumns(percent) {
+      const room=printable*100/percent-widthOf(shared);
+      if (room<0) return null;
+      const parts=[shared.slice()];
+      let space=room;
+      for (let c=titles;c<columnCount;c++) {
+        if (widths[c]>room) return null;
+        if (widths[c]>space) {
+          if (axes[0] && parts.length>=axes[0]) return null;
+          parts.push(shared.slice());
+          space=room;
+        }
+        parts[parts.length-1].push(c);
+        space-=widths[c];
+      }
+      return parts;
+    }
+    let strips=[indices];
+    if (axes) {
+      let lo=10, hi=100;
+      if (!splitColumns(lo)) throw new Error('Too many columns for these page limits. Use more pages or fewer headings.');
+      while (lo<hi) {
+        const mid=Math.ceil((lo+hi)/2);
+        if (splitColumns(mid)) lo=mid;
+        else hi=mid-1;
+      }
+      strips=splitColumns(lo);
+    }
+    const factor=printable/Math.max(...strips.map(widthOf));
     for (let c=0;c<widths.length;c++) widths[c]*=factor;
     let repeated=0;
     for (const row of layout) {
@@ -6209,10 +6259,11 @@ function calcPreviewPdf(container, options={}) {
       repeated*=ratio;
     }
     const size=Number((fontSize*ratio).toFixed(3));
-    function render(row) {
+    function render(row,strip) {
       const h=row.height;
       let x=left;
-      row.fields.forEach((field,col)=>{
+      for (const col of strip) {
+        const field=row.fields[col];
         const w=widths[col];
         const rect=[x,y-h,w,h].map(fixed).join(' ')+' re ';
         const fill=field.background || (row.header?'0.92 0.96 0.94':null);
@@ -6224,26 +6275,35 @@ function calcPreviewPdf(container, options={}) {
           draw(line,x+4+offset,y-(4+i*lineHeight)*ratio-size,size,field.face,field.foreground);
         }
         x+=w;
-      });
+      }
       y-=h;
     }
-    function begin() {
+    function pageFor(strip,rows) {
       runSet={refs:new Map(),banks:[]};
       stream='';
       if (measure(title,1,12)>printable) throw new Error('The sheet title is too long for this page. Use Print instead.');
       draw(title,left,pageHeight-above-12,12,1,'0.07 0.27 0.2');
       y=top;
-      for (const row of layout) if (row.header) render(row);
+      for (const row of headings) render(row,strip);
+      for (const row of rows) render(row,strip);
+      finish();
     }
     if (repeated>top-bottom) throw new Error('The headings are taller than the page. Change the repeating rows.');
-    begin();
+    const headings=layout.filter(row=>row.header), blocks=[[]];
+    let space=top-bottom-repeated;
     for (const row of layout) {
       if (row.header) continue;
       if (row.height+repeated>top-bottom) throw new Error('A row is taller than the PDF page. Use Print instead.');
-      if (y-row.height<bottom) {finish();begin();}
-      render(row);
+      if (row.height>space) {blocks.push([]);space=top-bottom-repeated;}
+      blocks[blocks.length-1].push(row);
+      space-=row.height;
     }
-    finish();
+    if (blocks.length*strips.length>1000) throw new Error('Export up to 1,000 PDF pages.');
+    if (options.across) {
+      for (const rows of blocks) for (const strip of strips) pageFor(strip,rows);
+    } else {
+      for (const strip of strips) for (const rows of blocks) pageFor(strip,rows);
+    }
   }
   for (const page of pending) {
     stream=page.stream;
@@ -14307,10 +14367,15 @@ function calcPreviewPdf(container, options={}) {
         heading.textContent = current.name + ' · ' + colName(a.c1) + (a.r1+1) + ':' + colName(a.c2) + (a.r2+1);
         page.append(heading, table);
         const columns = [];
+        let titleColumns=0;
         for (const span of cc) for (let c=span.begin; c<span.end; c++) {
           const hidden = index === sheet ? !W(c) : isHiddenColumn(index, c, originalIndex(c, false, true, changes));
-          if (!hidden) columns.push(c);
+          if (!hidden) {
+            columns.push(c);
+            if (span.title) titleColumns++;
+          }
         }
+        table.dataset.titleColumns=String(titleColumns);
         if (!rowResolvers.has(index)) rowResolvers.set(index,worksheetRows(index,changes).heightAt);
         const heightAt=rowResolvers.get(index);
         for (const segment of rr) {
@@ -14448,21 +14513,20 @@ function calcPreviewPdf(container, options={}) {
     count.disabled=count.parentElement.hidden=!fit;
     const axes=$(key+'Sizing').value==='axes';
     percent.disabled=percent.parentElement.hidden=fit || axes;
-    if (key==='page') $('sheetFitAxes').hidden=$('sheetFitAxes').disabled=!axes;
+    const box=$(key==='page'?'sheetFitAxes':'pdfFitAxes');
+    box.hidden=box.disabled=!axes;
     if (key==='pdf') {
-      $('pdfFitHint').hidden=!fit;
-      $('pdfScaleHint').hidden=fit;
+      $('pdfFitHint').hidden=!(fit || axes);
+      $('pdfScaleHint').hidden=fit || axes;
     }
   }
   function setPageSizing(key,settings) {
     const [wide,tall]=settings?.fitAxes || [0,0];
-    if (key==='page') {
-      $('pageWide').value=wide || '';
-      $('pageTall').value=tall || '';
-    }
-    // Direct PDF output already fits every section to one page across.
-    const pages=key==='pdf' && tall ? tall : settings?.fitPages;
-    $(key+'Sizing').value=key==='page' && (wide || tall) ? 'axes' : pages?'fit':'percent';
+    $(key+'Wide').value=wide || '';
+    $(key+'Tall').value=tall || '';
+    if (key==='pdf') $('pdfOrder').value=settings?.across?'across':'down';
+    const pages=settings?.fitPages;
+    $(key+'Sizing').value=wide || tall ? 'axes' : pages?'fit':'percent';
     $(key+'Fit').value=pages || 1;
     $(key+'Scale').value=settings?.scale ?? 100;
     pageSizing(key);
@@ -14523,7 +14587,7 @@ function calcPreviewPdf(container, options={}) {
     label.hidden=!page;
     if (page) {
       const [wide,tall]=page.fitAxes || [0,0];
-      const sizing=wide || tall ? (wide || 'auto')+' wide, '+(tall || 'auto')+' tall. PDF fits one page across' :
+      const sizing=wide || tall ? (wide || 'auto')+' wide, '+(tall || 'auto')+' tall' :
         page.fitPages?'fit to '+page.fitPages+(page.fitPages===1?' page':' pages'):page.scale+'%';
       label.textContent=page.supported ? info.sheets[indices[0]].name+' · '+page.paper.toUpperCase()+
         (page.landscape?' landscape':' portrait')+' · '+
@@ -14550,6 +14614,8 @@ function calcPreviewPdf(container, options={}) {
     const options={paper:$('pdfPaper').value,landscape:$('pdfLandscape').checked,
       pages:$('pdfPages').value,grid:$('pdfGrid').checked,labels:$('pdfLabels').checked,
       numbers:$('pdfNumbers').checked,scale:$('pdfScale').valueAsNumber,
+      fitAxes:$('pdfSizing').value==='axes'?['pdfWide','pdfTall'].map(id=>Number($(id).value)):null,
+      across:$('pdfOrder').value==='across',
       fitPages:$('pdfSizing').value==='fit'?$('pdfFit').valueAsNumber:0,
       margins:['Left','Right','Top','Bottom'].map(key=>$('pdf'+key).valueAsNumber)};
     if ($('pdfBands').checked && !$('pdfBandsLabel').hidden) {

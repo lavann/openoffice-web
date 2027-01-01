@@ -159,7 +159,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
 | S | Print | Insert or remove a manual break before a row or column inside the used area | `index.html#printBreaks` | `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` |
-| P | Print | Save margins and percentage, total or separate width and height limits. Direct PDF output fits one page across. | `index.html#pdfLayout` | `Margins` `ScalingFactor` |
+| P | Print | Save margins and percentage, total or separate width and height limits. PDF export repeats headings across pages. Exact break positions need further comparison. | `index.html#pdfLayout` | `Margins` `ScalingFactor` |
 | P | Print | Set paper, orientation, margins, percentage scale and page order on the active sheet. Custom paper and shared style editing remain open. | `index.html#printSetup` | `PageFormatDialog` |
 | P | Print | View and announce manual page breaks. Automatic breaks and dragging remain open. | `index.html#pageView` | `PagebreakMode` |
 | P | Print | Edit left, centre and right ODS text areas with page, page count and sheet fields. Alternate pages and rich text remain open. | `index.html#printBands` | `EditHeaderAndFooter` |

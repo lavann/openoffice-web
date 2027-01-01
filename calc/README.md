@@ -493,9 +493,11 @@ the saved page order even if you choose different paper.
 To save independent page limits, choose **Scaling → Fit width or height**
 and enter **Pages wide**, **Pages tall** or both. Leave one blank for
 automatic sizing in that direction. OpenOffice uses both limits for
-printing. Direct PDF export already fits all columns on one page across
-and uses the height limit for each print section. Wider native layouts
-can therefore use a different scale.
+printing. In **PDF options** choose **Use sheet settings** or set independent
+limits and page order under **Margins and scale**. A wide table can
+continue on the next page. Repeating rows and columns appear on each
+page of their section. The browser measures text to decide where to
+divide columns, so native page boundaries can differ.
 
 Choose **Scaling → Fit to a page count** and enter a maximum in
 **Page setup**. Save the workbook to keep the limit. In **PDF options**,

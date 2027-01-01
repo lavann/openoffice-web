@@ -780,8 +780,19 @@
       <label>Scaling<select id="pdfSizing">
         <option value="percent">Percentage</option>
         <option value="fit">Fit to a page count</option>
+        <option value="axes">Fit width or height</option>
       </select></label>
       <label hidden>Maximum pages<input id="pdfFit" type="number" min="1" max="1000" step="1" value="1" required disabled></label>
+      <fieldset id="pdfFitAxes" hidden>
+        <legend>Page limits</legend>
+        <label>Pages wide<input id="pdfWide" type="number" min="1" max="1000" step="1" placeholder="Automatic"></label>
+        <label>Pages tall<input id="pdfTall" type="number" min="1" max="1000" step="1" placeholder="Automatic"></label>
+        <label>Page order<select id="pdfOrder">
+          <option value="down">Down, then across</option>
+          <option value="across">Across, then down</option>
+        </select></label>
+        <p>Enter at least one limit. Headings repeat on each page.</p>
+      </fieldset>
       <p id="pdfFitHint" hidden>Each print section shrinks separately. Manual breaks start a new section. Content stays at or above 10%.</p>
       <label>Content scale (%)<input id="pdfScale" type="number" min="10" max="400" step="1" value="100" required></label>
       <p id="pdfScaleHint">Controls cell text and row height for this PDF. Column widths fit the available space.</p>
