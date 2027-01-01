@@ -82,7 +82,15 @@ async function connectEngine(binary, report) {
       if (next > 1) report(error.message, true);
     };
     await invoke({ binary });
-    return command => invoke({ command });
+    const execute=command=>invoke({command});
+    execute.dispose=()=>{
+      if (failed) return;
+      failed=true;
+      worker.terminate();
+      for (const request of requests.values()) request.reject(new Error('Comparison closed.'));
+      requests.clear();
+    };
+    return execute;
   } catch (error) {
     worker?.terminate();
     console.warn('Using the local calculation engine', error);

@@ -2258,6 +2258,13 @@ read-only**. This replaces the current view. Save any pending edits
 when prompted. To return to the latest version, open the original file
 again. Local browser recovery copies are listed separately in **Recovery**.
 
+Select a range on the current sheet and choose **Compare selection**
+to check up to 10,000 cell results against a version. The other sheet
+must be visible, unprotected and have the same name. The report lists
+up to 200 differences in row order. Numbers use their underlying values.
+The comparison excludes formula text, formatting and tracked changes.
+Time-dependent formulas may differ when recalculated. No cells are changed.
+
 Choose **Download version** to extract the selected ODS without
 replacing the current view. This keeps the original snapshot bytes,
 including any embedded content, and leaves current edits in place.

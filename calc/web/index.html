@@ -646,7 +646,13 @@
   <select id="versionsList" aria-label="Stored versions" size="6"></select>
   <p id="versionDetails"></p>
   <p id="versionsNote" role="status"></p>
+  <table id="versionDiff" hidden>
+    <caption></caption>
+    <thead><tr><th scope="col">Cell</th><th id="versionBefore" scope="col">Stored</th><th scope="col">Current</th></tr></thead>
+    <tbody></tbody>
+  </table>
   <footer><button type="button" id="versionsClose">Close</button>
+    <button type="button" id="versionCompare">Compare selection</button>
     <button type="button" id="versionDownload">Download version</button>
     <button type="button" id="versionOpen" class="primary">Open read-only</button></footer>
 </dialog>
