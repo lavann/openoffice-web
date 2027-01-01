@@ -21,6 +21,7 @@
       </div>
       <div class="tool-row">
         <button id="reloadFile" type="button" aria-haspopup="dialog" disabled>Reload…</button>
+        <button id="recentFiles" type="button" aria-haspopup="dialog">Recent…</button>
         <button id="closeFile" type="button" aria-haspopup="dialog">Close…</button>
       </div>
     </div>
@@ -585,6 +586,25 @@
   <p>Check the inputs before saving. Recalculate all refreshes the entire workbook, including changing values. Save separately to keep those results.</p>
   <footer><button id="resultDone" type="button" autofocus>Close</button>
     <button id="resultRecalc" type="button" class="primary">Recalculate all</button></footer>
+</dialog>
+<dialog class="author" id="recentDialog" aria-labelledby="recentTitle">
+  <h2 id="recentTitle">Recent workbooks</h2>
+  <label><input type="checkbox" id="recentEnabled" autocomplete="off"> Remember files opened in this tab</label>
+  <p>Keep the last five ODS, OTS or XLSX files you open here. Turning this off, reloading the app or closing the tab clears the list. Edits and downloads do not update the original copy.</p>
+  <select id="recentList" size="5" aria-label="Recent workbooks, newest first"></select>
+  <p id="recentNote" role="status"></p>
+  <div id="recentManage">
+    <button type="button" id="recentRemove">Remove from list</button>
+    <button type="button" id="recentClear">Clear list</button>
+  </div>
+  <footer><button type="button" id="recentCancel">Close</button>
+    <button type="button" class="primary" id="recentOpen" aria-haspopup="dialog">Open selected…</button></footer>
+</dialog>
+<dialog class="author" id="recentConfirm" aria-labelledby="recentConfirmHeading" aria-describedby="recentWarning">
+  <h2 id="recentConfirmHeading">Replace the current workbook?</h2>
+  <p id="recentWarning"></p>
+  <footer><button type="button" id="recentKeep" autofocus>Keep current</button>
+    <button type="button" id="recentReplace" class="primary">Replace and open</button></footer>
 </dialog>
 <dialog class="author" id="propertiesDialog" aria-labelledby="propertiesHeading">
   <form id="propertiesForm">
