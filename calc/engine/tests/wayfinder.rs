@@ -9209,11 +9209,37 @@ fn inserted_rows_do_not_clone_the_manual_page_break_on_the_previous_row() {
 }
 
 #[test]
+fn page_fit_replaces_scale_and_keeps_siblings_and_history() {
+    use calc_engine::workbook::PageSetup;
+    let mut wb = Workbook::new();
+    wb.add_sheet("Fixed").unwrap();
+    let fixed = PageSetup { paper: 0, landscape: false, margins: [120; 4],
+        scale: 85, fit_pages: 0, across: false };
+    let fit = PageSetup { scale: 100, fit_pages: 2, ..fixed };
+    let styles = |book: &Workbook| {
+        let pkg = ods::save(book);
+        let zip = zip::Zip::open(&pkg).unwrap();
+        String::from_utf8(zip.read("styles.xml", 1_000_000).unwrap().unwrap()).unwrap()
+    };
+    assert!(wb.set_page_setup(0, PageSetup { fit_pages: 2, ..fixed }).is_err());
+    assert!(wb.set_page_setup(0, PageSetup { fit_pages: 1001, ..fit }).is_err());
+    wb.set_page_setup(1, fixed).unwrap();
+    wb.set_page_setup(0, fit).unwrap();
+    let saved = styles(&wb);
+    assert_eq!(saved.matches("style:scale-to-pages=\"2\"").count(), 1);
+    assert_eq!(saved.matches("style:scale-to=\"85%\"").count(), 1);
+    wb.undo().unwrap();
+    assert!(!styles(&wb).contains("style:scale-to-pages"));
+    wb.redo().unwrap();
+    assert_eq!(styles(&wb), saved);
+}
+
+#[test]
 fn worksheet_page_setup_has_history_and_private_master_pages() {
     use calc_engine::workbook::PageSetup;
     let mut wb = Workbook::new();
     wb.add_sheet("Second").unwrap();
-    let page = PageSetup {paper:1,landscape:true,margins:[100,121,130,140],scale:125,across:true};
+    let page = PageSetup {paper:1,landscape:true,margins:[100,121,130,140],scale:125,fit_pages:0,across:true};
     assert!(wb.set_page_setup(1,PageSetup{margins:[u32::MAX;4],..page}).is_err());
     assert!(wb.set_page_setup(1,PageSetup{scale:401,..page}).is_err());
     wb.sheets[1].protected=true;

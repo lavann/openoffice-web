@@ -8145,6 +8145,24 @@
     dialog.showModal();
     (apply.disabled?$('bandsCancel'):active).focus();
   };
+  function pageSizing(key) {
+    const fit=$(key+'Sizing').value==='fit';
+    const count=$(key+'Fit'), percent=$(key+'Scale');
+    count.disabled=count.parentElement.hidden=!fit;
+    percent.disabled=percent.parentElement.hidden=fit;
+    if (key==='pdf') {
+      $('pdfFitHint').hidden=!fit;
+      $('pdfScaleHint').hidden=fit;
+    }
+  }
+  function setPageSizing(key,settings) {
+    $(key+'Sizing').value=settings?.fitPages?'fit':'percent';
+    $(key+'Fit').value=settings?.fitPages || 1;
+    $(key+'Scale').value=settings?.scale ?? 100;
+    pageSizing(key);
+  }
+  for (const key of ['page','pdf']) $(key+'Sizing').onchange=()=>pageSizing(key);
+
   $('printSetup').onclick=()=>{
     const owner=sheet, version=documentVersion, page=sheetPageSetup(owner);
     const dialog=$('pageDialog'), issue=$('pageIssue'), apply=$('pageApply');
@@ -8154,7 +8172,7 @@
     $('pagePaper').value=page?.paper || 'a4';
     $('pageLandscape').checked=!!page?.landscape;
     sides.forEach((side,i)=>$('page'+side).value=page?.margins[i] ?? 12.7);
-    $('pageScale').value=page?.scale ?? 100;
+    setPageSizing('page',page);
     $('pageOrder').value=page?.across?'across':'down';
     issue.textContent='';
     $('pageCancel').onclick=()=>dialog.close();
@@ -8164,8 +8182,9 @@
       apply.disabled=true;
       try {
         const margins=sides.map(side=>Math.round($('page'+side).valueAsNumber*10));
-        const result=await call('wb_page_setup',owner,$('pagePaper').selectedIndex,
-          Number($('pageLandscape').checked),...margins,$('pageScale').valueAsNumber,
+        const fit=$('pageSizing').value==='fit';
+        const result=await call(fit?'wb_page_fit':'wb_page_setup',owner,$('pagePaper').selectedIndex,
+          Number($('pageLandscape').checked),...margins,$(fit?'pageFit':'pageScale').valueAsNumber,
           Number($('pageOrder').value==='across'));
         if (result.result<0) throw new Error(result.text);
         dialog.close();
@@ -8180,6 +8199,7 @@
   };
   $('pdfOptions').onclick=()=>{
     $('pdfForm').reset();
+    setPageSizing('pdf',null);
     const indices=$('printScope').value==='selection' ? [sheet] :
       Array.from($('printSheets').querySelectorAll('input:checked'),input=>Number(input.value));
     const areas=indices.length===1 && sheetBands(indices[0]);
@@ -8194,14 +8214,16 @@
     label.hidden=!page;
     if (page) {
       label.textContent=page.supported ? info.sheets[indices[0]].name+' · '+page.paper.toUpperCase()+
-        (page.landscape?' landscape':' portrait')+' · '+page.scale+'% · '+(page.across?'across then down':'down then across')
+        (page.landscape?' landscape':' portrait')+' · '+
+        (page.fitPages?'fit to '+page.fitPages+(page.fitPages===1?' page':' pages'):page.scale+'%')+
+        ' · '+(page.across?'across then down':'down then across')
         : 'Use the fields below for this worksheet’s paper settings.';
       use.onclick=()=>{
         if (!page.supported) return;
         $('pdfPaper').value=page.paper;
         $('pdfLandscape').checked=page.landscape;
         ['Left','Right','Top','Bottom'].forEach((key,i)=>$('pdf'+key).value=page.margins[i]);
-        $('pdfScale').value=page.scale;
+        setPageSizing('pdf',page);
         $('pdfLayout').open=true;
         $('pdfPaper').focus();
       };
@@ -8216,6 +8238,7 @@
     const options={paper:$('pdfPaper').value,landscape:$('pdfLandscape').checked,
       pages:$('pdfPages').value,grid:$('pdfGrid').checked,labels:$('pdfLabels').checked,
       numbers:$('pdfNumbers').checked,scale:$('pdfScale').valueAsNumber,
+      fitPages:$('pdfSizing').value==='fit'?$('pdfFit').valueAsNumber:0,
       margins:['Left','Right','Top','Bottom'].map(key=>$('pdf'+key).valueAsNumber)};
     if ($('pdfBands').checked && !$('pdfBandsLabel').hidden) {
       const target=$('printScope').value==='selection'?sheet:

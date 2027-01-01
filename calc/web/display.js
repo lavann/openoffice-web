@@ -409,9 +409,12 @@ const CalcDisplay = (() => {
       const raw=attr(props,'style','scale-to') || '100%';
       const scale=/^[0-9]+%$/.test(raw)?parseInt(raw,10):null;
       const across=attr(props,'style','print-page-order')==='ltr';
-      const supported=!!paper && margins.every(n=>n!==null) && scale>=10 && scale<=400 &&
-        !attr(props,'style','scale-to-pages');
-      return {paper,landscape,margins,scale,across,supported};
+      const rawFit=attr(props,'style','scale-to-pages');
+      const fitPages=/^\d+$/.test(rawFit) ? Number(rawFit) : 0;
+      const perAxis=Array.from(props.attributes).some(a=>/^scale-to-[xy]$/i.test(a.localName));
+      const supported=!!paper && margins.every(n=>n!==null) && !perAxis &&
+        (rawFit ? fitPages>=1 && fitPages<=1000 && !attr(props,'style','scale-to') : scale>=10 && scale<=400);
+      return {paper,landscape,margins,scale,fitPages:supported?fitPages:0,across,supported};
     }
     const sheetList = [];
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {

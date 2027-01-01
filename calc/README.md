@@ -481,14 +481,23 @@ areas.
 Use **Print → Page setup** to save A4, Letter or Legal paper,
 orientation, margins, scale and page order on the active worksheet.
 Sheets sharing the original page style keep their settings. Undo restores
-the previous layout. Custom paper and fit-to-page are outside this editor.
+the previous layout. Custom paper and separate width or height limits remain outside this editor.
 The browser print dialog controls its own paper dimensions.
 
 For a single sheet with a supported ODS page layout, **Use sheet
 settings** copies the saved paper size, orientation, margins and
-percentage scale into the PDF options. It recognises A4, Letter and
+percentage or page-count limit into the PDF options. It recognises A4, Letter and
 Legal. Check the fields before exporting. Manual page sections follow
 the saved page order even if you choose different paper.
+
+Choose **Scaling → Fit to a page count** and enter a maximum in
+**Page setup**. Save the workbook to keep the limit. In **PDF options**,
+choose **Use sheet settings** or set the limit under **Margins and scale**.
+Direct PDF export fits each preview section separately and repeats the
+selected headings. Explicit breaks and distinct print ranges stay separate.
+The exporter shrinks text and row heights as needed, down to 10%. If the
+section still cannot fit, choose more pages. Native column widths, line
+wrapping and manual break behaviour can give different pagination.
 
 Open **Margins and scale** to set the four margins in millimetres.
 Content scale changes cell text and line height. Widths still fit the

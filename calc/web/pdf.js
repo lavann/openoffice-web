@@ -7,7 +7,9 @@ function calcPreviewPdf(container, options={}) {
     options.paper==='legal'?[612,1008]:[595.28,841.89];
   if (options.landscape) [pageWidth,pageHeight]=[pageHeight,pageWidth];
   const margins=options.margins??[12.7,12.7,12.7,12.7];
-  const zoom=(options.scale??100)/100;
+  const fit=options.fitPages ?? 0;
+  if (!Number.isInteger(fit) || fit<0 || fit>1000) throw new Error('Choose 1 to 1,000 pages.');
+  const zoom=fit ? 1 : (options.scale??100)/100;
   if (margins.length!==4 || margins.some(x=>!Number.isFinite(x)||x<0) || !Number.isFinite(zoom) || zoom<0.1 || zoom>4)
     throw new Error('Set non-negative margins and a scale between 10% and 400%.');
   const [left,right,above,below]=margins.map(mm=>mm*72/25.4);
@@ -240,6 +242,37 @@ function calcPreviewPdf(container, options={}) {
       row.height=lines*lineHeight+7;
       if (row.header) repeated+=row.height;
     }
+    // Bound the physical page count without losing rows or splitting
+    // headers. Use a single shrink factor for every row in this section.
+    let ratio=1;
+    if (fit) {
+      const fits=percent=>{
+        const available=(top-bottom-0.001)*100/percent-repeated;
+        if (available<0) return false;
+        let space=available, pages=1;
+        for (const row of layout) {
+          if (row.header) continue;
+          if (row.height>available) return false;
+          if (row.height>space) {
+            if (++pages>fit) return false;
+            space=available;
+          }
+          space-=row.height;
+        }
+        return true;
+      };
+      let lo=10, hi=100;
+      if (!fits(lo)) throw new Error('This section needs more pages at 10%. Increase the page count or shorten the range.');
+      while (lo<hi) {
+        const mid=Math.ceil((lo+hi)/2);
+        if (fits(mid)) lo=mid;
+        else hi=mid-1;
+      }
+      ratio=lo/100;
+      for (const row of layout) row.height*=ratio;
+      repeated*=ratio;
+    }
+    const size=Number((fontSize*ratio).toFixed(3));
     function render(row) {
       const h=row.height;
       let x=left;
@@ -250,9 +283,9 @@ function calcPreviewPdf(container, options={}) {
         if (fill) stream+=fill+' rg '+rect+'f\n';
         if (options.grid!==false) stream+='0.76 0.8 0.78 RG 0.45 w '+rect+'S\n';
         for (let i=0;i<field.lines.length;i++) {
-          const line=field.lines[i], available=Math.max(0,w-9-measure(line,field.face));
+          const line=field.lines[i], available=Math.max(0,w-9-measure(line,field.face,size));
           const offset=field.align==='right'?available:field.align==='center'?available/2:0;
-          draw(line,x+4+offset,y-4-fontSize-i*lineHeight,fontSize,field.face,field.foreground);
+          draw(line,x+4+offset,y-(4+i*lineHeight)*ratio-size,size,field.face,field.foreground);
         }
         x+=w;
       });
