@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-9wW1j0/KgqkJS8ywcLuocW4XuMev1RI0n0YdyiEM3Ic=' 'wasm-unsafe-eval'; style-src 'sha256-66xBhDc8HphT9g6a94QehZYgNuiHBWrPX8mTBy5q7mE='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-y8pSDuTxxKwyONrLsV9PHBWSCNIt6ks5FS2IHTVf/fU=' 'wasm-unsafe-eval'; style-src 'sha256-66xBhDc8HphT9g6a94QehZYgNuiHBWrPX8mTBy5q7mE='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1056,6 +1056,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <span id="readOnlyFile"></span>
       <div class="tool-row">
         <button id="viewFind" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+F">Find…</button>
+        <button id="viewPrint" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+P">Print…</button>
         <button id="editCopy" type="button">Edit a copy</button>
       </div>
     </div>
@@ -10522,7 +10523,7 @@ function calcPreviewPdf(container, options={}) {
     if (readOnlyFile) {
       const key=e.key.toLowerCase();
       const navigation=/^(arrow(up|down|left|right)|pageup|pagedown|tab|home|end|enter|escape|f6|f8|control|alt|meta|shift)$/.test(key);
-      const inspect=ctrl && !e.altKey && ['a','c','f','o','/','*',' '].includes(key);
+      const inspect=ctrl && !e.altKey && ['a','c','f','o','p','/','*',' '].includes(key);
       if (!(navigation || inspect || (e.shiftKey && ['f5','f7',' '].includes(key)))) {
         e.preventDefault();
         return say(readOnlyNotice,true);
@@ -14971,18 +14972,14 @@ function calcPreviewPdf(container, options={}) {
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
-    $('printBands').disabled=info.sheets[sheet].protected;
-    $('printSetup').disabled=info.sheets[sheet].protected;
-    $('printBreaks').disabled=info.sheets[sheet].protected;
-    $('printTitles').disabled=info.sheets[sheet].protected;
-    $('printEdit').disabled=info.sheets[sheet].protected;
-    $('printAdd').disabled = info.sheets[sheet].protected;
-    $('printSet').disabled = info.sheets[sheet].protected;
-    $('printClear').disabled = info.sheets[sheet].protected;
+    const locked=!!readOnlyFile || info.sheets[sheet].protected;
+    for (const id of ['printBands','printSetup','printBreaks','printTitles',
+        'printEdit','printAdd','printSet','printClear']) $(id).disabled=locked;
     printDialog.showModal();
     await renderPrint();
   }
   $('printCells').onclick = openPrint;
+  $('viewPrint').onclick = openPrint;
   $('printScope').onchange = $('printSheets').onchange = renderPrint;
   $('printCancel').onclick = () => printDialog.close();
   const webDialog=$('webPreviewDialog'), webContent=$('webContent');

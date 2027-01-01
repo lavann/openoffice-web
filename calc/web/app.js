@@ -3995,7 +3995,7 @@
     if (readOnlyFile) {
       const key=e.key.toLowerCase();
       const navigation=/^(arrow(up|down|left|right)|pageup|pagedown|tab|home|end|enter|escape|f6|f8|control|alt|meta|shift)$/.test(key);
-      const inspect=ctrl && !e.altKey && ['a','c','f','o','/','*',' '].includes(key);
+      const inspect=ctrl && !e.altKey && ['a','c','f','o','p','/','*',' '].includes(key);
       if (!(navigation || inspect || (e.shiftKey && ['f5','f7',' '].includes(key)))) {
         e.preventDefault();
         return say(readOnlyNotice,true);
@@ -8444,18 +8444,14 @@
       label.append(input, document.createTextNode(current.name));
       list.append(label);
     });
-    $('printBands').disabled=info.sheets[sheet].protected;
-    $('printSetup').disabled=info.sheets[sheet].protected;
-    $('printBreaks').disabled=info.sheets[sheet].protected;
-    $('printTitles').disabled=info.sheets[sheet].protected;
-    $('printEdit').disabled=info.sheets[sheet].protected;
-    $('printAdd').disabled = info.sheets[sheet].protected;
-    $('printSet').disabled = info.sheets[sheet].protected;
-    $('printClear').disabled = info.sheets[sheet].protected;
+    const locked=!!readOnlyFile || info.sheets[sheet].protected;
+    for (const id of ['printBands','printSetup','printBreaks','printTitles',
+        'printEdit','printAdd','printSet','printClear']) $(id).disabled=locked;
     printDialog.showModal();
     await renderPrint();
   }
   $('printCells').onclick = openPrint;
+  $('viewPrint').onclick = openPrint;
   $('printScope').onchange = $('printSheets').onchange = renderPrint;
   $('printCancel').onclick = () => printDialog.close();
   const webDialog=$('webPreviewDialog'), webContent=$('webContent');

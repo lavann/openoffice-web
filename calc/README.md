@@ -2262,6 +2262,13 @@ Use **Find** or **Ctrl+F** while viewing a read-only workbook. Choose
 selection. **Ctrl+Shift+F** repeats the previous search. Replace controls
 stay hidden until you switch to an editable workbook.
 
+### Print from a read-only workbook
+
+Choose **Print** or press **Ctrl+P** to preview selected cells or
+worksheets. You can print, download a PDF or open a web preview.
+Controls that would change the workbook’s print ranges, paper settings,
+breaks or headings stay disabled.
+
 ### Edit a copy
 
 Choose **Edit a copy** in the read-only banner to continue editing
