@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Add a snapshot with an optional author and comment to a downloaded copy. | [Versioned copies](calc/README.md#create-a-versioned-copy) |
 | Calc | Download an ODS copy without earlier stored versions while preserving the original and its history. | [Export instructions](calc/README.md#download-without-stored-versions) |
 
 ### 1 January 2027 · Home navigation and keyboard help

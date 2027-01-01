@@ -9730,7 +9730,7 @@ pub fn save_patched(wb: &mut Workbook, original: &Original) -> Result<Vec<u8>, S
 
 // A dedicated export leaves the normal Save path and its source package
 // unchanged. Only the top-level OpenOffice version streams are omitted.
-fn history_member(path: &str) -> Result<bool, String> {
+pub(crate) fn history_member(path: &str) -> Result<bool, String> {
     if matches!(path, "VersionList.xml" | "Versions/") {
         return Ok(true);
     }
@@ -9747,7 +9747,7 @@ fn history_member(path: &str) -> Result<bool, String> {
     Ok(false)
 }
 
-fn manifest_without_history(source: &str) -> Result<String, String> {
+pub(crate) fn manifest_without_history(source: &str) -> Result<String, String> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut reader = Reader::new(source);
     let mut kept = String::with_capacity(source.len());

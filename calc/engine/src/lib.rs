@@ -6,6 +6,7 @@ pub mod eval;
 pub mod formula;
 pub mod ods;
 pub mod value;
+mod versions;
 pub mod workbook;
 mod xlsx;
 mod excel_export;
@@ -390,6 +391,18 @@ fn ods_bytes() -> Result<Vec<u8>, String> {
 #[no_mangle]
 pub extern "C" fn wb_save() -> i32 {
     save_result(ods_bytes())
+}
+
+/// Download a workbook with a new, labelled snapshot of the current data.
+/// # Safety
+/// The input buffer must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_versioned_copy(ptr: *const u8, len: usize) -> i32 {
+    let fields: Vec<_> = input(ptr,len).split('\0').collect();
+    let [author,comment,stamp] = fields.as_slice() else {
+        return save_result(Err("Invalid version description.".into()));
+    };
+    save_result(ods_bytes().and_then(|bytes| versions::append(&bytes,author,comment,stamp)))
 }
 
 /// A separate ODS export. The active package still owns its full version history.
