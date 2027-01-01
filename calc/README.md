@@ -2053,6 +2053,14 @@ indent** change each cell by ten points and switch it to left
 alignment. Indentation stops at zero or 900 points. Undo restores
 the previous settings in one step.
 
+## Extend a selection with F8
+
+Choose **STD** in the status bar or press **F8** in the grid. The button
+shows **EXT**. Move with the arrows or click the opposite corner to
+select a rectangle without holding Shift. Press F8 again or choose EXT
+to return to standard selection. The next arrow moves from the last
+corner. This mode resets when you open another workbook.
+
 ## Paint a cell format
 
 Select a source cell and choose **Paint format**. Drag across the
