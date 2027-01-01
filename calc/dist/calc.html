@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-N4bk1t0oiz55LUX6zQjRz6A7BCGWtdw1zDenTOHgpSs=' 'wasm-unsafe-eval'; style-src 'sha256-WfGjYkUoY/z0kyifIIvFUV4cZ94llKqihlS2hTiTXUs='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-qF9k2Wtgh++ajNZCKDMehHH8mmM043QSqrt1L1o4nHk=' 'wasm-unsafe-eval'; style-src 'sha256-PgV+Q/b3YgqUeeTa92iE0oW23tfjfLtYS7rDsWlu458='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -416,6 +416,10 @@ html:fullscreen #bar { display:none; }
 #shiftDirection { width: 100%; margin-top: 4px; }
 #shiftPreview { line-height: 1.4; }
 #shiftIssue { color: #a4251b; }
+#toolStrip .tool-card.user-hidden { display: none; }
+#toolGroups summary { font-weight: 600; cursor: pointer; padding: 6px 0; }
+#toolChoices { display: grid; grid-template-columns: repeat(auto-fit,minmax(128px,1fr)); gap: 4px; margin: 8px 0; }
+#viewDialog #toolChoices label { margin: 0; min-height: 30px; }
 #viewDialog { width: min(370px, 92vw); }
 #viewDialog label { display: flex; gap: 8px; margin: 12px 0; align-items: center; }
 #zoomTools { display: flex; gap: 3px; align-items: center; flex: none; order: 1; }
@@ -1688,6 +1692,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </label>
     <p>When you hide the status bar, View moves beside the sheet tabs.</p>
     <label><input id="showHeaders" type="checkbox"> Show row and column headings in this session</label>
+    <details id="toolGroups">
+      <summary>Toolbar groups</summary>
+      <p>Choose groups for this tab. File and Workbook stay available. Some tools need a compatible workbook or selection.</p>
+      <div id="toolChoices"></div>
+      <button type="button" id="showAllTools">Show all groups</button>
+    </details>
     <label><input id="showGrid" type="checkbox"> Show gridlines</label>
     <label><input id="showZeros" type="checkbox"> Show zero values</label>
     <label><input id="showFormulas" type="checkbox"> Show formulas in this session</label>
@@ -7186,11 +7196,29 @@ function calcPreviewPdf(container, options={}) {
       if (!editing && document.activeElement===document.body && !document.querySelector('dialog[open]')) scroller.focus();
     }
   });
+  // Keep File and Workbook available for F6, undo, save and recovery.
+  const toolChoices=[];
+  for (const card of strip.querySelectorAll('.tool-card')) {
+    const id=card.getAttribute('aria-labelledby');
+    if (!id || id==='fileTools' || id==='workbookTools') continue;
+    const box=document.createElement('input');
+    box.type='checkbox';
+    box.value=id;
+    const label=document.createElement('label');
+    label.append(box,$(id).textContent.trim());
+    $('toolChoices').append(label);
+    toolChoices.push({card,box});
+  }
+  $('showAllTools').onclick=()=>{
+    for (const {box} of toolChoices) box.checked=true;
+  };
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
     fullViewControls();
     const hasStatus=$('tabViewOptions').hidden;
+    for (const {card,box} of toolChoices) box.checked=!card.classList.contains('user-hidden');
+    $('toolGroups').open=false;
     $('visibleBars').value=$('fbar').hidden ? (hasStatus?'status':'none') : (hasStatus?'both':'formula');
     $('pageView').value=showPageBreaks?'breaks':'normal';
     $('showHeaders').checked = !!headH;
@@ -7219,6 +7247,8 @@ function calcPreviewPdf(container, options={}) {
     const previousBreaks=showPageBreaks;
     showPageBreaks=$('pageView').value==='breaks';
     autoInput=$('autoInput').checked;
+    for (const {card,box} of toolChoices) card.classList.toggle('user-hidden',!box.checked);
+    updateToolScroll();
     setBars($('visibleBars').value);
     if ($('showHeaders').checked !== !!headH) {
       setHeadings($('showHeaders').checked);

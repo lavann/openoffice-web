@@ -409,6 +409,10 @@ html:fullscreen #bar { display:none; }
 #shiftDirection { width: 100%; margin-top: 4px; }
 #shiftPreview { line-height: 1.4; }
 #shiftIssue { color: #a4251b; }
+#toolStrip .tool-card.user-hidden { display: none; }
+#toolGroups summary { font-weight: 600; cursor: pointer; padding: 6px 0; }
+#toolChoices { display: grid; grid-template-columns: repeat(auto-fit,minmax(128px,1fr)); gap: 4px; margin: 8px 0; }
+#viewDialog #toolChoices label { margin: 0; min-height: 30px; }
 #viewDialog { width: min(370px, 92vw); }
 #viewDialog label { display: flex; gap: 8px; margin: 12px 0; align-items: center; }
 #zoomTools { display: flex; gap: 3px; align-items: center; flex: none; order: 1; }

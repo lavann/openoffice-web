@@ -694,11 +694,29 @@
       if (!editing && document.activeElement===document.body && !document.querySelector('dialog[open]')) scroller.focus();
     }
   });
+  // Keep File and Workbook available for F6, undo, save and recovery.
+  const toolChoices=[];
+  for (const card of strip.querySelectorAll('.tool-card')) {
+    const id=card.getAttribute('aria-labelledby');
+    if (!id || id==='fileTools' || id==='workbookTools') continue;
+    const box=document.createElement('input');
+    box.type='checkbox';
+    box.value=id;
+    const label=document.createElement('label');
+    label.append(box,$(id).textContent.trim());
+    $('toolChoices').append(label);
+    toolChoices.push({card,box});
+  }
+  $('showAllTools').onclick=()=>{
+    for (const {box} of toolChoices) box.checked=true;
+  };
   $('viewOptions').onclick = async () => {
     if (!info) return;
     await finishEdit();
     fullViewControls();
     const hasStatus=$('tabViewOptions').hidden;
+    for (const {card,box} of toolChoices) box.checked=!card.classList.contains('user-hidden');
+    $('toolGroups').open=false;
     $('visibleBars').value=$('fbar').hidden ? (hasStatus?'status':'none') : (hasStatus?'both':'formula');
     $('pageView').value=showPageBreaks?'breaks':'normal';
     $('showHeaders').checked = !!headH;
@@ -727,6 +745,8 @@
     const previousBreaks=showPageBreaks;
     showPageBreaks=$('pageView').value==='breaks';
     autoInput=$('autoInput').checked;
+    for (const {card,box} of toolChoices) card.classList.toggle('user-hidden',!box.checked);
+    updateToolScroll();
     setBars($('visibleBars').value);
     if ($('showHeaders').checked !== !!headH) {
       setHeadings($('showHeaders').checked);

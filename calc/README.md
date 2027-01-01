@@ -400,6 +400,14 @@ If each dropdown list fits a continuous run of cells, the lists follow
 the visible rows. If a hidden row would divide a list, the move stops
 before any values change. Choose a continuous destination instead.
 
+## Choose toolbar groups
+
+Use **View → Toolbar groups** to clear the groups you rarely use,
+then press **Apply**. **Show all groups** followed by **Apply** restores
+them. Some groups only appear when a relevant document or selection
+is active. File and Workbook stay available for keyboard access, saving
+and recovery. This choice lasts for this tab and leaves the file unchanged.
+
 ## Work in full screen
 
 Choose **View → Full screen** to hide the toolbar. Use the **Exit full
