@@ -180,7 +180,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Data | Load a named or explicit criteria rectangle with matching headings, numeric limits and text comparisons. Choose a named output cell. Conditions are a snapshot. | `index.html#advancedFilter` | `DataFilterSpecialFilter` |
 | M | Data | Multiple operations and currency conversion | — | `TableOperationDialog` `EuroConverter` |
 | P | Review | Toggle passwordless ODS workbook structure protection. Existing keyed protection stays read-only. | `index.html#protectStructure` | `ToolProtectionDocument` |
-| P | Review | Toggle protection on individual passwordless sheets while retaining declared inputs. Keyed documents remain outside the editor. | `index.html#protectTab` | `Protect` |
+| P | Review | Toggle protection on individual passwordless sheets and define editable input cells in Format Cells. Keyed documents remain outside the editor. | `index.html#protectTab` | `Protect` |
 | M | Review | Change tracking, comparing and merging | — | `CommentChange` `CompareDocuments` `MergeDocuments` `ProtectTraceChangeMode` `TraceChangeMode` |
 | P | Workbook | Create a working copy by opening a local OTS template | `app.js#Save creates a separate ODS workbook` | `NewDoc` |
 | P | Workbook | Download an OTS copy. No managed template library | `index.html#templateCopy` | `SaveAsTemplate` |

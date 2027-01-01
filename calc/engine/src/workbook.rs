@@ -299,6 +299,7 @@ pub struct Sheet {
     pub(crate) original_tab_color: Option<u32>,
     pub(crate) original_tab_hidden: bool,
     pub(crate) unlocked: Vec<Area>,
+    active_inputs: Option<Vec<Area>>,
     pub(crate) scenario: Option<Scenario>,
     pub protection_key: Option<String>,
     pub(crate) frozen_rows: u32,
@@ -316,7 +317,13 @@ pub struct Sheet {
     wide: Vec<u32>,
 }
 
+// The original ranges survive unprotect, format changes and undo. The
+// active projection is built only when turning protection on.
 impl Sheet {
+    pub(crate) fn input_areas(&self) -> &[Area] {
+        self.active_inputs.as_deref().unwrap_or(&self.unlocked)
+    }
+
     fn new(name: &str) -> Sheet {
         Sheet {
             name: name.to_string(),
@@ -333,6 +340,7 @@ impl Sheet {
             original_tab_color: None,
             original_tab_hidden: false,
             unlocked: Vec::new(),
+            active_inputs: None,
             scenario: None,
             protection_key: None,
             frozen_rows: 0,
@@ -1315,7 +1323,7 @@ enum Step {
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { index: usize, before: Option<bool>, changes: Vec<Change> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
-    SheetProtection(u16, bool),
+    SheetProtection(u16, bool, Option<Vec<Area>>),
     StructureProtection(bool),
     RenameSheet { sheet: u16, name: String },
     ShiftNames(Vec<(String,Area,bool)>),
@@ -2097,6 +2105,72 @@ impl Workbook {
         Ok(())
     }
 
+    fn projected_inputs(&self, sheet: u16) -> Result<Option<Vec<Area>>, String> {
+        // Parse each authored style once. A format without an explicit
+        // permission leaves an existing input at the same position alone.
+        let mut cache = HashMap::new();
+        let mut edits = BTreeMap::<u32, Vec<(u32,bool)>>::new();
+        for (key,(name,xml)) in self.formatted_cells() {
+            if (key >> 32) as u16 != sheet { continue; }
+            if !cache.contains_key(name) {
+                let mut reader = crate::xml::Reader::new(xml);
+                let mut permission = None;
+                while let Some(event) = reader.next()? {
+                    if let crate::xml::Ev::Start { name:"style:table-cell-properties",attrs,.. } = event {
+                        if let Some(flag) = crate::xml::attr(attrs,"style:cell-protect") {
+                            permission = Some(flag == "none");
+                            break;
+                        }
+                    }
+                }
+                cache.insert(name,permission);
+            }
+            if let Some(allowed) = cache[name] {
+                let row = (key & 0xfffff) as u32;
+                let col = ((key >> 20) & 0xfff) as u32;
+                edits.entry(row).or_default().push((col,allowed));
+            }
+        }
+        if edits.is_empty() { return Ok(None); }
+
+        // Split repeated row spans only at modified rows. Emit runs in
+        // row/column order for the same binary search used after reopening.
+        let mut ranges = Vec::new();
+        let mut inherited = BTreeMap::<u32,Vec<(u32,u32)>>::new();
+        let mut count = 0;
+        let limit = "Use fewer than 100,000 distinct editable ranges.";
+        for area in &self.sheets[sheet as usize].unlocked {
+            let mut start = area.r1;
+            for (&row,_) in edits.range(area.r1..=area.r2) {
+                if start < row { ranges.push(Area { r1:start, r2:row-1, ..*area }); }
+                inherited.entry(row).or_default().push((area.c1,area.c2));
+                count += 1;
+                if count > 100_000 { return Err(limit.into()); }
+                start = row+1;
+            }
+            if start <= area.r2 { ranges.push(Area { r1:start, ..*area }); }
+        }
+        for (row,changes) in edits {
+            let mut columns = vec![false; MAX_COL as usize];
+            for (first,last) in inherited.remove(&row).unwrap_or_default() {
+                columns[first as usize..=last as usize].fill(true);
+            }
+            for (column,allowed) in changes {
+                columns[column as usize] = allowed;
+            }
+            let mut at = 0;
+            while at < columns.len() {
+                if !columns[at] { at+=1; continue; }
+                let first = at;
+                while at < columns.len() && columns[at] { at+=1; }
+                ranges.push(Area { sheet, r1:row, r2:row, c1:first as u32, c2:at as u32-1 });
+            }
+            if ranges.len()>100_000 { return Err(limit.into()); }
+        }
+        ranges.sort_unstable_by_key(|a| (a.r1,a.c1));
+        Ok(Some(ranges))
+    }
+
     pub fn set_sheet_protection(&mut self, sheet: u16, enabled: bool) -> Result<usize, String> {
         let tab = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
         if tab.protection_fixed || tab.protection_key.is_some() || tab.scenario.is_some() {
@@ -2107,7 +2181,10 @@ impl Workbook {
             || !self.cell_shifts.is_empty() || !self.range_cuts.is_empty()) {
             return Err("Save and reopen to locate the input cells after structural edits.".into());
         }
-        self.undo.push(Step::SheetProtection(sheet,tab.protected));
+        let projected = if enabled { self.projected_inputs(sheet)? } else { None };
+        let tab = &mut self.sheets[sheet as usize];
+        let old = std::mem::replace(&mut tab.active_inputs,projected);
+        self.undo.push(Step::SheetProtection(sheet,tab.protected,old));
         if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
         self.redo.clear();
         self.sheets[sheet as usize].protected = enabled;
@@ -2982,8 +3059,8 @@ impl Workbook {
         let sh = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
         if sh.protected && row < MAX_ROW && col < MAX_COL {
             // Import appends row runs in sheet order, with sorted columns.
-            let at = sh.unlocked.partition_point(|a| a.r2 < row || (a.r1 <= row && a.c2 < col));
-            if sh.unlocked.get(at).is_some_and(|a| a.contains(row, col)) { return Ok(()); }
+            let at = sh.input_areas().partition_point(|a| a.r2 < row || (a.r1 <= row && a.c2 < col));
+            if sh.input_areas().get(at).is_some_and(|a| a.contains(row, col)) { return Ok(()); }
         }
         self.check_editable(sheet, row, col)
     }
@@ -5778,9 +5855,11 @@ impl Workbook {
                 let changes = self.apply(changes);
                 (Step::Scenario { flags, changes }, self.recalc())
             }
-            Step::SheetProtection(sheet,value) => {
-                let old = std::mem::replace(&mut self.sheets[sheet as usize].protected,value);
-                (Step::SheetProtection(sheet,old), 0)
+            Step::SheetProtection(sheet,value,inputs) => {
+                let tab = &mut self.sheets[sheet as usize];
+                let old = std::mem::replace(&mut tab.protected,value);
+                let previous = std::mem::replace(&mut tab.active_inputs,inputs);
+                (Step::SheetProtection(sheet,old,previous), 0)
             }
             Step::StructureProtection(value) => {
                 let old = std::mem::replace(&mut self.structure_protected, value);

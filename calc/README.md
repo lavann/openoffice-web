@@ -2157,6 +2157,16 @@ An invalid date or time leaves the existing preview unchanged. Criteria are read
 sheet. Reload to pick up later edits. Regular expressions, localised date
 comparisons and live links to the criteria range are outside this route.
 
+## Leave input cells editable
+
+Before protecting the worksheet, select the input cells and open
+**Format → Cells**. Under **Sheet protection** choose **Allow input**,
+then **Apply**. Choose **Sheets → Protect sheet**. The selected cells
+accept input while formulas elsewhere stay locked. Use Tab to move
+between available inputs. To reverse the choice, unprotect the worksheet,
+select the range and choose **Lock cells**. Clearing formatting also
+resets an editable cell to locked. Save as ODS to keep the settings.
+
 ## Protect one worksheet
 
 Open **Sheets**, choose a worksheet and select **Protect sheet**.

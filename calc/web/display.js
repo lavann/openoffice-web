@@ -79,6 +79,8 @@ const CalcDisplay = (() => {
         const height = measure(attr(part, 'style', 'row-height'));
         if (height !== undefined) props.height = Math.max(1, Math.min(8192, height));
       } else if (is(part, 'style', 'table-cell-properties')) {
+        const protection=attr(part,'style','cell-protect');
+        if (protection) props.editableInput=protection==='none';
         const background = colour(attr(part, 'fo', 'background-color'));
         if (background) props.background = background;
         const shorthand = attr(part, 'fo', 'border');

@@ -9761,3 +9761,26 @@ fn sheet_protection_and_structure_history_are_independent() {
     assert!(copy.set_sheet_protection(1,false).is_err());
     assert!(copy.sheets[1].protected);
 }
+
+#[test]
+fn unlocked_format_follows_protection_history_and_survives_reopen() {
+    let mut w=Workbook::new();
+    set(&mut w,"A1","2");
+    set(&mut w,"B1","=A1*2");
+    let style="0,0\0hf_editable\n<style:style style:name=\"hf_editable\" style:family=\"table-cell\"><style:table-cell-properties style:cell-protect=\"none\"/></style:style>";
+    w.format_cells(ar("A1:A2"),style).unwrap();
+    w.set_sheet_protection(0,true).unwrap();
+    set(&mut w,"A1","4");
+    assert_eq!(show(&w,"B1"),"8");
+    set(&mut w,"A2","5");
+    let mut opened=ods::load(&ods::save(&w)).unwrap().wb;
+    set(&mut opened,"A1","8");
+    assert_eq!(show(&opened,"B1"),"16");
+    w.undo().unwrap();
+    w.undo().unwrap();
+    w.undo().unwrap();
+    assert!(!w.sheets[0].protected);
+    w.redo().unwrap();
+    set(&mut w,"A2","9");
+    assert_eq!(show(&w,"A2"),"9");
+}
