@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Queue a second save to the same file](calc/README.md#save-to-a-different-file) so a slow write cannot replace more recent changes.
 - [Reopen a recent workbook read-only](calc/README.md#reopen-a-recent-workbook) or change the mode for this open.
 - [Download the original file](calc/README.md#download-the-original) from read-only mode without converting or re-saving it.
 - [Print and export from read-only workbooks](calc/README.md#print-from-a-read-only-workbook) without changing the saved page settings.

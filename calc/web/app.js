@@ -5443,21 +5443,41 @@
     finally { button.disabled=false; }
   };
 
+  let activeWrite=null;
   async function save(asNew=false) {
     if (readOnlyFile) return say(readOnlyNotice,true);
     const version=documentVersion;
     await finishEdit();
     if (editing || version!==documentVersion) return;
+    const previous=fileHandle;
+    const conflict=()=>activeWrite && (asNew || !previous || activeWrite.destination!==previous || activeWrite.waiting);
+    const busy=()=>say('Save already in progress. Wait for it to finish, then save again.',true);
+    if (conflict()) return busy();
     const { result, text, bytes: data, revision } = await call('wb_save');
     if (version !== documentVersion) return;
+    if (fileHandle!==previous) return say('Not saved: the save destination changed. Please save again.',true);
     if (!result) {
       say('Not saved: ' + text, true);
       return;
     }
     const kept = info.fromFile ? ' The formatting and other content of the file you opened were kept.' : '';
+    let slot;
     try {
       if (window.showSaveFilePicker) {
-        const previous=fileHandle;
+        // The stream that closes last wins. Keep at most one queued snapshot
+        // and never redirect it if the earlier write fails or the user switches files.
+        if (conflict()) return busy();
+        const prior=activeWrite;
+        slot={destination:asNew?null:previous,waiting:!!prior};
+        slot.done=new Promise(resolve=>{slot.release=resolve;});
+        activeWrite=slot;
+        if (prior) {
+          say('Save queued. The current write will finish first.');
+          await prior.done;
+          slot.waiting=false;
+          if (version!==documentVersion) return;
+          if (fileHandle!==previous) return say('Not saved: the earlier write failed. Please save again.',true);
+        }
         let destination=previous;
         if (asNew || !destination) {
           destination = await window.showSaveFilePicker({
@@ -5500,6 +5520,11 @@
       }
     } catch (e) {
       if (version===documentVersion && e.name !== 'AbortError') { if (!asNew) fileHandle = null; say('Not saved: ' + e.message, true); }
+    } finally {
+      if (slot) {
+        if (activeWrite===slot) activeWrite=null;
+        slot.release();
+      }
     }
   }
 
