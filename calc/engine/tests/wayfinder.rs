@@ -9491,3 +9491,25 @@ fn immediate_save_refreshes_supported_mismatches_and_preserves_excluded_caches()
     assert_eq!(next.differing,1);
     assert_eq!(next.unsupported,3);
 }
+
+#[test]
+fn search_and_find_use_original_utf16_positions() {
+    let mut w=Workbook::new();
+    set(&mut w,"A1","a𐐀b");
+    for (expr,result) in [
+        ("=FIND(\"b\";A1)","4"),("=SEARCH(\"B\";A1;4)","4"),
+        ("=FIND(\"𐐀\";A1;2)","2"),("=FIND(\"𐐀\";A1;3)","#VALUE!"),
+        ("=FIND(\"b\";A1;3)","4"),("=FIND(\"\";A1)","#VALUE!"),
+        ("=SEARCH(\"\";\"\")","#VALUE!"),("=SEARCH(\"x\";\"İx\")","2"),
+        ("=FIND(\"z\";\"e\u{301}z\")","3"),("=FIND(\"q\";\"🙂🙂q\")","5"),
+    ] {
+        set(&mut w,"B1",expr);
+        assert_eq!(show(&w,"B1"),result,"{expr}");
+    }
+    set(&mut w,"B1","=FIND(\"b\";A1)");
+    set(&mut w,"A1","𐐀𐐀b");
+    assert_eq!(show(&w,"B1"),"5");
+    w.undo().unwrap();
+    assert_eq!(show(&w,"B1"),"4");
+    assert_eq!(show(&ods::load(&ods::save(&w)).unwrap().wb,"B1"),"4");
+}
