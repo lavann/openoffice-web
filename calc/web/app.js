@@ -5552,6 +5552,13 @@
     const cells=Array.from({length:height},(_,i)=>
       Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
     return advancedConditions(fields,cells,value=>{
+      if (value.includes(':')) {
+        if (value==='24:00' || value==='24:00:00') return 1;
+        const time=clockTime(value);
+        if (!time) throw new Error('Use a time such as 06:30 or 18:00:15, up to 24:00.');
+        const [hours,minutes,seconds]=time.normalized.split(':').map(Number);
+        return (hours*3600+minutes*60+seconds)/86400;
+      }
       const date=calendarDate(value);
       if (!date) throw new Error('Use a valid calendar date in YYYY-MM-DD form.');
       return Date.parse(date.iso+'T00:00:00Z')/86400000-info.nullDate;
