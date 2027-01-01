@@ -5202,9 +5202,12 @@
     }
     if (version !== documentVersion) return;
     display = loadedDisplay;
-    await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'),view?file:null);
+    // Preserve the bytes actually opened. A disk-backed File can become
+    // unreadable if the original changes outside Calc.
+    const snapshot=view?new File([data],file.name,{type:file.type,lastModified:file.lastModified}):null;
+    await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'),snapshot);
     if (version!==documentVersion) return;
-    rememberSource(file);
+    rememberSource(snapshot || file);
     const check = info.load || {};
     let note = '';
     if (check.compared) {
@@ -13660,6 +13663,15 @@
     });
   });
   $('open').addEventListener('click', () => $('file').click());
+  $('downloadSource').onclick=()=>{
+    if (!readOnlyFile) return;
+    const link=document.createElement('a');
+    link.download=readOnlyFile.name.replace(/\.(ods|ots|xlsx)$/i,'-original.$1');
+    link.href=URL.createObjectURL(readOnlyFile);
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    say('Original file sent to Downloads as '+link.download+'. This workbook is still read-only.');
+  };
   $('editCopy').onclick=async()=>{
     if (!readOnlyFile || document.body.inert) return;
     // Work from the loaded snapshot, even when the source has changed
