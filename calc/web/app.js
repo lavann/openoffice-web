@@ -2883,7 +2883,10 @@
     const folded=prefix.toLowerCase();
     const match=labels.find(label=>label.slice(0,size).toLowerCase()===folded);
     if (!match || match.length<=size) return;
-    editor.value=fbar.value=match;
+    // An uppercase word supplies the remaining letters without rewriting
+    // the typed prefix. Labels containing digits keep their stored spelling.
+    const upperWords=/^\p{Lu}+(?: \p{Lu}+)*$/u.test(match);
+    editor.value=fbar.value=upperWords ? prefix+match.slice(size) : match;
     editor.setSelectionRange(size,match.length);
     placeEditor();
   }

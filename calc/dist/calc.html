@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-hRONhHjqoiQiFlPaJTOcJ92qMN0+JvRec+z3MTmjXNw=' 'wasm-unsafe-eval'; style-src 'sha256-jp2hy1d/2yKlSO1uJIwe4z+mYcpFfFcUczpSa7oh1C8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-TXUnqsbvYAF+ZkPx2kzvlArRQV+Tl76LWZQPFf2z4oI=' 'wasm-unsafe-eval'; style-src 'sha256-jp2hy1d/2yKlSO1uJIwe4z+mYcpFfFcUczpSa7oh1C8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -9112,7 +9112,10 @@ function calcPreviewPdf(container, options={}) {
     const folded=prefix.toLowerCase();
     const match=labels.find(label=>label.slice(0,size).toLowerCase()===folded);
     if (!match || match.length<=size) return;
-    editor.value=fbar.value=match;
+    // An uppercase word supplies the remaining letters without rewriting
+    // the typed prefix. Labels containing digits keep their stored spelling.
+    const upperWords=/^\p{Lu}+(?: \p{Lu}+)*$/u.test(match);
+    editor.value=fbar.value=upperWords ? prefix+match.slice(size) : match;
     editor.setSelectionRange(size,match.length);
     placeEditor();
   }

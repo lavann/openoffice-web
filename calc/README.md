@@ -581,6 +581,10 @@ The browser controls physical pagination within a range.
 Type the start of a previous label in a blank cell in the grid. Calc
 selects the suggested ending. Press Enter to accept, type another letter
 to refine it, Backspace to remove the ending or Esc to cancel the edit.
+When the suggested label consists of uppercase words, the part you
+type keeps its capitalisation. For example, typing `na` under `NASA`
+suggests `naSA` with the final two letters selected. Labels with numbers
+still use their stored spelling.
 Choose **View → AutoInput from column text** to turn this off for the tab.
 
 The lookup uses the same bounded list as **Alt+Down**. It uses text cells
