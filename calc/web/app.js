@@ -13637,9 +13637,39 @@
   };
   const seriesDialog=$('seriesDialog');
   let seriesTarget=null;
+  function calendarSeries(count,step) {
+    const first=$('seriesFrom').valueAsNumber, end=$('seriesUntil').valueAsNumber;
+    if (!Number.isFinite(first) || !$('seriesUntil').validity.valid)
+      return {error:'Choose a start date and an optional end date.'};
+    if (!Number.isSafeInteger(step)) return {error:'Enter a whole number for the date increment.'};
+    const unit=$('seriesUnit').value, values=[], date=new Date(first);
+    const anchor=date.getUTCDate();
+    for (let i=0;i<count;i++) {
+      if (i) {
+        if (unit==='year') date.setUTCFullYear(date.getUTCFullYear()+step);
+        else if (unit==='month') {
+          // Clamp short months without losing the original day for March.
+          date.setUTCMonth(date.getUTCMonth()+step+1,0);
+          date.setUTCDate(Math.min(anchor,date.getUTCDate()));
+        } else {
+          date.setUTCDate(date.getUTCDate()+step);
+          if (step && unit==='weekday') {
+            // Calc adds the interval first and skips a weekend landing.
+            while ([0,6].includes(date.getUTCDay())) date.setUTCDate(date.getUTCDate()+Math.sign(step));
+          }
+        }
+      }
+      if (i && (step<0 ? date.getTime()<end : date.getTime()>end)) break;
+      if (!Number.isFinite(date.getTime()) || date.getUTCFullYear()<1000 || date.getUTCFullYear()>9999)
+        return {error:'Use dates between 1000 and 9999.'};
+      values.push(date.toISOString().slice(0,10));
+    }
+    return {values};
+  }
   function seriesValues() {
     const {count}=seriesTarget;
     const start=$('seriesStart').valueAsNumber, step=$('seriesStep').valueAsNumber;
+    if ($('seriesType').value==='date') return calendarSeries(count,step);
     const end=$('seriesEnd').valueAsNumber;
     if (!Number.isFinite(start) || !Number.isFinite(step) || !$('seriesEnd').validity.valid)
       return {error:'Enter a numeric start and increment.'};
@@ -13655,6 +13685,11 @@
     return {values};
   }
   function previewSeries() {
+    const dates=$('seriesType').value==='date';
+    for (const name of ['seriesStart','seriesEnd','seriesUnit','seriesFrom','seriesUntil']) {
+      const field=$(name);
+      field.disabled=field.parentElement.hidden=dates===['seriesStart','seriesEnd'].includes(name);
+    }
     $('seriesStepLabel').textContent=$('seriesType').value==='growth'?'Multiplier':'Increment';
     const {values,error}=seriesValues();
     $('seriesApply').disabled=!!error;
@@ -13684,12 +13719,19 @@
     $('seriesDirection').value=vertical?'down':'right';
     $('seriesStart').value=text.trim() && Number.isFinite(Number(text))?String(Number(text)):'1';
     $('seriesType').value='linear';
+    $('seriesFrom').value=/^\d{4}-\d{2}-\d{2}$/.test(text)?text:'';
+    $('seriesUntil').value='';
+    $('seriesUnit').value='day';
+    if ($('seriesFrom').value) $('seriesType').value='date';
     $('seriesStep').value='1';
     $('seriesEnd').value='';
     previewSeries();
     seriesDialog.showModal();
-    $('seriesStart').focus();
-    $('seriesStart').select();
+    if ($('seriesType').value==='date') $('seriesFrom').focus();
+    else {
+      $('seriesStart').focus();
+      $('seriesStart').select();
+    }
   };
   $('seriesCancel').onclick=()=>seriesDialog.close();
   $('seriesForm').onsubmit=async event=>{

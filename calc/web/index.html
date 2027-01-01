@@ -515,11 +515,17 @@
       </select>
     </label>
     <label>Series type
-      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option></select>
+      <select id="seriesType"><option value="linear">Linear</option><option value="growth">Growth</option><option value="date">Date</option></select>
     </label>
+    <label hidden>Date unit
+      <select id="seriesUnit"><option value="day">Day</option><option value="weekday">Weekday</option>
+        <option value="month">Month</option><option value="year">Year</option></select>
+    </label>
+    <label hidden>Start date <input id="seriesFrom" type="date" min="1000-01-01" max="9999-12-31"></label>
     <label>Start value <input type="number" id="seriesStart" step="any" required></label>
     <label><span id="seriesStepLabel">Increment</span> <input type="number" id="seriesStep" step="any" value="1" required></label>
     <label>End value <input type="number" id="seriesEnd" step="any" placeholder="Optional"></label>
+    <label hidden>End date <input id="seriesUntil" type="date" min="1000-01-01" max="9999-12-31"></label>
     <p id="seriesPreview" role="status"></p>
     <footer><button type="button" id="seriesCancel">Cancel</button>
       <button class="primary" type="submit" id="seriesApply">Fill series</button></footer>

@@ -885,6 +885,15 @@ to fill 3, 6, 12, 24. A negative multiplier alternates signs. As in
 Calc, the sign of the multiplier determines the end check. Leave the
 end blank to fill the selection with a decreasing fractional series.
 
+### Calendar series
+
+Choose **Date** to fill days, weekdays, months or years. Use a whole
+number as the increment. Weekday adds the increment in calendar days
+and moves a weekend result to the next weekday in the travel direction.
+Monthly fills starting on 31 January reach the end of February and
+return to the 31st in March. A yearly fill from 29 February continues
+on 1 March in a non-leap year. The editor supports years 1000 to 9999.
+
 ## Drag the fill handle
 
 Drag the small blue square at the lower-right corner of a selection to
