@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Enable offline Calc](calc/README.md#use-calc-offline) on this device and open the editor without a connection. Installation is optional.
 - [Keep edits when switching workbooks](calc/README.md#keep-edits-when-switching-workbooks) with a choice to save, discard or cancel before New, Open, drop, text import or demo generation.
 
 - Preserve keyboard focus when a recalculation finishes while you are typing a new cell address.

@@ -52,6 +52,9 @@ a:focus-visible { outline: 3px solid #006d57; outline-offset: 4px; }
 .writer { --icon-bg: #d5e3fa; --icon-ink: #2f4d87; background: #edf3fe; border-color: #a6bfe4; }
 .writer .live { color: #284c83; background: #d5e3fa; }
 .writer .launch { background: #244d89; }
+.calc-actions { display:flex; align-items:baseline; flex-wrap:wrap; gap:0 1rem; }
+.offline { margin-top:.7rem; color:#154638; font-weight:650; }
+.offline:hover { text-decoration-thickness:2px; }
 .writer .launch:hover { background: #193861; }
 .tile:has(.launch) { display: flex; flex-direction: column; align-items: flex-start; }
 .tile:has(.launch) .tile-top { width: 100%; }

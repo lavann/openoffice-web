@@ -7,6 +7,30 @@ Build the image on the workstation, push it to Azure Container Registry (ACR)
 and deploy the verified digest to Azure Container Apps.
 The container serves static files on port 8080 and responds to GET /healthz.
 
+## Optional Calc PWA
+
+The [offline setup page](https://office.harten.io/apps/calc/offline/) registers
+its service worker only after the user enables offline access. Its scope
+is limited to that directory. The build generates an exact list of seven
+assets and their SHA-256 integrity values. The service worker installs the
+set as one cache operation. A failed update keeps the working version.
+Opening an existing workbook never triggers a worker refresh or reload.
+
+The cached editor has inline JavaScript and WebAssembly from the same
+build as the regular editor. Its policy allows the local manifest and
+blocks outgoing connections. The service worker never caches documents.
+Browser-managed storage can be cleared or evicted. Check readiness after
+an update and keep separate copies of your workbooks.
+
+## Verify offline launch and recovery
+
+After assembling a fresh image context, run `python demo/check-offline.py <context>`
+with Playwright for Python and Chromium available. The check uses a temporary
+browser profile on loopback. It exercises the opt-in boundary, rejects an
+incomplete upgrade, activates a corrected release, verifies an unsaved
+cell survives, stops the server and opens the editor in a new offline
+browser process. It also checks removal of the app cache.
+
 ## Build locally
 
 Run these commands from the repository root with PowerShell, Node.js and Docker.
