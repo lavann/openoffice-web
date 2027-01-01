@@ -2295,6 +2295,14 @@ describes dropping versions on Save As. The OpenOffice 4.1.17 API
 retained them when we tested `storeAsURL`. Do not rely on Save As to
 remove earlier content.
 
+## Return to Hart Office
+
+In [hosted Calc](https://office.harten.io/apps/calc/), use the left
+chevron beside the Calc logo to return to [Hart Office](https://office.harten.io/).
+The two arrows at the right edge scroll the toolbar. If the browser
+reports that it is offline, Calc stays open. Save your work before
+leaving. The standalone HTML editor has no link to a parent site.
+
 ## Open read-only
 
 Choose **File → Open read-only** for an ODS, OTS or XLSX workbook.

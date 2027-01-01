@@ -58,9 +58,16 @@ const csp = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');
-writeFileSync(join(calc, 'index.html'), calcPage(csp,
+// The downloaded file has no parent site. Only hosted editors get a
+// permanent route to the app launcher, including direct visits to Calc.
+function withOfficeHome(html) {
+  const header = '<header id="bar" aria-label="Calc tools">';
+  if (!html.includes(header)) throw new Error('Calc toolbar missing');
+  return html.replace(header, header + '\n  <a id="officeHome" href="/" aria-label="Back to Hart Office" title="Back to Hart Office"><span aria-hidden="true"></span></a>');
+}
+writeFileSync(join(calc, 'index.html'), withOfficeHome(calcPage(csp,
   `<link rel="stylesheet" href="${styleName}">`,
-  `<script src="${scriptName}" defer></script>`));
+  `<script src="${scriptName}" defer></script>`)));
 
 // The optional installation is deliberately isolated from regular Calc and Writer.
 // Reuse the standalone editor so an already open document never needs new assets.
@@ -68,7 +75,7 @@ const offline = join(calc, 'offline');
 cpSync(new URL('./offline/', import.meta.url), offline, { recursive: true });
 const standalone = standaloneCalc(wasm);
 writeFileSync(join(calc, 'download.html'), standalone);
-const offlinePage = standalone
+const offlinePage = withOfficeHome(standalone)
   .replace("default-src 'none';", "default-src 'none'; manifest-src 'self';")
   .replace('<strong id="brand">Calc</strong>',
     '<a id="brand" href="./" target="_blank" rel="noopener" title="Manage offline access in a new tab">Calc</a>')

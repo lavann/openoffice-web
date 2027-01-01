@@ -22,8 +22,21 @@
 
   // Keep each group together and expose the rest of the strip on smaller screens.
   const strip = $('toolStrip'), previousTools = $('previousTools'), nextTools = $('nextTools');
+  const officeHome=$('officeHome');
+  if (officeHome) {
+    const controls=document.createElement('div');
+    controls.id='toolPaging';
+    $('bar').append(controls);
+    controls.append(previousTools,nextTools);
+    officeHome.addEventListener('click',event=>{
+      if (navigator.onLine!==false) return;
+      event.preventDefault();
+      say('Reconnect to open Hart Office. You can continue working in Calc offline.');
+    });
+  }
   function updateToolScroll() {
-    previousTools.hidden = nextTools.hidden = strip.scrollWidth <= $('bar').clientWidth;
+    const available=$('bar').clientWidth-(officeHome?.offsetWidth || 0);
+    previousTools.hidden = nextTools.hidden = strip.scrollWidth <= available;
     previousTools.disabled = strip.scrollLeft < 1;
     nextTools.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
   }
@@ -3989,6 +4002,7 @@
 
   document.addEventListener('keydown', e => {
     const el = document.activeElement;
+    if (officeHome && el===officeHome && e.key!=='F6') return;
     if (e.key==='F1' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && info &&
         !editing && !document.body.inert && !document.querySelector('dialog[open]')) {
       e.preventDefault();
