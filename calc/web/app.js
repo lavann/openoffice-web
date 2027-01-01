@@ -2696,6 +2696,12 @@
   $('databaseCancel').onclick=()=>$('databaseDialog').close();
   const tip=$('extendedTip');
   const controlHelp={
+    officeHome:'Return to the Hart Office app tiles. Save your changes before leaving.',
+    openReadOnly:'Inspect a workbook without allowing edits. You can still select, copy, search and export.',
+    editCopy:'Make an unsaved editable copy. The original file stays unchanged.',
+    downloadSource:'Download the exact original file, including any earlier versions.',
+    versions:'Inspect stored versions or compare a selection with another workbook. Saved copies can include earlier versions.',
+    viewHelp:'Search the offline guide while keeping this workbook read-only. F1.',
     new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
     open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
     save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
@@ -2718,7 +2724,7 @@
   };
   function explainControl(target) {
     if (tip.hidden || !(target instanceof Element)) return;
-    const el=target.closest('button,select,input,#scroller');
+    const el=target.closest('button,select,input,#scroller,#officeHome');
     if (!el || !el.closest('#bar,#sheetStrip,#fbar,#status,#scroller')) return;
     const name=el.getAttribute('aria-label') || (el.tagName==='BUTTON' && el.textContent.trim()) || el.title;
     const text=controlHelp[el.id] || el.getAttribute('aria-description') || el.title;
@@ -2732,7 +2738,7 @@
   function extendedHelp(target) {
     tipPointerTarget=null;
     tip.hidden=false;
-    explainControl(target?.closest('button,select,input,#scroller') || scroller);
+    explainControl(target?.closest('button,select,input,#scroller,#officeHome') || scroller);
   }
   $('extendedHelp').onclick=()=>{
     $('helpDialog').close();
@@ -2788,7 +2794,7 @@
     helpDialog.showModal();
     helpQuery.focus();
   }
-  $('calcHelp').onclick=openCalcHelp;
+  $('calcHelp').onclick=$('viewHelp').onclick=openCalcHelp;
   $('helpDone').onclick=()=>helpDialog.close();
   helpQuery.oninput=filterHelp;
   helpQuery.onkeydown=event=>{

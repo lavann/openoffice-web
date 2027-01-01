@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Qt38FzhphVA6PEVUMSWxHIyS31BtbWYRfEUe2zYXvvA=' 'wasm-unsafe-eval'; style-src 'sha256-f6zo697aMvLNDaBKN2Sit4jfIg2VytUWtKck3I2TQkQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-lC2cqwTQybVOe7C5jpKcdO9tzSsKHhWrPPKXfagX87Q=' 'wasm-unsafe-eval'; style-src 'sha256-f6zo697aMvLNDaBKN2Sit4jfIg2VytUWtKck3I2TQkQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1094,6 +1094,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
         <button id="viewFind" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+F">Find…</button>
         <button id="viewPrint" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+P">Print…</button>
         <button id="editCopy" type="button">Edit a copy</button>
+        <button id="viewHelp" type="button" aria-haspopup="dialog" aria-keyshortcuts="F1">Help…</button>
       </div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="workbookTools">
@@ -2423,6 +2424,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <summary>Open, save and recover a workbook</summary>
       <p>Choose Open or press <kbd>Ctrl+O</kbd>. Edit locally and use <kbd>Ctrl+S</kbd> to save. If your browser downloads a copy, keep it and check the filename before closing this tab. Recovery copies stay in this browser profile.</p>
       <p>Choose Reload to return to the opened workbook or your last local save. Check the confirmation before discarding changes.</p>
+      <p>Use <strong>Open read-only</strong> to inspect a file. <strong>Edit a copy</strong> starts an unsaved document. <strong>Download original</strong> gives you the source bytes.</p>
+      <p><strong>File → Versions</strong> lists earlier versions stored inside an ODS file. To share the current workbook without its earlier snapshots use <strong>Download without versions</strong>. Comments and tracked changes can remain. Recovery copies are separate.</p>
+      <p>On the website, the left chevron takes you back to Hart Office. Save first. Use the arrows on the right to scroll the toolbar.</p>
     </details>
     <details>
       <summary>Move to a cell or find a sheet</summary>
@@ -2454,6 +2458,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </details>
     <details>
       <summary>Read the grid using the keyboard</summary>
+      <p>Open <strong>View</strong> to set the grid line colour, show sheet tabs or choose scrollbars. With tabs hidden, choose <strong>Show tabs</strong> or press <kbd>Ctrl+Page Up</kbd> and <kbd>Ctrl+Page Down</kbd> to change sheets.</p>
       <p>Use <kbd>F6</kbd> and <kbd>Shift+F6</kbd> to move between controls. Use the arrow keys in the grid to hear cell details with a screen reader. <kbd>Ctrl+F8</kbd> toggles value highlighting on unprotected sheets.</p>
     </details>
     <details>
@@ -9324,6 +9329,12 @@ function calcPreviewPdf(container, options={}) {
   $('databaseCancel').onclick=()=>$('databaseDialog').close();
   const tip=$('extendedTip');
   const controlHelp={
+    officeHome:'Return to the Hart Office app tiles. Save your changes before leaving.',
+    openReadOnly:'Inspect a workbook without allowing edits. You can still select, copy, search and export.',
+    editCopy:'Make an unsaved editable copy. The original file stays unchanged.',
+    downloadSource:'Download the exact original file, including any earlier versions.',
+    versions:'Inspect stored versions or compare a selection with another workbook. Saved copies can include earlier versions.',
+    viewHelp:'Search the offline guide while keeping this workbook read-only. F1.',
     new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
     open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
     save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
@@ -9346,7 +9357,7 @@ function calcPreviewPdf(container, options={}) {
   };
   function explainControl(target) {
     if (tip.hidden || !(target instanceof Element)) return;
-    const el=target.closest('button,select,input,#scroller');
+    const el=target.closest('button,select,input,#scroller,#officeHome');
     if (!el || !el.closest('#bar,#sheetStrip,#fbar,#status,#scroller')) return;
     const name=el.getAttribute('aria-label') || (el.tagName==='BUTTON' && el.textContent.trim()) || el.title;
     const text=controlHelp[el.id] || el.getAttribute('aria-description') || el.title;
@@ -9360,7 +9371,7 @@ function calcPreviewPdf(container, options={}) {
   function extendedHelp(target) {
     tipPointerTarget=null;
     tip.hidden=false;
-    explainControl(target?.closest('button,select,input,#scroller') || scroller);
+    explainControl(target?.closest('button,select,input,#scroller,#officeHome') || scroller);
   }
   $('extendedHelp').onclick=()=>{
     $('helpDialog').close();
@@ -9416,7 +9427,7 @@ function calcPreviewPdf(container, options={}) {
     helpDialog.showModal();
     helpQuery.focus();
   }
-  $('calcHelp').onclick=openCalcHelp;
+  $('calcHelp').onclick=$('viewHelp').onclick=openCalcHelp;
   $('helpDone').onclick=()=>helpDialog.close();
   helpQuery.oninput=filterHelp;
   helpQuery.onkeydown=event=>{
