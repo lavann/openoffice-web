@@ -1007,6 +1007,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #detailRows th { background:#e5f1eb; position:sticky; top:0; }
 
 #versionsList { width: 100%; }
+#storeVersion, #currentCopyOptions { border-top: 1px solid #c9ddd2; margin-top: 14px; padding-top: 10px; }
+#storeVersion summary { font-weight: 650; cursor: pointer; }
+#storeVersionForm label { display: grid; gap: 4px; margin-bottom: 10px; }
+#storeVersionForm textarea { font: inherit; resize: vertical; border-radius: 5px; border: 1px solid #c7d5cf; padding: 6px 8px; max-width: 100%; }
 #fileComparison { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #compareAddress { color: #355a49; overflow-wrap: anywhere; }
 #versionsDialog footer { flex-wrap: wrap; }

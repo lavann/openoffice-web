@@ -4910,6 +4910,41 @@
     const current=()=>versionsDialog.open && version===documentVersion && request===versionRequest;
     const choose=$('compareFile'), picker=$('otherVersionFile');
     const latest=$('versionCurrent');
+    const form=$('storeVersionForm'), create=$('versionCreate'), status=$('versionCreateStatus');
+    $('storeVersion').open=false;
+    $('storeVersion').hidden=!!readOnlyFile;
+    form.reset();
+    status.textContent='';
+    create.disabled=false;
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if (!current() || readOnlyFile || create.disabled) return;
+      if (choose.disabled) { status.textContent='Wait for the current operation to finish.';return; }
+      const now=new Date();
+      const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      const fields=[$('versionAuthor').value,$('versionComment').value,stamp];
+      const noHistory=versionsList.disabled;
+      create.disabled=latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
+      status.textContent='Preparing the versioned workbook…';
+      try {
+        const copy=await send('wb_versioned_copy',enc.encode(fields.join('\0')));
+        if (!current()) return;
+        if (!copy.result) { status.textContent=copy.text;return; }
+        const link=document.createElement('a');
+        link.download=fileName.replace(/\.ods$/i,'')+'-versioned.ods';
+        link.href=URL.createObjectURL(new Blob([copy.bytes],{type:MIME}));
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        status.textContent=link.download+' sent to Downloads. Open that file to see the new version.';
+      } catch (error) {
+        if (current()) status.textContent=error.message;
+      } finally {
+        if (current()) {
+          choose.disabled=create.disabled=false;
+          latest.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=noHistory;
+        }
+      }
+    };
     $('currentCopyOptions').hidden=true;
     latest.disabled=true;
     latest.onclick=async()=>{
@@ -5037,6 +5072,8 @@
     stopComparison?.();
     $('otherVersionFile').onchange=$('compareFile').onclick=null;
     $('versionCurrent').onclick=null;
+    $('storeVersionForm').onsubmit=null;
+    $('storeVersionForm').reset();
     $('versionDiff').hidden=true;
     $('versionDiff').tBodies[0].replaceChildren();
     versionsList.onchange=$('versionOpen').onclick=$('versionDownload').onclick=$('versionCompare').onclick=null;

@@ -2281,9 +2281,20 @@ replacing the current view. This keeps the original snapshot bytes,
 including any embedded content, and leaves current edits in place.
 
 The reader accepts a UTF-8 OpenOffice version list up to 1 MiB, at most
-1,000 entries and individual ODS snapshots up to 64 MiB. It does not
-create, compare or delete stored versions. A missing, unreadable or
+1,000 entries and individual ODS snapshots up to 64 MiB. A missing, unreadable or
 unsupported version leaves the current workbook open.
+
+### Create a versioned copy
+
+In an editable workbook, choose **File → Versions → Create a versioned copy**.
+Optionally enter an author and comment. **Download with new version**
+stores the current data and edits in a separate ODS and adds a snapshot.
+The snapshot does not contain the older versions. Those remain alongside
+it in the downloaded file. The author is a label supplied by the user.
+
+Open the downloaded file to continue building that history. The current
+workbook, unsaved indicator and destination remain unchanged. Unsupported,
+signed or inconsistent histories may prevent a versioned download.
 
 The **Versions** button shows how many entries are listed. A question
 mark means the index could not be read. A listed entry may still have

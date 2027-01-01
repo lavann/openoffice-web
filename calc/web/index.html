@@ -664,6 +664,17 @@
     <p id="versionCopyScope">Export the workbook on screen, including unsaved edits. Only stored versions are removed. Comments, tracked changes and other information can remain.</p>
     <button type="button" id="versionCurrent" aria-describedby="versionCopyScope">Download without versions</button>
   </section>
+  <details id="storeVersion">
+    <summary>Create a versioned copy</summary>
+    <form id="storeVersionForm">
+      <p>Keep any earlier versions and add the current workbook as a new snapshot.
+        Reopen the downloaded ODS to work with its new history.</p>
+      <label>Author (optional)<input id="versionAuthor" autocomplete="off" maxlength="128"></label>
+      <label>Comment (optional)<textarea id="versionComment" rows="3" maxlength="4096"></textarea></label>
+      <button type="submit" id="versionCreate" class="primary">Download with new version</button>
+      <p id="versionCreateStatus" role="status"></p>
+    </form>
+  </details>
 </dialog>
 <dialog class="author" id="recentDialog" aria-labelledby="recentTitle">
   <h2 id="recentTitle">Recent workbooks</h2>
