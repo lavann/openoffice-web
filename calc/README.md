@@ -2032,7 +2032,7 @@ Sheet protection, structure and formatting remain in place.
 
 Calc recognises explicit unlocked cell styles, including inherited styles,
 row defaults and column defaults on declared cells. Unresolved styles stay
-locked. This editor does not remove sheet protection.
+locked. You can remove [passwordless sheet protection](#protect-one-worksheet).
 
 ## Saved scenarios
 
@@ -2156,6 +2156,18 @@ the full cell value, including any date portion.
 An invalid date or time leaves the existing preview unchanged. Criteria are read once from a visible, unprotected
 sheet. Reload to pick up later edits. Regular expressions, localised date
 comparisons and live links to the criteria range are outside this route.
+
+## Protect one worksheet
+
+Open **Sheets**, choose a worksheet and select **Protect sheet**.
+Locked cells become read-only. Existing unlocked inputs stay editable
+and dependent formulas still recalculate. Other tabs keep their own
+permissions. **Unprotect sheet** reverses the setting for a sheet
+without a password. Use Undo or Redo before saving the workbook as ODS.
+
+This prevents accidental edits. It does not encrypt data or require a
+password. If a sheet already has a protection key, use the original
+application to manage its protection.
 
 ## Protect workbook structure
 

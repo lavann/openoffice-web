@@ -572,7 +572,8 @@ pub extern "C" fn wb_info() {
             }
             if let Some(color) = sh.tab_color { s.push_str(&format!(",\"tabColor\":\"#{color:06x}\"")); }
             if sh.tab_hidden { s.push_str(",\"hiddenTab\":true"); }
-            if !sh.unlocked.is_empty() {
+            if sh.protection_fixed || sh.protection_key.is_some() { s.push_str(",\"protectionFixed\":true"); }
+            if sh.protected && !sh.unlocked.is_empty() {
                 s.push_str(",\"unlocked\":[");
                 for (i,a) in sh.unlocked.iter().enumerate() {
                     if i!=0 {s.push(',');}
@@ -3743,6 +3744,12 @@ pub extern "C" fn wb_sheet_visibility(sheet: u32, hidden: u32) -> i32 {
     count_or_error(WB.with(|w| w.borrow_mut().set_tab_hidden(
         sheet.min(u16::MAX as u32) as u16, hidden!=0
     )))
+}
+
+#[no_mangle]
+pub extern "C" fn wb_protect_sheet(sheet: u32, enabled: u32) -> i32 {
+    count_or_error(WB.with(|w| w.borrow_mut().set_sheet_protection(
+        sheet.min(u16::MAX as u32) as u16,enabled != 0)))
 }
 
 #[no_mangle]

@@ -288,6 +288,8 @@ pub struct Sheet {
     pub(crate) hidden: Vec<(u32, u32, bool)>,
     pub name: String,
     pub cols: Vec<Column>,
+    pub(crate) original_protected: bool,
+    pub(crate) protection_fixed: bool,
     pub protected: bool,
     pub tab_hidden: bool,
     pub(crate) page_bands: Option<[String;6]>,
@@ -320,6 +322,8 @@ impl Sheet {
             name: name.to_string(),
             cols: Vec::new(),
             hidden: Vec::new(),
+            original_protected: false,
+            protection_fixed: false,
             protected: false,
             tab_hidden: false,
             page_bands: None,
@@ -1311,6 +1315,7 @@ enum Step {
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { index: usize, before: Option<bool>, changes: Vec<Change> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
+    SheetProtection(u16, bool),
     StructureProtection(bool),
     RenameSheet { sheet: u16, name: String },
     ShiftNames(Vec<(String,Area,bool)>),
@@ -2090,6 +2095,23 @@ impl Workbook {
             return Err("Enter a valid sheet name without brackets, slashes, colon, star or question mark.".into());
         }
         Ok(())
+    }
+
+    pub fn set_sheet_protection(&mut self, sheet: u16, enabled: bool) -> Result<usize, String> {
+        let tab = self.sheets.get(sheet as usize).ok_or("No such sheet.")?;
+        if tab.protection_fixed || tab.protection_key.is_some() || tab.scenario.is_some() {
+            return Err("Use the original application to change this sheet's protection.".into());
+        }
+        if enabled == tab.protected { return Ok(0); }
+        if enabled && !tab.unlocked.is_empty() && (self.line_ops.iter().any(|op| op.sheet == sheet)
+            || !self.cell_shifts.is_empty() || !self.range_cuts.is_empty()) {
+            return Err("Save and reopen to locate the input cells after structural edits.".into());
+        }
+        self.undo.push(Step::SheetProtection(sheet,tab.protected));
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        self.redo.clear();
+        self.sheets[sheet as usize].protected = enabled;
+        Ok(1)
     }
 
     /// Passwordless structure protection restricts sheet operations only.
@@ -5755,6 +5777,10 @@ impl Workbook {
                 }
                 let changes = self.apply(changes);
                 (Step::Scenario { flags, changes }, self.recalc())
+            }
+            Step::SheetProtection(sheet,value) => {
+                let old = std::mem::replace(&mut self.sheets[sheet as usize].protected,value);
+                (Step::SheetProtection(sheet,old), 0)
             }
             Step::StructureProtection(value) => {
                 let old = std::mem::replace(&mut self.structure_protected, value);

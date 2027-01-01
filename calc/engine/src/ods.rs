@@ -661,7 +661,7 @@ fn read_row(rd: &mut Reader, null_date: i64, sheet:u16, row:u32, copies:u32, tar
                             c2:col.saturating_add(a.repeat).min(MAX_COL)-1},id.as_ref().into()));
                     }
                 }
-                if target.protected && name=="table:table-cell" && row<MAX_ROW && col<MAX_COL {
+                if !styles.rules.is_empty() && name=="table:table-cell" && row<MAX_ROW && col<MAX_COL {
                     let explicit=xml::attr(attrs,"table:style-name").map(|v| styles.permits(&v)).or(row_default);
                     let end=col.saturating_add(a.repeat).min(MAX_COL);
                     let mut c=col;
@@ -737,7 +737,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
     let head = text.split_once("<office:body").map_or(text, |v| v.0);
     let tabs = style_templates(&[styles, head], "table")?;
     let mut inputs=InputStyles::default();
-    if text.contains("table:protected") {
+    if text.contains("table:protected") || head.contains("style:cell-protect") || styles.contains("style:cell-protect") {
         inputs.read(styles)?;
         inputs.read(text)?;
     }
@@ -882,7 +882,11 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                     }
                     let sh = &mut wb.sheets[idx as usize];
                     inputs.columns.clear();
-                    sh.protected = matches!(xml::attr(attrs,"table:protected").as_deref(),Some("true"|"1"));
+                    let flag = xml::attr(attrs,"table:protected");
+                    let known = matches!(flag.as_deref(), None | Some("0" | "false" | "1" | "true"));
+                    sh.protection_fixed = !known || xml::attr(attrs,"table:protection-key-digest-algorithm").is_some();
+                    sh.protected = !known || matches!(flag.as_deref(),Some("true"|"1"));
+                    sh.original_protected = sh.protected;
                     sh.protection_key = xml::attr(attrs, "table:protection-key").map(|k| k.into_owned());
                     row = 0;
                     outline_index = 0;
@@ -944,7 +948,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                         wb.sheets[sheet.unwrap() as usize].structured_columns=true;
                     }
                     col_cursor=col_cursor.saturating_add(n).min(MAX_COL);
-                    if !wb.sheets[sheet.unwrap() as usize].protected {
+                    if inputs.rules.is_empty() {
                         if !empty {rd.skip()?;}
                         continue;
                     }
@@ -6602,18 +6606,26 @@ fn patch_content(
                     }
                 }
                 let print_edit = wb.print_areas.contains_key(&(idx as u16));
-                if print_edit {
+                let changed = wb.sheets.get(idx).filter(|tab| tab.protected != tab.original_protected);
+                let edit_tag = print_edit || changed.is_some();
+                if edit_tag {
+                    if changed.is_some() && xml::attr(attrs,"table:protection-key").is_some() {
+                        return Err("Cannot replace existing sheet protection.".into());
+                    }
                     out.push_str(&xml[copied..at]);
-                    start_tag("table:table",attrs,&|k| matches!(k,"table:print" | "table:print-ranges"),&mut out);
-                    print_range_attr(wb,idx,&mut out);
+                    start_tag("table:table",attrs,&|k|
+                        (print_edit && matches!(k,"table:print" | "table:print-ranges")) ||
+                        (changed.is_some() && k=="table:protected"),&mut out);
+                    if print_edit { print_range_attr(wb,idx,&mut out); }
+                    if changed.is_some_and(|tab| tab.protected) { attr("table:protected","true",&mut out); }
                     out.push('>');
                     copied = rd.pos();
                 }
                 if !empty {
                     sheet = Some(idx);
                 } else {
-                    if p.has_rows_from(idx, 0) || print_edit {
-                        if !print_edit {
+                    if p.has_rows_from(idx, 0) || edit_tag {
+                        if !edit_tag {
                             out.push_str(&xml[copied..at]);
                             start_tag("table:table", attrs, &|_| false, &mut out);
                             out.push('>');
