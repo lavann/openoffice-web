@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - Preserve keyboard focus when a recalculation finishes while you are typing a new cell address.
+- [Load time limits](calc/README.md#filter-with-a-criteria-range) in filter criteria down to the second, including 24:00 as an end-of-day boundary.
 - [Filter by ISO calendar dates](calc/README.md#filter-with-a-criteria-range) in worksheet criteria, including leap days and workbooks with a 1904 date origin.
 - [Confirm replacement of occupied cells](calc/README.md#filter-with-a-criteria-range) before copying filtered results or expanding a saved output on manual refresh.
 - [Load pivot source filters from cells](calc/README.md#filter-the-pivot-source) using a named or explicit criteria range.

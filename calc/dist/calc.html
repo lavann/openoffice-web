@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-mgjHI72/pRl9fBAd0nwcD9pf9INArPXUcwxZC1wsGu0=' 'wasm-unsafe-eval'; style-src 'sha256-jp2hy1d/2yKlSO1uJIwe4z+mYcpFfFcUczpSa7oh1C8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-hRONhHjqoiQiFlPaJTOcJ92qMN0+JvRec+z3MTmjXNw=' 'wasm-unsafe-eval'; style-src 'sha256-jp2hy1d/2yKlSO1uJIwe4z+mYcpFfFcUczpSa7oh1C8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -5078,7 +5078,7 @@ async function showPivotRecords(headings,readRows,$,saveOds,detail,index,title,i
 
 // A criteria row is one conjunction. Repeated headings let one column
 // carry both a lower and an upper bound. Validate before replacing a preview.
-function advancedConditions(headings, [labels,...rows], dateNumber) {
+function advancedConditions(headings, [labels,...rows], temporalNumber) {
   const names=headings.map(name=>name?.toLowerCase());
   const fields=labels.map(label=>{
     const name=label?.text.toLowerCase();
@@ -5103,8 +5103,8 @@ function advancedConditions(headings, [labels,...rows], dateNumber) {
       const [,op='',value]=/^(<=|>=|<>|=|<|>)?(.*)$/.exec(cell.text);
       if (!value && (op==='=' || op==='<>')) {
         clauses.push({field,operator:op==='='?'empty':'!empty',query:''});
-      } else if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(dateNumber(value))});
+      } else if (/^(?:\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}(?::\d{2})?)$/.test(value)) {
+        clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(temporalNumber(value))});
       } else if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))) {
         clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(Number(value))});
       } else if (value && !/^[<>=]/.test(value)) {
@@ -11781,6 +11781,13 @@ function calcPreviewPdf(container, options={}) {
     const cells=Array.from({length:height},(_,i)=>
       Array.from({length:width},(_,j)=>input.get((r+i)*MAX_COL+c+j)));
     return advancedConditions(fields,cells,value=>{
+      if (value.includes(':')) {
+        if (value==='24:00' || value==='24:00:00') return 1;
+        const time=clockTime(value);
+        if (!time) throw new Error('Use a time such as 06:30 or 18:00:15, up to 24:00.');
+        const [hours,minutes,seconds]=time.normalized.split(':').map(Number);
+        return (hours*3600+minutes*60+seconds)/86400;
+      }
       const date=calendarDate(value);
       if (!date) throw new Error('Use a valid calendar date in YYYY-MM-DD form.');
       return Date.parse(date.iso+'T00:00:00Z')/86400000-info.nullDate;
