@@ -625,6 +625,14 @@ pub extern "C" fn wb_info() {
         }
         let (grid, zeros) = wb.display_edit.unwrap_or(wb.display_options);
         s.push_str(&format!(",\"showGrid\":{grid},\"showZeros\":{zeros}"));
+        if let Some(data)=&wb.description {
+            s.push_str(",\"documentDescription\":[");
+            for (i,field) in [&data.title,&data.subject,&data.comments,&data.keywords].iter().enumerate() {
+                if i>0 {s.push(',');}
+                json_string(field,&mut s);
+            }
+            s.push(']');
+        }
         let pattern = match wb.criteria_pattern {
             workbook::CriteriaPattern::RegularExpression => "regex",
             workbook::CriteriaPattern::Literal => "literal",
@@ -3725,6 +3733,19 @@ pub extern "C" fn wb_set_iteration(enabled: u32, steps: u32, tolerance: f64) -> 
         let settings = (enabled != 0).then_some(workbook::IterationSettings { steps, tolerance });
         count_or_error(wb.set_iteration(settings))
     })
+}
+
+/// # Safety
+/// The input must contain len readable bytes of UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_description(ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w|{
+        let [title,subject,comments,keywords]:[&str;4]=input(ptr,len).split('\0').collect::<Vec<_>>()
+            .try_into().map_err(|_|"Invalid document properties.")?;
+        w.borrow_mut().set_description(workbook::DocumentDescription {
+            title:title.into(),subject:subject.into(),comments:comments.into(),keywords:keywords.into(),
+        })
+    }))
 }
 
 #[no_mangle]

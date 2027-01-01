@@ -19,6 +19,18 @@ a separate .ods document, including the correct document type in the
 package and manifest. Use Template to export another .ots copy. There
 is no managed template library.
 
+## Edit document properties
+
+Choose **Workbook → Properties** to add a title, subject, keywords
+and comments. Put each keyword on its own line. Clear a field to remove
+it. **Apply** changes these fields together, so one undo restores them.
+The title is separate from the file name. The properties are visible
+to anyone who receives the ODS file or template.
+
+Creator details and other custom fields stay in the original document.
+If the metadata contains unsupported markup or duplicate descriptive
+fields, the editor is disabled to avoid losing those details.
+
 ## Check formula results when opening and saving
 
 Calc compares supported local formulas with the results stored in an ODS

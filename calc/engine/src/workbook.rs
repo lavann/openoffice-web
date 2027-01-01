@@ -1242,6 +1242,7 @@ enum Step {
     PageBreak { key:(u16,bool,u32), before:Option<bool> },
     PrintTitles(PrintBands),
     Calculation(Option<IterationSettings>, MatchOptions, bool),
+    Description(Box<DocumentDescription>,bool),
     CalculationProfile(bool),
     DisplayOptions(Option<(bool, bool)>),
     ScenarioPositions {
@@ -1459,8 +1460,31 @@ struct LocalDatabase {
     history: (usize,usize,usize),
 }
 
+/// Four descriptive fields in ODS meta.xml. Keywords are one per line.
+#[derive(Default, Clone, PartialEq, Eq)]
+pub struct DocumentDescription {
+    pub title: String,
+    pub subject: String,
+    pub comments: String,
+    pub keywords: String,
+}
+
+impl DocumentDescription {
+    pub(crate) fn valid(&self) -> bool {
+        let allowed = |s:&str, limit, multi| s.encode_utf16().count() <= limit
+            && s.chars().all(|c| (!c.is_control() || (multi && matches!(c,'\n'|'\t')))
+                && !matches!(c,'\u{fffe}' | '\u{ffff}'));
+        allowed(&self.title,512,false) && allowed(&self.subject,512,false) &&
+            allowed(&self.comments,8192,true) && allowed(&self.keywords,8192,true) &&
+            self.keywords.lines().count()<=128 && self.keywords.lines()
+                .all(|k| !k.is_empty() && allowed(k,255,false))
+    }
+}
+
 pub struct Workbook {
     pub structure_protected: bool,
+    pub description: Option<DocumentDescription>,
+    pub(crate) description_changed: bool,
     pub openoffice_417: bool,
     // (grid lines, zero values). Retain imported defaults separately for undo.
     pub display_options: (bool, bool),
@@ -1640,6 +1664,8 @@ impl Workbook {
             dirty: Vec::new(),
             volatile: BTreeSet::new(),
             now: 0.0,
+            description: Some(DocumentDescription::default()),
+            description_changed: false,
             openoffice_417: false,
             structure_protected: false,
             display_options: (true, true),
@@ -5511,6 +5537,18 @@ impl Workbook {
         self.recalc_all()
     }
 
+    pub fn set_description(&mut self, next:DocumentDescription) -> Result<usize,String> {
+        let old=self.description.as_mut().ok_or("Keep the original document properties in this file.")?;
+        if !next.valid() {return Err("Use plain text and one keyword per line, up to 128 keywords of 255 characters.".into());}
+        if *old==next {return Ok(0);}
+        let prior=std::mem::replace(old,next);
+        self.undo.push(Step::Description(Box::new(prior),self.description_changed));
+        self.description_changed=true;
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        self.redo.clear();
+        Ok(1)
+    }
+
     // Reverses the last edit; None when there is nothing to undo.
     pub fn undo(&mut self) -> Option<usize> {
         self.automatic_filter_blocked = false;
@@ -5753,6 +5791,13 @@ impl Workbook {
                 let old_match = self.match_options();
                 self.apply_matching(matching);
                 (Step::Calculation(previous, old_match, previous_mode), self.recalc_all())
+            }
+            Step::Description(mut previous,changed) => {
+                if let Some(fields)=self.description.as_mut() {
+                    std::mem::swap(fields,&mut previous);
+                }
+                let prior=std::mem::replace(&mut self.description_changed,changed);
+                (Step::Description(previous,prior),0)
             }
             Step::CalculationProfile(before) => {
                 let previous = std::mem::replace(&mut self.openoffice_417, before);
