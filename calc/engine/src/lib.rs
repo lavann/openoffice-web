@@ -392,6 +392,16 @@ pub extern "C" fn wb_save() -> i32 {
     save_result(ods_bytes())
 }
 
+/// A separate ODS export. The active package still owns its full version history.
+#[no_mangle]
+pub extern "C" fn wb_current_copy() -> i32 {
+    save_result(WB.with(|w| ORIGINAL.with(|o| {
+        let source = o.borrow();
+        let file = source.as_ref().ok_or("Open a spreadsheet with stored versions first.")?;
+        ods::save_current_only(&mut w.borrow_mut(), file)
+    })))
+}
+
 /// Download a template copy without changing the active document.
 #[no_mangle]
 pub extern "C" fn wb_template_copy() -> i32 {

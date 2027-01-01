@@ -194,7 +194,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Workbook | Opt into a recent list of five workbook files in the current tab. No history across sessions. | `index.html#recentFiles` | `RecentFileList` |
 | P | Workbook | Open a spreadsheet in a read-only grid for this tab. No operating system file lock | `index.html#openReadOnly` | `OpenReadOnly` |
 | P | Workbook | Edit a separate copy of a read-only workbook. No in-place file unlock | `index.html#editCopy` | `EditDoc` |
-| P | Workbook | Inspect, open or download stored ODS versions and compare selected values. Creating and deleting versions remain open | `index.html#versions` | `VersionDialog` |
+| P | Workbook | Inspect, open, download or compare stored ODS versions. Export a copy without earlier versions. Creating and deleting individual versions remain open | `index.html#versions` | `VersionDialog` |
 | M | Workbook | Save all open workbooks | — | `SaveAll` |
 | P | Workbook | Preview selected worksheet sections in the tab and download a local HTML snapshot. Basic formatting only. | `index.html#previewWeb` | `WebHtml` |
 | M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |

@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Return to the Office app tiles with the left chevron. Use the arrows on the right to scroll the tools. | [Navigation](calc/README.md#return-to-hart-office) |
+| Calc | Download an ODS copy without earlier stored versions while preserving the original and its history. | [Export instructions](calc/README.md#download-without-stored-versions) |
+
+### 1 January 2027 · Home navigation and keyboard help
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Return to the Office app tiles with the left chevron. Use the arrows on the right to scroll the tools. | [#552](https://github.com/lavann/openoffice-web/pull/552) |
 | Calc | Tab from New to Open without losing the keyboard help tip when the dialog closes. | [#551](https://github.com/lavann/openoffice-web/pull/551) |
 
 ### 1 January 2027 · Read-only files, recovery and version history

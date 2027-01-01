@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Download an ODS without earlier versions](calc/README.md#download-without-stored-versions) while preserving current edits and the original file.
 - [Return to Hart Office](calc/README.md#return-to-hart-office) from the left edge of Calc. The toolbar arrows are grouped on the right.
 - [See the stored version count](calc/README.md#open-a-stored-version) and a reminder to check earlier content before sharing a saved copy.
 - [Compare selected values with another local file](calc/README.md#compare-with-another-file) while keeping your current edits.

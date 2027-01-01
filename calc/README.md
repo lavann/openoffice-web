@@ -2289,11 +2289,23 @@ The **Versions** button shows how many entries are listed. A question
 mark means the index could not be read. A listed entry may still have
 missing or damaged content. New workbooks have no count.
 
+### Download without stored versions
+
+Use **File → Versions → Download without versions** for an ODS copy
+of the current workbook, including unsaved edits. The suggested name
+ends in **-current.ods**. The original history, current editing state,
+Undo and save destination stay in place. Unsupported version directories,
+unreadable manifests and signed documents can prevent export.
+
+This removes only top-level stored versions and their manifest entries.
+Other content, such as comments, tracked changes, metadata and embedded
+files, may still be present. Check the copy before sharing.
+
 **Check the history before sharing a file.** Hart Office can retain
 earlier versions in a saved ODS copy. The [OpenOffice guide](https://wiki.openoffice.org/wiki/Documentation/AOO4_User_Guides/Calc_Guide/Sharing_And_Reviewing_Documents/Saving_Versions)
-describes dropping versions on Save As. The OpenOffice 4.1.17 API
-retained them when we tested `storeAsURL`. Do not rely on Save As to
-remove earlier content.
+describes dropping versions on Save As. We verified this in the
+OpenOffice 4.1.17 dialog, while the `storeAsURL` API retained them.
+Use the explicit export in Hart Office to remove earlier versions.
 
 ## Return to Hart Office
 

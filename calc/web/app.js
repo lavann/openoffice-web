@@ -72,7 +72,7 @@
   // File viewing is independent of the locks and permissions stored in a sheet.
   // Keep this a read list so new write commands do not become available by default.
   const viewCommands = new Set([
-    'wb_info','wb_revision','wb_display_xml','wb_version_part','wb_input','wb_screen','wb_analysis_screen',
+    'wb_info','wb_revision','wb_display_xml','wb_version_part','wb_current_copy','wb_input','wb_screen','wb_analysis_screen',
     'wb_view_formulas','wb_chart_xml','wb_picture','wb_chart_preview','wb_navigation_notes',
     'wb_formula_links','wb_error_links','wb_trace_levels','wb_opening_results',
     'wb_validation_formula','wb_style_formulas','wb_check_literal_members','wb_check_range_members',
@@ -4909,6 +4909,29 @@
     const version=documentVersion, request=++versionRequest;
     const current=()=>versionsDialog.open && version===documentVersion && request===versionRequest;
     const choose=$('compareFile'), picker=$('otherVersionFile');
+    const latest=$('versionCurrent');
+    $('currentCopyOptions').hidden=true;
+    latest.disabled=true;
+    latest.onclick=async()=>{
+      if (!current() || latest.disabled || choose.disabled) return;
+      latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=true;
+      notice.textContent='Preparing the current workbook without stored versions…';
+      try {
+        const copy=await call('wb_current_copy');
+        if (!current()) return;
+        if (!copy.result) { notice.textContent=copy.text;return; }
+        const link=document.createElement('a');
+        link.download=fileName.replace(/\.ods$/i,'')+'-current.ods';
+        link.href=URL.createObjectURL(new Blob([copy.bytes],{type:MIME}));
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        notice.textContent=link.download+' sent to Downloads without stored versions. The original history is unchanged.';
+      } catch (error) {
+        if (current()) notice.textContent=error.message;
+      } finally {
+        if (current()) latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=false;
+      }
+    };
     $('compareAddress').textContent=info.sheets[sheet].name+' · '+nameBox.value+' · Values only';
     choose.disabled=true;
     choose.onclick=()=>picker.click();
@@ -4947,6 +4970,8 @@
       if (!reply.result) { notice.textContent=reply.text;return; }
       const rows=readVersions(reply.bytes);
       if (!rows.length) { notice.textContent='No stored versions in this workbook.';return; }
+      $('currentCopyOptions').hidden=false;
+      latest.disabled=false;
       for (const entry of rows) {
         const label=[entry.title,entry.date.replace('T',' '),entry.creator].filter(Boolean).join(' · ');
         versionsList.add(new Option(label,String(entry.number)));
@@ -5011,6 +5036,7 @@
     versionRequest++;
     stopComparison?.();
     $('otherVersionFile').onchange=$('compareFile').onclick=null;
+    $('versionCurrent').onclick=null;
     $('versionDiff').hidden=true;
     $('versionDiff').tBodies[0].replaceChildren();
     versionsList.onchange=$('versionOpen').onclick=$('versionDownload').onclick=$('versionCompare').onclick=null;
