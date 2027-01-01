@@ -3847,6 +3847,11 @@ fn filter_copy_and_native_destination_undo_together() {
     assert!(xml.contains("table:name=\"SalesData\""));
     assert!(xml.contains("<table:filter table:target-range-address=\"$'Review'.$B$2\">"));
     assert!(xml.contains("</table:filter><table:sort table:bind-styles-to-content=\"true\"/>"));
+    // A new copy would replace all four cells. A refresh can reuse the same output.
+    assert_eq!(calc_engine::wb_filter_occupied(0,0,0,2,1, 1,1,1,2,2, 0), 4);
+    assert_eq!(calc_engine::wb_filter_occupied(0,0,0,2,1, 1,1,1,2,2, 1), 0);
+    assert_eq!(calc_engine::wb_filter_occupied(0,0,0,2,1, 1,2,1,3,2, 1), 2);
+    assert_eq!(calc_engine::wb_filter_occupied(0,0,0,2,1, 9,2,1,3,2, 0), -1);
     assert_eq!(ods::load(&saved).unwrap().wb.input_text(1, 2, 1), "East");
     assert!(calc_engine::wb_undo() >= 0);
     let undone = save();

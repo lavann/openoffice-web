@@ -3262,6 +3262,36 @@ pub extern "C" fn wb_copy_row_mask(sheet: u32, first: u32, last: u32) {
     out(if mask.contains(&b'0') { mask } else { Vec::new() });
 }
 
+/// Count existing destination values, including formulas that display as blank.
+/// An explicit refresh already owns its previous output rectangle.
+#[no_mangle]
+pub extern "C" fn wb_filter_occupied(
+    sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32,
+    target: u32, first: u32, left: u32, last: u32, right: u32, refresh: u32,
+) -> i32 {
+    count_or_error(WB.with(|w| {
+        let wb = w.borrow();
+        if sheet as usize >= wb.sheets.len() || target as usize >= wb.sheets.len()
+            || first > last || left > right || last >= formula::MAX_ROW || right >= formula::MAX_COL {
+            return Err("Choose a destination within the workbook.".into());
+        }
+        let source = area(sheet, r1, c1, r2, c2);
+        let output = area(target, first, left, last, right);
+        let previous = wb.filter_outputs.iter().find(|saved| {
+            refresh != 0 && saved.source == source && saved.destination.same_start(output)
+        });
+        let columns = &wb.sheets[target as usize].cols;
+        let end = (right + 1).min(columns.len() as u32);
+        Ok((left..end).map(|column| {
+            let rows = columns[column as usize].slice(first, last).0;
+            match previous {
+                None => rows.len(),
+                Some(saved) => rows.iter().filter(|&&row| !saved.destination.contains(row, column)).count(),
+            }
+        }).sum())
+    }))
+}
+
 /// Copies the saved visible-row projection, preserving formats and relative formulas.
 /// # Safety
 /// The buffer must contain the copy-time row mask in UTF-8.

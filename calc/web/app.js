@@ -5322,6 +5322,19 @@
   };
   $('autoFilter').onclick=openAutoFilter;
 
+  function confirmFilterReplacement(target,r,c,lastRow,lastCol,count) {
+    const dialog=$('replaceFilterCells');
+    const range=colName(c)+(r+1)+':'+colName(lastCol)+(lastRow+1);
+    $('replaceFilterText').textContent='Copying to '+range+' on '+info.sheets[target].name+
+      ' will replace '+int(count)+(count===1?' occupied cell.':' occupied cells.')+
+      ' Cancel to choose a different destination.';
+    dialog.returnValue='cancel';
+    return new Promise(resolve=>{
+      dialog.addEventListener('close',()=>resolve(dialog.returnValue==='replace'),{once:true});
+      dialog.showModal();
+    });
+  }
+
   async function analyse(preset = null, refreshOutput = false) {
     await finishEdit();
     const version = documentVersion;
@@ -5452,7 +5465,7 @@
       saved: savedOutput ? { sheet: savedOutput.target.sheet,
         cell: colName(savedOutput.target.col) + (savedOutput.target.row + 1), unique: savedOutput.unique,
         automatic: savedOutput.automatic } : null,
-      copy: async (target, address, mask, clauses, join, groups, unique, automatic) => {
+      copy: async (target, address, mask, clauses, join, groups, unique, automatic, current) => {
         if (version !== documentVersion) return;
         if (!/^\$?[A-Za-z]+\$?\d+$/.test(address)) {
           throw new Error('Enter a starting cell such as A1.');
@@ -5472,6 +5485,11 @@
           throw new Error('Choose a destination outside the original table.');
         }
         const area = [source, range.r1, range.c1, range.r2, range.c2];
+        const {result:occupied,text}=await call('wb_filter_occupied',...area,target,r,c,lastRow,lastCol,Number(refreshOutput));
+        if (!current() || version!==documentVersion) return false;
+        if (occupied<0) throw new Error(text);
+        if (occupied && !await confirmFilterReplacement(target,r,c,lastRow,lastCol,occupied)) return false;
+        if (!current() || version!==documentVersion) return false;
         const result = await run(refreshOutput ? 'Refreshed saved filter output' : 'Copied matching rows', () => {
           if (clauses) {
             const rules = filterWire(clauses, groups);
@@ -5481,6 +5499,7 @@
           return send('wb_copy_masked_cells', enc.encode('1' + mask), ...area, target, r, c, lastRow, lastCol);
         });
         if (result < 0) throw new Error(msg.textContent);
+        return true;
       },
     } : null, !preset && copySheets.length ? {
       sheets: copySheets,
