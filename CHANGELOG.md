@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Download the original file](calc/README.md#download-the-original) from read-only mode without converting or re-saving it.
 - [Print and export from read-only workbooks](calc/README.md#print-from-a-read-only-workbook) without changing the saved page settings.
 - [Search read-only workbooks](calc/README.md#search-without-editing) across visible sheets, by input or calculated value.
 - [Edit a separate copy](calc/README.md#edit-a-copy) of a read-only spreadsheet with its original sheet protection.

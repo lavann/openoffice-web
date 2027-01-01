@@ -2255,6 +2255,14 @@ change file permissions or sheet protection. **New**, ordinary **Open**
 and dropping a replacement file use the normal editing mode. A failed
 open leaves the existing mode in place.
 
+### Download the original
+
+Choose **Download original** in read-only mode to keep the exact file
+you opened, with **-original** added to the suggested name. This keeps
+the original ODS, OTS or XLSX bytes, including stored formula results
+and features the editor cannot reproduce. **Edit a copy** instead
+starts a new working document that saves in ODS format.
+
 ### Search without editing
 
 Use **Find** or **Ctrl+F** while viewing a read-only workbook. Choose
