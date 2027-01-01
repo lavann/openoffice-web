@@ -2098,6 +2098,12 @@ Changing the sheet or address switches back to manual entry. A remembered
 output uses the resolved address and conditions, so changing either name
 later does not retarget the saved filter.
 
+For text comparisons, enter a condition such as `<>North` or `>=South`
+below a heading. You can also choose **Does not equal text**, **Text before**
+or **Text after** in the condition list. Turn on **Match case** to distinguish
+uppercase and lowercase. Ordered text filters skip numbers and empty cells.
+The browser's sorting language can affect accented letters and punctuation.
+
 Use up to eight conditions. Repeat a heading to set multiple limits on
 one column. A blank criterion is ignored. Use literal text or numbers
 with a decimal point. Criteria are read once from a visible, unprotected

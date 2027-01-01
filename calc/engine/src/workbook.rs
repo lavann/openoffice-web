@@ -629,13 +629,19 @@ pub(crate) struct RowOutline {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterOperator {
-    Contains, TextEquals, Equal, NotEqual, Less, AtMost, Greater, AtLeast, Empty, NotEmpty,
+    Contains, TextEquals, TextNotEqual, TextLess, TextAtMost, TextGreater, TextAtLeast,
+    Equal, NotEqual, Less, AtMost, Greater, AtLeast, Empty, NotEmpty,
 }
 
 impl FilterOperator {
     pub(crate) fn parse(operator: &str) -> Option<Self> {
         Some(match operator {
             "match" => Self::Contains,
+            "text-not-equal" => Self::TextNotEqual,
+            "text-less" => Self::TextLess,
+            "text-at-most" => Self::TextAtMost,
+            "text-greater" => Self::TextGreater,
+            "text-at-least" => Self::TextAtLeast,
             "text-equal" => Self::TextEquals,
             "=" => Self::Equal,
             "!=" => Self::NotEqual,
@@ -652,6 +658,11 @@ impl FilterOperator {
     pub(crate) fn symbol(self) -> &'static str {
         match self {
             Self::Contains => "match",
+            Self::TextNotEqual => "text-not-equal",
+            Self::TextLess => "text-less",
+            Self::TextAtMost => "text-at-most",
+            Self::TextGreater => "text-greater",
+            Self::TextAtLeast => "text-at-least",
             Self::TextEquals => "text-equal",
             Self::Equal => "=",
             Self::NotEqual => "!=",
@@ -661,6 +672,32 @@ impl FilterOperator {
             Self::AtLeast => ">=",
             Self::Empty => "empty",
             Self::NotEmpty => "!empty",
+        }
+    }
+
+    // ODS uses the same comparison symbol for numbers and text.
+    // Keep the operand type explicit inside the workbook and on the UI wire.
+    pub(crate) fn text_comparison(op: &str) -> Option<Self> {
+        Some(match op {
+            "=" => Self::TextEquals,
+            "!=" => Self::TextNotEqual,
+            "<" => Self::TextLess,
+            "<=" => Self::TextAtMost,
+            ">" => Self::TextGreater,
+            ">=" => Self::TextAtLeast,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn ods_operator(self) -> &'static str {
+        match self {
+            Self::TextEquals => "=",
+            Self::TextNotEqual => "!=",
+            Self::TextLess => "<",
+            Self::TextAtMost => "<=",
+            Self::TextGreater => ">",
+            Self::TextAtLeast => ">=",
+            other => other.symbol(),
         }
     }
 
@@ -681,7 +718,7 @@ impl FilterOperator {
             Self::AtMost => number <= limit,
             Self::Greater => number > limit,
             Self::AtLeast => number >= limit,
-            Self::Contains | Self::TextEquals | Self::Empty | Self::NotEmpty => false,
+            _ => false,
         }
     }
 }
@@ -777,7 +814,7 @@ pub(crate) struct FilterOutput {
 impl FilterOutput {
     fn needs_display_values(&self) -> bool {
         self.skip_duplicates || self.criteria.clauses.iter().any(|clause|
-            matches!(clause.operator, FilterOperator::Contains | FilterOperator::TextEquals))
+            clause.operator.requires_value() && !clause.operator.numeric())
     }
 
     fn follow_lines(&mut self, op: LineOp) -> Option<()> {

@@ -158,6 +158,12 @@ function pivotSubtotalColumn(values, keys) {
   return subtotal;
 }
 
+const textComparisons = {
+  '=': 'text-equal', '<>': 'text-not-equal', '<': 'text-less',
+  '<=': 'text-at-most', '>': 'text-greater', '>=': 'text-at-least',
+};
+const textFilter = op => op === 'match' || Object.values(textComparisons).includes(op);
+
 function analysisFilter(clauses, join, sizes) {
   const numberMatches = {
     '=': (value, limit) => value === limit, '!=': (value, limit) => value !== limit,
@@ -172,13 +178,29 @@ function analysisFilter(clauses, join, sizes) {
       return row => (row[field].kind === undefined) === (operator === 'empty');
     }
     if (clauses.length > 1 && !query) return null;
-    if (operator === 'match' || operator === 'text-equal') {
+    if (textFilter(operator)) {
       const fold = caseSensitive ? value => value : value => value.toLowerCase();
       const needle = fold(query);
+      const ordered = operator !== 'match' && operator !== 'text-equal' && operator !== 'text-not-equal';
+      if (!needle && (ordered || operator === 'text-not-equal')) return null;
+      const collator = ordered && new Intl.Collator(undefined, {
+        sensitivity: caseSensitive ? 'variant' : 'accent', caseFirst: 'lower', numeric: false,
+      });
       return row => !needle || row.some((cell, column) => {
         if (field >= 0 && column !== field) return false;
-        const text = fold(cell.text);
-        return operator === 'text-equal' ? text === needle : text.includes(needle);
+        if (operator === 'match') return fold(cell.text).includes(needle);
+        if (operator === 'text-equal') return fold(cell.text) === needle;
+        if (operator === 'text-not-equal') return fold(cell.text) !== needle;
+        // Native ordered text comparisons skip empty cells and numeric values.
+        if (cell.kind !== 't') return false;
+        const order = collator.compare(cell.text, query);
+        switch (operator) {
+          case 'text-less': return order < 0;
+          case 'text-at-most': return order <= 0;
+          case 'text-greater': return order > 0;
+          case 'text-at-least': return order >= 0;
+        }
+        return false;
       });
     }
     const number = query === '' ? NaN : Number(query), compare = numberMatches[operator];
@@ -326,9 +348,9 @@ function advancedConditions(headings, [labels,...rows]) {
         clauses.push({field,operator:op==='='?'empty':'!empty',query:''});
       } else if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))) {
         clauses.push({field,operator:op==='<>'?'!=':op||'=',query:String(Number(value))});
-      } else if ((!op || op==='=') && value && !/^[<>=]/.test(value)) {
-        clauses.push({field,operator:'text-equal',query:value});
-      } else throw new Error('Use exact text or compare a number with =, <>, <, <=, > or >=.');
+      } else if (value && !/^[<>=]/.test(value)) {
+        clauses.push({field,operator:textComparisons[op || '='],query:value});
+      } else throw new Error('Enter text or a number after the comparison operator.');
     });
     if (clauses.length>start) groups.push(clauses.length-start);
   }
@@ -342,7 +364,6 @@ function openAnalysis(headings, readRows, $, saveOds, preset, applyFilter, filte
   const matchCase = $('filterMatchCase');
   const additional = $('additionalFilters'), join = $('filterJoin'), joinLabel = $('filterJoinLabel');
   const conditions = [{ field: filter, comparison, query, matchCase }];
-  const textFilter = operator => operator === 'match' || operator === 'text-equal';
   const blankFilter = operator => operator === 'empty' || operator === '!empty';
   const filterIsConfigured = ({ comparison, query }) => blankFilter(comparison.value) || query.value !== '';
   const value = $('valueColumn'), operation = $('aggregate'), status = $('analysisStatus');

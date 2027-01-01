@@ -1517,10 +1517,11 @@ fn literal_substring(pattern: &str) -> Option<String> {
 fn parse_filter_clause(attrs: &str, area: Area) -> Option<FilterClause> {
     let datatype = xml::attr(attrs, "table:data-type");
     let raw = xml::attr(attrs, "table:operator")?;
-    let operator = if raw == "=" && datatype.as_deref().unwrap_or("text") == "text" {
-        FilterOperator::TextEquals
-    } else {
-        FilterOperator::parse(&raw)?
+    let operator = match (raw.as_ref(), datatype.as_deref().unwrap_or("text")) {
+        ("empty" | "!empty" | "match", _) => FilterOperator::parse(&raw)?,
+        (_, "text") => FilterOperator::text_comparison(&raw)?,
+        (_, "number") => FilterOperator::parse(&raw).filter(|op| op.numeric())?,
+        _ => return None,
     };
     let numeric = operator.numeric();
     let col = xml::attr(attrs, "table:field-number")?.parse::<u32>().ok()?;
@@ -1530,7 +1531,7 @@ fn parse_filter_clause(attrs: &str, area: Area) -> Option<FilterClause> {
     let query = match operator {
         FilterOperator::Empty | FilterOperator::NotEmpty => String::new(),
         FilterOperator::Contains => literal_substring(&xml::attr(attrs, "table:value")?)?,
-        FilterOperator::TextEquals => xml::attr(attrs, "table:value")?.into_owned(),
+        _ if !numeric => xml::attr(attrs, "table:value")?.into_owned(),
         _ if datatype.as_deref() == Some("number") => xml::attr(attrs, "table:value")?
             .parse::<f64>().ok().filter(|n| n.is_finite())?.to_string(),
         _ => return None,
@@ -1538,6 +1539,31 @@ fn parse_filter_clause(attrs: &str, area: Area) -> Option<FilterClause> {
     let case_sensitive = !numeric && operator.requires_value()
         && xml::attr(attrs, "table:case-sensitive").as_deref() == Some("true");
     Some(FilterClause { field: Some(area.c1 + col), query, operator, case_sensitive })
+}
+
+#[cfg(test)]
+#[test]
+fn string_filter_operators_retain_operand_type_case_and_comparison() {
+    let area = Area { sheet: 0, r1: 0, r2: 5, c1: 1, c2: 3 };
+    for (name, symbol) in [
+        ("text-equal", "="), ("text-not-equal", "!="), ("text-less", "<"),
+        ("text-at-most", "<="), ("text-greater", ">"), ("text-at-least", ">="),
+    ] {
+        let op = FilterOperator::parse(name).unwrap();
+        let clause = FilterClause { field: Some(2), operator: op,
+            query: "007 & North".into(), case_sensitive: true };
+        let criteria = FilterCriteria { name: "Compare".into(), first_col: 1, last_col: 3,
+            clauses: vec![clause], join: FilterJoin::All };
+        let output = filter_condition_xml(&criteria, None, false, false);
+        let attrs = output.split("<table:filter-condition").nth(1).unwrap();
+        assert_eq!(xml::attr(attrs, "table:operator").as_deref(), Some(symbol));
+        let parsed = parse_filter_clause(attrs, area).unwrap();
+        assert!(parsed.case_sensitive && !parsed.operator.numeric());
+        assert_eq!(parsed.query, "007 & North");
+        assert_eq!(parsed.field, Some(2));
+        assert_eq!(parsed.operator.symbol(), name);
+        assert!(FilterOperator::parse(symbol).unwrap().numeric());
+    }
 }
 
 #[cfg(test)]
@@ -1842,7 +1868,7 @@ fn write_filter_group(output: &mut String, criteria: &FilterCriteria, clauses: &
             if !operator.numeric() && operator.requires_value() {
                 attr("table:case-sensitive", if clause.case_sensitive { "true" } else { "false" }, output);
             }
-            attr("table:operator", if operator == FilterOperator::TextEquals { "=" } else { operator.symbol() }, output);
+            attr("table:operator", operator.ods_operator(), output);
             attr("table:value", &operand, output);
             output.push_str("/>");
         }
