@@ -1566,6 +1566,40 @@ impl ResultDifference {
     }
 }
 
+/// A history depth can repeat after undo or stay constant at the undo limit.
+/// Give each new edit an identity and restore that identity on redo.
+#[derive(Default)]
+struct UndoHistory {
+    entries: Vec<(u64, Step)>,
+    base: u64,
+    issued: u64,
+}
+
+impl UndoHistory {
+    fn revision(&self) -> u64 {
+        self.entries.last().map_or(self.base, |item| item.0)
+    }
+
+    fn push(&mut self, step: Step) {
+        self.issued += 1;
+        self.entries.push((self.issued, step));
+    }
+
+    fn len(&self) -> usize { self.entries.len() }
+    fn last(&self) -> Option<&Step> { self.entries.last().map(|item| &item.1) }
+
+    fn drop_oldest(&mut self) {
+        self.base = self.entries.remove(0).0;
+    }
+
+    // A large transaction cannot be undone but still changes the workbook.
+    fn clear(&mut self) {
+        self.issued += 1;
+        self.base = self.issued;
+        self.entries.clear();
+    }
+}
+
 pub struct Workbook {
     pub(crate) original_structure_protected: bool,
     pub(crate) structure_fixed: bool,
@@ -1661,8 +1695,8 @@ pub struct Workbook {
     // when automatic filter refresh finishes it on a later worker call.
     shift_history: Vec<Step>,
     current: Vec<Change>,
-    undo: Vec<Step>,
-    redo: Vec<Step>,
+    undo: UndoHistory,
+    redo: Vec<(u64, Step)>,
     // Rows and columns inserted or deleted since the workbook was opened, net of undo.
     line_ops: Vec<LineOp>,
 }
@@ -1815,7 +1849,7 @@ impl Workbook {
             line_ops: Vec::new(),
             shift_history: Vec::new(),
             current: Vec::new(),
-            undo: Vec::new(),
+            undo: UndoHistory::default(),
             redo: Vec::new(),
         }
     }
@@ -1930,7 +1964,7 @@ impl Workbook {
         let changes = std::mem::take(&mut self.current);
         self.undo.push(Step::Review {index, before:None, changes});
         self.redo.clear();
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         Ok(self.recalc())
     }
 
@@ -1976,7 +2010,7 @@ impl Workbook {
             copy_back:false, copy_styles:false, copy_formulas:false, comment:comment.to_string() });
         self.captures.push(snapshot);
         self.undo.push(Step::Capture(None));
-        if self.undo.len()>MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len()>MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         Ok(self.recalc_all())
     }
@@ -2080,7 +2114,7 @@ impl Workbook {
         let old=self.resized_pivots.remove(key).map(Box::new);
         self.detached_pivots.insert(key.to_owned(),());
         self.undo.push(Step::DetachPivot {key:key.to_owned(),old});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(1)
     }
@@ -2092,7 +2126,7 @@ impl Workbook {
         let before=if key==title {self.pivot_names.remove(key)}
             else {self.pivot_names.insert(key.to_owned(),title.to_owned())};
         self.undo.push(Step::PivotName{key:key.to_owned(),before});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(1)
     }
@@ -2185,7 +2219,7 @@ impl Workbook {
         let tab = &mut self.sheets[sheet as usize];
         let old = std::mem::replace(&mut tab.active_inputs,projected);
         self.undo.push(Step::SheetProtection(sheet,tab.protected,old));
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         self.sheets[sheet as usize].protected = enabled;
         Ok(1)
@@ -2198,7 +2232,7 @@ impl Workbook {
         }
         if enabled == self.structure_protected { return Ok(0); }
         self.undo.push(Step::StructureProtection(self.structure_protected));
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         self.structure_protected = enabled;
         Ok(1)
@@ -2215,7 +2249,7 @@ impl Workbook {
         let old=self.sheets[sheet as usize].name.clone();
         if name==old {return Ok(0);}
         self.undo.push(Step::RenameSheet {sheet,name:old});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(self.change_sheet_title(sheet,name.to_string()))
     }
@@ -2273,7 +2307,7 @@ impl Workbook {
         }
         if tab.page_bands.as_ref()==Some(&bands) {return Ok(0);}
         self.undo.push(Step::PageBands{sheet,bands:Box::new(tab.page_bands.clone())});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         self.sheets[sheet as usize].page_bands=Some(bands);
         Ok(1)
@@ -2299,7 +2333,7 @@ impl Workbook {
         }
         if tab.layout_edit == Some(layout) { return Ok(0); }
         self.undo.push(Step::PageSetup { sheet, layout: tab.layout_edit });
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         self.sheets[sheet as usize].layout_edit = Some(layout);
         Ok(1)
@@ -2315,7 +2349,7 @@ impl Workbook {
         }
         if color == tab.tab_color { return Ok(0); }
         self.undo.push(Step::TabColor { sheet, color: tab.tab_color });
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         self.sheets[sheet as usize].tab_color = color;
         Ok(1)
@@ -2336,7 +2370,7 @@ impl Workbook {
             return Err("Keep at least one worksheet visible.".into());
         }
         self.undo.push(Step::TabVisibility { sheet, hidden: tab.tab_hidden });
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         self.sheets[sheet as usize].tab_hidden = hidden;
         Ok(1)
@@ -2365,7 +2399,7 @@ impl Workbook {
             }
         }
         self.undo.push(Step::AppendedSheets { first, removed: Vec::new() });
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         Ok(first)
     }
@@ -2450,7 +2484,7 @@ impl Workbook {
         }).collect();
         let count = self.apply_heading_names(&names,false);
         self.undo.push(Step::HeadingNames {names, remove:true});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(count)
     }
@@ -2564,7 +2598,7 @@ impl Workbook {
         let history=(self.line_ops.len(),self.cell_shifts.len(),self.range_cuts.len());
         self.local_databases.insert(key.clone(),LocalDatabase{name:name.to_owned(),source,headings,history});
         self.undo.push(Step::DatabaseRange {key,previous:None});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(1)
     }
@@ -2585,7 +2619,7 @@ impl Workbook {
             .map_or_else(||name.to_string(),|(n,_)|n.clone());
         let changed=self.edited_names.contains(&key);
         self.undo.push(Step::RangeName {name:label.clone(),previous:before,changed});
-        if self.undo.len()>MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len()>MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         Ok(self.install_name(&label,next,true))
     }
@@ -3889,7 +3923,7 @@ impl Workbook {
             }
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
-                self.undo.remove(0);
+                self.undo.drop_oldest();
             }
         }
     }
@@ -4186,7 +4220,7 @@ impl Workbook {
         self.undo.push(Step::Chart { part, before });
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
-            self.undo.remove(0);
+            self.undo.drop_oldest();
         }
     }
 
@@ -4229,7 +4263,7 @@ impl Workbook {
         if before.as_deref()!=Some(xml) {
             self.undo.push(Step::StyleDefinition { name:name.into(), before });
             self.redo.clear();
-            if self.undo.len()>MAX_UNDO_STEPS { self.undo.remove(0); }
+            if self.undo.len()>MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         }
         Ok(0)
     }
@@ -4269,7 +4303,7 @@ impl Workbook {
         }).collect();
         self.undo.push(Step::Formats(changes));
         self.redo.clear();
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         Ok(count as usize)
     }
 
@@ -4846,7 +4880,7 @@ impl Workbook {
         self.undo.push(Step::Validation(changes));
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
-            self.undo.remove(0);
+            self.undo.drop_oldest();
         }
         Ok(0)
     }
@@ -4864,7 +4898,7 @@ impl Workbook {
         self.undo.push(Step::Visibility(before));
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
-            self.undo.remove(0);
+            self.undo.drop_oldest();
         }
         Ok(self.recalc_subtotals())
     }
@@ -4878,7 +4912,7 @@ impl Workbook {
         filter.buttons=visible;
         filter.modified=true;
         self.undo.push(Step::Filter{sheet,before});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(1)
     }
@@ -4968,7 +5002,7 @@ impl Workbook {
         self.undo.push(Step::Filter { sheet, before });
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
-            self.undo.remove(0);
+            self.undo.drop_oldest();
         }
         Ok(self.recalc_subtotals())
     }
@@ -5053,7 +5087,7 @@ impl Workbook {
     fn record_outline_groups(&mut self, groups: Vec<RowOutline>, visibility: Option<Vec<RowVisibility>>) {
         self.undo.push(Step::OutlineGroups { groups, visibility });
         self.redo.clear();
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
     }
 
     /// Build a nested row outline for a selection with trailing summaries.
@@ -5178,7 +5212,7 @@ impl Workbook {
             self.undo.push(Step::Outline { sheet, index, collapsed: before });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
-                self.undo.remove(0);
+                self.undo.drop_oldest();
             }
         }
         Ok(0)
@@ -5198,7 +5232,7 @@ impl Workbook {
             self.undo.push(Step::Height { key, before });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
-                self.undo.remove(0);
+                self.undo.drop_oldest();
             }
         }
         Ok(0)
@@ -5256,7 +5290,7 @@ impl Workbook {
         self.merge_edits.push((area,add));
         self.undo.push(Step::Merge {redo:None});
         self.redo.clear();
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         Ok(0)
     }
 
@@ -5272,7 +5306,7 @@ impl Workbook {
         if before!=Some(enabled) {
             self.undo.push(Step::PageBreak{key,before});
             self.redo.clear();
-            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         }
         Ok(0)
     }
@@ -5303,7 +5337,7 @@ impl Workbook {
             let previous=std::mem::replace(&mut self.print_titles,next);
             self.undo.push(Step::PrintTitles(previous));
             self.redo.clear();
-            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         }
         Ok(0)
     }
@@ -5338,7 +5372,7 @@ impl Workbook {
         if before!=Some(area) || extra!=following {
             self.undo.push(Step::PrintArea {sheet,before,extra});
             self.redo.clear();
-            if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+            if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         }
         Ok(0)
     }
@@ -5368,7 +5402,7 @@ impl Workbook {
             .ok_or("No free image slot.")?;
         self.pictures.insert(key,Picture {path,media,bytes:Rc::from(bytes),width,height,title:title.to_owned(),description:description.to_owned()});
         self.undo.push(Step::Picture {key,previous:None});
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(0)
     }
@@ -5390,7 +5424,7 @@ impl Workbook {
         let before=self.frame_edits.insert(key.clone(),geometry);
         if before!=Some(geometry) {
             self.undo.push(Step::Frame {key,before});
-            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
             self.redo.clear();
         }
         Ok(0)
@@ -5402,7 +5436,7 @@ impl Workbook {
         if before != Some((rows, columns)) {
             self.undo.push(Step::Panes { sheet, before });
             self.redo.clear();
-            if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+            if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         }
         Ok(0)
     }
@@ -5424,7 +5458,7 @@ impl Workbook {
     fn remember_columns(&mut self,previous:Vec<RowOutline>) {
         self.undo.push(Step::ColumnGroups(previous));
         self.redo.clear();
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
     }
 
     pub fn group_columns(&mut self,sheet:u16,start:u32,end:u32)->Result<usize,String> {
@@ -5500,7 +5534,7 @@ impl Workbook {
         } else {
             self.undo.push(Step::Group(vec![Step::ColumnVisibility(changes),Step::ColumnGroups(previous)]));
             self.redo.clear();
-            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         }
         Ok(0)
     }
@@ -5575,7 +5609,7 @@ impl Workbook {
         if !changes.is_empty() {
             self.undo.push(Step::ColumnVisibility(changes));
             self.redo.clear();
-            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         }
         Ok(0)
     }
@@ -5599,7 +5633,7 @@ impl Workbook {
         if !previous.is_empty() {
             self.undo.push(Step::Dimensions{rows,sheet,previous});
             self.redo.clear();
-            if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+            if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         }
         Ok(0)
     }
@@ -5615,7 +5649,7 @@ impl Workbook {
             self.undo.push(Step::Width { key, before });
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
-                self.undo.remove(0);
+                self.undo.drop_oldest();
             }
         }
         Ok(0)
@@ -5668,7 +5702,7 @@ impl Workbook {
         self.undo.push(Step::Comment { key, before });
         self.redo.clear();
         if self.undo.len() > MAX_UNDO_STEPS {
-            self.undo.remove(0);
+            self.undo.drop_oldest();
         }
         Ok(0)
     }
@@ -5679,7 +5713,7 @@ impl Workbook {
         self.undo.push(Step::DisplayOptions(self.display_edit));
         self.display_edit = (options != self.display_options).then_some(options);
         self.redo.clear();
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
     }
 
     pub fn match_options(&self) -> MatchOptions {
@@ -5719,7 +5753,7 @@ impl Workbook {
         self.automatic_calculation = automatic;
         self.apply_matching(matching);
         self.redo.clear();
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.iteration = next;
         Ok(self.recalc_all())
     }
@@ -5729,7 +5763,7 @@ impl Workbook {
         if self.openoffice_417 == enabled { return 0; }
         self.undo.push(Step::CalculationProfile(self.openoffice_417));
         self.redo.clear();
-        if self.undo.len() > MAX_UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > MAX_UNDO_STEPS { self.undo.drop_oldest(); }
         self.openoffice_417 = enabled;
         self.recalc_all()
     }
@@ -5741,7 +5775,7 @@ impl Workbook {
         let prior=std::mem::replace(old,next);
         self.undo.push(Step::Description(Box::new(prior),self.description_changed));
         self.description_changed=true;
-        if self.undo.len()>MAX_UNDO_STEPS {self.undo.remove(0);}
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         self.redo.clear();
         Ok(1)
     }
@@ -5749,17 +5783,17 @@ impl Workbook {
     // Reverses the last edit; None when there is nothing to undo.
     pub fn undo(&mut self) -> Option<usize> {
         self.automatic_filter_blocked = false;
-        let step = self.undo.pop()?;
+        let (revision, step) = self.undo.entries.pop()?;
         let (inverse, n) = self.reverse(step, -1);
-        self.redo.push(inverse);
+        self.redo.push((revision, inverse));
         Some(n)
     }
 
     pub fn redo(&mut self) -> Option<usize> {
         self.automatic_filter_blocked = false;
-        let step = self.redo.pop()?;
+        let (revision, step) = self.redo.pop()?;
         let (inverse, n) = self.reverse(step, 1);
-        self.undo.push(inverse);
+        self.undo.entries.push((revision, inverse));
         Some(n)
     }
 
@@ -6201,7 +6235,7 @@ impl Workbook {
             self.undo.push(step);
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
-                self.undo.remove(0);
+                self.undo.drop_oldest();
             }
         }
         Ok(self.recalc_moved())
@@ -6727,6 +6761,8 @@ impl Workbook {
         let Step::Formats(changes)=self.undo.last()? else {return None};
         self.format_at(changes.first()?.0).map(|(name,_)|name.as_str())
     }
+
+    pub fn revision(&self) -> u64 { self.undo.revision() }
 
     pub fn history(&self) -> (usize, usize) {
         (self.undo.len(), self.redo.len())
@@ -8560,7 +8596,7 @@ impl Workbook {
             self.undo.push(Step::Group(steps));
             self.redo.clear();
             if self.undo.len() > MAX_UNDO_STEPS {
-                self.undo.remove(0);
+                self.undo.drop_oldest();
             }
         }
         Ok(self.recalc_moved())

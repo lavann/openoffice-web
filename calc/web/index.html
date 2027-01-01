@@ -554,6 +554,16 @@
       <button id="databaseApply" type="submit" class="primary">Define</button></footer>
   </form>
 </dialog>
+<dialog class="author" id="switchDialog" aria-labelledby="switchTitle" aria-describedby="switchNote">
+  <h2 id="switchTitle">Keep your changes?</h2>
+  <p id="switchNote"></p>
+  <p id="switchStatus" role="status"></p>
+  <footer>
+    <button id="switchKeep" type="button" autofocus>Keep editing</button>
+    <button id="switchSave" type="button" class="primary">Save first</button>
+    <button id="switchReplace" type="button">Discard and continue</button>
+  </footer>
+</dialog>
 <dialog class="author" id="closeDialog" aria-labelledby="closeTitle" aria-describedby="closeNote">
   <h2 id="closeTitle">Close workbook?</h2>
   <p id="closeNote"></p>

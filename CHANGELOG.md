@@ -9,6 +9,8 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Keep edits when switching workbooks](calc/README.md#keep-edits-when-switching-workbooks) with a choice to save, discard or cancel before New, Open, drop, text import or demo generation.
+
 - Preserve keyboard focus when a recalculation finishes while you are typing a new cell address.
 - [Save as](calc/README.md#save-to-a-different-file) asks for a new destination instead of treating Ctrl+Shift+S as an ordinary Save.
 - [Inspect worksheet controls](calc/README.md#inspect-worksheet-controls) with Shift+F1, hover and keyboard focus.
