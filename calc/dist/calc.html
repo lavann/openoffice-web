@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-KtmjWoNcODOEsBty88Qz9I8yH0EQB4OnROMuXVK8Psk=' 'wasm-unsafe-eval'; style-src 'sha256-jp2hy1d/2yKlSO1uJIwe4z+mYcpFfFcUczpSa7oh1C8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-mgjHI72/pRl9fBAd0nwcD9pf9INArPXUcwxZC1wsGu0=' 'wasm-unsafe-eval'; style-src 'sha256-jp2hy1d/2yKlSO1uJIwe4z+mYcpFfFcUczpSa7oh1C8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -7130,6 +7130,7 @@ function calcPreviewPdf(container, options={}) {
     layout();
     showActive();
     if (recoveryKey) recoverySnapshot();
+    return true;
   }
 
   // First scrollable row that fits the complete editor for r. Subtract
@@ -9848,12 +9849,16 @@ function calcPreviewPdf(container, options={}) {
     return result;
   }
   async function recalculate(all) {
+    const origin=document.activeElement, version=documentVersion;
     await finishEdit();
+    if (version!==documentVersion || editing) return;
     const t0 = performance.now();
     const { result } = await call(all ? 'wb_recalc_all' : 'wb_recalc');
-    say(`Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.`);
-    await refresh();
-    scroller.focus();
+    const elapsed=ms(performance.now() - t0);
+    if (version!==documentVersion || !await refresh() || version!==documentVersion) return;
+    // Never blur an address or editor the user entered while the worker was busy.
+    if (document.activeElement===origin && !editing) scroller.focus();
+    if (!info.autoFilterBlocked) say(`Recalculated ${int(result)} formulas in ${elapsed}.`);
   }
 
   const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });

@@ -901,6 +901,7 @@
     layout();
     showActive();
     if (recoveryKey) recoverySnapshot();
+    return true;
   }
 
   // First scrollable row that fits the complete editor for r. Subtract
@@ -3619,12 +3620,16 @@
     return result;
   }
   async function recalculate(all) {
+    const origin=document.activeElement, version=documentVersion;
     await finishEdit();
+    if (version!==documentVersion || editing) return;
     const t0 = performance.now();
     const { result } = await call(all ? 'wb_recalc_all' : 'wb_recalc');
-    say(`Recalculated ${int(result)} formulas in ${ms(performance.now() - t0)}.`);
-    await refresh();
-    scroller.focus();
+    const elapsed=ms(performance.now() - t0);
+    if (version!==documentVersion || !await refresh() || version!==documentVersion) return;
+    // Never blur an address or editor the user entered while the worker was busy.
+    if (document.activeElement===origin && !editing) scroller.focus();
+    if (!info.autoFilterBlocked) say(`Recalculated ${int(result)} formulas in ${elapsed}.`);
   }
 
   const box = () => ({ r1: Math.min(sel.r, sel.r2), c1: Math.min(sel.c, sel.c2), r2: Math.max(sel.r, sel.r2), c2: Math.max(sel.c, sel.c2) });
