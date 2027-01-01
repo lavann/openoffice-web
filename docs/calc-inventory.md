@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 163 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 372 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 164 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 371 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -156,7 +156,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | View | Redraw the grid with Ctrl+Shift+R or View. Browsers may reserve the shortcut. | `index.html#redrawSheet` | `Repaint` |
 | M | View | Split window controls | — | `SplitWindow` |
 | P | View | Search sheets, workbook names, database ranges, images, charts, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
-| M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `AvailableToolbars` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
+| P | View | Hide or restore optional toolbar groups in this tab. File and Workbook remain visible | `index.html#toolGroups` | `AvailableToolbars` |
+| M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `Config` `ConfigureDialog` `OptionsTreeDialog` `ColorSettings` |
 | P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
 | S | Print | Insert or remove a manual break before a row or column inside the used area | `index.html#printBreaks` | `InsertColumnBreak` `InsertRowBreak` `DeleteColumnbreak` `DeleteRowbreak` |
