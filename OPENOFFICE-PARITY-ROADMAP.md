@@ -21,11 +21,11 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Direct PDF downloads
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Download a PDF using one worksheet’s saved paper size and orientation. | [Calc guide](calc/README.md) |
+| Calc | Download a PDF using one worksheet’s saved paper size and orientation. | [#679](https://github.com/lavann/openoffice-web/pull/679) |
 
 ### 2 January 2027 · Excel text size
 
