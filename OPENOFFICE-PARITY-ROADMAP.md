@@ -21,6 +21,12 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Record individual values as you type, including the first change in a workbook. | [Record entries](calc/README.md#record-cell-entries) |
+
 ### 2 January 2027 · Read-only search
 
 | App | What you can do | PR |
@@ -140,9 +146,9 @@ comparison. See the [Apache OpenOffice product description](https://www.openoffi
 
 ### Open Calc work · Automatic change recording
 
-Calc still needs automatic recording for new workbooks, formulas and
-structural changes. [Recording the next value](calc/README.md#record-the-next-change)
-is a manual step for cells that already have a pending change.
+Formula, bulk and structural changes remain open. [Record entries](calc/README.md#record-cell-entries)
+tracks ordinary single-cell input. [Record next change](calc/README.md#record-the-next-change)
+is also available for a pending replacement when recording is off.
 
 To verify a fix, record a change from 1 to 8, then edit the same cell to 9.
 Save and reopen the copy in both applications. Check that both changes

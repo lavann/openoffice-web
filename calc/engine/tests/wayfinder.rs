@@ -5262,6 +5262,64 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
 }
 
 #[test]
+fn record_value_history_is_atomic_and_survives_new_and_existing_ods() {
+    let mut wb = Workbook::new();
+    let stamp="2027-01-02T02:00:00";
+    set(&mut wb,"A1","4");
+    set(&mut wb,"B1","=A1*7");
+    assert!(wb.record_value(0,0,1,"3","Test",stamp).is_err());
+    assert!(wb.record_value(0,0,0,"=1+1","Test",stamp).is_err());
+    assert!(wb.record_value(0,0,0,"7","Test","bad").is_err());
+    assert_eq!(show(&wb,"B1"),"28");
+    wb.record_value(0,0,0,"8","A & B",stamp).unwrap();
+    wb.record_value(0,0,0,"9","Second",stamp).unwrap();
+    assert_eq!(show(&wb,"B1"),"63");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"B1"),"56");
+    let once=ods::try_save(&wb).unwrap();
+    let mut copy=ods::load(&once).unwrap().wb;
+    copy.review_edit(0,false).unwrap();
+    assert_eq!(show(&copy,"B1"),"28");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"B1"),"63");
+    wb.record_value(0,0,2,"Note & text","Third",stamp).unwrap();
+    let twice=ods::try_save(&wb).unwrap();
+    let mut copy=ods::load(&twice).unwrap().wb;
+    copy.review_edit(2,false).unwrap();
+    assert_eq!(show(&copy,"C1"),"");
+    copy.review_edit(1,false).unwrap();
+    assert_eq!(show(&copy,"B1"),"56");
+    copy.review_edit(0,false).unwrap();
+    assert_eq!(show(&copy,"B1"),"28");
+    set(&mut wb,"A1","11");
+    assert!(ods::try_save(&wb).is_err());
+    assert!(wb.record_value(0,0,0,"12","Other",stamp).is_err());
+    assert_eq!(show(&wb,"A1"),"11");
+    for marker in ["","<table:tracked-changes/>"] {
+        let xml=sheet_xml("<table:table-row/>").replace("<office:spreadsheet>",&format!("<office:spreadsheet>{marker}"));
+        let original=ods::Original{package:package(&xml),sheets:1};
+        let mut wb=ods::load(&original.package).unwrap().wb;
+        wb.record_value(0,0,0,"8","One",stamp).unwrap();
+        let saved=ods::save_patched(&mut wb,&original).unwrap();
+        let mut back=ods::load(&saved).unwrap().wb;
+        assert_eq!(show(&back,"A1"),"8");
+        back.review_edit(0,false).unwrap();
+        assert_eq!(show(&back,"A1"),"");
+    }
+}
+
+#[test]
+fn record_value_refuses_protected_or_unparsed_histories() {
+    for marker in [r#"<table:tracked-changes table:protection-key="locked"/>"#,
+        "<table:tracked-changes><table:deletion/></table:tracked-changes>"] {
+        let xml=sheet_xml("<table:table-row/>").replace("<office:spreadsheet>",&format!("<office:spreadsheet>{marker}"));
+        let mut wb=ods::load(&package(&xml)).unwrap().wb;
+        assert!(wb.record_value(0,0,0,"8","A","2027-01-02T02:00:00").is_err());
+        assert_eq!(show(&wb,"A1"),"");
+    }
+}
+
+#[test]
 fn explicit_link_preserves_typed_previous_value_and_undo() {
     let sheet = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="8"/></table:table-row>"#);
     let history = r#"<table:tracked-changes><table:cell-content-change table:id="ct1">
