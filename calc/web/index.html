@@ -1411,6 +1411,14 @@
       <label>Input cell<input id="whatInput" placeholder="A1" required autocomplete="off"></label>
       <label>Trial values<input id="whatSeries" placeholder="E2:E4" required autocomplete="off"></label>
     </div>
+    <label class="whatToggle"><input id="whatTwo" type="checkbox"> Compare a second input</label>
+    <fieldset id="whatAcross" hidden disabled>
+      <legend>Values across the top</legend>
+      <div class="whatFields">
+        <label>Second input cell<input id="whatRowInput" placeholder="B1" required autocomplete="off"></label>
+        <label>Row of values<input id="whatTop" placeholder="F1:H1" required autocomplete="off"></label>
+      </div>
+    </fieldset>
     <p id="whatHint">Results go to the right of a column of values, or below a row. Choose an empty result area.</p>
     <div id="whatResults" role="region" aria-label="What-if results" hidden tabindex="0"></div>
     <p id="whatStatus" role="status"></p>

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-kpEUc2PJMiczUqpcobuqatp5i/pqV8WL+jpLSAEjH0c=' 'wasm-unsafe-eval'; style-src 'sha256-IsC2sV48rjM0X6Nqnj+xwnSgFhqmdGTz9oxUwSQ8t9g='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-5P+rP66GtqN8rnq6ytBkHRDLNjdz7Bb3bU3MvsC8fsU=' 'wasm-unsafe-eval'; style-src 'sha256-RrUa6g/9r943Zk+rEOnav7E7hLqVZS8k+dGWzbI7ekk='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -721,6 +721,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #whatResults table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #whatResults :is(th,td) { text-align: right; border-bottom: 1px solid #dce6df; padding: 5px 10px; }
 #whatResults th { background: #eff6f1; position: sticky; top: 0; }
+.whatToggle { display: flex; align-items: center; gap: 6px; padding: 12px 0; }
+#whatResults tbody th { position: static; background: #f5f8f6; }
 #whatForm footer { flex-wrap: wrap; }
 .author::backdrop { background: #152e274d; }
 .author h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; margin: 0 0 14px; }
@@ -2552,6 +2554,14 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
       <label>Input cell<input id="whatInput" placeholder="A1" required autocomplete="off"></label>
       <label>Trial values<input id="whatSeries" placeholder="E2:E4" required autocomplete="off"></label>
     </div>
+    <label class="whatToggle"><input id="whatTwo" type="checkbox"> Compare a second input</label>
+    <fieldset id="whatAcross" hidden disabled>
+      <legend>Values across the top</legend>
+      <div class="whatFields">
+        <label>Second input cell<input id="whatRowInput" placeholder="B1" required autocomplete="off"></label>
+        <label>Row of values<input id="whatTop" placeholder="F1:H1" required autocomplete="off"></label>
+      </div>
+    </fieldset>
     <p id="whatHint">Results go to the right of a column of values, or below a row. Choose an empty result area.</p>
     <div id="whatResults" role="region" aria-label="What-if results" hidden tabindex="0"></div>
     <p id="whatStatus" role="status"></p>
@@ -17106,12 +17116,22 @@ function calcPreviewPdf(container, options={}) {
     $('whatApply').disabled=true;
     $('whatPreview').disabled=false;
   }
+  const singleHint=$('whatHint').textContent;
+  function whatMode() {
+    const two=$('whatTwo').checked;
+    $('whatAcross').hidden=$('whatAcross').disabled=!two;
+    $('whatHint').textContent=two?
+      'Place trial values down a column and across the top of an empty grid. For example, use E2:E4 and F1:H1.':singleHint;
+    discardTable();
+  }
+  $('whatTwo').onchange=whatMode;
   $('whatIf').onclick=async()=>{
     const version=documentVersion;
     await finishEdit();
     if(editing || version!==documentVersion || whatDialog.open)return;
     discardTable();
     $('whatForm').reset();
+    whatMode();
     const {r1,c1,r2,c2}=box(),start=colName(c1)+(r1+1);
     if(r1===r2 && c1===c2)$('whatModel').value=start;
     else $('whatSeries').value=start+':'+colName(c2)+(r2+1);
@@ -17135,6 +17155,15 @@ function calcPreviewPdf(container, options={}) {
   function whatAddress(area){return '$'+colName(area.c)+'$'+(area.r+1);}
   function whatTable(model,variable,series) {
     const {r,c,height,width}=series;
+    if($('whatTwo').checked){
+      const second=whatRange('whatRowInput',true),top=whatRange('whatTop',false);
+      if(second.r===variable.r && second.c===variable.c)throw new Error('Choose two different input cells.');
+      if(height<2 || width!==1 || top.height!==1 || top.width<2 ||
+         top.r+1!==r || top.c!==c+1)throw new Error('The column and row must border the same grid, for example E2:E4 and F1:H1.');
+      return {r,c:c+1,height,width:top.width,sources:[series,top],entry:(i,j)=>
+        '=TABLE('+whatAddress(model)+';'+whatAddress(variable)+';$'+colName(c)+(r+i+1)+
+        ';'+whatAddress(second)+';'+colName(top.c+j)+'$'+(top.r+1)+')'};
+    }
     if(height*width<2 || (height!==1 && width!==1)) throw new Error('Choose a row or column of at least two numbers.');
     const down=height>1;
     return {r:r+Number(!down),c:c+Number(down),height,width,sources:[series],entry:(i,j)=>{
@@ -17182,15 +17211,18 @@ function calcPreviewPdf(container, options={}) {
       if(preview.result<0)throw new Error(preview.text);
       const values=JSON.parse(preview.text),table=document.createElement('table');
       const header=table.createTHead().insertRow();
-      for(const label of ['Trial value','Result']){
+      const matrix=trials.length===2;
+      const headers=matrix?[whatAddress(variable)+' / '+whatAddress(whatRange('whatRowInput',true)),...trials[1]]:['Trial value','Result'];
+      for(const label of headers){
         const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
       }
       const body=table.createTBody();
-      values.forEach((value,i)=>{
-        const row=body.insertRow();
-        row.insertCell().textContent=trials[0][i];
-        row.insertCell().textContent=value;
-      });
+      const span=matrix?width:1;
+      for(let i=0;i<values.length;i+=span){
+        const row=body.insertRow(),th=document.createElement('th');
+        th.scope='row';th.textContent=trials[0][i/span];row.append(th);
+        for(let j=0;j<span;j++)row.insertCell().textContent=values[i+j];
+      }
       $('whatResults').append(table);
       $('whatResults').hidden=false;
       $('whatStatus').textContent='Insert '+values.length+' formulas in '+colName(c)+(r+1)+':'+colName(c+width-1)+(r+height)+'.';

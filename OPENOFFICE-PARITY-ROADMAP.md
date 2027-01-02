@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Compare two inputs at once with an editable what-if grid. | [What-if tables](calc/README.md#what-if-tables) |
 | Calc | Preview one input series and insert a live what-if table beside it. | [What-if tables](calc/README.md#what-if-tables) |
 | Calc | Recalculate one- and two-input TABLE formulas without changing the original input cells. | [What-if tables](calc/README.md#what-if-tables) |
 
