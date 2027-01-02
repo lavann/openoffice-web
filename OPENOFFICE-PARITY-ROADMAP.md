@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Invert an embedded picture with a side-by-side preview, then undo or save the result. | [Edit an image](calc/README.md#edit-an-image) |
+| Calc | Solarize an embedded picture and set the brightness threshold before applying. | [Solarization](calc/README.md#solarization) |
+
+### 2 January 2027 · Embedded picture editing
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Invert an embedded picture with a side-by-side preview, then undo or save the result. | [#600](https://github.com/lavann/openoffice-web/pull/600) |
 
 ### 2 January 2027 · Keyboard undo from toolbar buttons
 

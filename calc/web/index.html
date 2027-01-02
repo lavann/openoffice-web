@@ -1407,7 +1407,13 @@
     </div>
     <label>Effect <select id="pictureEffect">
       <option value="invert">Invert colours</option>
+      <option value="solar">Solarization</option>
     </select></label>
+    <div id="pictureSettings" hidden>
+      <label><span id="effectAmountLabel">Threshold (%)</span>
+        <input id="effectAmount" type="number" min="0" max="100" step="1" value="50"></label>
+      <label id="effectFlipLabel"><input id="effectFlip" type="checkbox"> Invert the result</label>
+    </div>
     <p id="pictureEffectHelp">Reverse each colour channel. Transparency stays unchanged.</p>
     <p id="filterImageNote">Apply replaces the embedded pixels. JPEG images are recompressed. Use Undo before closing the workbook to restore the original.</p>
     <p class="form-error" id="filterImageError" role="alert"></p>

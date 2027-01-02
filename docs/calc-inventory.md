@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 172 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 363 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 173 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 362 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -213,7 +213,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Objects | Fontwork and its presets | — | `FontworkAlignmentFloater` `FontworkCharacterSpacingFloater` `FontworkGalleryFloater` `FontworkSameLetterHeights` `FontworkShapeType` `FontworkShapeType.*` |
 | M | Objects | Extrusion controls | — | `Extrusion3DColor` `ExtrusionDepthFloater` `ExtrusionDirectionFloater` `ExtrusionLightingFloater` `ExtrusionSurfaceFloater` `ExtrusionTiltDown` `ExtrusionTiltLeft` `ExtrusionTiltRight` `ExtrusionTiltUp` `ExtrusionToggle` |
 | P | Objects | Invert embedded PNG and JPEG colours on one sheet | `index.html#pictureFilter` | `GraphicFilterInvert` |
-| M | Objects | Picture adjustments and filters | — | `GrafAttrCrop` `GrafBlue` `GrafContrast` `GrafGamma` `GrafGreen` `GrafLuminance` `GrafMode` `GrafRed` `GrafTransparence` `GraphicFilterMosaic` `GraphicFilterPopart` `GraphicFilterPoster` `GraphicFilterRelief` `GraphicFilterRemoveNoise` `GraphicFilterSepia` `GraphicFilterSharpen` `GraphicFilterSmooth` `GraphicFilterSobel` `GraphicFilterSolarize` `GraphicFilterToolbox` `ImageMapDialog` |
+| P | Objects | Solarize an embedded image with a brightness threshold | `index.html#pictureEffect` | `GraphicFilterSolarize` |
+| M | Objects | Picture adjustments and filters | — | `GrafAttrCrop` `GrafBlue` `GrafContrast` `GrafGamma` `GrafGreen` `GrafLuminance` `GrafMode` `GrafRed` `GrafTransparence` `GraphicFilterMosaic` `GraphicFilterPopart` `GraphicFilterPoster` `GraphicFilterRelief` `GraphicFilterRemoveNoise` `GraphicFilterSepia` `GraphicFilterSharpen` `GraphicFilterSmooth` `GraphicFilterSobel` `GraphicFilterToolbox` `ImageMapDialog` |
 | M | Objects | Multimedia insertion and playback | — | `AVMediaPlayer` `AVMediaToolBox` `InsertAVMedia` `InsertSound` `InsertVideo` |
 | M | Forms | Controls and form design | — | `AddField` `AutoControlFocus` `CheckBox` `ComboBox` `ControlProperties` `CurrencyField` `DateField` `Edit` `FileControl` `FormDesignTools` `FormProperties` `FormattedField` `Grid` `GridUse` `GridVisible` `GroupBox` `HelplinesMove` `ImageControl` `Imagebutton` `Label` `ListBox` `MoreControls` `NavigationBar` `NumericField` `PatternField` `Pushbutton` `RadioButton` `ScrollBar` `ShowFmExplorer` `SpinButton` `SwitchControlDesignMode` `TabDialog` `TimeField` `UseWizards` |
 | M | Forms | Form filtering and record navigation | — | `AbsoluteRecord` `AutoFilter` `DeleteRecord` `FirstRecord` `FormFilter` `FormFilterExecute` `FormFilterExit` `FormFilterNavigator` `FormFiltered` `LastRecord` `NewRecord` `NextRecord` `OrderCrit` `PrevRecord` `RecFromText` `RecSave` `RecSearch` `RecText` `RecTotal` `RecUndo` `Refresh` `RefreshFormControl` `RemoveFilterSort` `SortDown` `Sortup` `ViewFormAsGrid` |
