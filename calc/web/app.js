@@ -9856,12 +9856,15 @@
     reviewChoice.onchange();
   }
   reviewChoice.onchange = () => {
-    const [,s,,,author,date,previous,current] = info.changes[reviewChoice.selectedIndex];
+    const [,s,,,author,date,previous,current,linked] = info.changes[reviewChoice.selectedIndex];
     $('reviewBefore').textContent = previous || '(blank)';
     $('reviewAfter').textContent = current || '(blank)';
     $('reviewDetails').textContent = [author.trim() || 'Unknown author', date.replace('T', ' ')].filter(Boolean).join(' · ');
     $('reviewAccept').disabled = $('reviewReject').disabled = info.sheets[s].protected;
+    $('reviewAccept').textContent = linked ? 'Accept chain' : 'Accept';
+    $('reviewReject').textContent = linked ? 'Reject latest' : 'Reject';
     $('reviewStatus').textContent = info.sheets[s].protected ? 'This sheet is protected.' :
+      linked ? 'Accept all pending edits to this cell, or reject only the latest to review the previous step.' :
       'Accept keeps the current value. Reject restores the previous value.';
   };
   $('reviewChanges').onclick = async () => {
@@ -9872,12 +9875,15 @@
   };
   async function decideChange(accept) {
     const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);
+    const [,sheetId,rowId,colId] = info.changes[index];
     reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
     const result = await run(accept ? 'Accepted cell change' : 'Rejected cell change', () => call('wb_review', id, Number(accept)));
     reviewChoice.disabled = false;
     if (!reviewDialog.open) return;
-    if (result >= 0) listChanges(index);
-    else {
+    if (result >= 0) {
+      const earlier = info.changes?.findIndex(([,s,r,c]) => s===sheetId && r===rowId && c===colId);
+      listChanges(earlier >= 0 ? earlier : index);
+    } else {
       reviewChoice.onchange();
       $('reviewStatus').textContent = msg.textContent;
     }

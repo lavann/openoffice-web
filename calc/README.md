@@ -2098,9 +2098,16 @@ Resolve pending changes on a sheet before inserting or deleting rows
 or columns there. The same check applies to ODS recovery copies,
 version exports and spreadsheet templates.
 
-This reviews independent, existing cell changes. Protected histories,
-linked edits to the same cell, earlier formulas and structural changes
-are outside this editor. Recording new changes remains open.
+**Linked edits.** For a sequence of pending value changes imported from
+ODS, the list shows the latest step for each cell. **Reject latest**
+restores the preceding value and exposes the earlier step for review.
+**Accept chain** keeps the current value and accepts the preceding
+pending edits to that cell together. Undo reverses the entire decision.
+For example, rejecting 8 to 9 in the sequence 1 → 8 → 9 restores 8.
+The same cell stays selected in Changes to show the earlier step from 1 to 8.
+
+Protected histories, ambiguous links, earlier formulas and structural
+changes are outside this editor. Recording new changes remains open.
 
 ## Inputs on protected sheets
 

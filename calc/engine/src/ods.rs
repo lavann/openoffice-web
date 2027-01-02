@@ -271,14 +271,14 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     Ok(loaded)
 }
 
-// Review independent, pending value changes only. Leave protected histories,
-// multi-step edits and structural dependencies untouched in their source XML.
+// Review independent values and unambiguous, chronological same-cell chains.
+// Protected histories and structural dependencies stay in the source XML.
 fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
     let mut reader=Reader::new(xml_text);
     let mut found=false;
     let mut ids=std::collections::HashSet::new();
-    let mut locations=std::collections::HashSet::new();
-    let mut records=Vec::new();
+    let mut latest=HashMap::new();
+    let mut records: Vec<crate::workbook::TrackedEdit> = Vec::new();
     while let Some(event)=reader.next()? {
         match event {
             Ev::Start{name:"table:tracked-changes",attrs,empty:false}=>{
@@ -298,6 +298,8 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                 let mut at=None;
                 let mut previous=None;
                 let mut value_seen=false;
+                let mut link = None;
+                let mut saw_previous = false;
                 while let Some(part)=reader.next()? {
                     match part {
                         Ev::End{name:"table:cell-content-change"}=>break,
@@ -312,7 +314,9 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                             if name=="dc:creator"{author=value;}else{date=value;}
                         }
                         Ev::Start{name:"table:previous",attrs,..}=>{
-                            if xml::attr(attrs,"table:id").is_some() {return Ok(());}
+                            if saw_previous { return Ok(()); }
+                            saw_previous = true;
+                            link = xml::attr(attrs,"table:id").map(|v| v.into_owned());
                         }
                         Ev::Start{name:"table:change-track-table-cell",attrs,empty}=>{
                             if value_seen || xml::attr(attrs,"table:formula").is_some() {return Ok(());}
@@ -340,8 +344,18 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                     }
                 }
                 let Some((sheet,row,col))=at else{return Ok(())};
-                if !value_seen || !locations.insert((sheet,row,col)){return Ok(());}
-                records.push(crate::workbook::TrackedEdit {id:id.into_owned(),sheet,row,col,author,date,previous,
+                if !value_seen || !saw_previous { return Ok(()); }
+                let preceding = latest.insert((sheet,row,col),records.len());
+                match (preceding, link) {
+                    (None, None) => {}
+                    (Some(i), Some(ref parent)) if records[i].id == *parent => {
+                        let next = records.len();
+                        records[i].following = Some(next);
+                        records[i].original = wb.cell_input_text(sheet, previous.as_ref());
+                    }
+                    _ => return Ok(()),
+                }
+                records.push(crate::workbook::TrackedEdit {preceding,following:None,id:id.into_owned(),sheet,row,col,author,date,previous,
                     original:wb.input_text(sheet,row,col),accepted:None});
             }
             Ev::Start{name,..} if found && name.starts_with("table:")=>return Ok(()),
@@ -9876,7 +9890,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
 fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_history: bool) -> Result<Vec<u8>, String> {
     // A pending record stores the previous value. Its current value is the
     // sheet cell itself. Replacing it without a linked record rewrites history.
-    for edit in wb.tracked_edits.iter().filter(|e| e.accepted.is_none()) {
+    for edit in wb.tracked_edits.iter().filter(|e| wb.reviewable(e)) {
         if wb.sheets.get(edit.sheet as usize).is_none()
             || wb.line_ops().iter().any(|op| op.sheet == edit.sheet)
             || wb.input_text(edit.sheet, edit.row, edit.col) != edit.original
