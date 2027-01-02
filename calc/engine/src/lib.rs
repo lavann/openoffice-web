@@ -3630,6 +3630,26 @@ pub unsafe extern "C" fn wb_validated_special(phase:u32,source:u32,r1:u32,c1:u32
     }
 }
 
+/// # Safety
+/// The input buffer holds author, date, source mask and optional validated preview.
+#[no_mangle]
+pub unsafe extern "C" fn wb_record_special(checked:u32,source:u32,r1:u32,c1:u32,r2:u32,c2:u32,
+    target:u32,row:u32,col:u32,last:u32,mode:u32,transpose:u32,skip_empty:u32,ptr:*const u8,len:usize)->i32 {
+    let mut fields=input(ptr,len).splitn(4,'\0');
+    let (Some(author),Some(stamp),Some(mask),Some(preview))=(fields.next(),fields.next(),fields.next(),fields.next()) else {
+        return count_or_error(Err("Missing special paste details.".into()));
+    };
+    if target>u16::MAX as u32 || source>u16::MAX as u32 || checked>1 {
+        return count_or_error(Err("Invalid special paste.".into()));
+    }
+    count_or_error(WB.with(|w|{
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.record_special(area(source,r1,c1,r2,c2),(target as u16,row,col),last,mode,
+            transpose!=0,skip_empty!=0,mask,(checked!=0).then_some(preview),author,stamp)
+    }))
+}
+
 /// Preview a filtered copy with exactly the mask used by the committed copy.
 /// # Safety
 /// The input is a readable byte for each copied source row.

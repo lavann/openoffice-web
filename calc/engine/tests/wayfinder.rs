@@ -5371,6 +5371,33 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn recorded_special_uses_only_touched_cells_and_rechecks_the_approved_projection() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T05:00:00";
+    set(&mut wb,"A1","3");
+    set(&mut wb,"A3","7");
+    set(&mut wb,"C1","10");
+    set(&mut wb,"D1","5");
+    set(&mut wb,"E1","20");
+    set(&mut wb,"F1","=SUM(C1:E1)");
+    let src=Area{sheet:0,r1:0,r2:2,c1:0,c2:0};
+    let at=(0,0,2);
+    let (_,preview)=wb.special_preview(src,at,0,2,true,true,"").unwrap();
+    assert!(wb.record_special(src,at,0,2,true,true,"",Some("bad"),"A",stamp).is_err());
+    assert_eq!(show(&wb,"F1"),"35");
+    wb.record_special(src,at,0,2,true,true,"",Some(&preview),"A",stamp).unwrap();
+    assert_eq!(show(&wb,"F1"),"45");
+    assert_eq!(show(&wb,"D1"),"5");
+    assert!(wb.review_edit(2,true).is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"F1"),"35");
+    wb.redo().unwrap();
+    let mut back=ods::load(&ods::try_save(&wb).unwrap()).unwrap().wb;
+    back.review_edits(&[0,1],false).unwrap();
+    assert_eq!(show(&back,"F1"),"35");
+}
+
+#[test]
 fn recorded_copy_translates_relative_references_and_restores_old_dependencies() {
     let mut wb=Workbook::new();
     let stamp="2027-01-02T05:00:00";
