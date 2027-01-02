@@ -716,7 +716,7 @@ pub extern "C" fn wb_info() {
                 if comma {s.push(',');}
                 comma=true;
                 s.push_str(&format!("[{i},{},{},{},",change.sheet,change.row,change.col));
-                let old=change.previous.as_ref().map(|c|wb.display_cell(c).0).unwrap_or_default();
+                let old=wb.review_text(change.sheet,&change.previous,true);
                 for field in [&change.author,&change.date,&old] {json_string(field,&mut s);s.push(',');}
                 json_string(&change.original,&mut s);
                 s.push_str(if change.preceding.is_some() { ",true" } else { ",false" });

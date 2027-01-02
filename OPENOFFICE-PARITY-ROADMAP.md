@@ -21,6 +21,12 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Recover an earlier formula from a tracked change and recalculate when its inputs change. | [Review tracked cell changes](calc/README.md#review-tracked-cell-changes) |
+
 ### 2 January 2027 · Review tools and offline help
 
 | App | What you can do | PR |

@@ -5262,6 +5262,47 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
 }
 
 #[test]
+fn rejecting_a_formula_step_registers_live_dependencies_instead_of_its_cached_value() {
+    let xml=sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="4"/>
+        <table:table-cell office:value-type="float" office:value="20"/>
+        <table:table-cell table:formula="of:=[.B1]+3" office:value-type="float" office:value="23"/></table:table-row>"#);
+    let history=r#"<table:tracked-changes>
+      <table:cell-content-change table:id="ct1"><table:cell-address table:table="0" table:row="0" table:column="1"/>
+      <table:previous><table:change-track-table-cell table:cell-address="Data.B1" table:formula="of:=[.A1]*7" office:value-type="float" office:value="777"/></table:previous>
+      </table:cell-content-change>
+      <table:cell-content-change table:id="ct2"><table:cell-address table:table="0" table:row="0" table:column="1"/>
+      <table:previous table:id="ct1"><table:change-track-table-cell table:cell-address="Data.B1" table:formula="of:=[.A1]*8" office:value-type="float" office:value="888"/></table:previous>
+      </table:cell-content-change></table:tracked-changes>"#;
+    let xml=xml.replace("<office:spreadsheet>",&format!("<office:spreadsheet>{history}"));
+    let original=ods::Original{package:package(&xml),sheets:1};
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    wb.rename_sheet(0,"New name").unwrap();
+    assert!(wb.review_edit(1,false).is_err());
+    assert!(ods::save_patched(&mut wb,&original).is_err());
+    wb.undo().unwrap();
+    wb.review_edit(1,false).unwrap();
+    assert_eq!(wb.input_text(0,0,1),"=A1*8");
+    assert_eq!(show(&wb,"C1"),"35");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"23");
+    wb.redo().unwrap();
+    set(&mut wb,"A1","5");
+    assert_eq!(show(&wb,"C1"),"43");
+    let saved=ods::save_patched(&mut wb,&original).unwrap();
+    let mut back=ods::load(&saved).unwrap().wb;
+    back.review_edit(0,false).unwrap();
+    assert_eq!(show(&back,"C1"),"38");
+    set(&mut back,"A1","6");
+    assert_eq!(show(&back,"C1"),"45");
+    for bad in [xml.replace("Data.B1","Data.B2"),xml.replace("Data.B1","Other.B1"),
+        xml.replace("of:=[.A1]*7","of:=1+("),xml.replace("table:cell-address=\"Data.B1\"","table:number-matrix-rows-spanned=\"2\"")] {
+        let mut invalid=ods::load(&package(&bad)).unwrap().wb;
+        assert!(invalid.review_edit(1,false).is_err());
+        assert_eq!(show(&invalid,"B1"),"20");
+    }
+}
+
+#[test]
 fn matching_decisions_are_atomic_even_if_one_target_has_an_unrecorded_edit() {
     let mut wb=Workbook::new();
     let stamp="2027-01-02T03:00:00";

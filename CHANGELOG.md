@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Restore earlier formulas during ODS review](calc/README.md#review-tracked-cell-changes) and recalculate them from the current inputs.
 - [Open targeted offline help](calc/README.md#search-offline-help) while recording or reviewing changes.
 - [Show pending changes on the grid](calc/README.md#review-tracked-cell-changes) with corner markers and the review state in the active cell's accessible label.
 - [Choose the exact author of pending changes](calc/README.md#review-tracked-cell-changes) and combine the choice with other review filters.

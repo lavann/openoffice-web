@@ -2157,8 +2157,17 @@ pending edits to that cell together. Undo reverses the entire decision.
 For example, rejecting 8 to 9 in the sequence 1 → 8 → 9 restores 8.
 The same cell stays selected in Changes to show the earlier step from 1 to 8.
 
-Protected histories, ambiguous links, earlier formulas and structural
-changes are outside this editor.
+When a tracked step contains a supported earlier formula, **Previous
+value** shows its expression. Reject restores the formula and recalculates
+it from the current cells. For example, rejecting a replacement for
+`=A1*8` when A1 contains 5 restores a result of 40, even if the file
+recorded an earlier result of 32.
+
+Protected histories, ambiguous links, matrix formulas, missing or
+mismatched formula addresses and structural changes are outside this
+editor. Resolve pending formula steps before renaming a sheet or moving
+rows, columns or cell ranges. If necessary, undo those structural edits
+before reviewing or saving.
 
 ### Review matches
 

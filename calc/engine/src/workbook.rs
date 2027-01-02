@@ -451,7 +451,7 @@ pub(crate) struct ImportedNote {
 
 // What a cell held before an edit, for undo.
 #[derive(Clone)]
-enum Snap {
+pub(crate) enum Snap {
     Empty,
     Value(Cell),
     Formula { expr: Expr, src: Option<Box<str>>, fmt: Fmt },
@@ -1493,7 +1493,7 @@ pub(crate) struct TrackedEdit {
     pub comment: Option<String>,
     pub comment_edit: Option<String>,
     pub appended: bool,
-    pub original_cell: Option<Cell>,
+    pub original_cell: Snap,
     pub preceding: Option<usize>,
     pub following: Option<usize>,
     pub id: String,
@@ -1502,7 +1502,7 @@ pub(crate) struct TrackedEdit {
     pub col: u32,
     pub author: String,
     pub date: String,
-    pub previous: Option<Cell>,
+    pub previous: Snap,
     pub original: String,
     pub accepted: Option<bool>,
 }
@@ -1995,8 +1995,8 @@ impl Workbook {
             || self.filter_outputs.iter().any(|o|o.automatic) {
             return Err("Recording needs a sheet without structural edits or automatic filter output.".into());
         }
-        let previous = self.cell(sheet,row,col).cloned();
-        if matches!(previous,Some(Cell::Formula(_))) || matches!(self.classify(sheet,text),Input::Formula(..)) {
+        let previous = self.snapshot(sheet,row,col);
+        if matches!(previous,Snap::Formula{..}) || matches!(self.classify(sheet,text),Input::Formula(..)) {
             return Err("Recording supports values and blanks. Stop recording before editing a formula.".into());
         }
         let parent = self.tracked_edits.iter().rposition(|e|
@@ -2008,7 +2008,7 @@ impl Workbook {
         }
         if self.input_text(sheet,row,col)==text {return Ok(0);}
         self.set_deferred(sheet,row,col,text)?;
-        let original_cell = self.cell(sheet,row,col).cloned();
+        let original_cell = self.snapshot(sheet,row,col);
         let original = self.input_text(sheet,row,col);
         let next = self.tracked_edits.len();
         let prior = parent.and_then(|i|self.tracked_edits[i].following.replace(next));
@@ -2038,8 +2038,8 @@ impl Workbook {
         if original == parent.original {
             return Err("There is no later value to record.".into());
         }
-        let original_cell = self.cell(sheet,row,col).cloned();
-        if matches!(parent.original_cell,Some(Cell::Formula(_))) || matches!(original_cell,Some(Cell::Formula(_))) {
+        let original_cell = self.snapshot(sheet,row,col);
+        if matches!(parent.original_cell,Snap::Formula{..}) || matches!(original_cell,Snap::Formula{..}) {
             return Err("Record formula changes in OpenOffice. Undo this edit before saving here.".into());
         }
         let number=self.next_review_number(author,stamp)?;
@@ -2079,6 +2079,17 @@ impl Workbook {
         self.review_edits(&[index],accept)
     }
 
+    pub(crate) fn check_review_references(&self)->Result<(),String> {
+        // Dormant history is not in the live expression rewrite pass.
+        // Even a move on another sheet can change what a formula refers to.
+        if (self.structure_changed() || !self.cell_shifts.is_empty() || !self.range_cuts.is_empty()
+            || !self.original_titles.is_empty()) && self.tracked_edits.iter().any(|record|
+                record.accepted.is_none() && matches!(record.previous,Snap::Formula{..})) {
+            return Err("Undo sheet renames, moves and structural edits before reviewing or saving pending formula history.".into());
+        }
+        Ok(())
+    }
+
     fn check_review_target(&self, index:usize)->Result<(),String> {
         let record = self.tracked_edits.get(index).ok_or("No such pending change.")?;
         let (sheet,row,col) = (record.sheet,record.row,record.col);
@@ -2092,6 +2103,7 @@ impl Workbook {
     }
 
     pub fn review_edits(&mut self, indices:&[usize], accept:bool)->Result<usize,String>{
+        self.check_review_references()?;
         if indices.is_empty() || indices.len()>self.tracked_edits.len() {
             return Err("Select pending changes to review.".into());
         }
@@ -2109,7 +2121,7 @@ impl Workbook {
                 let (sheet,row,col)=(record.sheet,record.row,record.col);
                 let previous=record.previous.clone();
                 self.record(sheet,row,col);
-                self.store(sheet,row,col,previous);
+                self.restore_snapshot(sheet,row,col,previous);
                 self.pending.push((sheet,row,col));
             }
             let mut cursor = Some(index);
@@ -4198,7 +4210,7 @@ impl Workbook {
         }
     }
 
-    fn snapshot(&self, sheet: u16, row: u32, col: u32) -> Snap {
+    pub(crate) fn snapshot(&self, sheet: u16, row: u32, col: u32) -> Snap {
         match self.cell(sheet, row, col) {
             None => Snap::Empty,
             Some(Cell::Formula(f)) => {
@@ -4206,6 +4218,30 @@ impl Workbook {
                 Snap::Formula { expr: fc.expr.clone(), src: fc.src.clone(), fmt: fc.fmt }
             }
             Some(c) => Snap::Value(c.clone()),
+        }
+    }
+
+    pub(crate) fn review_text(&self, sheet:u16, snapshot:&Snap, display:bool) -> String {
+        match snapshot {
+            Snap::Empty => String::new(),
+            Snap::Value(cell) if display => self.display_cell(cell).0,
+            Snap::Value(cell) => self.cell_input_text(sheet,Some(cell)),
+            Snap::Formula {expr,src,..} => {
+                let mut text=String::from("=");
+                if let Some(body)=src {text.push_str(body);}
+                else {formula::print(expr,false,&|i|self.sheets.get(i as usize).map(|s|s.name.clone()).unwrap_or_default(),&mut text);}
+                text
+            }
+        }
+    }
+
+    // A historical formula must never refer to a recycled live formula slot.
+    // Reinstall the expression just as Undo does, rebuilding dependency edges.
+    fn restore_snapshot(&mut self,sheet:u16,row:u32,col:u32,before:Snap) {
+        match before {
+            Snap::Empty => self.store(sheet,row,col,None),
+            Snap::Value(c) => self.store(sheet,row,col,Some(c)),
+            Snap::Formula {expr,src,fmt} => self.put_formula(sheet,row,col,expr,src,fmt,None),
         }
     }
 
@@ -4262,11 +4298,7 @@ impl Workbook {
                 None => self.style_from.remove(&key),
             };
             self.edited.insert(key, ());
-            match before {
-                Snap::Empty => self.store(sheet, row, col, None),
-                Snap::Value(c) => self.store(sheet, row, col, Some(c)),
-                Snap::Formula { expr, src, fmt } => self.put_formula(sheet, row, col, expr, src, fmt, None),
-            }
+            self.restore_snapshot(sheet,row,col,before);
             self.pending.push((sheet, row, col));
         }
         inverse
