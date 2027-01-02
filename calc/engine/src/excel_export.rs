@@ -71,6 +71,9 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 fn worksheet(wb:&Workbook,sheet:u16,values_only:bool)->Result<String,String>{
     let sh=&wb.sheets[sheet as usize];
     let mut out=format!(r#"<worksheet xmlns="{NS}">"#);
+    if let Some(colour)=sh.tab_color {
+        write!(out,r#"<sheetPr><tabColor rgb="FF{colour:06X}"/></sheetPr>"#).unwrap();
+    }
     let (down,across)=wb.pane_edits.get(&sheet).copied().unwrap_or((sh.frozen_rows,sh.frozen_columns));
     if down+across>0 {
         let active=if down==0 {"topRight"} else if across==0 {"bottomLeft"} else {"bottomRight"};
@@ -204,6 +207,30 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn xlsx_tab_colours_are_separate_per_sheet_and_do_not_expose_hidden_tabs() {
+        let mut wb=Workbook::new();
+        wb.add_sheet("Notes").unwrap();
+        wb.set_tab_color(0,Some(0x0a633f)).unwrap();
+        wb.set_tab_color(1,Some(0x1155ee)).unwrap();
+        wb.set_tab_hidden(1,true).unwrap();
+        for flat in [false,true] {
+            let file=export(&wb,flat).unwrap();
+            let (loaded,_)=crate::xlsx::load(&file).unwrap();
+            let mut copy=loaded.wb;
+            assert_eq!(copy.sheets[0].tab_color,Some(0x0a633f));
+            assert_eq!(copy.sheets[1].tab_color,Some(0x1155ee));
+            assert!(copy.sheets[1].tab_hidden);
+            copy.set_tab_color(1,None).unwrap();
+            assert_eq!(crate::xlsx::load(&export(&copy,flat).unwrap()).unwrap().0.wb.sheets[1].tab_color,None);
+            copy.undo().unwrap();
+            let ods=crate::ods::try_save(&copy).unwrap();
+            let saved=crate::ods::load(&ods).unwrap().wb;
+            assert!(saved.sheets[1].tab_hidden);
+            assert_eq!(saved.sheets[1].tab_color,Some(0x1155ee));
+        }
+    }
+
     #[test]
     fn excel_sheet_states_do_not_change_order_or_break_hidden_references() {
         let mut wb=Workbook::new();

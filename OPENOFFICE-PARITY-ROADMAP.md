@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep hidden Excel sheets out of the tab strip and preserve their formula references. | [Hidden Excel sheets](calc/README.md#hidden-excel-sheets) |
+| Calc | Bring direct RGB tab colours into Calc and keep them when exporting an Excel copy. | [Excel tab colours](calc/README.md#excel-tab-colours) |
+
+### 2 January 2027 · Hidden worksheets in Excel exchange
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep hidden Excel sheets out of the tab strip and preserve their formula references. | [#623](https://github.com/lavann/openoffice-web/pull/623) |
 
 ### 2 January 2027 · Drawing tools and navigation
 

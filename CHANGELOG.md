@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel tab colours](calc/README.md#excel-tab-colours) carry over direct RGB settings, including hidden tabs.
 - [Hidden Excel sheets](calc/README.md#hidden-excel-sheets) retain their visibility and references during workbook exchange.
 - [Remove drawings](calc/README.md#remove-a-drawing) with a confirmation showing the selected object.
 - [Find worksheet drawings](calc/README.md#find-drawings) by title or type in Navigator.

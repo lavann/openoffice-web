@@ -2125,6 +2125,13 @@ Stopping automatic copies keeps the last one. Choose **Delete** twice to
 remove it. Storage limits, clearing browser data and private sessions can
 make copies unavailable. Recovery omits unsent typing and undo history.
 
+## Excel tab colours
+
+Direct RGB tab colours carry over between an Excel copy and the ODS
+working document. In **Sheets**, select a visible or hidden tab to
+change or remove its colour without changing its visibility. Excel
+theme, indexed and tinted tab colours are outside this import path.
+
 ## Colour a sheet tab
 
 Choose **Sheets…** beside the tabs. Pick a worksheet and select a colour.

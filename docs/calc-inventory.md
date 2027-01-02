@@ -110,7 +110,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Structure | Append named or numbered blank sheets. Placement before an existing sheet remains open | `app.js#appendSheets` | `Insert` |
 | P | Structure | Hide ODS and XLSX sheets. ODS cannot keep the Excel-only very hidden distinction. | `index.html#manageTabs` | `Hide` |
 | P | Structure | Restore hidden sheets, including Excel working copies. Inherited ODS visibility remains open. | `index.html#manageTabs` | `Show` |
-| S | Structure | Set or remove an RGB tab colour on an ODS worksheet | `index.html#tabColour` | `SetTabBgColor` |
+| S | Structure | Set or remove a direct RGB tab colour on an ODS or Excel worksheet | `index.html#tabColour` | `SetTabBgColor` |
 | M | Structure | Sheet management, appearance, visibility and selection | — | `InsertSheetFromFile` `Move` `Remove` `SheetRightToLeft` |
 | P | Structure | Clear row or column outlines separately. Column header containers remain guarded. | `index.html#clearRowOutlines` | `ClearOutline` |
 | P | Structure | Group rows or columns from trailing summaries. Non-adjacent inputs and preceding formulas excluded. | `index.html#autoOutlineRows` | `AutoOutline` |
