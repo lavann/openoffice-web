@@ -1509,6 +1509,15 @@ Choose **Relief** and set the light direction in degrees. The angle runs
 clockwise from the right. Turning the angle by 180° reverses highlights
 and shadows. Areas with constant brightness stay neutral grey.
 
+### Picture mode and transparency
+
+In **Adjust colours**, choose **Standard**, **Greyscale**, **Black and
+white** or **Watermark**. Transparency runs from 0% to 100%. A fully
+transparent image remains in the picture list so you can restore it.
+**Reset colours** also restores the standard mode and zero transparency.
+These settings affect display only and keep the original image file.
+Rendered appearance can differ between applications.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

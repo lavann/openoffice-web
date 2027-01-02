@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Set brightness, contrast, gamma and RGB channels without replacing picture bytes. | [Picture colours](calc/README.md#picture-colours) |
+| Calc | Choose greyscale, black and white or watermark display and set picture transparency. | [Picture mode and transparency](calc/README.md#picture-mode-and-transparency) |
+
+### 2 January 2027 · Adjustable picture colours
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Set brightness, contrast, gamma and RGB channels without replacing picture bytes. | [#611](https://github.com/lavann/openoffice-web/pull/611) |
 
 ### 2 January 2027 · Noise, contours and relief
 

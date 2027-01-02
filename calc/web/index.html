@@ -1421,6 +1421,13 @@
     </select></label>
     <fieldset id="toneFields" hidden disabled>
       <legend>Picture colours (%)</legend>
+      <label>Display mode <select id="toneMode" required>
+        <option value="0">Standard</option>
+        <option value="1">Greyscale</option>
+        <option value="2">Black and white</option>
+        <option value="3">Watermark</option>
+      </select></label>
+      <label>Transparency <input id="toneTransparency" type="number" min="0" max="100" required></label>
       <label>Brightness <input id="toneLight" type="number" min="-100" max="100" required></label>
       <label>Contrast <input id="toneContrast" type="number" min="-100" max="100" required></label>
       <label>Gamma <input id="toneGamma" type="number" min="10" max="1000" required></label>

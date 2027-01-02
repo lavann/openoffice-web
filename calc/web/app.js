@@ -10965,11 +10965,11 @@
     }).catch(()=>{ /* Keep unsupported pictures untouched in the package. */ });
   }
 
-  const defaultTone=[0,0,0,0,0,100];
+  const defaultTone=[0,0,0,0,0,100,0,0];
   const pictureTone=pic=>info.tones?.get(pic.path) || pic.tone || defaultTone;
   function renderTone(ctx,settings) {
     if (!settings.some((v,i)=>v!==defaultTone[i])) return;
-    const [light,contrast,red,green,blue,gamma]=settings;
+    const [light,contrast,red,green,blue,gamma,mode,transparency]=settings;
     const slope=contrast>=0 ? 100/Math.max(1,100-contrast) : Math.max(0,1+contrast/100);
     const tables=[red,green,blue].map(offset=>{
       const map=new Uint8ClampedArray(256);
@@ -10982,12 +10982,19 @@
     const image=ctx.getImageData(0,0,ctx.canvas.width,ctx.canvas.height),data=image.data;
     for (let i=0;i<data.length;i+=4) {
       data[i]=tables[0][data[i]];data[i+1]=tables[1][data[i+1]];data[i+2]=tables[2][data[i+2]];
+      if (mode===1 || mode===2) {
+        const level=(77*data[i]+151*data[i+1]+28*data[i+2])>>8;
+        data[i]=data[i+1]=data[i+2]=mode===1?level:level<128?0:255;
+      } else if (mode===3) {
+        for(let c=0;c<3;c++) data[i+c]=data[i+c]*0.5+160;
+      }
+      if (transparency>0) data[i+3]*=(100-transparency)/100;
     }
     ctx.putImageData(image,0,0);
   }
 
   const pictureOptions={
-    tone:{help:'Adjust brightness, contrast and channels from −100% to 100%, and gamma from 10% to 1,000%. The original image file is kept.'},
+    tone:{help:'Choose a display mode. Transparency runs from 0% (opaque) to 100% (invisible). Set brightness, contrast and channels from −100% to 100%, and gamma from 10% to 1,000%.'},
     relief:{label:'Light direction (degrees)',min:0,max:359,initial:315,full:true,
       help:'Set the angle clockwise from the right. Use 0° for right, 90° for below, 180° for left or 270° for above.'},
     sobel:{label:'Sensitivity (%)',min:1,max:200,initial:100,full:true,flip:true,
@@ -11209,8 +11216,8 @@
     }));
     choice.selectedIndex=selected;
     effect.selectedIndex=0;
-    const toneInputs=['Light','Contrast','Red','Green','Blue','Gamma'].map(id=>$('tone'+id));
-    const readTone=()=>toneInputs.map(input=>input.valueAsNumber);
+    const toneInputs=['Light','Contrast','Red','Green','Blue','Gamma','Mode','Transparency'].map(id=>$('tone'+id));
+    const readTone=()=>toneInputs.map(input=>Number(input.value));
     const showTone=values=>toneInputs.forEach((input,i)=>input.value=values[i]);
     const draw=(canvas,mode)=>{
       const scale=canvas ? Math.min(1,240/bitmap.width,168/bitmap.height) : 1;
@@ -11315,8 +11322,9 @@
           const reply=await send('wb_picture_tone',enc.encode(path+'\0'+values.join(',')),owner);
           if (reply.result<0) throw new Error(reply.text);
           if (version!==documentVersion || owner!==sheet) return;
-          if (valid(g)) dialog.close();
           await refresh();
+          if (!valid(g)) return;
+          dialog.close();
           say('Adjusted picture colours.');
           return;
         }
@@ -11328,8 +11336,9 @@
         const reply=await send('wb_replace_picture',new Uint8Array(bytes),owner);
         if (reply.result<0) throw new Error(reply.text);
         if (owner!==sheet || version!==documentVersion) return;
-        if (valid(g)) dialog.close();
         await refresh();
+        if (!valid(g)) return;
+        dialog.close();
         say('Applied image effect.');
       } catch(e) {if(valid(g)) error.textContent=e.message;}
       finally {if (valid(g)) {
