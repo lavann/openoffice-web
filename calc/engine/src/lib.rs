@@ -707,6 +707,7 @@ pub extern "C" fn wb_info() {
         }
         if wb.openoffice_417 { s.push_str(",\"openOffice417\":true"); }
         if portable::needs_copy(&wb) {s.push_str(",\"portableCopy\":true");}
+        if !wb.can_record_values {s.push_str(",\"recordBlocked\":true");}
         if !wb.tracked_edits.is_empty() {
             s.push_str(",\"changes\":[");
             let mut comma=false;
@@ -1891,6 +1892,21 @@ pub unsafe extern "C" fn wb_copy_saved_filter(sheet: u32, r1: u32, c1: u32, r2: 
 /// Enters typed text into a cell. Returns the number of formulas recalculated, or -1.
 /// # Safety
 /// `ptr` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_record_value(sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    let mut parts=input(ptr,len).splitn(3,'\0');
+    let (Some(author),Some(stamp),Some(text))=(parts.next(),parts.next(),parts.next()) else {
+        return count_or_error(Err("Missing recording details.".into()));
+    };
+    count_or_error(WB.with(|w| {
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.record_value(sheet as u16,row,col,text,author,stamp)
+    }))
+}
+
+/// # Safety
+/// The caller supplies len readable bytes of UTF-8 at ptr.
 #[no_mangle]
 pub unsafe extern "C" fn wb_set(sheet: u32, row: u32, col: u32, ptr: *const u8, len: usize) -> i32 {
     let text = input(ptr, len);

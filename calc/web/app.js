@@ -69,6 +69,12 @@
   }
   let engineQueue = Promise.resolve();
   let readOnlyFile = null;
+  let entryRecorder = null;
+  function setEntryRecorder(author) {
+    entryRecorder = author;
+    $('recordEntries').setAttribute('aria-pressed',String(author!==null));
+    $('recordEntries').textContent = author===null ? 'Record entries…' : 'Stop recording';
+  }
   // File viewing is independent of the locks and permissions stored in a sheet.
   // Keep this a read list so new write commands do not become available by default.
   const viewCommands = new Set([
@@ -1002,6 +1008,9 @@
       $(id).hidden = !pending;
       $(id).textContent = 'Changes (' + pending + ')';
     }
+    $('recordEntries').disabled=!!info.recordBlocked;
+    $('recordEntries').title=info.recordBlocked ? 'Protected or unsupported change history' :
+      'Record single-cell values typed into the grid or formula bar in this workbook';
     const manual = Boolean(info.manualCalculation);
     const calculationPending = Boolean(info.calculationPending);
     const indicator = $('manualIndicator');
@@ -3339,6 +3348,26 @@
     const { r, c } = editCell;
     const changed = text !== editInitial && !(editInitial === null && text === '');
     const validate = changed || editTouched;
+    if (changed && entryRecorder!==null) {
+      if (markedSheets.size>1 || cellDetails(r,c).validation) {
+        say('Recording supports one unvalidated cell at a time. Press Escape, then stop recording to edit here.',true);
+        return;
+      }
+      const now=new Date();
+      const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      const version=documentVersion;
+      const payload=enc.encode([entryRecorder,stamp,text].join('\0'));
+      validationDecision=send('wb_record_value',payload,sheet,r,c).then(reply=>{
+        if (version!==documentVersion) return;
+        if (reply.result<0) {
+          say(reply.text+' Press Escape to cancel the draft.',true);
+          return;
+        }
+        applyEdit(text,r,c,move,null,false);
+        say('Recorded '+colName(c)+(r+1)+'. Recalculated '+int(reply.result)+' formulas.');
+      }).finally(()=>{validationDecision=null;});
+      return validationDecision;
+    }
     if (validate && markedSheets.size>1) {
       validationDecision=checkGroupEntry(text,r,c,move).finally(()=>{validationDecision=null;});
       return validationDecision;
@@ -5232,6 +5261,8 @@
     downloadedRevision=null;
     updateLeaveWarning();
     setReadOnly(viewFile);
+    setEntryRecorder(null);
+    $('entryAuthor').value='';
     revealForViewing=false;
     scroller.dataset.bars='both';
     showVersionCount(null);
@@ -9849,6 +9880,26 @@
     }
   };
 
+  $('recordEntries').onclick=async()=>{
+    if (readOnlyFile || info.recordBlocked) return;
+    await finishEdit();
+    if (editing || readOnlyFile || info.recordBlocked) return;
+    if (entryRecorder!==null) {
+      setEntryRecorder(null);
+      say('Stopped recording. Existing changes are still available in Review.');
+      scroller.focus();
+    } else $('recordDialog').showModal();
+  };
+  $('recordCancel').onclick=()=>$('recordDialog').close();
+  $('recordForm').onsubmit=event=>{
+    event.preventDefault();
+    if (!readOnlyFile && !info.recordBlocked) {
+      setEntryRecorder($('entryAuthor').value.trim());
+      say('Recording individual cell entries. Bulk edits and paste are not recorded.');
+    }
+    $('recordDialog').close();
+    scroller.focus();
+  };
   const reviewDialog = $('reviewDialog'), reviewChoice = $('reviewChoice');
   let visibleChanges = [];
   let reviewScope = null;

@@ -2079,6 +2079,24 @@ This handles fixed-size ranges of up to 100,000 cells from one local ODS
 up to 32 MiB. Use a destination without structural edits, merges, formulas
 or validations. Automatic updates, DDE and remote URL retrieval stay off.
 
+## Record cell entries
+
+In **Review → Record entries**, enter an optional author and choose
+**Start recording**. Enter a value in the grid or formula bar. Each
+supported replacement adds one review step, even if you change the same
+cell several times. Undo and redo move the value and its record together.
+Choose **Stop recording** to finish. Save as ODS to keep the history.
+Opening a workbook starts with recording off.
+
+Try this with 4 in A1 and `=A1*7` in B1. Start recording, then change A1
+to 8 and then 9. Undo restores 8 and the result 56. Redo returns 9 and 63.
+Save and reopen. In **Changes**, reject the latest step to see 8 again.
+
+This mode covers individual typed values and empty cells. It does not
+record paste, fill, formatting or structural edits. Stop recording to
+enter a formula, edit a validated cell or enter data across several sheets.
+Protected or unsupported change histories cannot be extended here.
+
 ## Review tracked cell changes
 
 > **Keep your original file.** Record each replacement before editing the same
@@ -2139,8 +2157,8 @@ Undo reverses the recording separately from the edit.
 
 This works with ordinary values and blanks on pending cells. Only the
 current replacement is recorded. Record each step before making another.
-Use OpenOffice to start recording in an untracked workbook, record formula
-changes or track structural edits.
+For successive typed values, [start recording](#record-cell-entries)
+before the first edit. Use OpenOffice for formula or structural history.
 
 ## Inputs on protected sheets
 

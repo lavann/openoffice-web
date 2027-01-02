@@ -163,6 +163,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="reviewLabel">
       <span class="tool-label" id="reviewLabel">Review</span>
+      <div class="tool-row"><button type="button" id="recordEntries" aria-haspopup="dialog" aria-pressed="false">Record entries…</button></div>
       <div class="tool-row"><button type="button" id="reviewChanges" hidden>Changes…</button></div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="scenarioLabel">
@@ -1232,6 +1233,17 @@
     <p role="status" id="areaStatus"></p>
     <footer><button type="button" id="areaCancel">Cancel</button>
       <button id="areaApply" class="primary" disabled>Read file and refresh</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="recordDialog" aria-labelledby="recordTitle">
+  <form id="recordForm">
+    <h2 id="recordTitle">Record cell entries</h2>
+    <p>Track individual values typed into the grid or formula bar. Undo restores the value and its review record together.</p>
+    <p>Bulk edits, paste, formatting and structural changes are not recorded. Stop recording to enter formulas, edit validated cells or edit several sheets together.</p>
+    <label>Author (optional) <input id="entryAuthor" maxlength="128" autocomplete="off"></label>
+    <p>Save as ODS to keep the history. Recording turns off when you open another workbook.</p>
+    <footer><button type="button" id="recordCancel">Cancel</button>
+      <button type="submit" class="primary" id="recordStart">Start recording</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="reviewDialog" aria-labelledby="reviewTitle">

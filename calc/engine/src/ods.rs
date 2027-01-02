@@ -266,6 +266,7 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
         }
     }
     if text.contains("<table:tracked-changes") {
+        loaded.wb.can_record_values=false;
         load_tracked_edits(text, &mut loaded.wb)?;
     }
     Ok(loaded)
@@ -281,9 +282,10 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
     let mut records: Vec<crate::workbook::TrackedEdit> = Vec::new();
     while let Some(event)=reader.next()? {
         match event {
-            Ev::Start{name:"table:tracked-changes",attrs,empty:false}=>{
+            Ev::Start{name:"table:tracked-changes",attrs,empty}=>{
                 if found || xml::attr(attrs,"table:protection-key").is_some(){return Ok(());}
                 found=true;
+                if empty {break;}
             }
             Ev::End{name:"table:tracked-changes"}=>break,
             Ev::Start{name:"table:cell-content-change",attrs,empty:false} if found=>{
@@ -367,11 +369,11 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
     // Include resolved records when allocating the next ID.
     wb.last_change_id=ids.iter().filter_map(|id|id.strip_prefix("ct")?.parse::<u32>().ok()).max().unwrap_or(0);
     wb.tracked_edits=records;
+    wb.can_record_values=found;
     Ok(())
 }
 
 fn append_review_step(wb:&Workbook,edit:&crate::workbook::TrackedEdit,out:&mut String)->Result<(),String>{
-    let parent=edit.preceding.and_then(|i|wb.tracked_edits.get(i)).ok_or("Missing earlier change.")?;
     out.push_str("<table:cell-content-change");
     attr("table:id",&edit.id,out);
     if let Some(accepted)=edit.accepted {
@@ -386,7 +388,10 @@ fn append_review_step(wb:&Workbook,edit:&crate::workbook::TrackedEdit,out:&mut S
     out.push_str("</dc:creator><dc:date>");
     xml::escape(&edit.date,out);
     out.push_str("</dc:date></office:change-info><table:previous");
-    attr("table:id",&parent.id,out);
+    if let Some(i)=edit.preceding {
+        let parent=wb.tracked_edits.get(i).ok_or("Missing earlier change.")?;
+        attr("table:id",&parent.id,out);
+    }
     out.push_str("><table:change-track-table-cell");
     match &edit.previous {
         None=>out.push_str("/>"),
@@ -404,9 +409,11 @@ fn append_review_step(wb:&Workbook,edit:&crate::workbook::TrackedEdit,out:&mut S
 }
 
 fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
+    check_pending_values(wb)?;
     let decisions:HashMap<_,_>=wb.tracked_edits.iter().filter(|e|!e.appended).filter_map(|e|e.accepted.map(|a|(e.id.as_str(),a))).collect();
     let mut added=wb.tracked_edits.iter().filter(|e|e.appended).peekable();
     if decisions.is_empty() && added.peek().is_none(){return Ok(xml);}
+    let existing=xml.contains("<table:tracked-changes");
     let mut output=String::new();
     let mut reader=Reader::new(&xml);
     let mut copied=0;
@@ -414,6 +421,23 @@ fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
     loop {
         let pos=reader.pos();
         match reader.next()? {
+            Some(Ev::Start{name:"office:spreadsheet",empty:false,..}) if !existing=>{
+                copied=reader.pos();
+                output.push_str(&xml[..copied]);
+                output.push_str("<table:tracked-changes>");
+                for edit in added.by_ref() {append_review_step(wb,edit,&mut output)?;}
+                output.push_str("</table:tracked-changes>");
+                break;
+            }
+            Some(Ev::Start{name:"table:tracked-changes",attrs,empty:true})=>{
+                output.push_str(&xml[..pos]);
+                start_tag("table:tracked-changes",attrs,&|_|false,&mut output);
+                output.push('>');
+                for edit in added.by_ref() {append_review_step(wb,edit,&mut output)?;}
+                output.push_str("</table:tracked-changes>");
+                copied=reader.pos();
+                break;
+            }
             Some(Ev::Start{name:"table:cell-content-change",attrs,empty:false})=>{
                 let id=xml::attr(attrs,"table:id").unwrap_or_default();
                 if let Some(&accept)=decisions.get(id.as_ref()) {
@@ -4319,7 +4343,7 @@ pub fn try_save(wb: &Workbook) -> Result<Vec<u8>,String> {
 }
 
 pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
-    let content = apply_widths(content_xml(wb), wb)?;
+    let content = apply_widths(save_review(content_xml(wb),wb)?, wb)?;
     let content = apply_row_layout(content, "", wb)?;
     let content = apply_print_titles(content,wb)?;
     let content = apply_page_breaks(content,"",wb)?;
@@ -9931,7 +9955,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
     save_package(wb, original, template, false)
 }
 
-fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_history: bool) -> Result<Vec<u8>, String> {
+fn check_pending_values(wb:&Workbook)->Result<(),String>{
     // A pending record stores the previous value. Its current value is the
     // sheet cell itself. Replacing it without a linked record rewrites history.
     for edit in wb.tracked_edits.iter().filter(|e| wb.reviewable(e)) {
@@ -9942,6 +9966,10 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
             return Err("A later edit affects a pending tracked change. Open Review → Changes to record the next value, or undo the later edit and resolve the pending change first. Your edits remain open.".into());
         }
     }
+    Ok(())
+}
+
+fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_history: bool) -> Result<Vec<u8>, String> {
     let moved = wb.structure_changed();
     if moved && wb.unreadable_formulas() > 0 {
         // Their references cannot be updated, so the saved file would calculate wrongly.
