@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Confirm one decision for the cells matching your review filters, then undo it as a group. | [Review matches](calc/README.md#review-matches) |
+| Calc | Include formula text when comparing a selection with a version or a local file. | [Compare formulas](calc/README.md#compare-formulas) |
+
+### 2 January 2027 · Decisions on matching cells
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Confirm one decision for the cells matching your review filters, then undo it as a group. | [#574](https://github.com/lavann/openoffice-web/pull/574) |
 
 ### 2 January 2027 · Review comments
 

@@ -79,7 +79,7 @@
   // Keep this a read list so new write commands do not become available by default.
   const viewCommands = new Set([
     'wb_info','wb_revision','wb_display_xml','wb_version_part','wb_current_copy','wb_input','wb_screen','wb_analysis_screen',
-    'wb_view_formulas','wb_chart_xml','wb_picture','wb_chart_preview','wb_navigation_notes',
+    'wb_view_formulas','wb_compare_formulas','wb_chart_xml','wb_picture','wb_chart_preview','wb_navigation_notes',
     'wb_formula_links','wb_error_links','wb_trace_levels','wb_opening_results',
     'wb_validation_formula','wb_style_formulas','wb_check_literal_members','wb_check_range_members',
     'wb_check_range_input','wb_check_literal_input','wb_check_custom','wb_check_numeric_comparison',
@@ -4881,7 +4881,7 @@
   $('recoveryClose').onclick=()=>recoveryDialog.close();
   recoveryDialog.onclose=()=>{ $('recoveryList').replaceChildren(); if (!editing && document.activeElement!==nameBox) scroller.focus(); };
 
-  // Compare calculated cell values in the current selection, never live
+  // Compare values and optional formula text in the selection, never live
   // references between documents. A separate engine owns the historic file.
   let stopComparison=null;
   async function compareVersion(bytes,title,current,xlsx=false) {
@@ -4890,6 +4890,7 @@
     const notice=$('versionsNote'), table=$('versionDiff');
     if (height*width>10000) throw new Error('Select up to 10,000 cells to compare.');
     if (info.sheets[owner].protected) throw new Error('Comparison is unavailable on a protected sheet.');
+    const include=$('compareFormulas').checked;
     const oldEngine=await connectEngine(workbookEngineBytes,()=>{});
     function close() {
       oldEngine.dispose?.();
@@ -4908,6 +4909,21 @@
       if (historic.sheets[index].protected) throw new Error('The other sheet is protected.');
       if (!current()) return;
       const [prior,now]=[new Map(),new Map()];
+      async function expressions(request,source) {
+        const result=new Map();
+        if (!include) return result;
+        const reply=await request('wb_compare_formulas',source,area.r1,area.c1,height,width);
+        if (reply.result<0) throw new Error(reply.text);
+        for (const line of reply.text.split('\n')) {
+          if (!line) continue;
+          const [r,c,formula]=line.split('\t');
+          result.set(Number(r)*MAX_COL+Number(c),JSON.parse(formula));
+        }
+        if (result.size!==reply.result) throw new Error('Formula details are incomplete. Try a smaller range.');
+        return result;
+      }
+      const [oldText,newText]=await Promise.all([expressions(oldCall,index),expressions(call,owner)]);
+      if (!current()) return;
       await Promise.all([
         screenCells(index,area.r1,area.c1,height,width,prior,true,oldCall),
         screenCells(owner,area.r1,area.c1,height,width,now,true)
@@ -4919,28 +4935,34 @@
       let count=0;
       for (let r=area.r1;r<=area.r2;r++) for (let c=area.c1;c<=area.c2;c++) {
         const key=r*MAX_COL+c, before=prior.get(key), after=now.get(key);
-        if (before?.kind===after?.kind && content(before)===content(after)) continue;
+        const oldFormula=oldText.get(key), newFormula=newText.get(key);
+        if (before?.kind===after?.kind && content(before)===content(after) && oldFormula===newFormula) continue;
         if (++count>200) continue;
         const row=body.insertRow(), address=document.createElement('th');
         address.scope='row';
         address.textContent=cellLabel(r,c);
         row.append(address);
-        for (const cell of [before,after]) {
+        for (const [cell,formula] of [[before,oldFormula],[after,newFormula]]) {
           const td=row.insertCell();
           td.textContent=content(cell);
           if (!cell) td.className='absent';
-          if (cell && content(before)===content(after)) {
+          if (cell && before?.kind!==after?.kind && content(before)===content(after)) {
             const kind={n:'number',b:'logical',t:'text',e:'error'}[cell.kind];
             td.append(' ('+kind+')');
+          }
+          if (include && (oldFormula!==undefined || newFormula!==undefined)) {
+            const expression=document.createElement('div');
+            expression.textContent=formula ?? (cell?'Constant':'No formula');
+            td.append(expression);
           }
         }
       }
       table.caption.textContent=name+' · '+cellLabel(area.r1,area.c1)+':'+cellLabel(area.r2,area.c2);
       $('versionBefore').textContent=title;
       table.hidden=!count;
-      notice.textContent=(count ? int(count)+(count===1?' difference':' differences') : 'No value differences')+
+      notice.textContent=(count ? int(count)+(count===1?' difference':' differences') : include?'No value or formula differences':'No value differences')+
         ' in '+int(width*height)+' cells.'+(count>200?' Showing the first 200.':'')+
-        ' Values only. Formulas and formatting are not compared.';
+        (include?' Values and formula text. Formatting is not compared.':' Values only. Formulas and formatting are not compared.');
     } finally {
       close();
     }
@@ -5064,7 +5086,18 @@
         if (current()) exclude.disabled=latest.disabled=choose.disabled=versionsList.disabled=open.disabled=download.disabled=compare.disabled=false;
       }
     };
-    $('compareAddress').textContent=info.sheets[sheet].name+' · '+nameBox.value+' · Values only';
+    const mode=$('compareFormulas');
+    mode.checked=false;
+    const updateMode=()=>{
+      $('compareAddress').textContent=info.sheets[sheet].name+' · '+nameBox.value+(mode.checked?' · Values and formulas':' · Values only');
+      $('versionDiff').hidden=true;
+    };
+    mode.onchange=()=>{
+      if (choose.disabled) {mode.checked=!mode.checked;return;}
+      updateMode();
+      notice.textContent='Compare again using this setting.';
+    };
+    updateMode();
     choose.disabled=true;
     choose.onclick=()=>picker.click();
     picker.onchange=async()=>{
@@ -5171,6 +5204,7 @@
     versionRequest++;
     stopComparison?.();
     $('otherVersionFile').onchange=$('compareFile').onclick=null;
+    $('compareFormulas').onchange=null;
     $('versionCurrent').onclick=$('versionExclude').onclick=null;
     $('storeVersionForm').onsubmit=null;
     $('storeVersionForm').reset();

@@ -3297,6 +3297,39 @@ fn one_line(s: &str, limit: usize) -> String {
     s.chars().take(limit).map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
 }
 
+/// Comparison needs the complete expression, including quoted tabs and
+/// newlines. Never use the shortened on-screen preview as a comparison key.
+#[no_mangle]
+pub extern "C" fn wb_compare_formulas(sheet:u32,row:u32,col:u32,rows:u32,cols:u32)->i32 {
+    let mut text=String::new();
+    let result=WB.with(|w| {
+        let wb=w.borrow();
+        let sh=wb.sheets.get(sheet as usize).ok_or("No such sheet.")?;
+        if sh.protected || rows==0 || cols==0 || rows.saturating_mul(cols)>10_000 {
+            return Err("Choose up to 10,000 cells on an unprotected sheet.".into());
+        }
+        if wb.unreadable_formulas()>0 {
+            return Err("A workbook contains unsupported formulas. Compare values only.".into());
+        }
+        let last=row.saturating_add(rows-1);
+        let mut count=0;
+        for c in col..col.saturating_add(cols).min(sh.cols.len() as u32) {
+            let (rs,cells)=sh.cols[c as usize].slice(row,last);
+            for (&r,cell) in rs.iter().zip(cells) {
+                if !matches!(cell,workbook::Cell::Formula(_)) {continue;}
+                count+=1;
+                text.push_str(&format!("{r}\t{c}\t"));
+                json_string(&wb.input_text(sheet as u16,r,c),&mut text);
+                text.push('\n');
+                if text.len()>8*1024*1024 {return Err("Too much formula text. Select a smaller range.".into());}
+            }
+        }
+        Ok(count)
+    });
+    if result.is_ok(){out(text.into_bytes());}
+    count_or_error(result)
+}
+
 /// Return formula text only for occupied formula cells in one visible pane.
 /// Keep ordinary result, style, chart and analysis reads on the value path.
 #[no_mangle]
