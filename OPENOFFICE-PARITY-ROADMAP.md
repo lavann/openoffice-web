@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Trace picture contours with a Sobel filter and invert the outline. | [Picture contours](calc/README.md#picture-contours) |
 | Calc | Suppress isolated speckles while retaining sharp picture boundaries. | [Remove noise](calc/README.md#remove-noise) |
 
 ### 2 January 2027 · Palette and detail controls
