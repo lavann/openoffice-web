@@ -2939,11 +2939,24 @@
     }
     for (const [owner,r,c,,,,title,description] of info.pictures || [])
       picture(owner,r,c,title,description);
+    for(const [index,tab] of info.sheets.entries()) {
+      if (!visibleTab(tab)) continue;
+      const drawings=worksheetShapes(index);
+      for(const [n,shape] of drawings.entries()) {
+        const kind=['Rectangle','Ellipse','Line','Line'][shape.kind];
+        const label=[kind,shape.title,shape.name!==shape.title?shape.name:'',tab.name,'Drawing '+(n+1)]
+          .filter(Boolean).join(' · ').replace(/\s+/g,' ');
+        items.push({category:'Drawings',label,source:index,drawingIndex:n});
+      }
+    }
     // Embedded objects may be charts or another document type. Resolve
     // only local chart XML and bound this optional work for large files.
     let missedCharts=false, objectsRead=0;
     for (const [owner,tab] of info.sheets.entries()) {
       if (!visibleTab(tab)) continue;
+      // Chart destinations launch an editor. Keep it out of read-only
+      // navigation, which only selects worksheets and cells.
+      if (readOnlyFile) {if (chartObjects(owner).length) missedCharts=true;continue;}
       for (const [index,object] of chartObjects(owner).entries()) {
         if (objectsRead++>=40) { missedCharts=true; break; }
         try {
@@ -3010,6 +3023,14 @@
       dialog.close();
       await activateSheet(item.source);
       if (version!==documentVersion || sheet!==item.source) return;
+      if (item.drawingIndex!==undefined) {
+        const drawing=worksheetShapes()[item.drawingIndex];
+        if (!drawing) return say('This drawing is no longer available.',true);
+        const [x,y]=drawing.geometry;
+        await jumpToName({source:sheet,r:rowAtOffset(y),c:columnAtOffset(x),width:1,height:1});
+        say('Navigated to '+item.label+'.');
+        return;
+      }
       if (item.chartPath) {
         const index=chartObjects(sheet).findIndex(object=>object.path===item.chartPath);
         if (index<0) return say('This chart is no longer available.',true);
@@ -4240,7 +4261,8 @@
     if (readOnlyFile) {
       const key=e.key.toLowerCase();
       const navigation=/^(arrow(up|down|left|right)|pageup|pagedown|tab|home|end|enter|escape|f6|f8|control|alt|meta|shift)$/.test(key);
-      const inspect=ctrl && !e.altKey && ['a','c','f','o','p','/','*',' '].includes(key);
+      const inspect=(ctrl && !e.altKey && ['a','c','f','o','p','/','*',' '].includes(key)) ||
+        (key==='f5' && !ctrl && !e.shiftKey && !e.altKey);
       if (!(navigation || inspect || (e.shiftKey && ['f5','f7',' '].includes(key)))) {
         e.preventDefault();
         return say(readOnlyNotice,true);
@@ -10944,13 +10966,13 @@
   }
 
   const shapeColour=n=>'#'+n.toString(16).padStart(6,'0');
-  function worksheetShapes() {
-    const positions=new Map((info.shapePositions || []).filter(([i])=>i===sheet).map(([,name,rect])=>[name,rect]));
-    const stored=(display?.sheets[sheet]?.shapes || []).map(item=>{
+  function worksheetShapes(owner=sheet) {
+    const positions=new Map((info.shapePositions || []).filter(([i])=>i===owner).map(([,name,rect])=>[name,rect]));
+    const stored=(display?.sheets[owner]?.shapes || []).map(item=>{
       const values=positions.get(item.name);
       return values ? {...item,geometry:values.map(n=>n*mmToPixel/100)} : item;
     });
-    return [...stored,...(info.drawings || []).filter(item=>item.owner===sheet)];
+    return [...stored,...(info.drawings || []).filter(item=>item.owner===owner)];
   }
   function paintShape(target,item,x,y,w,h) {
     target.save();

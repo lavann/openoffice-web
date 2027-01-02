@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SqTvKPNGnLRmSGzNX0EsfVUwKkn2K24zklL1jo6AOFM=' 'wasm-unsafe-eval'; style-src 'sha256-n6BF8AGxITGrEuQziKcEHsxnftXQh9k2it9LEYY9RuY='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-WAky5Rn98BTobDu0LpOtBP3HWzl7qpD9VcwthRrO2cM=' 'wasm-unsafe-eval'; style-src 'sha256-n6BF8AGxITGrEuQziKcEHsxnftXQh9k2it9LEYY9RuY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2732,7 +2732,7 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
   <form id="navForm">
     <h2 id="navTitle">Navigator</h2>
     <label for="navSearch">Search this workbook</label>
-    <input type="search" id="navSearch" placeholder="Sheet, name, comment or range" autocomplete="off">
+    <input type="search" id="navSearch" placeholder="Sheet, name, drawing, comment or range" autocomplete="off">
     <label for="navResults">Destinations</label>
     <select id="navResults" size="9"></select>
     <p role="status" id="navStatus"></p>
@@ -9883,11 +9883,24 @@ function calcPreviewPdf(container, options={}) {
     }
     for (const [owner,r,c,,,,title,description] of info.pictures || [])
       picture(owner,r,c,title,description);
+    for(const [index,tab] of info.sheets.entries()) {
+      if (!visibleTab(tab)) continue;
+      const drawings=worksheetShapes(index);
+      for(const [n,shape] of drawings.entries()) {
+        const kind=['Rectangle','Ellipse','Line','Line'][shape.kind];
+        const label=[kind,shape.title,shape.name!==shape.title?shape.name:'',tab.name,'Drawing '+(n+1)]
+          .filter(Boolean).join(' · ').replace(/\s+/g,' ');
+        items.push({category:'Drawings',label,source:index,drawingIndex:n});
+      }
+    }
     // Embedded objects may be charts or another document type. Resolve
     // only local chart XML and bound this optional work for large files.
     let missedCharts=false, objectsRead=0;
     for (const [owner,tab] of info.sheets.entries()) {
       if (!visibleTab(tab)) continue;
+      // Chart destinations launch an editor. Keep it out of read-only
+      // navigation, which only selects worksheets and cells.
+      if (readOnlyFile) {if (chartObjects(owner).length) missedCharts=true;continue;}
       for (const [index,object] of chartObjects(owner).entries()) {
         if (objectsRead++>=40) { missedCharts=true; break; }
         try {
@@ -9954,6 +9967,14 @@ function calcPreviewPdf(container, options={}) {
       dialog.close();
       await activateSheet(item.source);
       if (version!==documentVersion || sheet!==item.source) return;
+      if (item.drawingIndex!==undefined) {
+        const drawing=worksheetShapes()[item.drawingIndex];
+        if (!drawing) return say('This drawing is no longer available.',true);
+        const [x,y]=drawing.geometry;
+        await jumpToName({source:sheet,r:rowAtOffset(y),c:columnAtOffset(x),width:1,height:1});
+        say('Navigated to '+item.label+'.');
+        return;
+      }
       if (item.chartPath) {
         const index=chartObjects(sheet).findIndex(object=>object.path===item.chartPath);
         if (index<0) return say('This chart is no longer available.',true);
@@ -11184,7 +11205,8 @@ function calcPreviewPdf(container, options={}) {
     if (readOnlyFile) {
       const key=e.key.toLowerCase();
       const navigation=/^(arrow(up|down|left|right)|pageup|pagedown|tab|home|end|enter|escape|f6|f8|control|alt|meta|shift)$/.test(key);
-      const inspect=ctrl && !e.altKey && ['a','c','f','o','p','/','*',' '].includes(key);
+      const inspect=(ctrl && !e.altKey && ['a','c','f','o','p','/','*',' '].includes(key)) ||
+        (key==='f5' && !ctrl && !e.shiftKey && !e.altKey);
       if (!(navigation || inspect || (e.shiftKey && ['f5','f7',' '].includes(key)))) {
         e.preventDefault();
         return say(readOnlyNotice,true);
@@ -17888,13 +17910,13 @@ function calcPreviewPdf(container, options={}) {
   }
 
   const shapeColour=n=>'#'+n.toString(16).padStart(6,'0');
-  function worksheetShapes() {
-    const positions=new Map((info.shapePositions || []).filter(([i])=>i===sheet).map(([,name,rect])=>[name,rect]));
-    const stored=(display?.sheets[sheet]?.shapes || []).map(item=>{
+  function worksheetShapes(owner=sheet) {
+    const positions=new Map((info.shapePositions || []).filter(([i])=>i===owner).map(([,name,rect])=>[name,rect]));
+    const stored=(display?.sheets[owner]?.shapes || []).map(item=>{
       const values=positions.get(item.name);
       return values ? {...item,geometry:values.map(n=>n*mmToPixel/100)} : item;
     });
-    return [...stored,...(info.drawings || []).filter(item=>item.owner===sheet)];
+    return [...stored,...(info.drawings || []).filter(item=>item.owner===owner)];
   }
   function paintShape(target,item,x,y,w,h) {
     target.save();
