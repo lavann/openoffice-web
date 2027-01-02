@@ -21,14 +21,14 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Templates, accessible values and clipboard controls
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Press Escape or use the Clipboard controls to cancel a pending move or copy. | [Cancel a transfer](calc/README.md#cancel-a-transfer) |
-| Calc | Download a workbook from an edited template without changing the template’s Save destination. | [Template copies](calc/README.md#create-and-use-a-spreadsheet-template) |
-| Calc | Read the saved number format alongside the cell result in the accessible grid and Cell details. | [Formatted values](calc/README.md#formatted-values) |
-| Calc | Open an OTS for editing and save a revised template while ordinary Open still creates an ODS working copy. | [Edit templates](calc/README.md#create-and-use-a-spreadsheet-template) |
+| Calc | Press Escape or use the Clipboard controls to cancel a pending move or copy. | [#666](https://github.com/lavann/openoffice-web/pull/666) |
+| Calc | Download a workbook from an edited template without changing the template’s Save destination. | [#665](https://github.com/lavann/openoffice-web/pull/665) |
+| Calc | Read the saved number format alongside the cell result in the accessible grid and Cell details. | [#664](https://github.com/lavann/openoffice-web/pull/664) |
+| Calc | Open an OTS for editing and save a revised template while ordinary Open still creates an ODS working copy. | [#663](https://github.com/lavann/openoffice-web/pull/663) |
 
 ### 2 January 2027 · What-if model calculations
 
