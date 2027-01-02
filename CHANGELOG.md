@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Record next change](calc/README.md#record-the-next-change) can link supported formula replacements to pending cells.
 - [Recording status](calc/README.md#recording-status) shows the author and lets you stop recording.
 - [Record validated values](calc/README.md#record-validated-values) with a separate decision on warnings.
 - [Record Paste Special](calc/README.md#record-paste-special) for values, links and arithmetic.

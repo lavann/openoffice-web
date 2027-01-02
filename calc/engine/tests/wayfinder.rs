@@ -5371,6 +5371,34 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn manual_review_link_recalculates_a_previous_formula_off_sheet() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T05:22:00";
+    set(&mut wb,"A1","4");
+    set(&mut wb,"B1","6");
+    set(&mut wb,"C1","=B1+1");
+    wb.record_value(0,0,1,"=A1*3","First",stamp).unwrap();
+    set(&mut wb,"B1","=A1*5");
+    set(&mut wb,"A1","7");
+    wb.record_link(0,"Second",stamp).unwrap();
+    assert_eq!(show(&wb,"C1"),"36");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"36");
+    assert!(ods::try_save(&wb).is_err());
+    wb.redo().unwrap();
+    let mut back=ods::load(&ods::try_save(&wb).unwrap()).unwrap().wb;
+    back.review_edit(1,false).unwrap();
+    assert_eq!(show(&back,"C1"),"22");
+    back.review_edit(0,false).unwrap();
+    assert_eq!(show(&back,"C1"),"7");
+    let mut volatile=Workbook::new();
+    volatile.record_value(0,0,0,"=RAND()","First",stamp).unwrap();
+    set(&mut volatile,"A1","8");
+    assert!(volatile.record_link(0,"Second",stamp).is_err());
+    assert_eq!(show(&volatile,"A1"),"8");
+}
+
+#[test]
 fn recorded_entry_requires_valid_input_and_exact_confirmation() {
     calc_engine::wb_new();
     let rule="cell-content-is-whole-number() and cell-content-is-between(1,10)";
