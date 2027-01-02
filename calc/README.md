@@ -1518,6 +1518,18 @@ transparent image remains in the picture list so you can restore it.
 These settings affect display only and keep the original image file.
 Rendered appearance can differ between applications.
 
+### Crop a picture
+
+Choose **Crop** in the image editor. Enter the amount to hide on each
+side in millimetres. The remaining region fills the same frame. Set the
+margins to zero with **Reset crop** to restore the full picture, even
+after saving and reopening the ODS. The original picture remains in the
+file. Cropping never removes sensitive content.
+
+The browser preview assumes 96 pixels per inch. Physical dimensions in
+the embedded file may change the visible region in another application.
+Negative margins and rotated frames are outside this preview.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

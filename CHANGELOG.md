@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Crop an embedded picture](calc/README.md#crop-a-picture) and restore the full original after saving.
 - [Picture mode and transparency](calc/README.md#picture-mode-and-transparency) stay adjustable after reopening.
 - [Picture colours](calc/README.md#picture-colours) keep the original file and save six adjustable ODS settings.
 - [Picture relief](calc/README.md#picture-relief) with a choice of light direction.

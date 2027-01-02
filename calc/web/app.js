@@ -974,6 +974,7 @@
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
     info.tones=new Map(info.pictureTones || []);
+    info.crops=new Map(info.pictureCrops || []);
     display?.catalog.syncNamed(info.styleDefinitions);
     info.hasCustomValidation=Object.values(info.validations || {}).some(v=>!v?.original && (Array.isArray(v)?v[0]:v).startsWith('is-true-formula('));
     info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
@@ -10940,7 +10941,10 @@
     const y=rr.edge+rowOffset(r)-rowOffset(rr.begin)+f.y;
     if (x>=cc.limit || y>=rr.limit || x+f.width<=cc.edge || y+f.height<=rr.edge) return;
     const entry=pictureCache.get(picture.path);
-    if (entry?.bitmap) ctx.drawImage(entry.bitmap,x,y,f.width,f.height);
+    if (entry?.bitmap) {
+      const source=cropBox(entry.bitmap,pictureCrop(picture));
+      if (source) ctx.drawImage(entry.bitmap,...source,x,y,f.width,f.height);
+    }
     if (entry) return;
     const state={};
     pictureCache.set(picture.path,state);
@@ -10963,6 +10967,13 @@
       } else state.bitmap=bitmap;
       requestDraw();
     }).catch(()=>{ /* Keep unsupported pictures untouched in the package. */ });
+  }
+
+  const pictureCrop=pic=>info.crops?.get(pic.path) || pic.crop || [0,0,0,0];
+  function cropBox(bitmap,values) {
+    const [top,right,bottom,left]=values.map(v=>v*mmToPixel/100);
+    const width=bitmap.width-left-right,height=bitmap.height-top-bottom;
+    return width>=1 && height>=1?[left,top,width,height]:null;
   }
 
   const defaultTone=[0,0,0,0,0,100,0,0];
@@ -10994,6 +11005,7 @@
   }
 
   const pictureOptions={
+    crop:{help:'Hide margins while keeping the full image in your file. This is not redaction. The preview assumes 96 pixels per inch.'},
     tone:{help:'Choose a display mode. Transparency runs from 0% (opaque) to 100% (invisible). Set brightness, contrast and channels from −100% to 100%, and gamma from 10% to 1,000%.'},
     relief:{label:'Light direction (degrees)',min:0,max:359,initial:315,full:true,
       help:'Set the angle clockwise from the right. Use 0° for right, 90° for below, 180° for left or 270° for above.'},
@@ -11219,21 +11231,31 @@
     const toneInputs=['Light','Contrast','Red','Green','Blue','Gamma','Mode','Transparency'].map(id=>$('tone'+id));
     const readTone=()=>toneInputs.map(input=>Number(input.value));
     const showTone=values=>toneInputs.forEach((input,i)=>input.value=values[i]);
+    const cropInputs=['Top','Right','Bottom','Left'].map(n=>$('crop'+n));
+    const readCrop=()=>cropInputs.map(input=>Math.round(input.valueAsNumber*100));
+    const showCrop=values=>cropInputs.forEach((input,i)=>input.value=values[i]/100);
     const draw=(canvas,mode)=>{
       const scale=canvas ? Math.min(1,240/bitmap.width,168/bitmap.height) : 1;
       const out=canvas || document.createElement('canvas');
       out.width=Math.max(1,Math.round(bitmap.width*scale));
       out.height=Math.max(1,Math.round(bitmap.height*scale));
       const ctx=out.getContext('2d');
-      if (canvas && scale<1 && mode && (pictureOptions[mode].tiles || pictureOptions[mode].full)) {
+      const crop=mode==='crop'?readCrop():pictureCrop(pictures[choice.selectedIndex]);
+      const source=canvas ? cropBox(bitmap,crop) : [0,0,bitmap.width,bitmap.height];
+      if (!source) {
+        if (mode) throw new Error('Leave at least one pixel of width and height.');
+        return out;
+      }
+      const filter=mode && mode!=='tone' && mode!=='crop';
+      if (canvas && filter && (crop.some(Boolean) || (scale<1 && (pictureOptions[mode].tiles || pictureOptions[mode].full)))) {
         const full=draw(null,mode);
-        ctx.drawImage(full,0,0,out.width,out.height);
+        ctx.drawImage(full,...source,0,0,out.width,out.height);
         full.width=full.height=1;
         renderTone(ctx,pictureTone(pictures[choice.selectedIndex]));
         return out;
       }
-      ctx.drawImage(bitmap,0,0,out.width,out.height);
-      if (mode && mode!=='tone') {
+      ctx.drawImage(bitmap,...source,0,0,out.width,out.height);
+      if (filter) {
         const image=ctx.getImageData(0,0,out.width,out.height);
         pictureEffect(image.data,mode,$('effectAmount').valueAsNumber,$('effectFlip').checked,out.width,out.height);
         ctx.putImageData(image,0,0);
@@ -11245,7 +11267,7 @@
       apply.disabled=true;
       if (!bitmap || busy) return;
       try {
-        if (!form.checkValidity()) throw new Error('Enter a whole number within the allowed range.');
+        if (!form.checkValidity()) throw new Error('Check the range and precision of each setting.');
         draw($('filterPreview'),effect.value);
         error.textContent='';
         apply.disabled=false;
@@ -11271,6 +11293,7 @@
         }
         bitmap=decoded;
         showTone(pictureTone(pictures[choice.selectedIndex]));
+        showCrop(pictureCrop(pictures[choice.selectedIndex]));
         draw($('filterOriginal'));
         preview();
       } catch(e) {if (valid(g)) error.textContent=e.message;}
@@ -11280,7 +11303,8 @@
       const config=pictureOptions[effect.value],amount=$('effectAmount');
       $('pictureEffectHelp').textContent=config.help;
       $('toneFields').hidden=$('toneFields').disabled=effect.value!=='tone';
-      $('filterImageNote').hidden=effect.value==='tone';
+      $('cropFields').hidden=$('cropFields').disabled=effect.value!=='crop';
+      $('filterImageNote').hidden=effect.value==='tone' || effect.value==='crop';
       $('pictureSettings').hidden=!config.label;
       $('effectHeightLabel').hidden=$('effectHeight').disabled=!config.tiles;
       $('effectHeight').value=8;
@@ -11296,6 +11320,8 @@
     };
     $('effectHeight').oninput=$('effectAmount').oninput=$('effectFlip').onchange=preview;
     $('toneFields').oninput=preview;
+    $('cropFields').oninput=preview;
+    $('cropReset').onclick=()=>{showCrop([0,0,0,0]);preview();};
     $('toneReset').onclick=()=>{showTone(defaultTone);preview();};
     effect.onchange();
     $('filterImageCancel').onclick=()=>dialog.close();
@@ -11306,6 +11332,7 @@
       form.onsubmit=choice.onchange=effect.onchange=null;
       $('effectHeight').oninput=$('effectAmount').oninput=$('effectFlip').onchange=null;
       $('toneFields').oninput=$('toneReset').onclick=null;
+      $('cropFields').oninput=$('cropReset').onclick=null;
       if (version===documentVersion && !editing &&
           [document.body,$('pictureFilter')].includes(document.activeElement)) scroller.focus();
     };
@@ -11316,16 +11343,19 @@
       busy=choice.disabled=effect.disabled=apply.disabled=true;
       $('effectHeight').readOnly=$('effectAmount').readOnly=$('effectFlip').disabled=true;
       try {
-        if (effect.value==='tone') {
-          const values=readTone();
-          $('toneFields').disabled=true;
-          const reply=await send('wb_picture_tone',enc.encode(path+'\0'+values.join(',')),owner);
+        if (effect.value==='tone' || effect.value==='crop') {
+          const cropping=effect.value==='crop';
+          const values=cropping?readCrop():readTone();
+          if (cropping && !cropBox(bitmap,values)) throw new Error('Leave at least one pixel of width and height.');
+          $('toneFields').disabled=$('cropFields').disabled=true;
+          const reply=cropping?await send('wb_picture_crop',enc.encode(path),owner,...values)
+            :await send('wb_picture_tone',enc.encode(path+'\0'+values.join(',')),owner);
           if (reply.result<0) throw new Error(reply.text);
           if (version!==documentVersion || owner!==sheet) return;
           await refresh();
           if (!valid(g)) return;
           dialog.close();
-          say('Adjusted picture colours.');
+          say(cropping?'Cropped picture.':'Adjusted picture colours.');
           return;
         }
         const output=draw(null,effect.value);
@@ -11343,6 +11373,7 @@
       } catch(e) {if(valid(g)) error.textContent=e.message;}
       finally {if (valid(g)) {
         $('toneFields').disabled=effect.value!=='tone';
+        $('cropFields').disabled=effect.value!=='crop';
         busy=choice.disabled=effect.disabled=apply.disabled=false;
         $('effectHeight').readOnly=$('effectAmount').readOnly=$('effectFlip').disabled=false;
       }}

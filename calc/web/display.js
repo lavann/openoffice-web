@@ -68,6 +68,11 @@ const CalcDisplay = (() => {
       if (graphic && attr(graphic,'draw','color-mode')) {
         props.pictureMode=['standard','greyscale','mono','watermark'].indexOf(attr(graphic,'draw','color-mode'));
       }
+      const clip=attr(graphic,'fo','clip').trim().match(/^rect\((.*)\)$/);
+      if (clip) {
+        const crop=clip[1].trim().split(/\s*,\s*|\s+/).map(v=>v==='auto'||v==='0'?0:measure(v));
+        if (crop.length===4 && crop.every(Number.isFinite)) props.crop=crop.map(v=>Math.round(v*2540/96));
+      }
       if (graphic) for(const key of ['luminance','contrast','red','green','blue','gamma','image-opacity']) {
         const value=attr(graphic,'draw',key);
         if (/^-?\d+(?:\.\d+)?%$/.test(value)) props[key]=parseFloat(value);
@@ -445,6 +450,7 @@ const CalcDisplay = (() => {
           const graphic=resolve('graphic',image.graphicStyle);
           image.tone=['luminance','contrast','red','green','blue','gamma'].map((name,i)=>graphic[name]??(i===5?100:0));
           image.tone.push(graphic.pictureMode??0,100-(graphic['image-opacity']??100));
+          image.crop=graphic.crop;
         }
         const master=resolve('table',attr(node,'table','style-name')).masterPage || 'Default';
         data.pageBands=bands.get(master);

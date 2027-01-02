@@ -1408,6 +1408,7 @@
     <label>Effect <select id="pictureEffect">
       <option value="invert">Invert colours</option>
       <option value="tone">Adjust colours</option>
+      <option value="crop">Crop</option>
       <option value="solar">Solarization</option>
       <option value="sepia">Aging (sepia)</option>
       <option value="mosaic">Mosaic</option>
@@ -1419,6 +1420,14 @@
       <option value="sobel">Contours (Sobel)</option>
       <option value="relief">Relief</option>
     </select></label>
+    <fieldset id="cropFields" hidden disabled>
+      <legend>Crop margins (mm)</legend>
+      <label>Left <input id="cropLeft" type="number" min="0" max="1000" step="0.01" required></label>
+      <label>Right <input id="cropRight" type="number" min="0" max="1000" step="0.01" required></label>
+      <label>Top <input id="cropTop" type="number" min="0" max="1000" step="0.01" required></label>
+      <label>Bottom <input id="cropBottom" type="number" min="0" max="1000" step="0.01" required></label>
+      <button id="cropReset" type="button">Reset crop</button>
+    </fieldset>
     <fieldset id="toneFields" hidden disabled>
       <legend>Picture colours (%)</legend>
       <label>Display mode <select id="toneMode" required>

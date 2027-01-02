@@ -1322,6 +1322,7 @@ enum Step {
     Picture { key:u64, previous:Option<Picture> },
     Raster { path:String, previous:Option<Rc<[u8]>> },
     PictureTone { path:String, previous:Option<[i32;8]> },
+    PictureCrop { path:String, previous:Option<[u32;4]> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { decisions: Vec<(usize, Option<bool>)>, changes: Vec<Change> },
     ChangeComment { index: usize, before: Option<String> },
@@ -1692,6 +1693,7 @@ pub struct Workbook {
     pub pictures: BTreeMap<u64,Picture>,
     pub(crate) raster_edits: BTreeMap<String,Rc<[u8]>>,
     pub(crate) picture_tones: BTreeMap<String,[i32;8]>,
+    pub(crate) picture_crops: BTreeMap<String,[u32;4]>,
     pub frame_edits: BTreeMap<(u16,String),[u32;4]>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub column_visibility: FxMap<(u16,u32),bool>,
@@ -1855,6 +1857,7 @@ impl Workbook {
             pictures: BTreeMap::new(),
             raster_edits: BTreeMap::new(),
             picture_tones: BTreeMap::new(),
+            picture_crops: BTreeMap::new(),
             frame_edits: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
             column_visibility: FxMap::default(),
@@ -5719,6 +5722,30 @@ impl Workbook {
         Ok(0)
     }
 
+    // Crop values use the ODF order top, right, bottom, left. Store
+    // hundredths of a millimetre, independently of display zoom.
+    pub fn set_picture_crop(&mut self,sheet:u16,path:&str,crop:[u32;4],source:Option<&crate::ods::Original>)->Result<usize,String>{
+        self.check_editable(sheet,0,0)?;
+        if !path.starts_with("Pictures/") || path[9..].contains(['/',':','\\','\0']) ||
+            crop.iter().any(|v|*v>100_000){return Err("Invalid picture or crop dimensions.".into());}
+        self.check_picture_source(sheet,path,source)?;
+        if self.picture_crops.get(path)==Some(&crop){return Ok(0);}
+        let previous=self.picture_crops.insert(path.to_string(),crop);
+        self.undo.push(Step::PictureCrop{path:path.to_string(),previous});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
+        self.redo.clear();
+        Ok(0)
+    }
+
+    fn check_picture_source(&self,sheet:u16,path:&str,source:Option<&crate::ods::Original>)->Result<(),String>{
+        if let Some((&key,_))=self.pictures.iter().find(|(_,p)|p.path==path) {
+            if key>>32!=sheet as u64 {return Err("The picture is on another sheet.".into());}
+        } else {
+            crate::ods::unique_picture(source.ok_or("No such picture.")?,sheet,path)?;
+        }
+        Ok(())
+    }
+
     /// Keep a frame's colour settings independent of the bitmap.
     pub fn set_picture_tone(&mut self,sheet:u16,path:&str,values:[i32;6],source:Option<&crate::ods::Original>)->Result<usize,String>{
         let mut next=self.picture_tones.get(path).copied().unwrap_or([0,0,0,0,0,100,-1,-1]);
@@ -5735,11 +5762,7 @@ impl Workbook {
             values[..5].iter().any(|v|!(-100..=100).contains(v)) || !(10..=1000).contains(&values[5]) {
             return Err("Check the image name, colour percentages and gamma.".into());
         }
-        if let Some((&key,_))=self.pictures.iter().find(|(_,p)|p.path==path) {
-            if key>>32!=sheet as u64 {return Err("The picture is on another sheet.".into());}
-        } else {
-            crate::ods::unique_picture(source.ok_or("No such picture.")?,sheet,path)?;
-        }
+        self.check_picture_source(sheet,path,source)?;
         if self.picture_tones.get(path)==Some(&values){return Ok(0);}
         let previous=self.picture_tones.insert(path.to_string(),values);
         self.undo.push(Step::PictureTone{path:path.to_string(),previous});
@@ -6250,6 +6273,13 @@ impl Workbook {
                     None=>self.pictures.remove(&key),
                 };
                 (Step::Picture {key,previous:current},0)
+            }
+            Step::PictureCrop{path,previous}=>{
+                let current=match previous {
+                    Some(values)=>self.picture_crops.insert(path.clone(),values),
+                    None=>self.picture_crops.remove(&path),
+                };
+                (Step::PictureCrop{path,previous:current},0)
             }
             Step::PictureTone {path,previous} => {
                 let current=match previous {
