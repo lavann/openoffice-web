@@ -10953,6 +10953,8 @@
   }
 
   const pictureOptions={
+    poster:{label:'Maximum colours',min:2,max:256,initial:16,full:true,
+      help:'Reduce similar colours to a smaller palette. The original image determines the colours.'},
     mosaic:{label:'Tile width (pixels)',min:1,max:1024,initial:8,tiles:true,
       help:'Set each tile size in original image pixels. Transparent areas stay transparent.'},
     sepia:{label:'Aging (%)',min:0,max:100,initial:50,
@@ -10961,8 +10963,55 @@
     solar:{label:'Threshold (%)',min:0,max:100,initial:50,flip:true,
       help:'Reverse pixels brighter than the threshold. Invert the result to reverse darker pixels instead.'},
   };
+  // Limit the working histogram to 32,768 entries even on a large photo.
+  function picturePalette(data,limit) {
+    const bins=new Array(32768), occupied=[];
+    const key=i=>((data[i]>>3)<<10)|((data[i+1]>>3)<<5)|(data[i+2]>>3);
+    for (let i=0;i<data.length;i+=4) {
+      const alpha=data[i+3];
+      if (!alpha) continue;
+      const id=key(i);
+      if (!bins[id]) {bins[id]=[0,0,0,0]; occupied.push(bins[id]);}
+      const point=bins[id];
+      for (let c=0;c<3;c++) point[c]+=data[i+c]*alpha;
+      point[3]+=alpha;
+    }
+    if (!occupied.length) return;
+    for (const p of occupied) for (let c=0;c<3;c++) p[c]/=p[3];
+    function box(points) {
+      const min=[255,255,255],max=[0,0,0];
+      let weight=0;
+      for(const p of points) {
+        weight+=p[3];
+        for(let c=0;c<3;c++) {min[c]=Math.min(min[c],p[c]);max[c]=Math.max(max[c],p[c]);}
+      }
+      const ranges=max.map((v,c)=>v-min[c]), spread=Math.max(...ranges);
+      return {points,weight,channel:ranges.indexOf(spread),score:weight*spread};
+    }
+    const groups=[box(occupied)];
+    while (groups.length<limit) {
+      const part=groups.reduce((a,b)=>a.score>=b.score?a:b);
+      if (!part.score) break;
+      const {points,channel,weight}=part;
+      points.sort((a,b)=>a[channel]-b[channel]);
+      let cut=0,total=0;
+      while (cut<points.length-1 && total<weight/2) total+=points[cut++][3];
+      groups.splice(groups.indexOf(part),1,box(points.slice(0,cut)),box(points.slice(cut)));
+    }
+    for (const {points,weight} of groups) for (let c=0;c<3;c++) {
+      let sum=0;
+      for (const p of points) sum+=p[c]*p[3];
+      for (const p of points) p[c]=Math.round(sum/weight);
+    }
+    for (let i=0;i<data.length;i+=4) if (data[i+3]) {
+      const color=bins[key(i)];
+      for (let c=0;c<3;c++) data[i+c]=color[c];
+    }
+  }
+
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
+    if (mode==='poster') return picturePalette(pixels,amount);
     if (mode==='mosaic') {
       const tileHeight=$('effectHeight').valueAsNumber;
       if (!(amount>=1 && tileHeight>=1)) throw new Error('Enter positive tile dimensions.');
@@ -11026,7 +11075,7 @@
       out.width=Math.max(1,Math.round(bitmap.width*scale));
       out.height=Math.max(1,Math.round(bitmap.height*scale));
       const ctx=out.getContext('2d');
-      if (canvas && scale<1 && mode && pictureOptions[mode].tiles) {
+      if (canvas && scale<1 && mode && (pictureOptions[mode].tiles || pictureOptions[mode].full)) {
         const full=draw(null,mode);
         ctx.drawImage(full,0,0,out.width,out.height);
         full.width=full.height=1;

@@ -1451,6 +1451,13 @@ Choose **Mosaic** and enter tile width and height in pixels, from 1 to
 picture. The last tile in a row or column can be smaller. Transparency
 stays in place. Mosaic is a visual effect and is unsuitable for redaction.
 
+### Posterize
+
+Choose **Posterize** and set a maximum of 2 to 256 colours. The preview
+uses a palette derived from the full picture. Very similar colours may
+share an entry. A JPEG can acquire additional colours when recompressed.
+Use a PNG if the exact palette matters.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one
