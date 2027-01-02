@@ -6112,6 +6112,14 @@
       }
       const titles=printTitlesFor(owner,changes);
       const page=sheetPageSetup(owner);
+      if ($('excelBands').checked) {
+        const bands=sheetBands(owner);
+        if (bands===null) throw new Error('Unsupported printed fields on '+info.sheets[owner].name+'. Clear Include printed headers and footers to continue.');
+        bands?.forEach((text,i)=>{
+          if (/[\u0000-\u001f]/.test(text)) throw new Error('Use one line in each header and footer area.');
+          if (text) lines.push(['H',owner,i,text].join(','));
+        });
+      }
       if (page?.supported) {
         lines.push(['S',owner,['a4','letter','legal'].indexOf(page.paper),Number(page.landscape),
           ...page.margins.map(n=>Math.round(n*10)),page.scale,Number(page.across),...page.fitAxes].join(','));
@@ -6163,6 +6171,7 @@
     await finishEdit();
     $('excelValues').checked = false;
     $('excelNotes').checked = false;
+    $('excelBands').checked = false;
     $('excelValidation').checked = false;
     $('excelStatus').textContent = info.sheets[0]?.hiddenTab ?
       'This copy marks the first sheet as hidden. OpenOffice 4.1.17 may show it when opening the Excel file. Use ODS to keep it hidden in OpenOffice.' : '';

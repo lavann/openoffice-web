@@ -221,6 +221,20 @@ Leave a box empty to keep that direction automatic. Each limit can
 be 1–1,000 pages. A single maximum for the entire sheet cannot be
 expressed as separate limits and reverts to 100% in an Excel copy.
 
+## Excel headers and footers
+
+Use **Print → Headers and footers** to edit the left, centre and right
+areas. Select **Include printed headers and footers** for each Excel
+copy that needs them. Check the content on hidden sheets before sharing.
+Plain text, sheet names, page numbers and total pages transfer. Keep
+each line within 255 characters including Excel field and position codes.
+If a line is too long, shorten it or leave this option off.
+
+Different first or even pages, font and picture codes, printer offsets,
+multiline text and other fields are outside this conversion. Check the
+original before converting complex printed layouts. Header and footer
+distances are estimated from the page margins.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns
