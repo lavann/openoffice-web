@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Remove a workbook link and leave its display text in the cell. | [Workbook links](calc/README.md#workbook-links) |
 | Calc | Follow the selected cell’s internal link from the formula bar. | [Workbook links](calc/README.md#workbook-links) |
 | Calc | Insert, edit and follow links to visible cells and ranges in the same workbook. | [Workbook links](calc/README.md#workbook-links) |
 

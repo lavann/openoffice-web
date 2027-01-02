@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-8eAHZWbViVL9UEEVfH2FqOrLc61OjDkjci7buXhgqlQ=' 'wasm-unsafe-eval'; style-src 'sha256-sRr6j65Wq7vhSvaSmWS/M/bRuUI0DIiL/4GBmIHQ150='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-r6MbP8JabsJ5LJS2Oen+I2qgJQbF4gjDsa9m3poRRR4=' 'wasm-unsafe-eval'; style-src 'sha256-sRr6j65Wq7vhSvaSmWS/M/bRuUI0DIiL/4GBmIHQ150='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2561,6 +2561,7 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
     <p class="form-error" role="alert" id="linkIssue"></p>
     <footer>
       <button id="linkCancel" type="button">Cancel</button>
+      <button id="linkRemove" type="button" hidden>Keep text only</button>
       <button id="linkGo" type="button">Go to destination</button>
       <button id="linkSave" class="primary" type="submit">Insert link</button>
     </footer>
@@ -17193,6 +17194,17 @@ function calcPreviewPdf(container, options={}) {
     issue.textContent='';
     $('linkForm').oninput=()=>{issue.textContent='';};
     $('linkCancel').onclick=()=>dialog.close();
+    const remove=$('linkRemove');
+    remove.hidden=!editable || !link;
+    remove.onclick=async()=>{
+      if(!current() || !editable || !link)return;
+      const label=(link[2]??('#'+link[1])).replaceAll('""','"');
+      dialog.close();
+      // Preserve strings that the input parser would otherwise recognise
+      // as a number, date or formula.
+      startEdit(label?"'"+label:'',false);
+      await finishEdit();
+    };
     $('linkGo').onclick=async()=>{
       if(!current())return;
       try{
