@@ -21,11 +21,11 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Rejecting linked changes
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Reject every pending step in matching cells, with confirmation and one undo. | [Reject all steps](calc/README.md#reject-all-steps) |
+| Calc | Reject every pending step in matching cells, with confirmation and one undo. | [#597](https://github.com/lavann/openoffice-web/pull/597) |
 
 ### 2 January 2027 · Finding and resolving unrecorded edits
 
