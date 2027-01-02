@@ -2091,6 +2091,12 @@ or date. Enter several terms to match all of them, such as `Sheet1 A1`.
 The search ignores case. It matches parts of words and addresses, so
 check the selected cell before deciding. Clear the search to see all
 pending cells. Search terms stay in the dialog.
+
+For an exact range, select a cell or a rectangle before opening Changes.
+Check **Only** beside the sheet name and address. This limits review to
+that rectangle on the active sheet, even with other sheets marked.
+The selection filter and search work together.
+
 **Accept** keeps the current entry. **Reject** restores the previous
 value and recalculates dependent cells. Each decision can be undone
 or redone and is saved with the original ODS change record.

@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Review pending changes within the selected cells on the active sheet. | [Review a selection](calc/README.md#review-tracked-cell-changes) |
 | Calc | Narrow pending changes by cell, sheet, author or date before making a review decision. | [Find changes](calc/README.md#review-tracked-cell-changes) |
-| Calc | Keep an intermediate value when you edit a pending change. Record the next step with an optional author and review it after reopening. | [Record the next change](calc/README.md#record-the-next-change) |
+
+### 2 January 2027 · Recording a replacement value
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Record a later value in a pending change with an optional author. Save and reopen the ODS file to review the steps individually. | [#564](https://github.com/lavann/openoffice-web/pull/564) |
 
 ### 2 January 2027 · Linked change review
 
