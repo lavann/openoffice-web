@@ -2115,6 +2115,15 @@ Stop recording for internal copy, cut or Paste Special. If copied text
 matches the last internal copy exactly, Calc treats it as an internal
 copy. The existing validation rules still apply.
 
+### Record cleared cells
+
+With recording active, select cells and press **Delete** or **Backspace**.
+One Undo restores all cleared entries. After saving as ODS, **Changes**
+can restore individual previous values or formulas. Blank cells do not
+add review records. The limit is 10,000 populated cells and the remaining
+capacity of the review list. Clearing includes hidden rows and columns
+inside the selection. Native matrix cells cannot be cleared in this mode.
+
 ## Review tracked cell changes
 
 > **Keep your original file.** Record each replacement before editing the same

@@ -7063,6 +7063,26 @@ impl Workbook {
         self.edited.keys().map(|k| ((k >> 32) as u16, (k & 0xf_ffff) as u32, ((k >> 20) & 0xfff) as u32))
     }
 
+    /// Inspect only populated cells, even for a full-column selection.
+    /// The protection and array checks still cover the entire rectangle.
+    pub fn record_clear(&mut self, a:Area, author:&str, stamp:&str)->Result<usize,String> {
+        self.check_input_range(a)?;
+        self.check_array_edit(a)?;
+        let sh=&self.sheets[a.sheet as usize];
+        let mut edits=Vec::new();
+        for c in a.c1..=a.c2.min(sh.cols.len().saturating_sub(1) as u32) {
+            if let Some(column)=sh.cols.get(c as usize) {
+                let rows=column.slice(a.r1,a.r2).0;
+                if edits.len()+rows.len()>10_000 {
+                    return Err("Select up to 10,000 populated cells to clear with recording on.".into());
+                }
+                edits.extend(rows.iter().map(|&r|(r,c,"")));
+            }
+        }
+        if edits.is_empty() {return Ok(0);}
+        self.record_inputs(a.sheet,&edits,author,stamp)
+    }
+
     pub fn clear_range(&mut self, a: Area) -> Result<usize, String> {
         self.check_input_range(a)?;
         let overlaps = self.native_arrays.iter().filter(|native| areas_overlap(native.area, a));
