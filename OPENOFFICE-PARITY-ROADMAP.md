@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Crop a picture from four sides and reset it after saving, with the source image intact. | [Crop a picture](calc/README.md#crop-a-picture) |
-| Calc | Choose greyscale, black and white or watermark display and set picture transparency. | [Picture mode and transparency](calc/README.md#picture-mode-and-transparency) |
+| Calc | Draw rectangles and ellipses with a title, fill colour and outline on the worksheet. | [Worksheet drawings](calc/README.md#worksheet-drawings) |
+
+### 2 January 2027 · Image crop, display modes and transparency
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Crop a picture from four sides and reset it after saving, with the source image intact. | [#613](https://github.com/lavann/openoffice-web/pull/613) |
+| Calc | Choose greyscale, black and white or watermark display and set picture transparency. | [#612](https://github.com/lavann/openoffice-web/pull/612) |
 
 ### 2 January 2027 · Adjustable picture colours
 

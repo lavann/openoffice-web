@@ -1320,6 +1320,7 @@ enum Step {
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
+    PageShape { id:u32, before:Option<PageShape> },
     Raster { path:String, previous:Option<Rc<[u8]>> },
     PictureTone { path:String, previous:Option<[i32;8]> },
     PictureCrop { path:String, previous:Option<[u32;4]> },
@@ -1479,6 +1480,17 @@ pub(crate) struct ChartChanges {
     pub series_layout: Option<ChartSeriesLayout>,
     pub axis_titles: Option<[String; 2]>,
     pub value_scale: Option<ChartScale>,
+}
+
+#[derive(Clone,PartialEq)]
+pub struct PageShape {
+    pub sheet:u16,
+    pub kind:u32,
+    pub geometry:[u32;4],
+    pub fill:u32,
+    pub stroke:u32,
+    pub thickness:u32,
+    pub title:String,
 }
 
 #[derive(Clone)]
@@ -1691,6 +1703,7 @@ pub struct Workbook {
     pub print_areas: BTreeMap<u16, Option<Area>>,
     pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
     pub pictures: BTreeMap<u64,Picture>,
+    pub page_shapes:BTreeMap<u32,PageShape>,
     pub(crate) raster_edits: BTreeMap<String,Rc<[u8]>>,
     pub(crate) picture_tones: BTreeMap<String,[i32;8]>,
     pub(crate) picture_crops: BTreeMap<String,[u32;4]>,
@@ -1855,6 +1868,7 @@ impl Workbook {
             print_areas: BTreeMap::new(),
             extra_print_areas: BTreeMap::new(),
             pictures: BTreeMap::new(),
+            page_shapes:BTreeMap::new(),
             raster_edits: BTreeMap::new(),
             picture_tones: BTreeMap::new(),
             picture_crops: BTreeMap::new(),
@@ -5692,6 +5706,30 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn page_shape(&mut self,id:u32,item:PageShape)->Result<usize,String>{
+        self.check_editable(item.sheet,0,0)?;
+        let [x,y,w,h]=item.geometry;
+        if item.kind>1 || x>1_000_000 || y>1_000_000 ||
+            !(100..=200_000).contains(&w) || !(100..=200_000).contains(&h) ||
+            item.stroke>0xffffff || item.fill>0xffffff || item.thickness>1000 ||
+            item.title.chars().count()>256 || item.title.chars().any(|c|c.is_control() || matches!(c,'\u{fffe}'|'\u{ffff}')){
+            return Err("Check the drawing, position, dimensions, title and colours.".into());
+        }
+        let key=if id==0 {
+            (1..=4096).find(|i|!self.page_shapes.contains_key(i)).ok_or("No more drawing slots.")?
+        } else {
+            let prior=self.page_shapes.get(&id).ok_or("Drawing no longer available.")?;
+            if prior.sheet!=item.sheet {return Err("Select a drawing on this sheet.".into());}
+            if prior==&item {return Ok(0);}
+            id
+        };
+        let before=self.page_shapes.insert(key,item);
+        self.undo.push(Step::PageShape{id:key,before});
+        if self.undo.len()>MAX_UNDO_STEPS{self.undo.drop_oldest();}
+        self.redo.clear();
+        Ok(0)
+    }
+
     pub fn insert_picture(&mut self, sheet:u16, row:u32, col:u32, width:u32, height:u32, bytes:&[u8],
         reserved:&[String]) -> Result<usize,String> {
         self.insert_described_picture(sheet,row,col,width,height,bytes,reserved,"","")
@@ -6266,6 +6304,13 @@ impl Workbook {
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::PageShape{id,before}=>{
+                let current=match before {
+                    Some(item)=>self.page_shapes.insert(id,item),
+                    None=>self.page_shapes.remove(&id),
+                };
+                (Step::PageShape{id,before:current},0)
             }
             Step::Picture {key,previous} => {
                 let current=match previous {

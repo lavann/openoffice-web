@@ -975,6 +975,10 @@
     info = JSON.parse(response.text);
     info.tones=new Map(info.pictureTones || []);
     info.crops=new Map(info.pictureCrops || []);
+    info.drawings=(info.pageShapes || []).map(([id,owner,kind,dimensions,fill,stroke,weight,title])=>({
+      id,owner,kind,title,geometry:dimensions.map(n=>n*mmToPixel/100),
+      fill:shapeColour(fill),stroke:weight?shapeColour(stroke):null,thickness:weight*mmToPixel/100,
+    }));
     display?.catalog.syncNamed(info.styleDefinitions);
     info.hasCustomValidation=Object.values(info.validations || {}).some(v=>!v?.original && (Array.isArray(v)?v[0]:v).startsWith('is-true-formula('));
     info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
@@ -1793,6 +1797,7 @@
       }))];
     const breakChanges=showPageBreaks && info.lineOps.filter(op=>op[0]===sheet);
     const chartFrames = chartObjects(sheet).filter(object => object.placement);
+    const drawings=worksheetShapes();
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
     for (const rr of rows) for (const cc of cols) {
@@ -1945,6 +1950,12 @@
       }
       for (const picture of pictureFrames) paintPicture(picture,rr,cc);
       for (const object of chartFrames) paintSheetChart(object, rr, cc);
+      for (const item of drawings) {
+        const [x,y,w,h]=item.geometry;
+        const left=cc.edge-columnEdges[cc.begin]+x,top=rr.edge-rowOffset(rr.begin)+y;
+        if (left+w>cc.edge && left<cc.limit && top+h>rr.edge && top<rr.limit)
+          paintShape(ctx,item,left,top,w,h);
+      }
       ctx.restore();
     }
 
@@ -10931,6 +10942,72 @@
     }
     return [r,c];
   }
+
+  const shapeColour=n=>'#'+n.toString(16).padStart(6,'0');
+  const worksheetShapes=()=>[...(display?.sheets[sheet]?.shapes || []),
+    ...(info.drawings || []).filter(item=>item.owner===sheet)];
+  function paintShape(target,item,x,y,w,h) {
+    target.save();
+    target.beginPath();
+    if (item.kind===0) target.rect(x,y,w,h);
+    else target.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);
+    if (item.fill) {target.fillStyle=item.fill;target.fill();}
+    if (item.stroke) {
+      target.strokeStyle=item.stroke;
+      target.lineWidth=Math.max(0.5,item.thickness);
+      target.stroke();
+    }
+    target.restore();
+  }
+
+  $('insertShape').onclick=async()=>{
+    await finishEdit();
+    if (editing || readOnlyFile || document.body.inert) return;
+    if (info.sheets[sheet].protected) return say('This sheet is protected.',true);
+    const owner=sheet,version=documentVersion;
+    const dialog=$('shapeDialog'),form=$('shapeForm'),submit=$('shapeApply');
+    const coords=['shapeX','shapeY','shapeW','shapeH'].map(id=>$(id));
+    const issues=$('shapeIssue'),preview=$('shapePreview');
+    const values=()=>coords.map(input=>Math.round(input.valueAsNumber*100));
+    form.reset();
+    $('shapeX').value=Math.min(10000,columnEdges[sel.c]/mmToPixel).toFixed(2);
+    $('shapeY').value=Math.min(10000,rowOffset(sel.r)/mmToPixel).toFixed(2);
+    function show() {
+      issues.textContent='';
+      const context=preview.getContext('2d');
+      context.clearRect(0,0,preview.width,preview.height);
+      submit.disabled=!form.checkValidity();
+      if (submit.disabled) {issues.textContent='Check the position, size and outline.';return;}
+      const [,,w,h]=values(),weight=Number($('shapeWeight').value)*100;
+      const scale=Math.min((preview.width-16)/(w+weight),(preview.height-16)/(h+weight));
+      const item={kind:Number($('shapeKind').value),fill:$('shapeFill').value,
+        stroke:weight?$('shapeStroke').value:null,thickness:scale*weight};
+      paintShape(context,item,(preview.width-w*scale)/2,(preview.height-h*scale)/2,w*scale,h*scale);
+      preview.setAttribute('aria-label',($('shapeKind').selectedOptions[0].text)+' preview, '+w/100+' by '+h/100+' mm');
+    }
+    form.oninput=show;
+    $('shapeCancel').onclick=()=>dialog.close();
+    dialog.onclose=()=>{
+      if (dialog.open) return;
+      form.oninput=form.onsubmit=null;
+      if (version===documentVersion && !editing && [document.body,$('insertShape')].includes(document.activeElement)) scroller.focus();
+    };
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if (submit.disabled || !dialog.open || version!==documentVersion || owner!==sheet || readOnlyFile) return;
+      submit.disabled=true;
+      const rgb=id=>parseInt($(id).value.slice(1),16);
+      const response=await send('wb_page_shape',enc.encode($('shapeTitle').value.trim()),owner,0,
+        Number($('shapeKind').value),...values(),rgb('shapeFill'),rgb('shapeStroke'),Math.round($('shapeWeight').valueAsNumber*100));
+      if (response.result<0) {issues.textContent=response.text;submit.disabled=false;return;}
+      if (version!==documentVersion || owner!==sheet) return;
+      await refresh();
+      if (dialog.open) dialog.close();
+      say('Inserted shape.');
+    };
+    show();
+    dialog.showModal();
+  };
 
   function paintPicture(picture,rr,cc) {
     const f=picture.placement;
