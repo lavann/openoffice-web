@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep formatted blank cells empty and ready for input in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
-| Calc | Keep coloured borders on individual cell edges when exchanging Excel files. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
+| Calc | Recalculate one- and two-input TABLE formulas without changing the original input cells. | [What-if tables](calc/README.md#what-if-tables) |
+
+### 2 January 2027 · Excel borders and blank cells
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep formatted blank cells empty and ready for input in Excel copies. | [#652](https://github.com/lavann/openoffice-web/pull/652) |
+| Calc | Keep coloured borders on individual cell edges when exchanging Excel files. | [#651](https://github.com/lavann/openoffice-web/pull/651) |
 
 ### 2 January 2027 · Excel amounts and cell alignment
 

@@ -50,6 +50,7 @@ macro_rules! funcs {
 }
 
 funcs! {
+    Table => "TABLE",
     Subtotal => "SUBTOTAL", Sum => "SUM", Product => "PRODUCT", Average => "AVERAGE", Min => "MIN", Max => "MAX",
     Count => "COUNT", CountA => "COUNTA", CountBlank => "COUNTBLANK",
     SumIf => "SUMIF", CountIf => "COUNTIF", AverageIf => "AVERAGEIF",
@@ -165,6 +166,7 @@ thread_local! {
 
 pub fn func_by_name(upper: &str) -> Option<F> {
     match upper {
+        "MULTIPLE.OPERATIONS" => Some(F::Table),
         "LEGACY.CHIDIST" => Some(F::ChiDist),
         "LEGACY.CHIINV" => Some(F::ChiInv),
         "LEGACY.FDIST" => Some(F::FDist),
@@ -1287,6 +1289,7 @@ pub fn print(e: &Expr, odf: bool, names: &dyn Fn(u16) -> String, out: &mut Strin
         Expr::Func(F::BondDuration, args) if odf => print_call("DURATION", args, odf, names, out),
         Expr::Func(F::WeekNumAdd, args) if odf => print_call("WEEKNUM", args, odf, names, out),
         Expr::Func(F::WeekNum, args) if odf => print_call("ISOWEEKNUM", args, odf, names, out),
+        Expr::Func(F::Table,args) if odf=>print_call("MULTIPLE.OPERATIONS",args,true,names,out),
         Expr::Func(f, args) => print_call(func_name(*f), args, odf, names, out),
         Expr::Unknown(n, args) => print_call(n, args, odf, names, out),
         Expr::Unsupported(raw) | Expr::Array(raw) => out.push_str(raw),

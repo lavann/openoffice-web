@@ -5,6 +5,32 @@ use calc_engine::value::Value;
 use calc_engine::workbook::{Area, Cell, Workbook};
 use calc_engine::{demo, ods, zip};
 
+#[test]
+fn table_operation_recalculates_with_new_assumptions_and_leaves_model_untouched(){
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","2"),("B1","10"),("C1","=A1*B1+1"),("E2","3"),("F1","7"),
+        ("F2","=TABLE(C$1;$A$1;$E2)"),("G2","=TABLE($C$1;$A$1;$E2;$B$1;F$1)")]{
+        set(&mut wb,a,v);
+    }
+    assert_eq!(show(&wb,"F2"),"31");
+    assert_eq!(show(&wb,"G2"),"22");
+    set(&mut wb,"E2","5");
+    assert_eq!(show(&wb,"F2"),"51");
+    assert_eq!(show(&wb,"G2"),"36");
+    assert_eq!(show(&wb,"C1"),"21");
+    wb.undo().unwrap();
+    let mut copy=ods::load(&ods::save(&wb)).unwrap().wb;
+    copy.recalc_all();
+    assert_eq!(show(&copy,"F2"),"31");
+    assert_eq!(show(&copy,"G2"),"22");
+    set(&mut copy,"C1","=A1*B1+2");
+    assert_eq!(show(&copy,"F2"),"32");
+    assert_eq!(show(&copy,"G2"),"23");
+    assert_eq!(show(&copy,"A1"),"2");
+    set(&mut copy,"H2","=TABLE(G2;A1;E2)");
+    assert!(matches!(copy.cell_value(copy.cell(0,1,7).unwrap()),Value::Err(_)));
+}
+
 fn at(a: &str) -> (u32, u32) {
     let (c, r, _) = parse_cell(a).expect("cell address");
     (r, c)
