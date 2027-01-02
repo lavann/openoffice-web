@@ -5729,8 +5729,10 @@ impl Workbook {
     pub fn page_shape(&mut self,id:u32,item:PageShape)->Result<usize,String>{
         self.check_editable(item.sheet,0,0)?;
         let [x,y,w,h]=item.geometry;
-        if item.kind>1 || x>1_000_000 || y>1_000_000 ||
-            !(100..=200_000).contains(&w) || !(100..=200_000).contains(&h) ||
+        let line=matches!(item.kind,2|3);
+        if item.kind>3 || x>1_000_000 || y>1_000_000 ||
+            w>200_000 || h>200_000 || (line && (w.max(h)<100 || item.thickness==0)) ||
+            (!line && (w<100 || h<100)) ||
             item.stroke>0xffffff || item.fill>0xffffff || item.thickness>1000 ||
             item.title.chars().count()>256 || item.title.chars().any(|c|c.is_control() || matches!(c,'\u{fffe}'|'\u{ffff}')){
             return Err("Check the drawing, position, dimensions, title and colours.".into());

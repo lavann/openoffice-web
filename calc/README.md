@@ -1441,6 +1441,17 @@ changes do not realign the page drawing automatically. If another
 application uses different default cell dimensions, the saved shape can
 sit slightly outside the same range there.
 
+### Straight lines
+
+In **Drawing → Shape**, choose a descending or ascending line. Width
+and height describe the enclosing rectangle. Use zero height for a
+horizontal line, or zero width for a vertical line. At least one
+dimension must reach 1 mm. Choose an outline colour and a positive width.
+
+Lines stay attached to the page. Reopened lines can be used as
+templates. Editing a saved line in place, arrowheads and dashes are
+outside this workflow.
+
 ## Move pictures with their cells
 
 An image anchored to a cell follows insertions and deletions in the

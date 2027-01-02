@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Straight worksheet lines](calc/README.md#straight-lines) with a chosen direction, colour and weight.
 - [Fit and align drawings](calc/README.md#fit-and-align-drawings) against the selected cells.
 - [Move or resize a saved drawing](calc/README.md#saved-drawing-geometry) without replacing its style or title.
 - [Drawing properties](calc/README.md#drawing-properties) for editing and reusing shapes.

@@ -10956,8 +10956,12 @@
     target.save();
     target.beginPath();
     if (item.kind===0) target.rect(x,y,w,h);
-    else target.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);
-    if (item.fill) {target.fillStyle=item.fill;target.fill();}
+    else if (item.kind===1) target.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,Math.PI*2);
+    else {
+      target.moveTo(x,item.kind===2?y:y+h);
+      target.lineTo(x+w,item.kind===2?y+h:y);
+    }
+    if (item.fill && item.kind<2) {target.fillStyle=item.fill;target.fill();}
     if (item.stroke) {
       target.strokeStyle=item.stroke;
       target.lineWidth=Math.max(0.5,item.thickness);
@@ -10997,7 +11001,7 @@
       show();
     };
     const objects=worksheetShapes(),choice=$('shapeChoice');
-    const names=['Rectangle','Ellipse'];
+    const names=['Rectangle','Ellipse','Line ↘','Line ↗'];
     $('shapePicker').hidden=!objects.length;
     choice.replaceChildren(new Option('New drawing',''),...objects.map((p,i)=>
       new Option((i+1)+' · '+names[p.kind]+(p.title?' · '+p.title:'')+(p.id?'':p.name?' (saved)':' (template)'),String(i))));
@@ -11039,14 +11043,24 @@
       issues.textContent='';
       const context=preview.getContext('2d');
       context.clearRect(0,0,preview.width,preview.height);
+      const line=Number($('shapeKind').value)>=2;
+      $('shapeFill').disabled=!!savedName || line;
+      $('shapeW').min=$('shapeH').min=line?'0':'1';
+      $('shapeWeight').min=line?'0.01':'0';
       submit.disabled=!form.checkValidity();
       if (submit.disabled) {issues.textContent='Check the position, size and outline.';return;}
       const [,,w,h]=values(),weight=Number($('shapeWeight').value)*100;
+      if (line && Math.max(w,h)<100) {
+        submit.disabled=true;
+        issues.textContent='Use at least 1 mm for the width or height of a line.';
+        return;
+      }
       const scale=Math.min((preview.width-16)/(w+weight),(preview.height-16)/(h+weight));
       const item={kind:Number($('shapeKind').value),fill:$('shapeFill').value,
         stroke:weight?$('shapeStroke').value:null,thickness:scale*weight};
       paintShape(context,item,(preview.width-w*scale)/2,(preview.height-h*scale)/2,w*scale,h*scale);
-      preview.setAttribute('aria-label',($('shapeKind').selectedOptions[0].text)+' preview, '+w/100+' by '+h/100+' mm');
+      const label=line?(h===0?'Horizontal line':w===0?'Vertical line':item.kind===2?'Descending line':'Ascending line'):names[item.kind];
+      preview.setAttribute('aria-label',label+' preview, '+w/100+' by '+h/100+' mm');
     }
     form.oninput=show;
     $('shapeCancel').onclick=()=>dialog.close();
