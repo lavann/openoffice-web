@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Turn an image into a mosaic with independent tile width and height. | [Picture mosaic](calc/README.md#picture-mosaic) |
-| Calc | Adjust the strength of a warm sepia picture effect before applying. | [Age a picture](calc/README.md#age-a-picture) |
-| Calc | Solarize an embedded picture and set the brightness threshold before applying. | [Solarization](calc/README.md#solarization) |
+| Calc | Posterize a picture by choosing how many colours to keep. | [Posterize](calc/README.md#posterize) |
+
+### 2 January 2027 · Mosaic, sepia and solarization
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Turn an image into a mosaic with independent tile width and height. | [#603](https://github.com/lavann/openoffice-web/pull/603) |
+| Calc | Adjust the strength of a warm sepia picture effect before applying. | [#602](https://github.com/lavann/openoffice-web/pull/602) |
+| Calc | Solarize an embedded picture and set the brightness threshold before applying. | [#601](https://github.com/lavann/openoffice-web/pull/601) |
 
 ### 2 January 2027 · Embedded picture editing
 
