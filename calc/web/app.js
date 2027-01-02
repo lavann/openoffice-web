@@ -10967,11 +10967,42 @@
     const owner=sheet,version=documentVersion;
     const dialog=$('shapeDialog'),form=$('shapeForm'),submit=$('shapeApply');
     const coords=['shapeX','shapeY','shapeW','shapeH'].map(id=>$(id));
+    const objects=worksheetShapes(),choice=$('shapeChoice');
+    const names=['Rectangle','Ellipse'];
+    $('shapePicker').hidden=!objects.length;
+    choice.replaceChildren(new Option('New drawing',''),...objects.map((p,i)=>
+      new Option((i+1)+' · '+names[p.kind]+(p.title?' · '+p.title:'')+(p.id?'':' (template)'),String(i))));
+    let editingId=0;
     const issues=$('shapeIssue'),preview=$('shapePreview');
     const values=()=>coords.map(input=>Math.round(input.valueAsNumber*100));
-    form.reset();
-    $('shapeX').value=Math.min(10000,columnEdges[sel.c]/mmToPixel).toFixed(2);
-    $('shapeY').value=Math.min(10000,rowOffset(sel.r)/mmToPixel).toFixed(2);
+    function atCell(){
+      $('shapeX').value=Math.min(10000,columnEdges[sel.c]/mmToPixel).toFixed(2);
+      $('shapeY').value=Math.min(10000,rowOffset(sel.r)/mmToPixel).toFixed(2);
+    }
+    function target(id,copy) {
+      editingId=id;
+      $('shapeHeading').textContent=id?'Edit a shape':'Draw a shape';
+      submit.textContent=id?'Apply changes':'Insert shape';
+      $('shapeCopy').disabled=!id;
+      $('shapeContext').textContent=copy?'New copy at the current cell. The original stays in place.':'';
+      if (copy) atCell();
+      show();
+    }
+    function choose() {
+      const p=choice.value===''?null:objects[Number(choice.value)];
+      if (!p) {
+        form.reset();atCell();target(0,false);return;
+      }
+      $('shapeKind').value=String(p.kind);
+      $('shapeTitle').value=p.title||'';
+      coords.forEach((input,i)=>input.value=(p.geometry[i]/mmToPixel).toFixed(2));
+      $('shapeFill').value=p.fill||'#ffffff';
+      $('shapeStroke').value=p.stroke||'#000000';
+      $('shapeWeight').value=p.stroke?(p.thickness/mmToPixel).toFixed(2):'0';
+      target(p.id||0,!p.id);
+    }
+    choice.onchange=choose;
+    $('shapeCopy').onclick=()=>{choice.value='';target(0,true);};
     function show() {
       issues.textContent='';
       const context=preview.getContext('2d');
@@ -10990,6 +11021,7 @@
     dialog.onclose=()=>{
       if (dialog.open) return;
       form.oninput=form.onsubmit=null;
+      choice.onchange=$('shapeCopy').onclick=null;
       if (version===documentVersion && !editing && [document.body,$('insertShape')].includes(document.activeElement)) scroller.focus();
     };
     form.onsubmit=async e=>{
@@ -10997,15 +11029,16 @@
       if (submit.disabled || !dialog.open || version!==documentVersion || owner!==sheet || readOnlyFile) return;
       submit.disabled=true;
       const rgb=id=>parseInt($(id).value.slice(1),16);
-      const response=await send('wb_page_shape',enc.encode($('shapeTitle').value.trim()),owner,0,
+      const response=await send('wb_page_shape',enc.encode($('shapeTitle').value.trim()),owner,editingId,
         Number($('shapeKind').value),...values(),rgb('shapeFill'),rgb('shapeStroke'),Math.round($('shapeWeight').valueAsNumber*100));
       if (response.result<0) {issues.textContent=response.text;submit.disabled=false;return;}
       if (version!==documentVersion || owner!==sheet) return;
       await refresh();
       if (dialog.open) dialog.close();
-      say('Inserted shape.');
+      say(editingId?'Updated shape.':'Inserted shape.');
     };
-    show();
+    choice.value='';
+    choose();
     dialog.showModal();
   };
 

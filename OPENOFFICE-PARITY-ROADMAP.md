@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Draw rectangles and ellipses with a title, fill colour and outline on the worksheet. | [Worksheet drawings](calc/README.md#worksheet-drawings) |
+| Calc | Edit a new drawing or use a saved rectangle or ellipse as a template. | [Drawing properties](calc/README.md#drawing-properties) |
+
+### 2 January 2027 · Worksheet drawings
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Draw rectangles and ellipses with a title, fill colour and outline on the worksheet. | [#614](https://github.com/lavann/openoffice-web/pull/614) |
 
 ### 2 January 2027 · Image crop, display modes and transparency
 
