@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Update pending results before downloading an Excel copy without switching off manual calculation. | [Excel results](calc/README.md#excel-results) |
 | Calc | Keep a whole worksheet locked without a password in Excel and ODS copies. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
 | Calc | Keep workbook tabs protected without a password when moving between Excel and ODS. | [Excel structure protection](calc/README.md#excel-structure-protection) |
 

@@ -596,6 +596,7 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
 }
 
 pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result<Vec<u8>,String>{
+    if wb.calculation_pending(){return Err("Update pending formula results before downloading an Excel copy.".into());}
     if wb.cell_count()>1_000_000 || wb.sheets.len()>255 {return Err("Export up to one million populated cells and 255 sheets.".into());}
     let include_notes=records.starts_with("N\n");
     let records=records.strip_prefix("N\n").unwrap_or(records);
@@ -678,6 +679,21 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pending_calculations_cannot_be_frozen_in_an_excel_copy(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"21").unwrap();
+        wb.set_input(0,0,1,"=A1*2").unwrap();
+        wb.automatic_calculation=false;
+        wb.set_input(0,0,0,"24").unwrap();
+        for fixed in [false,true]{
+            assert!(export(&wb,fixed).unwrap_err().contains("Update pending"));
+        }
+        wb.recalc();
+        assert!(!wb.automatic_calculation);
+        for fixed in [false,true] {assert!(export(&wb,fixed).is_ok());}
+    }
+
     #[test]
     fn whole_sheet_guards_keep_the_other_worksheet_editable(){
         let mut wb=Workbook::new();

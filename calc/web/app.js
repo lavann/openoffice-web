@@ -6167,8 +6167,31 @@
   }
 
   const excelDialog = $('excelDialog');
+  function excelPending() {
+    const pending=!!info.calculationPending;
+    $('excelPending').hidden=!pending;
+    $('excelDownload').disabled=pending;
+    $('excelUpdate').disabled=false;
+  }
+  $('excelUpdate').onclick=async()=>{
+    const version=documentVersion;
+    $('excelUpdate').disabled=true;
+    try {
+      await recalculate(false);
+      if (!excelDialog.open || version!==documentVersion) return;
+      excelPending();
+      if (!info.calculationPending) {
+        $('excelStatus').textContent=('Results updated. '+$('excelStatus').textContent).trim();
+        $('excelDownload').focus();
+      }
+    } finally {
+      if (excelDialog.open && version===documentVersion) $('excelUpdate').disabled=false;
+    }
+  };
   $('excelCopy').onclick = async () => {
     await finishEdit();
+    if (editing) return;
+    excelPending();
     $('excelValues').checked = false;
     $('excelNotes').checked = false;
     $('excelBands').checked = false;
@@ -6185,7 +6208,7 @@
   $('excelForm').onsubmit = async event => {
     event.preventDefault();
     const version = documentVersion, button = $('excelDownload');
-    if (button.disabled) return;
+    if (button.disabled || info.calculationPending) return;
     button.disabled = true;
     $('excelStatus').textContent = 'Preparing a local copy…';
     try {
