@@ -4062,9 +4062,15 @@
     if (reverse) dst[right?'c2':'r2']=start-1;
     else dst[right?'c1':'r1']=start+1;
     const direction=reverse ? (right?'left':'up') : (right?'right':'down');
-    const commit=()=>run('Filled '+direction,()=>reverse
-      ? call('wb_copy_cells',owner,...src,owner,dst.r1,dst.c1,dst.r2,dst.c2,0)
-      : call('wb_fill',owner,b.r1,b.c1,b.r2,b.c2,Number(right)));
+    const author=entryRecorder;
+    const commit=()=>{
+      if (author!==entryRecorder) return say('Recording mode changed. Fill again.',true);
+      const coordinates=[owner,...src,owner,dst.r1,dst.c1,dst.r2,dst.c2];
+      if (author!==null) return run('Recorded fill '+direction,()=>recordCopy(author,coordinates));
+      return run('Filled '+direction,()=>reverse
+        ? call('wb_copy_cells',...coordinates,0)
+        : call('wb_fill',owner,b.r1,b.c1,b.r2,b.c2,Number(right)));
+    };
     if (!display?.hasValidation && !Object.keys(info.validations || {}).length) return commit();
     const width=dst.c2-dst.c1+1;
     let rows=null;
@@ -10018,7 +10024,7 @@
     event.preventDefault();
     if (!readOnlyFile && !info.recordBlocked) {
       setEntryRecorder($('entryAuthor').value.trim());
-      say('Recording single-cell input, text pastes and cleared cells. Other bulk edits are not recorded.');
+      say('Recording cell entries, normal copies, directional fills, text pastes and clears.');
     }
     $('recordDialog').close();
     scroller.focus();

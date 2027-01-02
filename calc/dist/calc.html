@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-DP8t6IRVn0A9KWhAZ321aFsm7HVg3orijf7+FDZCXtU=' 'wasm-unsafe-eval'; style-src 'sha256-4Ja31Y1MxqO8Ko01eHvWNdAbO6vAAT72hkOb37SowMM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-57fAMXezahXvwzukHooXlFKWTpKRWMUa+O56WFXWGyM=' 'wasm-unsafe-eval'; style-src 'sha256-4Ja31Y1MxqO8Ko01eHvWNdAbO6vAAT72hkOb37SowMM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2327,7 +2327,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <form id="recordForm">
     <h2 id="recordTitle">Record cell entries</h2>
     <p>Track individual values and supported formulas typed into the grid or formula bar. Undo restores the entry and its review record together.</p>
-    <p>Text pastes, normal copies and clearing a selection are recorded in groups. Clearing includes hidden cells. Stop recording for cuts, special pastes, direct edits to validated cells or grouped sheets. Formatting and structural changes are not recorded.</p>
+    <p>Text pastes, normal copies, directional fills and clearing a selection are recorded in groups. Clearing includes hidden cells. Stop recording for cuts, special pastes, direct edits to validated cells or grouped sheets. Formatting and structural changes are not recorded.</p>
     <label>Author (optional) <input id="entryAuthor" maxlength="128" autocomplete="off"></label>
     <p>Save as ODS to keep the history. Recording turns off when you open another workbook.</p>
     <footer><button type="button" id="recordCancel">Cancel</button>
@@ -2512,7 +2512,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <p>Use <strong>Open read-only</strong> to inspect a file. <strong>Edit a copy</strong> starts an unsaved document. <strong>Download original</strong> gives you the source bytes.</p>
       <p><strong>File → Versions</strong> lists earlier versions stored inside an ODS file. To share the current workbook without its earlier snapshots use <strong>Download without versions</strong>. Comments and tracked changes can remain. Recovery copies are separate.</p>
       <p>On the website, the left chevron takes you back to Hart Office. Save first. Use the arrows on the right to scroll the toolbar.</p>
-      <p><strong>Record entries</strong> in Review tracks typed cells, supported formulas, text pastes, normal copies and Delete or Backspace. Clearing a selection includes hidden cells. Each operation can record up to 10,000 cells. Rejecting a formula change restores the expression and recalculates it. Stop recording for direct edits to validated cells, cuts and special pastes. Save as ODS. Opening a file starts with recording off.</p>
+      <p><strong>Record entries</strong> in Review tracks typed cells, supported formulas, text pastes, normal copies, directional fills and Delete or Backspace. Clearing a selection includes hidden cells. Each operation can record up to 10,000 cells. Rejecting a formula change restores the expression and recalculates it. Stop recording for direct edits to validated cells, cuts and special pastes. Save as ODS. Opening a file starts with recording off.</p>
       <p><strong>Pending changes</strong> have purple corners. Search by author, comment, date or cell. Choose an exact author or limit review to the selected range. Show cell takes you there without deciding. Review comments are separate from ordinary cell notes.</p>
       <p>For a sequence such as 1 → 8 → 9, <strong>Reject latest</strong> restores 8. <strong>Accept chain</strong> keeps 9 and accepts the earlier steps too. Group decisions apply to matching cells. Check the count first. Undo restores the group together.</p>
       <p>If saving stops after you replaced a pending value, choose <strong>Record next change</strong> to keep both steps, or undo the edit before reviewing. Use Edit a copy to make decisions in a read-only file.</p>
@@ -10798,9 +10798,15 @@ function calcPreviewPdf(container, options={}) {
     if (reverse) dst[right?'c2':'r2']=start-1;
     else dst[right?'c1':'r1']=start+1;
     const direction=reverse ? (right?'left':'up') : (right?'right':'down');
-    const commit=()=>run('Filled '+direction,()=>reverse
-      ? call('wb_copy_cells',owner,...src,owner,dst.r1,dst.c1,dst.r2,dst.c2,0)
-      : call('wb_fill',owner,b.r1,b.c1,b.r2,b.c2,Number(right)));
+    const author=entryRecorder;
+    const commit=()=>{
+      if (author!==entryRecorder) return say('Recording mode changed. Fill again.',true);
+      const coordinates=[owner,...src,owner,dst.r1,dst.c1,dst.r2,dst.c2];
+      if (author!==null) return run('Recorded fill '+direction,()=>recordCopy(author,coordinates));
+      return run('Filled '+direction,()=>reverse
+        ? call('wb_copy_cells',...coordinates,0)
+        : call('wb_fill',owner,b.r1,b.c1,b.r2,b.c2,Number(right)));
+    };
     if (!display?.hasValidation && !Object.keys(info.validations || {}).length) return commit();
     const width=dst.c2-dst.c1+1;
     let rows=null;
@@ -16754,7 +16760,7 @@ function calcPreviewPdf(container, options={}) {
     event.preventDefault();
     if (!readOnlyFile && !info.recordBlocked) {
       setEntryRecorder($('entryAuthor').value.trim());
-      say('Recording single-cell input, text pastes and cleared cells. Other bulk edits are not recorded.');
+      say('Recording cell entries, normal copies, directional fills, text pastes and clears.');
     }
     $('recordDialog').close();
     scroller.focus();

@@ -2097,7 +2097,7 @@ formula replaced by a number. For example, enter 4 in A1 and `=A1*7`
 in A2. Start recording, change A2 to `=A1*8` and then to 20. Reject the
 latest step to recover `=A1*8`. A change in A1 will update A2 again.
 
-This mode does not record fill, formatting or structural edits.
+This mode does not record series generation, formatting or structural edits.
 Stop recording to edit a validated cell or enter data across several sheets.
 Matrix formulas and expressions that cannot be parsed are outside this mode.
 Protected or unsupported change histories cannot be extended here.
@@ -2124,6 +2124,14 @@ Review decisions restore contents only. Use Undo to reverse changes
 to formatting, notes or validation rules. The destination must fit the
 remaining review limit. Native arrays and automatic filter output are
 outside this recording mode.
+
+### Record a fill
+
+With recording on, use Fill Down, Up, Right or Left. Calc adjusts the
+formula for each destination and records changed cell contents. Undo
+reverses the whole fill. Review can restore one destination at a time.
+The limits for recorded copies apply. Dragging the fill handle, generating
+a series and filling multiple sheets are separate operations.
 
 ### Record cleared cells
 

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Record directional fills](calc/README.md#record-a-fill) with their translated cell references.
 - [Track copied cells](calc/README.md#record-a-copy) and the formulas adjusted for each destination.
 - [Record cleared cells](calc/README.md#record-cleared-cells) as a group, with the earlier values and formulas available on reopening.
 - [Record pasted text](calc/README.md#record-a-text-paste) as one undoable group with individual review steps.

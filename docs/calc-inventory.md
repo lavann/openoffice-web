@@ -185,7 +185,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Review | Toggle passwordless ODS workbook structure protection. Existing keyed protection stays read-only. | `index.html#protectStructure` | `ToolProtectionDocument` |
 | P | Review | Toggle protection on individual passwordless sheets and define editable input cells in Format Cells. Keyed documents remain outside the editor. | `index.html#protectTab` | `Protect` |
 | P | Review | Compare selected cell values with another local file. No recorded changes or acceptance workflow | `index.html#compareFile` | `CompareDocuments` |
-| P | Review | Record typed cells, text pastes, normal copies and clears with linked history and undo | `index.html#recordEntries` | `TraceChangeMode` |
+| P | Review | Record typed cells, text pastes, normal copies, directional fills and clears | `index.html#recordEntries` | `TraceChangeMode` |
 | P | Review | Comment on supported pending cell values and search by comment text | `index.html#changeComment` | `CommentChange` |
 | M | Review | Change tracking and merging | — | `MergeDocuments` `ProtectTraceChangeMode` |
 | P | Workbook | Create a working copy by opening a local OTS template | `app.js#Save creates a separate ODS workbook` | `NewDoc` |

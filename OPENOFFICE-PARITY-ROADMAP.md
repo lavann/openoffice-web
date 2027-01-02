@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Review a fill in any of four directions, with adjusted formulas and one-step undo. | [Record a fill](calc/README.md#record-a-fill) |
 | Calc | Track a normal copy and paste, including adjusted formulas and repeated destinations. | [Record a copy](calc/README.md#record-a-copy) |
 
 ### 2 January 2027 · Reviewing cleared cells
