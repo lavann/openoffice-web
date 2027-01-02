@@ -240,6 +240,20 @@
   // Live resize preview. Committed widths come back from the engine with undo history.
   const widths = new Map();
   let resizing = null, clip = null;
+  let copyTicket=0;
+  function forgetTransfer() {
+    copyTicket++;
+    clip=null;
+    $('cancelTransfer').hidden=true;
+    $('pasteSpecial').hidden=true;
+  }
+  function cancelTransfer() {
+    if($('cancelTransfer').hidden)return;
+    forgetTransfer();
+    scroller.focus();
+    say('Transfer cancelled. Calc will no longer move or copy the source cells.');
+  }
+  $('cancelTransfer').onclick=cancelTransfer;
   let display = null, ops = [], merges = [], freezeRows = 0, freezeCols = 0;
   const pictureCache = new Map();
   const sheetChartImages = new Map();
@@ -997,7 +1011,7 @@
     // Undo can remove newly appended tabs. Do not copy from an expired
     // sheet or reuse its viewport if another sheet gets the same index.
     for (const index of sheetViews.keys()) if (index>=info.sheets.length) sheetViews.delete(index);
-    if (clip && clip.sheet>=info.sheets.length) clip=null;
+    if (clip && clip.sheet>=info.sheets.length) forgetTransfer();
     if (sheet >= info.sheets.length) {
       sheet = info.sheets.length-1;
       while (sheet>0 && !visibleTab(info.sheets[sheet])) sheet--;
@@ -4360,6 +4374,11 @@
       traceHide();
       return;
     }
+    if(e.key==='Escape' && !$('cancelTransfer').hidden && !editing && !document.querySelector('dialog[open]')){
+      e.preventDefault();
+      cancelTransfer();
+      return;
+    }
     if (e.key === 'F6' && !ctrl && !e.altKey && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       const tabFocus=tabs.hidden ? $('showTabsAgain') : tabs.querySelector('.active');
@@ -4572,18 +4591,23 @@
     if (cut && readOnlyFile) { e.preventDefault(); return say(readOnlyNotice,true); }
     if (document.querySelector('.author[open]') || $('analysis').open || $('commentDialog').open || $('sortDialog').open || $('chartDialog').open || $('insertChartDialog').open || $('validationDialog').open || $('validationAdvice').open || $('resizeRowDialog').open || $('subtotalDialog').open || $('rowOutlineDialog').open || editing || document.activeElement === fbar) return;
     e.preventDefault();
-    const request = activeRequest;
+    forgetTransfer();
+    const ticket=copyTicket,request=activeRequest;
+    const action=$('cancelTransfer');
+    action.textContent=cut?'Cancel cut':'Cancel copy';
+    action.hidden=false;
     const cached = copyCache;
     const data = cached || await prepareCopy();
-    if (request !== activeRequest || !data) return;
+    if(ticket!==copyTicket)return;
+    if (request !== activeRequest || !data) {forgetTransfer();return;}
     copyCache = data;
     if (cut && data.rowMask?.includes('0')) {
-      clip=null;
-      $('pasteSpecial').hidden=true;
+      forgetTransfer();
       return say('Use Copy to transfer a filtered source without moving hidden cells.',true);
     }
     const rowMask = cut ? '' : data.rowMask;
     if (rowMask && !rowMask.includes('1')) {
+      forgetTransfer();
       say('No visible rows to copy.');
       return;
     }
@@ -4594,11 +4618,14 @@
       try {
         await navigator.clipboard.writeText(text);
       } catch {
+        if(ticket!==copyTicket)return;
+        forgetTransfer();
         say('Selection ready. Press Copy or Cut again to put it on the clipboard.');
         return;
       }
     }
-    if (request !== activeRequest) return;
+    if(ticket!==copyTicket)return;
+    if(request!==activeRequest){forgetTransfer();return;}
     $('pasteSpecial').hidden = cut;
     clip = { ...data, text, rowMask, cut };
     say(cut ? 'Cut: the cells move when you paste.' : 'Copied.');
@@ -4881,7 +4908,7 @@
             visibleMove ? send('wb_visible_move',new Uint8Array(),2,...visibleMove) : from.rowMask
             ? send('wb_copy_masked_cells', enc.encode(from.rowMask), ...coordinates)
             : call('wb_copy_cells', ...coordinates, from.cut ? 1 : 0));
-          if (result >= 0 && from.cut && clip === from) clip = null;
+          if (result >= 0 && from.cut && clip === from) forgetTransfer();
         };
         if (!display?.hasValidation && !Object.keys(info.validations || {}).length) return commitCopy();
         const sourceHeight = from.rowMask ? from.rowMask.replaceAll('0','').length : from.r2-from.r1+1;
@@ -5559,8 +5586,7 @@
     fileName = name;
     fileHandle = null;
     rememberSource(null);
-    clip = null;
-    $('pasteSpecial').hidden = true;
+    forgetTransfer();
     markInvalid = false;
     invalidRanges.clear();
     $('markInvalid').setAttribute('aria-pressed', 'false');

@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 213 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 322 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 214 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 321 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -137,7 +137,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | Navigation | Protected ranges, selection modes and other keyboard targets | — | `StatusSelectionModeExp` `ToggleControlFocus` |
 | S | Search | Repeat the latest search on the current workbook with Ctrl+Shift+F | `app.js#repeatSearch` | `RepeatSearch` |
 | P | History | Repeat the latest direct cell format on a new selection with Ctrl+Shift+Y. Other commands remain open. | `index.html#repeatFormat` | `Repeat` |
-| M | History | Cancel command | — | `Cancel` |
+| P | History | Cancel a pending cut or copy. Editors and dialogs handle Escape separately. | `index.html#cancelTransfer` | `Cancel` |
 | S | Calculation | Refresh the displayed formula arrows from current references | `index.html#traceReload` | `RefreshArrows` |
 | P | Calculation | Toggle automatic refresh or hold one source address in the current worksheet | `index.html#traceAuto` | `AutoRefreshArrows` |
 | M | Calculation | Detective fill mode | — | `AuditingFillMode` |
