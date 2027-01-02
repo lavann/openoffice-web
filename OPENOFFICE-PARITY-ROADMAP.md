@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Choose an exact author in Review, including changes with no recorded author. | [Filter by author](calc/README.md#review-tracked-cell-changes) |
 | Calc | See which calculation engine is running and check the software licence from Help. | [About Calc](calc/README.md#about-calc) |
-| Calc | Select an address in the comparison report to inspect that cell in the current workbook. | [Inspect differences](calc/README.md#compare-formulas) |
-| Calc | Include formula text when comparing a selection with a version or a local file. | [Compare formulas](calc/README.md#compare-formulas) |
+
+### 2 January 2027 · Inspecting formula differences
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Select an address in the comparison report to inspect that cell in the current workbook. | [#576](https://github.com/lavann/openoffice-web/pull/576) |
+| Calc | Include formula text when comparing a selection with a version or a local file. | [#575](https://github.com/lavann/openoffice-web/pull/575) |
 
 ### 2 January 2027 · Decisions on matching cells
 

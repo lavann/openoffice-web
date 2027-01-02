@@ -650,6 +650,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #reviewFind { width: min(292px,100%); min-width: 0; }
 #reviewScopeLabel, #reviewDetails { overflow-wrap: anywhere; }
 #reviewInRange { margin-inline-start: 12px; }
+#reviewDialog #reviewByAuthor { display: flex; margin-top: 10px; }
+#reviewBy { max-width: 100%; min-width: 0; }
 #reviewDates { display: flex; flex-wrap: wrap; gap: 10px 15px; align-items: center; margin: 12px 0; }
 #reviewDates label { margin: 0; }
 @media (max-width: 650px) {

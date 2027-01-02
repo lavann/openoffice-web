@@ -2110,6 +2110,11 @@ The search ignores case. It matches parts of words and addresses, so
 check the selected cell before deciding. Clear the search to see all
 pending cells. Search terms stay in the dialog.
 
+Use **Author** to choose one exact name or **(No author recorded)**.
+Only the latest pending step for each cell contributes to this list.
+If deciding a change removes the last match, the filter stays in place
+until you choose a different name or clear the filters.
+
 For an exact range, select a cell or a rectangle before opening Changes.
 Check **Only** beside the sheet name and address. This limits review to
 that rectangle on the active sheet, even with other sheets marked.
