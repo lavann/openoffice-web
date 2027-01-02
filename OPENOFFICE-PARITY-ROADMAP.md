@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Repeat selected rows and columns on printed pages after converting an Excel workbook. | [Excel print headings](calc/README.md#excel-print-headings) |
 | Calc | Keep single and multiple worksheet print ranges when exchanging Excel files. | [Excel print areas](calc/README.md#excel-print-areas) |
 
 ### 2 January 2027 · Custom validation in Excel files

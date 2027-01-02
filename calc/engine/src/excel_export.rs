@@ -71,6 +71,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 #[derive(Default)]
 struct Layout {
     print:Vec<[u32;4]>,
+    headings:[Option<(u32,u32)>;2],
     rules:String,
     notes:std::collections::BTreeMap<(u32,u32),(String,String)>,
     // Zero width denotes an unspecified width, independent of visibility.
@@ -95,6 +96,10 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("T",&[s,axis,start,end]) if axis<=1 && start<end && end<=(if axis==1 {1_048_576} else {1024})=>{
+                let sh=sheets.get_mut(s as usize).ok_or("Invalid heading worksheet.")?;
+                sh.headings[axis as usize]=Some((start,end));
+            }
             ("P",&[s,r,c,last,edge]) if r<=last && c<=edge && last<1_048_576 && edge<1024=>{
                 let sh=sheets.get_mut(s as usize).ok_or("Invalid print worksheet.")?;
                 if sh.print.len()>=256{return Err("Use up to 256 print areas per worksheet.".into());}
@@ -116,6 +121,12 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
     }
     // The engine-only export can still carry explicit user heights.
     for (s,sh) in sheets.iter_mut().enumerate() {
+        for axis in 0..2 {
+            if sh.headings[axis].is_none(){
+                sh.headings[axis]=wb.print_titles.get(&(s as u16,axis==1)).copied()
+                    .unwrap_or(wb.sheets[s].original_bands[axis]);
+            }
+        }
         if sh.print.is_empty(){
             if let Some(Some(area))=wb.print_areas.get(&(s as u16)){
                 sh.print.push([area.r1,area.c1,area.r2,area.c2]);
@@ -537,9 +548,21 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
         write!(book,r#"<sheet name="{}" sheetId="{n}"{state} r:id="rId{n}"/>"#,esc(&sh.name)).unwrap();
     }
     book.push_str("</sheets>");
-    if !wb.names.is_empty() || layout.iter().any(|sh|!sh.print.is_empty()){
+    if !wb.names.is_empty() || layout.iter().any(|sh|!sh.print.is_empty() || sh.headings.iter().any(Option::is_some)){
         book.push_str("<definedNames>");
         for (sheet,settings) in layout.iter().enumerate(){
+            let mut titles=Vec::new();
+            let title_sheet=quoted(&wb.sheets[sheet].name);
+            for (axis,band) in settings.headings.iter().enumerate(){
+                if let Some(&(first,end))=band.as_ref(){
+                    let title=if axis==1{format!("{}${}:${}",title_sheet,first+1,end)}
+                        else {format!("{}${}:${}",title_sheet,formula::col_name(first),formula::col_name(end-1))};
+                    titles.push(title);
+                }
+            }
+            if !titles.is_empty(){
+                write!(book,r#"<definedName name="_xlnm.Print_Titles" localSheetId="{sheet}">{}</definedName>"#,esc(&titles.join(","))).unwrap();
+            }
             if settings.print.is_empty(){continue;}
             let owner=quoted(&wb.sheets[sheet].name);
             let ranges=settings.print.iter().map(|&[r,c,last,edge]|{
@@ -566,6 +589,23 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_repeated_headings_are_local_to_one_sheet_and_clear_independently(){
+        let mut wb=Workbook::new();
+        wb.rename_sheet(0,"East, O'Brien").unwrap();
+        wb.set_input(0,4,3,"18").unwrap();
+        wb.set_print_titles(0,Some((1,3)),Some((0,2))).unwrap();
+        let excel=export(&wb,false).unwrap();
+        let mut rebuilt=crate::xlsx::load(&excel).unwrap().0.wb;
+        assert_eq!(rebuilt.print_titles[&(0,true)],Some((1,3)));
+        assert_eq!(rebuilt.print_titles[&(0,false)],Some((0,2)));
+        rebuilt.set_print_titles(0,Some((0,0)),None).unwrap();
+        let out=export(&rebuilt,true).unwrap();
+        let back=crate::xlsx::load(&out).unwrap().0.wb;
+        assert!(!back.print_titles.contains_key(&(0,true)));
+        assert_eq!(back.print_titles[&(0,false)],Some((0,2)));
+    }
+
     #[test]
     fn sheet_print_names_keep_order_and_quoted_separators(){
         use crate::workbook::Area;

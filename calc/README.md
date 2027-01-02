@@ -192,6 +192,14 @@ you choose **Values only**. Up to 256 local rectangles are supported
 per sheet. Whole-column references and dynamic names are outside this
 import path. Check the preview after converting a workbook.
 
+## Excel print headings
+
+Repeated rows and columns on each worksheet travel with your Excel copy.
+Use **Print → Repeat headings** to change them. For example, repeat the
+first row and column A on each printed page. A single contiguous band
+per axis is supported. Headings are separate from the print area and
+frozen panes.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

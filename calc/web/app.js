@@ -6110,6 +6110,9 @@
       for (const {r1,c1,r2,c2} of savedPrintAreas(owner)) {
         lines.push(['P',owner,r1,c1,r2,c2].join(','));
       }
+      const titles=printTitlesFor(owner,changes);
+      if (titles.columns) lines.push(['T',owner,0,...titles.columns].join(','));
+      if (titles.rows) lines.push(['T',owner,1,...titles.rows].join(','));
       for(let col=0;col<MAX_COL;col++) {
         const original=originalIndex(col,false,false,changes);
         const hidden=isHiddenColumn(owner,col,original);
