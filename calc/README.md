@@ -2098,9 +2098,17 @@ in A2. Start recording, change A2 to `=A1*8` and then to 20. Reject the
 latest step to recover `=A1*8`. A change in A1 will update A2 again.
 
 This mode does not record series generation, formatting or structural edits.
-Stop recording to edit a validated cell or enter data across several sheets.
+Stop recording to type a formula in a validated cell or edit several sheets at once.
 Matrix formulas and expressions that cannot be parsed are outside this mode.
 Protected or unsupported change histories cannot be extended here.
+
+### Record validated values
+
+Type a value in a validated cell with **Record entries** on. A Stop alert
+leaves both the cell and its history unchanged. For a warning or information
+message, decide whether to keep the entry. Calc checks the rule again
+before recording it. Undo reverses the value and history together.
+If a rule cannot be checked safely, finish the edit with recording off.
 
 ### Record a text paste
 

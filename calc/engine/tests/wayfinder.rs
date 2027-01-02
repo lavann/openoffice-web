@@ -5371,6 +5371,22 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn recorded_entry_requires_valid_input_and_exact_confirmation() {
+    calc_engine::wb_new();
+    let rule="cell-content-is-whole-number() and cell-content-is-between(1,10)";
+    assert!(unsafe{calc_engine::wb_validation(0,0,0,0,0,rule.as_ptr(),rule.len())}>=0);
+    let check=|reply:&str,value:&str|{
+        let p=format!("{reply}\0Author\x002027-01-02T05:10:00\0{value}");
+        unsafe{calc_engine::wb_record_checked(0,0,0,p.as_ptr(),p.len())}
+    };
+    assert!(check("","12")<0);
+    assert!(check("[]","12")<0);
+    assert_eq!(check("","5"),0);
+    assert!(check("[true]","5")<0);
+    assert!(check("[]","5")>=0);
+}
+
+#[test]
 fn recorded_special_uses_only_touched_cells_and_rechecks_the_approved_projection() {
     let mut wb=Workbook::new();
     let stamp="2027-01-02T05:00:00";
