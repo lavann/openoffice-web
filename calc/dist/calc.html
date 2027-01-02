@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-A3C1gm3uq3aqqxHz33LIQwgDz0LRdQkziRCO+iNWb5s=' 'wasm-unsafe-eval'; style-src 'sha256-n+Bk6Z8hpdnYrORjEbIgRL5+evi2NTVbM0w+wA4MPRc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-XvqPbZt7oclvBl5oj+ISRhGleLCFeoeTIbn1Dgrn89w=' 'wasm-unsafe-eval'; style-src 'sha256-n+Bk6Z8hpdnYrORjEbIgRL5+evi2NTVbM0w+wA4MPRc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -16825,7 +16825,20 @@ function calcPreviewPdf(container, options={}) {
     } catch(error) { issue.textContent=error.message; return false; }
     finally { button.disabled=false; }
   }
-  $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
+  function previewPageSetup() {
+    const indices=$('printScope').value==='selection' ? [sheet] :
+      Array.from($('printSheets').querySelectorAll('input:checked'),input=>Number(input.value));
+    return indices.length===1 ? sheetPageSetup(indices[0]) : null;
+  }
+  $('directPdf').onclick=()=>{
+    const page=previewPageSetup();
+    const options=page?.supported ? {
+      paper:page.paper, landscape:page.landscape, margins:page.margins,
+      scale:page.scale, across:page.across, fitPages:page.fitPages,
+      fitAxes:page.fitAxes?.some(Boolean) ? page.fitAxes : null
+    } : {};
+    exportPreview(options,$('directPdf'),$('printIssue'));
+  };
   function sheetBands(index) {
     return info.sheets[index].pageBands ?? display?.sheets[index]?.pageBands;
   }
@@ -16949,7 +16962,7 @@ function calcPreviewPdf(container, options={}) {
       $('pdfLabels').disabled=$('pdfNumbers').disabled=$('pdfBands').checked;
     };
     $('pdfBands').onchange();
-    const page=indices.length===1 && sheetPageSetup(indices[0]);
+    const page=previewPageSetup();
     const use=$('useSheetPaper'), label=$('sheetPaperSummary');
     use.hidden=!page?.supported;
     label.hidden=!page;

@@ -113,6 +113,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- **Download PDF** uses saved paper settings for one worksheet when supported. For multiple sheets use **PDF options** to choose a common layout.
 - Excel copies keep bold and coloured text at Calc’s default 10 pt when no font size is set.
 - [Inputs](calc/README.md#inputs-on-protected-sheets) now jumps to the exact cell when you enter its address inside a longer range.
 - [Cell protection](calc/README.md#inputs-on-protected-sheets) is reported separately from read-only workbook access.
