@@ -1472,6 +1472,12 @@ At 100% each pixel uses the weighted mean of the visible colours in
 its three-by-three neighbourhood. Lower the strength to keep more detail.
 Transparent areas stay transparent.
 
+### Sharpen a picture
+
+Choose **Sharpen** to accentuate a detail. The strength can range from
+0% to 200%. Start with a small adjustment. A high setting can make
+image noise more visible.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

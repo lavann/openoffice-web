@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Sharpen local contrast without changing an image’s size. | [Sharpen a picture](calc/README.md#sharpen-a-picture) |
 | Calc | Smooth a picture with an adjustable strength and preview. | [Smooth a picture](calc/README.md#smooth-a-picture) |
 | Calc | Cycle picture colours by frequency with a pop art preview. | [Pop art](calc/README.md#pop-art) |
 | Calc | Posterize a picture by choosing how many colours to keep. | [Posterize](calc/README.md#posterize) |
