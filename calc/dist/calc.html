@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-0dVIbK4MhkhPOazzfkxp3kj8ZV/J7WVU3RQb0ifTmCg=' 'wasm-unsafe-eval'; style-src 'sha256-n6BF8AGxITGrEuQziKcEHsxnftXQh9k2it9LEYY9RuY='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-0dVIbK4MhkhPOazzfkxp3kj8ZV/J7WVU3RQb0ifTmCg=' 'wasm-unsafe-eval'; style-src 'sha256-S4N1SN/K3J/ShD33D0M2qbuQ0i3ZcjLFlIVOqCdoNH8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -707,6 +707,13 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 .iterationLimits { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(132px,100%), 1fr)); }
 #calcSettingsForm input:disabled { color: #68736d; background: #f2f5f4; }
 #calcSettings[aria-description] { color: #11543b; background: #e6f4ec; border-color: #a4c4b2; }
+#excelForm fieldset { margin: 12px 0; }
+#excelForm label { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; cursor: pointer; font-weight: 600; }
+#excelForm label input { flex: none; margin: 1px 0 0; width: 16px; height: 16px; }
+#excelForm fieldset p { margin: 0 0 5px 25px; color: #41584f; line-height: 1.35; }
+#excelForm summary { color: #196247; font-weight: 600; cursor: pointer; padding: 4px 0; }
+#excelPending { background: #fff5de; border-left: 3px solid #ab6b09; padding: 10px 12px; margin: 10px 0; }
+#excelPending p { margin: 0 0 8px; }
 .author::backdrop { background: #152e274d; }
 .author h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; margin: 0 0 14px; }
 .author small { font-size: 12px; color: #26674d; border-radius: 5px; background: #e8f4ed; padding: 3px 8px; }
@@ -2332,21 +2339,30 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
 <dialog class="author" id="excelDialog" aria-labelledby="excelTitle">
   <form id="excelForm">
     <h2 id="excelTitle">Download an Excel copy</h2>
-    <p>Your working copy stays in ODS. The Excel file contains cell data,
-      supported formulas, workbook range names, merged cells, column widths,
-      row heights, hidden columns and rows, print ranges, manual page breaks, paper settings
-      (percentage or width and height limits), repeated print headings
-      and basic number formats. The file includes simple passwordless locks on tabs and whole sheets.</p>
-    <p>Rows excluded by a filter remain hidden in the copy. The original filter controls stay in ODS.</p>
-    <p>Keep the original for drawings, charts, custom styles, filters,
-      review history and other advanced features.</p>
-    <label><input type="checkbox" id="excelValidation"> Include validation for fixed limits, lists, workbook names and supported local formulas</label>
-    <p>Other rules can stop this export. Clear Include validation to make a copy without rules.
-      OpenOffice 4.1.17 may lose custom validation when it converts XLSX to ODS.</p>
-    <label><input type="checkbox" id="excelNotes" aria-describedby="excelNoteHint"> Include cell notes and author names, including on hidden sheets</label>
-    <p id="excelNoteHint">The Excel file includes the authors even if a reader hides them. OpenOffice 4.1.17 may display the notes without their authors.</p>
-    <label><input type="checkbox" id="excelBands"> Include printed headers and footers from all sheets, including hidden sheets</label>
-    <label><input type="checkbox" id="excelValues"> Values only — replace formulas with current results in the copy</label>
+    <p>Your working copy stays in ODS. The Excel file includes hidden sheets and filtered rows. Check them before sharing.</p>
+    <fieldset>
+      <legend>Optional content</legend>
+      <label><input type="checkbox" id="excelValidation" aria-describedby="excelRuleHint"> Include validation rules</label>
+      <p id="excelRuleHint">Fixed limits, lists, workbook names and supported local formulas. Other rules can stop the export.</p>
+      <label><input type="checkbox" id="excelNotes" aria-describedby="excelNoteHint"> Include cell notes and author names</label>
+      <p id="excelNoteHint">Includes hidden sheets. Author names stay in the file even when a reader hides them.</p>
+      <label><input type="checkbox" id="excelBands"> Include printed headers and footers from all sheets</label>
+    </fieldset>
+    <fieldset>
+      <legend>Formulas</legend>
+      <label><input type="checkbox" id="excelValues" aria-describedby="excelValueHint"> Values only</label>
+      <p id="excelValueHint">Replace formulas with current results in the Excel copy.</p>
+    </fieldset>
+    <details>
+      <summary>Which features transfer?</summary>
+      <p>The copy includes cell data, supported formulas, workbook range names, merged cells, column widths,
+        row heights, hidden columns and rows, print ranges, manual page breaks, paper settings
+        (percentage or width and height limits), repeated print headings, basic number formats
+        and simple passwordless locks on tabs and whole sheets.</p>
+      <p>Rows excluded by a filter stay hidden. Keep the original for drawings, charts, custom styles,
+        filter controls, review history and other advanced features.</p>
+      <p>OpenOffice 4.1.17 may hide note authors and lose custom validation when converting XLSX to ODS.</p>
+    </details>
     <div id="excelPending" hidden>
       <p id="excelPendingHint">Some formulas need recalculation before download. Updating results keeps manual calculation on.</p>
       <button type="button" id="excelUpdate" aria-describedby="excelPendingHint">Update results</button>

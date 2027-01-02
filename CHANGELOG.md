@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel export choices](calc/README.md#excel-export-choices) separate optional content from values-only downloads.
 - [Excel sheet protection](calc/README.md#excel-sheet-protection) retains passwordless locks on whole worksheets.
 - [Excel structure protection](calc/README.md#excel-structure-protection) keeps passwordless tab protection across file types.
 - [Excel headers and footers](calc/README.md#excel-headers-and-footers) can include plain text and page fields.

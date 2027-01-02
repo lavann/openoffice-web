@@ -263,6 +263,15 @@ keeps manual mode and your export choices in place. It applies to both
 formula copies and values-only copies, where the recipient cannot
 recalculate an old result. Cancel to keep working without recalculation.
 
+## Excel export choices
+
+**Excel** downloads a separate workbook. Hidden sheets and filtered rows
+can still contain data. Review them before sharing. Every new export
+starts with the four checkboxes clear. Under **Optional content**, choose
+validation, notes with authors or printed headers and footers. Under
+**Formulas**, choose **Values only** for a snapshot. Expand **Which
+features transfer?** for file limitations.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns
