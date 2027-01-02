@@ -220,6 +220,24 @@ choices. For a source on another sheet, define a workbook name for it.
 Relative or sorted sources are outside this export path. Save and reopen
 the ODS first if rows or columns have moved.
 
+### Custom Excel validation
+
+Choose **Include validation** to export a supported custom formula such
+as `=B1>$A1`. Calc translates relative references for the first address
+in each Excel rule group. The rule can refer to cells on the same sheet
+and supported workbook names. It must be non-volatile and fit within 255
+characters after translation. Structural edits can require an ODS save
+and reopen first.
+
+Excel custom validation formulas that the local engine can translate
+also open as Calc rules. Keep the original workbook to preserve any
+unsupported formulas and external links.
+
+In the [OpenOffice comparison](../docs/calc-compatibility.md#validation-and-comments),
+OpenOffice 4.1.17 read a custom rule from XLSX but reported **Any**
+after saving to ODS, even when it wrote the ODS itself. Keep the Excel
+source and check the rule before relying on it in another application.
+
 ## Excel notes
 
 In **Workbook → Excel**, select **Include cell notes and author names**

@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep drop-down lists connected to fixed cell ranges and workbook names in Excel copies. | [Drop-down sources](calc/README.md#excel-drop-down-sources) |
-| Calc | Keep date and time validation limits in an Excel download. | [Date and time validation](calc/README.md#date-and-time-validation-in-excel) |
-| Calc | Include fixed number, text length and drop-down rules in an Excel copy. | [Excel validation](calc/README.md#excel-validation) |
+| Calc | Keep supported custom validation formulas in an Excel copy and convert them back into Calc rules. | [Custom validation](calc/README.md#custom-excel-validation) |
+
+### 2 January 2027 · Excel validation and drop-downs
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep drop-down lists connected to fixed cell ranges and workbook names in Excel copies. | [#631](https://github.com/lavann/openoffice-web/pull/631) |
+| Calc | Keep date and time validation limits in an Excel download. | [#630](https://github.com/lavann/openoffice-web/pull/630) |
+| Calc | Include fixed number, text length and drop-down rules in an Excel copy. | [#629](https://github.com/lavann/openoffice-web/pull/629) |
 
 ### 2 January 2027 · Excel notes and authors
 

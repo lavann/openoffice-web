@@ -165,6 +165,34 @@ fn list_source(wb:&Workbook,sheet:u16,raw:&str)->Option<String>{
     else {Some(format!("{}:{}",formula::cell_text(a),formula::cell_text(b)))}
 }
 
+fn validation_expression(wb:&Workbook,sheet:u16,base:Option<(u16,u32,u32)>,at:(u32,u32),source:&str)->Option<String>{
+    if wb.structure_changed() || !wb.cell_shifts.is_empty() || !wb.range_cuts.is_empty() || !wb.original_titles.is_empty(){
+        return None;
+    }
+    let expr=wb.compile(source,true).ok()?;
+    let mut local=true;
+    let mut relative=false;
+    let fixed=formula::ABS_ROW|formula::ABS_COL;
+    let mut visit=|r:&formula::CRef|{
+        local &= r.sheet==formula::SAME_SHEET;
+        relative |= r.flags&fixed!=fixed;
+    };
+    expr.walk(&mut |token|match token {
+        Expr::Ref(a)=>visit(a),
+        Expr::Range(a,b)=>{visit(a);visit(b);}
+        _=>{}
+    });
+    if !local || expr.has_unsupported() || expr.is_volatile() {return None;}
+    let moved=if relative {
+        let (owner,row,col)=base?;
+        if owner!=sheet{return None;}
+        formula::shifted(&expr,at.0 as i64-row as i64,at.1 as i64-col as i64)
+    }else{expr};
+    let mut out=String::new();
+    expression(wb,&moved,&mut out).ok()?;
+    (!out.is_empty() && out.encode_utf16().count()<=255).then_some(out)
+}
+
 fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
     use crate::workbook::{Area,ValidationRule,ValidationAlert,ValidationListDisplay,NumericValidationComparison::*};
     let all=Area{sheet,r1:0,c1:0,r2:1_048_575,c2:1023};
@@ -186,7 +214,10 @@ fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
         cells.sort_unstable();
         let unsupported=||format!("Check validation on {}.{} or clear Include validation before downloading.",
             wb.sheets[sheet as usize].name,addr(cells[0].0,cells[0].1));
-        let (kind,op,first,last)=if let Some(choices)=rule.fixed_choices(){
+        let custom=rule.condition.trim().strip_prefix("is-true-formula(").and_then(|s|s.strip_suffix(')'));
+        let (kind,op,first,last)=if custom.is_some(){
+            ("custom","",String::new(),String::new())
+        }else if let Some(choices)=rule.fixed_choices(){
             if choices.contains([',','\r','\n']) || choices.split('\0').any(str::is_empty)
                 || rule.list_display==ValidationListDisplay::Sorted {return Err(unsupported());}
             let text=choices.replace('"',"\"\"").replace('\0',",");
@@ -234,6 +265,11 @@ fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
             if !value.is_empty(){write!(head," {name}=\"{}\"",esc(value)).unwrap();}
         }
         for group in cells.chunks(256) {
+            let translated;
+            let first=if let Some(predicate)=custom {
+                translated=validation_expression(wb,sheet,rule.base,group[0],predicate).ok_or_else(unsupported)?;
+                &translated
+            }else{&first};
             let refs=group.iter().map(|&(r,c)|addr(r,c)).collect::<Vec<_>>().join(" ");
             write!(body,r#"{head} sqref="{refs}"><formula1>{}</formula1>"#,esc(&first)).unwrap();
             if !last.is_empty(){write!(body,"<formula2>{}</formula2>",esc(&last)).unwrap();}
@@ -508,6 +544,28 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_predicate_rebases_a_fragmented_selection_without_executing_unknown_functions(){
+        use crate::workbook::{Area,ValidationRule};
+        let mut wb=Workbook::new();
+        let mut rule=ValidationRule::reference(None);
+        rule.condition="is-true-formula([.B1]>[.$A1])".to_string();
+        rule.base=Some((0,0,1));
+        let rect=Area{sheet:0,r1:0,c1:1,r2:259,c2:1};
+        wb.set_validation_rule(rect,rule).unwrap();
+        wb.set_validation(Area{r2:0,..rect},"").unwrap();
+        let data=with_layout(&wb,false,"V\n").unwrap();
+        let doc=String::from_utf8(zip::Zip::open(&data).unwrap().read("xl/worksheets/sheet1.xml",100000).unwrap().unwrap()).unwrap();
+        assert!(doc.contains("B2&gt;$A2") && doc.contains("B258&gt;$A258"));
+        let back=crate::xlsx::load(&data).unwrap().0.wb;
+        assert_eq!(back.validations.len(),259);
+        let from_ods=crate::ods::load(&crate::ods::try_save(&wb).unwrap()).unwrap().wb;
+        assert!(with_layout(&from_ods,false,"V\n").is_ok());
+        for unsupported in ["RAND()>0","[.C1]+UNKNOWN(1)"] {
+            assert!(validation_expression(&wb,0,Some((0,0,1)),(0,1),unsupported).is_none());
+        }
+    }
+
     #[test]
     fn dropdown_sources_keep_workbook_names_and_fixed_column_references() {
         use crate::workbook::Area;
