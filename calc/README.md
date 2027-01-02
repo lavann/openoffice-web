@@ -1502,6 +1502,14 @@ settings again. Undo reverses them as a group. Use a single embedded
 picture per frame. Shared package images and nested frames are outside
 this editing path.
 
+### Mirror a picture
+
+In **Edit image**, choose **Flip horizontally** to exchange left and
+right, or **Flip vertically** to exchange top and bottom. Apply reverses
+the embedded pixels, including transparency. It keeps the frame in
+place and preserves the crop margins. JPEG images are recompressed.
+Use Undo to go back before closing the workbook.
+
 ### Solarization
 
 Choose **Solarization** in Edit image. Set a threshold from 0 to 100
