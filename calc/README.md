@@ -166,6 +166,15 @@ OpenOffice 4.1.17 showed a hidden first tab in the XLSX comparison,
 even with the second tab selected. It kept a later tab hidden and
 respected the first tab’s visibility in ODS. Choose ODS for that workflow.
 
+## Excel column layout
+
+Excel copies include saved and edited widths, including empty columns
+on sheets you have not visited. A hidden column keeps its width for
+when you show it again. **Values only** also keeps the column layout.
+The conversion uses the Excel copy's Normal font and rounds to pixels.
+Excel widths are capped at 255 character units. Another application
+can measure a different width if it substitutes a font.
+
 ## Download an Excel copy
 
 Choose **Workbook → Excel…** to download an XLSX file without changing

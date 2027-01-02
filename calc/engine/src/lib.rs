@@ -374,6 +374,17 @@ fn populate_table(book: &mut Workbook, sheet: u16, data: &str) -> Result<(), Str
     Ok(())
 }
 
+/// # Safety
+/// Input contains the worksheet layout records computed by the local view.
+#[no_mangle]
+pub unsafe extern "C" fn wb_layout_xlsx(values_only:u32,ptr:*const u8,len:usize)->i32 {
+    let layout=if len==0 {""} else {input(ptr,len)};
+    match WB.with(|w|excel_export::with_layout(&w.borrow(),values_only!=0,layout)) {
+        Ok(bytes)=>{out(bytes);1}
+        Err(reason)=>{out(reason.into_bytes());0}
+    }
+}
+
 /// Download an independent Excel copy, preserving the ODS working state.
 #[no_mangle]
 pub extern "C" fn wb_xlsx(values_only:u32)->i32 {

@@ -20,7 +20,7 @@ struct SheetStyles {
     digit_width: f64,
 }
 
-fn normal_digit_width(name: &str, point_size: f64) -> f64 {
+pub(crate) fn normal_digit_width(name: &str, point_size: f64) -> f64 {
     // SpreadsheetML expresses a column's width in the Normal font's maximum digit widths.
     // These physical widths match the common default fonts on the OpenOffice reference platform.
     let base = if name.eq_ignore_ascii_case("Arial") || name.eq_ignore_ascii_case("Liberation Sans") {
