@@ -5262,6 +5262,53 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
 }
 
 #[test]
+fn explicit_link_preserves_typed_previous_value_and_undo() {
+    let sheet = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="8"/></table:table-row>"#);
+    let history = r#"<table:tracked-changes><table:cell-content-change table:id="ct1">
+      <table:cell-address table:table="0" table:row="0" table:column="0"/>
+      <table:previous><table:change-track-table-cell office:value-type="float" office:value="1"/></table:previous>
+      </table:cell-content-change></table:tracked-changes>"#;
+    let xml = sheet.replace("<office:spreadsheet>", &format!("<office:spreadsheet>{history}"));
+    let original = ods::Original { package: package(&xml), sheets: 1 };
+    let stamp="2026-12-01T12:30:00";
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    assert!(wb.record_link(0,"Example",stamp).is_err());
+    set(&mut wb,"C1","=A1*5+24");
+    set(&mut wb,"A1","9");
+    assert!(wb.record_link(0,"Example","").is_err());
+    wb.record_link(0,"Example & Co",stamp).unwrap();
+    let copy=ods::save_patched(&mut wb,&original).unwrap();
+    let again=ods::save_patched(&mut wb,&original).unwrap();
+    assert_eq!(copy,again);
+    wb.undo().unwrap();
+    assert!(ods::save_patched(&mut wb,&original).is_err());
+    assert_eq!(show(&wb,"C1"),"69");
+    wb.redo().unwrap();
+    set(&mut wb,"A1","10");
+    wb.record_link(1,"Another",stamp).unwrap();
+    let saved=ods::save_patched(&mut wb,&original).unwrap();
+    let mut back=ods::load(&saved).unwrap().wb;
+    for (index,total) in [(2,"69"),(1,"64"),(0,"29")] {
+        back.review_edit(index,false).unwrap();
+        assert_eq!(show(&back,"C1"),total);
+    }
+    let mut earlier=ods::load(&copy).unwrap().wb;
+    earlier.review_edit(1,false).unwrap();
+    assert_eq!(show(&earlier,"A1"),"8");
+    let mut other=ods::load(&original.package).unwrap().wb;
+    set(&mut other,"A1","Text & <value>");
+    other.record_link(0,"Reviewer",stamp).unwrap();
+    set(&mut other,"A1","");
+    other.record_link(1,"Reviewer",stamp).unwrap();
+    let blank=ods::save_patched(&mut other,&original).unwrap();
+    let mut back=ods::load(&blank).unwrap().wb;
+    back.review_edit(2,false).unwrap();
+    assert_eq!(show(&back,"A1"),"Text & <value>");
+    back.review_edit(1,false).unwrap();
+    assert_eq!(show(&back,"A1"),"8");
+}
+
+#[test]
 fn linked_review_exposes_one_value_at_a_time_and_roundtrips_decisions() {
     let sheet = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="9"/></table:table-row>"#);
     let history = r#"<table:tracked-changes>

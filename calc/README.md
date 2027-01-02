@@ -2081,8 +2081,8 @@ or validations. Automatic updates, DDE and remote URL retrieval stay off.
 
 ## Review tracked cell changes
 
-> **Resolve pending changes before editing those cells.** Keep the original
-> and use OpenOffice when you need both edits recorded separately.
+> **Keep your original file.** Record each replacement before editing the same
+> cell again. Calc does not record every edit automatically.
 
 Open an ODS workbook with pending cell edits. **Review → Changes**
 shows the sheet, cell, author, date, previous value and current entry.
@@ -2090,10 +2090,10 @@ shows the sheet, cell, author, date, previous value and current entry.
 value and recalculates dependent cells. Each decision can be undone
 or redone and is saved with the original ODS change record.
 
-If the pending edit changed 1 to 8 and you enter 9, Calc cannot store
-the extra step in the change history. For changes listed in Review, Calc
-stops the ODS save and keeps your edits open. Undo the later edit,
-accept or reject the pending change, then reapply your edit and save.
+If you replace a value under review, Calc stops the ODS save and keeps
+your edits open. [Record the next change](#record-the-next-change)
+to keep both steps. Alternatively, undo your edit, accept or reject
+the pending change, then reapply your edit and save.
 Resolve pending changes on a sheet before inserting or deleting rows
 or columns there. The same check applies to ODS recovery copies,
 version exports and spreadsheet templates.
@@ -2107,7 +2107,20 @@ For example, rejecting 8 to 9 in the sequence 1 → 8 → 9 restores 8.
 The same cell stays selected in Changes to show the earlier step from 1 to 8.
 
 Protected histories, ambiguous links, earlier formulas and structural
-changes are outside this editor. Recording new changes remains open.
+changes are outside this editor.
+
+### Record the next change
+
+If a pending edit changed 1 to 8 and you enter 9, open **Review → Changes**
+and choose the cell. Check the later edit, optionally enter an author
+and select **Record next change**. Save the ODS file. After reopening,
+**Reject latest** restores 8 and lets you review the change from 1 to 8.
+Undo reverses the recording separately from the edit.
+
+This works with ordinary values and blanks on pending cells. Only the
+current replacement is recorded. Record each step before making another.
+Use OpenOffice to start recording in an untracked workbook, record formula
+changes or track structural edits.
 
 ## Inputs on protected sheets
 

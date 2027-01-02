@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Review a sequence of imported edits to the same cell. Reject the latest step or accept the whole chain. | [Review tracked cell changes](calc/README.md#review-tracked-cell-changes) |
+| Calc | Keep an intermediate value when you edit a pending change. Record the next step with an optional author and review it after reopening. | [Record the next change](calc/README.md#record-the-next-change) |
+
+### 2 January 2027 · Linked change review
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Review successive edits to the same cell. Reject the latest step or accept the whole chain. | [#563](https://github.com/lavann/openoffice-web/pull/563) |
 
 ### 2 January 2027 · Safer saves during review
 
@@ -111,11 +117,11 @@ comparison. See the [Apache OpenOffice product description](https://www.openoffi
 | 5 | Base | Add local database tables, queries, forms and reports. Verify saved database documents, validation, transactions and report generation. Qualify external database connections as a separate deployment capability. |
 | 6 | Suite interoperability | Exercise linked and embedded objects across apps. Qualify legacy and Microsoft Office formats, document protection, printing and PDF export, plus the supported automation and extension interfaces. |
 
-### Open Calc issue · Repeated edits to a tracked cell
+### Open Calc work · Automatic change recording
 
-Calc cannot yet record a second edit linked to an existing tracked change.
-[Resolve pending edits first](calc/README.md#review-tracked-cell-changes)
-or use OpenOffice to keep both steps.
+Calc still needs automatic recording for new workbooks, formulas and
+structural changes. [Recording the next value](calc/README.md#record-the-next-change)
+is a manual step for cells that already have a pending change.
 
 To verify a fix, record a change from 1 to 8, then edit the same cell to 9.
 Save and reopen the copy in both applications. Check that both changes

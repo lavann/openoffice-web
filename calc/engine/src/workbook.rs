@@ -1322,6 +1322,7 @@ enum Step {
     Picture { key:u64, previous:Option<Picture> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { decisions: Vec<(usize, Option<bool>)>, changes: Vec<Change> },
+    RecordLink { parent: usize, prior: Option<usize>, removed: Option<Box<TrackedEdit>> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
     SheetProtection(u16, bool, Option<Vec<Area>>),
     StructureProtection(bool),
@@ -1488,6 +1489,8 @@ pub struct Picture {
 }
 
 pub(crate) struct TrackedEdit {
+    pub appended: bool,
+    pub original_cell: Option<Cell>,
     pub preceding: Option<usize>,
     pub following: Option<usize>,
     pub id: String,
@@ -1647,6 +1650,7 @@ pub struct Workbook {
     pub rng: std::cell::Cell<u64>,
     // When set, edits are recorded for undo and for saving back into the original file.
     pub(crate) tracked_edits: Vec<TrackedEdit>,
+    pub(crate) last_change_id: u32,
     pub tracking: bool,
     edited: FxMap<u64, ()>,
     // Formatting travels with copied, moved and sorted cells. For a cell whose content came
@@ -1811,6 +1815,7 @@ impl Workbook {
             criteria_whole_cell: true,
             rng: std::cell::Cell::new(0x9e37_79b9_7f4a_7c15),
             tracked_edits: Vec::new(),
+            last_change_id: 0,
             tracking: false,
             edited: FxMap::default(),
             style_from: FxMap::default(),
@@ -1960,6 +1965,44 @@ impl Workbook {
     pub(crate) fn reviewable(&self, edit: &TrackedEdit) -> bool {
         edit.accepted.is_none() && edit.following.is_none_or(|next|
             self.tracked_edits[next].accepted == Some(false))
+    }
+
+    /// Add an explicit review step for the current replacement value.
+    /// The normal edit stays on the undo stack underneath this decision.
+    pub fn record_link(&mut self, index: usize, author: &str, stamp: &str) -> Result<usize,String> {
+        let parent = self.tracked_edits.get(index).ok_or("No such pending change.")?;
+        let (sheet,row,col) = (parent.sheet,parent.row,parent.col);
+        self.check_editable(sheet,row,col)?;
+        self.check_array_edit(Area{sheet,r1:row,c1:col,r2:row,c2:col})?;
+        if !self.reviewable(parent) || self.line_ops.iter().any(|op| op.sheet==sheet)
+            || !self.cell_shifts.is_empty() || !self.range_cuts.is_empty() {
+            return Err("Undo structural changes before recording this step.".into());
+        }
+        let original = self.input_text(sheet,row,col);
+        if original == parent.original {
+            return Err("There is no later value to record.".into());
+        }
+        let original_cell = self.cell(sheet,row,col).cloned();
+        if matches!(parent.original_cell,Some(Cell::Formula(_))) || matches!(original_cell,Some(Cell::Formula(_))) {
+            return Err("Record formula changes in OpenOffice. Undo this edit before saving here.".into());
+        }
+        if author.chars().count()>128 || author.chars().any(char::is_control)
+            || stamp.len()!=19 || !stamp.bytes().zip(b"0000-00-00T00:00:00").all(|(c,&p)| if p==b'0' {c.is_ascii_digit()} else {c==p}) {
+            return Err("Check the reviewer name and change date.".into());
+        }
+        let next=self.tracked_edits.len();
+        if next>=10_000 { return Err("Too many change records to add another step.".into()); }
+        let number=self.last_change_id.checked_add(1).ok_or("No more change identifiers are available.")?;
+        let item=TrackedEdit { preceding:Some(index), following:None, appended:true,
+            id:format!("ct{number}"),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
+            previous:parent.original_cell.clone(),original,original_cell,accepted:None };
+        self.last_change_id=number;
+        let prior=self.tracked_edits[index].following.replace(next);
+        self.tracked_edits.push(item);
+        self.undo.push(Step::RecordLink{parent:index,prior,removed:None});
+        self.redo.clear();
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
+        Ok(0)
     }
 
     pub fn review_edit(&mut self, index: usize, accept: bool) -> Result<usize,String> {
@@ -5914,6 +5957,18 @@ impl Workbook {
                     None=>self.frame_edits.remove(&key),
                 };
                 (Step::Frame {key,before:previous},0)
+            }
+            Step::RecordLink { parent, prior, removed } => {
+                let inverse = if let Some(item) = removed {
+                    let next=self.tracked_edits.len();
+                    self.tracked_edits[parent].following=Some(next);
+                    self.tracked_edits.push(*item);
+                    None
+                } else {
+                    self.tracked_edits[parent].following=prior;
+                    self.tracked_edits.pop().map(Box::new)
+                };
+                (Step::RecordLink{parent,prior,removed:inverse},0)
             }
             Step::Review { mut decisions, changes } => {
                 for (index, before) in &mut decisions {
