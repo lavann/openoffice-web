@@ -2560,6 +2560,7 @@
   }
 
   function showActive() {
+    $('followLink').hidden=true;
     if (!traceBar.hidden) {
       if (heldTrace && heldTrace[0] !== sheet) holdTrace(false);
       if (!heldTrace) traceRefresh();
@@ -2598,6 +2599,7 @@
           $('columnChoices').hidden=!!text || !single || !!validation || !!merged || !!block ||
             info.sheets[sheet].protected || sel.c>=info.sheets[sheet].cols;
           fbar.value = text;
+          if(single)showWorkbookLink(text);
           const key = sel.r * MAX_COL + sel.c;
           const active = new Map();
           screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(async() => {
@@ -3350,6 +3352,7 @@
       });
     }
     editing = true;
+    $('followLink').hidden=true;
     updateLeaveWarning();
     fillGrip.hidden = true;
     updateEntryTools();
@@ -10069,6 +10072,28 @@
     if (!editing && document.activeElement !== nameBox) scroller.focus();
   };
 
+  function literalLink(text) {
+    return /^=HYPERLINK\(\s*"#((?:[^"]|"")*)"\s*(?:;\s*"((?:[^"]|"")*)"\s*)?\)$/i.exec(text);
+  }
+  function showWorkbookLink(text) {
+    const link=literalLink(text);
+    if(!link)return;
+    const button=$('followLink');
+    const raw=link[1].replaceAll('""','"');
+    let target;
+    try{target=workbookDestination(raw).target;}catch{return;}
+    button.title='Go to '+target;
+    button.setAttribute('aria-label','Follow link to '+target);
+    button.hidden=false;
+    const {r,c}=sel,owner=sheet,version=documentVersion;
+    button.onclick=async()=>{
+      const reply=await call('wb_input',owner,r,c);
+      if(owner!==sheet || version!==documentVersion || editing || button.hidden ||
+         sel.r!==r || sel.c!==c || reply.text!==text)return;
+      try{await jumpToName(workbookDestination(raw).area);}
+      catch(error){say(error.message,true);}
+    };
+  }
   function workbookDestination(raw) {
     const target=raw.trim().replace(/^#/,'');
     const named=info.namedRangeIndex.get(target.toUpperCase());
@@ -10091,7 +10116,7 @@
     const {text}=await call('wb_input',owner,r,c);
     if(owner!==sheet || version!==documentVersion || sel.r!==r || sel.c!==c || editing)return;
     const dialog=$('linkDialog'),destination=$('linkDestination'),caption=$('linkText'),issue=$('linkIssue');
-    const link=/^=HYPERLINK\(\s*"#((?:[^"]|"")*)"\s*(?:;\s*"((?:[^"]|"")*)"\s*)?\)$/i.exec(text);
+    const link=literalLink(text);
     const locked=readOnlyFile || cellLocked() || markedSheets.size>1 || arrayAt(r,c);
     const blocked=text.startsWith('=') && !link;
     const editable=!locked && !blocked;

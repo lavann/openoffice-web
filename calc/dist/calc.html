@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-B0f/K9D8VfRP1xpANEUARvylnJaRgXY5EW0Zt8iEwNI=' 'wasm-unsafe-eval'; style-src 'sha256-sRr6j65Wq7vhSvaSmWS/M/bRuUI0DIiL/4GBmIHQ150='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-8eAHZWbViVL9UEEVfH2FqOrLc61OjDkjci7buXhgqlQ=' 'wasm-unsafe-eval'; style-src 'sha256-sRr6j65Wq7vhSvaSmWS/M/bRuUI0DIiL/4GBmIHQ150='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1421,6 +1421,7 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
     <button type="button" id="acceptEntry" disabled title="Accept entry (Enter)" aria-label="Accept entry">✓</button>
   </div>
   <input id="formula" list="allowedValues" spellcheck="false" autocomplete="off" aria-label="Cell content" aria-keyshortcuts="Control+Shift+F2" title="Ctrl+Shift+F2 focuses the input line. Shift+F4 cycles reference anchors. Ctrl+Shift+Enter fills a matrix result.">
+  <button type="button" id="followLink" hidden>Follow link</button>
   <button type="button" id="selectMatrix" hidden aria-keyshortcuts="Control+/" title="Select the entire array (Ctrl+/)">Array</button>
   <button type="button" id="columnChoices" hidden aria-label="Choose text from this column" aria-keyshortcuts="Alt+ArrowDown" title="Choose text from this column (Alt+Down)" aria-haspopup="dialog">List ▾</button>
   <button type="button" id="pickAllowed" hidden aria-haspopup="dialog" title="Choose an allowed value (Alt+Down)">Values ▾</button>
@@ -9619,6 +9620,7 @@ function calcPreviewPdf(container, options={}) {
   }
 
   function showActive() {
+    $('followLink').hidden=true;
     if (!traceBar.hidden) {
       if (heldTrace && heldTrace[0] !== sheet) holdTrace(false);
       if (!heldTrace) traceRefresh();
@@ -9657,6 +9659,7 @@ function calcPreviewPdf(container, options={}) {
           $('columnChoices').hidden=!!text || !single || !!validation || !!merged || !!block ||
             info.sheets[sheet].protected || sel.c>=info.sheets[sheet].cols;
           fbar.value = text;
+          if(single)showWorkbookLink(text);
           const key = sel.r * MAX_COL + sel.c;
           const active = new Map();
           screenCells(sheet, sel.r, sel.c, 1, 1, active, true).then(async() => {
@@ -10409,6 +10412,7 @@ function calcPreviewPdf(container, options={}) {
       });
     }
     editing = true;
+    $('followLink').hidden=true;
     updateLeaveWarning();
     fillGrip.hidden = true;
     updateEntryTools();
@@ -17128,6 +17132,28 @@ function calcPreviewPdf(container, options={}) {
     if (!editing && document.activeElement !== nameBox) scroller.focus();
   };
 
+  function literalLink(text) {
+    return /^=HYPERLINK\(\s*"#((?:[^"]|"")*)"\s*(?:;\s*"((?:[^"]|"")*)"\s*)?\)$/i.exec(text);
+  }
+  function showWorkbookLink(text) {
+    const link=literalLink(text);
+    if(!link)return;
+    const button=$('followLink');
+    const raw=link[1].replaceAll('""','"');
+    let target;
+    try{target=workbookDestination(raw).target;}catch{return;}
+    button.title='Go to '+target;
+    button.setAttribute('aria-label','Follow link to '+target);
+    button.hidden=false;
+    const {r,c}=sel,owner=sheet,version=documentVersion;
+    button.onclick=async()=>{
+      const reply=await call('wb_input',owner,r,c);
+      if(owner!==sheet || version!==documentVersion || editing || button.hidden ||
+         sel.r!==r || sel.c!==c || reply.text!==text)return;
+      try{await jumpToName(workbookDestination(raw).area);}
+      catch(error){say(error.message,true);}
+    };
+  }
   function workbookDestination(raw) {
     const target=raw.trim().replace(/^#/,'');
     const named=info.namedRangeIndex.get(target.toUpperCase());
@@ -17150,7 +17176,7 @@ function calcPreviewPdf(container, options={}) {
     const {text}=await call('wb_input',owner,r,c);
     if(owner!==sheet || version!==documentVersion || sel.r!==r || sel.c!==c || editing)return;
     const dialog=$('linkDialog'),destination=$('linkDestination'),caption=$('linkText'),issue=$('linkIssue');
-    const link=/^=HYPERLINK\(\s*"#((?:[^"]|"")*)"\s*(?:;\s*"((?:[^"]|"")*)"\s*)?\)$/i.exec(text);
+    const link=literalLink(text);
     const locked=readOnlyFile || cellLocked() || markedSheets.size>1 || arrayAt(r,c);
     const blocked=text.startsWith('=') && !link;
     const editable=!locked && !blocked;

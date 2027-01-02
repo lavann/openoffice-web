@@ -287,6 +287,10 @@ For spaces or punctuation, enclose the sheet title in single quotes.
 Add the text to display and choose **Insert link**. Reopen the dialog
 to change the text or choose **Go to destination**.
 
+Select a linked cell to reveal **Follow link** beside the formula bar.
+It shows the target address and works in a read-only document. Missing
+or hidden destinations have no direct action.
+
 The link uses a literal HYPERLINK formula with a destination inside
 this workbook. Check the address after moving or renaming a target.
 Protected and read-only cells permit navigation only. The dialog does
