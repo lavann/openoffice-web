@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Hide and restore blank rows below the data and keep their height when saving. | [Blank rows](calc/README.md#blank-rows-below-the-data) |
-| Calc | Export row heights and visibility, including empty and filtered rows, in an Excel copy. | [Excel row layout](calc/README.md#excel-row-layout) |
+| Calc | Include classic cell notes and their authors when downloading an Excel copy. | [Excel notes](calc/README.md#excel-notes) |
+
+### 2 January 2027 · Blank rows and Excel row layout
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Hide and restore blank rows below the data and keep their height when saving. | [#627](https://github.com/lavann/openoffice-web/pull/627) |
+| Calc | Export row heights and visibility, including empty and filtered rows, in an Excel copy. | [#626](https://github.com/lavann/openoffice-web/pull/626) |
 
 ### 2 January 2027 · Tab colours and column widths
 

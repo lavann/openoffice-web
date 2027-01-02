@@ -192,6 +192,24 @@ The conversion uses the Excel copy's Normal font and rounds to pixels.
 Excel widths are capped at 255 character units. Another application
 can measure a different width if it substitutes a font.
 
+## Excel notes
+
+In **Workbook → Excel**, select **Include cell notes and author names**
+to export ordinary comments as classic Excel notes. Check the choice
+each time. This includes notes on hidden sheets and on otherwise empty
+cells. **Values only** has a separate setting and still permits notes.
+Leave the option off to omit both note text and author names.
+
+The copy retains plain text and available authors. Rich formatting,
+threaded comments, change-review comments and note geometry are outside
+this workflow. Repeated notes and exceptionally large note collections
+can require saving as ODS instead.
+
+OpenOffice 4.1.17 read the Excel note text and positions but returned
+empty authors in our comparison. The authors are still in the XLSX
+package and reappear in Hart Office. Keep the ODS copy if you need
+author names in OpenOffice.
+
 ## Download an Excel copy
 
 Choose **Workbook → Excel…** to download an XLSX file without changing
@@ -200,7 +218,7 @@ basic dates, times and percentages, supported formulas and cross-sheet
 references, named ranges, merges and saved pane splits. Choose **Values
 only** to export calculated results when a formula cannot be translated.
 
-Keep the ODS original for rich styles, drawings, charts, comments, filters,
+Keep the ODS original for rich styles, drawings, charts, rich comments, filters,
 review history, validations and other advanced features. Export is limited
 to one million populated cells, 255 worksheets, 128 MiB per sheet and
 160 MiB of worksheet XML. Protected and scenario sheets require ODS.

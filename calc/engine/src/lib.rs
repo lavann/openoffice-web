@@ -203,7 +203,7 @@ pub unsafe extern "C" fn wb_load_xlsx(ptr: *const u8, len: usize) -> i32 {
                 loaded.wb.imported_cell_styles.clear();
                 loaded.wb.imported_appearances.clear();
                 loaded.wb.imported_hidden_columns.clear();
-                loaded.wb.imported_notes.clear();
+                ods::adopt_excel_notes(&mut loaded.wb);
                 loaded.wb.validations.clear();
                 Some(ods::Original { package, sheets })
             } else {
