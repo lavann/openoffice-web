@@ -72,6 +72,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 struct Layout {
     print:Vec<[u32;4]>,
     headings:[Option<(u32,u32)>;2],
+    breaks:[std::collections::BTreeSet<u32>;2],
     rules:String,
     notes:std::collections::BTreeMap<(u32,u32),(String,String)>,
     // Zero width denotes an unspecified width, independent of visibility.
@@ -96,6 +97,9 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("B",&[s,axis,at]) if axis<=1 && at>0 && at<(if axis==1{1_048_576}else{1024})=>{
+                sheets.get_mut(s as usize).ok_or("Invalid page break worksheet.")?.breaks[axis as usize].insert(at);
+            }
             ("T",&[s,axis,start,end]) if axis<=1 && start<end && end<=(if axis==1 {1_048_576} else {1024})=>{
                 let sh=sheets.get_mut(s as usize).ok_or("Invalid heading worksheet.")?;
                 sh.headings[axis as usize]=Some((start,end));
@@ -120,6 +124,10 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         }
     }
     // The engine-only export can still carry explicit user heights.
+    for (&(sheet,rows,at),&enabled) in &wb.page_breaks {
+        let set=&mut sheets.get_mut(sheet as usize).ok_or("Invalid page break worksheet.")?.breaks[rows as usize];
+        if enabled {set.insert(at);} else {set.remove(&at);}
+    }
     for (s,sh) in sheets.iter_mut().enumerate() {
         for axis in 0..2 {
             if sh.headings[axis].is_none(){
@@ -501,6 +509,15 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         out.push_str("</mergeCells>");
     }
     out.push_str(&layout.rules);
+    for (tag,rows,max) in [("rowBreaks",1,16383),("colBreaks",0,1048575)] {
+        let breaks=&layout.breaks[rows];
+        if breaks.is_empty(){continue;}
+        let count=breaks.len();
+        if count>1026{return Err("Use at most 1,026 manual page breaks per axis in an Excel worksheet.".into());}
+        write!(out,r#"<{tag} count="{count}" manualBreakCount="{count}">"#).unwrap();
+        for at in breaks {write!(out,r#"<brk id="{at}" min="0" max="{max}" man="1"/>"#).unwrap();}
+        write!(out,"</{tag}>").unwrap();
+    }
     if !layout.notes.is_empty(){
         write!(out,r#"<legacyDrawing xmlns:r="{REL}" r:id="vml"/>"#).unwrap();
     }
@@ -589,6 +606,25 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn manual_excel_breaks_are_sorted_unique_and_reversible(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,9,4,"42").unwrap();
+        wb.set_page_break(0,true,7,true).unwrap();
+        wb.set_page_break(0,false,2,true).unwrap();
+        let bytes=with_layout(&wb,false,"B,0,1,7\nB,0,1,3").unwrap();
+        let mut back=crate::xlsx::load(&bytes).unwrap().0.wb;
+        assert_eq!(back.page_breaks.len(),3);
+        assert_eq!(back.page_breaks.get(&(0,true,3)),Some(&true));
+        back.set_page_break(0,true,7,false).unwrap();
+        let copy=with_layout(&back,false,"B,0,1,7").unwrap();
+        let imported=crate::xlsx::load(&copy).unwrap().0.wb;
+        assert!(!imported.page_breaks.contains_key(&(0,true,7)));
+        back.undo().unwrap();
+        assert_eq!(back.page_breaks.get(&(0,true,7)),Some(&true));
+        assert!(with_layout(&wb,false,"B,0,1,0").is_err());
+    }
+
     #[test]
     fn excel_repeated_headings_are_local_to_one_sheet_and_clear_independently(){
         let mut wb=Workbook::new();
