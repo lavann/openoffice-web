@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Select an address in the comparison report to inspect that cell in the current workbook. | [Inspect differences](calc/README.md#compare-formulas) |
 | Calc | Include formula text when comparing a selection with a version or a local file. | [Compare formulas](calc/README.md#compare-formulas) |
 
 ### 2 January 2027 · Decisions on matching cells

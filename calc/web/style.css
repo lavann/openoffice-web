@@ -1043,6 +1043,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #versionDiff caption { text-align: left; font-weight: 600; margin: 8px 0; }
 #versionDiff :is(th,td) { background: #f7faf8; border: 1px solid #c4d4cc; padding: 6px; text-align: left; overflow-wrap: anywhere; white-space: pre-wrap; }
 #versionDiff th { background: #e3eee8; }
+#versionDiff th button { max-width: 100%; padding: 4px 6px; overflow-wrap: anywhere; white-space: normal; }
+#versionDiff td div { margin-top: 4px; color: #265945; font-family: ui-monospace, monospace; }
 #versionDiff .absent { font-style: italic; color: #4d635b; }
 #versionDetails { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 #recoveryList { padding: 0; list-style: none; }

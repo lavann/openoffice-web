@@ -4940,7 +4940,13 @@
         if (++count>200) continue;
         const row=body.insertRow(), address=document.createElement('th');
         address.scope='row';
-        address.textContent=cellLabel(r,c);
+        const target=document.createElement('button');
+        target.type='button';
+        target.textContent=cellLabel(r,c);
+        target.title='Show '+target.textContent+' in the current workbook';
+        target.dataset.row=String(r);
+        target.dataset.column=String(c);
+        address.append(target);
         row.append(address);
         for (const [cell,formula] of [[before,oldFormula],[after,newFormula]]) {
           const td=row.insertCell();
@@ -4970,6 +4976,20 @@
 
   // Inspect only the source package, without changing the open workbook.
   const versionsDialog=$('versionsDialog'), versionsList=$('versionsList');
+  $('versionDiff').onclick=async event=>{
+    const target=event.target.closest('button[data-row][data-column]');
+    if (!target || !versionsDialog.open || $('versionDiff').hidden) return;
+    const r=Number(target.dataset.row),c=Number(target.dataset.column);
+    if (!W(c) || !rowHeight(r)) {
+      $('versionsNote').textContent='This cell is hidden in the current view. Show its row or column first.';
+      return;
+    }
+    const source=sheet,version=documentVersion;
+    versionsDialog.close();
+    if (markedSheets.size>1) await activateSheet(source);
+    if (source!==sheet || version!==documentVersion) return;
+    await jumpToName({source,r,c,height:1,width:1});
+  };
   let versionRequest=0;
   let versionNotice='';
   function showVersionCount(index) {

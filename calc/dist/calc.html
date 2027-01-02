@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-zqYnM8wmBa44hUHjVeLIW5ZclmQEUYlx6Pq+YfnsU0w=' 'wasm-unsafe-eval'; style-src 'sha256-yw3FqlsXg03DMQ7m/9Zpwik5aN1VFhQj/oJ+gUsualA='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Vyh3TAyamkbM5664J/TbFwqbY/vKwBvPnsU00SHyNFQ=' 'wasm-unsafe-eval'; style-src 'sha256-/3HeCR0XI/rNw0wj+IHAEupw/CWS2E9gE7d1iqqKIhU='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1050,6 +1050,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #versionDiff caption { text-align: left; font-weight: 600; margin: 8px 0; }
 #versionDiff :is(th,td) { background: #f7faf8; border: 1px solid #c4d4cc; padding: 6px; text-align: left; overflow-wrap: anywhere; white-space: pre-wrap; }
 #versionDiff th { background: #e3eee8; }
+#versionDiff th button { max-width: 100%; padding: 4px 6px; overflow-wrap: anywhere; white-space: normal; }
+#versionDiff td div { margin-top: 4px; color: #265945; font-family: ui-monospace, monospace; }
 #versionDiff .absent { font-style: italic; color: #4d635b; }
 #versionDetails { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 #recoveryList { padding: 0; list-style: none; }
@@ -11643,7 +11645,13 @@ function calcPreviewPdf(container, options={}) {
         if (++count>200) continue;
         const row=body.insertRow(), address=document.createElement('th');
         address.scope='row';
-        address.textContent=cellLabel(r,c);
+        const target=document.createElement('button');
+        target.type='button';
+        target.textContent=cellLabel(r,c);
+        target.title='Show '+target.textContent+' in the current workbook';
+        target.dataset.row=String(r);
+        target.dataset.column=String(c);
+        address.append(target);
         row.append(address);
         for (const [cell,formula] of [[before,oldFormula],[after,newFormula]]) {
           const td=row.insertCell();
@@ -11673,6 +11681,20 @@ function calcPreviewPdf(container, options={}) {
 
   // Inspect only the source package, without changing the open workbook.
   const versionsDialog=$('versionsDialog'), versionsList=$('versionsList');
+  $('versionDiff').onclick=async event=>{
+    const target=event.target.closest('button[data-row][data-column]');
+    if (!target || !versionsDialog.open || $('versionDiff').hidden) return;
+    const r=Number(target.dataset.row),c=Number(target.dataset.column);
+    if (!W(c) || !rowHeight(r)) {
+      $('versionsNote').textContent='This cell is hidden in the current view. Show its row or column first.';
+      return;
+    }
+    const source=sheet,version=documentVersion;
+    versionsDialog.close();
+    if (markedSheets.size>1) await activateSheet(source);
+    if (source!==sheet || version!==documentVersion) return;
+    await jumpToName({source,r,c,height:1,width:1});
+  };
   let versionRequest=0;
   let versionNotice='';
   function showVersionCount(index) {
