@@ -1416,6 +1416,21 @@ is embedded in the ODS and follows the anchor cell as rows move. Inserting it
 does not replace the cell value. Undo removes the new image. Print preview
 still covers cell values and basic formatting only.
 
+## Edit an image
+
+Choose **Cells → Edit image**. Pick an embedded PNG or JPEG on the
+current sheet. The two previews show the original and the effect.
+**Invert colours** reverses the red, green and blue channels without
+changing transparency. Apply changes the embedded pixels in place.
+The size, anchor, title, description and cell contents stay in place.
+Undo restores the original bytes before you close the workbook.
+
+The output image is re-encoded. JPEG can lose detail and metadata may
+be removed. Keep the original file for archival use. Shared images,
+previews of other objects, external links and protected sheets are outside
+this workflow. Use static pictures up to 8 MiB, eight million pixels
+and 8,192 pixels per side. The edited file must still fit within 8 MiB.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

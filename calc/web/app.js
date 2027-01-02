@@ -10952,6 +10952,118 @@
     }).catch(()=>{ /* Keep unsupported pictures untouched in the package. */ });
   }
 
+  function pictureEffect(pixels,mode) {
+    if (mode!=='invert') throw new Error('Choose an image effect.');
+    for (let i=0; i<pixels.length; i+=4) {
+      pixels[i]=255-pixels[i];
+      pixels[i+1]=255-pixels[i+1];
+      pixels[i+2]=255-pixels[i+2];
+    }
+  }
+
+  $('pictureFilter').onclick=async()=>{
+    await finishEdit();
+    if (editing || readOnlyFile || document.body.inert) return;
+    if (info.sheets[sheet].protected) return say('This sheet is protected.',true);
+    const version=documentVersion,owner=sheet;
+    const pictures=[...(display?.sheets[sheet]?.pictures || []),
+      ...info.pictures.filter(([i])=>i===sheet).map(([,row,column,,,path,title])=>({path,title,current:true,placement:{row,column}}))];
+    const dialog=$('filterPictureDialog'), choice=$('filterPictureChoice'), form=$('filterPictureForm');
+    const effect=$('pictureEffect'), apply=$('filterImageApply'), error=$('filterImageError');
+    let generation=0, bitmap=null, mime='',busy=false, selected=0;
+    const valid=g=>dialog.open && owner===sheet && version===documentVersion && generation===g && !readOnlyFile;
+    if (!pictures.length) return say('Insert a PNG or JPEG on this worksheet first.',true);
+    choice.replaceChildren(...pictures.map((item,i)=>{
+      const f=item.placement;
+      const [r,c]=!f || f.row===undefined ? [] : item.current ? [f.row,f.column] : drawingAnchor(f);
+      if (r===sel.r && c===sel.c) selected=i;
+      const address=r===undefined || c===undefined?'Page':colName(c)+(r+1);
+      return new Option(address+' · '+(item.title || item.name || item.path.split('/').pop()),String(i));
+    }));
+    choice.selectedIndex=selected;
+    effect.selectedIndex=0;
+    const draw=(canvas,mode)=>{
+      const scale=canvas ? Math.min(1,240/bitmap.width,168/bitmap.height) : 1;
+      const out=canvas || document.createElement('canvas');
+      out.width=Math.max(1,Math.round(bitmap.width*scale));
+      out.height=Math.max(1,Math.round(bitmap.height*scale));
+      const ctx=out.getContext('2d');
+      ctx.drawImage(bitmap,0,0,out.width,out.height);
+      if (mode) {
+        const image=ctx.getImageData(0,0,out.width,out.height);
+        pictureEffect(image.data,mode);
+        ctx.putImageData(image,0,0);
+      }
+      return out;
+    };
+    const preview=()=>{
+      apply.disabled=true;
+      if (!bitmap || busy) return;
+      try {
+        draw($('filterPreview'),effect.value);
+        error.textContent='';
+        apply.disabled=false;
+      } catch(e) {error.textContent=e.message;}
+    };
+    const load=async()=>{
+      const g=++generation;
+      bitmap?.close(); bitmap=null;
+      apply.disabled=true;
+      for(const id of ['filterOriginal','filterPreview']) $(id).width=1;
+      error.textContent='';
+      const {path}=pictures[choice.selectedIndex];
+      try {
+        const reply=await send('wb_picture',enc.encode(path));
+        if (!valid(g)) return;
+        if (!reply.bytes) throw new Error('This image is unavailable. Choose an embedded PNG or JPEG.');
+        const bytes=new Uint8Array(reply.bytes);
+        mime=bytes[0]===137?'image/png':'image/jpeg';
+        const decoded=await createImageBitmap(new Blob([bytes],{type:mime}));
+        if (!valid(g)) {decoded.close();return;}
+        if (decoded.width*decoded.height>8000000 || Math.max(decoded.width,decoded.height)>8192) {
+          decoded.close();throw new Error('Use at most eight million pixels and 8,192 pixels per side.');
+        }
+        bitmap=decoded;
+        draw($('filterOriginal'));
+        preview();
+      } catch(e) {if (valid(g)) error.textContent=e.message;}
+    };
+    choice.onchange=load;
+    effect.onchange=preview;
+    $('filterImageCancel').onclick=()=>dialog.close();
+    dialog.onclose=()=>{
+      if (dialog.open) return;
+      generation++;
+      bitmap?.close();bitmap=null;
+      form.onsubmit=choice.onchange=effect.onchange=null;
+      if (version===documentVersion && !editing &&
+          [document.body,$('pictureFilter')].includes(document.activeElement)) scroller.focus();
+    };
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if (busy || apply.disabled || !bitmap || !valid(generation)) return;
+      const g=generation,path=pictures[choice.selectedIndex].path;
+      busy=choice.disabled=effect.disabled=apply.disabled=true;
+      try {
+        const output=draw(null,effect.value);
+        const blob=await new Promise(resolve=>output.toBlob(resolve,mime,0.95));
+        if (!blob || blob.type!==mime || blob.size>8*1024*1024) throw new Error('The edited image must fit within 8 MiB.');
+        const bytes=await new Blob([enc.encode(path+'\0'),blob]).arrayBuffer();
+        if (!valid(g)) return;
+        const reply=await send('wb_replace_picture',new Uint8Array(bytes),owner);
+        if (reply.result<0) throw new Error(reply.text);
+        if (owner!==sheet || version!==documentVersion) return;
+        if (valid(g)) dialog.close();
+        await refresh();
+        say('Applied image effect.');
+      } catch(e) {if(valid(g)) error.textContent=e.message;}
+      finally {if (valid(g)) busy=choice.disabled=effect.disabled=apply.disabled=false;}
+    };
+    choice.disabled=effect.disabled=false;
+    dialog.showModal();
+    load();
+  };
+
   $('picture').onclick = async () => {
     await finishEdit();
     $('pictureInput').click();

@@ -5090,6 +5090,38 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
 }
 
 #[test]
+fn filtering_an_embedded_picture_survives_undo_reopen_and_a_second_edit() {
+    let mut wb=Workbook::new();
+    let png=b"\x89PNG\r\n\x1a\nfirst";
+    let second=b"\x89PNG\r\n\x1a\nsecond";
+    let path="Pictures/HartImage1.png";
+    wb.insert_described_picture(0,1,1,4000,2000,png,&[],"Signal","Alternative text").unwrap();
+    wb.replace_picture(0,path,second,None).unwrap();
+    assert_eq!(wb.pictures.values().next().unwrap().bytes.as_ref(),second);
+    wb.undo().unwrap();
+    let file=ods::save(&wb);
+    let original=ods::Original{package:file,sheets:1};
+    let mut book=ods::load(&original.package).unwrap().wb;
+    assert!(book.replace_picture(0,"Pictures/../content.xml",second,Some(&original)).is_err());
+    assert!(book.replace_picture(0,path,&[255,216,255],Some(&original)).is_err());
+    book.replace_picture(0,path,second,Some(&original)).unwrap();
+    let check=|book:&mut Workbook,expected:&[u8]|{
+        let out=ods::save_patched(book,&original).unwrap();
+        let z=zip::Zip::open(&out).unwrap();
+        assert_eq!(z.read(path,100).unwrap().unwrap(),expected);
+        let xml=String::from_utf8(z.read("content.xml",100000).unwrap().unwrap()).unwrap();
+        assert!(xml.contains("Alternative text") && xml.contains("Signal"));
+    };
+    check(&mut book,second);
+    book.undo().unwrap();
+    check(&mut book,png);
+    book.redo().unwrap();
+    check(&mut book,second);
+    book.replace_picture(0,path,png,Some(&original)).unwrap();
+    check(&mut book,png);
+}
+
+#[test]
 fn package_pictures_keep_their_anchor_and_undo_without_replacing_a_formula() {
     use calc_engine::workbook::LineOp;
     let mut wb=Workbook::new();

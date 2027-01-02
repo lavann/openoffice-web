@@ -2554,6 +2554,52 @@ fn patch_names(content:String, wb:&Workbook) -> Result<String,String> {
     Ok(out)
 }
 
+/// Package members can be shared between frames. Editing a bitmap must
+/// never silently change another image or a chart's replacement graphic.
+pub(crate) fn unique_picture(source:&Original,sheet:u16,path:&str)->Result<Vec<u8>,String> {
+    let pkg=zip::Zip::open(&source.package)?;
+    let mut found=false;
+    for part in ["content.xml","styles.xml"] {
+        let Some(data)=pkg.read(part,MAX_XML)? else {continue};
+        let text=std::str::from_utf8(&data).map_err(|_|"Invalid drawing XML.")?;
+        let mut rd=Reader::new(text);
+        let mut index=0usize;
+        let mut inside=false;
+        let mut frame=false;
+        let mut image=false;
+        let mut other=false;
+        while let Some(ev)=rd.next()? {
+            match ev {
+                Ev::Start{name,attrs,empty}=>{
+                    if name=="table:table" {inside=!empty && part=="content.xml" && index==sheet as usize;index+=1;}
+                    if name=="draw:frame" {
+                        if frame{return Err("Nested picture frames cannot be filtered.".into());}
+                        frame=!empty;other=false;image=false;
+                    }
+                    if matches!(name,"draw:object"|"draw:object-ole"|"draw:plugin") {other=true;}
+                    if let Some(href)=xml::attr(attrs,"xlink:href") {
+                        if href.strip_prefix("./").unwrap_or(&href)==path {
+                            if found || name!="draw:image" || !frame || !inside {
+                                return Err("Choose a picture used in only one frame on this sheet.".into());
+                            }
+                            image=true;
+                            found=true;
+                        }
+                    }
+                }
+                Ev::End{name:"table:table"}=>inside=false,
+                Ev::End{name:"draw:frame"}=>{
+                    if image && other{return Err("A preview of an embedded object cannot be filtered.".into());}
+                    frame=false;
+                }
+                _=>{}
+            }
+        }
+    }
+    if !found || pkg.names().filter(|n|*n==path).count()!=1 {return Err("The picture could not be identified uniquely.".into());}
+    pkg.read(path,8<<20)?.ok_or_else(||"Missing embedded picture.".into())
+}
+
 fn write_picture(wb:&Workbook,key:u64,out:&mut String) {
     if let Some(pic)=wb.pictures.get(&key) {
         out.push_str(r#"<draw:frame xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" svg:x="0mm" svg:y="0mm""#);
@@ -10149,6 +10195,7 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
         if converting && name == "mimetype" { continue; }
         if omit_history && history_member(name)? { continue; }
         let data = match name {
+            path if wb.raster_edits.contains_key(path)=>wb.raster_edits[path].to_vec(),
             "meta.xml" => {
                 let bytes=saved_metadata(pkg.read(name,MAX_XML)?.unwrap_or_default(),wb.openoffice_417)?;
                 if wb.description_changed {

@@ -116,6 +116,7 @@
             <path d="M2 3h12M2 7h5M2 11h3M13 12l2 2"/><circle cx="10.5" cy="9.5" r="3.5"/>
           </svg></button>
         <button id="picture" type="button" title="Insert an image anchored to the current cell">Image…</button>
+        <button id="pictureFilter" type="button" aria-haspopup="dialog">Edit image…</button>
         <button id="mergeCells" type="button" title="Merge the selected cells">Merge cells</button></div>
       <div class="tool-row">
         <span class="fill-actions">
@@ -1395,6 +1396,24 @@
   </div>
   <ul id="recoveryList"></ul>
   <footer><button type="button" id="recoveryClose">Close</button></footer>
+</dialog>
+<dialog class="author" id="filterPictureDialog" aria-labelledby="filterPictureHeading">
+  <form id="filterPictureForm">
+    <h2 id="filterPictureHeading">Edit image</h2>
+    <label>Picture on this sheet <select id="filterPictureChoice"></select></label>
+    <div id="pictureCompare">
+      <figure><canvas id="filterOriginal" aria-label="Original image"></canvas><figcaption>Original</figcaption></figure>
+      <figure><canvas id="filterPreview" aria-label="Image preview"></canvas><figcaption>Preview</figcaption></figure>
+    </div>
+    <label>Effect <select id="pictureEffect">
+      <option value="invert">Invert colours</option>
+    </select></label>
+    <p id="pictureEffectHelp">Reverse each colour channel. Transparency stays unchanged.</p>
+    <p id="filterImageNote">Apply replaces the embedded pixels. JPEG images are recompressed. Use Undo before closing the workbook to restore the original.</p>
+    <p class="form-error" id="filterImageError" role="alert"></p>
+    <footer><button type="button" id="filterImageCancel">Cancel</button>
+      <button class="primary" type="submit" id="filterImageApply">Apply</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="pictureDialog" aria-labelledby="pictureHeading">
   <form id="pictureForm">
