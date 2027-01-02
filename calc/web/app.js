@@ -165,7 +165,7 @@
     const dialog=$('switchDialog'), status=$('switchStatus'), keep=$('switchKeep');
     const write=$('switchSave'), proceed=$('switchReplace');
     const current=()=>version===documentVersion && dialog.open;
-    $('switchNote').textContent=action+' replaces '+fileName+' and clears its undo history.';
+    $('switchNote').textContent=action+' replaces '+(templateName||fileName)+' and clears its undo history.';
     const downloaded=()=>{
       status.textContent='Check the downloaded copy before continuing. The current workbook is still open.';
       proceed.textContent='Continue without saving';
@@ -2769,7 +2769,7 @@
     viewReview:'Inspect pending changes and show their cells. Edit a copy to make a decision.',
     new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
     open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
-    save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
+    save:'Save the active workbook or template. If your browser downloads a copy, check it before closing. Ctrl+S.',
     saveAs:'Choose a different ODS destination. Your next Save uses it after a successful write. Ctrl+Shift+S.',
     recentFiles:'Opt into a list of up to five recently opened files for this tab only.',
     reloadFile:'Return to the opened file or your latest save. Reloading discards edits and history after confirmation.',
@@ -5502,11 +5502,18 @@
   recentConfirm.onclose=()=>{$('recentReplace').onclick=null;$('recentWarning').textContent='';};
 
   let reloadSource=null;
+  let templateName='';
+  function templateMode(name='') {
+    templateName=name;
+    $('save').textContent=name?'Save OTS':'Save';
+    $('saveAs').title=name?'Save as a new OTS template (Ctrl+Shift+S)':'Save as a new ODS file (Ctrl+Shift+S)';
+  }
   function rememberSource(file,handle=null,download=false) {
     reloadSource=file || handle ? {file,handle,download} : null;
     $('reloadFile').disabled=!reloadSource;
   }
   async function reset(name, viewFile=null) {
+    templateMode();
     savedRevision=(await call('wb_revision')).result;
     downloadedRevision=null;
     updateLeaveWarning();
@@ -5866,7 +5873,7 @@
       await replaceDocument(async version=>{
         const file=source.handle?await source.handle.getFile():source.file;
         if (version!==documentVersion) return;
-        if (await loadFile(file,version)) {
+        if (await loadFile(file,version,false,!!templateName)) {
           if (version!==documentVersion) return;
           fileHandle=source.handle;
           rememberSource(source.file,source.handle,source.download);
@@ -5877,7 +5884,7 @@
     $('reloadCancel').focus();
   };
 
-  async function openFile(file, userSelected=true, confirmed=false, view=false) {
+  async function openFile(file, userSelected=true, confirmed=false, view=false, template=false) {
     await finishEdit();
     if (editing) return;
     if (view && !/\.(ods|ots|xlsx)$/i.test(file.name))
@@ -5885,7 +5892,7 @@
     if (/\.(csv|tsv|txt)$/i.test(file.name)) return openDelimited(file);
     if (userSelected && !confirmed && !await allowReplacement('Opening '+file.name)) return;
     return replaceDocument(async version=>{
-      if (!await loadFile(file,version,view) || version!==documentVersion) return;
+      if (!await loadFile(file,version,view,template) || version!==documentVersion) return;
       if (userSelected) recordOpenedFile(file,view);
       else {
         // Recovery supplies an in-memory snapshot, not a saved document.
@@ -5896,7 +5903,7 @@
     });
   }
 
-  async function loadFile(file, version, view=false) {
+  async function loadFile(file, version, view=false, template=false) {
     say(`Opening ${file.name}\u2026`);
     const data = new Uint8Array(await file.arrayBuffer());
     if (version !== documentVersion) return;
@@ -5927,6 +5934,7 @@
     const snapshot=view?new File([data],file.name,{type:file.type,lastModified:file.lastModified}):null;
     await reset(file.name.replace(/\.(?:ots|xlsx)$/i, '.ods'),snapshot);
     if (version!==documentVersion) return;
+    if(template)templateMode(file.name);
     showVersionCount(versionIndex);
     rememberSource(snapshot || file);
     const check = info.load || {};
@@ -5940,7 +5948,8 @@
     if (xlsx && check.replacedFormulas) {
       note += ` ${int(check.replacedFormulas)} unavailable Excel formulas were imported with their stored values where available.`;
     }
-    if (/\.ots$/i.test(file.name)) note += ' Save creates a separate ODS workbook.';
+    if(template)note+=' Editing a template. Save OTS writes a template. Recovery copies use ODS.';
+    else if (/\.ots$/i.test(file.name)) note += ' Save creates a separate ODS workbook.';
     if (xlsx && info.sheets.some(tab=>tab.excelVeryHidden)) {
       note += ' Excel very hidden sheets open hidden here. ODS keeps them as ordinary hidden sheets.';
     }
@@ -6364,7 +6373,7 @@
       link.download=fileName.replace(/\.(?:ods|ots)$/i,'')+'.ots';
       link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-      say('Downloaded '+link.download+'. Save still writes an ODS workbook.');
+      say('Downloaded '+link.download+(templateName?'. Editing the template.':'. Save still writes an ODS workbook.'));
     } catch(error) { say(error.message,true); }
     finally { button.disabled=false; }
   };
@@ -6381,7 +6390,9 @@
     const conflict=()=>activeWrite && (asNew || !previous || activeWrite.destination!==previous || activeWrite.waiting);
     const busy=()=>say('Save already in progress. Wait for it to finish, then save again.',true);
     if (conflict()) return busy();
-    const { result, text, bytes: data, revision } = await call('wb_save');
+    const template=!!templateName,filename=templateName||fileName;
+    const mime=template?MIME+'-template':MIME;
+    const { result, text, bytes: data, revision } = await call(template?'wb_template_copy':'wb_save');
     if (version !== documentVersion) return;
     if (fileHandle!==previous) return say('Not saved: the save destination changed. Please save again.',true);
     if (!result) {
@@ -6421,10 +6432,15 @@
         let destination=previous;
         if (asNew || !destination) {
           destination = await window.showSaveFilePicker({
-            suggestedName: fileName,
-            types: [{ description: 'OpenDocument Spreadsheet', accept: { [MIME]: ['.ods'] } }],
+            suggestedName: filename,
+            types: [{ description: template?'OpenDocument Spreadsheet Template':'OpenDocument Spreadsheet',
+              accept: { [mime]: [template?'.ots':'.ods'] } }],
           });
           if (version!==documentVersion || previous!==fileHandle) return;
+        }
+        if(template && !/\.ots$/i.test(destination.name)){
+          say('Choose a file name ending in .ots to save a template.',true);
+          return;
         }
         const out = await destination.createWritable();
         try {
@@ -6441,21 +6457,22 @@
         downloadedRevision=null;
         updateLeaveWarning();
         fileHandle=destination;
-        fileName = destination.name;
+        fileName = template?destination.name.replace(/\.ots$/i,'.ods'):destination.name;
+        if(template)templateMode(destination.name);
         if (typeof destination.getFile==='function') rememberSource(null,destination);
-        else rememberSource(new File([data],fileName,{type:MIME}),null,true);
-        say(`Saved ${fileName} (${int(data.length)} bytes) to this computer.${kept}`);
+        else rememberSource(new File([data],destination.name,{type:mime}),null,true);
+        say(`Saved ${destination.name} (${int(data.length)} bytes) to this computer.${kept}`);
         return 'saved';
       } else {
         const a = document.createElement('a');
-        const copy=new File([data],fileName,{type:MIME});
+        const copy=new File([data],filename,{type:mime});
         a.href = URL.createObjectURL(copy);
-        a.download = fileName;
+        a.download = filename;
         a.click();
         downloadedRevision=revision;
         rememberSource(copy,null,true);
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-        say(`${fileName} (${int(data.length)} bytes) was handed to the browser's downloads.${kept}`);
+        say(`${filename} (${int(data.length)} bytes) was handed to the browser's downloads.${kept}`);
         return 'download';
       }
     } catch (e) {
@@ -15750,6 +15767,14 @@
       say('New workbook.');
     });
   });
+  $('editTemplate').onclick=()=>$('templateInput').click();
+  $('templateInput').onchange=event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if(!file)return;
+    if(!/\.ots$/i.test(file.name))return say('Choose an OTS spreadsheet template.',true);
+    openFile(file,true,false,false,true).catch(reportError);
+  };
   $('open').addEventListener('click', () => $('file').click());
   $('downloadSource').onclick=()=>{
     if (!readOnlyFile) return;

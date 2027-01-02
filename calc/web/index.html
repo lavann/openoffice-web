@@ -46,6 +46,7 @@
         <button type="button" id="calcHelp" aria-keyshortcuts="F1" aria-haspopup="dialog" title="Calc help (F1)">Help…</button>
         <button type="button" id="recover" title="Browse local recovery copies">Recovery…</button>
         <button type="button" id="templateCopy" title="Download spreadsheet template (.ots)" aria-label="Download spreadsheet template (.ots)"><span>Template</span><span>OTS</span></button>
+        <button type="button" id="editTemplate" title="Open a local template for editing">Edit template…</button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
         <button id="openingResults" type="button" aria-haspopup="dialog" hidden>Review results…</button>
@@ -2523,6 +2524,7 @@
   </div>
   <button id="agg" type="button" aria-haspopup="dialog" disabled></button>
 </footer>
+<input type="file" id="templateInput" accept=".ots,application/vnd.oasis.opendocument.spreadsheet-template" hidden>
 <input type="file" id="readOnlyInput" accept=".ods,.ots,.xlsx" hidden>
 <input type="file" id="file" accept=".ods,.ots,.xlsx,.csv,.tsv,.txt,application/vnd.oasis.opendocument.spreadsheet-template,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 {{SCRIPT}}
