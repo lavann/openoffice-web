@@ -883,6 +883,34 @@ fn print_parts(source:&str)->Option<Vec<&str>> {
     Some(parts)
 }
 
+fn repeated_headings(wb:&Workbook,sheet:u16,definition:&str)->Option<[Option<(u32,u32)>;2]>{
+    let mut bands=[None,None];
+    for piece in print_parts(definition)? {
+        let (name,span)=piece.rsplit_once('!')?;
+        let label=if name.starts_with('\'') {
+            name.strip_prefix('\'')?.strip_suffix('\'')?.replace("''","'")
+        } else {name.to_string()};
+        if wb.sheet_index(&label)?!=sheet {return None;}
+        let (start,end)=span.split_once(':')?;
+        let start=start.trim_start_matches('$');
+        let end=end.trim_start_matches('$');
+        let rows=start.as_bytes().first()?.is_ascii_digit();
+        let parse=|s:&str|->Option<u32>{
+            if rows {
+                let n=s.parse::<u32>().ok()?;
+                return (n>=1 && n<=MAX_ROW).then_some(n);
+            }
+            if s.is_empty() || s.len()>3 || !s.bytes().all(|b|b.is_ascii_alphabetic()){return None;}
+            let n=s.bytes().fold(0u32,|v,b|v*26+u32::from(b.to_ascii_uppercase()-b'A'+1));
+            (n<=MAX_COL).then_some(n)
+        };
+        let (first,last)=(parse(start)?,parse(end)?);
+        if first>last || bands[rows as usize].is_some(){return None;}
+        bands[rows as usize]=Some((first-1,last));
+    }
+    Some(bands)
+}
+
 fn print_ranges(wb:&Workbook,sheet:u16,source:&str)->Option<Vec<Area>>{
     let mut areas=Vec::new();
     for part in print_parts(source)? {
@@ -916,6 +944,7 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
     let mut sheets = Vec::new();
     let mut tab_indices=Vec::new();
     let mut print_names=Vec::new();
+    let mut title_names=Vec::new();
     let mut names = Vec::new();
     while let Some(event) = reader.next()? {
         let Ev::Start { name, attrs, empty } = event else { continue };
@@ -946,6 +975,10 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
             "definedName" => {
                 let name = xml::attr(attrs, "name");
                 let expression = read_text(&mut reader, empty)?;
+                if name.as_deref()==Some("_xlnm.Print_Titles") {
+                    if let Some(index)=integer(attrs,"localSheetId"){title_names.push((index,expression));}
+                    continue;
+                }
                 if name.as_deref()==Some("_xlnm.Print_Area") {
                     if let Some(index)=integer(attrs,"localSheetId"){
                         print_names.push((index,expression));
@@ -972,6 +1005,14 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
         if let Ok(sheet) = u16::try_from(first.sheet) {
             if let Some(area) = wb.area(&first, &last, sheet) {
                 wb.define_name(&name, area);
+            }
+        }
+    }
+    for (index,definition) in title_names {
+        let Some(&Some(sheet))=tab_indices.get(index as usize) else {continue};
+        if let Some(bands)=repeated_headings(&wb,sheet,&definition) {
+            for (axis,band) in bands.into_iter().enumerate(){
+                if band.is_some(){wb.print_titles.insert((sheet,axis==1),band);}
             }
         }
     }
