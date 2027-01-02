@@ -2104,6 +2104,14 @@ Protected or unsupported change histories cannot be extended here.
 
 Open an ODS workbook with pending cell edits. **Review → Changes**
 shows the sheet, cell, author, date, previous value and current entry.
+
+Pending edits have a purple triangle at the top left of visible cells.
+Ordinary cell notes retain their separate marker at the top right.
+Uncheck **Mark pending cells on the grid** in Changes to hide the
+triangles for this view. Filters narrow the list only. The active cell's
+accessible label includes its pending status and author when available,
+even if the visual markers are off.
+
 Use **Find changes** to narrow the list by sheet, cell address, author,
 or date. Enter several terms to match all of them, such as `Sheet1 A1`.
 The search ignores case. It matches parts of words and addresses, so

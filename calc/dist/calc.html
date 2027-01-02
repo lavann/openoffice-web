@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-V4QobBjZYOPXDwgNvGBn1tYRM744rywfeTw7elGDXYY=' 'wasm-unsafe-eval'; style-src 'sha256-4Ja31Y1MxqO8Ko01eHvWNdAbO6vAAT72hkOb37SowMM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-vLnynzjUZANfnStaoqR37kIB1LKzjglFbq8RZjZbRiU=' 'wasm-unsafe-eval'; style-src 'sha256-4Ja31Y1MxqO8Ko01eHvWNdAbO6vAAT72hkOb37SowMM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2345,6 +2345,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <button type="button" id="reviewClear">Clear filters</button>
   </div>
   <p id="reviewCount" role="status"></p>
+  <label><input id="reviewMarks" type="checkbox" checked> Mark pending cells on the grid</label>
   <div id="reviewAll" hidden>
     <button type="button" id="reviewGroupReject">Reject matches…</button>
     <button type="button" id="reviewGroupAccept">Accept matches…</button>
@@ -6798,6 +6799,7 @@ function calcPreviewPdf(container, options={}) {
   let engineQueue = Promise.resolve();
   let readOnlyFile = null;
   let entryRecorder = null;
+  const pendingCells = new Map();
   function setEntryRecorder(author) {
     entryRecorder = author;
     $('recordEntries').setAttribute('aria-pressed',String(author!==null));
@@ -7732,6 +7734,10 @@ function calcPreviewPdf(container, options={}) {
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
+    pendingCells.clear();
+    for (const [,s,r,c,author] of info.changes || []) {
+      if (s===sheet) pendingCells.set(r*MAX_COL+c,author.trim());
+    }
     for (const id of ['reviewChanges','viewReview']) {
       $(id).hidden = !pending;
       $(id).textContent = 'Changes (' + pending + ')';
@@ -8569,6 +8575,16 @@ function calcPreviewPdf(container, options={}) {
             ctx.fillStyle = '#c3482b';
             ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
           }
+          if (pendingCells.has(anchorRow*MAX_COL+anchorCol) && $('reviewMarks').checked && width>10 && height>10) {
+            // Cell notes already use the top-right corner.
+            ctx.fillStyle='#7442b5';
+            ctx.beginPath();
+            ctx.moveTo(x+2,y+2);
+            ctx.lineTo(x+9,y+2);
+            ctx.lineTo(x+2,y+9);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
       }
       if (borders.length) {
@@ -8875,6 +8891,8 @@ function calcPreviewPdf(container, options={}) {
     }
     if (autoHeading(r,c)) label.push('AutoFilter heading. Alt+Down to choose a value');
     if (comment) label.push('Comment ' + comment);
+    const reviewer=pendingCells.get(r*MAX_COL+c);
+    if (reviewer!==undefined) label.push('Pending change'+(reviewer?' by '+reviewer:''));
     const images=anchoredImageLabels(r,c);
     for (const image of images) label.push(image);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {
@@ -12061,6 +12079,7 @@ function calcPreviewPdf(container, options={}) {
     setReadOnly(viewFile);
     setEntryRecorder(null);
     $('entryAuthor').value='';
+    $('reviewMarks').checked=true;
     revealForViewing=false;
     scroller.dataset.bars='both';
     showVersionCount(null);
@@ -16771,6 +16790,7 @@ function calcPreviewPdf(container, options={}) {
   }
   $('reviewFind').oninput = () => listChanges(0,visibleChanges[reviewChoice.selectedIndex]);
   $('reviewInRange').onchange = $('reviewFind').oninput;
+  $('reviewMarks').onchange = () => requestDraw();
   $('reviewBy').onchange = $('reviewFind').oninput;
   $('reviewFrom').oninput = $('reviewThrough').oninput = $('reviewFind').oninput;
   $('reviewClear').onclick = () => {
