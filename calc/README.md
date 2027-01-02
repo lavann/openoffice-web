@@ -2102,6 +2102,10 @@ blank for an open interval. Calc uses the day written in each record.
 Changes without a usable date appear only when both dates are blank.
 **Clear filters** shows the whole list again.
 
+Choose **Show cell** to close the dialog and focus the selected change
+in its worksheet. This leaves the decision pending and selects just
+that sheet. If the sheet, row or column is hidden, show it first.
+
 **Accept** keeps the current entry. **Reject** restores the previous
 value and recalculates dependent cells. Each decision can be undone
 or redone and is saved with the original ODS change record.

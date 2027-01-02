@@ -9852,6 +9852,7 @@
   }
   function lockReviewFilters(busy) {
     for (const id of ['reviewFind','reviewInRange','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
+    $('reviewLocate').disabled = busy || !visibleChanges.length;
   }
   function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
@@ -9887,6 +9888,7 @@
       empty ? 'No matching changes. Clear the filters to see all pending cells.' :
       visibleChanges.length + ' of ' + records.length + ' pending cells';
     reviewChoice.disabled = empty;
+    $('reviewLocate').disabled = empty;
     $('reviewValues').hidden = empty;
     if (empty) {
       $('reviewBefore').textContent = $('reviewAfter').textContent = '';
@@ -9978,6 +9980,25 @@
   $('reviewAccept').onclick = () => decideChange(true);
   $('reviewReject').onclick = () => decideChange(false);
   $('reviewClose').onclick = () => reviewDialog.close();
+  $('reviewLocate').onclick = async () => {
+    const chosen=visibleChanges[reviewChoice.selectedIndex];
+    if (!chosen || reviewChoice.disabled) return;
+    const [,source,r,c]=chosen;
+    const target=info.sheets[source];
+    if (!target || target.hiddenTab || target.scenario) {
+      $('reviewStatus').textContent='This change is on a hidden sheet. Show the worksheet first.';
+      return;
+    }
+    const version=documentVersion;
+    reviewDialog.close();
+    if (sheet!==source || markedSheets.size>1) await activateSheet(source);
+    if (version!==documentVersion || sheet!==source) return;
+    if (!W(c) || !rowHeight(r)) {
+      say('The changed row or column is hidden. Show it before locating the change.',true);
+      return;
+    }
+    await jumpToName({source,r,c,height:1,width:1});
+  };
 
   function scenarioItems() {
     return info.sheets.flatMap((item,index) => item.scenario ? [{...item,index}] : [])

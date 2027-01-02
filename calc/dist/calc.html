@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-c3A00QkZH0dLo4AwevEe8AtJVmPgb3dpmqdKBKXLzXo=' 'wasm-unsafe-eval'; style-src 'sha256-kiyCGB7BkpthzdBmfYN+bKBCWEKW3DYAl+r9N9WSsa4='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ZKwQ2a1k50vb174leRO5KUu40J93e5NZq0nPUGZ96Y4=' 'wasm-unsafe-eval'; style-src 'sha256-kiyCGB7BkpthzdBmfYN+bKBCWEKW3DYAl+r9N9WSsa4='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2328,6 +2328,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   </div>
   <p id="reviewStatus" role="status"></p>
   <footer><button type="button" id="reviewClose">Close</button>
+    <button type="button" id="reviewLocate">Show cell</button>
     <button type="button" id="reviewReject">Reject</button>
     <button type="button" id="reviewAccept" class="primary">Accept</button></footer>
 </dialog>
@@ -16514,6 +16515,7 @@ function calcPreviewPdf(container, options={}) {
   }
   function lockReviewFilters(busy) {
     for (const id of ['reviewFind','reviewInRange','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
+    $('reviewLocate').disabled = busy || !visibleChanges.length;
   }
   function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
@@ -16549,6 +16551,7 @@ function calcPreviewPdf(container, options={}) {
       empty ? 'No matching changes. Clear the filters to see all pending cells.' :
       visibleChanges.length + ' of ' + records.length + ' pending cells';
     reviewChoice.disabled = empty;
+    $('reviewLocate').disabled = empty;
     $('reviewValues').hidden = empty;
     if (empty) {
       $('reviewBefore').textContent = $('reviewAfter').textContent = '';
@@ -16640,6 +16643,25 @@ function calcPreviewPdf(container, options={}) {
   $('reviewAccept').onclick = () => decideChange(true);
   $('reviewReject').onclick = () => decideChange(false);
   $('reviewClose').onclick = () => reviewDialog.close();
+  $('reviewLocate').onclick = async () => {
+    const chosen=visibleChanges[reviewChoice.selectedIndex];
+    if (!chosen || reviewChoice.disabled) return;
+    const [,source,r,c]=chosen;
+    const target=info.sheets[source];
+    if (!target || target.hiddenTab || target.scenario) {
+      $('reviewStatus').textContent='This change is on a hidden sheet. Show the worksheet first.';
+      return;
+    }
+    const version=documentVersion;
+    reviewDialog.close();
+    if (sheet!==source || markedSheets.size>1) await activateSheet(source);
+    if (version!==documentVersion || sheet!==source) return;
+    if (!W(c) || !rowHeight(r)) {
+      say('The changed row or column is hidden. Show it before locating the change.',true);
+      return;
+    }
+    await jumpToName({source,r,c,height:1,width:1});
+  };
 
   function scenarioItems() {
     return info.sheets.flatMap((item,index) => item.scenario ? [{...item,index}] : [])
