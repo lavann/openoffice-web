@@ -706,6 +706,9 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
     let mut saw_row = false;
     let mut inside_columns = false;
     let mut sheet_properties=false;
+    let mut setup=None;
+    let mut margins=Some([127u32;4]);
+    let mut fit=false;
     let mut breaks=None;
     let mut saw_view = false;
     let mut primary_view = false;
@@ -733,6 +736,24 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             }
         }
         if tag(name)=="sheetPr" {sheet_properties=!empty;}
+        if sheet_properties && tag(name)=="pageSetUpPr" {
+            fit=matches!(xml::attr(attrs,"fitToPage").as_deref(),Some("1"|"true"));
+        }
+        if tag(name)=="pageMargins" {
+            let inches=|side:&str|xml::attr(attrs,side)?.parse::<f64>().ok()
+                .filter(|v|(0.0..=14.0).contains(v)).map(|v|(v*254.).round() as u32);
+            margins=(||Some([inches("left")?,inches("right")?,inches("top")?,inches("bottom")?]))();
+        }
+        if tag(name)=="pageSetup" {
+            setup=(||{
+                let paper=match integer(attrs,"paperSize")?{9=>0,1=>1,5=>2,_=>return None};
+                let landscape=xml::attr(attrs,"orientation").as_deref()==Some("landscape");
+                let across=xml::attr(attrs,"pageOrder").as_deref()==Some("overThenDown");
+                let scale=if fit{100}else{integer(attrs,"scale").unwrap_or(100)};
+                (10..=400).contains(&scale).then_some(crate::workbook::PageSetup{
+                    paper,landscape,across,scale,margins:[0;4],fit_pages:0,fit_axes:[0,0]})
+            })();
+        }
         if sheet_properties && tag(name)=="tabColor" && xml::attr(attrs,"tint").is_none() {
             if let Some(colour)=rgb_colour(attrs) {
                 wb.sheets[sheet as usize].tab_color=u32::from_str_radix(&colour[1..],16).ok();
@@ -849,6 +870,12 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
         column += 1;
     }
     validate_merges(&wb.sheets[sheet as usize].imported_merges)?;
+    if let (Some(mut page),Some([l,r,t,b]))=(setup,margins){
+        if page.size().is_some_and(|(w,h)|l+r<w && t+b<h){
+            page.margins=[l,r,t,b];
+            wb.sheets[sheet as usize].layout_edit=Some(page);
+        }
+    }
     let shared: HashMap<_, _> = pending.iter().filter_map(|cell| {
         let ExcelFormula::Shared(id, body) = &cell.formula else { return None; };
         if body.is_empty() { None } else { Some((*id, (cell.row, cell.column, compile_formula(wb, body)?))) }

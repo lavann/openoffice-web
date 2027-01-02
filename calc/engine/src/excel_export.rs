@@ -70,6 +70,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 
 #[derive(Default)]
 struct Layout {
+    paper:Option<crate::workbook::PageSetup>,
     print:Vec<[u32;4]>,
     headings:[Option<(u32,u32)>;2],
     breaks:[std::collections::BTreeSet<u32>;2],
@@ -97,6 +98,12 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("S",&[s,paper,landscape,l,r,t,b,scale,across]) if landscape<=1 && across<=1 && (10..=400).contains(&scale)=>{
+                let page=crate::workbook::PageSetup{paper,landscape:landscape!=0,margins:[l,r,t,b],scale,fit_pages:0,fit_axes:[0,0],across:across!=0};
+                let (w,h)=page.size().ok_or("Unsupported paper size.")?;
+                if l.saturating_add(r)>=w || t.saturating_add(b)>=h{return Err("Margins leave no printable area.".into());}
+                sheets.get_mut(s as usize).ok_or("Invalid page worksheet.")?.paper=Some(page);
+            }
             ("B",&[s,axis,at]) if axis<=1 && at>0 && at<(if axis==1{1_048_576}else{1024})=>{
                 sheets.get_mut(s as usize).ok_or("Invalid page break worksheet.")?.breaks[axis as usize].insert(at);
             }
@@ -509,6 +516,14 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         out.push_str("</mergeCells>");
     }
     out.push_str(&layout.rules);
+    if let Some(page)=sh.layout_edit.or(layout.paper) {
+        let [l,r,t,b]=page.margins.map(|n|n as f64/254.);
+        let paper=[9,1,5][page.paper as usize];
+        let orientation=if page.landscape{"landscape"}else{"portrait"};
+        let order=if page.across{"overThenDown"}else{"downThenOver"};
+        write!(out,r#"<pageMargins left="{l:.6}" right="{r:.6}" top="{t:.6}" bottom="{b:.6}" header="0" footer="0"/>"#).unwrap();
+        write!(out,r#"<pageSetup paperSize="{paper}" orientation="{orientation}" pageOrder="{order}" scale="{}"/>"#,page.scale).unwrap();
+    }
     for (tag,rows,max) in [("rowBreaks",1,16383),("colBreaks",0,1048575)] {
         let breaks=&layout.breaks[rows];
         if breaks.is_empty(){continue;}
@@ -606,6 +621,25 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_paper_settings_respect_sheet_margins_and_limits(){
+        let mut wb=Workbook::new();
+        wb.add_sheet("Second").unwrap();
+        for paper in 0..=2 {
+            let bytes=with_layout(&wb,true,&format!("S,0,{paper},1,110,147,211,105,85,1")).unwrap();
+            let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+            let page=copy.sheets[0].layout_edit.unwrap();
+            assert_eq!(page.paper,paper);
+            assert_eq!(page.margins,[110,147,211,105]);
+            assert!(page.across && page.landscape);
+            assert_eq!(page.scale,85);
+            assert!(copy.sheets[1].layout_edit.is_none());
+        }
+        for record in ["S,0,0,0,2100,0,0,0,100,1","S,0,1,0,0,0,0,0,401,0","S,0,3,0,0,0,0,0,50,0"]{
+            assert!(with_layout(&wb,false,record).is_err());
+        }
+    }
+
     #[test]
     fn manual_excel_breaks_are_sorted_unique_and_reversible(){
         let mut wb=Workbook::new();
