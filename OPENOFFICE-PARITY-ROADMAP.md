@@ -21,6 +21,12 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Keep default-sized bold and coloured text at 10 pt in Excel copies. | [Calc guide](calc/README.md) |
+
 ### 2 January 2027 · Protected forms and read-only access
 
 | App | What you can do | PR |
