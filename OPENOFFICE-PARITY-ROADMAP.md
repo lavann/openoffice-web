@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Inspect pending changes, search or show their cells in read-only workbooks, keeping decisions disabled. | [Read-only review](calc/README.md#open-read-only) |
+| Calc | Paste a query into search boxes in a read-only workbook while keeping the sheet protected from paste. | [Read-only search](calc/README.md#open-read-only) |
+
+### 2 January 2027 · Read-only review
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Inspect pending edits and show the cells without changing their review status. Use Edit a copy to make decisions. | [#569](https://github.com/lavann/openoffice-web/pull/569) |
 
 ### 2 January 2027 · Finding changes
 

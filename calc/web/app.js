@@ -4593,7 +4593,10 @@
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
     if (readOnlyFile) {
-      if (e.target===nameBox) return;
+      // A query changes the dialog, never the sheet. Let the browser
+      // insert it and send the usual input event, including with Orca.
+      if (e.target===nameBox || (e.target instanceof HTMLInputElement &&
+          e.target.type==='search' && e.target.closest('dialog[open]'))) return;
       e.preventDefault();
       return say(readOnlyNotice,true);
     }

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Paste queries into read-only search boxes](calc/README.md#open-read-only) while keeping worksheet paste disabled.
 - [Inspect pending changes in read-only workbooks](calc/README.md#open-read-only) without changing their review status.
 - [Show the cell under review](calc/README.md#review-tracked-cell-changes) without changing the decision.
 - [Filter reviewed cells by date](calc/README.md#review-tracked-cell-changes), with optional start and end dates.

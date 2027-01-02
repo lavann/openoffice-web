@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-2o3YufHPRYslRv3cJ/D0mX0OGF4oyxULcP44h62YZQ8=' 'wasm-unsafe-eval'; style-src 'sha256-kiyCGB7BkpthzdBmfYN+bKBCWEKW3DYAl+r9N9WSsa4='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-PWDIyh+9OyPgVQ9KZphWy5OSjWPFI8PxHFfkgT+pK70=' 'wasm-unsafe-eval'; style-src 'sha256-kiyCGB7BkpthzdBmfYN+bKBCWEKW3DYAl+r9N9WSsa4='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -11257,7 +11257,10 @@ function calcPreviewPdf(container, options={}) {
   document.addEventListener('cut', e => copyOut(e, true));
   document.addEventListener('paste', async e => {
     if (readOnlyFile) {
-      if (e.target===nameBox) return;
+      // A query changes the dialog, never the sheet. Let the browser
+      // insert it and send the usual input event, including with Orca.
+      if (e.target===nameBox || (e.target instanceof HTMLInputElement &&
+          e.target.type==='search' && e.target.closest('dialog[open]'))) return;
       e.preventDefault();
       return say(readOnlyNotice,true);
     }
