@@ -199,6 +199,7 @@ pub unsafe extern "C" fn wb_load_xlsx(ptr: *const u8, len: usize) -> i32 {
                 for sheet in &mut loaded.wb.sheets {
                     sheet.original_tab_hidden=sheet.tab_hidden;
                     sheet.original_tab_color=sheet.tab_color;
+                    sheet.original_protected=sheet.protected;
                 }
                 loaded.wb.imported_cell_styles.clear();
                 loaded.wb.imported_appearances.clear();

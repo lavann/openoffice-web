@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Check one-input what-if tables against OpenOffice’s first-sheet range behaviour. | [Workbook calculation](calc/README.md#workbook-calculation) |
-| Calc | Hear one formatted amount in the grid and inspect its stored value separately. | [Formatted values](calc/README.md#formatted-values) |
+| Calc | Edit explicitly unlocked cells in a protected Excel worksheet and keep the protection when saving ODS. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
+
+### 2 January 2027 · Formatted values and calculation compatibility
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Check one-input what-if tables against OpenOffice’s first-sheet range behaviour. | [#669](https://github.com/lavann/openoffice-web/pull/669) |
+| Calc | Hear one formatted amount in the grid and inspect its stored value separately. | [#668](https://github.com/lavann/openoffice-web/pull/668) |
 
 ### 2 January 2027 · Templates, accessible values and clipboard controls
 
