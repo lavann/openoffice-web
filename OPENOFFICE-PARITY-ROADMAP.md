@@ -21,6 +21,12 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Keep solid background colours on populated cells in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
+
 ### 2 January 2027 · Excel export choices
 
 | App | What you can do | PR |

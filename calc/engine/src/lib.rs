@@ -374,6 +374,30 @@ fn populate_table(book: &mut Workbook, sheet: u16, data: &str) -> Result<(), Str
     Ok(())
 }
 
+/// Sparse positions and style sources for the local Excel export dialog.
+/// Two little-endian cell keys per populated cell. The all-ones source
+/// marks a cleared style. Edited style names already travel in wb_info.
+#[no_mangle]
+pub extern "C" fn wb_excel_style_cells()->i32{
+    WB.with(|slot|{
+        let wb=slot.borrow();
+        if wb.cell_count()>1_000_000 {out(b"Export up to one million populated cells.".to_vec());return 0;}
+        let mut data=Vec::new();
+        for (s,sh) in wb.sheets.iter().enumerate(){
+            for (c,column) in sh.cols.iter().enumerate(){
+                for &r in &column.rows {
+                    let key=workbook::cell_key(s as u16,r,c as u32);
+                    let source=wb.style_origin(s as u16,r,c as u32).unwrap_or(Some(key)).unwrap_or(u64::MAX);
+                    data.extend_from_slice(&key.to_le_bytes());
+                    data.extend_from_slice(&source.to_le_bytes());
+                }
+            }
+        }
+        out(data);
+        1
+    })
+}
+
 /// # Safety
 /// Input contains the worksheet layout records computed by the local view.
 #[no_mangle]

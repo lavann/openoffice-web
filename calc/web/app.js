@@ -6103,8 +6103,61 @@
 
   // Use the same saved and edited column coordinates as the grid. An
   // inactive worksheet must not need a tab switch to carry its layout.
-  function excelLayout() {
+  function excelLook(style) {
+    const fill=/^#[0-9a-f]{6}$/i.test(style.background)?parseInt(style.background.slice(1),16):null;
+    return fill===null?null:'F,'+fill;
+  }
+  async function excelCellStyles(lines,version) {
+    if (!display) return;
+    const reply=await call('wb_excel_style_cells');
+    if (!reply.result) throw new Error(reply.text);
+    const data=new DataView(reply.bytes.buffer,reply.bytes.byteOffset,reply.bytes.byteLength);
+    const names=new Map(), ids=new Map();
+    const changes=info.sheets.map((_,index)=>info.lineOps.filter(op=>op[0]===index));
+    // Visit occupied cells in column order. A large repeated style requires
+    // a single definition and a run per contiguous group of rows.
+    let run;
+    for(let offset=0;offset<data.byteLength;offset+=16) {
+      if(offset && offset%262144===0) {
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(version!==documentVersion || !excelDialog.open) throw new Error('Workbook changed during export.');
+      }
+      const position=data.getUint32(offset,true),owner=data.getUint32(offset+4,true);
+      const row=position%MAX_ROW,col=Math.floor(position/MAX_ROW);
+      const original=data.getUint32(offset+8,true),sheetId=data.getUint32(offset+12,true);
+      if (sheetId===0xffffffff) continue;
+      let name=info.cellFormats?.[owner*2**32+position];
+      if(!name) {
+        if(owner===sheetId && original===position) {
+          name=display.styleName(owner,originalIndex(row,true,true,changes[owner]),originalIndex(col,false,true,changes[owner]));
+        } else {
+          name=display.styleName(sheetId,original%MAX_ROW,Math.floor(original/MAX_ROW));
+        }
+      }
+      if(!name) continue;
+      if(!names.has(name)){
+        const record=excelLook(display.catalog.resolve(name));
+        if(record!==null && !ids.has(record)){
+          ids.set(record,ids.size);
+          lines.push(record);
+        }
+        names.set(name,ids.get(record));
+      }
+      const id=names.get(name);
+      if(id===undefined)continue;
+      if(run && run[1]===owner && run[2]===col && run[4]===row && run[5]===id){
+        run[4]++;
+      } else {
+        if(run) lines.push(run.join(','));
+        run=['X',owner,col,row,row+1,id];
+      }
+    }
+    if(run) lines.push(run.join(','));
+  }
+  async function excelLayout(version) {
     const lines=[];
+    await excelCellStyles(lines,version);
+    if(version!==documentVersion || !excelDialog.open) throw new Error('Workbook changed during export.');
     for(let owner=0;owner<info.sheets.length;owner++) {
       const changes=info.lineOps.filter(op=>op[0]===owner);
       for (const {r1,c1,r2,c2} of savedPrintAreas(owner)) {
@@ -6212,7 +6265,7 @@
     button.disabled = true;
     $('excelStatus').textContent = 'Preparing a local copy…';
     try {
-      const { result, text, bytes } = await send('wb_layout_xlsx',excelLayout(),Number($('excelValues').checked));
+      const { result, text, bytes } = await send('wb_layout_xlsx',await excelLayout(version),Number($('excelValues').checked));
       if (version !== documentVersion || !excelDialog.open) return;
       if (!result) { $('excelStatus').textContent = text; return; }
       const link = document.createElement('a');

@@ -272,6 +272,13 @@ validation, notes with authors or printed headers and footers. Under
 **Formulas**, choose **Values only** for a snapshot. Expand **Which
 features transfer?** for file limitations.
 
+## Excel cell formatting
+
+Excel copies keep solid RGB backgrounds on populated cells, including
+formulas and their values-only copies. Calc uses the saved base style.
+Conditional highlighting, theme colours, gradients and empty styled
+cells are outside this conversion. Keep the ODS for those details.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns
