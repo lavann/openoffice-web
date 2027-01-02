@@ -718,7 +718,12 @@ pub extern "C" fn wb_info() {
                 let old=change.previous.as_ref().map(|c|wb.display_cell(c).0).unwrap_or_default();
                 for field in [&change.author,&change.date,&old] {json_string(field,&mut s);s.push(',');}
                 json_string(&change.original,&mut s);
-                if change.preceding.is_some() { s.push_str(",true"); }
+                s.push_str(if change.preceding.is_some() { ",true" } else { ",false" });
+                let current=wb.input_text(change.sheet,change.row,change.col);
+                if current!=change.original {
+                    s.push(',');
+                    json_string(&current,&mut s);
+                }
                 s.push(']');
             }
             s.push(']');
@@ -2782,6 +2787,15 @@ pub unsafe extern "C" fn wb_refresh_link(sheet:u32,r:u32,c:u32,height:u32,width:
 #[no_mangle]
 pub extern "C" fn wb_review(index:u32,accept:u32)->i32 {
     count_or_error(WB.with(|wb|wb.borrow_mut().review_edit(index as usize,accept!=0)))
+}
+
+/// # Safety
+/// The caller supplies a readable author and timestamp separated by a NUL.
+#[no_mangle]
+pub unsafe extern "C" fn wb_record_link(index:u32,ptr:*const u8,len:usize)->i32 {
+    let fields=input(ptr,len);
+    let Some((author,stamp))=fields.split_once('\0') else {return count_or_error(Err("Missing review details.".into()))};
+    count_or_error(WB.with(|wb|wb.borrow_mut().record_link(index as usize,author,stamp)))
 }
 
 /// # Safety

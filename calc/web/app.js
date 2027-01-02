@@ -9856,22 +9856,47 @@
     reviewChoice.onchange();
   }
   reviewChoice.onchange = () => {
-    const [,s,,,author,date,previous,current,linked] = info.changes[reviewChoice.selectedIndex];
+    const [,s,,,author,date,previous,current,linked,later] = info.changes[reviewChoice.selectedIndex];
     $('reviewBefore').textContent = previous || '(blank)';
     $('reviewAfter').textContent = current || '(blank)';
     $('reviewDetails').textContent = [author.trim() || 'Unknown author', date.replace('T', ' ')].filter(Boolean).join(' · ');
-    $('reviewAccept').disabled = $('reviewReject').disabled = info.sheets[s].protected;
+    const locked = info.sheets[s].protected || !!readOnlyFile;
+    $('reviewLater').hidden = later === undefined || locked;
+    $('reviewLaterValue').textContent = later || '(blank)';
+    $('reviewRecord').disabled = $('reviewLater').hidden;
+    $('reviewAccept').disabled = $('reviewReject').disabled = locked || later !== undefined;
     $('reviewAccept').textContent = linked ? 'Accept chain' : 'Accept';
     $('reviewReject').textContent = linked ? 'Reject latest' : 'Reject';
-    $('reviewStatus').textContent = info.sheets[s].protected ? 'This sheet is protected.' :
+    $('reviewStatus').textContent = locked ? 'Changes cannot be made in this view.' :
+      later !== undefined ? 'Record your replacement as another step, or close this window and undo it before reviewing.' :
       linked ? 'Accept all pending edits to this cell, or reject only the latest to review the previous step.' :
       'Accept keeps the current value. Reject restores the previous value.';
   };
   $('reviewChanges').onclick = async () => {
     await finishEdit();
     if (!info.changes?.length) return;
+    $('reviewAuthor').value = '';
     listChanges();
     reviewDialog.showModal();
+  };
+  $('reviewRecord').onclick = async () => {
+    if (readOnlyFile || $('reviewRecord').disabled) return;
+    const index=reviewChoice.selectedIndex;
+    const [id,s,r,c]=info.changes[index];
+    const now=new Date();
+    const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+    const data=enc.encode([$('reviewAuthor').value.trim(),stamp].join('\0'));
+    reviewChoice.disabled=$('reviewRecord').disabled=true;
+    const result=await run('Recorded next change',()=>send('wb_record_link',data,id));
+    reviewChoice.disabled=false;
+    if (!reviewDialog.open) return;
+    if (result < 0) {
+      reviewChoice.onchange();
+      $('reviewStatus').textContent=msg.textContent;
+      return;
+    }
+    const next=info.changes?.findIndex(([,sheet,row,col])=>sheet===s && row===r && col===c);
+    listChanges(next>=0 ? next : index);
   };
   async function decideChange(accept) {
     const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);

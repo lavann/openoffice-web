@@ -1239,6 +1239,11 @@
   <p id="reviewDetails"></p>
   <dl id="reviewValues"><dt>Previous value</dt><dd id="reviewBefore"></dd>
     <dt>Current value</dt><dd id="reviewAfter"></dd></dl>
+  <div id="reviewLater" hidden>
+    <p>Later edit <strong id="reviewLaterValue"></strong></p>
+    <label>Author (optional) <input id="reviewAuthor" maxlength="128" autocomplete="off"></label>
+    <button type="button" id="reviewRecord">Record next change</button>
+  </div>
   <p id="reviewStatus" role="status"></p>
   <footer><button type="button" id="reviewClose">Close</button>
     <button type="button" id="reviewReject">Reject</button>

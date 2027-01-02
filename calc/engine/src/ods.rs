@@ -352,23 +352,61 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                         let next = records.len();
                         records[i].following = Some(next);
                         records[i].original = wb.cell_input_text(sheet, previous.as_ref());
+                        records[i].original_cell = previous.clone();
                     }
                     _ => return Ok(()),
                 }
                 records.push(crate::workbook::TrackedEdit {preceding,following:None,id:id.into_owned(),sheet,row,col,author,date,previous,
+                    appended:false,original_cell:wb.cell(sheet,row,col).cloned(),
                     original:wb.input_text(sheet,row,col),accepted:None});
             }
             Ev::Start{name,..} if found && name.starts_with("table:")=>return Ok(()),
             _=>{}
         }
     }
+    // Include resolved records when allocating the next ID.
+    wb.last_change_id=ids.iter().filter_map(|id|id.strip_prefix("ct")?.parse::<u32>().ok()).max().unwrap_or(0);
     wb.tracked_edits=records;
     Ok(())
 }
 
+fn append_review_step(wb:&Workbook,edit:&crate::workbook::TrackedEdit,out:&mut String)->Result<(),String>{
+    let parent=edit.preceding.and_then(|i|wb.tracked_edits.get(i)).ok_or("Missing earlier change.")?;
+    out.push_str("<table:cell-content-change");
+    attr("table:id",&edit.id,out);
+    if let Some(accepted)=edit.accepted {
+        attr("table:acceptance-state",if accepted {"accepted"} else {"rejected"},out);
+    }
+    out.push_str("><table:cell-address");
+    attr("table:column",&edit.col.to_string(),out);
+    attr("table:row",&edit.row.to_string(),out);
+    attr("table:table",&edit.sheet.to_string(),out);
+    out.push_str("/><office:change-info xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:creator>");
+    xml::escape(&edit.author,out);
+    out.push_str("</dc:creator><dc:date>");
+    xml::escape(&edit.date,out);
+    out.push_str("</dc:date></office:change-info><table:previous");
+    attr("table:id",&parent.id,out);
+    out.push_str("><table:change-track-table-cell");
+    match &edit.previous {
+        None=>out.push_str("/>"),
+        Some(cell)=>{
+            match cell {
+                Cell::Num(n,fmt)=>write_value(&Value::Num(*n),*fmt,wb.null_date,false,out),
+                Cell::Text(s)=>write_value(&Value::Text(s.clone()),Fmt::General,wb.null_date,false,out),
+                Cell::Formula(_)=>return Err("Cannot save a formula as the previous value.".into()),
+            }
+            out.push_str("</table:change-track-table-cell>");
+        }
+    }
+    out.push_str("</table:previous></table:cell-content-change>");
+    Ok(())
+}
+
 fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
-    let decisions:HashMap<_,_>=wb.tracked_edits.iter().filter_map(|e|e.accepted.map(|a|(e.id.as_str(),a))).collect();
-    if decisions.is_empty(){return Ok(xml);}
+    let decisions:HashMap<_,_>=wb.tracked_edits.iter().filter(|e|!e.appended).filter_map(|e|e.accepted.map(|a|(e.id.as_str(),a))).collect();
+    let mut added=wb.tracked_edits.iter().filter(|e|e.appended).peekable();
+    if decisions.is_empty() && added.peek().is_none(){return Ok(xml);}
     let mut output=String::new();
     let mut reader=Reader::new(&xml);
     let mut copied=0;
@@ -387,11 +425,17 @@ fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
                     updated+=1;
                 }
             }
-            Some(Ev::End{name:"table:tracked-changes"})|None=>break,
+            Some(Ev::End{name:"table:tracked-changes"})=>{
+                output.push_str(&xml[copied..pos]);
+                for edit in added.by_ref() {append_review_step(wb,edit,&mut output)?;}
+                copied=pos;
+                break;
+            }
+            None=>break,
             _=>{}
         }
     }
-    if updated!=decisions.len(){return Err("Cannot match the tracked changes to their source records.".into());}
+    if updated!=decisions.len() || added.peek().is_some(){return Err("Cannot match the tracked changes to their source records.".into());}
     output.push_str(&xml[copied..]);
     Ok(output)
 }
@@ -9895,7 +9939,7 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
             || wb.line_ops().iter().any(|op| op.sheet == edit.sheet)
             || wb.input_text(edit.sheet, edit.row, edit.col) != edit.original
         {
-            return Err("A later edit affects a pending tracked change. Undo the later edit, then accept or reject the pending change before editing again. Your edits remain open.".into());
+            return Err("A later edit affects a pending tracked change. Open Review → Changes to record the next value, or undo the later edit and resolve the pending change first. Your edits remain open.".into());
         }
     }
     let moved = wb.structure_changed();
