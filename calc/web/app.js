@@ -6105,7 +6105,19 @@
   // inactive worksheet must not need a tab switch to carry its layout.
   function excelLook(style) {
     const fill=/^#[0-9a-f]{6}$/i.test(style.background)?parseInt(style.background.slice(1),16):null;
-    return fill===null?null:'F,'+fill;
+    const flags=Number(style.weight==='bold' || Number(style.weight)>=600)+
+      2*Number(style.slant==='italic' || style.slant==='oblique');
+    const ink=/^#[0-9a-f]{6}$/i.test(style.foreground)?parseInt(style.foreground.slice(1),16):null;
+    const face=style.family?JSON.parse('['+style.family+']')[0]:'';
+    const font=face || style.size || flags || ink!==null;
+    if(!font && fill===null)return null;
+    let result='F,'+(fill??0xffffffff);
+    if(font) {
+      const points=Math.round((style.size || 11*96/72)*75);
+      if(/[\x00-\x1f]/.test(face))throw new Error('Unsupported characters in this font name.');
+      result+='\n'+['G',points,flags,ink??0xffffffff,face||'Arial'].join(',');
+    }
+    return result;
   }
   async function excelCellStyles(lines,version) {
     if (!display) return;

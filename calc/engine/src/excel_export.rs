@@ -86,10 +86,12 @@ struct Layout {
 #[derive(Default)]
 struct CellLooks {
     fill:u32,
+    font:u32,
 }
 
 #[derive(Default)]
 struct ExcelStyles {
+    fonts:Vec<String>,
     looks:Vec<CellLooks>,
     fills:Vec<u32>,
     formats:std::collections::BTreeMap<(usize,u32),usize>,
@@ -104,7 +106,7 @@ impl ExcelStyles {
         let index=self.formats.len()+5;
         if index>=64000{return Err("Too many different Excel cell formats.".into());}
         let number=[0,14,21,22,10][base];
-        write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1"/>"#,item.fill).unwrap();
+        write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1" fontId="{}" applyFont="1"/>"#,item.fill,item.font).unwrap();
         self.formats.insert((base,id),index);
         Ok(index)
     }
@@ -115,9 +117,11 @@ impl ExcelStyles {
             write!(fills,r#"<fill><patternFill patternType="solid"><fgColor rgb="FF{colour:06X}"/><bgColor indexed="64"/></patternFill></fill>"#).unwrap();
         }
         let fill_count=self.fills.len()+2;
+        let font_count=self.fonts.len()+1;
+        let fonts=self.fonts.concat();
         let xf_count=self.formats.len()+5;
         let xfs=&self.xml;
-        format!(r#"<styleSheet xmlns="{NS}"><fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/>{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#)
+        format!(r#"<styleSheet xmlns="{NS}"><fonts count="{font_count}"><font><sz val="11"/><name val="Arial"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/>{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#)
     }
 }
 
@@ -136,8 +140,30 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
     let mut count=0u32;
     let mut cells=0usize;
     let mut colours=std::collections::BTreeMap::new();
+    let mut fonts=std::collections::BTreeMap::new();
     for line in records.lines() {
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
+        if kind=="G" {
+            let invalid="Invalid Excel font.";
+            let mut fields=record.splitn(4,',');
+            let mut number=||fields.next()?.parse::<u32>().ok();
+            let size=number().filter(|v|(100..=40900).contains(v)).ok_or(invalid)?;
+            let flags=number().filter(|&v|v<=3).ok_or(invalid)?;
+            let colour=number().filter(|&v|v<=0xffffff || v==u32::MAX).ok_or(invalid)?;
+            let name=fields.next().filter(|v|!v.is_empty() && v.encode_utf16().count()<=31 && !v.chars().any(char::is_control)).ok_or(invalid)?;
+            let mut font=format!(r#"<font><sz val="{}"/><name val="{}"/>"#,size as f64/100.,esc(name));
+            if flags&1!=0 {font.push_str("<b/>");}
+            if flags&2!=0 {font.push_str("<i/>");}
+            if colour!=u32::MAX {write!(font,r#"<color rgb="FF{colour:06X}"/>"#).unwrap();}
+            font.push_str("</font>");
+            let item=styles.looks.last_mut().filter(|look|look.font==0).ok_or(invalid)?;
+            item.font=*fonts.entry(font.clone()).or_insert_with(||{
+                styles.fonts.push(font);
+                styles.fonts.len() as u32
+            });
+            if item.font>=512 {return Err("Excel copies support up to 511 distinct custom fonts.".into());}
+            continue;
+        }
         if kind=="H" {
             let mut parts=record.splitn(3,',');
             let sheet=parts.next().and_then(|n|n.parse::<usize>().ok()).and_then(|i|sheets.get_mut(i));
@@ -150,12 +176,13 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
         }
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("F",&[u32::MAX]) if styles.looks.len()<64000=>styles.looks.push(CellLooks::default()),
             ("F",&[fill]) if fill<=0xffffff && styles.looks.len()<64000=>{
                 let index=*colours.entry(fill).or_insert_with(||{
                     styles.fills.push(fill);
                     styles.fills.len() as u32+1
                 });
-                styles.looks.push(CellLooks{fill:index});
+                styles.looks.push(CellLooks{fill:index,..Default::default()});
             }
             ("X",&[s,c,start,end,id]) if c<1024 && start<end && end<=1_048_576 && (id as usize)<styles.looks.len()=>{
                 let sheet=sheets.get_mut(s as usize).ok_or("Invalid Excel style worksheet.")?;
@@ -735,6 +762,22 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn font_faces_and_foreground_keep_the_fill(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"21").unwrap();
+        let bytes=with_layout(&wb,false,"F,1193046\nG,1450,3,0,R & D\nX,0,0,0,1,0").unwrap();
+        let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+        let look=copy.imported_appearances[copy.imported_cell_styles[&0]].as_ref().unwrap();
+        let font=look.font.as_ref().unwrap();
+        assert_eq!(look.background.as_deref(),Some("#123456"));
+        assert_eq!(font.name,"R & D");
+        assert_eq!(font.points,14.5);
+        assert!(font.italic && font.bold);
+        assert_eq!(font.foreground.as_deref(),Some("#000000"));
+        assert!(with_layout(&wb,false,"F,1\nG,0,1,0,Arial").is_err());
+    }
+
     #[test]
     fn excel_solid_backgrounds_share_styles_and_keep_formulas(){
         let mut wb=Workbook::new();
