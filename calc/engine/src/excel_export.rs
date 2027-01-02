@@ -70,6 +70,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 
 #[derive(Default)]
 struct Layout {
+    bands:[String;6],
     paper:Option<crate::workbook::PageSetup>,
     print:Vec<[u32;4]>,
     headings:[Option<(u32,u32)>;2],
@@ -96,6 +97,16 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
     let mut count=0u32;
     for line in records.lines() {
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
+        if kind=="H" {
+            let mut parts=record.splitn(3,',');
+            let sheet=parts.next().and_then(|n|n.parse::<usize>().ok()).and_then(|i|sheets.get_mut(i));
+            let pos=parts.next().and_then(|n|n.parse::<usize>().ok());
+            let target=sheet.zip(pos).and_then(|(sh,i)|sh.bands.get_mut(i)).ok_or("Invalid header or footer position.")?;
+            let value=parts.next().filter(|v|v.encode_utf16().count()<=255 && !v.chars().any(char::is_control))
+                .ok_or("Use one line of text in each header or footer area.")?;
+            *target=value.to_owned();
+            continue;
+        }
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
             ("S",&[s,paper,landscape,l,r,t,b,scale,across,ref limits @ ..]) if landscape<=1 && across<=1 && (10..=400).contains(&scale)=>{
@@ -420,6 +431,19 @@ fn row_start(out:&mut String,row:u32,layout:Option<(u32,bool)>,empty:bool)->Resu
     Ok(())
 }
 
+fn printed_line(fields:&[String])->Result<String,String>{
+    let mut line=String::new();
+    for (pos,text) in ["&L","&C","&R"].into_iter().zip(fields){
+        if text.is_empty(){continue;}
+        line.push_str(pos);
+        line.push_str(&text.replace('&',"&&").replace("{page}","&P").replace("{pages}","&N").replace("{sheet}","&A"));
+    }
+    if line.encode_utf16().count()>255 {
+        return Err("Shorten the printed header or footer to 255 characters including Excel field codes, or leave headers and footers out.".into());
+    }
+    Ok(esc(&line))
+}
+
 fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<String,String>{
     let sh=&wb.sheets[sheet as usize];
     let mut out=format!(r#"<worksheet xmlns="{NS}">"#);
@@ -526,12 +550,16 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         out.push_str("</mergeCells>");
     }
     out.push_str(&layout.rules);
+    let header=printed_line(&layout.bands[..3])?;
+    let footer=printed_line(&layout.bands[3..])?;
     if let Some(page)=setup {
         let [l,r,t,b]=page.margins.map(|n|n as f64/254.);
         let paper=[9,1,5][page.paper as usize];
         let orientation=if page.landscape{"landscape"}else{"portrait"};
         let order=if page.across{"overThenDown"}else{"downThenOver"};
-        write!(out,r#"<pageMargins left="{l:.6}" right="{r:.6}" top="{t:.6}" bottom="{b:.6}" header="0" footer="0"/>"#).unwrap();
+        let head=if header.is_empty(){0.}else{(t/2.).min(0.3)};
+        let foot=if footer.is_empty(){0.}else{(b/2.).min(0.3)};
+        write!(out,r#"<pageMargins left="{l:.6}" right="{r:.6}" top="{t:.6}" bottom="{b:.6}" header="{head:.6}" footer="{foot:.6}"/>"#).unwrap();
         write!(out,r#"<pageSetup paperSize="{paper}" orientation="{orientation}" pageOrder="{order}" "#).unwrap();
         if fit {
             let [wide,tall]=page.fit_axes;
@@ -539,6 +567,12 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         } else {
             write!(out,r#"scale="{}"/>"#,page.scale).unwrap();
         }
+    }
+    if !header.is_empty() || !footer.is_empty() {
+        out.push_str("<headerFooter>");
+        if !header.is_empty(){write!(out,"<oddHeader>{header}</oddHeader>").unwrap();}
+        if !footer.is_empty(){write!(out,"<oddFooter>{footer}</oddFooter>").unwrap();}
+        out.push_str("</headerFooter>");
     }
     for (tag,rows,max) in [("rowBreaks",1,16383),("colBreaks",0,1048575)] {
         let breaks=&layout.breaks[rows];
@@ -637,6 +671,19 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_bands_escape_literal_fields_and_require_opt_in(){
+        let wb=Workbook::new();
+        let text="H,0,0,East, R&D <Q>\nH,0,1,{sheet}\nH,0,2,Page {page} of {pages}\nH,0,5,&&P";
+        let bytes=with_layout(&wb,false,text).unwrap();
+        let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+        assert_eq!(copy.sheets[0].page_bands.as_ref().unwrap(),&["East, R&D <Q>","{sheet}","Page {page} of {pages}","","","&&P"]);
+        let clean=crate::xlsx::load(&export(&copy,false).unwrap()).unwrap().0.wb;
+        assert!(clean.sheets[0].page_bands.is_none());
+        assert!(with_layout(&wb,false,&format!("H,0,3,{}","A".repeat(254))).is_err());
+        assert!(with_layout(&wb,false,"H,0,6,Value").is_err());
+    }
+
     #[test]
     fn excel_fit_limits_keep_automatic_axes_and_colour(){
         let mut wb=Workbook::new();

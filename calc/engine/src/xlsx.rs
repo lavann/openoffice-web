@@ -697,6 +697,26 @@ fn read_validation(
     Ok(())
 }
 
+fn printed_areas(raw:&str)->Option<[String;3]>{
+    if raw.encode_utf16().count()>255 || raw.chars().any(char::is_control) ||
+        ["{page}","{pages}","{sheet}"].iter().any(|s|raw.contains(s)){return None;}
+    let mut fields:[String;3]=Default::default();
+    let mut region=1;
+    let mut chars=raw.chars().peekable();
+    while let Some(c)=chars.next(){
+        if c!='&'{fields[region].push(c);continue;}
+        match chars.next()? {
+            'L'=>region=0,'C'=>region=1,'R'=>region=2,
+            '&'=>fields[region].push('&'),
+            'A'=>fields[region].push_str("{sheet}"),
+            'P' if !matches!(chars.peek(),Some('+'|'-'))=>fields[region].push_str("{page}"),
+            'N'=>fields[region].push_str("{pages}"),
+            _=>return None,
+        }
+    }
+    fields.iter().all(|s|s.encode_utf16().count()<=255).then_some(fields)
+}
+
 fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], styles: &SheetStyles,
     total_cells: &mut usize,
 ) -> Result<usize, String> {
@@ -706,6 +726,8 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
     let mut saw_row = false;
     let mut inside_columns = false;
     let mut sheet_properties=false;
+    let mut in_bands=false;
+    let mut bands:Option<[String;6]>=None;
     let mut setup=None;
     let mut margins=Some([127u32;4]);
     let mut fit=false;
@@ -721,6 +743,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
                 primary_view = false;
             }
             if matches!(event,Ev::End{name} if tag(name)=="sheetPr"){sheet_properties=false;}
+            if matches!(event,Ev::End{name} if tag(name)=="headerFooter"){in_bands=false;}
             if matches!(event,Ev::End{name} if matches!(tag(name),"rowBreaks"|"colBreaks")){breaks=None;}
             continue;
         };
@@ -736,6 +759,20 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             }
         }
         if tag(name)=="sheetPr" {sheet_properties=!empty;}
+        if tag(name)=="headerFooter" {
+            in_bands=!empty && !["differentOddEven","differentFirst"].iter()
+                .any(|k|matches!(xml::attr(attrs,k).as_deref(),Some("1"|"true")));
+            if in_bands{bands=Some(Default::default());}
+        }
+        if in_bands && matches!(tag(name),"oddHeader"|"oddFooter") {
+            let offset=if tag(name)=="oddHeader"{0}else{3};
+            let raw=read_text(&mut reader,empty)?;
+            match (bands.as_mut(),printed_areas(&raw)){
+                (Some(values),Some(parts))=>values[offset..offset+3].clone_from_slice(&parts),
+                _=>bands=None,
+            }
+            continue;
+        }
         if sheet_properties && tag(name)=="pageSetUpPr" {
             fit=matches!(xml::attr(attrs,"fitToPage").as_deref(),Some("1"|"true"));
         }
@@ -876,6 +913,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
         column += 1;
     }
     validate_merges(&wb.sheets[sheet as usize].imported_merges)?;
+    wb.sheets[sheet as usize].page_bands=bands.filter(|v|v.iter().any(|s|!s.is_empty()));
     if let (Some(mut page),Some([l,r,t,b]))=(setup,margins){
         if page.size().is_some_and(|(w,h)|l+r<w && t+b<h){
             page.margins=[l,r,t,b];

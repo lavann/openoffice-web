@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel headers and footers](calc/README.md#excel-headers-and-footers) can include plain text and page fields.
 - [Excel page limits](calc/README.md#excel-paper-settings) retain fit-to-width and fit-to-height independently.
 - [Excel paper settings](calc/README.md#excel-paper-settings) preserve orientation, margins, page order and percentage scaling.
 - [Excel page breaks](calc/README.md#excel-page-breaks) keep manual row and column boundaries.
