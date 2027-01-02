@@ -2417,6 +2417,11 @@ The grid still supports navigation, formula inspection, tracing, zoom
 and copying. A read-only label identifies the document. Editing commands
 are unavailable even for cells that the sheet leaves unlocked.
 
+For workbooks with supported pending changes, select **Changes** on the
+read-only toolbar. Filter by author, date or range and choose **Show cell**
+to inspect a value. Accept, reject and recording remain unavailable.
+Choose **Edit a copy** if you need to make a decision.
+
 This setting applies to the current workbook in this tab. It does not
 change file permissions or sheet protection. **New**, ordinary **Open**
 and dropping a replacement file use the normal editing mode. A failed

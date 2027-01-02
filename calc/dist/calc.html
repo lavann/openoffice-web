@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ZKwQ2a1k50vb174leRO5KUu40J93e5NZq0nPUGZ96Y4=' 'wasm-unsafe-eval'; style-src 'sha256-kiyCGB7BkpthzdBmfYN+bKBCWEKW3DYAl+r9N9WSsa4='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-2o3YufHPRYslRv3cJ/D0mX0OGF4oyxULcP44h62YZQ8=' 'wasm-unsafe-eval'; style-src 'sha256-kiyCGB7BkpthzdBmfYN+bKBCWEKW3DYAl+r9N9WSsa4='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1109,6 +1109,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <div class="tool-row">
         <button id="viewFind" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+F">Find…</button>
         <button id="viewPrint" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+P">Print…</button>
+        <button id="viewReview" type="button" aria-haspopup="dialog" hidden>Changes…</button>
         <button id="editCopy" type="button">Edit a copy</button>
         <button id="viewHelp" type="button" aria-haspopup="dialog" aria-keyshortcuts="F1">Help…</button>
       </div>
@@ -7661,8 +7662,10 @@ function calcPreviewPdf(container, options={}) {
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
-    $('reviewChanges').hidden = !pending;
-    $('reviewChanges').textContent = 'Changes (' + pending + ')';
+    for (const id of ['reviewChanges','viewReview']) {
+      $(id).hidden = !pending;
+      $(id).textContent = 'Changes (' + pending + ')';
+    }
     const manual = Boolean(info.manualCalculation);
     const calculationPending = Boolean(info.calculationPending);
     const indicator = $('manualIndicator');
@@ -9365,6 +9368,7 @@ function calcPreviewPdf(container, options={}) {
     downloadSource:'Download the exact original file, including any earlier versions.',
     versions:'Inspect stored versions or compare a selection with another workbook. Saved copies can include earlier versions.',
     viewHelp:'Search the offline guide while keeping this workbook read-only. F1.',
+    viewReview:'Inspect pending changes and show their cells. Edit a copy to make a decision.',
     new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
     open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
     save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
@@ -16585,12 +16589,13 @@ function calcPreviewPdf(container, options={}) {
     $('reviewAccept').disabled = $('reviewReject').disabled = locked || later !== undefined;
     $('reviewAccept').textContent = linked ? 'Accept chain' : 'Accept';
     $('reviewReject').textContent = linked ? 'Reject latest' : 'Reject';
-    $('reviewStatus').textContent = locked ? 'Changes cannot be made in this view.' :
+    $('reviewStatus').textContent = readOnlyFile ? 'Read-only. Edit a copy to accept or reject changes.' :
+      locked ? 'Changes cannot be made in this view.' :
       later !== undefined ? 'Record your replacement as another step, or close this window and undo it before reviewing.' :
       linked ? 'Accept all pending edits to this cell, or reject only the latest to review the previous step.' :
       'Accept keeps the current value. Reject restores the previous value.';
   };
-  $('reviewChanges').onclick = async () => {
+  $('reviewChanges').onclick = $('viewReview').onclick = async () => {
     await finishEdit();
     if (!info.changes?.length) return;
     $('reviewAuthor').value = '';
@@ -16625,6 +16630,7 @@ function calcPreviewPdf(container, options={}) {
     listChanges(index,selected);
   };
   async function decideChange(accept) {
+    if (readOnlyFile || reviewChoice.disabled) return;
     const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);
     const selected = visibleChanges[index];
     lockReviewFilters(true);

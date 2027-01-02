@@ -998,8 +998,10 @@
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
-    $('reviewChanges').hidden = !pending;
-    $('reviewChanges').textContent = 'Changes (' + pending + ')';
+    for (const id of ['reviewChanges','viewReview']) {
+      $(id).hidden = !pending;
+      $(id).textContent = 'Changes (' + pending + ')';
+    }
     const manual = Boolean(info.manualCalculation);
     const calculationPending = Boolean(info.calculationPending);
     const indicator = $('manualIndicator');
@@ -2702,6 +2704,7 @@
     downloadSource:'Download the exact original file, including any earlier versions.',
     versions:'Inspect stored versions or compare a selection with another workbook. Saved copies can include earlier versions.',
     viewHelp:'Search the offline guide while keeping this workbook read-only. F1.',
+    viewReview:'Inspect pending changes and show their cells. Edit a copy to make a decision.',
     new:'Start an empty workbook in this tab. Save any changes to your current workbook first.',
     open:'Choose a local workbook or delimited text file. Save your current work first. Ctrl+O.',
     save:'Save as an ODS workbook. If your browser downloads a copy, check it before closing. Ctrl+S.',
@@ -9922,12 +9925,13 @@
     $('reviewAccept').disabled = $('reviewReject').disabled = locked || later !== undefined;
     $('reviewAccept').textContent = linked ? 'Accept chain' : 'Accept';
     $('reviewReject').textContent = linked ? 'Reject latest' : 'Reject';
-    $('reviewStatus').textContent = locked ? 'Changes cannot be made in this view.' :
+    $('reviewStatus').textContent = readOnlyFile ? 'Read-only. Edit a copy to accept or reject changes.' :
+      locked ? 'Changes cannot be made in this view.' :
       later !== undefined ? 'Record your replacement as another step, or close this window and undo it before reviewing.' :
       linked ? 'Accept all pending edits to this cell, or reject only the latest to review the previous step.' :
       'Accept keeps the current value. Reject restores the previous value.';
   };
-  $('reviewChanges').onclick = async () => {
+  $('reviewChanges').onclick = $('viewReview').onclick = async () => {
     await finishEdit();
     if (!info.changes?.length) return;
     $('reviewAuthor').value = '';
@@ -9962,6 +9966,7 @@
     listChanges(index,selected);
   };
   async function decideChange(accept) {
+    if (readOnlyFile || reviewChoice.disabled) return;
     const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);
     const selected = visibleChanges[index];
     lockReviewFilters(true);
