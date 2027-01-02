@@ -252,13 +252,23 @@ fn shared_strings(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Ve
     Ok(strings)
 }
 
-fn number_precision(code:&str)->Option<(u8,bool,bool)> {
+fn number_precision(code:&str)->Option<(u8,bool,bool,Option<char>)> {
+    let mut currency=None;
+    let mut code=code;
+    for symbol in ['£','$','€','¥'] {
+        if let Some(tail)=code.strip_prefix(&format!("\"{symbol}\"")).or_else(||code.strip_prefix(symbol)){
+            currency=Some(symbol);
+            code=tail;
+            break;
+        }
+    }
     let percent=code.ends_with('%');
+    if percent && currency.is_some(){return None;}
     let pattern=code.strip_suffix('%').unwrap_or(code);
     let (whole,places)=pattern.split_once('.').unwrap_or((pattern,""));
     if places.len()>20 || !places.bytes().all(|c|c==b'0') || pattern.ends_with('.') {return None;}
     match whole {
-        "0"|"#,##0"=>Some((places.len() as u8,whole.contains(','),percent)),
+        "0"|"#,##0"=>Some((places.len() as u8,whole.contains(','),percent,currency)),
         _=>None,
     }
 }
@@ -405,7 +415,7 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                     style_ids.push((
                         precision.get(&id).copied().unwrap_or_else(||match id {
                             // Built-in 10 already uses the two-place ODS percentage style.
-                            1..=4|9=>Some((if id%2==0 {2} else {0},matches!(id,3|4),id>=9)),
+                            1..=4|9=>Some((if id%2==0 {2} else {0},matches!(id,3|4),id>=9,None)),
                             _=>None,
                         }),
                         integer(attrs, "fontId").filter(|_| enabled(attrs, "applyFont")),

@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Keep pound, dollar, euro and yen amounts with their chosen decimal places in Excel copies. | [Excel number formats](calc/README.md#excel-number-formats) |
 | Calc | Keep fixed decimal places, thousands separators and percentage precision in Excel files. | [Excel number formats](calc/README.md#excel-number-formats) |
 | Calc | Keep cell alignment, wrapping, shrink-to-fit and supported rotation angles in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
 

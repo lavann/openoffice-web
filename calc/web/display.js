@@ -710,12 +710,15 @@ const CalcDisplay = (() => {
       excelNumber(name) {
         const f=formats.get(name);
         if(!f || f.rules.length || f.ink)return null;
-        const [n,suffix]=f.terms;
+        const [first,suffix]=f.terms;
+        const currency=f.type==='currency-style' && f.terms.length===2 && first.type==='currency-symbol'?
+          ['£','$','€','¥'].indexOf(first.text):-1;
+        const n=currency>=0?suffix:first;
         if(n?.type!=='number' || !n.explicitDecimals || n.integers!==1 || n.factor!==1 ||
            n.embedded.length || (n.minDecimals!==undefined && n.minDecimals!==n.decimals))return null;
         const percent=f.type==='percentage-style' && f.terms.length===2 && suffix.type==='text' && suffix.text==='%';
-        if(!percent && (f.type!=='number-style' || f.terms.length!==1))return null;
-        return [n.decimals,Number(n.group),Number(percent)];
+        if(currency<0 && !percent && (f.type!=='number-style' || f.terms.length!==1))return null;
+        return [n.decimals,Number(n.group),currency>=0?currency+2:Number(percent)];
       },
       precision(name) {
         const fmt = formats.get(catalog.resolve(name).format);

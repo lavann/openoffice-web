@@ -288,6 +288,11 @@ can appear as 12.5%. Readers can use local decimal and grouping separators.
 Complex multi-section formats, scale factors and embedded labels are
 outside this conversion.
 
+**Cells → Currency** keeps a leading £, $, € or ¥ symbol with the
+chosen precision and grouping. It changes how an amount is displayed.
+No exchange rate is applied. Accounting layouts and regional variants
+with trailing symbols need a separate check.
+
 ## Excel cell formatting
 
 Excel copies keep font names, point sizes, bold, italic, single and double
