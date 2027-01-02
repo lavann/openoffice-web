@@ -2175,6 +2175,17 @@ add review records. The limit is 10,000 populated cells and the remaining
 capacity of the review list. Clearing includes hidden rows and columns
 inside the selection. Native matrix cells cannot be cleared in this mode.
 
+## Undo and redo from buttons
+
+After closing Review, press **Ctrl+Z** to undo the decision even when
+focus returns to the toolbar. **Ctrl+Y** and **Ctrl+Shift+Z** redo it.
+These keys also work from the sheet tabs, status buttons and toolbar
+scroll arrows. On a Mac, use Command in place of Ctrl. Editors and
+dialogs keep their own key handling. Read-only mode stays locked.
+
+Calc keeps review decisions in its workbook undo history. In our
+OpenOffice comparison, Reject All left no undo action.
+
 ## Review tracked cell changes
 
 > **Keep your original file.** Record each replacement before editing the same

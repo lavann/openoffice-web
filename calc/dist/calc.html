@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-wDIZMrbkmp2Tl1bf5f/aYyDiiqQ3PrgQNoVK43YFJKs=' 'wasm-unsafe-eval'; style-src 'sha256-7vXgnexl5q4M45UFW/Vby7h2lOWQAB8GouIXQKF2s9A='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-YdKx2vg6VXEnVCnvTNjKSDoV38ubUc1bpk0U7kR8hNg=' 'wasm-unsafe-eval'; style-src 'sha256-7vXgnexl5q4M45UFW/Vby7h2lOWQAB8GouIXQKF2s9A='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -10951,6 +10951,16 @@ function calcPreviewPdf(container, options={}) {
         !editing && !document.body.inert && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       openCalcHelp();
+      return;
+    }
+    // Keep undo and redo reachable when focus returns to a toolbar
+    // button after a review decision. Native text editing keeps its keys.
+    const historyCommand = el?.matches('#tabs button, #toolStrip button, #status button, #previousTools, #nextTools')
+      && (e.ctrlKey || e.metaKey) && !e.altKey && !document.querySelector('dialog[open]')
+      && (e.key.toLowerCase()==='z' || (!e.shiftKey && e.key.toLowerCase()==='y'));
+    if (historyCommand && info && !editing && !document.body.inert && !readOnlyFile) {
+      e.preventDefault();
+      step(e.shiftKey || e.key.toLowerCase()==='y');
       return;
     }
     // File, print, search and entry focus shortcuts also work from the
