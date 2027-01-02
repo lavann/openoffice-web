@@ -235,6 +235,16 @@ multiline text and other fields are outside this conversion. Check the
 original before converting complex printed layouts. Header and footer
 distances are estimated from the page margins.
 
+## Excel structure protection
+
+Choose **Sheets → Protect structure** to prevent accidental changes to
+tabs while allowing normal cell edits. This passwordless setting travels
+with the XLSX and ODS copies. It is an editing guard. Anyone who can
+open the file can remove it. Workbooks with password-bound structure
+protection or unsupported locks must stay in the original application.
+OpenOffice 4.1.17 read the passwordless lock in ODS and ignored it in both
+tested Excel encodings. Use ODS to retain this guard in OpenOffice.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

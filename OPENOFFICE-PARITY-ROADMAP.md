@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Choose whether to include printed headers, footers and page fields in an Excel copy. | [Excel headers and footers](calc/README.md#excel-headers-and-footers) |
-| Calc | Fit an Excel worksheet to a chosen number of pages wide or tall and leave the other axis automatic. | [Excel paper settings](calc/README.md#excel-paper-settings) |
-| Calc | Carry paper size, orientation, margins, print order and scale into an Excel copy. | [Excel paper settings](calc/README.md#excel-paper-settings) |
+| Calc | Keep workbook tabs protected without a password when moving between Excel and ODS. | [Excel structure protection](calc/README.md#excel-structure-protection) |
+
+### 2 January 2027 · Excel page settings and printed fields
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Choose whether to include printed headers, footers and page fields in an Excel copy. | [#638](https://github.com/lavann/openoffice-web/pull/638) |
+| Calc | Fit an Excel worksheet to a chosen number of pages wide or tall and leave the other axis automatic. | [#637](https://github.com/lavann/openoffice-web/pull/637) |
+| Calc | Carry paper size, orientation, margins, print order and scale into an Excel copy. | [#636](https://github.com/lavann/openoffice-web/pull/636) |
 
 ### 2 January 2027 · Excel print ranges and page breaks
 

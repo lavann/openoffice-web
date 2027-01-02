@@ -6175,6 +6175,10 @@
     $('excelValidation').checked = false;
     $('excelStatus').textContent = info.sheets[0]?.hiddenTab ?
       'This copy marks the first sheet as hidden. OpenOffice 4.1.17 may show it when opening the Excel file. Use ODS to keep it hidden in OpenOffice.' : '';
+    if (info.structureProtected) {
+      $('excelStatus').textContent+=($('excelStatus').textContent?' ':'')+
+        'OpenOffice 4.1.17 may ignore the Excel workbook structure lock. Use ODS to keep the tabs protected in OpenOffice.';
+    }
     excelDialog.showModal();
   };
   $('excelCancel').onclick = () => excelDialog.close();

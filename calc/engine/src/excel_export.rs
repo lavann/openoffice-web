@@ -610,7 +610,10 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
     let root=format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#);
     let mut links=format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#);
     let active=wb.sheets.iter().position(|sh|!sh.tab_hidden).ok_or("Keep at least one visible worksheet.")?;
-    let mut book=format!(r#"<workbook xmlns="{NS}" xmlns:r="{REL}"><bookViews><workbookView activeTab="{active}"/></bookViews><sheets>"#);
+    if wb.structure_fixed {return Err("Keep workbook protection managed by the original application in ODS.".into());}
+    let mut book=format!(r#"<workbook xmlns="{NS}" xmlns:r="{REL}">"#);
+    if wb.structure_protected {book.push_str(r#"<workbookProtection lockStructure="1"/>"#);}
+    write!(book,r#"<bookViews><workbookView activeTab="{active}"/></bookViews><sheets>"#).unwrap();
     let mut total=0;
     for (i,sh) in wb.sheets.iter().enumerate(){
         if sh.protected || sh.scenario.is_some(){return Err("Keep protected sheets and saved scenarios in ODS.".into());}
@@ -671,6 +674,25 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_structure_protection_survives_conversion_without_locking_cells(){
+        let mut wb=Workbook::new();
+        wb.set_structure_protection(true).unwrap();
+        for flat in [true,false] {
+            let mut back=crate::xlsx::load(&export(&wb,flat).unwrap()).unwrap().0.wb;
+            assert!(back.structure_protected);
+            assert!(back.append_blank_sheets(1,"Other").is_err());
+            assert!(back.rename_sheet(0,"Other").is_err());
+            back.set_input(0,0,0,"42").unwrap();
+            back.set_structure_protection(false).unwrap();
+            assert!(!crate::xlsx::load(&export(&back,false).unwrap()).unwrap().0.wb.structure_protected);
+            back.undo().unwrap();
+            assert!(back.structure_protected);
+        }
+        wb.structure_fixed=true;
+        assert!(export(&wb,true).is_err());
+    }
+
     #[test]
     fn excel_bands_escape_literal_fields_and_require_opt_in(){
         let wb=Workbook::new();

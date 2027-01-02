@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel structure protection](calc/README.md#excel-structure-protection) keeps passwordless tab protection across file types.
 - [Excel headers and footers](calc/README.md#excel-headers-and-footers) can include plain text and page fields.
 - [Excel page limits](calc/README.md#excel-paper-settings) retain fit-to-width and fit-to-height independently.
 - [Excel paper settings](calc/README.md#excel-paper-settings) preserve orientation, margins, page order and percentage scaling.
