@@ -192,6 +192,18 @@ The conversion uses the Excel copy's Normal font and rounds to pixels.
 Excel widths are capped at 255 character units. Another application
 can measure a different width if it substitutes a font.
 
+## Excel validation
+
+In **Workbook → Excel**, select **Include validation** to carry over
+whole-number, decimal, text-length and simple drop-down rules with fixed
+limits. The copy includes supported input prompts, error alerts and blank
+settings. This works with **Values only** and independently of cell notes.
+
+If any rule cannot be translated, the download stops. Check the rule
+or clear the option to omit all validation from the copy. Unsorted
+literal lists must fit in 255 characters and cannot contain a comma,
+blank item or line break. Each sheet supports 100,000 validated cells.
+
 ## Excel notes
 
 In **Workbook → Excel**, select **Include cell notes and author names**
@@ -219,7 +231,7 @@ references, named ranges, merges and saved pane splits. Choose **Values
 only** to export calculated results when a formula cannot be translated.
 
 Keep the ODS original for rich styles, drawings, charts, rich comments, filters,
-review history, validations and other advanced features. Export is limited
+review history, complex validation and other advanced features. Export is limited
 to one million populated cells, 255 worksheets, 128 MiB per sheet and
 160 MiB of worksheet XML. Protected and scenario sheets require ODS.
 An XLSX file opened here still becomes a separate ODS working copy.

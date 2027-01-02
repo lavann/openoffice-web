@@ -1060,7 +1060,7 @@ impl ValidationRule {
 
     /// Parse quoted list members only. An unquoted operand may be a name,
     /// reference or formula and must never be accepted as a literal label.
-    fn fixed_choices(&self)->Option<String> {
+    pub(crate) fn fixed_choices(&self)->Option<String> {
         let body=self.condition.trim().strip_prefix("cell-content-is-in-list(")?.strip_suffix(')')?;
         let mut chars=body.chars().peekable();
         let mut choices=String::new();
@@ -1113,7 +1113,7 @@ impl ValidationRule {
         Some(if valid {Ok(())} else {Err("Enter text of an allowed length.".into())})
     }
 
-    fn fixed_comparison(test:&str)->Option<(NumericValidationComparison,&str,&str)> {
+    pub(crate) fn fixed_comparison(test:&str)->Option<(NumericValidationComparison,&str,&str)> {
         let (op,first,last)=Self::comparison_parts(test)?;
         let number=|s:&str|s.parse::<f64>().is_ok_and(f64::is_finite);
         (number(first) && (last.is_empty() || number(last))).then_some((op,first,last))
@@ -1692,6 +1692,7 @@ pub struct Workbook {
     pub(crate) has_saved_objects: bool,
     pub(crate) saved_list_rules: Vec<Rc<str>>,
     pub(crate) saved_entry_rules: BTreeMap<String,Rc<ValidationRule>>,
+    pub(crate) exchange_rules:BTreeMap<String,Rc<ValidationRule>>,
     pub(crate) range_cuts: Vec<RangeCut>,
     pub(crate) cell_shifts: Vec<(usize,CellShift)>,
     pub(crate) chart_changes: FxMap<String, ChartChanges>,
@@ -1858,6 +1859,7 @@ impl Workbook {
             has_saved_objects: false,
             saved_list_rules: Vec::new(),
             saved_entry_rules: BTreeMap::new(),
+            exchange_rules:BTreeMap::new(),
             range_cuts: Vec::new(),
             cell_shifts: Vec::new(),
             chart_changes: FxMap::default(),
@@ -8353,7 +8355,7 @@ impl Workbook {
 
     // Collect active rule assignments, never the entire repeated sheet.
     // Updated bindings (including explicit removals) override the package.
-    fn transfer_rules(&self, area: Area, visible: Option<&[u32]>)
+    pub(crate) fn transfer_rules(&self, area: Area, visible: Option<&[u32]>)
         -> Result<FxMap<u64, Rc<ValidationRule>>, String>
     {
         let mut rules = FxMap::default();
