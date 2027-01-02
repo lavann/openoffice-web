@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-ZRFvqKoqInkwUDlsCjBpytFydsK1MVBohoPEarDOZ/w=' 'wasm-unsafe-eval'; style-src 'sha256-n+Bk6Z8hpdnYrORjEbIgRL5+evi2NTVbM0w+wA4MPRc='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-RuIRMc2/BjSxcFr4ulDJw7uZk04aTCm3kXH7jUUkxWU=' 'wasm-unsafe-eval'; style-src 'sha256-n+Bk6Z8hpdnYrORjEbIgRL5+evi2NTVbM0w+wA4MPRc='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1185,6 +1185,7 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
         <button id="viewFind" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+F">Find…</button>
         <button id="viewPrint" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+P">Print…</button>
         <button id="viewLink" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">Link…</button>
+        <button id="viewInputs" type="button" aria-haspopup="dialog" hidden>Inputs…</button>
         <button id="viewReview" type="button" aria-haspopup="dialog" hidden>Changes…</button>
         <button id="editCopy" type="button">Edit a copy</button>
         <button id="viewHelp" type="button" aria-haspopup="dialog" aria-keyshortcuts="F1">Help…</button>
@@ -8124,6 +8125,7 @@ function calcPreviewPdf(container, options={}) {
     $('manageTabs').hidden=false;
     $('markInputs').hidden=!!readOnlyFile || !info.sheets[sheet].protected || !info.sheets[sheet].unlocked?.length;
     $('browseInputs').hidden=$('markInputs').hidden;
+    $('viewInputs').hidden=!readOnlyFile || !info.sheets[sheet].protected || !info.sheets[sheet].unlocked?.length;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
@@ -9145,10 +9147,10 @@ function calcPreviewPdf(container, options={}) {
 
   // Keep the physical focus on the scrolling grid. Expose just the active
   // cell to assistive technologies, even for a million-row worksheet.
-  $('browseInputs').onclick=async()=>{
+  $('viewInputs').onclick=$('browseInputs').onclick=async()=>{
     const owner=sheet,version=documentVersion;
     await finishEdit();
-    if(owner!==sheet || version!==documentVersion || editing || $('browseInputs').hidden)return;
+    if(owner!==sheet || version!==documentVersion || editing || ($('browseInputs').hidden && $('viewInputs').hidden))return;
     const view=$('inputRanges'),find=$('inputRangeFind'),list=$('inputRangeList');
     const items=[],pageSize=100;
     const nextCol=new Int32Array(MAX_COL);
@@ -9186,7 +9188,8 @@ function calcPreviewPdf(container, options={}) {
       $('inputRangeSummary').textContent=list.length?
         'Showing '+int(start+1)+'–'+int(start+list.length)+' of '+int(filtered.length)+' ranges.':'No visible inputs match.';
     };
-    $('inputRangeSheet').textContent=info.sheets[owner].name+' · Hidden rows and columns are skipped.';
+    $('inputRangeSheet').textContent=info.sheets[owner].name+' · Hidden rows and columns are skipped.'+
+      (readOnlyFile?' This workbook is read-only. Choose Edit a copy to fill these inputs.':'');
     find.value='';
     find.oninput=()=>{
       const query=find.value.trim().replaceAll('$','').toUpperCase();
@@ -9201,7 +9204,7 @@ function calcPreviewPdf(container, options={}) {
     $('inputRangeForm').onsubmit=e=>{
       e.preventDefault();
       const item=list.selectedIndex<0?null:filtered[Number(list.value)];
-      if(!item || owner!==sheet || version!==documentVersion || cellLocked(item.r,item.c))return;
+      if(!item || owner!==sheet || version!==documentVersion || sheetCellLocked(item.r,item.c))return;
       view.close();select(item.r,item.c,false,true);scroller.focus();
     };
     render();view.showModal();find.focus();

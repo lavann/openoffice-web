@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Find form inputs](calc/README.md#inputs-on-protected-sheets) in read-only workbooks.
 - [Editable ranges](calc/README.md#inputs-on-protected-sheets) can be searched and opened from the Inputs dialog.
 - [Mark inputs](calc/README.md#inputs-on-protected-sheets) outlines editable cells on a protected worksheet.
 - [Protected Excel copies](calc/README.md#excel-sheet-protection) preserve the separate editable input cells.
