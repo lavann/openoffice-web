@@ -1444,6 +1444,13 @@ Choose **Aging (sepia)** to vary the warmth of a picture. At 0% the preview
 shows its original colours. At 100% it shows the full sepia effect. Calc
 uses a local colour conversion. Exact shades can differ from OpenOffice.
 
+### Picture mosaic
+
+Choose **Mosaic** and enter tile width and height in pixels, from 1 to
+1,024. Each tile averages the visible colours in its part of the original
+picture. The last tile in a row or column can be smaller. Transparency
+stays in place. Mosaic is a visual effect and is unsuitable for redaction.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

@@ -1409,10 +1409,13 @@
       <option value="invert">Invert colours</option>
       <option value="solar">Solarization</option>
       <option value="sepia">Aging (sepia)</option>
+      <option value="mosaic">Mosaic</option>
     </select></label>
     <div id="pictureSettings" hidden>
       <label><span id="effectAmountLabel">Threshold (%)</span>
         <input id="effectAmount" type="number" min="0" max="100" step="1" value="50"></label>
+      <label id="effectHeightLabel" hidden>Tile height (pixels)
+        <input id="effectHeight" type="number" min="1" max="1024" required value="8" disabled></label>
       <label id="effectFlipLabel"><input id="effectFlip" type="checkbox"> Invert the result</label>
     </div>
     <p id="pictureEffectHelp">Reverse each colour channel. Transparency stays unchanged.</p>
