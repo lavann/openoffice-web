@@ -120,6 +120,7 @@ independent ODS working copy. It carries over explicitly saved column widths and
 heights, including sized empty rows. Column widths use the Normal font and browser-pixel
 rounding, verified for Calibri and Arial fixtures. Unspecified dimensions use the Calc grid
 defaults. Explicitly hidden sheets, rows and columns are preserved.
+Direct [RGB tab colours](calc/README.md#excel-tab-colours) travel with the sheet.
 Very hidden tabs in an Excel source stay hidden. ODS keeps them as
 ordinary hidden sheets. See [hidden Excel sheets](calc/README.md#hidden-excel-sheets).
 

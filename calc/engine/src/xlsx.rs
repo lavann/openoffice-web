@@ -698,6 +698,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
     let (mut row, mut column) = (0u32, 0u32);
     let mut saw_row = false;
     let mut inside_columns = false;
+    let mut sheet_properties=false;
     let mut saw_view = false;
     let mut primary_view = false;
     while let Some(event) = reader.next()? {
@@ -708,8 +709,15 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             if matches!(event, Ev::End { name } if tag(name) == "sheetView") {
                 primary_view = false;
             }
+            if matches!(event,Ev::End{name} if tag(name)=="sheetPr"){sheet_properties=false;}
             continue;
         };
+        if tag(name)=="sheetPr" {sheet_properties=!empty;}
+        if sheet_properties && tag(name)=="tabColor" && xml::attr(attrs,"tint").is_none() {
+            if let Some(colour)=rgb_colour(attrs) {
+                wb.sheets[sheet as usize].tab_color=u32::from_str_radix(&colour[1..],16).ok();
+            }
+        }
         if tag(name) == "sheetView" {
             primary_view = !saw_view && !empty;
             saw_view = true;
