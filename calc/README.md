@@ -214,7 +214,12 @@ Set **Print → Page setup** on each sheet. Excel copies keep A4, Letter
 or Legal, portrait or landscape, four margins to the nearest tenth of a
 millimetre, print order and 10–400% scaling. Check the settings again
 when changing printers. Unsupported paper sizes and printer-specific
-options are skipped. Page-count and axis limits revert to 100% scaling.
+options are skipped.
+
+**Fit width or height** sets a page limit on either axis or both.
+Leave a box empty to keep that direction automatic. Each limit can
+be 1–1,000 pages. A single maximum for the entire sheet cannot be
+expressed as separate limits and reverts to 100% in an Excel copy.
 
 ## Excel column layout
 

@@ -750,8 +750,14 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
                 let landscape=xml::attr(attrs,"orientation").as_deref()==Some("landscape");
                 let across=xml::attr(attrs,"pageOrder").as_deref()==Some("overThenDown");
                 let scale=if fit{100}else{integer(attrs,"scale").unwrap_or(100)};
+                let fit_axes=if fit {
+                    // An omitted axis defaults to one page. An explicit zero is automatic.
+                    let limits=["fitToWidth","fitToHeight"].map(|key|integer(attrs,key).unwrap_or(1));
+                    if limits.iter().any(|&n|n>1000){return None;}
+                    limits
+                }else{[0,0]};
                 (10..=400).contains(&scale).then_some(crate::workbook::PageSetup{
-                    paper,landscape,across,scale,margins:[0;4],fit_pages:0,fit_axes:[0,0]})
+                    paper,landscape,across,scale,margins:[0;4],fit_pages:0,fit_axes})
             })();
         }
         if sheet_properties && tag(name)=="tabColor" && xml::attr(attrs,"tint").is_none() {
