@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Highlight editable inputs on a protected worksheet without changing the printed form. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
 | Calc | Edit explicitly unlocked cells in a protected Excel worksheet and keep the protection when saving ODS. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
 
 ### 2 January 2027 · Formatted values and calculation compatibility
