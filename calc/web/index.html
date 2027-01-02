@@ -1237,6 +1237,11 @@
   <h2 id="reviewTitle">Review cell changes</h2>
   <label>Find changes <input id="reviewFind" type="search" placeholder="Sheet, cell, author or date" maxlength="140" autocomplete="off"></label>
   <label><input id="reviewInRange" type="checkbox"> <span id="reviewScopeLabel">Selected cells only</span></label>
+  <div id="reviewDates">
+    <label>From <input id="reviewFrom" type="date" min="0001-01-01" max="9999-12-31"></label>
+    <label>Through <input id="reviewThrough" type="date" min="0001-01-01" max="9999-12-31"></label>
+    <button type="button" id="reviewClear">Clear filters</button>
+  </div>
   <p id="reviewCount" role="status"></p>
   <label>Pending change <select id="reviewChoice"></select></label>
   <p id="reviewDetails"></p>

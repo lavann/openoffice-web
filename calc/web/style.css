@@ -637,7 +637,20 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #reviewChoice { max-width: 100%; }
 #reviewDetails { color: #446459; overflow-wrap: anywhere; }
 #reviewValues:not([hidden]) { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; padding: 12px; background: #f3f7f5; }
-#reviewFind { width: min(310px,100%); }
+#reviewDialog > label, #reviewDates label { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; }
+#reviewFind { width: min(292px,100%); min-width: 0; }
+#reviewScopeLabel, #reviewDetails { overflow-wrap: anywhere; }
+#reviewInRange { margin-inline-start: 12px; }
+#reviewDates { display: flex; flex-wrap: wrap; gap: 10px 15px; align-items: center; margin: 12px 0; }
+#reviewDates label { margin: 0; }
+@media (max-width: 650px) {
+  #reviewDialog > label { display: flex; flex-wrap: wrap; margin-top: 10px; }
+  #reviewInRange { margin-inline-start: 0; }
+  #reviewDates { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  #reviewDates label { flex-direction: column; align-items: flex-start; }
+  #reviewDates input { min-width: 0; width: 100%; }
+  #reviewDates button { grid-column: span 2; justify-self: start; }
+}
 #reviewDialog footer { flex-wrap: wrap; }
 #reviewLaterValue { overflow-wrap: anywhere; white-space: pre-wrap; }
 #reviewValues dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-weight: 600; }
