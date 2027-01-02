@@ -10953,6 +10953,8 @@
   }
 
   const pictureOptions={
+    sharp:{label:'Strength (%)',min:0,max:200,initial:50,full:true,
+      help:'Emphasise differences between each pixel and its neighbours. Higher settings can amplify noise.'},
     smooth:{label:'Strength (%)',min:0,max:100,initial:100,full:true,
       help:'Soften the picture using the visible colours of each pixel and its neighbours.'},
     pop:{full:true,help:'Cycle colours in order of use. Photos are reduced to at most 256 colours first.'},
@@ -11015,7 +11017,7 @@
   // Read the unmodified picture throughout the pass. A transparent
   // neighbour contributes no colour and the original alpha is retained.
   function pictureDetail(data,mode,strength,width,height) {
-    const original=data.slice(),ratio=strength/100;
+    const original=data.slice(),ratio=(mode==='sharp'?-1:1)*strength/100;
     for (let y=0;y<height;y++) for(let x=0;x<width;x++) {
       const target=4*(y*width+x);
       if (!original[target+3]) continue;
@@ -11034,7 +11036,7 @@
 
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
-    if (mode==='smooth') return pictureDetail(pixels,mode,amount,width,height);
+    if (mode==='smooth' || mode==='sharp') return pictureDetail(pixels,mode,amount,width,height);
     if (mode==='pop') {
       const rgb=i=>(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
       const counts=new Map();

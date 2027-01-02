@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Sharpen a picture](calc/README.md#sharpen-a-picture) by adjusting local contrast.
 - [Smooth a picture](calc/README.md#smooth-a-picture) with adjustable strength.
 - [Pop art](calc/README.md#pop-art) cycles the colours of an embedded picture.
 - [Posterize an embedded image](calc/README.md#posterize) with a choice of palette size.
