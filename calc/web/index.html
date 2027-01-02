@@ -1235,6 +1235,8 @@
 </dialog>
 <dialog class="author" id="reviewDialog" aria-labelledby="reviewTitle">
   <h2 id="reviewTitle">Review cell changes</h2>
+  <label>Find changes <input id="reviewFind" type="search" placeholder="Sheet, cell, author or date" maxlength="140" autocomplete="off"></label>
+  <p id="reviewCount" role="status"></p>
   <label>Pending change <select id="reviewChoice"></select></label>
   <p id="reviewDetails"></p>
   <dl id="reviewValues"><dt>Previous value</dt><dd id="reviewBefore"></dd>

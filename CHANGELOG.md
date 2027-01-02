@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Find pending changes](calc/README.md#review-tracked-cell-changes) by cell, sheet, author and date in the review dialog.
 - [Record the next change](calc/README.md#record-the-next-change) to a pending cell value and keep the previous step in the saved ODS history.
 - [Review linked ODS cell edits](calc/README.md#review-tracked-cell-changes) from the latest step back, or accept the chain as one decision.
 

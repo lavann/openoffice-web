@@ -2086,6 +2086,11 @@ or validations. Automatic updates, DDE and remote URL retrieval stay off.
 
 Open an ODS workbook with pending cell edits. **Review → Changes**
 shows the sheet, cell, author, date, previous value and current entry.
+Use **Find changes** to narrow the list by sheet, cell address, author,
+or date. Enter several terms to match all of them, such as `Sheet1 A1`.
+The search ignores case. It matches parts of words and addresses, so
+check the selected cell before deciding. Clear the search to see all
+pending cells. Search terms stay in the dialog.
 **Accept** keeps the current entry. **Reject** restores the previous
 value and recalculates dependent cells. Each decision can be undone
 or redone and is saved with the original ODS change record.
