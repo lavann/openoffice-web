@@ -402,6 +402,13 @@ html:fullscreen #bar { display:none; }
 #helpDialog footer { flex-wrap:wrap; }
 #helpQuery { width:100%; box-sizing:border-box; margin-top:5px; }
 #helpCount { margin:10px 0 6px; font-size:13px; color:#466052; }
+#helpDialog footer { flex-wrap: wrap; }
+#aboutDialog { width: min(32rem,94vw); }
+#aboutDialog p { line-height: 1.5; }
+#aboutDialog dl { background: #f3f7f5; padding: 14px; }
+#aboutDialog dt { font-size: 13px; color: #446459; }
+#aboutDialog dd { margin: 3px 0 12px; font-weight: 600; overflow-wrap: anywhere; }
+#aboutDialog dd:last-child { margin-bottom: 0; }
 #helpTopics { overflow:auto; max-height:min(26rem,50dvh); overscroll-behavior:contain; }
 #helpTopics details { border-bottom:1px solid #d9e3dd; }
 #helpTopics summary { padding:11px 5px; font-weight:600; color:#14523c; cursor:pointer; }

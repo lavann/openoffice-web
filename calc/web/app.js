@@ -2808,6 +2808,22 @@
   }
   $('calcHelp').onclick=$('viewHelp').onclick=openCalcHelp;
   $('helpDone').onclick=()=>helpDialog.close();
+  let engineDigest;
+  $('aboutCalc').onclick=async()=>{
+    $('aboutBytes').textContent=int(workbookEngineBytes.byteLength)+' bytes';
+    $('aboutEngine').textContent='Checking…';
+    $('aboutDialog').showModal();
+    try {
+      engineDigest ??= crypto.subtle.digest('SHA-256',workbookEngineBytes)
+        .then(buffer=>Array.from(new Uint8Array(buffer),v=>v.toString(16).padStart(2,'0')).join(''));
+      $('aboutEngine').textContent=await engineDigest;
+    } catch {
+      engineDigest=null;
+      $('aboutEngine').textContent='Unavailable in this browser';
+    }
+  };
+  $('aboutClose').onclick=()=>$('aboutDialog').close();
+  $('aboutDialog').onclose=()=>{if (helpDialog.open) $('aboutCalc').focus();};
   helpQuery.oninput=filterHelp;
   helpQuery.onkeydown=event=>{
     if (event.key==='Enter' || event.key==='ArrowDown') {

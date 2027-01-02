@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [About Calc](calc/README.md#about-calc) shows the loaded engine's size and identifier with the software licence, including offline.
 - [Inspect a changed cell](calc/README.md#compare-formulas) directly from the comparison table by mouse or keyboard.
 - [Compare formula text as well as values](calc/README.md#compare-formulas) between a selection and another local file or saved version.
 - [Accept or reject matching changes together](calc/README.md#review-matches) with a confirmation and a single undo step.

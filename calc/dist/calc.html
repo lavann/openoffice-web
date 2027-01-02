@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-Vyh3TAyamkbM5664J/TbFwqbY/vKwBvPnsU00SHyNFQ=' 'wasm-unsafe-eval'; style-src 'sha256-/3HeCR0XI/rNw0wj+IHAEupw/CWS2E9gE7d1iqqKIhU='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-D7YLTCrjIxgqCLIusp6qK9riVGvJdNKCnfaQlphCRlM=' 'wasm-unsafe-eval'; style-src 'sha256-++NcBq8uChqdwmszhQt4pb8iO6cYDt9yXTTUxcRYQ9Y='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -409,6 +409,13 @@ html:fullscreen #bar { display:none; }
 #helpDialog footer { flex-wrap:wrap; }
 #helpQuery { width:100%; box-sizing:border-box; margin-top:5px; }
 #helpCount { margin:10px 0 6px; font-size:13px; color:#466052; }
+#helpDialog footer { flex-wrap: wrap; }
+#aboutDialog { width: min(32rem,94vw); }
+#aboutDialog p { line-height: 1.5; }
+#aboutDialog dl { background: #f3f7f5; padding: 14px; }
+#aboutDialog dt { font-size: 13px; color: #446459; }
+#aboutDialog dd { margin: 3px 0 12px; font-weight: 600; overflow-wrap: anywhere; }
+#aboutDialog dd:last-child { margin-bottom: 0; }
 #helpTopics { overflow:auto; max-height:min(26rem,50dvh); overscroll-behavior:contain; }
 #helpTopics details { border-bottom:1px solid #d9e3dd; }
 #helpTopics summary { padding:11px 5px; font-weight:600; color:#14523c; cursor:pointer; }
@@ -2539,7 +2546,20 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </details>
   </div>
   <footer><button type="button" id="extendedHelp" aria-keyshortcuts="Shift+F1">Extended help (Shift+F1)</button>
+    <button type="button" id="aboutCalc" aria-haspopup="dialog">About Calc</button>
     <button type="button" id="helpDone" class="primary">Close help</button></footer>
+</dialog>
+<dialog class="author" id="aboutDialog" aria-labelledby="aboutTitle">
+  <h2 id="aboutTitle">Hart Office Calc</h2>
+  <p>A spreadsheet editor from Harten Technologies. Built from the Wayfinder specification and documentation for Apache OpenOffice.</p>
+  <dl>
+    <dt>Calculation engine</dt><dd>Rust and WebAssembly</dd>
+    <dt>Engine size</dt><dd id="aboutBytes"></dd>
+    <dt>Engine SHA-256</dt><dd><code id="aboutEngine"></code></dd>
+    <dt>Software licence</dt><dd>Apache License, Version 2.0</dd>
+  </dl>
+  <p>Calculations run in this tab. The identifier above covers only the loaded engine. It contains no workbook information.</p>
+  <footer><button type="button" id="aboutClose" class="primary" autofocus>Back to help</button></footer>
 </dialog>
 <dialog class="author" id="navDialog" aria-labelledby="navTitle">
   <form id="navForm">
@@ -9513,6 +9533,22 @@ function calcPreviewPdf(container, options={}) {
   }
   $('calcHelp').onclick=$('viewHelp').onclick=openCalcHelp;
   $('helpDone').onclick=()=>helpDialog.close();
+  let engineDigest;
+  $('aboutCalc').onclick=async()=>{
+    $('aboutBytes').textContent=int(workbookEngineBytes.byteLength)+' bytes';
+    $('aboutEngine').textContent='Checking…';
+    $('aboutDialog').showModal();
+    try {
+      engineDigest ??= crypto.subtle.digest('SHA-256',workbookEngineBytes)
+        .then(buffer=>Array.from(new Uint8Array(buffer),v=>v.toString(16).padStart(2,'0')).join(''));
+      $('aboutEngine').textContent=await engineDigest;
+    } catch {
+      engineDigest=null;
+      $('aboutEngine').textContent='Unavailable in this browser';
+    }
+  };
+  $('aboutClose').onclick=()=>$('aboutDialog').close();
+  $('aboutDialog').onclose=()=>{if (helpDialog.open) $('aboutCalc').focus();};
   helpQuery.oninput=filterHelp;
   helpQuery.onkeydown=event=>{
     if (event.key==='Enter' || event.key==='ArrowDown') {

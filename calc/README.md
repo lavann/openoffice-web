@@ -2624,6 +2624,14 @@ Press **Escape** to dismiss the tip. Clicking a button closes the tip
 and runs the button's command. Detailed guidance covers selected
 worksheet controls. Other controls show their existing hints.
 
+## About Calc
+
+Open **Help → About Calc** to see the software licence and the size and
+SHA-256 digest of the WebAssembly calculation engine running in your tab.
+Compare this identifier across devices when reporting a calculation
+issue. Two releases can share the same engine but have different controls.
+The dialog works in read-only workbooks and requires no connection.
+
 ## Search offline help
 
 Press **F1** in the grid or choose **Help** in the Workbook card if your

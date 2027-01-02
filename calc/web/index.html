@@ -1461,7 +1461,20 @@
     </details>
   </div>
   <footer><button type="button" id="extendedHelp" aria-keyshortcuts="Shift+F1">Extended help (Shift+F1)</button>
+    <button type="button" id="aboutCalc" aria-haspopup="dialog">About Calc</button>
     <button type="button" id="helpDone" class="primary">Close help</button></footer>
+</dialog>
+<dialog class="author" id="aboutDialog" aria-labelledby="aboutTitle">
+  <h2 id="aboutTitle">Hart Office Calc</h2>
+  <p>A spreadsheet editor from Harten Technologies. Built from the Wayfinder specification and documentation for Apache OpenOffice.</p>
+  <dl>
+    <dt>Calculation engine</dt><dd>Rust and WebAssembly</dd>
+    <dt>Engine size</dt><dd id="aboutBytes"></dd>
+    <dt>Engine SHA-256</dt><dd><code id="aboutEngine"></code></dd>
+    <dt>Software licence</dt><dd>Apache License, Version 2.0</dd>
+  </dl>
+  <p>Calculations run in this tab. The identifier above covers only the loaded engine. It contains no workbook information.</p>
+  <footer><button type="button" id="aboutClose" class="primary" autofocus>Back to help</button></footer>
 </dialog>
 <dialog class="author" id="navDialog" aria-labelledby="navTitle">
   <form id="navForm">
