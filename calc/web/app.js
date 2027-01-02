@@ -6097,6 +6097,24 @@
     }
   };
 
+  // Use the same saved and edited column coordinates as the grid. An
+  // inactive worksheet must not need a tab switch to carry its layout.
+  function excelLayout() {
+    const lines=[];
+    for(let owner=0;owner<info.sheets.length;owner++) {
+      const changes=info.lineOps.filter(op=>op[0]===owner);
+      for(let col=0;col<MAX_COL;col++) {
+        const original=originalIndex(col,false,false,changes);
+        const hidden=isHiddenColumn(owner,col,original);
+        const width=widths.get(owner+':'+col)??display?.widthAt(owner,original);
+        if (!hidden && width==null) continue;
+        const pixels=width>0?Math.max(1,Math.min(8192,Math.round(width))):0;
+        lines.push(['C',owner,col,pixels,Number(hidden)].join(','));
+      }
+    }
+    return enc.encode(lines.join('\n'));
+  }
+
   const excelDialog = $('excelDialog');
   $('excelCopy').onclick = async () => {
     await finishEdit();
@@ -6113,7 +6131,7 @@
     button.disabled = true;
     $('excelStatus').textContent = 'Preparing a local copy…';
     try {
-      const { result, text, bytes } = await call('wb_xlsx', Number($('excelValues').checked));
+      const { result, text, bytes } = await send('wb_layout_xlsx',excelLayout(),Number($('excelValues').checked));
       if (version !== documentVersion || !excelDialog.open) return;
       if (!result) { $('excelStatus').textContent = text; return; }
       const link = document.createElement('a');

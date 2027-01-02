@@ -68,7 +68,39 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
     Ok(())
 }
 
-fn worksheet(wb:&Workbook,sheet:u16,values_only:bool)->Result<String,String>{
+#[derive(Default)]
+struct Layout {
+    // Zero width denotes an unspecified width, independent of visibility.
+    columns:std::collections::BTreeMap<u32,(u32,bool)>,
+}
+
+fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
+    let mut sheets:Vec<Layout>=wb.sheets.iter().map(|_|Layout::default()).collect();
+    for (&(s,c),&pixels) in &wb.widths {
+        if let Some(sh)=sheets.get_mut(s as usize) {sh.columns.insert(c,(pixels,false));}
+    }
+    for &(s,c) in wb.imported_hidden_columns.keys() {
+        if let Some(sh)=sheets.get_mut(s as usize) {sh.columns.entry(c).or_default().1=true;}
+    }
+    for ((s,c),hide) in wb.column_display() {
+        if let Some(sh)=sheets.get_mut(s as usize) {sh.columns.entry(c).or_default().1=hide;}
+    }
+    if records.len()>16<<20 {return Err("Too many Excel layout records.".into());}
+    for line in records.lines() {
+        let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
+        let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
+        match (kind,fields.as_slice()) {
+            ("C",&[s,c,w,hidden]) if c<1024 && w<=8192 && hidden<=1=>{
+                let sh=sheets.get_mut(s as usize).ok_or("Invalid layout worksheet.")?;
+                sh.columns.insert(c,(w,hidden!=0));
+            }
+            _=>return Err("Unsupported Excel layout record.".into()),
+        }
+    }
+    Ok(sheets)
+}
+
+fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<String,String>{
     let sh=&wb.sheets[sheet as usize];
     let mut out=format!(r#"<worksheet xmlns="{NS}">"#);
     if let Some(colour)=sh.tab_color {
@@ -79,13 +111,19 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool)->Result<String,String>{
         let active=if down==0 {"topRight"} else if across==0 {"bottomLeft"} else {"bottomRight"};
         write!(out,r#"<sheetViews><sheetView workbookViewId="0"><pane xSplit="{across}" ySplit="{down}" topLeftCell="{}" activePane="{active}" state="frozen"/></sheetView></sheetViews>"#,addr(down,across)).unwrap();
     }
-    let mut widths:Vec<_>=wb.widths.iter().filter(|((s,_),_)|*s==sheet).map(|(&(_,c),&w)|(c,w)).collect();
-    widths.sort_unstable();
-    if !widths.is_empty(){
+    if layout.columns.values().any(|&(width,hidden)|width>0 || hidden) {
+        let digit=crate::xlsx::normal_digit_width("Arial",11.);
         out.push_str("<cols>");
-        for (c,w) in widths {
+        for (&c,&(w,hidden)) in &layout.columns {
+            if w==0 && !hidden {continue;}
             let i=c+1;
-            write!(out,r#"<col min="{i}" max="{i}" width="{}" customWidth="1"/>"#,(w as f64/7.0).min(255.0)).unwrap();
+            write!(out,r#"<col min="{i}" max="{i}""#).unwrap();
+            if w>0 {
+                let width=((w as f64/digit*256.).round()/256.).min(255.);
+                write!(out,r#" width="{width}" customWidth="1""#).unwrap();
+            }
+            if hidden {out.push_str(r#" hidden="1""#);}
+            out.push_str("/>");
         }
         out.push_str("</cols>");
     }
@@ -160,7 +198,12 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool)->Result<String,String>{
 }
 
 pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
+    with_layout(wb,values_only,"")
+}
+
+pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result<Vec<u8>,String>{
     if wb.cell_count()>1_000_000 || wb.sheets.len()>255 {return Err("Export up to one million populated cells and 255 sheets.".into());}
+    let layout=layouts(wb,records)?;
     if !values_only && !wb.native_arrays.is_empty(){return Err("Matrix formulas need values-only export.".into());}
     let mut files=Vec::new();
     let mut types=format!(r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{TYPE}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="{TYPE}.styles+xml"/>"#);
@@ -176,7 +219,7 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
         }
         let n=i+1;
         let path=format!("worksheets/sheet{n}.xml");
-        let body=worksheet(wb,i as u16,values_only)?;
+        let body=worksheet(wb,i as u16,values_only,&layout[i])?;
         total+=body.len();
         if total>160*1024*1024 {return Err("This workbook is too large for an Excel copy.".into());}
         files.push((format!("xl/{path}"),body));
@@ -207,6 +250,27 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn column_layout_handles_empty_columns_and_is_stable_under_excel_round_trips() {
+        let mut wb=Workbook::new();
+        wb.add_sheet("Second").unwrap();
+        wb.set_input(0,0,0,"11").unwrap();
+        wb.widths.insert((0,4),157);
+        wb.set_column_visibility(0,4,4,true).unwrap();
+        let data=with_layout(&wb,false,"C,1,12,134,1\nC,0,7,0,1").unwrap();
+        let (loaded,_)=crate::xlsx::load(&data).unwrap();
+        assert_eq!(loaded.wb.widths.get(&(1,12)),Some(&134));
+        assert_eq!(loaded.wb.widths.get(&(0,4)),Some(&157));
+        for key in [(0,4),(1,12),(0,7)] {assert!(loaded.wb.imported_hidden_columns.contains_key(&key));}
+        let back=export(&loaded.wb,true).unwrap();
+        let (again,_)=crate::xlsx::load(&back).unwrap();
+        assert_eq!(again.wb.widths,loaded.wb.widths);
+        assert_eq!(again.wb.imported_hidden_columns,loaded.wb.imported_hidden_columns);
+        for invalid in ["C,2,0,15,1","C,0,1024,50,0","C,1,0,99,2","C,1,0,30000,0"] {
+            assert!(with_layout(&wb,false,invalid).is_err());
+        }
+    }
+
     #[test]
     fn xlsx_tab_colours_are_separate_per_sheet_and_do_not_expose_hidden_tabs() {
         let mut wb=Workbook::new();

@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Keep saved column widths and hidden columns when downloading an Excel copy. | [Excel column layout](calc/README.md#excel-column-layout) |
 | Calc | Bring direct RGB tab colours into Calc and keep them when exporting an Excel copy. | [Excel tab colours](calc/README.md#excel-tab-colours) |
 
 ### 2 January 2027 · Hidden worksheets in Excel exchange
