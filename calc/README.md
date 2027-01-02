@@ -1438,6 +1438,12 @@ percent. Pixels brighter than that point have their colours reversed.
 Choose **Invert the result** to reverse the other pixels instead. Each
 preview starts from the current embedded picture. Only Apply changes it.
 
+### Age a picture
+
+Choose **Aging (sepia)** to vary the warmth of a picture. At 0% the preview
+shows its original colours. At 100% it shows the full sepia effect. Calc
+uses a local colour conversion. Exact shades can differ from OpenOffice.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

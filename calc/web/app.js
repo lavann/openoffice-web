@@ -10953,6 +10953,8 @@
   }
 
   const pictureOptions={
+    sepia:{label:'Aging (%)',min:0,max:100,initial:50,
+      help:'Add a warm brown tone. Choose 0% for the original image or 100% for full sepia.'},
     invert:{help:'Reverse each colour channel. Transparency stays unchanged.'},
     solar:{label:'Threshold (%)',min:0,max:100,initial:50,flip:true,
       help:'Reverse pixels brighter than the threshold. Invert the result to reverse darker pixels instead.'},
@@ -10960,6 +10962,13 @@
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
     for (let i=0; i<pixels.length; i+=4) {
+      if (mode==='sepia') {
+        const r=pixels[i],g=pixels[i+1],b=pixels[i+2],fraction=amount/100;
+        pixels[i]=r+fraction*(Math.min(255,0.393*r+0.769*g+0.189*b)-r);
+        pixels[i+1]=g+fraction*(Math.min(255,0.349*r+0.686*g+0.168*b)-g);
+        pixels[i+2]=b+fraction*(Math.min(255,0.272*r+0.534*g+0.131*b)-b);
+        continue;
+      }
       if (mode==='solar') {
         const luminance=(77*pixels[i]+151*pixels[i+1]+28*pixels[i+2])>>8;
         if ((luminance*100>amount*255)===flip) continue;
