@@ -5087,7 +5087,7 @@ impl Workbook {
                     }
                 }
             }
-            Err(format!("No numeric result at {}{}. Check the model and its direct input references.",formula::col_name(col),row+1))
+            Err(format!("No numeric result at {}{}. Check the model, direct input references and intermediate formulas.",formula::col_name(col),row+1))
         }).collect()
     }
 

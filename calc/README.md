@@ -327,11 +327,13 @@ The original model stays intact. Changes to the input series or the
 model recalculate the results. ODS stores these formulas as
 `MULTIPLE.OPERATIONS`. Choose **Values only** to send a result to Excel.
 
-Use one worksheet and a model with direct cell references and arithmetic.
-SUM, PRODUCT, AVERAGE, MIN, MAX, ABS, ROUND and IF can use direct inputs.
-Other functions, ranges, named inputs, intermediate formulas and nested
-tables are outside this implementation. Check the model if a formula
-returns a parameter error.
+Use one worksheet and a model with cell references and arithmetic.
+The model can use intermediate scalar calculations. For example, a
+total can depend on a subtotal and a tax calculation. SUM, PRODUCT,
+AVERAGE, MIN, MAX, ABS, ROUND and IF can use these inputs. Deep or
+highly repetitive formulas, other functions, ranges, named inputs
+and nested tables are outside this implementation. Check the model
+if a formula returns a parameter error.
 
 ## Excel number formats
 

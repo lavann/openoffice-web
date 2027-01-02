@@ -32,6 +32,28 @@ fn table_operation_recalculates_with_new_assumptions_and_leaves_model_untouched(
 }
 
 #[test]
+fn what_if_tables_recompute_bounded_scalar_dependency_chains() {
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","2"),("B1","10"),("C1","=A1*B1"),("D1","=C1+ROUND(C1*0.2;2)"),
+        ("E2","3"),("F1","7"),("F2","=TABLE(D1;A1;E2)"),("G2","=TABLE(D1;A1;E2;B1;F1)")]{
+        set(&mut wb,a,v);
+    }
+    assert_eq!(show(&wb,"D1"),"24");
+    assert_eq!(show(&wb,"F2"),"36");
+    assert_eq!(show(&wb,"G2"),"25.2");
+    set(&mut wb,"C1","=A1*B1+5");
+    assert_eq!(show(&wb,"F2"),"42");
+    assert_eq!(show(&wb,"G2"),"31.2");
+    wb.undo().unwrap();
+    let mut copy=ods::load(&ods::save(&wb)).unwrap().wb;
+    copy.recalc_all();
+    assert_eq!(show(&copy,"F2"),"36");
+    assert_eq!(show(&copy,"C1"),"20");
+    set(&mut copy,"H2","=TABLE(F2;A1;E2)");
+    assert!(matches!(copy.cell_value(copy.cell(0,1,7).unwrap()),Value::Err(_)));
+}
+
+#[test]
 fn multiple_operations_preview_rejects_occupied_cells_and_preserves_undo(){
     let mut wb=Workbook::new();
     for (a,v) in [("A1","2"),("B1","10"),("C1","=A1*B1+1"),("E2","3"),("E3","4")] {
