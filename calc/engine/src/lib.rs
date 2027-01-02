@@ -2634,6 +2634,22 @@ pub unsafe extern "C" fn wb_paste(sheet: u32, row: u32, col: u32, ptr: *const u8
     paste_text(sheet,row,col,input(ptr,len).trim_end_matches(['\r','\n']))
 }
 
+/// Record a tab-separated text paste after browser validation.
+/// # Safety
+/// The input is len readable UTF-8 bytes of author, time and text.
+#[no_mangle]
+pub unsafe extern "C" fn wb_record_paste(sheet:u32,row:u32,col:u32,through:u32,ptr:*const u8,len:usize)->i32 {
+    let mut parts=input(ptr,len).splitn(3,'\0');
+    let (Some(author),Some(stamp),Some(text))=(parts.next(),parts.next(),parts.next()) else {
+        return count_or_error(Err("Missing recording details.".into()));
+    };
+    count_or_error(WB.with(|w|{
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.record_paste(sheet as u16,row,col,through.checked_sub(1),text,author,stamp)
+    }))
+}
+
 /// Exact rectangular input, including an empty final row after skipping fields.
 /// # Safety
 /// The input buffer contains len bytes of UTF-8 text.

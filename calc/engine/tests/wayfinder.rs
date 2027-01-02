@@ -5371,6 +5371,52 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn record_pasted_cells_checks_the_whole_block_and_unwinds_history_as_one_step() {
+    let stamp="2027-01-02T05:00:00";
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","4");
+    set(&mut wb,"B1","=A1*7");
+    set(&mut wb,"C1","=A1+B1");
+    wb.record_value(0,0,0,"5","First",stamp).unwrap();
+    assert!(wb.record_paste(0,0,0,None,"10\t=1+(","Next",stamp).is_err());
+    assert_eq!(show(&wb,"C1"),"40");
+    wb.record_paste(0,0,0,None,"6\t=A1*8\r\nText\t9\r\n","Next",stamp).unwrap();
+    assert_eq!(show(&wb,"C1"),"54");
+    assert_eq!(show(&wb,"A2"),"Text");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"40");
+    assert_eq!(show(&wb,"A2"),"");
+    assert!(wb.review_edit(1,false).is_err());
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"C1"),"54");
+    let bytes=ods::try_save(&wb).unwrap();
+    let mut saved=ods::load(&bytes).unwrap().wb;
+    saved.review_edits(&[1,2,3,4],false).unwrap();
+    assert_eq!(show(&saved,"C1"),"40");
+    saved.review_edit(0,false).unwrap();
+    assert_eq!(show(&saved,"C1"),"32");
+    let large="1\t".repeat(10_000);
+    assert!(wb.record_paste(0,0,0,None,&large,"Next",stamp).is_err());
+    assert_eq!(show(&wb,"C1"),"54");
+}
+
+#[test]
+fn recording_a_filtered_text_paste_keeps_hidden_rows_and_skips_unchanged_values() {
+    let stamp="2027-01-02T05:00:00";
+    let mut wb=Workbook::new();
+    for i in 1..=4 {set(&mut wb,&format!("A{i}"),&i.to_string());}
+    wb.set_grid_filter(0,0,vec![true,false,true,false]).unwrap();
+    assert!(wb.record_paste(0,0,0,None,"10\n30","Test",stamp).is_err());
+    wb.record_paste(0,0,0,Some(3),"1\n30","Test",stamp).unwrap();
+    assert_eq!(show(&wb,"A2"),"2");
+    assert_eq!(show(&wb,"A3"),"30");
+    assert_eq!(show(&wb,"A4"),"4");
+    assert!(wb.review_edit(1,false).is_err());
+    wb.review_edit(0,false).unwrap();
+    assert_eq!(show(&wb,"A3"),"3");
+}
+
+#[test]
 fn recorded_formulas_keep_prior_expression_and_result_when_live_slots_are_reused() {
     let mut wb=Workbook::new();
     let stamp="2027-01-02T04:30:00";

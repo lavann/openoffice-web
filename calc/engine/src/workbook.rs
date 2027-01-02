@@ -1993,52 +1993,98 @@ impl Workbook {
         supported
     }
 
-    /// One typed value and its history entry share an undo step. Refuse
-    /// unsupported destinations before changing the sheet or its history.
+    /// An entry and its review records share one undo step.
     pub fn record_value(&mut self, sheet:u16, row:u32, col:u32, text:&str,
                         author:&str, stamp:&str) -> Result<usize,String> {
-        let number = self.next_review_number(author, stamp)?;
-        self.check_input_cell(sheet,row,col)?;
-        self.check_array_edit(Area{sheet,r1:row,c1:col,r2:row,c2:col})?;
+        self.record_inputs(sheet,&[(row,col,text)],author,stamp)
+    }
+
+    /// Use the same destination row mapping as a normal text paste.
+    pub fn record_paste(&mut self,sheet:u16,row:u32,col:u32,last:Option<u32>,text:&str,
+                        author:&str,stamp:&str)->Result<usize,String> {
+        let mut lines=Vec::new();
+        for line in text.trim_end_matches(['\r','\n']).split('\n') {
+            if lines.len()>=10_000 {return Err("Record up to 10,000 cells in one paste.".into());}
+            lines.push(line.trim_end_matches('\r'));
+        }
+        let targets=self.paste_rows(sheet,row,last.unwrap_or(row),lines.len() as u32)?;
+        if targets.is_some()!=last.is_some() {
+            return Err("The filter changed. Select the destination again.".into());
+        }
+        let height=targets.as_ref().map_or(lines.len(),Vec::len);
+        let mut entries=Vec::new();
+        for i in 0..height {
+            let r=targets.as_ref().map_or(row+i as u32,|rows|rows[i]);
+            for (j,field) in lines[i%lines.len()].split('\t').enumerate() {
+                if entries.len()>=10_000 {return Err("Record up to 10,000 cells in one paste.".into());}
+                let c=col.checked_add(j as u32).ok_or("Invalid column.")?;
+                entries.push((r,c,field));
+            }
+        }
+        self.record_inputs(sheet,&entries,author,stamp)
+    }
+
+    fn record_inputs(&mut self,sheet:u16,entries:&[(u32,u32,&str)],author:&str,stamp:&str)->Result<usize,String> {
+        let first=self.next_review_number(author,stamp)?;
         if self.structure_changed() || !self.cell_shifts.is_empty() || !self.range_cuts.is_empty()
             || self.filter_outputs.iter().any(|o|o.automatic) {
             return Err("Recording needs a sheet without structural edits or automatic filter output.".into());
         }
-        let previous = self.snapshot(sheet,row,col);
-        let next_input=self.classify(sheet,text);
-        let old_formula=matches!(previous,Snap::Formula{..});
-        if old_formula || matches!(next_input,Input::Formula(..)) {
-            if !self.original_titles.is_empty() {
-                return Err("Save and reopen the renamed workbook before recording formulas.".into());
-            }
-            if matches!(&previous,Snap::Formula{expr,src,..} if src.is_some() || !Self::review_formula_supported(expr))
-                || matches!(&next_input,Input::Formula(expr,src) if src.is_some() || !Self::review_formula_supported(expr)) {
-                return Err("This formula cannot be recorded safely. Check the expression or stop recording.".into());
-            }
-        }
-        let previous_result=old_formula.then(||self.value_at(sheet,row,col));
-        let parent = self.tracked_edits.iter().rposition(|e|
-            (e.sheet,e.row,e.col)==(sheet,row,col) && self.reviewable(e));
-        if let Some(i) = parent {
-            if self.input_text(sheet,row,col)!=self.tracked_edits[i].original {
+        let parents: FxMap<_,_>=self.tracked_edits.iter().enumerate()
+            .filter(|(_,e)|e.sheet==sheet && self.reviewable(e))
+            .map(|(i,e)|(cell_key(sheet,e.row,e.col),i)).collect();
+        // Entries target distinct cells. Capture the entire old state before
+        // applying any value, including formula results from the same block.
+        let mut planned=Vec::new();
+        for &(row,col,text) in entries {
+            self.check_input_cell(sheet,row,col)?;
+            self.check_array_edit(Area{sheet,r1:row,c1:col,r2:row,c2:col})?;
+            let old=self.input_text(sheet,row,col);
+            let parent=parents.get(&cell_key(sheet,row,col)).copied();
+            if parent.is_some_and(|i|old!=self.tracked_edits[i].original) {
                 return Err("Record the outstanding edit in Changes or undo it first.".into());
             }
+            if old==text {continue;}
+            let previous = self.snapshot(sheet,row,col);
+            let next_input=self.classify(sheet,text);
+            let old_formula=matches!(previous,Snap::Formula{..});
+            if old_formula || matches!(next_input,Input::Formula(..)) {
+                if !self.original_titles.is_empty() {
+                    return Err("Save and reopen the renamed workbook before recording formulas.".into());
+                }
+                if matches!(&previous,Snap::Formula{expr,src,..} if src.is_some() || !Self::review_formula_supported(expr))
+                    || matches!(&next_input,Input::Formula(expr,src) if src.is_some() || !Self::review_formula_supported(expr)) {
+                    return Err("This formula cannot be recorded safely. Check the expression or stop recording.".into());
+                }
+            }
+            let previous_result=old_formula.then(||self.value_at(sheet,row,col));
+            planned.push((row,col,text,parent,previous,previous_result));
         }
-        if self.input_text(sheet,row,col)==text {return Ok(0);}
-        self.set_deferred(sheet,row,col,text)?;
-        let original_cell = self.snapshot(sheet,row,col);
-        let original = self.input_text(sheet,row,col);
-        let next = self.tracked_edits.len();
-        let prior = parent.and_then(|i|self.tracked_edits[i].following.replace(next));
-        self.tracked_edits.push(TrackedEdit {
-            comment:Some(String::new()),comment_edit:None,
-            id:format!("ct{number}"),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
-            previous,previous_result,original,original_cell,appended:true,accepted:None,preceding:parent,following:None,
-        });
-        self.last_change_id=number;
-        Ok(self.finish_changes(|changes|Step::Group(vec![
-            Step::Cells(changes),Step::RecordLink{parent,prior,removed:None}
-        ])))
+        if planned.is_empty(){return Ok(0);}
+        if self.tracked_edits.len()+planned.len()>10_000 || first.checked_add(planned.len() as u32-1).is_none(){
+            return Err("Too many change records to add this group.".into());
+        }
+        let mut links=Vec::with_capacity(planned.len());
+        for (row,col,text,parent,previous,previous_result) in planned {
+            // Protection and array membership were checked above. Cell edits
+            // do not change either property.
+            self.set_deferred(sheet,row,col,text)?;
+            let original_cell=self.snapshot(sheet,row,col);
+            let original=self.input_text(sheet,row,col);
+            let next=self.tracked_edits.len();
+            let prior=parent.and_then(|i|self.tracked_edits[i].following.replace(next));
+            self.last_change_id+=1;
+            self.tracked_edits.push(TrackedEdit {
+                comment:Some(String::new()),comment_edit:None,
+                id:format!("ct{}",self.last_change_id),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
+                previous,previous_result,original,original_cell,appended:true,accepted:None,preceding:parent,following:None,
+            });
+            links.push(Step::RecordLink{parent,prior,removed:None});
+        }
+        Ok(self.finish_changes(|changes|{
+            links.insert(0,Step::Cells(changes));
+            Step::Group(links)
+        }))
     }
 
     /// Add an explicit review step for the current replacement value.

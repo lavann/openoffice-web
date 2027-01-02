@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Record a formula replacement and review the earlier expression after saving and reopening. | [Record formulas](calc/README.md#record-cell-entries) |
+| Calc | Record pasted text as a group, including formulas, and undo the entire paste in one step. | [Record a paste](calc/README.md#record-a-text-paste) |
+
+### 2 January 2027 · Recording formula changes
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Record a formula replacement and review the earlier expression after saving and reopening. | [#584](https://github.com/lavann/openoffice-web/pull/584) |
 
 ### 2 January 2027 · Restoring earlier formulas
 
@@ -186,8 +192,8 @@ comparison. See the [Apache OpenOffice product description](https://www.openoffi
 
 ### Open Calc work · Automatic change recording
 
-Matrix, bulk and structural changes remain open. [Record entries](calc/README.md#record-cell-entries)
-tracks single-cell values and formulas. [Record next change](calc/README.md#record-the-next-change)
+Matrix, internal transfers and structural changes remain open. [Record entries](calc/README.md#record-cell-entries)
+tracks single cells and external text pastes. [Record next change](calc/README.md#record-the-next-change)
 is also available for a pending replacement when recording is off.
 
 To verify a fix, record a change from 1 to 8, then edit the same cell to 9.

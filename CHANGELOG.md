@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Record pasted text](calc/README.md#record-a-text-paste) as one undoable group with individual review steps.
 - [Record changes to individual formulas](calc/README.md#record-cell-entries) and retain the prior expression in ODS history.
 - [Restore earlier formulas during ODS review](calc/README.md#review-tracked-cell-changes) and recalculate them from the current inputs.
 - [Open targeted offline help](calc/README.md#search-offline-help) while recording or reviewing changes.

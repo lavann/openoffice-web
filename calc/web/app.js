@@ -4674,6 +4674,11 @@
     let text = e.clipboardData.getData('text/plain');
     if (!text) return;
     const b = box();
+    const recorder=entryRecorder, pasteVersion=documentVersion, pasteOwner=sheet;
+    if (recorder!==null && clip?.text===text) {
+      say('Stop recording before moving or copying cells inside the workbook.',true);
+      return;
+    }
     // Check custom rules on the complete proposed rectangle. A sum or
     // neighbouring input may change during the same paste.
     let inputs=text.replace(/\r?\n$/, '').split(/\r?\n/);
@@ -4765,6 +4770,15 @@
     }
     if (!await validateTransfer(text,inputs,b,destinationRows,moving)) return;
     if (commitCopy) return commitCopy();
+    if (recorder!==entryRecorder || pasteVersion!==documentVersion || pasteOwner!==sheet) {
+      return say('The workbook or recording mode changed. Paste again.',true);
+    }
+    if (recorder!==null) {
+      const now=new Date();
+      const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      const data=enc.encode([recorder,stamp,text].join('\0'));
+      return run('Recorded paste',()=>send('wb_record_paste',data,sheet,b.r1,b.c1,destinationRows?b.r2+1:0));
+    }
     if (destinationRows) return run('Pasted into visible rows', () =>
       send('wb_paste_visible',enc.encode(text),sheet,b.r1,b.c1,b.r2));
     run('Pasted', () => send('wb_paste', enc.encode(text), sheet, b.r1, b.c1));
@@ -9990,7 +10004,7 @@
     event.preventDefault();
     if (!readOnlyFile && !info.recordBlocked) {
       setEntryRecorder($('entryAuthor').value.trim());
-      say('Recording individual cell entries. Bulk edits and paste are not recorded.');
+      say('Recording single-cell input and external text pastes. Other bulk edits are not recorded.');
     }
     $('recordDialog').close();
     scroller.focus();
