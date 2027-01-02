@@ -900,6 +900,14 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{},{},{},{},{},{}]",a.sheet,a.r1,a.c1,a.r2,a.c2,array.evaluated));
         }
         s.push(']');
+        s.push_str(",\"shapePositions\":[");
+        for(i,((sheet,name),values)) in wb.shape_positions.iter().enumerate(){
+            if i!=0{s.push(',');}
+            s.push_str(&format!("[{sheet},"));
+            json_string(name,&mut s);
+            s.push_str(&format!(",{values:?}]"));
+        }
+        s.push(']');
         s.push_str(",\"pageShapes\":[");
         for (i,(id,item)) in wb.page_shapes.iter().enumerate() {
             if i!=0 {s.push(',');}
@@ -3944,6 +3952,18 @@ fn insert_picture_data(sheet:u32,row:u32,col:u32,width:u32,height:u32,data:&[u8]
         };
         let sheet=u16::try_from(sheet).map_err(|_|"Invalid image worksheet.")?;
         WB.with(|w|w.borrow_mut().insert_described_picture(sheet,row,col,width,height,data,&reserved,title,description))
+    }))
+}
+
+/// # Safety
+/// The input holds the UTF-8 name of an existing page shape.
+#[no_mangle]
+pub unsafe extern "C" fn wb_move_page_shape(sheet:u32,x:u32,y:u32,w:u32,h:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(ORIGINAL.with(|slot|{
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?;
+        let original=slot.borrow();
+        let src=original.as_ref().ok_or("Reopen the original drawing first.")?;
+        WB.with(|book|book.borrow_mut().move_page_shape(sheet,input(ptr,len),[x,y,w,h],src))
     }))
 }
 

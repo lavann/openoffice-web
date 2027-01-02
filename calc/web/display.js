@@ -463,7 +463,7 @@ const CalcDisplay = (() => {
             const style=resolve('graphic',attr(child,'draw','style-name'));
             const color=(v,d)=>/^#[\da-f]{6}$/i.test(v)?v:d;
             const title=elements(child).find(n=>is(n,'svg','title'))?.textContent || attr(child,'draw','name');
-            data.shapes.push({kind,geometry,title,
+            data.shapes.push({kind,geometry,title,name:attr(child,'draw','name'),
               fill:style.fillType==='none'?null:color(style.fillColor,'#b6d3ec'),
               stroke:style.strokeType==='none'?null:color(style.strokeColor,'#31597b'),
               thickness:measure(style.strokeWidth)??1});

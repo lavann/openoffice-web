@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Reposition and resize a saved page rectangle or ellipse while preserving its style. | [Saved drawing geometry](calc/README.md#saved-drawing-geometry) |
 | Calc | Edit a new drawing or use a saved rectangle or ellipse as a template. | [Drawing properties](calc/README.md#drawing-properties) |
 
 ### 2 January 2027 · Worksheet drawings

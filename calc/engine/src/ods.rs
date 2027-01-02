@@ -4996,7 +4996,79 @@ fn place_frames(xml:String,wb:&Workbook) -> Result<String,String> {
     Ok(out)
 }
 
+pub(crate) fn check_shape_position(source:&Original,key:(u16,String),rect:[u32;4])->Result<(),String>{
+    let pkg=zip::Zip::open(&source.package)?;
+    let content=pkg.read("content.xml",MAX_XML)?.ok_or("Missing original sheet.")?;
+    let styles=pkg.read("styles.xml",MAX_XML)?.unwrap_or_default();
+    let xml=std::str::from_utf8(&content).map_err(|_|"Unsupported sheet encoding.")?;
+    let styles=std::str::from_utf8(&styles).map_err(|_|"Unsupported style encoding.")?;
+    position_shapes(xml,styles,&std::collections::BTreeMap::from([(key,rect)]))?;
+    Ok(())
+}
+
+fn position_shapes(xml:&str,styles:&str,edits:&std::collections::BTreeMap<(u16,String),[u32;4]>)->Result<String,String>{
+    let mut output=String::with_capacity(xml.len());
+    let mut reader=Reader::new(xml);
+    let mut copied=0;
+    let mut found=std::collections::BTreeSet::new();
+    let templates=style_templates(&[styles,xml],"graphic")?;
+    let mut sheet=None;
+    let mut count=0usize;
+    let mut page=false;
+    loop {
+        let start=reader.pos();
+        let Some(ev)=reader.next()? else {break};
+        match ev {
+            Ev::Start{name:"table:table",empty,..}=>{
+                sheet=if empty{None}else{u16::try_from(count).ok()};
+                count+=1;
+            }
+            Ev::End{name:"table:table"}=>sheet=None,
+            Ev::Start{name:"table:shapes",empty:false,..}=>page=true,
+            Ev::End{name:"table:shapes"}=>page=false,
+            Ev::Start{name,attrs,empty} if page=>{
+                let after=reader.pos();
+                if !empty {reader.skip()?;}
+                let (Some(index),Some(label))=(sheet,xml::attr(attrs,"draw:name")) else {continue};
+                let key=(index,label.into_owned());
+                let Some(geometry)=edits.get(&key) else {continue};
+                if !found.insert(key) || !matches!(name,"draw:rect"|"draw:ellipse") ||
+                    xml::attr(attrs,"draw:transform").is_some() || xml::attr(attrs,"draw:protected").as_deref()==Some("true"){
+                    return Err("Choose a unique, unprotected page rectangle or ellipse without rotation.".into());
+                }
+                let mut current=xml::attr(attrs,"draw:style-name").map(|n|n.into_owned()).unwrap_or_default();
+                let mut seen=std::collections::HashSet::new();
+                while !current.is_empty() {
+                    if !seen.insert(current.clone()){return Err("Cyclic graphic style.".into());}
+                    let Some((style,body))=templates.get(&current) else {return Err("Unresolved drawing style.".into())};
+                    let mut properties=Reader::new(body);
+                    while let Some(ev)=properties.next()? {
+                        if let Ev::Start{name:"style:graphic-properties",attrs,..}=ev {
+                            if xml::attr(attrs,"style:protect").is_some_and(|s|s!="none"){
+                                return Err("This drawing is protected.".into());
+                            }
+                        }
+                    }
+                    current=xml::attr(style,"style:parent-style-name").map(|n|n.into_owned()).unwrap_or_default();
+                }
+                let keys=["svg:x","svg:y","svg:width","svg:height"];
+                output.push_str(&xml[copied..start]);
+                start_tag(name,attrs,&|k|keys.contains(&k),&mut output);
+                for (k,v) in keys.iter().zip(geometry){attr(k,&format!("{}mm",*v as f64/100.),&mut output);}
+                output.push_str(if empty{"/>"}else{">"});
+                copied=after;
+            }
+            Ev::Start{name,empty:false,..} if SKIPPED.contains(&name) && name!="table:shapes"=>reader.skip()?,
+            _=>{}
+        }
+    }
+    if found.len()!=edits.len(){return Err("Cannot locate a unique drawing on this sheet.".into());}
+    output.push_str(&xml[copied..]);
+    Ok(output)
+}
+
 fn apply_page_drawings(mut xml:String,styles:&str,wb:&Workbook,charts:&[ChartPart])->Result<String,String>{
+    if !wb.shape_positions.is_empty(){xml=position_shapes(&xml,styles,&wb.shape_positions)?;}
     let mut drawings=Vec::new();
     let mut graphic=String::new();
     if !wb.page_shapes.is_empty(){

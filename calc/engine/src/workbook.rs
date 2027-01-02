@@ -1321,6 +1321,7 @@ enum Step {
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
     PageShape { id:u32, before:Option<PageShape> },
+    ShapePosition { key:(u16,String), before:Option<[u32;4]> },
     Raster { path:String, previous:Option<Rc<[u8]>> },
     PictureTone { path:String, previous:Option<[i32;8]> },
     PictureCrop { path:String, previous:Option<[u32;4]> },
@@ -1704,6 +1705,7 @@ pub struct Workbook {
     pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
     pub pictures: BTreeMap<u64,Picture>,
     pub page_shapes:BTreeMap<u32,PageShape>,
+    pub(crate) shape_positions:BTreeMap<(u16,String),[u32;4]>,
     pub(crate) raster_edits: BTreeMap<String,Rc<[u8]>>,
     pub(crate) picture_tones: BTreeMap<String,[i32;8]>,
     pub(crate) picture_crops: BTreeMap<String,[u32;4]>,
@@ -1869,6 +1871,7 @@ impl Workbook {
             extra_print_areas: BTreeMap::new(),
             pictures: BTreeMap::new(),
             page_shapes:BTreeMap::new(),
+            shape_positions:BTreeMap::new(),
             raster_edits: BTreeMap::new(),
             picture_tones: BTreeMap::new(),
             picture_crops: BTreeMap::new(),
@@ -5706,6 +5709,23 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn move_page_shape(&mut self,sheet:u16,name:&str,geometry:[u32;4],source:&crate::ods::Original)->Result<usize,String>{
+        self.check_editable(sheet,0,0)?;
+        let [x,y,w,h]=geometry;
+        if name.is_empty() || x>1_000_000 || y>1_000_000 ||
+            !(100..=200_000).contains(&w) || !(100..=200_000).contains(&h) {
+            return Err("Check the drawing name, dimensions and position.".into());
+        }
+        let key=(sheet,name.to_owned());
+        if self.shape_positions.get(&key)==Some(&geometry){return Ok(0);}
+        crate::ods::check_shape_position(source,key.clone(),geometry)?;
+        let before=self.shape_positions.insert(key.clone(),geometry);
+        self.undo.push(Step::ShapePosition{key,before});
+        if self.undo.len()>MAX_UNDO_STEPS{self.undo.drop_oldest();}
+        self.redo.clear();
+        Ok(0)
+    }
+
     pub fn page_shape(&mut self,id:u32,item:PageShape)->Result<usize,String>{
         self.check_editable(item.sheet,0,0)?;
         let [x,y,w,h]=item.geometry;
@@ -6304,6 +6324,13 @@ impl Workbook {
             Step::Visibility(before) => {
                 let previous = std::mem::replace(&mut self.row_visibility, before);
                 (Step::Visibility(previous), self.recalc_subtotals())
+            }
+            Step::ShapePosition{key,before}=>{
+                let current=match before {
+                    Some(value)=>self.shape_positions.insert(key.clone(),value),
+                    None=>self.shape_positions.remove(&key),
+                };
+                (Step::ShapePosition{key,before:current},0)
             }
             Step::PageShape{id,before}=>{
                 let current=match before {

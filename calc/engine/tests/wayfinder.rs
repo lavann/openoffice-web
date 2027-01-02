@@ -5090,6 +5090,34 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
 }
 
 #[test]
+fn saved_shape_geometry_requires_a_unique_unprotected_target_and_preserves_children() {
+    let make=|extra:&str,repeat:bool|{
+        let frame=format!(r##"<draw:rect draw:name="Area" {extra} svg:x="1mm" svg:y="1mm" svg:width="10mm" svg:height="10mm"><svg:title>Keep this</svg:title><text:p>Original text</text:p></draw:rect>"##);
+        let body=format!("<table:shapes>{frame}{}</table:shapes><table:table-row><table:table-cell/></table:table-row>",if repeat{&frame}else{""});
+        ods::Original{package:package(&sheet_xml(&body)),sheets:1}
+    };
+    let original=make("",false);
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    let rect=[400,500,1200,1500];
+    for rejected in [make("",true),make("draw:protected=\"true\"",false),make("draw:transform=\"rotate(1)\"",false)] {
+        assert!(wb.move_page_shape(0,"Area",rect,&rejected).is_err());
+    }
+    wb.move_page_shape(0,"Area",rect,&original).unwrap();
+    let inspect=|wb:&mut Workbook|{
+        let bytes=ods::save_patched(wb,&original).unwrap();
+        let z=zip::Zip::open(&bytes).unwrap();
+        let doc=String::from_utf8(z.read("content.xml",300000).unwrap().unwrap()).unwrap();
+        assert!(doc.contains("<text:p>Original text</text:p>") && doc.contains("Keep this"));
+        doc
+    };
+    assert!(inspect(&mut wb).contains("svg:width=\"12mm\""));
+    wb.undo().unwrap();
+    assert!(inspect(&mut wb).contains("svg:width=\"10mm\""));
+    wb.redo().unwrap();
+    assert!(inspect(&mut wb).contains("svg:height=\"15mm\""));
+}
+
+#[test]
 fn page_shapes_survive_reopen_and_do_not_rewrite_the_cell_grid() {
     use calc_engine::workbook::PageShape;
     let mut wb=Workbook::new();
