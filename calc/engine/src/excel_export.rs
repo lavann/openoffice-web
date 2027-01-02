@@ -141,6 +141,30 @@ fn temporal_limit(wb:&Workbook,domain:&str,raw:&str)->Option<String>{
     Some(translated)
 }
 
+fn list_source(wb:&Workbook,sheet:u16,raw:&str)->Option<String>{
+    let reference=raw.trim();
+    if let Some(area)=wb.named(reference) {
+        if (area.r1!=area.r2 && area.c1!=area.c2) || !wb.names.iter().any(|(name,_)|name.eq_ignore_ascii_case(reference)){
+            return None;
+        }
+        return Some(reference.to_string());
+    }
+    // A moved range needs the same reference history as the original
+    // worksheet. Do not export stale coordinates after structural edits.
+    if wb.structure_changed() || !wb.cell_shifts.is_empty() || !wb.range_cuts.is_empty(){return None;}
+    let expr=wb.compile(reference,true).ok()?;
+    let (a,b)=match &expr {
+        Expr::Ref(a)=>(a,a),
+        Expr::Range(a,b)=>(a,b),
+        _=>return None,
+    };
+    let fixed=formula::ABS_ROW|formula::ABS_COL;
+    if [a,b].iter().any(|v|(v.sheet!=formula::SAME_SHEET && v.sheet!=sheet as i32) || v.flags&fixed!=fixed)
+        || (a.row!=b.row && a.col!=b.col){return None;}
+    if a.row==b.row && a.col==b.col {Some(formula::cell_text(a))}
+    else {Some(format!("{}:{}",formula::cell_text(a),formula::cell_text(b)))}
+}
+
 fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
     use crate::workbook::{Area,ValidationRule,ValidationAlert,ValidationListDisplay,NumericValidationComparison::*};
     let all=Area{sheet,r1:0,c1:0,r2:1_048_575,c2:1023};
@@ -168,6 +192,10 @@ fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
             let text=choices.replace('"',"\"\"").replace('\0',",");
             if text.encode_utf16().count()>255 {return Err(unsupported());}
             ("list","",format!("\"{text}\""),String::new())
+        }else if let Some(source)=rule.condition.trim().strip_prefix("cell-content-is-in-list(").and_then(|s|s.strip_suffix(')')){
+            if rule.list_display==ValidationListDisplay::Sorted{return Err(unsupported());}
+            let value=list_source(wb,sheet,source).ok_or_else(unsupported)?;
+            ("list","",value,String::new())
         }else{
             let condition=rule.condition.trim();
             let (domain,test)=if let Some(suffix)=condition.strip_prefix("cell-content-text-length"){
@@ -480,6 +508,23 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dropdown_sources_keep_workbook_names_and_fixed_column_references() {
+        use crate::workbook::Area;
+        let mut wb=Workbook::new();
+        let area=Area{sheet:0,r1:0,c1:0,r2:2,c2:0};
+        wb.define_name("Allowed",area);
+        assert_eq!(list_source(&wb,0,"Allowed").as_deref(),Some("Allowed"));
+        assert_eq!(list_source(&wb,0,"[.$A$1:.$A$3]").as_deref(),Some("$A$1:$A$3"));
+        assert!(list_source(&wb,0,"[.$A$1:.$B$3]").is_none());
+        assert!(list_source(&wb,0,"[.A1:.A3]").is_none());
+        let b=Area{sheet:0,r1:0,c1:1,r2:0,c2:1};
+        wb.set_validation(b,"cell-content-is-in-list([.$A$1:.$A$3])").unwrap();
+        wb.set_validation(Area{c1:2,c2:2,..b},"cell-content-is-in-list(Allowed)").unwrap();
+        let bytes=with_layout(&wb,false,"V\n").unwrap();
+        assert_eq!(crate::xlsx::load(&bytes).unwrap().0.wb.validations.len(),2);
+    }
+
     #[test]
     fn temporal_validation_keeps_calendar_and_clock_expressions_in_excel(){
         use crate::workbook::Area;

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Drop-down sources in Excel](calc/README.md#excel-drop-down-sources) stay linked to fixed ranges and workbook names.
 - [Date and time limits](calc/README.md#date-and-time-validation-in-excel) can travel with Excel validation.
 - [Excel validation](calc/README.md#excel-validation) exports fixed numbers, text length and simple lists on request.
 - [Excel cell notes](calc/README.md#excel-notes) and their authors can be included on request.

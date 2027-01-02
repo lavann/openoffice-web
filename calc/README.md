@@ -211,6 +211,15 @@ Dates and times entered in the validation dialog remain calendar and
 clock expressions in Excel. A numeric date limit is adjusted for the
 working file's calendar origin. Times stay fractions of a day.
 
+### Excel drop-down sources
+
+With **Include validation**, a drop-down can use an absolute range
+on its own worksheet or an existing workbook name. Use a single row
+or column of values. Changes inside that range update the available
+choices. For a source on another sheet, define a workbook name for it.
+Relative or sorted sources are outside this export path. Save and reopen
+the ODS first if rows or columns have moved.
+
 ## Excel notes
 
 In **Workbook → Excel**, select **Include cell notes and author names**
