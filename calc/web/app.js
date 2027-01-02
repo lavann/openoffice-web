@@ -2163,11 +2163,22 @@
     return invalid.has(r*MAX_COL+c) ? 'Invalid data' : 'Within rule';
   }
 
+  function readableNumber(r,c,cell) {
+    if(cell?.kind!=='n' || cell.raw==='')return '';
+    if(!info.showZeros && Number(cell.raw)===0)return 'Zero hidden';
+    const appearance=styleAt(r,c,cell);
+    const text=display?.formatted(appearance,cell.raw,cell.kind,cell.text,info.nullDate)?.text;
+    if(text===undefined || text===cell.text)return '';
+    return text===''?'Hidden by format':text;
+  }
+
   function describeCell(input, value, selection, comment, validation, state, cells) {
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
     const address = (row, column) => colName(column) + (row + 1);
     const label = [address(r, c), value || (input ? 'Empty result' : 'Blank')];
+    const rendered=readableNumber(r,c,cells.get(r*MAX_COL+c));
+    if(rendered)label.push('Formatted value '+rendered);
     if (input.startsWith('=')) label.push('Formula ' + input);
     const array=arrayAt(r,c);
     if (array) label.push((array.live?'Array ':'Cached array ')+array.address);
@@ -2283,6 +2294,8 @@
     $('cellInfoTitle').textContent='Cell details · '+info.sheets[owner].name+' · '+address(r,c);
     const cell=cells.get(r*MAX_COL+c);
     add('Value',cell?.text || (entry.text?'Empty result':'Blank'));
+    const shown=readableNumber(r,c,cell);
+    if(shown)add('Formatted value',shown);
     if (entry.text.startsWith('=')) add('Formula',entry.text,'expression');
     else if (entry.text && entry.text!==cell?.text) add('Input',entry.text);
     const block=arrayAt(r,c);
