@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Add a comment to a pending value change, search its text or read it in a read-only file. | [Review comments](calc/README.md#review-comments) |
+| Calc | Confirm one decision for the cells matching your review filters, then undo it as a group. | [Review matches](calc/README.md#review-matches) |
+
+### 2 January 2027 · Review comments
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Add a comment to a pending value change, search its text or read it in a read-only file. | [#573](https://github.com/lavann/openoffice-web/pull/573) |
 
 ### 2 January 2027 · Recording cell entries
 

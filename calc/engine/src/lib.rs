@@ -2812,6 +2812,15 @@ pub extern "C" fn wb_review(index:u32,accept:u32)->i32 {
 }
 
 /// # Safety
+/// The caller supplies comma-separated record indices as readable UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn wb_review_edits(accept:u32,ptr:*const u8,len:usize)->i32 {
+    let indices=input(ptr,len).split(',').map(str::parse::<usize>).collect::<Result<Vec<_>,_>>();
+    let Ok(indices)=indices else {return count_or_error(Err("Invalid review selection.".into()))};
+    count_or_error(WB.with(|wb|wb.borrow_mut().review_edits(&indices,accept!=0)))
+}
+
+/// # Safety
 /// The caller supplies a readable UTF-8 comment.
 #[no_mangle]
 pub unsafe extern "C" fn wb_change_comment(index:u32,ptr:*const u8,len:usize)->i32 {

@@ -2147,6 +2147,20 @@ The same cell stays selected in Changes to show the earlier step from 1 to 8.
 Protected histories, ambiguous links, earlier formulas and structural
 changes are outside this editor.
 
+### Review matches
+
+With two or more matching cells, choose **Accept matches** or
+**Reject matches**. Check the count and addresses before confirming.
+Narrow the filters first if you need a smaller selection. The decision
+applies to the whole matching list, including matching cells outside the
+visible grid. Undo or redo reverses or reapplies it in one step.
+
+Reject restores the previous value once per matching cell. An earlier
+edit can then reappear for review. Accept keeps the latest value and
+accepts all earlier steps in that cell, including steps that would not
+match the current filters. If a target cannot be reviewed, the group
+is left unchanged. Read-only workbooks offer inspection only.
+
 ### Review comments
 
 In **Review → Changes**, choose a pending edit, then **Add comment**

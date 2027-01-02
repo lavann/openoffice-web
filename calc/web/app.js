@@ -9911,6 +9911,7 @@
     for (const id of ['reviewFind','reviewInRange','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
     $('reviewLocate').disabled = busy || !visibleChanges.length;
     $('changeComment').disabled = busy;
+    $('reviewGroupAccept').disabled = $('reviewGroupReject').disabled = busy;
   }
   function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
@@ -9941,6 +9942,7 @@
     reviewChoice.replaceChildren(...visibleChanges.map(([id,s,r,c]) =>
       new Option(info.sheets[s].name + ' · ' + colName(c) + (r + 1), String(id))));
     const empty = visibleChanges.length === 0;
+    $('reviewAll').hidden = !!readOnlyFile || visibleChanges.length < 2;
     $('reviewCount').textContent = invalid ? 'Enter a valid date or clear the filters.' :
       reversed ? 'The end date must be on or after the start date.' :
       empty ? 'No matching changes. Clear the filters to see all pending cells.' :
@@ -10003,6 +10005,50 @@
     lockReviewFilters(false);
     listChanges();
     reviewDialog.showModal();
+  };
+  let batchSelection=null;
+  function reviewMatches(accept) {
+    if (readOnlyFile || visibleChanges.length<2 || reviewChoice.disabled) return;
+    const items=visibleChanges.slice();
+    const count=items.length;
+    const hasLinks=items.some(item=>item[8]);
+    const blocked=items.some(item=>info.sheets[item[1]].protected || item[9]!=null);
+    batchSelection={items,accept,version:documentVersion};
+    $('batchTitle').textContent=(accept?'Accept':'Reject')+' changes in '+count+' cells?';
+    $('batchSummary').textContent=(accept ?
+      'Keep the current values.'+(hasLinks?' For linked cells, this also accepts earlier pending steps, even when their details do not match the filter.':'') :
+      'Restore the previous value in each cell.'+(hasLinks?' Only the latest step per cell is rejected. Earlier steps remain available for review.':''))+
+      ' Undo reverses the whole decision.';
+    const shown=items.slice(0,8).map(([,s,r,c])=>info.sheets[s].name+' · '+colName(c)+(r+1));
+    $('batchAddresses').textContent=shown.join(', ')+(count>8?' and '+(count-8)+' more.':'');
+    $('batchApply').textContent=(accept?'Accept':'Reject')+' in '+count+' cells';
+    $('batchApply').disabled=blocked;
+    $('batchError').textContent=blocked?'The selection includes a protected sheet or an unrecorded edit. Resolve it or narrow the filters.':'';
+    $('reviewBatch').showModal();
+  }
+  $('reviewGroupAccept').onclick=()=>reviewMatches(true);
+  $('reviewGroupReject').onclick=()=>reviewMatches(false);
+  $('batchCancel').onclick=()=>$('reviewBatch').close();
+  $('reviewBatch').onclose=()=>{batchSelection=null;};
+  $('batchApply').onclick=async()=>{
+    if (!batchSelection || $('batchApply').disabled || readOnlyFile) return;
+    const {items,accept,version}=batchSelection;
+    if (version!==documentVersion) return;
+    const data=enc.encode(items.map(item=>item[0]).join(','));
+    $('batchApply').disabled=$('batchCancel').disabled=true;
+    try {
+      const result=await run((accept?'Accepted':'Rejected')+' changes in '+items.length+' cells',
+        ()=>send('wb_review_edits',data,Number(accept)));
+      if (version!==documentVersion) return;
+      if (result<0) {
+        $('batchError').textContent=msg.textContent;
+        return;
+      }
+      $('reviewBatch').close();
+      if (reviewDialog.open) listChanges();
+    } finally {
+      $('batchCancel').disabled=false;
+    }
   };
   $('changeComment').onclick=()=>{
     const item=visibleChanges[reviewChoice.selectedIndex];
