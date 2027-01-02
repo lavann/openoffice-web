@@ -4206,6 +4206,16 @@
       openCalcHelp();
       return;
     }
+    // Keep undo and redo reachable when focus returns to a toolbar
+    // button after a review decision. Native text editing keeps its keys.
+    const historyCommand = el?.matches('#tabs button, #toolStrip button, #status button, #previousTools, #nextTools')
+      && (e.ctrlKey || e.metaKey) && !e.altKey && !document.querySelector('dialog[open]')
+      && (e.key.toLowerCase()==='z' || (!e.shiftKey && e.key.toLowerCase()==='y'));
+    if (historyCommand && info && !editing && !document.body.inert && !readOnlyFile) {
+      e.preventDefault();
+      step(e.shiftKey || e.key.toLowerCase()==='y');
+      return;
+    }
     // File, print, search and entry focus shortcuts also work from the
     // sheet tabs or toolbar. Keep editing keys with the active control.
     const workbookCommand = el?.matches('#tabs button, #toolStrip button, #status button')

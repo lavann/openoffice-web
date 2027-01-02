@@ -21,6 +21,12 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Undo or redo from toolbar, paging, sheet tab and status buttons after review. | [Undo and redo](calc/README.md#undo-and-redo-from-buttons) |
+
 ### 2 January 2027 · Rejecting linked changes
 
 | App | What you can do | PR |
