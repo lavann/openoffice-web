@@ -2190,9 +2190,11 @@
     const { r, c } = sel;
     const { r1, r2, c1, c2 } = selection;
     const address = (row, column) => colName(column) + (row + 1);
-    const label = [address(r, c), value || (input ? 'Empty result' : 'Blank')];
     const rendered=readableNumber(r,c,cells.get(r*MAX_COL+c));
-    if(rendered)label.push('Formatted value '+rendered);
+    // The grid should not announce an engine preview at a different
+    // precision before the formatted value. Cell details provides both.
+    const label = [address(r, c), rendered ? 'Formatted value '+rendered :
+      value || (input ? 'Empty result' : 'Blank')];
     if (input.startsWith('=')) label.push('Formula ' + input);
     const array=arrayAt(r,c);
     if (array) label.push((array.live?'Array ':'Cached array ')+array.address);
@@ -2307,11 +2309,13 @@
     };
     $('cellInfoTitle').textContent='Cell details · '+info.sheets[owner].name+' · '+address(r,c);
     const cell=cells.get(r*MAX_COL+c);
-    add('Value',cell?.text || (entry.text?'Empty result':'Blank'));
     const shown=readableNumber(r,c,cell);
-    if(shown)add('Formatted value',shown);
+    if(shown){
+      add('Formatted value',shown);
+      add('Stored number',cell.raw);
+    }else add('Value',cell?.text || (entry.text?'Empty result':'Blank'));
     if (entry.text.startsWith('=')) add('Formula',entry.text,'expression');
-    else if (entry.text && entry.text!==cell?.text) add('Input',entry.text);
+    else if (entry.text && entry.text!==cell?.text && (!shown || entry.text!==cell.raw)) add('Input',entry.text);
     const block=arrayAt(r,c);
     $('detailsArray').hidden=!block;
     if (block) add(block.live?'Array formula':'Cached array',block.address);
