@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep saved column widths and hidden columns when downloading an Excel copy. | [Excel column layout](calc/README.md#excel-column-layout) |
-| Calc | Bring direct RGB tab colours into Calc and keep them when exporting an Excel copy. | [Excel tab colours](calc/README.md#excel-tab-colours) |
+| Calc | Export row heights and visibility, including empty and filtered rows, in an Excel copy. | [Excel row layout](calc/README.md#excel-row-layout) |
+
+### 2 January 2027 · Tab colours and column widths
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep saved column widths and hidden columns when downloading an Excel copy. | [#625](https://github.com/lavann/openoffice-web/pull/625) |
+| Calc | Bring direct RGB tab colours into Calc and keep them when exporting an Excel copy. | [#624](https://github.com/lavann/openoffice-web/pull/624) |
 
 ### 2 January 2027 · Hidden worksheets in Excel exchange
 

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel row layout](calc/README.md#excel-row-layout) keeps heights and visibility on empty and populated rows.
 - [Excel column layout](calc/README.md#excel-column-layout) retains saved widths and hidden columns.
 - [Excel tab colours](calc/README.md#excel-tab-colours) carry over direct RGB settings, including hidden tabs.
 - [Hidden Excel sheets](calc/README.md#hidden-excel-sheets) retain their visibility and references during workbook exchange.

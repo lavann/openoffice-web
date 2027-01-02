@@ -72,6 +72,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 struct Layout {
     // Zero width denotes an unspecified width, independent of visibility.
     columns:std::collections::BTreeMap<u32,(u32,bool)>,
+    rows:Vec<(u32,u32,u32,bool)>,
 }
 
 fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
@@ -86,6 +87,7 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         if let Some(sh)=sheets.get_mut(s as usize) {sh.columns.entry(c).or_default().1=hide;}
     }
     if records.len()>16<<20 {return Err("Too many Excel layout records.".into());}
+    let mut count=0u32;
     for line in records.lines() {
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
@@ -94,10 +96,40 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
                 let sh=sheets.get_mut(s as usize).ok_or("Invalid layout worksheet.")?;
                 sh.columns.insert(c,(w,hidden!=0));
             }
+            ("R",&[s,start,end,height,hidden]) if start<end && end<=1_048_576 && height<=819200 && hidden<=1=>{
+                let sh=sheets.get_mut(s as usize).ok_or("Invalid row worksheet.")?;
+                if sh.rows.last().is_some_and(|&(_,to,_,_)|to>start) {return Err("Overlapping Excel row layouts.".into());}
+                count+=end-start;
+                if count>2_000_000 {return Err("Keep the ODS workbook for more than two million explicitly sized or hidden rows.".into());}
+                sh.rows.push((start,end,height,hidden!=0));
+            }
             _=>return Err("Unsupported Excel layout record.".into()),
         }
     }
+    // The engine-only export can still carry explicit user heights.
+    for (s,sh) in sheets.iter_mut().enumerate() {
+        if sh.rows.is_empty() {
+            sh.rows=wb.heights.iter().filter(|((owner,_),_)|*owner as usize==s)
+                .map(|(&(_,r),&h)|(r,r+1,h*100,wb.override_row_hidden(s as u16,r)==Some(true))).collect();
+            sh.rows.sort_unstable();
+        }
+    }
     Ok(sheets)
+}
+
+fn row_start(out:&mut String,row:u32,layout:Option<(u32,bool)>,empty:bool)->Result<(),String>{
+    write!(out,r#"<row r="{}""#,row+1).unwrap();
+    if let Some((height,hidden))=layout {
+        if height>0 {
+            // Export hundredths of a CSS pixel as points.
+            let points=(height as f64*0.0075).min(409.);
+            write!(out,r#" ht="{points}" customHeight="1""#).unwrap();
+        }
+        if hidden {out.push_str(r#" hidden="1""#);}
+    }
+    out.push_str(if empty{"/>"}else{">"});
+    if out.len()>128*1024*1024 {return Err("This sheet is too large for an Excel copy.".into());}
+    Ok(())
 }
 
 fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<String,String>{
@@ -133,11 +165,17 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         for (&r,cell) in column.rows.iter().zip(&column.cells) {cells.push((r,c as u32,cell));}
     }
     cells.sort_unstable_by_key(|&(r,c,_)|(r,c));
+    let mut rows=layout.rows.iter().flat_map(|&(start,end,height,hidden)|
+        (start..end).map(move |r|(r,(height,hidden)))).peekable();
     let mut last=None;
     for (r,c,cell) in cells {
         if last!=Some(r) {
             if last.is_some(){out.push_str("</row>");}
-            write!(out,r#"<row r="{}">"#,r+1).unwrap();
+            while let Some((index,props))=rows.next_if(|&(index,_)|index<r) {
+                row_start(&mut out,index,Some(props),true)?;
+            }
+            let props=rows.next_if(|&(index,_)|index==r).map(|(_,props)|props);
+            row_start(&mut out,r,props,false)?;
             last=Some(r);
         }
         let (fmt,body)=match cell {
@@ -186,6 +224,7 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         if out.len()>128*1024*1024 {return Err("This sheet is too large for an Excel copy.".into());}
     }
     if last.is_some(){out.push_str("</row>");}
+    for (r,props) in rows {row_start(&mut out,r,Some(props),true)?;}
     out.push_str("</sheetData>");
     let merges=wb.merged_ranges(sheet);
     if !merges.is_empty(){
@@ -250,6 +289,26 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_rows_merge_cell_and_layout_streams_without_duplicates() {
+        let mut book=Workbook::new();
+        book.set_input(0,1,0,"5").unwrap();
+        book.set_input(0,1,1,"9").unwrap();
+        book.set_input(0,4,0,"=SUM(A2:B2)").unwrap();
+        let file=with_layout(&book,false,"R,0,0,3,3000,1\nR,0,5,6,1800,0").unwrap();
+        let z=zip::Zip::open(&file).unwrap();
+        let xml=String::from_utf8(z.read("xl/worksheets/sheet1.xml",100000).unwrap().unwrap()).unwrap();
+        assert_eq!(xml.matches("<row ").count(),5);
+        assert_eq!(xml.matches("hidden=\"1\"").count(),3);
+        let wb=crate::xlsx::load(&file).unwrap().0.wb;
+        assert_eq!(wb.heights.get(&(0,2)),Some(&30));
+        assert_eq!(wb.heights.get(&(0,5)),Some(&18));
+        assert_eq!(wb.override_row_hidden(0,1),Some(true));
+        assert!(matches!(wb.value_at(0,4,0),Value::Num(n) if n==14.));
+        assert!(with_layout(&book,false,"R,0,0,2,0,1\nR,0,1,3,0,0").is_err());
+        assert!(with_layout(&book,false,"R,0,2,1048577,0,1").is_err());
+    }
+
     #[test]
     fn column_layout_handles_empty_columns_and_is_stable_under_excel_round_trips() {
         let mut wb=Workbook::new();
