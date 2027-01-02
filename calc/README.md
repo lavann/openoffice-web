@@ -289,6 +289,11 @@ Use up to 1,000 visible, empty result cells without merges or validation
 rules. Undo removes the complete table. The preview leaves the input
 cell and undo history unchanged.
 
+To try several formulas against the same input, enter a row of formula
+cells such as C1:D1 for a vertical series. For a horizontal series,
+choose a column of formulas. The preview labels each result column with
+its source address. A two-input grid uses one formula.
+
 To compare two inputs, put the first series in E2:E4 and the second in
 F1:H1. Leave F2:H4 empty. Enter the first input and E2:E4, tick
 **Compare a second input** and enter the second input and F1:H1.

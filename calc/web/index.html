@@ -1407,7 +1407,7 @@
     <h2 id="whatTitle">What-if table</h2>
     <p>Try different values in a formula without changing the original inputs. Use cells on this sheet.</p>
     <div class="whatFields">
-      <label>Formula cell<input id="whatModel" placeholder="C1" required autocomplete="off"></label>
+      <label>Formula cells<input id="whatModel" placeholder="C1 or C1:D1" required autocomplete="off"></label>
       <label>Input cell<input id="whatInput" placeholder="A1" required autocomplete="off"></label>
       <label>Trial values<input id="whatSeries" placeholder="E2:E4" required autocomplete="off"></label>
     </div>
@@ -1419,7 +1419,7 @@
         <label>Row of values<input id="whatTop" placeholder="F1:H1" required autocomplete="off"></label>
       </div>
     </fieldset>
-    <p id="whatHint">Results go to the right of a column of values, or below a row. Choose an empty result area.</p>
+    <p id="whatHint">Use one formula or a row of formulas with a column of trial values. For a row of trials, use one formula or a column of formulas. Results go beside the values or below them.</p>
     <div id="whatResults" role="region" aria-label="What-if results" hidden tabindex="0"></div>
     <p id="whatStatus" role="status"></p>
     <p id="whatError" class="form-error" role="alert"></p>
