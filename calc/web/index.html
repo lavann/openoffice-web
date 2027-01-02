@@ -135,6 +135,7 @@
       </div>
       <div class="tool-row">
         <button id="validation" type="button">Validation</button>
+        <button id="browseInputs" type="button" hidden aria-haspopup="dialog">Inputs…</button>
         <button id="markInputs" type="button" hidden aria-pressed="false" title="Outline editable inputs on the protected sheet">Mark inputs</button>
         <button id="markInvalid" type="button" aria-pressed="false" title="Circle cells that fail a supported validation rule">Mark invalid data</button>
       </div>
@@ -1411,6 +1412,21 @@
     <p role="status" id="combineStatus"></p>
     <footer><button type="button" id="combineCancel">Cancel</button>
       <button id="combineApply" class="primary">Consolidate</button></footer>
+  </form>
+</dialog>
+<dialog id="inputRanges" class="author" aria-labelledby="inputRangeTitle">
+  <form id="inputRangeForm">
+    <h2 id="inputRangeTitle">Editable ranges</h2>
+    <p id="inputRangeSheet"></p>
+    <label>Find by address<input type="search" id="inputRangeFind" placeholder="C1" autocomplete="off"></label>
+    <label>Ranges<select id="inputRangeList" size="6" aria-describedby="inputRangeSummary"></select></label>
+    <p id="inputRangeSummary" role="status"></p>
+    <footer>
+      <button type="button" id="inputRangeBack">Previous</button>
+      <button type="button" id="inputRangeNext">Next</button>
+      <button type="button" id="inputRangeCancel">Cancel</button>
+      <button type="submit" id="inputRangeGo" class="primary">Go to input</button>
+    </footer>
   </form>
 </dialog>
 <dialog id="linkDialog" class="author" aria-labelledby="linkTitle">

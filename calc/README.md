@@ -2898,6 +2898,11 @@ in green. The dashed outlines are a viewing aid. They do not change
 cell formats or appear in printed output. Select the button again to
 hide the outlines. Opening another workbook resets this choice.
 
+**Inputs** lists editable ranges on the current protected worksheet.
+Filter by the displayed address, press **Down** to reach the list and
+choose **Go to input**. Each page contains up to 100 ranges. The list
+skips hidden rows and columns and navigates to the first visible input.
+
 Press **Tab** on a protected sheet to visit the next visible unlocked
 input, working from left to right and then down the rows. **Shift+Tab**
 moves backwards. At either end, navigation wraps to the other end.
