@@ -2239,6 +2239,15 @@ editor. Resolve pending formula steps before renaming a sheet or moving
 rows, columns or cell ranges. If necessary, undo those structural edits
 before reviewing or saving.
 
+### Resolve a blocked save
+
+If a save fails while you have unrecorded replacements, select
+**Review unrecorded edits** in the status message. Check each replacement
+and decide whether to record it. You can also close Review and undo the
+edit. Save again after resolving the problem. No file is overwritten
+automatically. If the message has gone, use **Review → Changes** and
+select **Unrecorded edits only**.
+
 ### Find unrecorded edits
 
 If saving stops because you edited a cell with a pending change, choose

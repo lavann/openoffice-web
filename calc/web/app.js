@@ -6105,6 +6105,17 @@
     if (fileHandle!==previous) return say('Not saved: the save destination changed. Please save again.',true);
     if (!result) {
       say('Not saved: ' + text, true);
+      // A later replacement can prevent saving the original ODS history.
+      // Keep the full error and let the user choose whether to open Review.
+      if (info.changes?.some(item=>item[9]!=null)) {
+        const review=document.createElement('button');
+        review.type='button';
+        review.textContent='Review unrecorded edits';
+        review.onclick=()=>{
+          if (version===documentVersion && !readOnlyFile) openReview(true);
+        };
+        msg.append(' ',review);
+      }
       return;
     }
     const kept = versionNotice ? ' '+versionNotice :
@@ -10192,11 +10203,13 @@
       linked ? 'Accept all pending edits to this cell, or reject only the latest to review the previous step.' :
       'Accept keeps the current value. Reject restores the previous value.';
   };
-  $('reviewChanges').onclick = $('viewReview').onclick = async () => {
+  $('reviewChanges').onclick = $('viewReview').onclick = () => openReview(false);
+  async function openReview(unrecorded) {
     await finishEdit();
-    if (!info.changes?.length) return;
+    if (editing || !info.changes?.length || reviewDialog.open) return;
     $('reviewAuthor').value = '';
     resetReviewFilters();
+    $('reviewUnrecorded').checked=unrecorded;
     reviewScope = {sheet, ...box()};
     const {r1,c1,r2,c2} = reviewScope;
     const start = colName(c1)+(r1+1), end = colName(c2)+(r2+1);
@@ -10204,7 +10217,7 @@
     lockReviewFilters(false);
     listChanges();
     reviewDialog.showModal();
-  };
+  }
   let batchSelection=null;
   function reviewMatches(accept) {
     if (readOnlyFile || visibleChanges.length<2 || reviewChoice.disabled) return;
