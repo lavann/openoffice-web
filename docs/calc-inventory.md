@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 169 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 366 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 170 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 365 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -186,7 +186,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Review | Toggle protection on individual passwordless sheets and define editable input cells in Format Cells. Keyed documents remain outside the editor. | `index.html#protectTab` | `Protect` |
 | P | Review | Compare selected cell values with another local file. No recorded changes or acceptance workflow | `index.html#compareFile` | `CompareDocuments` |
 | P | Review | Record individual typed cell values with linked history and undo | `index.html#recordEntries` | `TraceChangeMode` |
-| M | Review | Change tracking and merging | — | `CommentChange` `MergeDocuments` `ProtectTraceChangeMode` |
+| P | Review | Comment on supported pending cell values and search by comment text | `index.html#changeComment` | `CommentChange` |
+| M | Review | Change tracking and merging | — | `MergeDocuments` `ProtectTraceChangeMode` |
 | P | Workbook | Create a working copy by opening a local OTS template | `app.js#Save creates a separate ODS workbook` | `NewDoc` |
 | P | Workbook | Download an OTS copy. No managed template library | `index.html#templateCopy` | `SaveAsTemplate` |
 | M | Workbook | Templates and new document choices | — | `OpenTemplate` `Organizer` `AutoPilotMenu` |

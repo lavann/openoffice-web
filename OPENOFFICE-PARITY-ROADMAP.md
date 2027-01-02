@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Record individual values as you type, including the first change in a workbook. | [Record entries](calc/README.md#record-cell-entries) |
+| Calc | Add a comment to a pending value change, search its text or read it in a read-only file. | [Review comments](calc/README.md#review-comments) |
+
+### 2 January 2027 · Recording cell entries
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Record individual values as you type, including the first change in a workbook. | [#572](https://github.com/lavann/openoffice-web/pull/572) |
 
 ### 2 January 2027 · Read-only search
 
