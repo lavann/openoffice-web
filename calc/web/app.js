@@ -10091,9 +10091,10 @@
     $('reviewFrom').value = $('reviewThrough').value = $('reviewFind').value = '';
     $('reviewBy').value = '';
     $('reviewInRange').checked = false;
+    $('reviewUnrecorded').checked = false;
   }
   function lockReviewFilters(busy) {
-    for (const id of ['reviewFind','reviewInRange','reviewBy','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
+    for (const id of ['reviewFind','reviewInRange','reviewUnrecorded','reviewBy','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
     $('reviewLocate').disabled = busy || !visibleChanges.length;
     $('changeComment').disabled = busy;
     $('reviewGroupAccept').disabled = $('reviewGroupReject').disabled = busy;
@@ -10117,7 +10118,9 @@
     const start = $('reviewFrom').value, end = $('reviewThrough').value;
     const invalid = !$('reviewFrom').validity.valid || !$('reviewThrough').validity.valid;
     const reversed = start && end && start > end;
-    visibleChanges = records.filter(([,s,r,c,author,date,,,,,comment]) => {
+    const unrecorded=$('reviewUnrecorded').checked;
+    visibleChanges = records.filter(([,s,r,c,author,date,,,,later,comment]) => {
+      if (unrecorded && later==null) return false;
       if (invalid || reversed) return false;
       if (start || end) {
         // Use the civil date in the change record, independent of this browser's time zone.
@@ -10157,6 +10160,7 @@
   }
   $('reviewFind').oninput = () => listChanges(0,visibleChanges[reviewChoice.selectedIndex]);
   $('reviewInRange').onchange = $('reviewFind').oninput;
+  $('reviewUnrecorded').onchange = $('reviewFind').oninput;
   $('reviewMarks').onchange = () => requestDraw();
   $('reviewBy').onchange = $('reviewFind').oninput;
   $('reviewFrom').oninput = $('reviewThrough').oninput = $('reviewFind').oninput;

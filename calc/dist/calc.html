@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-4U3N0X8XLyZcBCGUnCKRa17chf9/KVYQTgUhQFF5FeE=' 'wasm-unsafe-eval'; style-src 'sha256-7vXgnexl5q4M45UFW/Vby7h2lOWQAB8GouIXQKF2s9A='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-2uGAjWyC2oFmnSykV5rEmavLGGzdzPiAl05rzX2oIFM=' 'wasm-unsafe-eval'; style-src 'sha256-7vXgnexl5q4M45UFW/Vby7h2lOWQAB8GouIXQKF2s9A='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2347,6 +2347,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <h2 id="reviewTitle">Review cell changes</h2>
   <label>Find changes <input id="reviewFind" type="search" placeholder="Cell, sheet, author, date or comment" maxlength="140" autocomplete="off"></label>
   <label><input id="reviewInRange" type="checkbox"> <span id="reviewScopeLabel">Selected cells only</span></label>
+  <label><input id="reviewUnrecorded" type="checkbox"> Unrecorded edits only</label>
   <label id="reviewByAuthor">Author <select id="reviewBy" aria-label="Filter by author"></select></label>
   <div id="reviewDates">
     <label>From <input id="reviewFrom" type="date" min="0001-01-01" max="9999-12-31"></label>
@@ -16836,9 +16837,10 @@ function calcPreviewPdf(container, options={}) {
     $('reviewFrom').value = $('reviewThrough').value = $('reviewFind').value = '';
     $('reviewBy').value = '';
     $('reviewInRange').checked = false;
+    $('reviewUnrecorded').checked = false;
   }
   function lockReviewFilters(busy) {
-    for (const id of ['reviewFind','reviewInRange','reviewBy','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
+    for (const id of ['reviewFind','reviewInRange','reviewUnrecorded','reviewBy','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
     $('reviewLocate').disabled = busy || !visibleChanges.length;
     $('changeComment').disabled = busy;
     $('reviewGroupAccept').disabled = $('reviewGroupReject').disabled = busy;
@@ -16862,7 +16864,9 @@ function calcPreviewPdf(container, options={}) {
     const start = $('reviewFrom').value, end = $('reviewThrough').value;
     const invalid = !$('reviewFrom').validity.valid || !$('reviewThrough').validity.valid;
     const reversed = start && end && start > end;
-    visibleChanges = records.filter(([,s,r,c,author,date,,,,,comment]) => {
+    const unrecorded=$('reviewUnrecorded').checked;
+    visibleChanges = records.filter(([,s,r,c,author,date,,,,later,comment]) => {
+      if (unrecorded && later==null) return false;
       if (invalid || reversed) return false;
       if (start || end) {
         // Use the civil date in the change record, independent of this browser's time zone.
@@ -16902,6 +16906,7 @@ function calcPreviewPdf(container, options={}) {
   }
   $('reviewFind').oninput = () => listChanges(0,visibleChanges[reviewChoice.selectedIndex]);
   $('reviewInRange').onchange = $('reviewFind').oninput;
+  $('reviewUnrecorded').onchange = $('reviewFind').oninput;
   $('reviewMarks').onchange = () => requestDraw();
   $('reviewBy').onchange = $('reviewFind').oninput;
   $('reviewFrom').oninput = $('reviewThrough').oninput = $('reviewFind').oninput;
