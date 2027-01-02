@@ -1461,6 +1461,16 @@ unsaved adjustments. It skips hidden sheets. This also works in a
 read-only workbook. The drawing itself remains anchored to the page.
 Read-only navigation omits chart destinations that open editing tools.
 
+### Remove a drawing
+
+In **Drawing → Shape**, select a drawing, choose **Remove** and check
+the worksheet and object name before confirming. Undo restores the
+object in its previous position. Cell contents stay intact.
+
+You can remove new drawings and uniquely named saved page rectangles
+and ellipses. Protected and rotated objects, unnamed templates, saved
+lines and objects carrying identifiers for links are outside this command.
+
 ## Move pictures with their cells
 
 An image anchored to a cell follows insertions and deletions in the

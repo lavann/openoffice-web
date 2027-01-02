@@ -5051,6 +5051,14 @@ fn position_shapes(xml:&str,styles:&str,edits:&std::collections::BTreeMap<(u16,S
                     }
                     current=xml::attr(style,"style:parent-style-name").map(|n|n.into_owned()).unwrap_or_default();
                 }
+                if *geometry==crate::workbook::REMOVED_SHAPE {
+                    if ["draw:id","xml:id","draw:chain-next-name","xlink:href"].iter().any(|k|xml::attr(attrs,k).is_some()){
+                        return Err("A drawing with possible object links cannot be removed safely.".into());
+                    }
+                    output.push_str(&xml[copied..start]);
+                    copied=reader.pos();
+                    continue;
+                }
                 let keys=["svg:x","svg:y","svg:width","svg:height"];
                 output.push_str(&xml[copied..start]);
                 start_tag(name,attrs,&|k|keys.contains(&k),&mut output);
