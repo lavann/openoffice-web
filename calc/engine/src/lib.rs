@@ -2691,6 +2691,20 @@ fn paste_text(sheet:u32,row:u32,col:u32,text:&str)->i32 {
     }))
 }
 
+/// Clear a selection while retaining the earlier contents for review.
+/// # Safety
+/// The caller supplies len readable UTF-8 bytes containing author and date.
+#[no_mangle]
+pub unsafe extern "C" fn wb_record_clear(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,ptr:*const u8,len:usize)->i32 {
+    let fields=input(ptr,len);
+    let Some((author,stamp))=fields.split_once('\0') else {return count_or_error(Err("Missing recording details.".into()))};
+    count_or_error(WB.with(|w|{
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.record_clear(area(sheet,r1,c1,r2,c2),author,stamp)
+    }))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_clear(sheet: u32, r1: u32, c1: u32, r2: u32, c2: u32) -> i32 {
     count_or_error(WB.with(|w| {

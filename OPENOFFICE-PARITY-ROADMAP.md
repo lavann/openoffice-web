@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Record pasted text as a group, including formulas, and undo the entire paste in one step. | [Record a paste](calc/README.md#record-a-text-paste) |
+| Calc | Clear tracked cells with Delete or Backspace and review or undo the removal. | [Review cleared cells](calc/README.md#record-cleared-cells) |
+
+### 2 January 2027 · Pasting with change recording
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Record pasted text as a group, including formulas, and undo the entire paste in one step. | [#585](https://github.com/lavann/openoffice-web/pull/585) |
 
 ### 2 January 2027 · Recording formula changes
 

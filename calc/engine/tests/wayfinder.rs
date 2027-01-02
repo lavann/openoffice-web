@@ -5371,6 +5371,28 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn recorded_clear_uses_only_occupied_cells_and_restores_references() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T05:00:00";
+    set(&mut wb,"A1","4");
+    set(&mut wb,"A3","=A1*7");
+    set(&mut wb,"B1","=A3+1");
+    let scope=Area{sheet:0,r1:0,r2:100_000,c1:0,c2:0};
+    wb.record_clear(scope,"Morgan",stamp).unwrap();
+    assert_eq!(show(&wb,"B1"),"1");
+    assert!(wb.review_edit(2,true).is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"B1"),"29");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"B1"),"1");
+    let mut back=ods::load(&ods::try_save(&wb).unwrap()).unwrap().wb;
+    back.review_edits(&[0,1],false).unwrap();
+    assert_eq!(show(&back,"B1"),"29");
+    set(&mut back,"A1","6");
+    assert_eq!(show(&back,"B1"),"43");
+}
+
+#[test]
 fn record_pasted_cells_checks_the_whole_block_and_unwinds_history_as_one_step() {
     let stamp="2027-01-02T05:00:00";
     let mut wb=Workbook::new();

@@ -4004,6 +4004,13 @@
   });
 
   function clearSelection() {
+    if (entryRecorder!==null) {
+      const now=new Date();
+      const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      const data=enc.encode([entryRecorder,stamp].join('\0'));
+      const {r1,c1,r2,c2}=box(), owner=sheet;
+      return run('Recorded clear',()=>send('wb_record_clear',data,owner,r1,c1,r2,c2));
+    }
     run('Cleared', () => call('wb_clear', sheet, sel.r, sel.c, sel.r2, sel.c2));
   }
 
@@ -10004,7 +10011,7 @@
     event.preventDefault();
     if (!readOnlyFile && !info.recordBlocked) {
       setEntryRecorder($('entryAuthor').value.trim());
-      say('Recording single-cell input and external text pastes. Other bulk edits are not recorded.');
+      say('Recording single-cell input, text pastes and cleared cells. Other bulk edits are not recorded.');
     }
     $('recordDialog').close();
     scroller.focus();
