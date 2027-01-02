@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep manual row and column page breaks in an Excel copy. | [Excel page breaks](calc/README.md#excel-page-breaks) |
-| Calc | Repeat selected rows and columns on printed pages after converting an Excel workbook. | [Excel print headings](calc/README.md#excel-print-headings) |
-| Calc | Keep single and multiple worksheet print ranges when exchanging Excel files. | [Excel print areas](calc/README.md#excel-print-areas) |
+| Calc | Carry paper size, orientation, margins, print order and scale into an Excel copy. | [Excel paper settings](calc/README.md#excel-paper-settings) |
+
+### 2 January 2027 · Excel print ranges and page breaks
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep manual row and column page breaks in an Excel copy. | [#635](https://github.com/lavann/openoffice-web/pull/635) |
+| Calc | Repeat selected rows and columns on printed pages after converting an Excel workbook. | [#634](https://github.com/lavann/openoffice-web/pull/634) |
+| Calc | Keep single and multiple worksheet print ranges when exchanging Excel files. | [#633](https://github.com/lavann/openoffice-web/pull/633) |
 
 ### 2 January 2027 · Custom validation in Excel files
 

@@ -208,6 +208,14 @@ breaks travel with the Excel copy. Automatic breaks and breaks across
 part of a sheet are outside this workflow. The copy supports up to
 1,026 manual breaks per axis on each worksheet.
 
+## Excel paper settings
+
+Set **Print → Page setup** on each sheet. Excel copies keep A4, Letter
+or Legal, portrait or landscape, four margins to the nearest tenth of a
+millimetre, print order and 10–400% scaling. Check the settings again
+when changing printers. Unsupported paper sizes and printer-specific
+options are skipped. Page-count and axis limits revert to 100% scaling.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

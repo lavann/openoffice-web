@@ -6111,6 +6111,11 @@
         lines.push(['P',owner,r1,c1,r2,c2].join(','));
       }
       const titles=printTitlesFor(owner,changes);
+      const page=sheetPageSetup(owner);
+      if (page?.supported) {
+        lines.push(['S',owner,['a4','letter','legal'].indexOf(page.paper),Number(page.landscape),
+          ...page.margins.map(n=>Math.round(n*10)),page.scale,Number(page.across)].join(','));
+      }
       if (titles.columns) lines.push(['T',owner,0,...titles.columns].join(','));
       if (titles.rows) lines.push(['T',owner,1,...titles.rows].join(','));
       // Keep the displayed manual breaks after a structural change. The
