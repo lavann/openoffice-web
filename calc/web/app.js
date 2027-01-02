@@ -973,6 +973,7 @@
     const response = await call('wb_info');
     if (request !== refreshRequest) return;
     info = JSON.parse(response.text);
+    info.tones=new Map(info.pictureTones || []);
     display?.catalog.syncNamed(info.styleDefinitions);
     info.hasCustomValidation=Object.values(info.validations || {}).some(v=>!v?.original && (Array.isArray(v)?v[0]:v).startsWith('is-true-formula('));
     info.namedRangeIndex = new Map((info.namedRanges || []).map(([name, source, r, c, r2, c2]) =>
@@ -10947,12 +10948,46 @@
       if (!reply.bytes || state!==pictureCache.get(picture.path)) return;
       const bitmap=await createImageBitmap(new Blob([reply.bytes]));
       if (state!==pictureCache.get(picture.path)) { bitmap.close(); return; }
-      state.bitmap=bitmap;
+      const tone=pictureTone(picture);
+      if (tone.some((v,i)=>v!==defaultTone[i])) {
+        const canvas=document.createElement('canvas');
+        const scale=Math.min(1,8192/bitmap.width,8192/bitmap.height,Math.sqrt(8000000/(bitmap.width*bitmap.height)));
+        canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+        bitmap.close();
+        renderTone(ctx,tone);
+        const rendered=await createImageBitmap(canvas);
+        if(state!==pictureCache.get(picture.path)){rendered.close();return;}
+        state.bitmap=rendered;
+      } else state.bitmap=bitmap;
       requestDraw();
     }).catch(()=>{ /* Keep unsupported pictures untouched in the package. */ });
   }
 
+  const defaultTone=[0,0,0,0,0,100];
+  const pictureTone=pic=>info.tones?.get(pic.path) || pic.tone || defaultTone;
+  function renderTone(ctx,settings) {
+    if (!settings.some((v,i)=>v!==defaultTone[i])) return;
+    const [light,contrast,red,green,blue,gamma]=settings;
+    const slope=contrast>=0 ? 100/Math.max(1,100-contrast) : Math.max(0,1+contrast/100);
+    const tables=[red,green,blue].map(offset=>{
+      const map=new Uint8ClampedArray(256);
+      for(let i=0;i<256;i++){
+        const v=(i/255-0.5)*slope+0.5+(light+offset)/100;
+        map[i]=255*Math.pow(Math.max(0,Math.min(1,v)),100/Math.max(1,gamma));
+      }
+      return map;
+    });
+    const image=ctx.getImageData(0,0,ctx.canvas.width,ctx.canvas.height),data=image.data;
+    for (let i=0;i<data.length;i+=4) {
+      data[i]=tables[0][data[i]];data[i+1]=tables[1][data[i+1]];data[i+2]=tables[2][data[i+2]];
+    }
+    ctx.putImageData(image,0,0);
+  }
+
   const pictureOptions={
+    tone:{help:'Adjust brightness, contrast and channels from −100% to 100%, and gamma from 10% to 1,000%. The original image file is kept.'},
     relief:{label:'Light direction (degrees)',min:0,max:359,initial:315,full:true,
       help:'Set the angle clockwise from the right. Use 0° for right, 90° for below, 180° for left or 270° for above.'},
     sobel:{label:'Sensitivity (%)',min:1,max:200,initial:100,full:true,flip:true,
@@ -11174,6 +11209,9 @@
     }));
     choice.selectedIndex=selected;
     effect.selectedIndex=0;
+    const toneInputs=['Light','Contrast','Red','Green','Blue','Gamma'].map(id=>$('tone'+id));
+    const readTone=()=>toneInputs.map(input=>input.valueAsNumber);
+    const showTone=values=>toneInputs.forEach((input,i)=>input.value=values[i]);
     const draw=(canvas,mode)=>{
       const scale=canvas ? Math.min(1,240/bitmap.width,168/bitmap.height) : 1;
       const out=canvas || document.createElement('canvas');
@@ -11184,14 +11222,16 @@
         const full=draw(null,mode);
         ctx.drawImage(full,0,0,out.width,out.height);
         full.width=full.height=1;
+        renderTone(ctx,pictureTone(pictures[choice.selectedIndex]));
         return out;
       }
       ctx.drawImage(bitmap,0,0,out.width,out.height);
-      if (mode) {
+      if (mode && mode!=='tone') {
         const image=ctx.getImageData(0,0,out.width,out.height);
         pictureEffect(image.data,mode,$('effectAmount').valueAsNumber,$('effectFlip').checked,out.width,out.height);
         ctx.putImageData(image,0,0);
       }
+      if (canvas) renderTone(ctx,mode==='tone'?readTone():pictureTone(pictures[choice.selectedIndex]));
       return out;
     };
     const preview=()=>{
@@ -11223,6 +11263,7 @@
           decoded.close();throw new Error('Use at most eight million pixels and 8,192 pixels per side.');
         }
         bitmap=decoded;
+        showTone(pictureTone(pictures[choice.selectedIndex]));
         draw($('filterOriginal'));
         preview();
       } catch(e) {if (valid(g)) error.textContent=e.message;}
@@ -11231,6 +11272,8 @@
     effect.onchange=()=>{
       const config=pictureOptions[effect.value],amount=$('effectAmount');
       $('pictureEffectHelp').textContent=config.help;
+      $('toneFields').hidden=$('toneFields').disabled=effect.value!=='tone';
+      $('filterImageNote').hidden=effect.value==='tone';
       $('pictureSettings').hidden=!config.label;
       $('effectHeightLabel').hidden=$('effectHeight').disabled=!config.tiles;
       $('effectHeight').value=8;
@@ -11245,6 +11288,8 @@
       preview();
     };
     $('effectHeight').oninput=$('effectAmount').oninput=$('effectFlip').onchange=preview;
+    $('toneFields').oninput=preview;
+    $('toneReset').onclick=()=>{showTone(defaultTone);preview();};
     effect.onchange();
     $('filterImageCancel').onclick=()=>dialog.close();
     dialog.onclose=()=>{
@@ -11253,6 +11298,7 @@
       bitmap?.close();bitmap=null;
       form.onsubmit=choice.onchange=effect.onchange=null;
       $('effectHeight').oninput=$('effectAmount').oninput=$('effectFlip').onchange=null;
+      $('toneFields').oninput=$('toneReset').onclick=null;
       if (version===documentVersion && !editing &&
           [document.body,$('pictureFilter')].includes(document.activeElement)) scroller.focus();
     };
@@ -11263,6 +11309,17 @@
       busy=choice.disabled=effect.disabled=apply.disabled=true;
       $('effectHeight').readOnly=$('effectAmount').readOnly=$('effectFlip').disabled=true;
       try {
+        if (effect.value==='tone') {
+          const values=readTone();
+          $('toneFields').disabled=true;
+          const reply=await send('wb_picture_tone',enc.encode(path+'\0'+values.join(',')),owner);
+          if (reply.result<0) throw new Error(reply.text);
+          if (version!==documentVersion || owner!==sheet) return;
+          if (valid(g)) dialog.close();
+          await refresh();
+          say('Adjusted picture colours.');
+          return;
+        }
         const output=draw(null,effect.value);
         const blob=await new Promise(resolve=>output.toBlob(resolve,mime,0.95));
         if (!blob || blob.type!==mime || blob.size>8*1024*1024) throw new Error('The edited image must fit within 8 MiB.');
@@ -11276,6 +11333,7 @@
         say('Applied image effect.');
       } catch(e) {if(valid(g)) error.textContent=e.message;}
       finally {if (valid(g)) {
+        $('toneFields').disabled=effect.value!=='tone';
         busy=choice.disabled=effect.disabled=apply.disabled=false;
         $('effectHeight').readOnly=$('effectAmount').readOnly=$('effectFlip').disabled=false;
       }}

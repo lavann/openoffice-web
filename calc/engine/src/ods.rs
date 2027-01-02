@@ -4492,6 +4492,7 @@ pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let charts = inserted_charts(wb)?;
     let content = apply_chart_frames(content, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
+    let content = apply_picture_tones(content,"",wb)?;
     let content = apply_tab_styles(content,"",wb,true)?;
     let content = insert_local_databases(content,wb)?;
     let content = insert_captures(content,wb)?;
@@ -4825,6 +4826,103 @@ fn inserted_charts(wb: &Workbook) -> Result<Vec<ChartPart>, String> {
 
 // Change only the outer frame geometry. The linked object, chart contents
 // and range notifications remain byte-for-byte intact.
+/// Isolate the changed picture from every other use of its original style.
+/// Only replace the requested graphic properties. Keep the rest of the
+/// template including parent, border, wrap, shadow and accessibility data.
+fn apply_picture_tones(content:String,styles:&str,wb:&Workbook)->Result<String,String>{
+    if wb.picture_tones.is_empty(){return Ok(content);}
+    let templates=style_templates(&[styles,&content],"graphic")?;
+    let mut rd=Reader::new(&content);
+    let mut output=String::with_capacity(content.len());
+    let mut added=String::new();
+    let mut found=std::collections::BTreeSet::new();
+    let mut copied=0;
+    let mut number=0;
+    let keys=["draw:luminance","draw:contrast","draw:red","draw:green","draw:blue","draw:gamma"];
+    loop {
+        let start=rd.pos();
+        let Some(ev)=rd.next()? else {break};
+        let Ev::Start{name:"draw:frame",attrs,empty:false}=ev else {continue};
+        let end=rd.pos();
+        let mut member=None;
+        loop {
+            match rd.next()? {
+                Some(Ev::Start{name,attrs,empty})=>{
+                    if name=="draw:image" {
+                        if let Some(href)=xml::attr(attrs,"xlink:href"){
+                            let path=href.strip_prefix("./").unwrap_or(&href);
+                            if wb.picture_tones.contains_key(path){member=Some(path.to_string());}
+                        }
+                    }
+                    if !empty {rd.skip()?;}
+                }
+                Some(Ev::End{name:"draw:frame"})=>break,
+                None=>return Err("Incomplete picture frame.".into()),
+                _=>{}
+            }
+        }
+        let Some(path)=member else {continue};
+        if !found.insert(path.clone()){return Err("Picture appears in several frames.".into());}
+        let values=wb.picture_tones[&path];
+        let name=loop {
+            number+=1;
+            let n=format!("HartPictureTone{number}");
+            if !templates.contains_key(&n){break n;}
+        };
+        let (style,body)=match xml::attr(attrs,"draw:style-name") {
+            Some(n) if !n.is_empty()=>*templates.get(n.as_ref()).ok_or("Missing original picture style. Undo the adjustment.")?,
+            _=>("",""),
+        };
+        start_tag("style:style",style,&|k|matches!(k,"style:name"|"style:display-name"|"style:family"|"xmlns:style"|"xmlns:draw"),&mut added);
+        added.push_str(r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" style:family="graphic""#);
+        attr("style:name",&name,&mut added);
+        added.push('>');
+        let mut props=Reader::new(body);
+        let mut original="";
+        let mut from=0;
+        let mut to=0;
+        loop {
+            let pos=props.pos();
+            let Some(ev)=props.next()? else {break};
+            if let Ev::Start{name:"style:graphic-properties",attrs,empty}=ev {
+                from=pos;to=props.pos();original=attrs;
+                if !empty {
+                    props.skip()?;
+                    if !element_body(body,to,props.pos(),false).trim().is_empty() {
+                        return Err("Nested picture properties cannot be edited safely.".into());
+                    }
+                    to=props.pos();
+                }
+                break;
+            }
+        }
+        added.push_str(&body[..from]);
+        start_tag("style:graphic-properties",original,&|k|keys.contains(&k),&mut added);
+        for (k,v) in keys.iter().zip(values){attr(k,&format!("{v}%"),&mut added);}
+        added.push_str("/>");
+        added.push_str(&body[to..]);
+        added.push_str("</style:style>");
+        output.push_str(&content[copied..start]);
+        start_tag("draw:frame",attrs,&|k|k=="draw:style-name",&mut output);
+        attr("draw:style-name",&name,&mut output);
+        output.push('>');
+        copied=end;
+    }
+    if found.len()!=wb.picture_tones.len(){return Err("Could not locate an adjusted picture. Undo its adjustment.".into());}
+    output.push_str(&content[copied..]);
+    if let Some(end)=output.find("</office:automatic-styles>"){
+        output.insert_str(end,&added);
+    } else {
+        let block=format!("<office:automatic-styles>{added}</office:automatic-styles>");
+        if let Some(start)=output.find("<office:automatic-styles/>"){
+            output.replace_range(start..start+"<office:automatic-styles/>".len(),&block);
+        } else if let Some(start)=output.find("<office:body"){
+            output.insert_str(start,&block);
+        } else {return Err("Cannot add the picture style.".into());}
+    }
+    Ok(output)
+}
+
 fn place_frames(xml:String,wb:&Workbook) -> Result<String,String> {
     if wb.frame_edits.is_empty() {return Ok(xml);}
     let mut out=String::with_capacity(xml.len());
@@ -10156,6 +10254,7 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
     let content = update_chart_notifications(content, wb, original)?;
     let content = apply_chart_frames(content, &charts)?;
     let content = place_frames(content,wb)?;
+    let content = apply_picture_tones(content,styles,wb)?;
     let named = named_formats(wb);
     if !named.is_empty() && !styles.contains("</office:styles>") && !styles.contains("<office:styles/>") {
         return Err("This file lacks a writable named style section for conditional formatting.".into());

@@ -1321,6 +1321,7 @@ enum Step {
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
     Raster { path:String, previous:Option<Rc<[u8]>> },
+    PictureTone { path:String, previous:Option<[i32;6]> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { decisions: Vec<(usize, Option<bool>)>, changes: Vec<Change> },
     ChangeComment { index: usize, before: Option<String> },
@@ -1690,6 +1691,7 @@ pub struct Workbook {
     pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
     pub pictures: BTreeMap<u64,Picture>,
     pub(crate) raster_edits: BTreeMap<String,Rc<[u8]>>,
+    pub(crate) picture_tones: BTreeMap<String,[i32;6]>,
     pub frame_edits: BTreeMap<(u16,String),[u32;4]>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub column_visibility: FxMap<(u16,u32),bool>,
@@ -1852,6 +1854,7 @@ impl Workbook {
             extra_print_areas: BTreeMap::new(),
             pictures: BTreeMap::new(),
             raster_edits: BTreeMap::new(),
+            picture_tones: BTreeMap::new(),
             frame_edits: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
             column_visibility: FxMap::default(),
@@ -5716,6 +5719,26 @@ impl Workbook {
         Ok(0)
     }
 
+    /// Keep a frame's colour settings independent of the bitmap.
+    pub fn set_picture_tone(&mut self,sheet:u16,path:&str,values:[i32;6],source:Option<&crate::ods::Original>)->Result<usize,String>{
+        self.check_editable(sheet,0,0)?;
+        if !path.starts_with("Pictures/") || path[9..].contains(['/',':','\\','\0']) ||
+            values[..5].iter().any(|v|!(-100..=100).contains(v)) || !(10..=1000).contains(&values[5]) {
+            return Err("Check the image name, colour percentages and gamma.".into());
+        }
+        if let Some((&key,_))=self.pictures.iter().find(|(_,p)|p.path==path) {
+            if key>>32!=sheet as u64 {return Err("The picture is on another sheet.".into());}
+        } else {
+            crate::ods::unique_picture(source.ok_or("No such picture.")?,sheet,path)?;
+        }
+        if self.picture_tones.get(path)==Some(&values){return Ok(0);}
+        let previous=self.picture_tones.insert(path.to_string(),values);
+        self.undo.push(Step::PictureTone{path:path.to_string(),previous});
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
+        self.redo.clear();
+        Ok(0)
+    }
+
     pub fn replace_picture(&mut self,sheet:u16,path:&str,bytes:&[u8],source:Option<&crate::ods::Original>)->Result<usize,String> {
         self.check_editable(sheet,0,0)?;
         if !path.starts_with("Pictures/") || path[9..].contains(['/',':','\\','\0']) || bytes.len()>8<<20 {
@@ -6218,6 +6241,13 @@ impl Workbook {
                     None=>self.pictures.remove(&key),
                 };
                 (Step::Picture {key,previous:current},0)
+            }
+            Step::PictureTone {path,previous} => {
+                let current=match previous {
+                    Some(values)=>self.picture_tones.insert(path.clone(),values),
+                    None=>self.picture_tones.remove(&path),
+                };
+                (Step::PictureTone{path,previous:current},0)
             }
             Step::Raster {path,previous} => {
                 let current=match previous {

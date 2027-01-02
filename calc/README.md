@@ -1431,6 +1431,19 @@ previews of other objects, external links and protected sheets are outside
 this workflow. Use static pictures up to 8 MiB, eight million pixels
 and 8,192 pixels per side. The edited file must still fit within 8 MiB.
 
+### Picture colours
+
+In **Edit image**, choose **Adjust colours**. Change brightness,
+contrast and the red, green and blue channels from −100% to 100%.
+Gamma ranges from 10% to 1,000%. Use **Reset colours** to return
+these controls to their neutral values. The preview is approximate.
+
+Apply stores the six settings in a separate ODS graphic style. The
+image file stays unchanged, including JPEG data. Reopen to change the
+settings again. Undo reverses them as a group. Use a single embedded
+picture per frame. Shared package images and nested frames are outside
+this editing path.
+
 ### Solarization
 
 Choose **Solarization** in Edit image. Set a threshold from 0 to 100

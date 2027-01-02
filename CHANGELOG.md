@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Picture colours](calc/README.md#picture-colours) keep the original file and save six adjustable ODS settings.
 - [Picture relief](calc/README.md#picture-relief) with a choice of light direction.
 - [Picture contours](calc/README.md#picture-contours) with adjustable sensitivity and polarity.
 - [Remove isolated picture noise](calc/README.md#remove-noise) while keeping strong boundaries.
