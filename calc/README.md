@@ -291,6 +291,11 @@ The copy uses the first font family. The reader may substitute a font
 that is missing on the destination device.
 Accounting underlines and different formatting within one cell are omitted.
 
+Horizontal and vertical alignment, wrap and shrink-to-fit settings
+also transfer. Excel supports up to 90° of rotation in either direction.
+An angle such as 330° becomes −30°. Text at angles strictly between
+90° and 270° is exported without rotation.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

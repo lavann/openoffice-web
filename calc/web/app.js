@@ -6116,13 +6116,20 @@
     const ink=/^#[0-9a-f]{6}$/i.test(style.foreground)?parseInt(style.foreground.slice(1),16):null;
     const face=style.family?JSON.parse('['+style.family+']')[0]:'';
     const font=face || style.size || flags || ink!==null;
-    if(!font && fill===null)return null;
+    const x=({left:1,center:2,right:3,justify:4})[style.align]||0;
+    const y=({top:1,middle:2,bottom:3})[style.vertical]||0;
+    const flow=Number(!!style.wrap)+2*Number(!!style.shrinkToFit);
+    const degrees=(Math.round(style.rotation||0)%360+360)%360;
+    const angle=degrees<=90?degrees:degrees>=270?450-degrees:0;
+    const aligned=x||y||flow||angle;
+    if(!font && fill===null && !aligned)return null;
     let result='F,'+(fill??0xffffffff);
     if(font) {
       const points=Math.round((style.size || 11*96/72)*75);
       if(/[\x00-\x1f]/.test(face))throw new Error('Unsupported characters in this font name.');
       result+='\n'+['G',points,flags,ink??0xffffffff,face||'Arial'].join(',');
     }
+    if(aligned)result+='\n'+['A',x,y,flow,angle].join(',');
     return result;
   }
   async function excelCellStyles(lines,version) {

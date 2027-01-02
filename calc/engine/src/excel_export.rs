@@ -85,6 +85,7 @@ struct Layout {
 
 #[derive(Default)]
 struct CellLooks {
+    alignment:Option<[u32;4]>,
     fill:u32,
     font:u32,
 }
@@ -106,7 +107,16 @@ impl ExcelStyles {
         let index=self.formats.len()+5;
         if index>=64000{return Err("Too many different Excel cell formats.".into());}
         let number=[0,14,21,22,10][base];
-        write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1" fontId="{}" applyFont="1"/>"#,item.fill,item.font).unwrap();
+        write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1" fontId="{}" applyFont="1""#,item.fill,item.font).unwrap();
+        if let Some([x,y,flags,degrees])=item.alignment {
+            self.xml.push_str(r#" applyAlignment="1"><alignment"#);
+            if x!=0 {write!(self.xml,r#" horizontal="{}""#,["general","left","center","right","justify"][x as usize]).unwrap();}
+            if y!=0 {write!(self.xml,r#" vertical="{}""#,["bottom","top","center","bottom"][y as usize]).unwrap();}
+            if flags&1!=0 {self.xml.push_str(r#" wrapText="1""#);}
+            if flags&2!=0 {self.xml.push_str(r#" shrinkToFit="1""#);}
+            if degrees!=0 {write!(self.xml,r#" textRotation="{degrees}""#).unwrap();}
+            self.xml.push_str("/></xf>");
+        } else {self.xml.push_str("/>");}
         self.formats.insert((base,id),index);
         Ok(index)
     }
@@ -179,6 +189,10 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
         }
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("A",&[x,y,flags,angle]) if x<=4 && y<=3 && flags<=3 && angle<=180=>{
+                let item=styles.looks.last_mut().ok_or("Missing Excel cell style.")?;
+                item.alignment=Some([x,y,flags,angle]);
+            }
             ("F",&[u32::MAX]) if styles.looks.len()<64000=>styles.looks.push(CellLooks::default()),
             ("F",&[fill]) if fill<=0xffffff && styles.looks.len()<64000=>{
                 let index=*colours.entry(fill).or_insert_with(||{
@@ -765,6 +779,21 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_text_layout_preserves_justification_and_downward_angles(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"Label").unwrap();
+        let bytes=with_layout(&wb,false,"F,4294967295\nA,4,2,1,120\nX,0,0,0,1,0").unwrap();
+        let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+        let look=copy.imported_appearances[copy.imported_cell_styles[&0]].as_ref().unwrap();
+        let aligned=look.alignment.as_ref().unwrap();
+        assert_eq!(aligned.horizontal,Some("justify"));
+        assert_eq!(aligned.vertical,Some("middle"));
+        assert_eq!(aligned.rotation,Some(330));
+        assert_eq!(aligned.wrap,Some(true));
+        assert!(with_layout(&wb,false,"F,0\nA,1,2,1,181").is_err());
+    }
+
     #[test]
     fn excel_decorations_are_independent_and_reject_conflicting_underline_types(){
         let mut wb=Workbook::new();
