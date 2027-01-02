@@ -5090,6 +5090,30 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
 }
 
 #[test]
+fn picture_mode_and_transparency_are_separate_from_colour_and_image_bytes() {
+    let mut wb=Workbook::new();
+    let path="Pictures/HartImage1.png";
+    let png=b"\x89PNG\r\n\x1a\nfirst";
+    wb.insert_picture(0,0,0,2000,2000,png,&[]).unwrap();
+    for (mode,transparency) in [(4,0),(-1,5),(0,101),(2,-1)] {
+        assert!(wb.set_picture_appearance(0,path,[0,0,0,0,0,100,mode,transparency],None).is_err());
+    }
+    wb.set_picture_appearance(0,path,[0,0,0,0,0,100,1,23],None).unwrap();
+    wb.set_picture_tone(0,path,[5,0,0,0,0,100],None).unwrap();
+    let data=ods::try_save(&wb).unwrap();
+    let z=zip::Zip::open(&data).unwrap();
+    let xml=String::from_utf8(z.read("content.xml",300000).unwrap().unwrap()).unwrap();
+    assert_eq!(z.read(path,100).unwrap().unwrap(),png);
+    assert!(xml.contains("draw:image-opacity=\"77%\"") && xml.contains("draw:color-mode=\"greyscale\""));
+    assert!(xml.contains("draw:luminance=\"5%\""));
+    wb.undo().unwrap();
+    wb.undo().unwrap();
+    let restored=ods::try_save(&wb).unwrap();
+    let z=zip::Zip::open(&restored).unwrap();
+    assert!(!String::from_utf8(z.read("content.xml",300000).unwrap().unwrap()).unwrap().contains("draw:image-opacity"));
+}
+
+#[test]
 fn picture_tones_keep_original_bytes_and_reuse_the_frame_on_reopen() {
     let mut wb=Workbook::new();
     let png=b"\x89PNG\r\n\x1a\nsource";

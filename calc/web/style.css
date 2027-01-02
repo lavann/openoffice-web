@@ -1034,6 +1034,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #pictureForm label { display:block; margin-top:8px; }
 #toneFields:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(108px,1fr)); gap:5px 12px; border:1px solid #c5d5cc; border-radius:8px; margin:10px 0; }
 #toneFields input { min-width:0; padding:5px; font:inherit; font-weight:400; }
+#toneFields #toneMode { width:100%; box-sizing:border-box; }
+#toneFields label:has(#toneMode) { grid-column:1/-1; }
 #toneReset { grid-column:1/-1; justify-self:start; }
 #filterPictureDialog { width:min(540px,93vw); }
 #filterPictureForm label { display:grid; gap:4px; margin:8px 0; min-width:0; font-weight:600; }

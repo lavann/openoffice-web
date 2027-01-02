@@ -4897,8 +4897,14 @@ fn apply_picture_tones(content:String,styles:&str,wb:&Workbook)->Result<String,S
             }
         }
         added.push_str(&body[..from]);
-        start_tag("style:graphic-properties",original,&|k|keys.contains(&k),&mut added);
+        start_tag("style:graphic-properties",original,&|k|keys.contains(&k) ||
+            values[6]>=0 && matches!(k,"draw:color-mode"|"draw:image-opacity"),&mut added);
         for (k,v) in keys.iter().zip(values){attr(k,&format!("{v}%"),&mut added);}
+        if values[6]>=0 {
+            let mode=["standard","greyscale","mono","watermark"][values[6] as usize];
+            attr("draw:color-mode",mode,&mut added);
+            attr("draw:image-opacity",&format!("{}%",100-values[7]),&mut added);
+        }
         added.push_str("/>");
         added.push_str(&body[to..]);
         added.push_str("</style:style>");

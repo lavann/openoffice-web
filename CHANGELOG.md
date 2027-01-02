@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Picture mode and transparency](calc/README.md#picture-mode-and-transparency) stay adjustable after reopening.
 - [Picture colours](calc/README.md#picture-colours) keep the original file and save six adjustable ODS settings.
 - [Picture relief](calc/README.md#picture-relief) with a choice of light direction.
 - [Picture contours](calc/README.md#picture-contours) with adjustable sensitivity and polarity.

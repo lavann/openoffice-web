@@ -1321,7 +1321,7 @@ enum Step {
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
     Raster { path:String, previous:Option<Rc<[u8]>> },
-    PictureTone { path:String, previous:Option<[i32;6]> },
+    PictureTone { path:String, previous:Option<[i32;8]> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { decisions: Vec<(usize, Option<bool>)>, changes: Vec<Change> },
     ChangeComment { index: usize, before: Option<String> },
@@ -1691,7 +1691,7 @@ pub struct Workbook {
     pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
     pub pictures: BTreeMap<u64,Picture>,
     pub(crate) raster_edits: BTreeMap<String,Rc<[u8]>>,
-    pub(crate) picture_tones: BTreeMap<String,[i32;6]>,
+    pub(crate) picture_tones: BTreeMap<String,[i32;8]>,
     pub frame_edits: BTreeMap<(u16,String),[u32;4]>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub column_visibility: FxMap<(u16,u32),bool>,
@@ -5721,7 +5721,16 @@ impl Workbook {
 
     /// Keep a frame's colour settings independent of the bitmap.
     pub fn set_picture_tone(&mut self,sheet:u16,path:&str,values:[i32;6],source:Option<&crate::ods::Original>)->Result<usize,String>{
+        let mut next=self.picture_tones.get(path).copied().unwrap_or([0,0,0,0,0,100,-1,-1]);
+        next[..6].copy_from_slice(&values);
+        self.set_picture_appearance(sheet,path,next,source)
+    }
+
+    pub fn set_picture_appearance(&mut self,sheet:u16,path:&str,values:[i32;8],source:Option<&crate::ods::Original>)->Result<usize,String>{
         self.check_editable(sheet,0,0)?;
+        if (values[6],values[7])!=(-1,-1) && (!(0..=3).contains(&values[6]) || !(0..=100).contains(&values[7])) {
+            return Err("Check the graphic mode and transparency.".into());
+        }
         if !path.starts_with("Pictures/") || path[9..].contains(['/',':','\\','\0']) ||
             values[..5].iter().any(|v|!(-100..=100).contains(v)) || !(10..=1000).contains(&values[5]) {
             return Err("Check the image name, colour percentages and gamma.".into());
