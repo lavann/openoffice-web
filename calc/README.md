@@ -2097,10 +2097,23 @@ formula replaced by a number. For example, enter 4 in A1 and `=A1*7`
 in A2. Start recording, change A2 to `=A1*8` and then to 20. Reject the
 latest step to recover `=A1*8`. A change in A1 will update A2 again.
 
-This mode does not record paste, fill, formatting or structural edits.
+This mode does not record fill, formatting or structural edits.
 Stop recording to edit a validated cell or enter data across several sheets.
 Matrix formulas and expressions that cannot be parsed are outside this mode.
 Protected or unsupported change histories cannot be extended here.
+
+### Record a text paste
+
+Start recording and paste a block of tab-separated text from outside
+Calc. Each changed cell gets its own review step. A single Undo removes
+the paste and those steps together. Existing pending edits stay linked.
+On filtered sheets select enough visible rows for complete blocks.
+An invalid destination or unreadable formula stops the whole paste.
+
+The limit is 10,000 pasted cells and 10,000 active review records.
+Stop recording for internal copy, cut or Paste Special. If copied text
+matches the last internal copy exactly, Calc treats it as an internal
+copy. The existing validation rules still apply.
 
 ## Review tracked cell changes
 
