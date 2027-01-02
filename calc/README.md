@@ -272,6 +272,13 @@ validation, notes with authors or printed headers and footers. Under
 **Formulas**, choose **Values only** for a snapshot. Expand **Which
 features transfer?** for file limitations.
 
+## Rapid formatting
+
+Use **Ctrl+B**, **Ctrl+I** and **Ctrl+U** in succession to combine bold,
+italic and underline. Each action uses the selection at the time you
+pressed the key. Undo and redo step through the individual changes.
+Save and Excel export wait for queued formatting to finish.
+
 ## Excel cell formatting
 
 Excel copies keep font names, point sizes, bold, italic, single and double
