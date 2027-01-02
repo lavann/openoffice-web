@@ -1035,6 +1035,7 @@
     $('manageTabs').hidden=false;
     $('markInputs').hidden=!!readOnlyFile || !info.sheets[sheet].protected || !info.sheets[sheet].unlocked?.length;
     $('browseInputs').hidden=$('markInputs').hidden;
+    $('viewInputs').hidden=!readOnlyFile || !info.sheets[sheet].protected || !info.sheets[sheet].unlocked?.length;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
@@ -2056,10 +2057,10 @@
 
   // Keep the physical focus on the scrolling grid. Expose just the active
   // cell to assistive technologies, even for a million-row worksheet.
-  $('browseInputs').onclick=async()=>{
+  $('viewInputs').onclick=$('browseInputs').onclick=async()=>{
     const owner=sheet,version=documentVersion;
     await finishEdit();
-    if(owner!==sheet || version!==documentVersion || editing || $('browseInputs').hidden)return;
+    if(owner!==sheet || version!==documentVersion || editing || ($('browseInputs').hidden && $('viewInputs').hidden))return;
     const view=$('inputRanges'),find=$('inputRangeFind'),list=$('inputRangeList');
     const items=[],pageSize=100;
     const nextCol=new Int32Array(MAX_COL);
@@ -2097,7 +2098,8 @@
       $('inputRangeSummary').textContent=list.length?
         'Showing '+int(start+1)+'–'+int(start+list.length)+' of '+int(filtered.length)+' ranges.':'No visible inputs match.';
     };
-    $('inputRangeSheet').textContent=info.sheets[owner].name+' · Hidden rows and columns are skipped.';
+    $('inputRangeSheet').textContent=info.sheets[owner].name+' · Hidden rows and columns are skipped.'+
+      (readOnlyFile?' This workbook is read-only. Choose Edit a copy to fill these inputs.':'');
     find.value='';
     find.oninput=()=>{
       const query=find.value.trim().replaceAll('$','').toUpperCase();
@@ -2112,7 +2114,7 @@
     $('inputRangeForm').onsubmit=e=>{
       e.preventDefault();
       const item=list.selectedIndex<0?null:filtered[Number(list.value)];
-      if(!item || owner!==sheet || version!==documentVersion || cellLocked(item.r,item.c))return;
+      if(!item || owner!==sheet || version!==documentVersion || sheetCellLocked(item.r,item.c))return;
       view.close();select(item.r,item.c,false,true);scroller.focus();
     };
     render();view.showModal();find.focus();

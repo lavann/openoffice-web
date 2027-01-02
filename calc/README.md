@@ -2900,6 +2900,10 @@ and the cell’s own protection separately. An unlocked input stays
 read-only until you choose **Edit a copy**. Locked cells stay protected
 in that copy.
 
+In the read-only toolbar, choose **Inputs** to locate an entry field
+before making a copy. After navigation, **Edit a copy** keeps the same
+cell selected and leaves the original document untouched.
+
 Choose **Mark inputs** on a protected sheet to outline editable cells
 in green. The dashed outlines are a viewing aid. They do not change
 cell formats or appear in printed output. Select the button again to
