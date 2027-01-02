@@ -1322,6 +1322,7 @@ enum Step {
     Picture { key:u64, previous:Option<Picture> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { decisions: Vec<(usize, Option<bool>)>, changes: Vec<Change> },
+    ChangeComment { index: usize, before: Option<String> },
     RecordLink { parent: Option<usize>, prior: Option<usize>, removed: Option<Box<TrackedEdit>> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
     SheetProtection(u16, bool, Option<Vec<Area>>),
@@ -1489,6 +1490,8 @@ pub struct Picture {
 }
 
 pub(crate) struct TrackedEdit {
+    pub comment: Option<String>,
+    pub comment_edit: Option<String>,
     pub appended: bool,
     pub original_cell: Option<Cell>,
     pub preceding: Option<usize>,
@@ -2010,6 +2013,7 @@ impl Workbook {
         let next = self.tracked_edits.len();
         let prior = parent.and_then(|i|self.tracked_edits[i].following.replace(next));
         self.tracked_edits.push(TrackedEdit {
+            comment:Some(String::new()),comment_edit:None,
             id:format!("ct{number}"),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
             previous,original,original_cell,appended:true,accepted:None,preceding:parent,following:None,
         });
@@ -2041,12 +2045,31 @@ impl Workbook {
         let number=self.next_review_number(author,stamp)?;
         let next=self.tracked_edits.len();
         let item=TrackedEdit { preceding:Some(index), following:None, appended:true,
+            comment:Some(String::new()),comment_edit:None,
             id:format!("ct{number}"),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
             previous:parent.original_cell.clone(),original,original_cell,accepted:None };
         self.last_change_id=number;
         let prior=self.tracked_edits[index].following.replace(next);
         self.tracked_edits.push(item);
         self.undo.push(Step::RecordLink{parent:Some(index),prior,removed:None});
+        self.redo.clear();
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
+        Ok(0)
+    }
+
+    pub fn set_change_comment(&mut self, index:usize, text:&str) -> Result<usize,String> {
+        let record=self.tracked_edits.get(index).ok_or("No such pending change.")?;
+        self.check_editable(record.sheet,record.row,record.col)?;
+        if !self.reviewable(record) || record.comment.is_none() {
+            return Err("This change cannot take a comment.".into());
+        }
+        if text.chars().count()>4096 || text.chars().any(|c|c.is_control() && !matches!(c,'\n'|'\t')) {
+            return Err("Use up to 4,096 characters without control codes.".into());
+        }
+        if record.comment_edit.as_deref().or(record.comment.as_deref())==Some(text) {return Ok(0);}
+        let next=(record.comment.as_deref()!=Some(text)).then(||text.to_string());
+        let before=std::mem::replace(&mut self.tracked_edits[index].comment_edit,next);
+        self.undo.push(Step::ChangeComment{index,before});
         self.redo.clear();
         if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         Ok(0)
@@ -6016,6 +6039,10 @@ impl Workbook {
                     self.tracked_edits.pop().map(Box::new)
                 };
                 (Step::RecordLink{parent,prior,removed:inverse},0)
+            }
+            Step::ChangeComment { index, before } => {
+                let old=std::mem::replace(&mut self.tracked_edits[index].comment_edit,before);
+                (Step::ChangeComment{index,before:old},0)
             }
             Step::Review { mut decisions, changes } => {
                 for (index, before) in &mut decisions {

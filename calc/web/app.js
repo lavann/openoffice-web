@@ -9910,6 +9910,7 @@
   function lockReviewFilters(busy) {
     for (const id of ['reviewFind','reviewInRange','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
     $('reviewLocate').disabled = busy || !visibleChanges.length;
+    $('changeComment').disabled = busy;
   }
   function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
@@ -9923,7 +9924,7 @@
     const start = $('reviewFrom').value, end = $('reviewThrough').value;
     const invalid = !$('reviewFrom').validity.valid || !$('reviewThrough').validity.valid;
     const reversed = start && end && start > end;
-    visibleChanges = records.filter(([,s,r,c,author,date]) => {
+    visibleChanges = records.filter(([,s,r,c,author,date,,,,,comment]) => {
       if (invalid || reversed) return false;
       if (start || end) {
         // Use the civil date in the change record, independent of this browser's time zone.
@@ -9934,7 +9935,7 @@
       if (area && (s!==area.sheet || r<area.r1 || r>area.r2 || c<area.c1 || c>area.c2)) return false;
       if (!terms.length) return true;
       const address = colName(c) + (r+1);
-      const text = [info.sheets[s].name,address,author.trim() || 'Unknown author',date.replace('T',' ')].join(' ').toLowerCase();
+      const text = [info.sheets[s].name,address,author.trim() || 'Unknown author',date.replace('T',' '),comment || ''].join(' ').toLowerCase();
       return terms.every(term => text.includes(term));
     });
     reviewChoice.replaceChildren(...visibleChanges.map(([id,s,r,c]) =>
@@ -9949,6 +9950,7 @@
     $('reviewValues').hidden = empty;
     if (empty) {
       $('reviewBefore').textContent = $('reviewAfter').textContent = '';
+      $('changeNote').hidden = $('changeComment').hidden = true;
       $('reviewStatus').textContent = $('reviewDetails').textContent = '';
       $('reviewLater').hidden = $('reviewRecord').disabled = true;
       $('reviewReject').disabled = $('reviewAccept').disabled = true;
@@ -9968,20 +9970,24 @@
   };
   reviewDialog.addEventListener('close',()=>{visibleChanges=[];});
   reviewChoice.onchange = () => {
-    const [,s,,,author,date,previous,current,linked,later] = visibleChanges[reviewChoice.selectedIndex];
+    const [,s,,,author,date,previous,current,linked,later,comment] = visibleChanges[reviewChoice.selectedIndex];
     $('reviewBefore').textContent = previous || '(blank)';
     $('reviewAfter').textContent = current || '(blank)';
     $('reviewDetails').textContent = [author.trim() || 'Unknown author', date.replace('T', ' ')].filter(Boolean).join(' · ');
     const locked = info.sheets[s].protected || !!readOnlyFile;
-    $('reviewLater').hidden = later === undefined || locked;
+    $('changeNote').hidden = !comment;
+    $('changeNote').textContent = comment || '';
+    $('changeComment').hidden = locked || comment===undefined;
+    $('changeComment').textContent = comment ? 'Edit comment…' : 'Add comment…';
+    $('reviewLater').hidden = later == null || locked;
     $('reviewLaterValue').textContent = later || '(blank)';
     $('reviewRecord').disabled = $('reviewLater').hidden;
-    $('reviewAccept').disabled = $('reviewReject').disabled = locked || later !== undefined;
+    $('reviewAccept').disabled = $('reviewReject').disabled = locked || later != null;
     $('reviewAccept').textContent = linked ? 'Accept chain' : 'Accept';
     $('reviewReject').textContent = linked ? 'Reject latest' : 'Reject';
     $('reviewStatus').textContent = readOnlyFile ? 'Read-only. Edit a copy to accept or reject changes.' :
       locked ? 'Changes cannot be made in this view.' :
-      later !== undefined ? 'Record your replacement as another step, or close this window and undo it before reviewing.' :
+      later != null ? 'Record your replacement as another step, or close this window and undo it before reviewing.' :
       linked ? 'Accept all pending edits to this cell, or reject only the latest to review the previous step.' :
       'Accept keeps the current value. Reject restores the previous value.';
   };
@@ -9997,6 +10003,28 @@
     lockReviewFilters(false);
     listChanges();
     reviewDialog.showModal();
+  };
+  $('changeComment').onclick=()=>{
+    const item=visibleChanges[reviewChoice.selectedIndex];
+    if (readOnlyFile || !item || item[10]===undefined || info.sheets[item[1]].protected) return;
+    $('changeCommentTitle').textContent='Comment on '+info.sheets[item[1]].name+' · '+colName(item[3])+(item[2]+1);
+    $('changeCommentInput').value=item[10];
+    $('changeCommentError').textContent='';
+    $('changeCommentDialog').showModal();
+  };
+  $('changeCommentCancel').onclick=()=>$('changeCommentDialog').close();
+  $('changeCommentForm').onsubmit=async event=>{
+    event.preventDefault();
+    const index=reviewChoice.selectedIndex, item=visibleChanges[index];
+    if (readOnlyFile || !item || $('changeCommentApply').disabled) return;
+    $('changeCommentApply').disabled=true;
+    try {
+      const payload=enc.encode($('changeCommentInput').value);
+      const result=await run('Updated review comment',()=>send('wb_change_comment',payload,item[0]));
+      if (result<0) { $('changeCommentError').textContent=msg.textContent; return; }
+      $('changeCommentDialog').close();
+      if (reviewDialog.open) listChanges(index,item);
+    } finally { $('changeCommentApply').disabled=false; }
   };
   $('reviewRecord').onclick = async () => {
     if (readOnlyFile || $('reviewRecord').disabled) return;

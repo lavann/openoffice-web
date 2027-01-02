@@ -297,6 +297,7 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                 }
                 let mut author=String::new();
                 let mut date=String::new();
+                let mut comment=None;
                 let mut at=None;
                 let mut previous=None;
                 let mut value_seen=false;
@@ -310,6 +311,14 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                             let (Some(sheet),Some(row),Some(col))=(pos("table:table"),pos("table:row"),pos("table:column")) else{return Ok(())};
                             if at.is_some() || sheet as usize>=wb.sheets.len() || row>=MAX_ROW || col>=MAX_COL {return Ok(());}
                             at=Some((sheet as u16,row,col));
+                        }
+                        Ev::Start{name:"office:change-info",empty,..}=>{
+                            if comment.is_some(){return Ok(());}
+                            // Only text paragraphs form the comment. Keep the main
+                            // cursor in place to read the author and date separately.
+                            comment=Some(if empty {String::new()} else {
+                                read_cell_text(&mut Reader::new(&xml_text[reader.pos()..]))?
+                            });
                         }
                         Ev::Start{name:name @ ("dc:creator"|"dc:date"),empty:false,..}=>{
                             let value=match reader.next()? {Some(Ev::Text(text))=>xml::unescape(text).to_string(),_=>String::new()};
@@ -359,6 +368,7 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                     _ => return Ok(()),
                 }
                 records.push(crate::workbook::TrackedEdit {preceding,following:None,id:id.into_owned(),sheet,row,col,author,date,previous,
+                    comment,comment_edit:None,
                     appended:false,original_cell:wb.cell(sheet,row,col).cloned(),
                     original:wb.input_text(sheet,row,col),accepted:None});
             }
@@ -387,7 +397,9 @@ fn append_review_step(wb:&Workbook,edit:&crate::workbook::TrackedEdit,out:&mut S
     xml::escape(&edit.author,out);
     out.push_str("</dc:creator><dc:date>");
     xml::escape(&edit.date,out);
-    out.push_str("</dc:date></office:change-info><table:previous");
+    out.push_str("</dc:date>");
+    if let Some(text)=edit.comment_edit.as_ref().filter(|t|!t.is_empty()) {write_text(text,out);}
+    out.push_str("</office:change-info><table:previous");
     if let Some(i)=edit.preceding {
         let parent=wb.tracked_edits.get(i).ok_or("Missing earlier change.")?;
         attr("table:id",&parent.id,out);
@@ -412,7 +424,10 @@ fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
     check_pending_values(wb)?;
     let decisions:HashMap<_,_>=wb.tracked_edits.iter().filter(|e|!e.appended).filter_map(|e|e.accepted.map(|a|(e.id.as_str(),a))).collect();
     let mut added=wb.tracked_edits.iter().filter(|e|e.appended).peekable();
-    if decisions.is_empty() && added.peek().is_none(){return Ok(xml);}
+    let mut comments:HashMap<_,_>=wb.tracked_edits.iter().filter(|e|!e.appended)
+        .filter_map(|e|e.comment_edit.as_deref().map(|t|(e.id.as_str(),t))).collect();
+    if decisions.is_empty() && comments.is_empty() && added.peek().is_none(){return Ok(xml);}
+    let mut comment=None;
     let existing=xml.contains("<table:tracked-changes");
     let mut output=String::new();
     let mut reader=Reader::new(&xml);
@@ -440,6 +455,7 @@ fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
             }
             Some(Ev::Start{name:"table:cell-content-change",attrs,empty:false})=>{
                 let id=xml::attr(attrs,"table:id").unwrap_or_default();
+                comment=comments.remove(id.as_ref());
                 if let Some(&accept)=decisions.get(id.as_ref()) {
                     output.push_str(&xml[copied..pos]);
                     start_tag("table:cell-content-change",attrs,&|k|k=="table:acceptance-state",&mut output);
@@ -448,6 +464,41 @@ fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
                     copied=reader.pos();
                     updated+=1;
                 }
+            }
+            Some(Ev::Start{name:"office:change-info",attrs,empty}) if comment.is_some()=>{
+                let value=comment.take().unwrap();
+                if empty {
+                    output.push_str(&xml[copied..pos]);
+                    start_tag("office:change-info",attrs,&|_|false,&mut output);
+                    output.push('>');
+                    if !value.is_empty(){write_text(value,&mut output);}
+                    output.push_str("</office:change-info>");
+                    copied=reader.pos();
+                } else {
+                    // Preserve creator, timestamp and unrelated metadata verbatim.
+                    loop {
+                        let at=reader.pos();
+                        match reader.next()? {
+                            Some(Ev::Start{name:"text:p"|"text:h",empty,..})=>{
+                                output.push_str(&xml[copied..at]);
+                                if !empty {reader.skip()?;}
+                                copied=reader.pos();
+                            }
+                            Some(Ev::Start{empty:false,..})=>reader.skip()?,
+                            Some(Ev::End{name:"office:change-info"})=>{
+                                output.push_str(&xml[copied..at]);
+                                if !value.is_empty(){write_text(value,&mut output);}
+                                copied=at;
+                                break;
+                            }
+                            None=>return Err("Incomplete change details.".into()),
+                            _=>{}
+                        }
+                    }
+                }
+            }
+            Some(Ev::End{name:"table:cell-content-change"}) if comment.is_some()=>{
+                return Err("Missing change details.".into());
             }
             Some(Ev::End{name:"table:tracked-changes"})=>{
                 output.push_str(&xml[copied..pos]);
@@ -459,7 +510,7 @@ fn save_review(xml:String, wb:&Workbook)->Result<String,String>{
             _=>{}
         }
     }
-    if updated!=decisions.len() || added.peek().is_some(){return Err("Cannot match the tracked changes to their source records.".into());}
+    if updated!=decisions.len() || added.peek().is_some() || !comments.is_empty(){return Err("Cannot match the tracked changes to their source records.".into());}
     output.push_str(&xml[copied..]);
     Ok(output)
 }

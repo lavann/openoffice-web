@@ -635,6 +635,8 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #areaChoice, #areaFile { max-width: 100%; display: block; margin-top: 5px; }
 #areaForm footer { flex-wrap: wrap; }
 #reviewChoice { max-width: 100%; }
+#changeNote { padding: 9px 12px; background: #f7f5e9; border-left: 3px solid #af8d3d; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10em; overflow: auto; }
+#changeCommentInput { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; font: inherit; resize: vertical; }
 #reviewDetails { color: #446459; overflow-wrap: anywhere; }
 #reviewValues:not([hidden]) { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; padding: 12px; background: #f3f7f5; }
 #reviewDialog > label, #reviewDates label { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; }

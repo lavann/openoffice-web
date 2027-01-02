@@ -5262,6 +5262,39 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
 }
 
 #[test]
+fn review_comments_follow_their_own_record_and_survive_decisions() {
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","4");
+    wb.record_value(0,0,0,"8","Witness","2027-01-02T03:00:00").unwrap();
+    wb.set_change_comment(0,"Tax & cost\nSecond line").unwrap();
+    let first=ods::try_save(&wb).unwrap();
+    let content=|bytes:&[u8]|{
+        let z=zip::Zip::open(bytes).unwrap();
+        String::from_utf8(z.read("content.xml",1<<20).unwrap().unwrap()).unwrap()
+    };
+    assert!(content(&first).contains("Tax &amp; cost"));
+    let original=ods::Original{package:first,sheets:1};
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    assert!(wb.set_change_comment(0,&"x".repeat(4097)).is_err());
+    wb.set_change_comment(0,"Keep <this>").unwrap();
+    wb.undo().unwrap();
+    let restored=content(&ods::save_patched(&mut wb,&original).unwrap());
+    assert!(restored.contains("Second line"));
+    wb.redo().unwrap();
+    wb.review_edit(0,false).unwrap();
+    assert_eq!(show(&wb,"A1"),"4");
+    assert!(wb.set_change_comment(0,"Too late").is_err());
+    let saved=content(&ods::save_patched(&mut wb,&original).unwrap());
+    assert!(saved.contains("Keep &lt;this&gt;") && !saved.contains("Second line"));
+    assert!(saved.contains("Witness") && saved.contains("2027-01-02T03:00:00"));
+    wb.undo().unwrap();
+    wb.set_change_comment(0,"").unwrap();
+    let cleared=content(&ods::save_patched(&mut wb,&original).unwrap());
+    assert!(!cleared.contains("Keep &lt;this") && !cleared.contains("Second line"));
+    assert!(cleared.contains("Witness"));
+}
+
+#[test]
 fn record_value_history_is_atomic_and_survives_new_and_existing_ods() {
     let mut wb = Workbook::new();
     let stamp="2027-01-02T02:00:00";

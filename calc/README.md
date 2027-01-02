@@ -2147,6 +2147,19 @@ The same cell stays selected in Changes to show the earlier step from 1 to 8.
 Protected histories, ambiguous links, earlier formulas and structural
 changes are outside this editor.
 
+### Review comments
+
+In **Review → Changes**, choose a pending edit, then **Add comment**
+or **Edit comment**. Apply stores the text on that specific change.
+It leaves the cell value and any ordinary cell note alone. Apply an empty
+comment to remove it. Undo or redo a comment separately from accepting
+or rejecting the edit.
+
+**Find changes** also matches comment text. Comments are visible in
+read-only review. Editing a comment replaces its paragraphs with plain
+text, up to 4,096 characters. Original formatting is retained for comments
+you leave alone. Protected or incomplete histories cannot be annotated here.
+
 ### Record the next change
 
 If a pending edit changed 1 to 8 and you enter 9, open **Review → Changes**

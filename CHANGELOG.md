@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Add, edit, clear and search review comments](calc/README.md#review-comments) on pending cell changes.
 - [Record cell entries](calc/README.md#record-cell-entries) for review in new or existing workbooks. Undo and redo each value with its change record and reopen the history from ODS.
 - [Paste queries into read-only search boxes](calc/README.md#open-read-only) while keeping worksheet paste disabled.
 - [Inspect pending changes in read-only workbooks](calc/README.md#open-read-only) without changing their review status.

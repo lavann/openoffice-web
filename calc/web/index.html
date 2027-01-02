@@ -1248,7 +1248,7 @@
 </dialog>
 <dialog class="author" id="reviewDialog" aria-labelledby="reviewTitle">
   <h2 id="reviewTitle">Review cell changes</h2>
-  <label>Find changes <input id="reviewFind" type="search" placeholder="Sheet, cell, author or date" maxlength="140" autocomplete="off"></label>
+  <label>Find changes <input id="reviewFind" type="search" placeholder="Cell, sheet, author, date or comment" maxlength="140" autocomplete="off"></label>
   <label><input id="reviewInRange" type="checkbox"> <span id="reviewScopeLabel">Selected cells only</span></label>
   <div id="reviewDates">
     <label>From <input id="reviewFrom" type="date" min="0001-01-01" max="9999-12-31"></label>
@@ -1258,6 +1258,8 @@
   <p id="reviewCount" role="status"></p>
   <label>Pending change <select id="reviewChoice"></select></label>
   <p id="reviewDetails"></p>
+  <p id="changeNote" hidden></p>
+  <button type="button" id="changeComment" hidden>Comment…</button>
   <dl id="reviewValues"><dt>Previous value</dt><dd id="reviewBefore"></dd>
     <dt>Current value</dt><dd id="reviewAfter"></dd></dl>
   <div id="reviewLater" hidden>
@@ -1270,6 +1272,16 @@
     <button type="button" id="reviewLocate">Show cell</button>
     <button type="button" id="reviewReject">Reject</button>
     <button type="button" id="reviewAccept" class="primary">Accept</button></footer>
+</dialog>
+<dialog class="author" id="changeCommentDialog" aria-labelledby="changeCommentTitle">
+  <form id="changeCommentForm">
+    <h2 id="changeCommentTitle">Comment on change</h2>
+    <label>Comment <textarea id="changeCommentInput" rows="4" maxlength="4096" autofocus></textarea></label>
+    <p>This replaces the review comment with plain text. Leave it empty to remove the comment.</p>
+    <p id="changeCommentError" role="status"></p>
+    <footer><button type="button" id="changeCommentCancel">Cancel</button>
+      <button type="submit" id="changeCommentApply" class="primary">Apply</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="captureDialog" aria-labelledby="captureTitle">
   <form id="captureForm">

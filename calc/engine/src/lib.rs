@@ -724,6 +724,12 @@ pub extern "C" fn wb_info() {
                 if current!=change.original {
                     s.push(',');
                     json_string(&current,&mut s);
+                } else {
+                    s.push_str(",null");
+                }
+                if let Some(note)=change.comment_edit.as_deref().or(change.comment.as_deref()) {
+                    s.push(',');
+                    json_string(note,&mut s);
                 }
                 s.push(']');
             }
@@ -2803,6 +2809,13 @@ pub unsafe extern "C" fn wb_refresh_link(sheet:u32,r:u32,c:u32,height:u32,width:
 #[no_mangle]
 pub extern "C" fn wb_review(index:u32,accept:u32)->i32 {
     count_or_error(WB.with(|wb|wb.borrow_mut().review_edit(index as usize,accept!=0)))
+}
+
+/// # Safety
+/// The caller supplies a readable UTF-8 comment.
+#[no_mangle]
+pub unsafe extern "C" fn wb_change_comment(index:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|wb|wb.borrow_mut().set_change_comment(index as usize,input(ptr,len))))
 }
 
 /// # Safety
