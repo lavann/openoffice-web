@@ -294,6 +294,7 @@ fn cell_alignment(reader: &mut Reader<'_>, empty: bool) -> Result<Option<Importe
                         Some("left") => Some("start"),
                         Some("center") => Some("center"),
                         Some("right") => Some("end"),
+                        Some("justify") => Some("justify"),
                         _ => None,
                     };
                     alignment.vertical = match xml::attr(attrs, "vertical").as_deref() {

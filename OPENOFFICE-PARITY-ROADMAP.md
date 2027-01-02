@@ -25,10 +25,16 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Apply quick formatting commands in sequence without losing earlier changes. | [Rapid formatting](calc/README.md#rapid-formatting) |
-| Calc | Preserve single and double underlining and strikeout in both Excel and ODS. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
-| Calc | Keep font families, sizes, bold, italic and text colours in an Excel copy. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
-| Calc | Keep solid background colours on populated cells in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
+| Calc | Keep cell alignment, wrapping, shrink-to-fit and supported rotation angles in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
+
+### 2 January 2027 · Excel cell styles and rapid formatting
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Apply quick formatting commands in sequence without losing earlier changes. | [#647](https://github.com/lavann/openoffice-web/pull/647) |
+| Calc | Preserve single and double underlining and strikeout in both Excel and ODS. | [#646](https://github.com/lavann/openoffice-web/pull/646) |
+| Calc | Keep font families, sizes, bold, italic and text colours in an Excel copy. | [#645](https://github.com/lavann/openoffice-web/pull/645) |
+| Calc | Keep solid background colours on populated cells in Excel copies. | [#644](https://github.com/lavann/openoffice-web/pull/644) |
 
 ### 2 January 2027 · Excel export choices
 
