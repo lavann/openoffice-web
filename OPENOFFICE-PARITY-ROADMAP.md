@@ -21,6 +21,12 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Get a warning before an ODS save would overwrite an independent pending cell change. Undo the later edit, resolve the change and save again. | [Review tracked cell changes](calc/README.md#review-tracked-cell-changes) |
+
 ### 1 January 2027 · Worksheet view and offline help
 
 | App | What you can do | PR |
@@ -101,9 +107,9 @@ comparison. See the [Apache OpenOffice product description](https://www.openoffi
 
 ### Open Calc issue · Repeated edits to a tracked cell
 
-Calc can save the correct result while losing an intermediate change.
-Until linked edits are supported, [keep the original workbook and avoid
-editing a cell with a pending change](calc/README.md#review-tracked-cell-changes).
+Calc cannot yet record a second edit linked to an existing tracked change.
+[Resolve pending edits first](calc/README.md#review-tracked-cell-changes)
+or use OpenOffice to keep both steps.
 
 To verify a fix, record a change from 1 to 8, then edit the same cell to 9.
 Save and reopen the copy in both applications. Check that both changes

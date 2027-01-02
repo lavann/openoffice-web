@@ -5,6 +5,12 @@
 Application changes are grouped by date on the main branch, newest first.
 The [build log](docs/build-log.md) keeps the original prompts, timings and intermediate checks.
 
+## 2027-01-02
+
+### Fixed
+
+- [Protect pending cell changes when saving ODS](calc/README.md#review-tracked-cell-changes). If a later edit would replace the value under review, Calc keeps the workbook open and explains how to save safely.
+
 ## 2027-01-01
 
 ### Added

@@ -5262,6 +5262,40 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
 }
 
 #[test]
+fn pending_review_does_not_absorb_a_later_edit_on_save() {
+    let sheet = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="8"/></table:table-row>"#);
+    let history = r#"<table:tracked-changes><table:cell-content-change table:id="ct1">
+        <table:cell-address table:table="0" table:row="0" table:column="0"/>
+        <table:previous><table:change-track-table-cell office:value-type="float" office:value="1"/></table:previous>
+        </table:cell-content-change></table:tracked-changes>"#;
+    let xml = sheet.replace("<office:spreadsheet>", &format!("<office:spreadsheet>{history}"));
+    let original = ods::Original { package: package(&xml), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    set(&mut wb, "B1", "6");
+    set(&mut wb, "C1", "=A1*5+B1*4");
+    let independent = ods::save_patched(&mut wb, &original).unwrap();
+    assert_eq!(show(&ods::load(&independent).unwrap().wb, "C1"), "64");
+    set(&mut wb, "A1", "9");
+    for template in [false, true] {
+        let result = ods::save_patched_as(&mut wb, &original, template);
+        assert!(matches!(result, Err(ref msg) if msg.contains("pending tracked change")));
+    }
+    assert_eq!(show(&wb, "C1"), "69");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "A1"), "8");
+    assert!(ods::save_patched(&mut wb, &original).is_ok());
+    wb.redo().unwrap();
+    assert!(ods::save_patched(&mut wb, &original).is_err());
+    wb.undo().unwrap();
+    wb.review_edit(0, true).unwrap();
+    set(&mut wb, "A1", "9");
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let mut reopened = ods::load(&saved).unwrap().wb;
+    assert_eq!(show(&reopened, "C1"), "69");
+    assert!(reopened.review_edit(0, false).is_err());
+}
+
+#[test]
 fn tracked_edits_restore_typed_values_and_retain_the_decision() {
     let sheet=sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="9"/></table:table-row>"#);
     let history=r#"<table:tracked-changes><table:cell-content-change table:id="ct1">
