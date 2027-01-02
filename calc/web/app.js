@@ -13674,10 +13674,13 @@
   for (const [button, hidden] of [['hideRows', true], ['showRows', false]]) {
     $(button).addEventListener('click', async () => {
       const { r1, r2 } = box();
+      if (hidden && !visibleRanges(0,r1).length && !visibleRanges(r2+1,MAX_ROW).length)
+        return say('Keep at least one row visible.',true);
       const result = await run(hidden ? 'Hid rows' : 'Showed rows',
         () => call('wb_show_rows', sheet, r1, r2 + 1, Number(hidden)));
       if (hidden && result >= 0) {
-        select(nextVisibleRow(sel.r, 1), sel.c, false, true);
+        const next=nextVisibleRow(sel.r,1);
+        select(rowHeight(next)?next:nextVisibleRow(sel.r,-1),sel.c,false,true);
       }
       scroller.focus();
     });

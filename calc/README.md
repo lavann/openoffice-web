@@ -166,6 +166,14 @@ OpenOffice 4.1.17 showed a hidden first tab in the XLSX comparison,
 even with the second tab selected. It kept a later tab hidden and
 respected the first tab’s visibility in ODS. Choose ODS for that workflow.
 
+## Blank rows below the data
+
+Use the address box to select rows beyond the last populated cell, for
+example **A100:A120**. Choose **Row height**, **Hide rows** or **Show rows**.
+The layout survives saving and reopening. A repeated empty row in the
+ODS file covers the gap without creating placeholder values. Keep at
+least one row visible.
+
 ## Excel row layout
 
 Both Excel download modes preserve explicit row heights and hidden rows,
