@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Narrow pending changes by cell, sheet, author or date before making a review decision. | [Find changes](calc/README.md#review-tracked-cell-changes) |
 | Calc | Keep an intermediate value when you edit a pending change. Record the next step with an optional author and review it after reopening. | [Record the next change](calc/README.md#record-the-next-change) |
 
 ### 2 January 2027 · Linked change review

@@ -9844,19 +9844,42 @@
   };
 
   const reviewDialog = $('reviewDialog'), reviewChoice = $('reviewChoice');
-  function listChanges(preferred = 0) {
+  let visibleChanges = [];
+  function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
-    reviewChoice.replaceChildren(...records.map(([id, s, r, c]) =>
-      new Option(info.sheets[s].name + ' · ' + colName(c) + (r + 1), String(id))));
     if (!records.length) {
+      visibleChanges = [];
       reviewDialog.close();
       return;
     }
-    reviewChoice.selectedIndex = Math.min(preferred, records.length - 1);
+    const terms = $('reviewFind').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    visibleChanges = !terms.length ? records : records.filter(([,s,r,c,author,date]) => {
+      const address = colName(c) + (r+1);
+      const text = [info.sheets[s].name,address,author.trim() || 'Unknown author',date.replace('T',' ')].join(' ').toLowerCase();
+      return terms.every(term => text.includes(term));
+    });
+    reviewChoice.replaceChildren(...visibleChanges.map(([id,s,r,c]) =>
+      new Option(info.sheets[s].name + ' · ' + colName(c) + (r + 1), String(id))));
+    const empty = visibleChanges.length === 0;
+    $('reviewCount').textContent = empty ? 'No matching changes. Clear the search to see all pending cells.' :
+      visibleChanges.length + ' of ' + records.length + ' pending cells';
+    reviewChoice.disabled = empty;
+    $('reviewValues').hidden = empty;
+    if (empty) {
+      $('reviewBefore').textContent = $('reviewAfter').textContent = '';
+      $('reviewStatus').textContent = $('reviewDetails').textContent = '';
+      $('reviewLater').hidden = $('reviewRecord').disabled = true;
+      $('reviewReject').disabled = $('reviewAccept').disabled = true;
+      return;
+    }
+    const retained = keep ? visibleChanges.findIndex(([,s,r,c]) => s===keep[1] && r===keep[2] && c===keep[3]) : -1;
+    reviewChoice.selectedIndex = retained >= 0 ? retained : Math.min(preferred, visibleChanges.length - 1);
     reviewChoice.onchange();
   }
+  $('reviewFind').oninput = () => listChanges(0,visibleChanges[reviewChoice.selectedIndex]);
+  reviewDialog.addEventListener('close',()=>{visibleChanges=[];});
   reviewChoice.onchange = () => {
-    const [,s,,,author,date,previous,current,linked,later] = info.changes[reviewChoice.selectedIndex];
+    const [,s,,,author,date,previous,current,linked,later] = visibleChanges[reviewChoice.selectedIndex];
     $('reviewBefore').textContent = previous || '(blank)';
     $('reviewAfter').textContent = current || '(blank)';
     $('reviewDetails').textContent = [author.trim() || 'Unknown author', date.replace('T', ' ')].filter(Boolean).join(' · ');
@@ -9876,38 +9899,39 @@
     await finishEdit();
     if (!info.changes?.length) return;
     $('reviewAuthor').value = '';
+    $('reviewFind').value = '';
+    $('reviewFind').disabled = false;
     listChanges();
     reviewDialog.showModal();
   };
   $('reviewRecord').onclick = async () => {
     if (readOnlyFile || $('reviewRecord').disabled) return;
     const index=reviewChoice.selectedIndex;
-    const [id,s,r,c]=info.changes[index];
+    const selected=visibleChanges[index];
+    const [id]=selected;
     const now=new Date();
     const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
     const data=enc.encode([$('reviewAuthor').value.trim(),stamp].join('\0'));
-    reviewChoice.disabled=$('reviewRecord').disabled=true;
+    $('reviewFind').disabled=reviewChoice.disabled=$('reviewRecord').disabled=true;
     const result=await run('Recorded next change',()=>send('wb_record_link',data,id));
-    reviewChoice.disabled=false;
+    $('reviewFind').disabled=reviewChoice.disabled=false;
     if (!reviewDialog.open) return;
     if (result < 0) {
       reviewChoice.onchange();
       $('reviewStatus').textContent=msg.textContent;
       return;
     }
-    const next=info.changes?.findIndex(([,sheet,row,col])=>sheet===s && row===r && col===c);
-    listChanges(next>=0 ? next : index);
+    listChanges(index,selected);
   };
   async function decideChange(accept) {
     const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);
-    const [,sheetId,rowId,colId] = info.changes[index];
-    reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
+    const selected = visibleChanges[index];
+    $('reviewFind').disabled = reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
     const result = await run(accept ? 'Accepted cell change' : 'Rejected cell change', () => call('wb_review', id, Number(accept)));
-    reviewChoice.disabled = false;
+    $('reviewFind').disabled = reviewChoice.disabled = false;
     if (!reviewDialog.open) return;
     if (result >= 0) {
-      const earlier = info.changes?.findIndex(([,s,r,c]) => s===sheetId && r===rowId && c===colId);
-      listChanges(earlier >= 0 ? earlier : index);
+      listChanges(index,selected);
     } else {
       reviewChoice.onchange();
       $('reviewStatus').textContent = msg.textContent;

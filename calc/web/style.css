@@ -636,7 +636,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #areaForm footer { flex-wrap: wrap; }
 #reviewChoice { max-width: 100%; }
 #reviewDetails { color: #446459; overflow-wrap: anywhere; }
-#reviewValues { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; padding: 12px; background: #f3f7f5; }
+#reviewValues:not([hidden]) { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; padding: 12px; background: #f3f7f5; }
+#reviewFind { width: min(310px,100%); }
+#reviewDialog footer { flex-wrap: wrap; }
+#reviewLaterValue { overflow-wrap: anywhere; white-space: pre-wrap; }
 #reviewValues dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-weight: 600; }
 #scenarioChoice { max-width: 100%; }
 #scenarioForm { overflow-wrap: anywhere; }
