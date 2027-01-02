@@ -5090,6 +5090,27 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
 }
 
 #[test]
+fn worksheet_lines_need_length_and_export_ordered_endpoints() {
+    use calc_engine::workbook::PageShape;
+    let mut wb=Workbook::new();
+    let mut line=PageShape{sheet:0,kind:2,geometry:[100,200,0,0],fill:0,stroke:0x0033ff,thickness:70,title:"Line".into()};
+    assert!(wb.page_shape(0,line.clone()).is_err());
+    line.geometry[2]=1000;
+    wb.page_shape(0,line.clone()).unwrap();
+    line.kind=3;
+    line.geometry[3]=700;
+    wb.page_shape(0,line.clone()).unwrap();
+    line.thickness=0;
+    assert!(wb.page_shape(0,line).is_err());
+    let doc=ods::try_save(&wb).unwrap();
+    let xml=String::from_utf8(zip::Zip::open(&doc).unwrap().read("content.xml",300000).unwrap().unwrap()).unwrap();
+    assert_eq!(xml.matches("<draw:line ").count(),2);
+    assert!(xml.contains("svg:x1=\"1mm\" svg:y1=\"9mm\" svg:x2=\"11mm\" svg:y2=\"2mm\""));
+    wb.undo().unwrap();
+    assert_eq!(wb.page_shapes.len(),1);
+}
+
+#[test]
 fn saved_shape_geometry_requires_a_unique_unprotected_target_and_preserves_children() {
     let make=|extra:&str,repeat:bool|{
         let frame=format!(r##"<draw:rect draw:name="Area" {extra} svg:x="1mm" svg:y="1mm" svg:width="10mm" svg:height="10mm"><svg:title>Keep this</svg:title><text:p>Original text</text:p></draw:rect>"##);

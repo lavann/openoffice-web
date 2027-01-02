@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Fit a drawing to a cell range or align it with a selected edge or centre. | [Fit and align drawings](calc/README.md#fit-and-align-drawings) |
-| Calc | Reposition and resize a saved page rectangle or ellipse while preserving its style. | [Saved drawing geometry](calc/README.md#saved-drawing-geometry) |
-| Calc | Edit a new drawing or use a saved rectangle or ellipse as a template. | [Drawing properties](calc/README.md#drawing-properties) |
+| Calc | Draw straight horizontal, vertical or diagonal worksheet lines with a chosen stroke. | [Straight lines](calc/README.md#straight-lines) |
+
+### 2 January 2027 · Drawing properties and placement
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Fit a drawing to a cell range or align it with a selected edge or centre. | [#617](https://github.com/lavann/openoffice-web/pull/617) |
+| Calc | Reposition and resize a saved page rectangle or ellipse while preserving its style. | [#616](https://github.com/lavann/openoffice-web/pull/616) |
+| Calc | Edit a new drawing or use a saved rectangle or ellipse as a template. | [#615](https://github.com/lavann/openoffice-web/pull/615) |
 
 ### 2 January 2027 · Worksheet drawings
 

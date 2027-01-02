@@ -456,14 +456,20 @@ const CalcDisplay = (() => {
         data.shapes=[];
         for (const group of elements(node).filter(child=>is(child,'table','shapes'))) {
           for (const child of elements(group)) {
-            const kind=['rect','ellipse'].findIndex(name=>is(child,'draw',name));
+            let kind=['rect','ellipse','line'].findIndex(name=>is(child,'draw',name));
             if (kind<0 || attr(child,'draw','transform') || attr(child,'draw','display')==='none') continue;
-            const geometry=['x','y','width','height'].map(key=>measure(attr(child,'svg',key)));
-            if (!geometry.every(Number.isFinite) || geometry[2]<=0 || geometry[3]<=0) continue;
+            let geometry=(kind===2?['x1','y1','x2','y2']:['x','y','width','height']).map(key=>measure(attr(child,'svg',key)));
+            if (!geometry.every(Number.isFinite)) continue;
+            if (kind===2) {
+              const [x1,y1,x2,y2]=geometry;
+              geometry=[Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1)];
+              if (x1===x2 && y1===y2) continue;
+              if ((x2-x1)*(y2-y1)<0) kind=3;
+            } else if (geometry[2]<=0 || geometry[3]<=0) continue;
             const style=resolve('graphic',attr(child,'draw','style-name'));
             const color=(v,d)=>/^#[\da-f]{6}$/i.test(v)?v:d;
             const title=elements(child).find(n=>is(n,'svg','title'))?.textContent || attr(child,'draw','name');
-            data.shapes.push({kind,geometry,title,name:attr(child,'draw','name'),
+            data.shapes.push({kind,geometry,title,name:kind<2?attr(child,'draw','name'):'',
               fill:style.fillType==='none'?null:color(style.fillColor,'#b6d3ec'),
               stroke:style.strokeType==='none'?null:color(style.strokeColor,'#31597b'),
               thickness:measure(style.strokeWidth)??1});

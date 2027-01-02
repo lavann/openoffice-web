@@ -5096,17 +5096,22 @@ fn apply_page_drawings(mut xml:String,styles:&str,wb:&Workbook,charts:&[ChartPar
             graphic.push_str(ns);
             graphic.push_str(r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" style:family="graphic""#);
             attr("style:name",&name,&mut graphic);
-            graphic.push_str(r#"><style:graphic-properties draw:fill="solid""#);
+            graphic.push_str("><style:graphic-properties");
+            attr("draw:fill",if item.kind>=2{"none"}else{"solid"},&mut graphic);
             attr("draw:fill-color",&format!("#{:06x}",item.fill),&mut graphic);
             attr("draw:stroke",if item.thickness==0{"none"}else{"solid"},&mut graphic);
             attr("svg:stroke-width",&format!("{}mm",item.thickness as f64/100.),&mut graphic);
             attr("svg:stroke-color",&format!("#{:06x}",item.stroke),&mut graphic);
             graphic.push_str("/></style:style>");
-            let tag=if item.kind==0{"draw:rect"}else{"draw:ellipse"};
+            let tag=match item.kind {0=>"draw:rect",1=>"draw:ellipse",_=>"draw:line"};
             let mut frame=format!("<{tag}{ns}");
             attr("draw:name",&name,&mut frame);
             attr("draw:style-name",&name,&mut frame);
-            for (key,n) in ["svg:x","svg:y","svg:width","svg:height"].iter().zip(item.geometry){
+            let (keys,values)=if item.kind>=2 {
+                let [x,y,w,h]=item.geometry;
+                (["svg:x1","svg:y1","svg:x2","svg:y2"],if item.kind==2{[x,y,x+w,y+h]}else{[x,y+h,x+w,y]})
+            } else {(["svg:x","svg:y","svg:width","svg:height"],item.geometry)};
+            for (key,n) in keys.iter().zip(values){
                 attr(key,&format!("{}mm",n as f64/100.),&mut frame);
             }
             frame.push('>');
