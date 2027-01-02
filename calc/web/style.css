@@ -714,6 +714,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #whatResults table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #whatResults :is(th,td) { text-align: right; border-bottom: 1px solid #dce6df; padding: 5px 10px; }
 #whatResults th { background: #eff6f1; position: sticky; top: 0; }
+#linkForm label { display: grid; gap: 4px; margin-top: 10px; }
+#linkForm input { min-width: 0; }
+#linkForm footer { flex-wrap: wrap; }
 .whatToggle { display: flex; align-items: center; gap: 6px; padding: 12px 0; }
 #whatResults tbody th { position: static; background: #f5f8f6; }
 #whatForm footer { flex-wrap: wrap; }

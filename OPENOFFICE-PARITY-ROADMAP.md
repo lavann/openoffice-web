@@ -25,10 +25,16 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Compare several model formulas against the same set of assumptions. | [What-if tables](calc/README.md#what-if-tables) |
-| Calc | Compare two inputs at once with an editable what-if grid. | [What-if tables](calc/README.md#what-if-tables) |
-| Calc | Preview one input series and insert a live what-if table beside it. | [What-if tables](calc/README.md#what-if-tables) |
-| Calc | Recalculate one- and two-input TABLE formulas without changing the original input cells. | [What-if tables](calc/README.md#what-if-tables) |
+| Calc | Insert, edit and follow links to visible cells and ranges in the same workbook. | [Workbook links](calc/README.md#workbook-links) |
+
+### 2 January 2027 · Live what-if tables
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Compare several model formulas against the same set of assumptions. | [#656](https://github.com/lavann/openoffice-web/pull/656) |
+| Calc | Compare two inputs at once with an editable what-if grid. | [#655](https://github.com/lavann/openoffice-web/pull/655) |
+| Calc | Preview one input series and insert a live what-if table beside it. | [#654](https://github.com/lavann/openoffice-web/pull/654) |
+| Calc | Recalculate one- and two-input TABLE formulas without changing the original input cells. | [#653](https://github.com/lavann/openoffice-web/pull/653) |
 
 ### 2 January 2027 · Excel borders and blank cells
 

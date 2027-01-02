@@ -4385,6 +4385,9 @@
       fbar.setSelectionRange(fbar.value.length,fbar.value.length);
       return;
     }
+    if (ctrl && !e.altKey && !e.shiftKey && e.key.toLowerCase()==='k') {
+      e.preventDefault();$('workbookLink').click();return;
+    }
     if (ctrl && e.key === 'F2') { e.preventDefault(); $('functionPicker').click(); return; }
     if (ctrl && !e.shiftKey && !e.altKey) {
       const command = ({ '1': 'formatCells', b: 'quickBold', i: 'quickItalic', u: 'quickUnderline' })[e.key.toLowerCase()];
@@ -10064,6 +10067,69 @@
     if (findDialog.open) return;
     findRequest++;
     if (!editing && document.activeElement !== nameBox) scroller.focus();
+  };
+
+  function workbookDestination(raw) {
+    const target=raw.trim().replace(/^#/,'');
+    const named=info.namedRangeIndex.get(target.toUpperCase());
+    if (named && visibleTab(info.sheets[named.source]))return {area:named,target};
+    const match=/^(?:(?:\$?'((?:[^']|'')+)'|\$?([^.:/\[\]\\]+))\.)?(\$?[A-Z]{1,3}\$?[1-9]\d*(?::\$?[A-Z]{1,3}\$?[1-9]\d*)?)$/i.exec(target);
+    if(!match)throw new Error('Use a destination in this workbook, such as Sheet2.B4.');
+    const title=match[1]?.replaceAll("''","'") || match[2];
+    const source=title===undefined?sheet:info.sheets.findIndex(item=>item.name.toUpperCase()===title.toUpperCase());
+    if(!visibleTab(info.sheets[source]))throw new Error('Choose a visible sheet in this workbook.');
+    const area=localRange(match[3],source);
+    const name=info.sheets[source].name;
+    const prefix=title===undefined?'':(/^[a-z_][a-z0-9_]*$/i.test(name)?name:"'"+name.replaceAll("'","''")+"'")+'.';
+    return {area,target:prefix+match[3].toUpperCase()};
+  }
+  $('viewLink').onclick=$('workbookLink').onclick=async()=>{
+    const owner=sheet,version=documentVersion;
+    await finishEdit();
+    if(editing || version!==documentVersion || owner!==sheet)return;
+    const {r,c}=sel;
+    const {text}=await call('wb_input',owner,r,c);
+    if(owner!==sheet || version!==documentVersion || sel.r!==r || sel.c!==c || editing)return;
+    const dialog=$('linkDialog'),destination=$('linkDestination'),caption=$('linkText'),issue=$('linkIssue');
+    const link=/^=HYPERLINK\(\s*"#((?:[^"]|"")*)"\s*(?:;\s*"((?:[^"]|"")*)"\s*)?\)$/i.exec(text);
+    const locked=readOnlyFile || cellLocked() || markedSheets.size>1 || arrayAt(r,c);
+    const blocked=text.startsWith('=') && !link;
+    const editable=!locked && !blocked;
+    const current=()=>owner===sheet && version===documentVersion && sel.r===r && sel.c===c && dialog.open;
+    $('linkCell').textContent=colName(c)+(r+1);
+    destination.value=link?link[1].replaceAll('""','"'):'';
+    caption.value=link?(link[2]||'').replaceAll('""','"'):blocked?'':text;
+    caption.disabled=!editable;
+    $('linkSave').disabled=!editable;
+    $('linkSave').textContent=link?'Update link':text?'Replace with link':'Insert link';
+    $('linkNotice').textContent=blocked?'Existing formulas and external links are left unchanged.':
+      locked?'You can navigate without editing this cell.':text && !link?
+        'Saving replaces this cell with a link formula.':'Check text destinations again after renaming or moving sheets.';
+    issue.textContent='';
+    $('linkForm').oninput=()=>{issue.textContent='';};
+    $('linkCancel').onclick=()=>dialog.close();
+    $('linkGo').onclick=async()=>{
+      if(!current())return;
+      try{
+        const {area}=workbookDestination(destination.value);
+        dialog.close();
+        await jumpToName(area);
+      }catch(error){issue.textContent=error.message;}
+    };
+    $('linkForm').onsubmit=async e=>{
+      e.preventDefault();
+      if(!current() || !editable)return;
+      try{
+        const {target}=workbookDestination(destination.value);
+        const quote=value=>'"'+value.replaceAll('"','""')+'"';
+        const formula='=HYPERLINK('+quote('#'+target)+';'+quote(caption.value||target)+')';
+        if(formula.length>4096)throw new Error('Shorten the destination or the display text.');
+        dialog.close();
+        startEdit(formula,false);
+        await finishEdit();
+      }catch(error){issue.textContent=error.message;}
+    };
+    dialog.showModal();destination.focus();destination.select();
   };
 
   const whatDialog=$('whatDialog');

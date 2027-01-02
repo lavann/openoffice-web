@@ -279,6 +279,19 @@ italic and underline. Each action uses the selection at the time you
 pressed the key. Undo and redo step through the individual changes.
 Save and Excel export wait for queued formatting to finish.
 
+## Workbook links
+
+Select a cell and choose **Link** or press **Ctrl+K** in the grid.
+Enter a destination such as `D7`, `Sheet2.A1:B3` or a named range.
+For spaces or punctuation, enclose the sheet title in single quotes.
+Add the text to display and choose **Insert link**. Reopen the dialog
+to change the text or choose **Go to destination**.
+
+The link uses a literal HYPERLINK formula with a destination inside
+this workbook. Check the address after moving or renaming a target.
+Protected and read-only cells permit navigation only. The dialog does
+not open web pages, other files or calculated link destinations.
+
 ## What-if tables
 
 Select a column of numeric values such as E2:E4 and choose **What-if
