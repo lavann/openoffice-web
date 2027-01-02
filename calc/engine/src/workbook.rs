@@ -1503,6 +1503,7 @@ pub(crate) struct TrackedEdit {
     pub author: String,
     pub date: String,
     pub previous: Snap,
+    pub previous_result: Option<Value>,
     pub original: String,
     pub accepted: Option<bool>,
 }
@@ -1984,6 +1985,14 @@ impl Workbook {
         self.last_change_id.checked_add(1).ok_or_else(|| "No more change identifiers are available.".into())
     }
 
+    pub(crate) fn review_formula_supported(expr:&Expr) -> bool {
+        let mut supported=true;
+        expr.walk(&mut |node| {
+            if matches!(node,Expr::Unsupported(_)) {supported=false;}
+        });
+        supported
+    }
+
     /// One typed value and its history entry share an undo step. Refuse
     /// unsupported destinations before changing the sheet or its history.
     pub fn record_value(&mut self, sheet:u16, row:u32, col:u32, text:&str,
@@ -1996,9 +2005,18 @@ impl Workbook {
             return Err("Recording needs a sheet without structural edits or automatic filter output.".into());
         }
         let previous = self.snapshot(sheet,row,col);
-        if matches!(previous,Snap::Formula{..}) || matches!(self.classify(sheet,text),Input::Formula(..)) {
-            return Err("Recording supports values and blanks. Stop recording before editing a formula.".into());
+        let next_input=self.classify(sheet,text);
+        let old_formula=matches!(previous,Snap::Formula{..});
+        if old_formula || matches!(next_input,Input::Formula(..)) {
+            if !self.original_titles.is_empty() {
+                return Err("Save and reopen the renamed workbook before recording formulas.".into());
+            }
+            if matches!(&previous,Snap::Formula{expr,src,..} if src.is_some() || !Self::review_formula_supported(expr))
+                || matches!(&next_input,Input::Formula(expr,src) if src.is_some() || !Self::review_formula_supported(expr)) {
+                return Err("This formula cannot be recorded safely. Check the expression or stop recording.".into());
+            }
         }
+        let previous_result=old_formula.then(||self.value_at(sheet,row,col));
         let parent = self.tracked_edits.iter().rposition(|e|
             (e.sheet,e.row,e.col)==(sheet,row,col) && self.reviewable(e));
         if let Some(i) = parent {
@@ -2015,7 +2033,7 @@ impl Workbook {
         self.tracked_edits.push(TrackedEdit {
             comment:Some(String::new()),comment_edit:None,
             id:format!("ct{number}"),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
-            previous,original,original_cell,appended:true,accepted:None,preceding:parent,following:None,
+            previous,previous_result,original,original_cell,appended:true,accepted:None,preceding:parent,following:None,
         });
         self.last_change_id=number;
         Ok(self.finish_changes(|changes|Step::Group(vec![
@@ -2047,7 +2065,7 @@ impl Workbook {
         let item=TrackedEdit { preceding:Some(index), following:None, appended:true,
             comment:Some(String::new()),comment_edit:None,
             id:format!("ct{number}"),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
-            previous:parent.original_cell.clone(),original,original_cell,accepted:None };
+            previous:parent.original_cell.clone(),previous_result:None,original,original_cell,accepted:None };
         self.last_change_id=number;
         let prior=self.tracked_edits[index].following.replace(next);
         self.tracked_edits.push(item);

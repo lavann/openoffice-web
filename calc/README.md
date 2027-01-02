@@ -2092,9 +2092,14 @@ Try this with 4 in A1 and `=A1*7` in B1. Start recording, then change A1
 to 8 and then 9. Undo restores 8 and the result 56. Redo returns 9 and 63.
 Save and reopen. In **Changes**, reject the latest step to see 8 again.
 
-This mode covers individual typed values and empty cells. It does not
-record paste, fill, formatting or structural edits. Stop recording to
-enter a formula, edit a validated cell or enter data across several sheets.
+The recorder also tracks supported single-cell formulas, including a
+formula replaced by a number. For example, enter 4 in A1 and `=A1*7`
+in A2. Start recording, change A2 to `=A1*8` and then to 20. Reject the
+latest step to recover `=A1*8`. A change in A1 will update A2 again.
+
+This mode does not record paste, fill, formatting or structural edits.
+Stop recording to edit a validated cell or enter data across several sheets.
+Matrix formulas and expressions that cannot be parsed are outside this mode.
 Protected or unsupported change histories cannot be extended here.
 
 ## Review tracked cell changes
@@ -2207,7 +2212,8 @@ Undo reverses the recording separately from the edit.
 This works with ordinary values and blanks on pending cells. Only the
 current replacement is recorded. Record each step before making another.
 For successive typed values, [start recording](#record-cell-entries)
-before the first edit. Use OpenOffice for formula or structural history.
+before the first edit. For formula changes switch recording on before
+typing. The manual command only links ordinary values.
 
 ## Inputs on protected sheets
 
