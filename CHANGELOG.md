@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Picture contours](calc/README.md#picture-contours) with adjustable sensitivity and polarity.
 - [Remove isolated picture noise](calc/README.md#remove-noise) while keeping strong boundaries.
 - [Sharpen a picture](calc/README.md#sharpen-a-picture) by adjusting local contrast.
 - [Smooth a picture](calc/README.md#smooth-a-picture) with adjustable strength.

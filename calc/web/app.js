@@ -10953,6 +10953,8 @@
   }
 
   const pictureOptions={
+    sobel:{label:'Sensitivity (%)',min:1,max:200,initial:100,full:true,flip:true,
+      help:'Show changes in brightness as dark contours. Invert the result for light contours.'},
     median:{full:true,help:'Replace isolated speckles with the median colour of nearby visible pixels.'},
     sharp:{label:'Strength (%)',min:0,max:200,initial:50,full:true,
       help:'Emphasise differences between each pixel and its neighbours. Higher settings can amplify noise.'},
@@ -11056,8 +11058,32 @@
     }
   }
 
+  function pictureContours(pixels,width,height,amount,flip,mode) {
+    const luma=new Uint8Array(width*height);
+    for(let i=0;i<luma.length;i++) {
+      const p=i*4;
+      luma[i]=(77*pixels[p]+151*pixels[p+1]+28*pixels[p+2])>>8;
+    }
+    const sample=(x,y,base)=>{
+      const where=Math.min(height-1,Math.max(y,0))*width+Math.min(width-1,Math.max(x,0));
+      return pixels[where*4+3]?luma[where]:base;
+    };
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+      const target=(y*width+x)*4;
+      if (!pixels[target+3]) continue;
+      const mid=luma[target/4];
+      const nw=sample(x-1,y-1,mid),n=sample(x,y-1,mid),ne=sample(x+1,y-1,mid);
+      const west=sample(x-1,y,mid),east=sample(x+1,y,mid);
+      const sw=sample(x-1,y+1,mid),s=sample(x,y+1,mid),se=sample(x+1,y+1,mid);
+      const dx=ne+2*east+se-nw-2*west-sw,dy=sw+2*s+se-nw-2*n-ne;
+      const edge=Math.min(255,Math.sqrt(dx*dx+dy*dy)*amount/100);
+      pixels[target]=pixels[target+1]=pixels[target+2]=flip?edge:255-edge;
+    }
+  }
+
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
+    if (mode==='sobel') return pictureContours(pixels,width,height,amount,flip,mode);
     if (mode==='median') return removePictureNoise(pixels,width,height);
     if (mode==='smooth' || mode==='sharp') return pictureDetail(pixels,mode,amount,width,height);
     if (mode==='pop') {

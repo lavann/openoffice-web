@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 180 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 355 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 181 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 354 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -221,7 +221,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Objects | Smooth a picture with adjustable strength | `index.html#pictureEffect` | `GraphicFilterSmooth` |
 | P | Objects | Increase local contrast in an embedded picture | `index.html#pictureEffect` | `GraphicFilterSharpen` |
 | P | Objects | Suppress isolated image noise using a median filter | `index.html#pictureEffect` | `GraphicFilterRemoveNoise` |
-| M | Objects | Picture adjustments and filters | — | `GrafAttrCrop` `GrafBlue` `GrafContrast` `GrafGamma` `GrafGreen` `GrafLuminance` `GrafMode` `GrafRed` `GrafTransparence` `GraphicFilterRelief` `GraphicFilterSobel` `GraphicFilterToolbox` `ImageMapDialog` |
+| P | Objects | Trace luminance changes with a Sobel filter | `index.html#pictureEffect` | `GraphicFilterSobel` |
+| M | Objects | Picture adjustments and filters | — | `GrafAttrCrop` `GrafBlue` `GrafContrast` `GrafGamma` `GrafGreen` `GrafLuminance` `GrafMode` `GrafRed` `GrafTransparence` `GraphicFilterRelief` `GraphicFilterToolbox` `ImageMapDialog` |
 | M | Objects | Multimedia insertion and playback | — | `AVMediaPlayer` `AVMediaToolBox` `InsertAVMedia` `InsertSound` `InsertVideo` |
 | M | Forms | Controls and form design | — | `AddField` `AutoControlFocus` `CheckBox` `ComboBox` `ControlProperties` `CurrencyField` `DateField` `Edit` `FileControl` `FormDesignTools` `FormProperties` `FormattedField` `Grid` `GridUse` `GridVisible` `GroupBox` `HelplinesMove` `ImageControl` `Imagebutton` `Label` `ListBox` `MoreControls` `NavigationBar` `NumericField` `PatternField` `Pushbutton` `RadioButton` `ScrollBar` `ShowFmExplorer` `SpinButton` `SwitchControlDesignMode` `TabDialog` `TimeField` `UseWizards` |
 | M | Forms | Form filtering and record navigation | — | `AbsoluteRecord` `AutoFilter` `DeleteRecord` `FirstRecord` `FormFilter` `FormFilterExecute` `FormFilterExit` `FormFilterNavigator` `FormFiltered` `LastRecord` `NewRecord` `NextRecord` `OrderCrit` `PrevRecord` `RecFromText` `RecSave` `RecSearch` `RecText` `RecTotal` `RecUndo` `Refresh` `RefreshFormControl` `RemoveFilterSort` `SortDown` `Sortup` `ViewFormAsGrid` |
