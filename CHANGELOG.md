@@ -89,6 +89,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Rapid formatting](calc/README.md#rapid-formatting) keeps each shortcut when changes arrive together.
 - [Excel results](calc/README.md#excel-results) can be refreshed before download so a values-only copy cannot freeze a pending result.
 - [Protect pending cell changes when saving ODS](calc/README.md#review-tracked-cell-changes). If a later edit would replace the value under review, Calc keeps the workbook open and explains how to save safely.
 

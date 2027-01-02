@@ -68,6 +68,7 @@
     return;
   }
   let engineQueue = Promise.resolve();
+  let formatQueue = Promise.resolve();
   let readOnlyFile = null;
   let entryRecorder = null;
   const pendingCells = new Map();
@@ -934,6 +935,7 @@
   }
   async function activateSheet(index, focusTab = false, extend = false) {
     const version = documentVersion;
+    await formatQueue;
     await finishEdit();
     if (info.sheets[index]?.hiddenTab) return say('Show the worksheet in Sheets first.',true);
     // A newly appended tab does not exist in the cached snapshot until refresh().
@@ -4110,6 +4112,9 @@
   }
 
   async function step(redo) {
+    const version=documentVersion;
+    await formatQueue;
+    if(version!==documentVersion)return;
     await finishEdit();
     const { result } = await call(redo ? 'wb_redo' : 'wb_undo');
     if (result < 0) say(redo ? 'Nothing to redo.' : 'Nothing to undo.');
@@ -6255,6 +6260,9 @@
     }
   };
   $('excelCopy').onclick = async () => {
+    const version=documentVersion;
+    await formatQueue;
+    if(version!==documentVersion)return;
     await finishEdit();
     if (editing) return;
     excelPending();
@@ -6319,6 +6327,8 @@
   async function save(asNew=false) {
     if (readOnlyFile) return say(readOnlyNotice,true);
     const version=documentVersion;
+    await formatQueue;
+    if(version!==documentVersion)return;
     await finishEdit();
     if (editing || version!==documentVersion) return;
     const previous=fileHandle;
@@ -8737,7 +8747,19 @@
     tableStyle.showModal();
   };
 
-  async function applyFormat(patch, area = box(), pattern = null) {
+  // Both reading a cell's base style and installing its replacement are
+  // asynchronous. Serialise the entire operation, including the refresh.
+  function applyFormat(patch, area = box(), pattern = null) {
+    const version=documentVersion, owner=sheet;
+    const job=formatQueue.then(()=>{
+      if (version!==documentVersion || owner!==sheet) return false;
+      const resolved=typeof patch==='function'?patch():patch;
+      return applyCellFormat(resolved,area,pattern);
+    });
+    formatQueue=job.catch(reportError);
+    return job;
+  }
+  async function applyCellFormat(patch, area, pattern) {
     const { r1, c1, r2, c2 } = area, target = sheet, version = documentVersion;
     if ((r2 - r1 + 1) * (c2 - c1 + 1) > 100000) {
       say('Select up to 100,000 cells to format.', true);
@@ -8781,7 +8803,10 @@
   }
   for (const key of ['Bold', 'Italic', 'Underline']) {
     const field = key.toLowerCase();
-    $('quick' + key).onclick = () => applyFormat({ [field]: !currentFormat()[field] });
+    $('quick' + key).onclick = () => {
+      const {r,c}=sel;
+      return applyFormat(()=>({[field]:!currentFormat(cellStyleName(r,c))[field]}));
+    };
   }
   $('quickBorder').onclick = () => applyFormat({ border: 'all', edge: '#415f56' });
   $('quickPercent').onclick = () => applyFormat({ number: 'percent', digits: 2 });
