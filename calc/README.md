@@ -2419,11 +2419,14 @@ Choose a cell address in the report to close Versions and focus the cell
 in the current workbook. The report leaves hidden cells hidden. Show the
 row or column first if you need to visit one of them.
 
-Calc compares the expressions it can read, as shown in the formula bar.
-Equivalent expressions with different spellings may differ. This does
-not compare original XML, formats or review history. If either workbook
-contains unsupported formulas or the text exceeds 8 MiB per selection,
-use the values-only mode.
+Calc compares expressions as shown in the formula bar. Equivalent
+expressions with different spellings may differ. Original XML, formats
+and review history are outside the comparison. A function that Calc can
+read but cannot evaluate can appear with its expression and `#NAME?`.
+If an expression cannot be parsed in either workbook, switch to values
+only. For more than 8 MiB of formula text, select a smaller range.
+The report counts all differences in up to 10,000 cells and displays
+the first 200. See the [comparison checks](../docs/verification.md#formula-comparison).
 
 ### Keep a stored version
 

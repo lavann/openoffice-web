@@ -21,6 +21,40 @@ calculations agreed with Hart Office. The later exclusions comprise 41 add-in
 or macro formulas, 140 volatile formulas and 138 dependent formulas.
 The table records each run’s reported counts independently.
 
+## Formula comparison
+
+These checks used the [2 January 2027 Calc build](https://github.com/lavann/openoffice-web/commit/c6f84d217505739d88f45859e923200f4cd46547).
+Enter 7 in A1, `=A1*2` in B1 and `=A1+7` in C1. Save an ODS copy.
+Change B1 to `=A1+A1` and C1 to the number 14. Select A1:C1 and
+use **File → Versions → Compare with file** to choose the saved copy.
+Both cells still return 14. **Include formulas** identifies both changes.
+
+The tested five-cell example added an unchanged formula and a pair of
+315-character expressions that differed after character 300. OpenOffice
+4.1.17 preserved the distinct expressions and results. The Calc browser
+report found all three differences, including the long expression.
+
+In a separate browser test, two 100-by-100 ranges held the same numbers
+using different formulas. Calc reported zero value differences and
+10,000 formula differences, displayed the first 200 and declined a
+10,100-cell range. A protected sheet was refused. An unknown function
+appeared as formula text alongside `#NAME?`. An incomplete expression
+prevented formula comparison while values-only comparison remained available.
+
+## Two-author review
+
+Enter 4 in A1, 3 in B1 and `=A1*B1` in C1. Start **Record entries**
+with one author. Replace A1 with 6 and B1 with 5, then stop recording.
+Start again under another name and change A1 to 7. Add a comment to
+that change and save the workbook.
+
+Open the file read-only, inspect the comment and choose **Edit a copy**.
+Reject the second author's edit, then filter for the first author and
+accept both matching cells. In the independent OpenOffice check, the
+first file returned 35 and the reviewed copy returned 30. Both authors,
+all three changes and the comment survived. The reviewed file retained
+two acceptance flags and one rejection.
+
 ## Calc authoring
 
 On 29 December 2026 the engine passed one unit test and 160 integration tests.
