@@ -199,11 +199,12 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
         }
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
-            ("D",&[places,group,percent]) if places<=20 && group<=1 && percent<=1=>{
+            ("D",&[places,group,kind]) if places<=20 && group<=1 && kind<=5=>{
                 let item=styles.looks.last_mut().ok_or("Missing Excel number style.")?;
                 let mut code=if group==1{"#,##0"}else{"0"}.to_owned();
                 if places>0 {code.push('.');code.push_str(&"0".repeat(places as usize));}
-                if percent==1 {code.push('%');}
+                if kind==1 {code.push('%');}
+                if kind>=2 {code=format!("\"{}\"{code}",['£','$','€','¥'][(kind-2) as usize]);}
                 let index=styles.numbers.iter().position(|x|*x==code).unwrap_or_else(||{
                     styles.numbers.push(code);
                     styles.numbers.len()-1
@@ -801,6 +802,19 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 mod tests {
     use super::*;
     #[test]
+    fn currency_format_round_trips_without_changing_the_numeric_value(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"1234.125").unwrap();
+        for (i,ch) in ['£','$','€','¥'].into_iter().enumerate(){
+            let spec=format!("F,4294967295\nD,3,1,{}\nX,0,0,0,1,0",i+2);
+            let copy=crate::xlsx::load(&with_layout(&wb,true,&spec).unwrap()).unwrap().0.wb;
+            let style=copy.imported_appearances[copy.imported_cell_styles[&0]].as_ref().unwrap();
+            assert_eq!(style.precision,Some((3,true,false,Some(ch))));
+            assert!(matches!(copy.cell(0,0,0),Some(Cell::Num(n,_)) if *n==1234.125));
+        }
+    }
+
+    #[test]
     fn excel_decimal_places_keep_formula_results_and_underlying_numbers(){
         let mut wb=Workbook::new();
         wb.set_input(0,0,0,"1234.56789").unwrap();
@@ -808,7 +822,7 @@ mod tests {
         let records="F,1193046\nD,3,1,0\nX,0,0,0,1,0\nF,4294967295\nD,1,0,1\nX,0,0,1,2,1";
         for fixed in [true,false]{
             let copy=crate::xlsx::load(&with_layout(&wb,fixed,records).unwrap()).unwrap().0.wb;
-            for (r,want) in [(0,(3,true,false)),(1,(1,false,true))]{
+            for (r,want) in [(0,(3,true,false,None)),(1,(1,false,true,None))]{
                 let look=copy.imported_appearances[copy.imported_cell_styles[&r]].as_ref().unwrap();
                 assert_eq!(look.precision,Some(want));
             }

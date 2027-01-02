@@ -2790,6 +2790,15 @@ struct CellLayout {
     merge: Option<Area>,
 }
 
+fn excel_currency(symbol:char)->(&'static str,&'static str,&'static str){
+    match symbol {
+        '£'=>("GBP","en","GB"),
+        '€'=>("EUR","en","IE"),
+        '¥'=>("JPY","ja","JP"),
+        _=>("USD","en","US"),
+    }
+}
+
 fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, layout: CellLayout, out: &mut String) {
     let tag = if layout.covered { "table:covered-table-cell" } else { "table:table-cell" };
     out.push('<');
@@ -2809,7 +2818,13 @@ fn write_sheet_cell(wb: &Workbook, key: u64, cell: Option<&Cell>, prefix: &str, 
     }
     let start = out.len();
     if let Some(cell) = cell {
-        write_cell(wb, cell, prefix, direct.is_none() && appearance.is_none(), direct.and_then(|(_, xml)| authored_number(xml)), out);
+        let number=if let Some((_,xml))=direct{
+            authored_number(xml)
+        }else{
+            appearance.and_then(|(index,_)|wb.imported_appearances[index].as_ref()?.precision?.3)
+                .map(|symbol|(Fmt::Currency,Some(excel_currency(symbol).0)))
+        };
+        write_cell(wb, cell, prefix, direct.is_none() && appearance.is_none(), number, out);
     } else {
         out.push('>');
     }
@@ -2863,10 +2878,14 @@ fn write_imported_cell_styles(wb: &Workbook, out: &mut String) {
     for (index, format) in styles {
         let appearance = wb.imported_appearances[index].as_ref().expect("an imported cell style");
         let custom=format!("ow_excel_num_{index}_{format}");
-        if let Some((places,group,percent))=appearance.precision{
-            let tag=if percent{"percentage-style"}else{"number-style"};
+        if let Some((places,group,percent,currency))=appearance.precision{
+            let tag=if currency.is_some(){"currency-style"}else if percent{"percentage-style"}else{"number-style"};
+            let prefix=currency.map(|c|{
+                let (_,language,country)=excel_currency(c);
+                format!(r#"<number:currency-symbol number:language="{language}" number:country="{country}">{c}</number:currency-symbol>"#)
+            }).unwrap_or_default();
             let unit=if percent{"<number:text>%</number:text>"}else{""};
-            out.push_str(&format!(r#"<number:{tag} style:name="{custom}"><number:number number:min-integer-digits="1" number:decimal-places="{places}" number:grouping="{group}"/>{unit}</number:{tag}>"#));
+            out.push_str(&format!(r#"<number:{tag} style:name="{custom}">{prefix}<number:number number:min-integer-digits="1" number:decimal-places="{places}" number:grouping="{group}"/>{unit}</number:{tag}>"#));
         }
         out.push_str(r#"<style:style style:family="table-cell" style:parent-style-name="Default""#);
         attr("style:name", &format!("ow_excel_{index}_{format}"), out);

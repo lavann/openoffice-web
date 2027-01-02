@@ -433,7 +433,7 @@ pub(crate) struct ImportedFont {
 }
 
 pub(crate) struct ImportedAppearance {
-    pub precision:Option<(u8,bool,bool)>,
+    pub precision:Option<(u8,bool,bool,Option<char>)>,
     pub font: Option<ImportedFont>,
     pub background: Option<String>,
     pub alignment: Option<ImportedAlignment>,
