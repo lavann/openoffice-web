@@ -10953,6 +10953,8 @@
   }
 
   const pictureOptions={
+    smooth:{label:'Strength (%)',min:0,max:100,initial:100,full:true,
+      help:'Soften the picture using the visible colours of each pixel and its neighbours.'},
     pop:{full:true,help:'Cycle colours in order of use. Photos are reduced to at most 256 colours first.'},
     poster:{label:'Maximum colours',min:2,max:256,initial:16,full:true,
       help:'Reduce similar colours to a smaller palette. The original image determines the colours.'},
@@ -11010,8 +11012,29 @@
     }
   }
 
+  // Read the unmodified picture throughout the pass. A transparent
+  // neighbour contributes no colour and the original alpha is retained.
+  function pictureDetail(data,mode,strength,width,height) {
+    const original=data.slice(),ratio=strength/100;
+    for (let y=0;y<height;y++) for(let x=0;x<width;x++) {
+      const target=4*(y*width+x);
+      if (!original[target+3]) continue;
+      let red=0,green=0,blue=0,total=0;
+      for(let v=Math.max(0,y-1);v<=Math.min(height-1,y+1);v++) {
+        for(let u=Math.max(0,x-1);u<=Math.min(width-1,x+1);u++) {
+          const i=4*(v*width+u),a=original[i+3];
+          red+=original[i]*a;green+=original[i+1]*a;blue+=original[i+2]*a;total+=a;
+        }
+      }
+      data[target]+=ratio*(red/total-original[target]);
+      data[target+1]+=ratio*(green/total-original[target+1]);
+      data[target+2]+=ratio*(blue/total-original[target+2]);
+    }
+  }
+
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
+    if (mode==='smooth') return pictureDetail(pixels,mode,amount,width,height);
     if (mode==='pop') {
       const rgb=i=>(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
       const counts=new Map();

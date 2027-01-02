@@ -1465,6 +1465,13 @@ Pictures with more than 256 colours use a reduced palette. A picture
 needs at least two distinct colours. Fully transparent pixels do not
 affect the ordering.
 
+### Smooth a picture
+
+Choose **Smooth** to reduce abrupt changes between neighbouring pixels.
+At 100% each pixel uses the weighted mean of the visible colours in
+its three-by-three neighbourhood. Lower the strength to keep more detail.
+Transparent areas stay transparent.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one
