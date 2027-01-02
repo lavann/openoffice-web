@@ -1121,7 +1121,7 @@ impl ValidationRule {
 
     // Only a separator outside a function call, string, reference or array
     // separates two limits. Preserve the operand spelling for the compiler.
-    fn comparison_parts(test:&str)->Option<(NumericValidationComparison,&str,&str)> {
+    pub(crate) fn comparison_parts(test:&str)->Option<(NumericValidationComparison,&str,&str)> {
         use NumericValidationComparison::*;
         let test=test.trim();
         for (name,op) in [("cell-content-is-between(",Between),("cell-content-is-not-between(",Outside)] {

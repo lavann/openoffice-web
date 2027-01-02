@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Keep date and time validation limits in an Excel download. | [Date and time validation](calc/README.md#date-and-time-validation-in-excel) |
 | Calc | Include fixed number, text length and drop-down rules in an Excel copy. | [Excel validation](calc/README.md#excel-validation) |
 
 ### 2 January 2027 · Excel notes and authors
