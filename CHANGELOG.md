@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [What-if ranges](calc/README.md#what-if-tables) include sums, products, averages and limits in trial results.
 - [What-if models](calc/README.md#what-if-tables) can include intermediate scalar calculations.
 - [Keep text only](calc/README.md#workbook-links) removes a local link without losing its label.
 - [Follow link](calc/README.md#workbook-links) opens a visible destination from the formula bar.

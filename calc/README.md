@@ -330,8 +330,12 @@ model recalculate the results. ODS stores these formulas as
 Use one worksheet and a model with cell references and arithmetic.
 The model can use intermediate scalar calculations. For example, a
 total can depend on a subtotal and a tax calculation. SUM, PRODUCT,
-AVERAGE, MIN, MAX, ABS, ROUND and IF can use these inputs. Deep or
-highly repetitive formulas, other functions, ranges, named inputs
+AVERAGE, MIN, MAX, ABS, ROUND and IF can use these inputs. SUM, PRODUCT,
+AVERAGE, MIN and MAX can also take ranges of up to 256 cells each.
+Keep the changing input outside a range. For example, with A1 as the
+input, use `A1+SUM(A2:A3)`. OpenOffice 4.1.17 returns Err:504 for a
+trial against `SUM(A1:A3)`.
+Deep or highly repetitive formulas, other functions, named inputs
 and nested tables are outside this implementation. Check the model
 if a formula returns a parameter error.
 

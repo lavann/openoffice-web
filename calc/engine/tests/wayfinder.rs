@@ -32,6 +32,24 @@ fn table_operation_recalculates_with_new_assumptions_and_leaves_model_untouched(
 }
 
 #[test]
+fn what_if_aggregates_substitute_only_the_requested_cells(){
+    let mut wb=Workbook::new();
+    for (ref_,v) in [("A1","2"),("A2","3"),("A3","5"),("E2","10"),("F1","12")] {set(&mut wb,ref_,v);}
+    for op in ["SUM","AVERAGE","PRODUCT","MIN","MAX"]{
+        set(&mut wb,"C1",&format!("={op}(A1:A3)"));
+        set(&mut wb,"F2","=TABLE(C1;A1;E2;A3;F1)");
+        assert!(matches!(wb.cell_value(wb.cell(0,1,5).unwrap()),Value::Err(504)));
+        set(&mut wb,"C1",&format!("={op}(A2:A3)+A1"));
+        set(&mut wb,"F2","=TABLE(C1;A1;E2)");
+        let expected=match op{"SUM"=>18.,"AVERAGE"=>14.,"PRODUCT"=>25.,"MIN"=>13.,_=>15.};
+        assert!(matches!(wb.cell_value(wb.cell(0,1,5).unwrap()),Value::Num(n) if n==expected));
+    }
+    set(&mut wb,"C1","=SUM(A2:A300)+A1");
+    assert!(matches!(wb.cell_value(wb.cell(0,1,5).unwrap()),Value::Err(_)));
+    assert_eq!(show(&wb,"A1"),"2");
+}
+
+#[test]
 fn what_if_tables_recompute_bounded_scalar_dependency_chains() {
     let mut wb=Workbook::new();
     for (a,v) in [("A1","2"),("B1","10"),("C1","=A1*B1"),("D1","=C1+ROUND(C1*0.2;2)"),

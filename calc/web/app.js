@@ -10277,7 +10277,8 @@
       const data=enc.encode(rows.join('\n'));
       const preview=await send('wb_table_preview',data.slice(),owner,r,c);
       if(!current())return;
-      if(preview.result<0)throw new Error(preview.text);
+      if(preview.result<0)throw new Error(preview.text+
+        (preview.text.includes('No numeric result')?' Keep changing inputs outside aggregate ranges.':''));
       const values=JSON.parse(preview.text),table=document.createElement('table');
       const header=table.createTHead().insertRow();
       const matrix=trials.length===2;
