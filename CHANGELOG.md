@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Underlining and strikeout](calc/README.md#excel-cell-formatting) travel with the Excel cell font.
 - [Excel cell fonts](calc/README.md#excel-cell-formatting) retain family, size, bold, italic and text colour.
 - [Excel cell formatting](calc/README.md#excel-cell-formatting) keeps solid cell backgrounds.
 - [Excel export choices](calc/README.md#excel-export-choices) separate optional content from values-only downloads.

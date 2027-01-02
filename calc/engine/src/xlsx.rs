@@ -47,7 +47,7 @@ fn enabled(attrs: &str, name: &str) -> bool {
 }
 
 fn font_properties(reader: &mut Reader<'_>, empty: bool) -> Result<ImportedFont, String> {
-    let mut font = ImportedFont { name: String::new(), points: 11.0, bold: false, italic: false, foreground: None };
+    let mut font = ImportedFont { name: String::new(), points: 11.0, bold: false, italic: false, foreground: None,underline:0,strike:false };
     if !empty {
         loop {
             match reader.next()? {
@@ -60,6 +60,12 @@ fn font_properties(reader: &mut Reader<'_>, empty: bool) -> Result<ImportedFont,
                         }
                         "b" => font.bold = enabled(attrs, "val"),
                         "i" => font.italic = enabled(attrs, "val"),
+                        "strike" => font.strike=enabled(attrs,"val"),
+                        "u" => font.underline=match xml::attr(attrs,"val").as_deref(){
+                            None|Some("single")=>1,
+                            Some("double")=>2,
+                            _=>0,
+                        },
                         "color" => font.foreground = rgb_colour(attrs),
                         _ => {}
                     }

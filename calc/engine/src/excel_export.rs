@@ -148,12 +148,15 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
             let mut fields=record.splitn(4,',');
             let mut number=||fields.next()?.parse::<u32>().ok();
             let size=number().filter(|v|(100..=40900).contains(v)).ok_or(invalid)?;
-            let flags=number().filter(|&v|v<=3).ok_or(invalid)?;
+            let flags=number().filter(|&v|v<=31 && v&12!=12).ok_or(invalid)?;
             let colour=number().filter(|&v|v<=0xffffff || v==u32::MAX).ok_or(invalid)?;
             let name=fields.next().filter(|v|!v.is_empty() && v.encode_utf16().count()<=31 && !v.chars().any(char::is_control)).ok_or(invalid)?;
             let mut font=format!(r#"<font><sz val="{}"/><name val="{}"/>"#,size as f64/100.,esc(name));
             if flags&1!=0 {font.push_str("<b/>");}
             if flags&2!=0 {font.push_str("<i/>");}
+            if flags&4!=0 {font.push_str("<u/>");}
+            if flags&8!=0 {font.push_str(r#"<u val="double"/>"#);}
+            if flags&16!=0 {font.push_str("<strike/>");}
             if colour!=u32::MAX {write!(font,r#"<color rgb="FF{colour:06X}"/>"#).unwrap();}
             font.push_str("</font>");
             let item=styles.looks.last_mut().filter(|look|look.font==0).ok_or(invalid)?;
@@ -762,6 +765,22 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_decorations_are_independent_and_reject_conflicting_underline_types(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"Label").unwrap();
+        for flags in [4,8,16,20,24] {
+            let bytes=with_layout(&wb,true,&format!("F,4294967295\nG,1100,{flags},0,Arial\nX,0,0,0,1,0")).unwrap();
+            let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+            let appearance=copy.imported_appearances[copy.imported_cell_styles[&0]].as_ref().unwrap();
+            let font=appearance.font.as_ref().unwrap();
+            assert_eq!(font.underline,(flags&12)>>2);
+            assert_eq!(font.strike,flags&16!=0);
+            assert!(appearance.background.is_none());
+        }
+        assert!(with_layout(&wb,false,"F,0\nG,1100,12,0,Arial").is_err());
+    }
+
     #[test]
     fn font_faces_and_foreground_keep_the_fill(){
         let mut wb=Workbook::new();
