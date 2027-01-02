@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 200 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 335 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 207 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 328 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -209,7 +209,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Objects | Solid fill and outline on new drawings | `index.html#shapeFill` | `FillStyle` `LineWidth` `XLineColor` |
 | M | Objects | Object insertion tools and gallery | — | `InsertCtrl` `InsObjCtrl` `Gallery` `InsertObjectStarMath` |
 | P | Objects | Choose a new shape or reuse a saved drawing as a template | `index.html#shapeChoice` | `SelectObject` |
-| M | Objects | Object selection, grouping and positioning | — | `AlignBlock` `AlignBottom` `AlignCenter` `AlignDown` `AlignHorizontalCenter` `AlignLeft` `AlignMiddle` `AlignRight` `AlignTop` `AlignUp` `AlignVCenter` `BringToFront` `EnterGroup` `FormatGroup` `FormatUngroup` `LeaveGroup` `ObjectAlign` `ObjectAlignLeft` `ObjectAlignRight` `ObjectBackOne` `ObjectForwardOne` `ObjectMenue` `ObjectMirrorHorizontal` `ObjectMirrorVertical` `SendToBack` `SetAnchorToPage` `SetObjectToBackground` `SetObjectToForeground` `ToggleAnchorType` `ToggleObjectBezierMode` `ToggleObjectRotateMode` |
+| P | Objects | Position one page drawing against the selected range | `index.html#shapeAlignment` | `ObjectAlign` `ObjectAlignLeft` `ObjectAlignRight` `AlignHorizontalCenter` `AlignVCenter` `AlignUp` `AlignDown` |
+| M | Objects | Object selection, grouping and positioning | — | `AlignBlock` `AlignBottom` `AlignCenter` `AlignLeft` `AlignMiddle` `AlignRight` `AlignTop` `BringToFront` `EnterGroup` `FormatGroup` `FormatUngroup` `LeaveGroup` `ObjectBackOne` `ObjectForwardOne` `ObjectMenue` `ObjectMirrorHorizontal` `ObjectMirrorVertical` `SendToBack` `SetAnchorToPage` `SetObjectToBackground` `SetObjectToForeground` `ToggleAnchorType` `ToggleObjectBezierMode` `ToggleObjectRotateMode` |
 | M | Objects | Drawing, text boxes and geometry | — | `Arc` `Bezier_Unfilled` `CircleCut` `DrawCaption` `DrawText` `Freeline_Unfilled` `Line` `Pie` `Polygon_Unfilled` `TextAttributes` `Text_Marquee` `VerticalCaption` `VerticalText` |
 | M | Objects | Line and area tools | — | `FillShadow` `FormatArea` `FormatLine` `FrameLineColor` `LineEndStyle` `LineStyle` `XLineStyle` |
 | M | Objects | Shape families and their individual presets | — | `ArrowShapes` `ArrowShapes.*` `BasicShapes` `BasicShapes.*` `CalloutShapes` `CalloutShapes.*` `FlowChartShapes` `FlowChartShapes.*` `StarShapes` `StarShapes.*` `SymbolShapes` `SymbolShapes.*` |

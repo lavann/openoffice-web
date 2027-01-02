@@ -1429,6 +1429,18 @@ This works for unrotated page drawings with a unique name on the
 worksheet. Protected shapes and ambiguous names cannot be changed.
 Cell-anchored shapes, grouped drawings and lines are outside this edit.
 
+### Fit and align drawings
+
+Select a rectangle of cells before you open **Drawing → Shape**. Choose
+**Fit to selection** and **Set position** to fill that area. Choose an
+edge or a centre to move just one axis without resizing. Apply one axis,
+then the other if needed. The fields update before you commit the edit.
+
+Calc uses the current row heights and column widths. Later layout
+changes do not realign the page drawing automatically. If another
+application uses different default cell dimensions, the saved shape can
+sit slightly outside the same range there.
+
 ## Move pictures with their cells
 
 An image anchored to a cell follows insertions and deletions in the
