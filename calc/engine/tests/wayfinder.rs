@@ -5371,6 +5371,54 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn recorded_copy_translates_relative_references_and_restores_old_dependencies() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T05:00:00";
+    set(&mut wb,"A1","4");
+    set(&mut wb,"B1","=A1*7");
+    set(&mut wb,"A2","5");
+    set(&mut wb,"B2","=A2+1");
+    set(&mut wb,"A3","8");
+    set(&mut wb,"C1","=B2+B3");
+    let src=Area{sheet:0,r1:0,r2:0,c1:1,c2:1};
+    let dst=Area{r1:1,r2:2,..src};
+    wb.record_copy(src,dst,None,"Reviewer",stamp).unwrap();
+    assert_eq!(wb.input_text(0,1,1),"=A2*7");
+    assert_eq!(show(&wb,"C1"),"91");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"6");
+    assert!(wb.review_edit(0,true).is_err());
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"C1"),"91");
+    let mut back=ods::load(&ods::try_save(&wb).unwrap()).unwrap().wb;
+    back.review_edits(&[0,1],false).unwrap();
+    assert_eq!(show(&back,"C1"),"6");
+    set(&mut back,"A2","12");
+    assert_eq!(show(&back,"C1"),"13");
+    assert!(wb.record_copy(src,Area{r2:10_001,..dst},None,"Reviewer",stamp).is_err());
+    assert_eq!(show(&wb,"C1"),"91");
+}
+
+#[test]
+fn recorded_copy_uses_original_rows_for_masked_sources_and_overlaps() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T05:00:00";
+    for i in 1..=4 {set(&mut wb,&format!("A{i}"),&i.to_string());}
+    let src=Area{sheet:0,r1:0,r2:2,c1:0,c2:0};
+    let dst=Area{r1:1,r2:2,..src};
+    wb.record_copy(src,dst,Some("101"),"Tester",stamp).unwrap();
+    assert_eq!(show(&wb,"A2"),"1");
+    assert_eq!(show(&wb,"A3"),"3");
+    assert!(wb.review_edit(1,false).is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A2"),"2");
+    wb.record_copy(src,Area{r1:1,r2:3,..src},None,"Tester",stamp).unwrap();
+    assert_eq!(show(&wb,"A4"),"3");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"A4"),"4");
+}
+
+#[test]
 fn recorded_clear_uses_only_occupied_cells_and_restores_references() {
     let mut wb=Workbook::new();
     let stamp="2027-01-02T05:00:00";

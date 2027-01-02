@@ -2111,9 +2111,19 @@ On filtered sheets select enough visible rows for complete blocks.
 An invalid destination or unreadable formula stops the whole paste.
 
 The limit is 10,000 pasted cells and 10,000 active review records.
-Stop recording for internal copy, cut or Paste Special. If copied text
+Stop recording for cut or Paste Special. If copied text
 matches the last internal copy exactly, Calc treats it as an internal
 copy. The existing validation rules still apply.
+
+### Record a copy
+
+With recording on, copy cells and use normal Paste. References adjust
+as they do in an ordinary copy. Each changed destination cell gets a
+review entry. Undo reverses the copy and its records as one action.
+Review decisions restore contents only. Use Undo to reverse changes
+to formatting, notes or validation rules. The destination must fit the
+remaining review limit. Native arrays and automatic filter output are
+outside this recording mode.
 
 ### Record cleared cells
 

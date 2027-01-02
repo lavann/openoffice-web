@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Clear tracked cells with Delete or Backspace and review or undo the removal. | [Review cleared cells](calc/README.md#record-cleared-cells) |
+| Calc | Track a normal copy and paste, including adjusted formulas and repeated destinations. | [Record a copy](calc/README.md#record-a-copy) |
+
+### 2 January 2027 · Reviewing cleared cells
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Clear tracked cells with Delete or Backspace and review or undo the removal. | [#586](https://github.com/lavann/openoffice-web/pull/586) |
 
 ### 2 January 2027 · Pasting with change recording
 
@@ -198,8 +204,8 @@ comparison. See the [Apache OpenOffice product description](https://www.openoffi
 
 ### Open Calc work · Automatic change recording
 
-Matrix, internal transfers and structural changes remain open. [Record entries](calc/README.md#record-cell-entries)
-tracks single cells and external text pastes. [Record next change](calc/README.md#record-the-next-change)
+Matrix, cuts and structural changes remain open. [Record entries](calc/README.md#record-cell-entries)
+tracks single cells, text pastes, normal copies and clearing. [Record next change](calc/README.md#record-the-next-change)
 is also available for a pending replacement when recording is off.
 
 To verify a fix, record a change from 1 to 8, then edit the same cell to 9.
