@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Jump to a specific editable cell within a protected range by typing its full address in Inputs. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
 | Calc | Find a protected form’s inputs in read-only mode before choosing Edit a copy. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
 | Calc | See which inputs an editable copy will allow while reviewing a protected form read-only. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
 | Calc | Send a protected Excel form with editable input cells and locked formulas. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |

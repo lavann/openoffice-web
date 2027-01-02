@@ -2910,9 +2910,11 @@ cell formats or appear in printed output. Select the button again to
 hide the outlines. Opening another workbook resets this choice.
 
 **Inputs** lists editable ranges on the current protected worksheet.
-Filter by the displayed address, press **Down** to reach the list and
-choose **Go to input**. Each page contains up to 100 ranges. The list
-skips hidden rows and columns and navigates to the first visible input.
+Type a cell address such as **D1** or **$D$1** to go straight to that
+input, even within a larger range. Press **Enter** to jump. A partial
+address or a range filters the list instead. Press **Down** to choose
+a range and **Go to input** to reach its first visible input. Each page
+contains up to 100 ranges. Hidden rows and columns are skipped.
 
 Press **Tab** on a protected sheet to visit the next visible unlocked
 input, working from left to right and then down the rows. **Shift+Tab**
