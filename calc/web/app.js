@@ -9735,7 +9735,20 @@
     } catch(error) { issue.textContent=error.message; return false; }
     finally { button.disabled=false; }
   }
-  $('directPdf').onclick=()=>exportPreview({},$('directPdf'),$('printIssue'));
+  function previewPageSetup() {
+    const indices=$('printScope').value==='selection' ? [sheet] :
+      Array.from($('printSheets').querySelectorAll('input:checked'),input=>Number(input.value));
+    return indices.length===1 ? sheetPageSetup(indices[0]) : null;
+  }
+  $('directPdf').onclick=()=>{
+    const page=previewPageSetup();
+    const options=page?.supported ? {
+      paper:page.paper, landscape:page.landscape, margins:page.margins,
+      scale:page.scale, across:page.across, fitPages:page.fitPages,
+      fitAxes:page.fitAxes?.some(Boolean) ? page.fitAxes : null
+    } : {};
+    exportPreview(options,$('directPdf'),$('printIssue'));
+  };
   function sheetBands(index) {
     return info.sheets[index].pageBands ?? display?.sheets[index]?.pageBands;
   }
@@ -9859,7 +9872,7 @@
       $('pdfLabels').disabled=$('pdfNumbers').disabled=$('pdfBands').checked;
     };
     $('pdfBands').onchange();
-    const page=indices.length===1 && sheetPageSetup(indices[0]);
+    const page=previewPageSetup();
     const use=$('useSheetPaper'), label=$('sheetPaperSummary');
     use.hidden=!page?.supported;
     label.hidden=!page;

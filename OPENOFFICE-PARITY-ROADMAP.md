@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep default-sized bold and coloured text at 10 pt in Excel copies. | [Calc guide](calc/README.md) |
+| Calc | Download a PDF using one worksheet’s saved paper size and orientation. | [Calc guide](calc/README.md) |
+
+### 2 January 2027 · Excel text size
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep default-sized bold and coloured text at 10 pt in Excel copies. | [#678](https://github.com/lavann/openoffice-web/pull/678) |
 
 ### 2 January 2027 · Protected forms and read-only access
 
