@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Distinguish the recording author from the author of a one-off change in keyboard and assistive workflows. | [Recording authors](calc/README.md#recording-authors) |
 | Calc | Spot a later unrecorded edit by its square corner or hear it in the active cell description. | [Review markers](calc/README.md#review-tracked-cell-changes) |
 | Calc | Jump from a blocked save to the pending cells that need attention. | [Resolve a blocked save](calc/README.md#resolve-a-blocked-save) |
 | Calc | Find unrecorded edits that block saving, including cells cleared since the last change. | [Find unrecorded edits](calc/README.md#find-unrecorded-edits) |

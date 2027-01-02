@@ -1241,7 +1241,7 @@
     <h2 id="recordTitle">Record cell entries</h2>
     <p>Track individual values and supported formulas typed into the grid or formula bar. Undo restores the entry and its review record together.</p>
     <p>Pastes, copies, directional fills and clearing a selection are recorded in groups. Clearing includes hidden cells. Typed values are checked against validation rules. Stop recording for cuts, formulas in validated cells or grouped sheets. Formatting and structural changes are not recorded.</p>
-    <label>Author (optional) <input id="entryAuthor" maxlength="128" autocomplete="off"></label>
+    <label>Recording author (optional) <input id="entryAuthor" aria-label="Recording author (optional)" maxlength="128" autocomplete="off"></label>
     <p>Save as ODS to keep the history. Recording turns off when you open another workbook.</p>
     <footer><button type="button" id="recordCancel">Cancel</button>
       <button type="button" id="recordHelp" aria-haspopup="dialog">Recording help</button>
@@ -1252,7 +1252,7 @@
   <h2 id="reviewTitle">Review cell changes</h2>
   <label>Find changes <input id="reviewFind" type="search" placeholder="Cell, sheet, author, date or comment" maxlength="140" autocomplete="off"></label>
   <label><input id="reviewInRange" type="checkbox"> <span id="reviewScopeLabel">Selected cells only</span></label>
-  <label><input id="reviewUnrecorded" type="checkbox"> Unrecorded edits only</label>
+  <label><input id="reviewUnrecorded" type="checkbox" aria-label="Unrecorded edits only"> Unrecorded edits only</label>
   <label id="reviewByAuthor">Author <select id="reviewBy" aria-label="Filter by author"></select></label>
   <div id="reviewDates">
     <label>From <input id="reviewFrom" type="date" min="0001-01-01" max="9999-12-31"></label>
@@ -1273,7 +1273,7 @@
     <dt>Current value</dt><dd id="reviewAfter"></dd></dl>
   <div id="reviewLater" hidden>
     <p>Later edit <strong id="reviewLaterValue"></strong></p>
-    <label>Author (optional) <input id="reviewAuthor" maxlength="128" autocomplete="off"></label>
+    <label>Author for next change (optional) <input id="reviewAuthor" aria-label="Author for next change (optional)" maxlength="128" autocomplete="off"></label>
     <button type="button" id="reviewRecord">Record next change</button>
   </div>
   <p id="reviewStatus" role="status"></p>

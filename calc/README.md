@@ -2102,6 +2102,14 @@ Stop recording to type a formula in a validated cell or edit several sheets at o
 Matrix formulas and expressions that cannot be parsed are outside this mode.
 Protected or unsupported change histories cannot be extended here.
 
+### Recording authors
+
+**Recording author** applies to entries you make while recording is
+on. **Author for next change** in Review applies when you record a
+replacement there. Check the name before each decision. These optional
+names are stored in the spreadsheet and can be read by anyone who opens
+it. They do not verify a person's identity.
+
 ### Recording status
 
 When recording is on, the status bar shows **Recording** and the author
