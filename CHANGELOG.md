@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Compare formula text as well as values](calc/README.md#compare-formulas) between a selection and another local file or saved version.
 - [Accept or reject matching changes together](calc/README.md#review-matches) with a confirmation and a single undo step.
 - [Add, edit, clear and search review comments](calc/README.md#review-comments) on pending cell changes.
 - [Record cell entries](calc/README.md#record-cell-entries) for review in new or existing workbooks. Undo and redo each value with its change record and reopen the history from ODS.

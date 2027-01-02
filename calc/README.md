@@ -2382,7 +2382,7 @@ Select a range on the current sheet and choose **Compare selection**
 to check up to 10,000 cell results against a version. The other sheet
 must be visible, unprotected and have the same name. The report lists
 up to 200 differences in row order. Numbers use their underlying values.
-The comparison excludes formula text, formatting and tracked changes.
+By default the comparison excludes formula text, formatting and tracked changes.
 Time-dependent formulas may differ when recalculated. No cells are changed.
 
 ### Compare with another file
@@ -2393,6 +2393,20 @@ sheet-name rules apply. The comparison uses the other workbook’s
 calculated values and includes your current unsaved edits. You can use
 it even if the active workbook has no stored versions. It does not
 record changes, merge the files or add the other file to Recent.
+
+### Compare formulas
+
+In **File → Versions**, check **Include formulas** before comparing
+the selection to another file or a saved version. Two cells can show the
+same result even if one uses a different formula or a constant. The
+report includes those differences and shows both formulas alongside
+the values. Switching modes clears the old comparison.
+
+Calc compares the expressions it can read, as shown in the formula bar.
+Equivalent expressions with different spellings may differ. This does
+not compare original XML, formats or review history. If either workbook
+contains unsupported formulas or the text exceeds 8 MiB per selection,
+use the values-only mode.
 
 ### Keep a stored version
 
