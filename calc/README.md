@@ -267,10 +267,15 @@ tested Excel encodings. Use ODS to retain this guard in OpenOffice.
 Choose **Sheets → Protect sheet** to guard a whole worksheet against
 accidental edits. Other sheets stay editable. Excel and ODS copies keep
 this setting. Anyone who can open the file can remove this simple lock.
-Keep password-bound protection, editable exceptions and special permissions
-in the original application. Calc declines conversion when it detects
-these restrictions, including a protected Excel sheet in a workbook
-with unlocked or formula-hiding cell styles.
+On import, explicitly unlocked Excel input cells remain editable on an
+otherwise protected sheet. Tab moves between inputs, including formatted
+blanks. Save the working copy as ODS to keep those permissions. Excel
+export of protected input areas is not yet supported.
+
+Keep password-bound protection, formula-hiding styles, inherited row
+and column permissions and special range permissions in the original
+application. The reader requires an explicit cell format with protection
+applied. It accepts up to 100,000 unlocked cells per sheet.
 
 ## Excel results
 

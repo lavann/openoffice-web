@@ -15,7 +15,7 @@ const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
 const PIXELS_PER_HUNDREDTH_MM: f64 = 96.0 / 2540.0;
 
 struct SheetStyles {
-    cell_permissions:bool,
+    unsupported_permissions:bool,
     cell_formats: Vec<Fmt>,
     appearances: Vec<Option<ImportedAppearance>>,
     digit_width: f64,
@@ -379,9 +379,62 @@ fn cell_alignment(reader: &mut Reader<'_>, empty: bool) -> Result<Option<Importe
     Ok((alignment != ImportedAlignment::default()).then_some(alignment))
 }
 
+// Only an explicitly applied cell XF can grant an input exception.
+// The normal XF, named styles and unsupported protection cannot do so.
+fn input_formats(text:&str)->Result<Option<Vec<bool>>,String>{
+    if !text.contains("protection"){return Ok(Some(Vec::new()));}
+    let mut reader=Reader::new(text);
+    let mut inputs=Vec::new();
+    let mut in_cells=false;
+    let mut applied=None;
+    let mut protected_xf=false;
+    let mut seen=false;
+    while let Some(event)=reader.next()?{
+        match event{
+            Ev::Start{name,empty,..} if tag(name)=="cellXfs"=>{
+                if seen{return Ok(None);}
+                seen=true;
+                in_cells=!empty;
+            }
+            Ev::End{name} if tag(name)=="cellXfs"=>{in_cells=false;applied=None;}
+            Ev::Start{name,attrs,empty} if in_cells && tag(name)=="xf"=>{
+                if applied.is_some(){return Ok(None);}
+                inputs.push(false);
+                protected_xf=false;
+                if !empty{applied=Some(matches!(xml::attr(attrs,"applyProtection").as_deref(),Some("1"|"true")));}
+            }
+            Ev::End{name} if tag(name)=="xf"=>applied=None,
+            Ev::Start{name,attrs,..} if tag(name)=="protection"=>{
+                if applied.is_some() && protected_xf{return Ok(None);}
+                protected_xf=true;
+                let mut unlocked=false;
+                let mut lock_seen=false;
+                for (key,v) in xml::attrs(attrs){
+                    if key=="locked"{
+                        if lock_seen{return Ok(None);}
+                        lock_seen=true;
+                    }
+                    match (key,v){
+                        ("locked","0"|"false")=>unlocked=true,
+                        ("locked","1"|"true")|("hidden","0"|"false")=>{},
+                        _=>return Ok(None),
+                    }
+                }
+                if unlocked{
+                    if !in_cells || applied!=Some(true) || inputs.len()<=1{return Ok(None);}
+                    *inputs.last_mut().unwrap()=true;
+                }
+                if applied.is_some(){applied=Some(false);}
+            }
+            _=>{}
+        }
+    }
+    Ok(Some(inputs))
+}
+
 fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyles, String> {
     let Some(part) = parts.values().find(|part| part.kind == "styles") else {
-        return Ok(SheetStyles { cell_permissions:false,cell_formats: Vec::new(), appearances: Vec::new(),
+        return Ok(SheetStyles { unsupported_permissions:false,cell_formats: Vec::new(), appearances: Vec::new(),
             digit_width: normal_digit_width("", 11.0) });
     };
     let text = part_text(package, &part.path)?;
@@ -402,19 +455,7 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let mut cell_styles = false;
     // A cell XF can contain both alignment and protection. The display
     // parser consumes each XF, so inspect permissions independently.
-    let mut cell_permissions=false;
-    if text.contains("protection"){
-        let mut permissions=Reader::new(&text);
-        while let Some(ev)=permissions.next()?{
-            if let Ev::Start{name,attrs,..}=ev{
-                if tag(name)=="protection" && xml::attrs(attrs).any(|(key,v)|
-                    !matches!((key,v),("locked","1"|"true")|("hidden","0"|"false"))){
-                    cell_permissions=true;
-                    break;
-                }
-            }
-        }
-    }
+    let permissions=input_formats(&text)?;
     while let Some(event) = reader.next()? {
         match event {
             Ev::Start { name, attrs, empty } => match tag(name) {
@@ -480,14 +521,17 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let (normal_font, normal_fill) = base_fonts.get(normal_style as usize).copied().unwrap_or_default();
     let digit_width = fonts.get(normal_font as usize).map_or_else(|| normal_digit_width("", 11.0),
         |font| normal_digit_width(&font.name, font.points));
-    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((border,precision,font, fill, alignment), &format)| {
+    let unsupported_permissions=permissions.as_ref().is_none_or(|v|!v.is_empty() && v.len()!=style_ids.len());
+    let inputs=permissions.unwrap_or_default();
+    let appearances = style_ids.into_iter().zip(&cell_formats).enumerate().map(|(index,((border,precision,font, fill, alignment), &format))| {
+        let unlocked=!unsupported_permissions && inputs.get(index)==Some(&true);
         let borders=border.and_then(|i|borders.get(i as usize)).cloned().unwrap_or_default();
         let font = font.filter(|&id| id != normal_font).and_then(|id| fonts.get(id as usize)).cloned();
         let background = fill.filter(|&id| id != normal_fill).and_then(|id| fills.get(id as usize)).cloned().flatten();
-        (borders.iter().any(Option::is_some) || precision.is_some() || font.is_some() || background.is_some() || alignment.is_some())
-            .then_some(ImportedAppearance { borders,precision,font, background, alignment, format })
+        (unlocked || borders.iter().any(Option::is_some) || precision.is_some() || font.is_some() || background.is_some() || alignment.is_some())
+            .then_some(ImportedAppearance { unlocked,borders,precision,font, background, alignment, format })
     }).collect();
-    Ok(SheetStyles { cell_permissions,cell_formats, appearances, digit_width })
+    Ok(SheetStyles { unsupported_permissions,cell_formats, appearances, digit_width })
 }
 
 fn integer(attrs: &str, name: &str) -> Option<u32> {
@@ -633,6 +677,27 @@ fn read_merge(sheet: u16, reference: &str) -> Result<Option<Area>, String> {
         return Err("An Excel merge is outside Calc's supported worksheet area.".into());
     }
     Ok((r1 != r2 || c1 != c2).then_some(Area { sheet, r1, c1, r2, c2 }))
+}
+
+#[cfg(test)]
+mod input_permission_tests{
+    use super::input_formats;
+
+    #[test]
+    fn only_explicit_unambiguous_nondefault_inputs_can_be_unlocked(){
+        let sample=|attrs:&str,children:&str|format!(r#"<cellXfs><xf/><xf {attrs}>{children}</xf></cellXfs>"#);
+        let yes=r#"applyProtection="1""#;
+        let open=r#"<protection locked="0"/>"#;
+        assert_eq!(input_formats(&sample(yes,open)).unwrap(),Some(vec![false,true]));
+        assert_eq!(input_formats(&sample(yes,r#"<alignment wrapText="1"/><protection locked="false" hidden="0"/>"#)).unwrap(),Some(vec![false,true]));
+        for xml in [
+            sample("",open),sample(r#"applyProtection="0""#,open),
+            sample(yes,r#"<protection locked="0" hidden="1"/>"#),
+            sample(yes,r#"<protection locked="0"/><protection locked="1"/>"#),
+            format!("<cellXfs><xf {yes}>{open}</xf></cellXfs>"),
+            format!("<cellStyleXfs><xf {yes}>{open}</xf></cellStyleXfs>"),
+        ]{assert!(input_formats(&xml).unwrap().is_none(),"{xml}");}
+    }
 }
 
 fn validate_merges(areas: &[Area]) -> Result<(), String> {
@@ -815,6 +880,9 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
     let mut saw_row = false;
     let mut inside_columns = false;
     let mut sheet_properties=false;
+    let permits=|index:usize|styles.appearances.get(index).and_then(Option::as_ref).is_some_and(|style|style.unlocked);
+    let mut editable=std::collections::BTreeSet::new();
+    let mut inherited_input=false;
     let mut in_bands=false;
     let mut bands:Option<[String;6]>=None;
     let mut setup=None;
@@ -860,7 +928,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
                     _=>return Err(unsupported.into()),
                 }
             }
-            if styles.cell_permissions && wb.sheets[sheet as usize].protected {return Err(unsupported.into());}
+            if styles.unsupported_permissions && wb.sheets[sheet as usize].protected {return Err(unsupported.into());}
         }
         if tag(name)=="headerFooter" {
             in_bands=!empty && !["differentOddEven","differentFirst"].iter()
@@ -917,6 +985,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
         if tag(name) == "cols" {
             inside_columns = !empty;
         } else if tag(name) == "col" && inside_columns {
+            inherited_input |= integer(attrs,"style").is_some_and(|n|permits(n as usize));
             let first = integer(attrs, "min").and_then(|index| index.checked_sub(1));
             let last = integer(attrs, "max").and_then(|index| index.checked_sub(1));
             let width = dimension(attrs, "width").and_then(|width| layout_pixels(width, styles.digit_width));
@@ -942,6 +1011,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             }
         }
         if tag(name) == "row" {
+            inherited_input |= integer(attrs,"s").is_some_and(|n|permits(n as usize));
             row = integer(attrs, "r").and_then(|index| index.checked_sub(1))
                 .unwrap_or_else(|| row.saturating_add(u32::from(saw_row)));
             saw_row = true;
@@ -976,6 +1046,13 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
         }
         let kind = xml::attr(attrs, "t").unwrap_or(Cow::Borrowed("n"));
         let style_index = integer(attrs, "s").unwrap_or(0) as usize;
+        if editable.contains(&(row,column)) || (permits(style_index) && wb.sheets[sheet as usize].get(row,column).is_some()){
+            return Err("Ambiguous Excel cell input permissions.".into());
+        }
+        if permits(style_index) {
+            if editable.len()>=100_000 {return Err("Too many explicit editable Excel cells.".into());}
+            editable.insert((row,column));
+        }
         if styles.appearances.get(style_index).is_some_and(Option::is_some) {
             wb.imported_cell_styles.insert(cell_key(sheet, row, column), style_index);
         }
@@ -1016,6 +1093,14 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
         column += 1;
     }
     validate_merges(&wb.sheets[sheet as usize].imported_merges)?;
+    if inherited_input && wb.sheets[sheet as usize].protected{
+        return Err("Open this workbook in the original application to keep row or column input permissions.".into());
+    }
+    let inputs=&mut wb.sheets[sheet as usize].unlocked;
+    for (r,c) in editable {
+        if let Some(last)=inputs.last_mut().filter(|a|a.r1==r && a.c2+1==c){last.c2=c;}
+        else{inputs.push(Area{sheet,r1:r,r2:r,c1:c,c2:c});}
+    }
     wb.sheets[sheet as usize].page_bands=bands.filter(|v|v.iter().any(|s|!s.is_empty()));
     if let (Some(mut page),Some([l,r,t,b]))=(setup,margins){
         if page.size().is_some_and(|(w,h)|l+r<w && t+b<h){

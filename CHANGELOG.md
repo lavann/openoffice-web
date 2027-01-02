@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel input cells](calc/README.md#excel-sheet-protection) remain editable on protected sheets after opening and saving as ODS.
 - [Formatted values](calc/README.md#formatted-values) appear in Cell details and the accessible grid description.
 - [Cancel a transfer](calc/README.md#cancel-a-transfer) ends a pending cut or copy with Escape or a button.
 - [Download ODS](calc/README.md#create-and-use-a-spreadsheet-template) makes a workbook without leaving template editing.
