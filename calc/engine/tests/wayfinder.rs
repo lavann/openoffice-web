@@ -32,6 +32,32 @@ fn table_operation_recalculates_with_new_assumptions_and_leaves_model_untouched(
 }
 
 #[test]
+fn one_input_table_origin_rule_is_specific_to_the_first_sheet_and_profile(){
+    let mut wb=Workbook::new();
+    wb.add_sheet("Later").unwrap();
+    for sheet in 0..=1 {
+        for (a,v) in [("A1","1"),("A2","1"),("A3","1"),("C3","2"),("D3","1"),
+            ("J1","7"),("K1","11"),("G2","=SUM(A1:A2)*C3+D3"),
+            ("G3","=TABLE(G2;C3;J1)"),("G4","=TABLE(G2;C3;J1;D3;K1)")] {
+            let (r,c)=at(a);
+            wb.set_input(sheet,r,c,v).unwrap();
+        }
+    }
+    assert_eq!(show(&wb,"G3"),"15");
+    wb.set_openoffice_417(true);
+    assert!(matches!(wb.cell_value(wb.cell(0,2,6).unwrap()),Value::Err(504)));
+    assert_eq!(show(&wb,"G4"),"25");
+    assert!(matches!(wb.cell_value(wb.cell(1,2,6).unwrap()),Value::Num(15.0)));
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"G3"),"15");
+    wb.set_openoffice_417(true);
+    for (expr,expected) in [("=SUM(A2:A3)*C3+D3","15"),("=A1*C3+D3","8"),("=SUM(A1:A1)*C3+D3","8")] {
+        set(&mut wb,"G2",expr);
+        assert_eq!(show(&wb,"G3"),expected);
+    }
+}
+
+#[test]
 fn named_what_if_inputs_follow_the_current_assumption(){
     let mut wb=Workbook::new();
     set(&mut wb,"A1","2");set(&mut wb,"A2","3");set(&mut wb,"B1","10");set(&mut wb,"E2","4");

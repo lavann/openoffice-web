@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Check one-input what-if tables against OpenOffice’s first-sheet range behaviour. | [Workbook calculation](calc/README.md#workbook-calculation) |
 | Calc | Hear one formatted amount in the grid and inspect its stored value separately. | [Formatted values](calc/README.md#formatted-values) |
 
 ### 2 January 2027 · Templates, accessible values and clipboard controls

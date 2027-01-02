@@ -754,7 +754,9 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!(",\"iteration\":{{\"steps\":{},\"tolerance\":{}}}", iteration.steps, iteration.tolerance));
         }
         if wb.openoffice_417 { s.push_str(",\"openOffice417\":true"); }
-        if portable::needs_copy(&wb) {s.push_str(",\"portableCopy\":true");}
+        let (portable_copy,table_profile)=portable::profile_features(&wb);
+        if portable_copy {s.push_str(",\"portableCopy\":true");}
+        if table_profile {s.push_str(",\"tableProfile\":true");}
         if !wb.can_record_values {s.push_str(",\"recordBlocked\":true");}
         if !wb.tracked_edits.is_empty() {
             s.push_str(",\"changes\":[");
