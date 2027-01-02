@@ -75,6 +75,11 @@
     entryRecorder = author;
     $('recordEntries').setAttribute('aria-pressed',String(author!==null));
     $('recordEntries').textContent = author===null ? 'Record entries…' : 'Stop recording';
+    const status=$('recordingStatus');
+    status.hidden=author===null;
+    status.textContent=author===null ? '' : author ? 'Recording · '+author : 'Recording';
+    status.title=author===null ? '' : status.textContent+' — Stop recording';
+    status.setAttribute('aria-label',status.title);
   }
   // File viewing is independent of the locks and permissions stored in a sheet.
   // Keep this a read list so new write commands do not become available by default.
@@ -10056,6 +10061,9 @@
     }
   };
 
+  $('recordingStatus').onclick=()=>{
+    if (entryRecorder!==null) $('recordEntries').click();
+  };
   $('recordEntries').onclick=async()=>{
     if (readOnlyFile || info.recordBlocked) return;
     await finishEdit();

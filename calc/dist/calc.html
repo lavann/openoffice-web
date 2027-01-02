@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-JHUQlzsO6AfSlFUUwm9adqzPkvF/sZUoRTErNJ07Pyo=' 'wasm-unsafe-eval'; style-src 'sha256-4Ja31Y1MxqO8Ko01eHvWNdAbO6vAAT72hkOb37SowMM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-WsYul9LoKyvMTx09GDv6pshZFmSdMPBYfMND9cGuIFE=' 'wasm-unsafe-eval'; style-src 'sha256-7vXgnexl5q4M45UFW/Vby7h2lOWQAB8GouIXQKF2s9A='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -685,6 +685,14 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #matchSettings { margin-top: 12px; border: 1px solid #d9e3dd; border-radius: 9px; padding: 10px 12px; }
 #matchSettings summary { cursor: pointer; font-weight: 650; color: #196247; }
 #matchSettings label { margin-top: 10px; }
+#recordingStatus:not([hidden]) {
+  flex:none; max-width:min(16rem,42vw); white-space:nowrap; overflow:hidden;
+  text-overflow:ellipsis; font:inherit; font-weight:600; padding:2px 7px;
+  background:#fff0ed; border-color:#ce9588; color:#842e1a;
+}
+#recordingStatus:hover { text-decoration:underline; }
+#status:has(#recordingStatus:not([hidden])) { flex-wrap:wrap; gap:4px 8px; }
+#status:has(#recordingStatus:not([hidden])) #msg { flex:1 1 120px; overflow-wrap:anywhere; }
 #manualIndicator:not([hidden]) { font-weight:600; color:#674719; background:#fff4d6; border-radius:4px; padding:3px 6px; }
 #manualIndicator[data-pending] { color:#7a2f11; background:#ffe1c4; }
 #recalculate[data-pending] { color:#793212; background:#fff0cd; border-color:#d6af78; }
@@ -3395,6 +3403,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   <button type="button" id="tabViewOptions" aria-haspopup="dialog" title="Worksheet display options" hidden>View…</button>
 </div>
 <footer id="status">
+  <button type="button" id="recordingStatus" hidden></button>
   <span id="manualIndicator" role="status" hidden></span>
   <span id="msg">Loading&hellip;</span>
   <span id="local" title="The page's own security policy forbids every network request. Files are read and written only on this computer.">Runs entirely in this tab &middot; network access blocked</span>
@@ -6811,6 +6820,11 @@ function calcPreviewPdf(container, options={}) {
     entryRecorder = author;
     $('recordEntries').setAttribute('aria-pressed',String(author!==null));
     $('recordEntries').textContent = author===null ? 'Record entries…' : 'Stop recording';
+    const status=$('recordingStatus');
+    status.hidden=author===null;
+    status.textContent=author===null ? '' : author ? 'Recording · '+author : 'Recording';
+    status.title=author===null ? '' : status.textContent+' — Stop recording';
+    status.setAttribute('aria-label',status.title);
   }
   // File viewing is independent of the locks and permissions stored in a sheet.
   // Keep this a read list so new write commands do not become available by default.
@@ -16792,6 +16806,9 @@ function calcPreviewPdf(container, options={}) {
     }
   };
 
+  $('recordingStatus').onclick=()=>{
+    if (entryRecorder!==null) $('recordEntries').click();
+  };
   $('recordEntries').onclick=async()=>{
     if (readOnlyFile || info.recordBlocked) return;
     await finishEdit();
