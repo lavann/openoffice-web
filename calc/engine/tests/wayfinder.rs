@@ -32,6 +32,21 @@ fn table_operation_recalculates_with_new_assumptions_and_leaves_model_untouched(
 }
 
 #[test]
+fn named_what_if_inputs_follow_the_current_assumption(){
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","2");set(&mut wb,"A2","3");set(&mut wb,"B1","10");set(&mut wb,"E2","4");
+    wb.define_name("Units",ar("A1"));
+    wb.define_name("Costs",ar("A1:A2"));
+    wb.define_name("Price",ar("B1"));
+    set(&mut wb,"C1","=SUM(Costs)*Price");
+    set(&mut wb,"F2","=TABLE(C1;Price;E2)");
+    assert_eq!(show(&wb,"F2"),"20");
+    set(&mut wb,"A2","4");
+    assert_eq!(show(&wb,"F2"),"24");
+    assert_eq!(show(&wb,"C1"),"60");
+}
+
+#[test]
 fn what_if_aggregates_substitute_only_the_requested_cells(){
     let mut wb=Workbook::new();
     for (ref_,v) in [("A1","2"),("A2","3"),("A3","5"),("E2","10"),("F1","12")] {set(&mut wb,ref_,v);}

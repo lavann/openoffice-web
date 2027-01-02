@@ -10210,6 +10210,12 @@
   };
   function whatRange(id,single) {
     const raw=$(id).value.trim();
+    const named=info.namedRangeIndex.get(raw.toUpperCase());
+    if(named){
+      if(named.source!==sheet)throw new Error('Choose a name on this worksheet.');
+      if(single && named.width*named.height!==1)throw new Error('Choose a name for a single cell.');
+      return named;
+    }
     if(!/^\$?[a-z]{1,3}\$?[1-9]\d*(?::\$?[a-z]{1,3}\$?[1-9]\d*)?$/i.test(raw))throw new Error('Enter cell addresses on this sheet.');
     const area=localRange(raw);
     if(single && area.width*area.height!==1)throw new Error('Choose a single cell for the formula and input.');

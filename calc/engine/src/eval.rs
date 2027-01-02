@@ -3081,10 +3081,13 @@ impl<'a> Ctx<'a> {
         use crate::formula::SAME_SHEET;
         if !matches!(args.len(),3|5){return Err(err::ILLEGAL_PARAMETER);}
         let address=|arg:&Expr|->Result<CRef,u16>{
-            let Expr::Ref(cell)=arg else{return Err(err::ILLEGAL_PARAMETER)};
+            if !matches!(arg,Expr::Ref(_)|Expr::Name(_)){return Err(err::ILLEGAL_PARAMETER);}
+            if matches!(arg,Expr::Name(n) if self.wb.name_last_sheet.contains_key(&n.to_uppercase())){
+                return Err(err::ILLEGAL_PARAMETER);
+            }
             let reference=self.range(arg)?;
-            if reference.sheet!=self.sheet{return Err(err::ILLEGAL_PARAMETER);}
-            Ok(CRef{sheet:SAME_SHEET,..*cell})
+            if reference.sheet!=self.sheet || !reference.is_cell(){return Err(err::ILLEGAL_PARAMETER);}
+            Ok(CRef{sheet:SAME_SHEET,row:reference.r1,col:reference.c1,flags:0})
         };
         let model=address(&args[0])?;
         let Some(Cell::Formula(id))=self.wb.cell(self.sheet,model.row,model.col) else{return Err(err::ILLEGAL_PARAMETER)};
@@ -3127,6 +3130,13 @@ impl<'a> Ctx<'a> {
                     next(&child.expr,inputs,budget)?
                 }else{Ref(*r)}
             }
+            Expr::Name(n)=>{
+                let area=self.range(e)?;
+                if !area.is_cell() || area.sheet!=self.sheet || self.wb.name_last_sheet.contains_key(&n.to_uppercase()){
+                    return Err(err::ILLEGAL_PARAMETER);
+                }
+                next(&Ref(CRef{sheet:SAME_SHEET,row:area.r1,col:area.c1,flags:0}),inputs,budget)?
+            }
             Num(_)|Str(_)|Expr::Err(_)|Missing=>e.clone(),
             Paren(x)=>Paren(Box::new(next(x,inputs,budget)?)),
             Neg(x)=>Neg(Box::new(next(x,inputs,budget)?)),
@@ -3136,11 +3146,13 @@ impl<'a> Ctx<'a> {
             Func(f,args) if matches!(f,F::Sum|F::Product|F::Average|F::Min|F::Max)=>{
                 let mut expanded=Vec::new();
                 for arg in args {
-                    if let Expr::Range(a,b)=arg {
-                        if a.sheet!=b.sheet || (a.sheet!=SAME_SHEET && a.sheet!=self.sheet as i32) {
+                    if matches!(arg,Expr::Range(..)|Expr::Name(_)) {
+                        if matches!(arg,Expr::Range(a,b) if a.sheet!=b.sheet) ||
+                           matches!(arg,Expr::Name(n) if self.wb.name_last_sheet.contains_key(&n.to_uppercase())) {
                             return Err(err::ILLEGAL_PARAMETER);
                         }
                         let area=self.range(arg)?;
+                        if area.sheet!=self.sheet{return Err(err::ILLEGAL_PARAMETER);}
                         // Calc returns Err:504 when a trial substitutes a member
                         // of a multi-cell range instead of a scalar reference.
                         if inputs.iter().any(|(input,_,_)|area.contains(input.row,input.col)){
