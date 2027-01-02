@@ -2274,11 +2274,15 @@ and select **Record next change**. Save the ODS file. After reopening,
 **Reject latest** restores 8 and lets you review the change from 1 to 8.
 Undo reverses the recording separately from the edit.
 
-This works with ordinary values and blanks on pending cells. Only the
-current replacement is recorded. Record each step before making another.
-For successive typed values, [start recording](#record-cell-entries)
-before the first edit. For formula changes switch recording on before
-typing. The manual command only links ordinary values.
+This works with ordinary values, blanks and supported formulas on
+pending cells. A previous formula is recalculated in a temporary copy
+with the current inputs. Its result may differ from the one you saw
+when you first edited it. The live sheet keeps your replacement.
+Structural changes, unsupported expressions and volatile formulas can
+prevent recording. The temporary copy is limited to 250,000 cells.
+
+Only the current replacement is recorded. Record each step before making
+another or [start recording](#record-cell-entries) before the first edit.
 
 ## Inputs on protected sheets
 

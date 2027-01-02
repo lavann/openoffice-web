@@ -2105,15 +2105,29 @@ impl Workbook {
             return Err("There is no later value to record.".into());
         }
         let original_cell = self.snapshot(sheet,row,col);
-        if matches!(parent.original_cell,Snap::Formula{..}) || matches!(original_cell,Snap::Formula{..}) {
-            return Err("Record formula changes in OpenOffice. Undo this edit before saving here.".into());
+        for snapshot in [&parent.original_cell,&original_cell] {
+            if let Snap::Formula{expr,src,..}=snapshot {
+                if src.is_some() || !Self::review_formula_supported(expr) || expr.is_volatile()
+                    || self.structure_changed() || !self.original_titles.is_empty() {
+                    return Err("Cannot link this formula safely. Undo the replacement before saving.".into());
+                }
+            }
         }
+        // Unlike live recording, a later decision has no result captured
+        // at edit time. Evaluate the dormant expression in its own cell
+        // against current inputs without changing the sheet or undo stack.
+        let previous_result=if matches!(parent.original_cell,Snap::Formula{..}) {
+            let mut trial=self.grouped_trial().map_err(|_|"Cannot recalculate the previous formula safely in this workbook.")?;
+            trial.restore_snapshot(sheet,row,col,parent.original_cell.clone());
+            trial.recalc_all();
+            Some(trial.value_at(sheet,row,col))
+        } else {None};
         let number=self.next_review_number(author,stamp)?;
         let next=self.tracked_edits.len();
         let item=TrackedEdit { preceding:Some(index), following:None, appended:true,
             comment:Some(String::new()),comment_edit:None,
             id:format!("ct{number}"),sheet,row,col,author:author.to_owned(),date:stamp.to_owned(),
-            previous:parent.original_cell.clone(),previous_result:None,original,original_cell,accepted:None };
+            previous:parent.original_cell.clone(),previous_result,original,original_cell,accepted:None };
         self.last_change_id=number;
         let prior=self.tracked_edits[index].following.replace(next);
         self.tracked_edits.push(item);
