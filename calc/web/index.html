@@ -1407,6 +1407,7 @@
     </div>
     <label>Effect <select id="pictureEffect">
       <option value="invert">Invert colours</option>
+      <option value="tone">Adjust colours</option>
       <option value="solar">Solarization</option>
       <option value="sepia">Aging (sepia)</option>
       <option value="mosaic">Mosaic</option>
@@ -1418,6 +1419,16 @@
       <option value="sobel">Contours (Sobel)</option>
       <option value="relief">Relief</option>
     </select></label>
+    <fieldset id="toneFields" hidden disabled>
+      <legend>Picture colours (%)</legend>
+      <label>Brightness <input id="toneLight" type="number" min="-100" max="100" required></label>
+      <label>Contrast <input id="toneContrast" type="number" min="-100" max="100" required></label>
+      <label>Gamma <input id="toneGamma" type="number" min="10" max="1000" required></label>
+      <label>Red <input id="toneRed" type="number" min="-100" max="100" required></label>
+      <label>Green <input id="toneGreen" type="number" min="-100" max="100" required></label>
+      <label>Blue <input id="toneBlue" type="number" min="-100" max="100" required></label>
+      <button id="toneReset" type="button">Reset colours</button>
+    </fieldset>
     <div id="pictureSettings" hidden>
       <label><span id="effectAmountLabel">Threshold (%)</span>
         <input id="effectAmount" type="number" min="0" max="100" step="1" value="50"></label>

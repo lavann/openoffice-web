@@ -912,6 +912,14 @@ pub extern "C" fn wb_info() {
             s.push(']');
         }
         s.push(']');
+        s.push_str(",\"pictureTones\":[");
+        for (i,(path,values)) in wb.picture_tones.iter().enumerate() {
+            if i!=0 {s.push(',');}
+            s.push('[');
+            json_string(path,&mut s);
+            s.push_str(&format!(",{values:?}]"));
+        }
+        s.push(']');
         s.push_str(",\"frameEdits\":[");
         for (i,((sheet,path),[x,y,w,h])) in wb.frame_edits.iter().enumerate() {
             if i>0 {s.push(',');}
@@ -3920,6 +3928,19 @@ fn insert_picture_data(sheet:u32,row:u32,col:u32,width:u32,height:u32,data:&[u8]
         };
         let sheet=u16::try_from(sheet).map_err(|_|"Invalid image worksheet.")?;
         WB.with(|w|w.borrow_mut().insert_described_picture(sheet,row,col,width,height,data,&reserved,title,description))
+    }))
+}
+
+/// # Safety
+/// The input holds a UTF-8 picture path and six signed percentages.
+#[no_mangle]
+pub unsafe extern "C" fn wb_picture_tone(sheet:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(ORIGINAL.with(|slot|{
+        let (path,values)=input(ptr,len).split_once('\0').ok_or("Missing picture settings.")?;
+        let values:[i32;6]=values.split(',').map(str::parse::<i32>).collect::<Result<Vec<_>,_>>()
+            .map_err(|_|"Invalid percentage.")?.try_into().map_err(|_|"Expected six settings.")?;
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid sheet.")?;
+        WB.with(|w|w.borrow_mut().set_picture_tone(sheet,path,values,slot.borrow().as_ref()))
     }))
 }
 

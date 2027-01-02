@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Change the light direction for an embossed picture effect. | [Picture relief](calc/README.md#picture-relief) |
-| Calc | Trace picture contours with a Sobel filter and invert the outline. | [Picture contours](calc/README.md#picture-contours) |
-| Calc | Suppress isolated speckles while retaining sharp picture boundaries. | [Remove noise](calc/README.md#remove-noise) |
+| Calc | Set brightness, contrast, gamma and RGB channels without replacing picture bytes. | [Picture colours](calc/README.md#picture-colours) |
+
+### 2 January 2027 · Noise, contours and relief
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Change the light direction for an embossed picture effect. | [#610](https://github.com/lavann/openoffice-web/pull/610) |
+| Calc | Trace picture contours with a Sobel filter and invert the outline. | [#609](https://github.com/lavann/openoffice-web/pull/609) |
+| Calc | Suppress isolated speckles while retaining sharp picture boundaries. | [#608](https://github.com/lavann/openoffice-web/pull/608) |
 
 ### 2 January 2027 · Palette and detail controls
 

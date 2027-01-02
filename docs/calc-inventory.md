@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 182 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 353 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 190 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 345 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -157,7 +157,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | M | View | Split window controls | — | `SplitWindow` |
 | P | View | Search sheets, workbook names, database ranges, images, charts, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | P | View | Hide or restore optional toolbar groups in this tab. File and Workbook remain visible | `index.html#toolGroups` | `AvailableToolbars` |
-| M | Drawing | Colour controls on the graphic object toolbar | — | `ColorSettings` |
+| P | Drawing | Adjust colours in Edit image | `index.html#toneFields` | `ColorSettings` |
 | M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `Config` `ConfigureDialog` `OptionsTreeDialog` |
 | P | Print | Edit local print ranges and repeat heading rows and columns. Extended containers remain guarded. | `index.html#printEdit` | `EditPrintArea` |
 | S | Print | Append the selection to the ordered print ranges and preview separate sections | `index.html#printAdd` | `AddPrintArea` |
@@ -223,7 +223,9 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Objects | Suppress isolated image noise using a median filter | `index.html#pictureEffect` | `GraphicFilterRemoveNoise` |
 | P | Objects | Trace luminance changes with a Sobel filter | `index.html#pictureEffect` | `GraphicFilterSobel` |
 | P | Objects | Shade picture contours from a chosen direction | `index.html#pictureEffect` | `GraphicFilterRelief` |
-| M | Objects | Picture adjustments and filters | — | `GrafAttrCrop` `GrafBlue` `GrafContrast` `GrafGamma` `GrafGreen` `GrafLuminance` `GrafMode` `GrafRed` `GrafTransparence` `GraphicFilterToolbox` `ImageMapDialog` |
+| P | Objects | Set a picture’s brightness, contrast, gamma and colour channels in ODS | `index.html#toneFields` | `GrafLuminance` `GrafContrast` `GrafRed` `GrafGreen` `GrafBlue` `GrafGamma` |
+| P | Objects | Preview a graphic filter on the selected embedded image | `index.html#pictureFilter` | `GraphicFilterToolbox` |
+| M | Objects | Picture adjustments and filters | — | `GrafAttrCrop` `GrafMode` `GrafTransparence` `ImageMapDialog` |
 | M | Objects | Multimedia insertion and playback | — | `AVMediaPlayer` `AVMediaToolBox` `InsertAVMedia` `InsertSound` `InsertVideo` |
 | M | Forms | Controls and form design | — | `AddField` `AutoControlFocus` `CheckBox` `ComboBox` `ControlProperties` `CurrencyField` `DateField` `Edit` `FileControl` `FormDesignTools` `FormProperties` `FormattedField` `Grid` `GridUse` `GridVisible` `GroupBox` `HelplinesMove` `ImageControl` `Imagebutton` `Label` `ListBox` `MoreControls` `NavigationBar` `NumericField` `PatternField` `Pushbutton` `RadioButton` `ScrollBar` `ShowFmExplorer` `SpinButton` `SwitchControlDesignMode` `TabDialog` `TimeField` `UseWizards` |
 | M | Forms | Form filtering and record navigation | — | `AbsoluteRecord` `AutoFilter` `DeleteRecord` `FirstRecord` `FormFilter` `FormFilterExecute` `FormFilterExit` `FormFilterNavigator` `FormFiltered` `LastRecord` `NewRecord` `NextRecord` `OrderCrit` `PrevRecord` `RecFromText` `RecSave` `RecSearch` `RecText` `RecTotal` `RecUndo` `Refresh` `RefreshFormControl` `RemoveFilterSort` `SortDown` `Sortup` `ViewFormAsGrid` |

@@ -5090,6 +5090,40 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
 }
 
 #[test]
+fn picture_tones_keep_original_bytes_and_reuse_the_frame_on_reopen() {
+    let mut wb=Workbook::new();
+    let png=b"\x89PNG\r\n\x1a\nsource";
+    let name="Pictures/HartImage1.png";
+    wb.insert_described_picture(0,0,0,4000,2000,png,&[],"A","First").unwrap();
+    wb.insert_described_picture(0,0,1,3000,2000,png,&[],"B","Second").unwrap();
+    assert!(wb.set_picture_tone(0,name,[0,0,0,0,0,0],None).is_err());
+    wb.set_picture_tone(0,name,[10,25,20,-15,30,140],None).unwrap();
+    let first=ods::try_save(&wb).unwrap();
+    let inspect=|data:&[u8]|{
+        let z=zip::Zip::open(data).unwrap();
+        assert_eq!(z.read(name,200).unwrap().unwrap(),png);
+        let xml=String::from_utf8(z.read("content.xml",300000).unwrap().unwrap()).unwrap();
+        assert_eq!(xml.matches("<draw:frame ").count(),2);
+        assert!(xml.contains("First") && xml.contains("Second"));
+        xml
+    };
+    let xml=inspect(&first);
+    assert_eq!(xml.matches("draw:style-name=\"HartPictureTone").count(),1);
+    assert!(xml.contains("draw:green=\"-15%\"") && xml.contains("draw:gamma=\"140%\""));
+    wb.undo().unwrap();
+    assert!(!inspect(&ods::try_save(&wb).unwrap()).contains("HartPictureTone"));
+    wb.redo().unwrap();
+    assert_eq!(inspect(&ods::try_save(&wb).unwrap()),xml);
+    let mut back=ods::load(&first).unwrap().wb;
+    let src=ods::Original{package:first,sheets:1};
+    back.set_picture_tone(0,name,[15,0,0,0,0,100],Some(&src)).unwrap();
+    let saved=ods::save_patched(&mut back,&src).unwrap();
+    let xml=inspect(&saved);
+    assert!(xml.contains("draw:luminance=\"15%\""));
+    assert_eq!(xml.matches("draw:style-name=\"HartPictureTone").count(),1);
+}
+
+#[test]
 fn filtering_an_embedded_picture_survives_undo_reopen_and_a_second_edit() {
     let mut wb=Workbook::new();
     let png=b"\x89PNG\r\n\x1a\nfirst";

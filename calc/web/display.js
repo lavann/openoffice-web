@@ -63,6 +63,13 @@ const CalcDisplay = (() => {
 
   function styleProperties(node, fonts) {
     const props = {};
+    if (attr(node,'style','family')==='graphic') {
+      const graphic=elements(node).find(part=>is(part,'style','graphic-properties'));
+      if (graphic) for(const key of ['luminance','contrast','red','green','blue','gamma']) {
+        const value=attr(graphic,'draw',key);
+        if (/^-?\d+(?:\.\d+)?%$/.test(value)) props[key]=parseFloat(value);
+      }
+    }
     const master=attr(node,'style','master-page-name');
     if (master) props.masterPage=master;
     const format = attr(node, 'style', 'data-style-name');
@@ -157,6 +164,7 @@ const CalcDisplay = (() => {
       } else if (!/^(?:\.\/)?[^:/\\]+$/.test(path)) continue;
       const object = { name, path: image ? path.replace(/^\.\//,'') : path };
       if (image) {
+        object.graphicStyle=attr(frame,'draw','style-name');
         const description=key=>elements(frame).find(n=>n.localName===key &&
           (n.namespaceURI===ns.svg || n.namespaceURI===compatible.svg))?.textContent.trim() || '';
         object.title=description('title');
@@ -430,6 +438,10 @@ const CalcDisplay = (() => {
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
       if (is(node, 'table', 'table')) {
         const data=await readSheet(node,pause);
+        for (const image of data.pictures) {
+          const graphic=resolve('graphic',image.graphicStyle);
+          image.tone=['luminance','contrast','red','green','blue','gamma'].map((name,i)=>graphic[name]??(i===5?100:0));
+        }
         const master=resolve('table',attr(node,'table','style-name')).masterPage || 'Default';
         data.pageBands=bands.get(master);
         data.pageSetup=savedPage(node);
