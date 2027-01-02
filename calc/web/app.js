@@ -1034,6 +1034,7 @@
     $('manageTabs').title=info.structureProtected?'Workbook structure protected':'Show or hide sheets';
     $('manageTabs').hidden=false;
     $('markInputs').hidden=!!readOnlyFile || !info.sheets[sheet].protected || !info.sheets[sheet].unlocked?.length;
+    $('browseInputs').hidden=$('markInputs').hidden;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
@@ -2055,6 +2056,68 @@
 
   // Keep the physical focus on the scrolling grid. Expose just the active
   // cell to assistive technologies, even for a million-row worksheet.
+  $('browseInputs').onclick=async()=>{
+    const owner=sheet,version=documentVersion;
+    await finishEdit();
+    if(owner!==sheet || version!==documentVersion || editing || $('browseInputs').hidden)return;
+    const view=$('inputRanges'),find=$('inputRangeFind'),list=$('inputRangeList');
+    const items=[],pageSize=100;
+    const nextCol=new Int32Array(MAX_COL);
+    let first=-1;
+    for(let c=MAX_COL-1;c>=0;c--){if(W(c))first=c;nextCol[c]=first;}
+    const address=(r,c)=>colName(c)+(r+1);
+    // An ODS reader can report adjacent cells separately, while Excel
+    // may deliver a single run. Keep addresses stable across conversion.
+    const ranges=[];
+    for(const [r1,c1,r2,c2] of info.sheets[owner].unlocked || []){
+      const last=ranges[ranges.length-1];
+      if(last && last[0]===r1 && last[2]===r2 && last[3]+1===c1)last[3]=c2;
+      else ranges.push([r1,c1,r2,c2]);
+    }
+    for(const [r1,c1,r2,c2] of ranges){
+      const c=nextCol[c1];
+      if(c<c1 || c>c2)continue;
+      const r=rowHeight(r1)?r1:nextVisibleRow(r1,1);
+      if(r<r1 || r>r2 || !rowHeight(r))continue;
+      const merged=mergeAt(r,c);
+      if(merged && (merged.r!==r || merged.c!==c))continue;
+      const title=address(r1,c1)+(r2!==r1||c2!==c1?':'+address(r2,c2):'');
+      items.push({r,c,title,first:address(r,c)});
+    }
+    let start=0,filtered=items;
+    const render=()=>{
+      list.replaceChildren();
+      for(const item of filtered.slice(start,start+pageSize)){
+        list.add(new Option(item.title+(item.first===item.title?'':' · starts at '+item.first),String(start+list.length)));
+      }
+      list.selectedIndex=list.length?0:-1;
+      $('inputRangeBack').disabled=start===0;
+      $('inputRangeNext').disabled=start+pageSize>=filtered.length;
+      $('inputRangeGo').disabled=!list.length;
+      $('inputRangeSummary').textContent=list.length?
+        'Showing '+int(start+1)+'–'+int(start+list.length)+' of '+int(filtered.length)+' ranges.':'No visible inputs match.';
+    };
+    $('inputRangeSheet').textContent=info.sheets[owner].name+' · Hidden rows and columns are skipped.';
+    find.value='';
+    find.oninput=()=>{
+      const query=find.value.trim().replaceAll('$','').toUpperCase();
+      filtered=items.filter(item=>item.title.includes(query)||item.first.includes(query));
+      start=0;render();
+    };
+    find.onkeydown=e=>{if(e.key==='ArrowDown' && list.length){e.preventDefault();list.focus();}};
+    $('inputRangeNext').onclick=()=>{start+=pageSize;render();list.focus();};
+    $('inputRangeBack').onclick=()=>{start-=pageSize;render();list.focus();};
+    $('inputRangeCancel').onclick=()=>view.close();
+    list.ondblclick=()=>{if(list.length)$('inputRangeForm').requestSubmit();};
+    $('inputRangeForm').onsubmit=e=>{
+      e.preventDefault();
+      const item=list.selectedIndex<0?null:filtered[Number(list.value)];
+      if(!item || owner!==sheet || version!==documentVersion || cellLocked(item.r,item.c))return;
+      view.close();select(item.r,item.c,false,true);scroller.focus();
+    };
+    render();view.showModal();find.focus();
+  };
+
   let markInputs=false;
   $('markInputs').onclick=()=>{
     if($('markInputs').hidden)return;
