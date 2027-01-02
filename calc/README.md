@@ -183,6 +183,15 @@ reveal them. The filter and outline controls remain in the ODS original.
 Heights are capped at 409 points. The download supports up to two million
 explicitly sized or hidden rows across the workbook within the XML limits.
 
+## Excel print areas
+
+Rectangular print ranges travel with each worksheet. Choose **Print**
+and **Edit ranges** to inspect or reorder them before exporting. Excel
+copies store those ranges as worksheet print areas, including when
+you choose **Values only**. Up to 256 local rectangles are supported
+per sheet. Whole-column references and dynamic names are outside this
+import path. Check the preview after converting a workbook.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

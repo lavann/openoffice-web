@@ -860,6 +860,45 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
     Ok(unsupported)
 }
 
+// Worksheet names may contain commas and escaped apostrophes. Split
+// the union outside quotes before compiling each area independently.
+fn print_parts(source:&str)->Option<Vec<&str>> {
+    let mut quoted=false;
+    let mut first=0;
+    let mut parts=Vec::new();
+    let body=source.trim().trim_start_matches('=');
+    for (i,b) in body.bytes().enumerate() {
+        match b {
+            b'\''=>quoted=!quoted,
+            b',' if !quoted=>{
+                if parts.len()>=255{return None;}
+                parts.push(body[first..i].trim());
+                first=i+1;
+            }
+            _=>{}
+        }
+    }
+    if quoted{return None;}
+    parts.push(body[first..].trim());
+    Some(parts)
+}
+
+fn print_ranges(wb:&Workbook,sheet:u16,source:&str)->Option<Vec<Area>>{
+    let mut areas=Vec::new();
+    for part in print_parts(source)? {
+        let (first,last)=match wb.compile(&convert_formula(part),false).ok()? {
+            Expr::Ref(a)=>(a,a),
+            Expr::Range(a,b)=>(a,b),
+            _=>return None,
+        };
+        let area=wb.area(&first,&last,sheet)?;
+        if area.sheet!=sheet || first.sheet!=sheet as i32 ||
+            last.sheet!=sheet as i32 && last.sheet!=crate::formula::SAME_SHEET {return None;}
+        areas.push(area);
+    }
+    Some(areas)
+}
+
 pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
     let package = Zip::open(bytes)?;
     let root = relationships(&package, "_rels/.rels", "", None)?;
@@ -875,6 +914,8 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
     let mut reader = Reader::new(&text);
     let mut wb = Workbook::empty();
     let mut sheets = Vec::new();
+    let mut tab_indices=Vec::new();
+    let mut print_names=Vec::new();
     let mut names = Vec::new();
     while let Some(event) = reader.next()? {
         let Ev::Start { name, attrs, empty } = event else { continue };
@@ -897,11 +938,20 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
                         _=>return Err("This workbook uses an unknown worksheet visibility setting.".into()),
                     }
                     sheets.push((index, part));
+                    tab_indices.push(Some(index));
+                } else {
+                    tab_indices.push(None);
                 }
             }
             "definedName" => {
                 let name = xml::attr(attrs, "name");
                 let expression = read_text(&mut reader, empty)?;
+                if name.as_deref()==Some("_xlnm.Print_Area") {
+                    if let Some(index)=integer(attrs,"localSheetId"){
+                        print_names.push((index,expression));
+                    }
+                    continue;
+                }
                 if let Some(name) = name.filter(|name| !name.starts_with("_xlnm.")) {
                     if xml::attr(attrs, "localSheetId").is_none() { names.push((name.into_owned(), expression)); }
                 }
@@ -923,6 +973,13 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
             if let Some(area) = wb.area(&first, &last, sheet) {
                 wb.define_name(&name, area);
             }
+        }
+    }
+    for (index,definition) in print_names {
+        let Some(&Some(sheet))=tab_indices.get(index as usize) else {continue};
+        if let Some(areas)=print_ranges(&wb,sheet,&definition) {
+            wb.print_areas.insert(sheet,areas.first().copied());
+            if areas.len()>1 {wb.extra_print_areas.insert(sheet,areas[1..].to_vec());}
         }
     }
     let strings = shared_strings(&package, &parts)?;
