@@ -1458,6 +1458,13 @@ uses a palette derived from the full picture. Very similar colours may
 share an entry. A JPEG can acquire additional colours when recompressed.
 Use a PNG if the exact palette matters.
 
+### Pop art
+
+Choose **Pop art** to rotate the visible colours in order of frequency.
+Pictures with more than 256 colours use a reduced palette. A picture
+needs at least two distinct colours. Fully transparent pixels do not
+affect the ordering.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

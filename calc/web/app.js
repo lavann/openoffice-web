@@ -10953,6 +10953,7 @@
   }
 
   const pictureOptions={
+    pop:{full:true,help:'Cycle colours in order of use. Photos are reduced to at most 256 colours first.'},
     poster:{label:'Maximum colours',min:2,max:256,initial:16,full:true,
       help:'Reduce similar colours to a smaller palette. The original image determines the colours.'},
     mosaic:{label:'Tile width (pixels)',min:1,max:1024,initial:8,tiles:true,
@@ -11011,6 +11012,28 @@
 
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
+    if (mode==='pop') {
+      const rgb=i=>(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
+      const counts=new Map();
+      const count=()=>{
+        counts.clear();
+        for(let i=0;i<pixels.length;i+=4) if(pixels[i+3]) {
+          const color=rgb(i);
+          counts.set(color,(counts.get(color)||0)+1);
+          if (counts.size>256) return false;
+        }
+        return true;
+      };
+      if (!count()) {picturePalette(pixels,256);count();}
+      if (counts.size<2) throw new Error('Pop art needs at least two visible colours.');
+      const colors=Array.from(counts.keys()).sort((a,b)=>counts.get(b)-counts.get(a)||a-b);
+      const next=new Map(colors.map((v,i)=>[v,colors[(i+1)%colors.length]]));
+      for(let i=0;i<pixels.length;i+=4) if(pixels[i+3]) {
+        const v=next.get(rgb(i));
+        pixels[i]=v>>16;pixels[i+1]=(v>>8)&255;pixels[i+2]=v&255;
+      }
+      return;
+    }
     if (mode==='poster') return picturePalette(pixels,amount);
     if (mode==='mosaic') {
       const tileHeight=$('effectHeight').valueAsNumber;
