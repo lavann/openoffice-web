@@ -10973,6 +10973,29 @@
     const owner=sheet,version=documentVersion;
     const dialog=$('shapeDialog'),form=$('shapeForm'),submit=$('shapeApply');
     const coords=['shapeX','shapeY','shapeW','shapeH'].map(id=>$(id));
+    const range=box(),address=(r,c)=>colName(c)+(r+1);
+    $('shapeRange').textContent=address(range.r1,range.c1)+':'+address(range.r2,range.c2);
+    $('shapeAlign').onclick=()=>{
+      const {r1,c1,r2,c2}=range,mode=$('shapeAlignment').value;
+      const unit=p=>Math.round(p*100/mmToPixel);
+      const left=unit(columnEdges[c1]),top=unit(rowOffset(r1));
+      const right=unit(columnEdges[c2+1]),bottom=unit(rowOffset(r2+1));
+      const [, ,width,height]=values();
+      const next=values();
+      if (mode==='fit') next.splice(0,4,left,top,right-left,bottom-top);
+      else if (mode==='left') next[0]=left;
+      else if (mode==='right') next[0]=right-width;
+      else if (mode==='center') next[0]=Math.round((left+right-width)/2);
+      else if (mode==='top') next[1]=top;
+      else if (mode==='bottom') next[1]=bottom-height;
+      else if (mode==='middle') next[1]=Math.round((top+bottom-height)/2);
+      if (next.some((v,i)=>!Number.isFinite(v)||v<Number(coords[i].min)*100||v>Number(coords[i].max)*100)) {
+        issues.textContent='The drawing would fall outside the supported area. Select another range or change its size.';
+        return;
+      }
+      coords.forEach((input,i)=>input.value=(next[i]/100).toFixed(2));
+      show();
+    };
     const objects=worksheetShapes(),choice=$('shapeChoice');
     const names=['Rectangle','Ellipse'];
     $('shapePicker').hidden=!objects.length;
@@ -11031,6 +11054,7 @@
       if (dialog.open) return;
       form.oninput=form.onsubmit=null;
       choice.onchange=$('shapeCopy').onclick=null;
+      $('shapeAlign').onclick=null;
       if (version===documentVersion && !editing && [document.body,$('insertShape')].includes(document.activeElement)) scroller.focus();
     };
     form.onsubmit=async e=>{

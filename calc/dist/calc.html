@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-qGhsfFV73tKagQRIyNoO/G2ExbdMuJNaGWTCdq1aE0I=' 'wasm-unsafe-eval'; style-src 'sha256-ie0inKpdTI4tmytpy84d1s0UuP/Yfuk83hVNdFEdvDM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-tUGkzmu6V6om+JuS3CnI2/lnG2PbgMMjPkbsYhwKzYQ=' 'wasm-unsafe-eval'; style-src 'sha256-n6BF8AGxITGrEuQziKcEHsxnftXQh9k2it9LEYY9RuY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1048,6 +1048,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #toneFields label:has(#toneMode) { grid-column:1/-1; }
 #toneReset { grid-column:1/-1; justify-self:start; }
 #shapePicker:not([hidden]) { display:flex; align-items:end; flex-wrap:wrap; gap:8px; }
+#shapePlacement { display:flex; align-items:end; flex-wrap:wrap; gap:8px; margin-top:8px; }
+#shapePlacement label { display:block; flex:1 1 12rem; min-width:0; }
+#shapePlacement select { display:block; width:100%; padding:4px; margin-top:4px; }
 #shapePicker label { display:grid; gap:4px; flex:1 1 12rem; min-width:0; }
 #shapePicker select { min-width:0; width:100%; }
 #shapeContext:empty { display:none; }
@@ -2537,6 +2540,20 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
       <label>Title <input type="text" id="shapeTitle" maxlength="256" autocomplete="off"></label>
     </div>
     <canvas id="shapePreview" width="400" height="116" aria-label="Shape preview"></canvas>
+    <div id="shapePlacement">
+      <label>Align to <span id="shapeRange"></span>
+        <select id="shapeAlignment">
+          <option value="fit">Fit to selection</option>
+          <option value="left">Left edge</option>
+          <option value="center">Horizontal centre</option>
+          <option value="right">Right edge</option>
+          <option value="top">Top edge</option>
+          <option value="middle">Vertical centre</option>
+          <option value="bottom">Bottom edge</option>
+        </select>
+      </label>
+      <button type="button" id="shapeAlign">Set position</button>
+    </div>
     <fieldset class="shapeOptions">
       <legend>Position and size (mm)</legend>
       <label>Left <input id="shapeX" type="number" required min="0" max="10000" step="0.01"></label>
@@ -17891,6 +17908,29 @@ function calcPreviewPdf(container, options={}) {
     const owner=sheet,version=documentVersion;
     const dialog=$('shapeDialog'),form=$('shapeForm'),submit=$('shapeApply');
     const coords=['shapeX','shapeY','shapeW','shapeH'].map(id=>$(id));
+    const range=box(),address=(r,c)=>colName(c)+(r+1);
+    $('shapeRange').textContent=address(range.r1,range.c1)+':'+address(range.r2,range.c2);
+    $('shapeAlign').onclick=()=>{
+      const {r1,c1,r2,c2}=range,mode=$('shapeAlignment').value;
+      const unit=p=>Math.round(p*100/mmToPixel);
+      const left=unit(columnEdges[c1]),top=unit(rowOffset(r1));
+      const right=unit(columnEdges[c2+1]),bottom=unit(rowOffset(r2+1));
+      const [, ,width,height]=values();
+      const next=values();
+      if (mode==='fit') next.splice(0,4,left,top,right-left,bottom-top);
+      else if (mode==='left') next[0]=left;
+      else if (mode==='right') next[0]=right-width;
+      else if (mode==='center') next[0]=Math.round((left+right-width)/2);
+      else if (mode==='top') next[1]=top;
+      else if (mode==='bottom') next[1]=bottom-height;
+      else if (mode==='middle') next[1]=Math.round((top+bottom-height)/2);
+      if (next.some((v,i)=>!Number.isFinite(v)||v<Number(coords[i].min)*100||v>Number(coords[i].max)*100)) {
+        issues.textContent='The drawing would fall outside the supported area. Select another range or change its size.';
+        return;
+      }
+      coords.forEach((input,i)=>input.value=(next[i]/100).toFixed(2));
+      show();
+    };
     const objects=worksheetShapes(),choice=$('shapeChoice');
     const names=['Rectangle','Ellipse'];
     $('shapePicker').hidden=!objects.length;
@@ -17949,6 +17989,7 @@ function calcPreviewPdf(container, options={}) {
       if (dialog.open) return;
       form.oninput=form.onsubmit=null;
       choice.onchange=$('shapeCopy').onclick=null;
+      $('shapeAlign').onclick=null;
       if (version===documentVersion && !editing && [document.body,$('insertShape')].includes(document.activeElement)) scroller.focus();
     };
     form.onsubmit=async e=>{

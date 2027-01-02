@@ -1414,6 +1414,20 @@
       <label>Title <input type="text" id="shapeTitle" maxlength="256" autocomplete="off"></label>
     </div>
     <canvas id="shapePreview" width="400" height="116" aria-label="Shape preview"></canvas>
+    <div id="shapePlacement">
+      <label>Align to <span id="shapeRange"></span>
+        <select id="shapeAlignment">
+          <option value="fit">Fit to selection</option>
+          <option value="left">Left edge</option>
+          <option value="center">Horizontal centre</option>
+          <option value="right">Right edge</option>
+          <option value="top">Top edge</option>
+          <option value="middle">Vertical centre</option>
+          <option value="bottom">Bottom edge</option>
+        </select>
+      </label>
+      <button type="button" id="shapeAlign">Set position</button>
+    </div>
     <fieldset class="shapeOptions">
       <legend>Position and size (mm)</legend>
       <label>Left <input id="shapeX" type="number" required min="0" max="10000" step="0.01"></label>
