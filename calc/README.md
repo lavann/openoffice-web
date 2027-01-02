@@ -1431,6 +1431,13 @@ previews of other objects, external links and protected sheets are outside
 this workflow. Use static pictures up to 8 MiB, eight million pixels
 and 8,192 pixels per side. The edited file must still fit within 8 MiB.
 
+### Solarization
+
+Choose **Solarization** in Edit image. Set a threshold from 0 to 100
+percent. Pixels brighter than that point have their colours reversed.
+Choose **Invert the result** to reverse the other pixels instead. Each
+preview starts from the current embedded picture. Only Apply changes it.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one

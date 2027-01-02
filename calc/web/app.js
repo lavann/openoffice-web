@@ -10952,9 +10952,18 @@
     }).catch(()=>{ /* Keep unsupported pictures untouched in the package. */ });
   }
 
-  function pictureEffect(pixels,mode) {
-    if (mode!=='invert') throw new Error('Choose an image effect.');
+  const pictureOptions={
+    invert:{help:'Reverse each colour channel. Transparency stays unchanged.'},
+    solar:{label:'Threshold (%)',min:0,max:100,initial:50,flip:true,
+      help:'Reverse pixels brighter than the threshold. Invert the result to reverse darker pixels instead.'},
+  };
+  function pictureEffect(pixels,mode,amount,flip,width,height) {
+    if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
     for (let i=0; i<pixels.length; i+=4) {
+      if (mode==='solar') {
+        const luminance=(77*pixels[i]+151*pixels[i+1]+28*pixels[i+2])>>8;
+        if ((luminance*100>amount*255)===flip) continue;
+      }
       pixels[i]=255-pixels[i];
       pixels[i+1]=255-pixels[i+1];
       pixels[i+2]=255-pixels[i+2];
@@ -10991,7 +11000,7 @@
       ctx.drawImage(bitmap,0,0,out.width,out.height);
       if (mode) {
         const image=ctx.getImageData(0,0,out.width,out.height);
-        pictureEffect(image.data,mode);
+        pictureEffect(image.data,mode,$('effectAmount').valueAsNumber,$('effectFlip').checked,out.width,out.height);
         ctx.putImageData(image,0,0);
       }
       return out;
@@ -11000,6 +11009,7 @@
       apply.disabled=true;
       if (!bitmap || busy) return;
       try {
+        if (!$('effectAmount').validity.valid) throw new Error('Enter a whole number within the allowed range.');
         draw($('filterPreview'),effect.value);
         error.textContent='';
         apply.disabled=false;
@@ -11029,13 +11039,29 @@
       } catch(e) {if (valid(g)) error.textContent=e.message;}
     };
     choice.onchange=load;
-    effect.onchange=preview;
+    effect.onchange=()=>{
+      const config=pictureOptions[effect.value],amount=$('effectAmount');
+      $('pictureEffectHelp').textContent=config.help;
+      $('pictureSettings').hidden=!config.label;
+      $('effectFlipLabel').hidden=!config.flip;
+      $('effectFlip').checked=false;
+      $('effectAmountLabel').textContent=config.label || '';
+      amount.min=config.min ?? 0;
+      amount.max=config.max ?? 100;
+      amount.value=config.initial ?? 50;
+      amount.disabled=!config.label;
+      amount.required=!!config.label;
+      preview();
+    };
+    $('effectAmount').oninput=$('effectFlip').onchange=preview;
+    effect.onchange();
     $('filterImageCancel').onclick=()=>dialog.close();
     dialog.onclose=()=>{
       if (dialog.open) return;
       generation++;
       bitmap?.close();bitmap=null;
       form.onsubmit=choice.onchange=effect.onchange=null;
+      $('effectAmount').oninput=$('effectFlip').onchange=null;
       if (version===documentVersion && !editing &&
           [document.body,$('pictureFilter')].includes(document.activeElement)) scroller.focus();
     };
@@ -11044,6 +11070,7 @@
       if (busy || apply.disabled || !bitmap || !valid(generation)) return;
       const g=generation,path=pictures[choice.selectedIndex].path;
       busy=choice.disabled=effect.disabled=apply.disabled=true;
+      $('effectAmount').readOnly=$('effectFlip').disabled=true;
       try {
         const output=draw(null,effect.value);
         const blob=await new Promise(resolve=>output.toBlob(resolve,mime,0.95));
@@ -11057,8 +11084,12 @@
         await refresh();
         say('Applied image effect.');
       } catch(e) {if(valid(g)) error.textContent=e.message;}
-      finally {if (valid(g)) busy=choice.disabled=effect.disabled=apply.disabled=false;}
+      finally {if (valid(g)) {
+        busy=choice.disabled=effect.disabled=apply.disabled=false;
+        $('effectAmount').readOnly=$('effectFlip').disabled=false;
+      }}
     };
+    $('effectAmount').readOnly=$('effectFlip').disabled=false;
     choice.disabled=effect.disabled=false;
     dialog.showModal();
     load();

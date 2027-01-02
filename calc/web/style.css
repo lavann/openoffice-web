@@ -1038,6 +1038,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #pictureCompare { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
 #pictureCompare figure { margin:0; min-width:0; display:grid; grid-template-rows:1fr auto; text-align:center; gap:6px; }
 #pictureCompare canvas { max-width:100%; max-height:168px; align-self:center; justify-self:center; background:#f2f4f3; border:1px solid #d3dcd7; box-sizing:border-box; }
+#filterPictureForm #effectFlipLabel { display:flex; align-items:center; gap:6px; font-weight:400; }
+#filterPictureForm #effectFlipLabel[hidden] { display:none; }
+#effectAmount { width:8em; padding:5px; font:inherit; }
 #filterImageNote { font-size:0.9em; color:#47584f; }
 #picturePreview {display:block; max-width:100%; max-height:220px; margin: 12px auto; }
 @media (max-width: 400px) { .tool-card #picture, .tool-card #mergeCells { padding-inline:2px; font-size:11px; } }

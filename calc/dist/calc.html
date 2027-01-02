@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-u1AhjHzgvqz4LZemdhdZLqx/yR8mfovZqlA69OPrgpI=' 'wasm-unsafe-eval'; style-src 'sha256-IkX06d/+bv5QT1+BBo+QH1xDl/uLKqlCtCHRlq/ZjD0='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-hyo3wQmGpw+yQ5kF9brTDoDD2bR3ej56yl7OtzDAzkc=' 'wasm-unsafe-eval'; style-src 'sha256-z5ylBv7KXq41kmH+hvR/HjJ1osj7ilSQp1Mfofsn2Lo='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1045,6 +1045,9 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #pictureCompare { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
 #pictureCompare figure { margin:0; min-width:0; display:grid; grid-template-rows:1fr auto; text-align:center; gap:6px; }
 #pictureCompare canvas { max-width:100%; max-height:168px; align-self:center; justify-self:center; background:#f2f4f3; border:1px solid #d3dcd7; box-sizing:border-box; }
+#filterPictureForm #effectFlipLabel { display:flex; align-items:center; gap:6px; font-weight:400; }
+#filterPictureForm #effectFlipLabel[hidden] { display:none; }
+#effectAmount { width:8em; padding:5px; font:inherit; }
 #filterImageNote { font-size:0.9em; color:#47584f; }
 #picturePreview {display:block; max-width:100%; max-height:220px; margin: 12px auto; }
 @media (max-width: 400px) { .tool-card #picture, .tool-card #mergeCells { padding-inline:2px; font-size:11px; } }
@@ -2509,7 +2512,13 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </div>
     <label>Effect <select id="pictureEffect">
       <option value="invert">Invert colours</option>
+      <option value="solar">Solarization</option>
     </select></label>
+    <div id="pictureSettings" hidden>
+      <label><span id="effectAmountLabel">Threshold (%)</span>
+        <input id="effectAmount" type="number" min="0" max="100" step="1" value="50"></label>
+      <label id="effectFlipLabel"><input id="effectFlip" type="checkbox"> Invert the result</label>
+    </div>
     <p id="pictureEffectHelp">Reverse each colour channel. Transparency stays unchanged.</p>
     <p id="filterImageNote">Apply replaces the embedded pixels. JPEG images are recompressed. Use Undo before closing the workbook to restore the original.</p>
     <p class="form-error" id="filterImageError" role="alert"></p>
@@ -17725,9 +17734,18 @@ function calcPreviewPdf(container, options={}) {
     }).catch(()=>{ /* Keep unsupported pictures untouched in the package. */ });
   }
 
-  function pictureEffect(pixels,mode) {
-    if (mode!=='invert') throw new Error('Choose an image effect.');
+  const pictureOptions={
+    invert:{help:'Reverse each colour channel. Transparency stays unchanged.'},
+    solar:{label:'Threshold (%)',min:0,max:100,initial:50,flip:true,
+      help:'Reverse pixels brighter than the threshold. Invert the result to reverse darker pixels instead.'},
+  };
+  function pictureEffect(pixels,mode,amount,flip,width,height) {
+    if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
     for (let i=0; i<pixels.length; i+=4) {
+      if (mode==='solar') {
+        const luminance=(77*pixels[i]+151*pixels[i+1]+28*pixels[i+2])>>8;
+        if ((luminance*100>amount*255)===flip) continue;
+      }
       pixels[i]=255-pixels[i];
       pixels[i+1]=255-pixels[i+1];
       pixels[i+2]=255-pixels[i+2];
@@ -17764,7 +17782,7 @@ function calcPreviewPdf(container, options={}) {
       ctx.drawImage(bitmap,0,0,out.width,out.height);
       if (mode) {
         const image=ctx.getImageData(0,0,out.width,out.height);
-        pictureEffect(image.data,mode);
+        pictureEffect(image.data,mode,$('effectAmount').valueAsNumber,$('effectFlip').checked,out.width,out.height);
         ctx.putImageData(image,0,0);
       }
       return out;
@@ -17773,6 +17791,7 @@ function calcPreviewPdf(container, options={}) {
       apply.disabled=true;
       if (!bitmap || busy) return;
       try {
+        if (!$('effectAmount').validity.valid) throw new Error('Enter a whole number within the allowed range.');
         draw($('filterPreview'),effect.value);
         error.textContent='';
         apply.disabled=false;
@@ -17802,13 +17821,29 @@ function calcPreviewPdf(container, options={}) {
       } catch(e) {if (valid(g)) error.textContent=e.message;}
     };
     choice.onchange=load;
-    effect.onchange=preview;
+    effect.onchange=()=>{
+      const config=pictureOptions[effect.value],amount=$('effectAmount');
+      $('pictureEffectHelp').textContent=config.help;
+      $('pictureSettings').hidden=!config.label;
+      $('effectFlipLabel').hidden=!config.flip;
+      $('effectFlip').checked=false;
+      $('effectAmountLabel').textContent=config.label || '';
+      amount.min=config.min ?? 0;
+      amount.max=config.max ?? 100;
+      amount.value=config.initial ?? 50;
+      amount.disabled=!config.label;
+      amount.required=!!config.label;
+      preview();
+    };
+    $('effectAmount').oninput=$('effectFlip').onchange=preview;
+    effect.onchange();
     $('filterImageCancel').onclick=()=>dialog.close();
     dialog.onclose=()=>{
       if (dialog.open) return;
       generation++;
       bitmap?.close();bitmap=null;
       form.onsubmit=choice.onchange=effect.onchange=null;
+      $('effectAmount').oninput=$('effectFlip').onchange=null;
       if (version===documentVersion && !editing &&
           [document.body,$('pictureFilter')].includes(document.activeElement)) scroller.focus();
     };
@@ -17817,6 +17852,7 @@ function calcPreviewPdf(container, options={}) {
       if (busy || apply.disabled || !bitmap || !valid(generation)) return;
       const g=generation,path=pictures[choice.selectedIndex].path;
       busy=choice.disabled=effect.disabled=apply.disabled=true;
+      $('effectAmount').readOnly=$('effectFlip').disabled=true;
       try {
         const output=draw(null,effect.value);
         const blob=await new Promise(resolve=>output.toBlob(resolve,mime,0.95));
@@ -17830,8 +17866,12 @@ function calcPreviewPdf(container, options={}) {
         await refresh();
         say('Applied image effect.');
       } catch(e) {if(valid(g)) error.textContent=e.message;}
-      finally {if (valid(g)) busy=choice.disabled=effect.disabled=apply.disabled=false;}
+      finally {if (valid(g)) {
+        busy=choice.disabled=effect.disabled=apply.disabled=false;
+        $('effectAmount').readOnly=$('effectFlip').disabled=false;
+      }}
     };
+    $('effectAmount').readOnly=$('effectFlip').disabled=false;
     choice.disabled=effect.disabled=false;
     dialog.showModal();
     load();
