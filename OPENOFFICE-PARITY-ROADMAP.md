@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Hide and restore blank rows below the data and keep their height when saving. | [Blank rows](calc/README.md#blank-rows-below-the-data) |
 | Calc | Export row heights and visibility, including empty and filtered rows, in an Excel copy. | [Excel row layout](calc/README.md#excel-row-layout) |
 
 ### 2 January 2027 · Tab colours and column widths

@@ -4177,6 +4177,67 @@ fn row_outline_edges(xml: &str, wb: &Workbook) -> Result<Vec<Vec<RowOutlineEdge>
     Ok(edges)
 }
 
+// An existing ODS can end before the last row the user sized or hid.
+// Supply one repeated blank run so the ordinary row writer can apply the
+// same layout rules as for populated rows, without materialising cells.
+fn extend_row_layout(text:String,wb:&Workbook)->Result<String,String>{
+    let mut needed=vec![0u32;wb.sheets.len()];
+    for edit in wb.row_visibility.iter().filter(|e|e.hidden){
+        if let Some(end)=needed.get_mut(edit.sheet as usize){*end=(*end).max(edit.end);}
+    }
+    for &(sheet,row) in wb.heights.keys(){
+        if let Some(end)=needed.get_mut(sheet as usize){*end=(*end).max(row+1);}
+    }
+    if needed.iter().all(|&end|end==0){return Ok(text);}
+    let mut reader=Reader::new(&text);
+    let mut result=String::new();
+    let (mut copied,mut index,mut end,mut row,mut insert)=(0,0,0u32,0u32,0);
+    while let Some(event)=reader.next()?{
+        match event{
+            Ev::Start{name:"table:table",empty,attrs}=>{
+                end=needed.get(index).copied().unwrap_or(0);
+                index+=1;
+                row=0;
+                insert=reader.pos();
+                if empty && end!=0 {
+                    let start=text[..insert].rfind('<').ok_or("Missing worksheet start.")?;
+                    result.push_str(&text[copied..start]);
+                    start_tag("table:table",attrs,&|_|false,&mut result);
+                    result.push('>');
+                    write_empty_rows(end,&mut result);
+                    result.push_str("</table:table>");
+                    copied=insert;
+                    end=0;
+                }else if !empty && end==0 {reader.skip()?;}
+            }
+            Ev::Start{name:"table:table-row",attrs,empty} if end>0=>{
+                let n=xml::attr(attrs,"table:number-rows-repeated").and_then(|s|s.parse().ok()).unwrap_or(1u32).max(1);
+                row=row.saturating_add(n);
+                if !empty{reader.skip()?;}
+                insert=reader.pos();
+            }
+            Ev::End{name:"table:table"} if end>0=>{
+                if end>row{
+                    result.push_str(&text[copied..insert]);
+                    write_empty_rows(end-row,&mut result);
+                    copied=insert;
+                }
+                end=0;
+            }
+            Ev::End{name:"table:table-header-rows"|"table:table-rows"|"table:table-row-group"|"table:table-column-group"|"table:table-columns"|"table:table-header-columns"} if end>0=>insert=reader.pos(),
+            Ev::Start{name:"table:table-column"|"table:shapes"|"office:forms"|"table:table-source",empty,..} if end>0=>{
+                if !empty{reader.skip()?;}
+                insert=reader.pos();
+            }
+            Ev::Start{name,empty:false,..} if SKIPPED.contains(&name)=>reader.skip()?,
+            _=>{}
+        }
+    }
+    if copied==0 {return Ok(text);}
+    result.push_str(&text[copied..]);
+    Ok(result)
+}
+
 fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<String, String> {
     let outline_changes = wb.row_outlines.iter().any(|group| group.removed || group.collapsed != group.saved_collapsed);
     let authored_outlines = wb.row_outlines.iter().any(|group| group.authored && !group.removed);
@@ -4186,6 +4247,7 @@ fn apply_row_layout(xml: String, style_xml: &str, wb: &Workbook) -> Result<Strin
         return Ok(xml);
     }
     // OpenOffice splits repeat-title and row containers at outline edges, preserving their row spans.
+    let xml=extend_row_layout(xml,wb)?;
     let (xml, containers) = movable_row_containers(xml, wb)?;
     let outlines = row_outline_edges(&xml, wb)?;
     let templates = if wb.heights.is_empty() { HashMap::new() } else {

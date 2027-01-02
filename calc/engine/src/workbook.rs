@@ -5225,11 +5225,8 @@ impl Workbook {
 
     pub fn set_row_visibility(&mut self, sheet: u16, start: u32, end: u32, hidden: bool) -> Result<usize, String> {
         self.check_editable(sheet, start, 0)?;
-        let used = self.sheets[sheet as usize].extent().0;
-        let end = end.min(used);
-        if end <= start {
-            return Err("Select rows within the used area.".into());
-        }
+        if end<=start || end>MAX_ROW {return Err("Select rows within the sheet.".into());}
+        if hidden && start==0 && end==MAX_ROW {return Err("Keep at least one row visible.".into());}
         let before = self.row_visibility.clone();
         self.row_visibility.retain(|edit| edit.sheet != sheet || edit.start < start || edit.end > end);
         self.row_visibility.push(RowVisibility { sheet, start, end, hidden });

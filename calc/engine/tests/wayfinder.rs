@@ -1345,6 +1345,30 @@ fn matrix_arguments_work_with_match_dimensions_and_aggregates() {
 }
 
 #[test]
+fn blank_planning_rows_beyond_saved_content_keep_sparse_layout() {
+    let mut base=Workbook::new();
+    set(&mut base,"A1","=6*7");
+    let original=ods::Original{package:ods::try_save(&base).unwrap(),sheets:1};
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    assert!(wb.set_row_visibility(0,0,1_048_576,true).is_err());
+    wb.set_row_visibility(0,99999,100009,true).unwrap();
+    wb.heights.insert((0,100005),36);
+    let first=ods::save_patched(&mut wb,&original).unwrap();
+    let read=|data:&[u8]|{
+        let z=zip::Zip::open(data).unwrap();
+        String::from_utf8(z.read("content.xml",100000).unwrap().unwrap()).unwrap()
+    };
+    let xml=read(&first);
+    assert!(xml.contains("table:visibility=\"collapse\"") && xml.contains("table:number-rows-repeated=\"99998\""));
+    assert_eq!(ods::load(&first).unwrap().wb.cell_count(),1);
+    wb.undo().unwrap();
+    assert!(!read(&ods::save_patched(&mut wb,&original).unwrap()).contains("table:visibility=\"collapse\""));
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"A1"),"42");
+    assert_eq!(read(&ods::save_patched(&mut wb,&original).unwrap()),xml);
+}
+
+#[test]
 fn row_visibility_undo_and_ods_roundtrip_preserve_calculation() {
     let xml = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row>
        <table:table-row table:visibility="filter"><table:table-cell office:value-type="float" office:value="2"/></table:table-row>"#);
