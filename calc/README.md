@@ -245,6 +245,16 @@ protection or unsupported locks must stay in the original application.
 OpenOffice 4.1.17 read the passwordless lock in ODS and ignored it in both
 tested Excel encodings. Use ODS to retain this guard in OpenOffice.
 
+## Excel sheet protection
+
+Choose **Sheets → Protect sheet** to guard a whole worksheet against
+accidental edits. Other sheets stay editable. Excel and ODS copies keep
+this setting. Anyone who can open the file can remove this simple lock.
+Keep password-bound protection, editable exceptions and special permissions
+in the original application. Calc declines conversion when it detects
+these restrictions, including a protected Excel sheet in a workbook
+with unlocked or formula-hiding cell styles.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

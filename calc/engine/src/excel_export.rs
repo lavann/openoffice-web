@@ -543,6 +543,7 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
     if last.is_some(){out.push_str("</row>");}
     for (r,props) in rows {row_start(&mut out,r,Some(props),true)?;}
     out.push_str("</sheetData>");
+    if sh.protected {out.push_str(r#"<sheetProtection sheet="1" objects="1" scenarios="1"/>"#);}
     let merges=wb.merged_ranges(sheet);
     if !merges.is_empty(){
         write!(out,r#"<mergeCells count="{}">"#,merges.len()).unwrap();
@@ -616,7 +617,10 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
     write!(book,r#"<bookViews><workbookView activeTab="{active}"/></bookViews><sheets>"#).unwrap();
     let mut total=0;
     for (i,sh) in wb.sheets.iter().enumerate(){
-        if sh.protected || sh.scenario.is_some(){return Err("Keep protected sheets and saved scenarios in ODS.".into());}
+        if sh.scenario.is_some() || sh.protection_fixed || sh.protection_key.is_some() ||
+            (sh.protected && (!sh.input_areas().is_empty() || !sh.unlocked.is_empty())) {
+            return Err("Keep password-bound sheets, editable exceptions and saved scenarios in ODS.".into());
+        }
         if sh.name.encode_utf16().count()>31 || sh.name.contains(['[',']',':','*','?','/','\\']) || sh.name.starts_with('\'') || sh.name.ends_with('\'') {
             return Err("Use sheet names valid in Excel, up to 31 characters.".into());
         }
@@ -674,6 +678,25 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn whole_sheet_guards_keep_the_other_worksheet_editable(){
+        let mut wb=Workbook::new();
+        wb.add_sheet("Other").unwrap();
+        wb.set_input(0,0,0,"10").unwrap();
+        wb.set_sheet_protection(0,true).unwrap();
+        let mut back=crate::xlsx::load(&export(&wb,true).unwrap()).unwrap().0.wb;
+        assert!(!back.structure_protected);
+        assert!(back.set_input(0,0,0,"12").is_err());
+        back.set_input(1,0,0,"8").unwrap();
+        back.set_sheet_protection(0,false).unwrap();
+        back.set_input(0,0,0,"12").unwrap();
+        wb.sheets[0].unlocked.push(crate::workbook::Area{sheet:0,r1:0,r2:0,c1:0,c2:0});
+        assert!(export(&wb,false).is_err());
+        wb.sheets[0].unlocked.clear();
+        wb.sheets[0].protection_fixed=true;
+        assert!(export(&wb,true).is_err());
+    }
+
     #[test]
     fn excel_structure_protection_survives_conversion_without_locking_cells(){
         let mut wb=Workbook::new();

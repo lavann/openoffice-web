@@ -15,6 +15,7 @@ const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
 const PIXELS_PER_HUNDREDTH_MM: f64 = 96.0 / 2540.0;
 
 struct SheetStyles {
+    cell_permissions:bool,
     cell_formats: Vec<Fmt>,
     appearances: Vec<Option<ImportedAppearance>>,
     digit_width: f64,
@@ -321,7 +322,7 @@ fn cell_alignment(reader: &mut Reader<'_>, empty: bool) -> Result<Option<Importe
 
 fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyles, String> {
     let Some(part) = parts.values().find(|part| part.kind == "styles") else {
-        return Ok(SheetStyles { cell_formats: Vec::new(), appearances: Vec::new(),
+        return Ok(SheetStyles { cell_permissions:false,cell_formats: Vec::new(), appearances: Vec::new(),
             digit_width: normal_digit_width("", 11.0) });
     };
     let text = part_text(package, &part.path)?;
@@ -337,6 +338,21 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let mut inside_fills = false;
     let mut base_styles = false;
     let mut cell_styles = false;
+    // A cell XF can contain both alignment and protection. The display
+    // parser consumes each XF, so inspect permissions independently.
+    let mut cell_permissions=false;
+    if text.contains("protection"){
+        let mut permissions=Reader::new(&text);
+        while let Some(ev)=permissions.next()?{
+            if let Ev::Start{name,attrs,..}=ev{
+                if tag(name)=="protection" && xml::attrs(attrs).any(|(key,v)|
+                    !matches!((key,v),("locked","1"|"true")|("hidden","0"|"false"))){
+                    cell_permissions=true;
+                    break;
+                }
+            }
+        }
+    }
     while let Some(event) = reader.next()? {
         match event {
             Ev::Start { name, attrs, empty } => match tag(name) {
@@ -398,7 +414,7 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
         (font.is_some() || background.is_some() || alignment.is_some())
             .then_some(ImportedAppearance { font, background, alignment, format })
     }).collect();
-    Ok(SheetStyles { cell_formats, appearances, digit_width })
+    Ok(SheetStyles { cell_permissions,cell_formats, appearances, digit_width })
 }
 
 fn integer(attrs: &str, name: &str) -> Option<u32> {
@@ -759,6 +775,20 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
             }
         }
         if tag(name)=="sheetPr" {sheet_properties=!empty;}
+        if tag(name)=="protectedRange" {
+            return Err("Open this workbook in its original application to retain Excel range permissions.".into());
+        }
+        if tag(name)=="sheetProtection" {
+            let unsupported="This Excel worksheet uses protection that cannot be preserved. Open it in the original application.";
+            for (key,v) in xml::attrs(attrs) {
+                match (key,xml::unescape(v).as_ref()){
+                    ("sheet","true"|"1")=>wb.sheets[sheet as usize].protected=true,
+                    ("sheet","false"|"0")|("objects"|"scenarios","1"|"true"|"0"|"false")=>{},
+                    _=>return Err(unsupported.into()),
+                }
+            }
+            if styles.cell_permissions && wb.sheets[sheet as usize].protected {return Err(unsupported.into());}
+        }
         if tag(name)=="headerFooter" {
             in_bands=!empty && !["differentOddEven","differentFirst"].iter()
                 .any(|k|matches!(xml::attr(attrs,k).as_deref(),Some("1"|"true")));
