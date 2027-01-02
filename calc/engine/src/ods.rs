@@ -4490,7 +4490,7 @@ pub fn save_new_as(wb: &Workbook, template: bool) -> Result<Vec<u8>,String> {
     let content = save_pivot_sources(content,wb)?;
     let content = save_pivot_names(content,wb)?;
     let charts = inserted_charts(wb)?;
-    let content = apply_chart_frames(content, &charts)?;
+    let content = apply_page_drawings(content, "", wb, &charts)?;
     let content = if wb.frame_edits.is_empty() {content} else {place_frames(content.clone(),wb).unwrap_or(content)};
     let content = apply_picture_tones(content,"",wb)?;
     let content = apply_tab_styles(content,"",wb,true)?;
@@ -4996,8 +4996,72 @@ fn place_frames(xml:String,wb:&Workbook) -> Result<String,String> {
     Ok(out)
 }
 
-fn apply_chart_frames(xml: String, charts: &[ChartPart]) -> Result<String, String> {
-    if charts.is_empty() {
+fn apply_page_drawings(mut xml:String,styles:&str,wb:&Workbook,charts:&[ChartPart])->Result<String,String>{
+    let mut drawings=Vec::new();
+    let mut graphic=String::new();
+    if !wb.page_shapes.is_empty(){
+        let mut names=std::collections::HashSet::new();
+        for source in [&*xml,styles] {
+            let mut reader=Reader::new(source);
+            while let Some(ev)=reader.next()? {
+                if let Ev::Start{attrs,..}=ev {
+                    for key in ["style:name","draw:name"] {
+                        if let Some(name)=xml::attr(attrs,key){names.insert(name.into_owned());}
+                    }
+                }
+            }
+        }
+        let mut seq=0;
+        for item in wb.page_shapes.values(){
+            let name=loop{
+                seq+=1;
+                let n=format!("HartShape{seq}");
+                if names.insert(n.clone()){break n;}
+            };
+            if item.sheet as usize>=wb.sheets.len(){return Err("Missing drawing worksheet.".into());}
+            let ns=r#" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0""#;
+            graphic.push_str("<style:style");
+            graphic.push_str(ns);
+            graphic.push_str(r#" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" style:family="graphic""#);
+            attr("style:name",&name,&mut graphic);
+            graphic.push_str(r#"><style:graphic-properties draw:fill="solid""#);
+            attr("draw:fill-color",&format!("#{:06x}",item.fill),&mut graphic);
+            attr("draw:stroke",if item.thickness==0{"none"}else{"solid"},&mut graphic);
+            attr("svg:stroke-width",&format!("{}mm",item.thickness as f64/100.),&mut graphic);
+            attr("svg:stroke-color",&format!("#{:06x}",item.stroke),&mut graphic);
+            graphic.push_str("/></style:style>");
+            let tag=if item.kind==0{"draw:rect"}else{"draw:ellipse"};
+            let mut frame=format!("<{tag}{ns}");
+            attr("draw:name",&name,&mut frame);
+            attr("draw:style-name",&name,&mut frame);
+            for (key,n) in ["svg:x","svg:y","svg:width","svg:height"].iter().zip(item.geometry){
+                attr(key,&format!("{}mm",n as f64/100.),&mut frame);
+            }
+            frame.push('>');
+            if !item.title.is_empty(){frame.push_str("<svg:title>");xml::escape(&item.title,&mut frame);frame.push_str("</svg:title>");}
+            frame.push_str(&format!("</{tag}>"));
+            drawings.push((item.sheet,frame));
+        }
+        if let Some(end)=xml.find("</office:automatic-styles>"){
+            xml.insert_str(end,&graphic);
+        } else {
+            let block=format!("<office:automatic-styles>{graphic}</office:automatic-styles>");
+            if let Some(start)=xml.find("<office:automatic-styles/>"){
+                xml.replace_range(start..start+"<office:automatic-styles/>".len(),&block);
+            } else if let Some(start)=xml.find("<office:body"){
+                xml.insert_str(start,&block);
+            } else {return Err("Cannot add drawing styles.".into());}
+        }
+    }
+    write_page_frames(xml,charts,&drawings)
+}
+
+fn apply_chart_frames(xml:String,charts:&[ChartPart])->Result<String,String>{
+    write_page_frames(xml,charts,&[])
+}
+
+fn write_page_frames(xml: String, charts: &[ChartPart],drawings:&[(u16,String)]) -> Result<String, String> {
+    if charts.is_empty() && drawings.is_empty() {
         return Ok(xml);
     }
     let mut output = String::with_capacity(xml.len());
@@ -5012,6 +5076,9 @@ fn apply_chart_frames(xml: String, charts: &[ChartPart]) -> Result<String, Strin
             Ev::Start { name: "table:table", attrs, empty } => {
                 for chart in charts.iter().filter(|chart| chart.sheet == sheet) {
                     frames.push_str(&chart.frame);
+                }
+                for (_,frame) in drawings.iter().filter(|(owner,_)|*owner==sheet){
+                    frames.push_str(frame);
                 }
                 sheet += 1;
                 if frames.is_empty() && !empty {
@@ -10270,7 +10337,7 @@ fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_his
     let content = apply_subtotal_settings(content, wb)?;
     let content = apply_filter_output_settings(content, wb)?;
     let content = update_chart_notifications(content, wb, original)?;
-    let content = apply_chart_frames(content, &charts)?;
+    let content = apply_page_drawings(content,styles,wb,&charts)?;
     let content = place_frames(content,wb)?;
     let content = apply_picture_tones(content,styles,wb)?;
     let named = named_formats(wb);

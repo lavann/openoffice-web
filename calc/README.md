@@ -1394,6 +1394,19 @@ The wizard handles 24 series with up to 500 points each on one sheet.
 | Radar | Categories and one or more series |
 | Candlestick | Categories and four series in open, low, high and close order |
 
+## Worksheet drawings
+
+Choose **Drawing → Shape** to add a page-anchored rectangle or ellipse.
+The current cell supplies a starting position. Adjust the position and
+size in millimetres, choose a fill and outline, and give the object a title.
+Set the outline width to zero for no line. Check the preview before
+inserting. Undo removes the drawing, leaving the cell values intact.
+
+Shapes stay at the same position on the page when you insert rows.
+The browser displays simple, unrotated ODS page rectangles and ellipses.
+Complex paths, grouped drawings and precise stacking with other objects
+remain outside this view.
+
 ## Move pictures with their cells
 
 An image anchored to a cell follows insertions and deletions in the

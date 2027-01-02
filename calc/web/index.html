@@ -109,6 +109,10 @@
         <button id="indentMore" type="button" aria-label="Increase indent" title="Increase indent">Indent →</button>
       </div>
     </div>
+    <div class="tool-card" role="group" aria-labelledby="drawingTools">
+      <span class="tool-label" id="drawingTools">Drawing</span>
+      <div class="tool-row"><button id="insertShape" type="button" aria-haspopup="dialog">Shape…</button></div>
+    </div>
     <div class="tool-card two-up" role="group" aria-labelledby="cellsTools">
       <div class="format-heading cell-heading"><span class="tool-label" id="cellsTools">Cells</span>
         <button id="reviewInvalid" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+V" aria-label="Review invalid data" title="Review invalid data (Ctrl+Alt+V)">
@@ -1396,6 +1400,32 @@
   </div>
   <ul id="recoveryList"></ul>
   <footer><button type="button" id="recoveryClose">Close</button></footer>
+</dialog>
+<dialog class="author" id="shapeDialog" aria-labelledby="shapeHeading">
+  <form id="shapeForm">
+    <h2 id="shapeHeading">Draw a shape</h2>
+    <div class="shapeOptions">
+      <label>Shape <select id="shapeKind"><option value="0">Rectangle</option><option value="1">Ellipse</option></select></label>
+      <label>Title <input type="text" id="shapeTitle" maxlength="256" autocomplete="off"></label>
+    </div>
+    <canvas id="shapePreview" width="400" height="116" aria-label="Shape preview"></canvas>
+    <fieldset class="shapeOptions">
+      <legend>Position and size (mm)</legend>
+      <label>Left <input id="shapeX" type="number" required min="0" max="10000" step="0.01"></label>
+      <label>Top <input id="shapeY" type="number" required min="0" max="10000" step="0.01"></label>
+      <label>Width <input id="shapeW" type="number" required min="1" max="2000" step="0.01" value="32"></label>
+      <label>Height <input id="shapeH" type="number" required min="1" max="2000" step="0.01" value="18"></label>
+    </fieldset>
+    <div class="shapeOptions">
+      <label>Fill <input type="color" id="shapeFill" value="#bce9d9"></label>
+      <label>Outline <input type="color" id="shapeStroke" value="#166348"></label>
+      <label>Outline (mm) <input type="number" id="shapeWeight" value="0.5" min="0" max="10" step="0.01" required></label>
+    </div>
+    <p>Position is measured from the top left of the worksheet. Inserting rows or columns does not move the shape.</p>
+    <p id="shapeIssue" role="alert" class="form-error"></p>
+    <footer><button type="button" id="shapeCancel">Cancel</button>
+      <button type="submit" id="shapeApply" class="primary">Insert shape</button></footer>
+  </form>
 </dialog>
 <dialog class="author" id="filterPictureDialog" aria-labelledby="filterPictureHeading">
   <form id="filterPictureForm">

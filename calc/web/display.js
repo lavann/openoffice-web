@@ -65,6 +65,13 @@ const CalcDisplay = (() => {
     const props = {};
     if (attr(node,'style','family')==='graphic') {
       const graphic=elements(node).find(part=>is(part,'style','graphic-properties'));
+      if (graphic) {
+        for(const [key,prefix,local] of [['fillType','draw','fill'],['fillColor','draw','fill-color'],
+          ['strokeType','draw','stroke'],['strokeColor','svg','stroke-color'],['strokeWidth','svg','stroke-width']]) {
+          const value=attr(graphic,prefix,local);
+          if (value) props[key]=value;
+        }
+      }
       if (graphic && attr(graphic,'draw','color-mode')) {
         props.pictureMode=['standard','greyscale','mono','watermark'].indexOf(attr(graphic,'draw','color-mode'));
       }
@@ -446,6 +453,22 @@ const CalcDisplay = (() => {
     for (const node of elements(all(content, 'office', 'spreadsheet')[0])) {
       if (is(node, 'table', 'table')) {
         const data=await readSheet(node,pause);
+        data.shapes=[];
+        for (const group of elements(node).filter(child=>is(child,'table','shapes'))) {
+          for (const child of elements(group)) {
+            const kind=['rect','ellipse'].findIndex(name=>is(child,'draw',name));
+            if (kind<0 || attr(child,'draw','transform') || attr(child,'draw','display')==='none') continue;
+            const geometry=['x','y','width','height'].map(key=>measure(attr(child,'svg',key)));
+            if (!geometry.every(Number.isFinite) || geometry[2]<=0 || geometry[3]<=0) continue;
+            const style=resolve('graphic',attr(child,'draw','style-name'));
+            const color=(v,d)=>/^#[\da-f]{6}$/i.test(v)?v:d;
+            const title=elements(child).find(n=>is(n,'svg','title'))?.textContent || attr(child,'draw','name');
+            data.shapes.push({kind,geometry,title,
+              fill:style.fillType==='none'?null:color(style.fillColor,'#b6d3ec'),
+              stroke:style.strokeType==='none'?null:color(style.strokeColor,'#31597b'),
+              thickness:measure(style.strokeWidth)??1});
+          }
+        }
         for (const image of data.pictures) {
           const graphic=resolve('graphic',image.graphicStyle);
           image.tone=['luminance','contrast','red','green','blue','gamma'].map((name,i)=>graphic[name]??(i===5?100:0));

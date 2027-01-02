@@ -1040,6 +1040,12 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #toneFields #toneMode { width:100%; box-sizing:border-box; }
 #toneFields label:has(#toneMode) { grid-column:1/-1; }
 #toneReset { grid-column:1/-1; justify-self:start; }
+#shapeDialog { width:min(440px,93vw); }
+.shapeOptions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:10px 0; }
+fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8px; }
+.shapeOptions label { display:grid; gap:4px; font-weight:600; }
+.shapeOptions :is(input,select) { box-sizing:border-box; min-width:0; min-height:28px; width:100%; padding:4px; }
+#shapePreview { width:100%; height:auto; border:1px solid #dee8e3; border-radius:6px; background:#f6f9f8; }
 #filterPictureDialog { width:min(540px,93vw); }
 #filterPictureForm label { display:grid; gap:4px; margin:8px 0; min-width:0; font-weight:600; }
 #filterPictureForm select { min-width:0; max-width:100%; }

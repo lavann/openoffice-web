@@ -900,6 +900,14 @@ pub extern "C" fn wb_info() {
             s.push_str(&format!("[{},{},{},{},{},{}]",a.sheet,a.r1,a.c1,a.r2,a.c2,array.evaluated));
         }
         s.push(']');
+        s.push_str(",\"pageShapes\":[");
+        for (i,(id,item)) in wb.page_shapes.iter().enumerate() {
+            if i!=0 {s.push(',');}
+            s.push_str(&format!("[{id},{},{},{:?},{},{},{},",item.sheet,item.kind,item.geometry,item.fill,item.stroke,item.thickness));
+            json_string(&item.title,&mut s);
+            s.push(']');
+        }
+        s.push(']');
         s.push_str(",\"pictures\":[");
         for (i,(&key,pic)) in wb.pictures.iter().enumerate() {
             if i>0 {s.push(',');}
@@ -3936,6 +3944,19 @@ fn insert_picture_data(sheet:u32,row:u32,col:u32,width:u32,height:u32,data:&[u8]
         };
         let sheet=u16::try_from(sheet).map_err(|_|"Invalid image worksheet.")?;
         WB.with(|w|w.borrow_mut().insert_described_picture(sheet,row,col,width,height,data,&reserved,title,description))
+    }))
+}
+
+/// # Safety
+/// The input contains a UTF-8 drawing title.
+#[no_mangle]
+pub unsafe extern "C" fn wb_page_shape(sheet:u32,id:u32,kind:u32,x:u32,y:u32,w:u32,h:u32,
+    fill:u32,stroke:u32,thickness:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|slot|{
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid drawing worksheet.")?;
+        slot.borrow_mut().page_shape(id,workbook::PageShape{
+            sheet,kind,geometry:[x,y,w,h],fill,stroke,thickness,title:input(ptr,len).to_owned()
+        })
     }))
 }
 

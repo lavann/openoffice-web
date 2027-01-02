@@ -5090,6 +5090,38 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
 }
 
 #[test]
+fn page_shapes_survive_reopen_and_do_not_rewrite_the_cell_grid() {
+    use calc_engine::workbook::PageShape;
+    let mut wb=Workbook::new();
+    set(&mut wb,"A1","=6*7");
+    let original=ods::Original{package:ods::try_save(&wb).unwrap(),sheets:1};
+    let mut shape=PageShape{sheet:0,kind:0,geometry:[100,200,3000,1600],fill:0xabc123,stroke:0x112233,thickness:50,title:"Start & end".to_string()};
+    wb.page_shape(0,shape.clone()).unwrap();
+    shape.kind=1;
+    shape.geometry[0]=4000;
+    wb.page_shape(0,shape.clone()).unwrap();
+    shape.geometry[2]=0;
+    assert!(wb.page_shape(0,shape).is_err());
+    wb.undo().unwrap();
+    assert_eq!(wb.page_shapes.len(),1);
+    wb.redo().unwrap();
+    for bytes in [ods::try_save(&wb).unwrap(),ods::save_patched(&mut wb,&original).unwrap()] {
+        let z=zip::Zip::open(&bytes).unwrap();
+        let s=String::from_utf8(z.read("content.xml",300000).unwrap().unwrap()).unwrap();
+        assert_eq!(s.matches("<draw:rect ").count(),1);
+        assert_eq!(s.matches("<draw:ellipse ").count(),1);
+        assert!(s.contains("Start &amp; end") && s.contains("#abc123"));
+        let mut back=ods::load(&bytes).unwrap().wb;
+        assert_eq!(show(&back,"A1"),"42");
+        let again=ods::save_patched(&mut back,&ods::Original{package:bytes,sheets:1}).unwrap();
+        let z=zip::Zip::open(&again).unwrap();
+        let s=String::from_utf8(z.read("content.xml",300000).unwrap().unwrap()).unwrap();
+        assert_eq!(s.matches("<draw:rect ").count(),1);
+        assert_eq!(s.matches("<draw:ellipse ").count(),1);
+    }
+}
+
+#[test]
 fn crop_keeps_colour_settings_and_bitmap_bytes_in_the_same_frame() {
     let mut wb=Workbook::new();
     let path="Pictures/HartImage1.png";
