@@ -9975,10 +9975,11 @@
   let reviewScope = null;
   function resetReviewFilters() {
     $('reviewFrom').value = $('reviewThrough').value = $('reviewFind').value = '';
+    $('reviewBy').value = '';
     $('reviewInRange').checked = false;
   }
   function lockReviewFilters(busy) {
-    for (const id of ['reviewFind','reviewInRange','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
+    for (const id of ['reviewFind','reviewInRange','reviewBy','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
     $('reviewLocate').disabled = busy || !visibleChanges.length;
     $('changeComment').disabled = busy;
     $('reviewGroupAccept').disabled = $('reviewGroupReject').disabled = busy;
@@ -9992,6 +9993,13 @@
     }
     const terms = $('reviewFind').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const area = $('reviewInRange').checked ? reviewScope : null;
+    const authorChoice=$('reviewBy').value;
+    const authors=new Set(records.map(item=>item[4].trim()));
+    // Never silently broaden the selection when the last match goes away.
+    if (authorChoice) authors.add(authorChoice.slice(1));
+    $('reviewBy').replaceChildren(new Option('All authors',''),...Array.from(authors).sort().map(name=>
+      new Option(name || '(No author recorded)', '='+name)));
+    $('reviewBy').value=authorChoice;
     const start = $('reviewFrom').value, end = $('reviewThrough').value;
     const invalid = !$('reviewFrom').validity.valid || !$('reviewThrough').validity.valid;
     const reversed = start && end && start > end;
@@ -10004,6 +10012,7 @@
             new Date(day).toISOString().slice(0,10)!==day || (start && day<start) || (end && day>end)) return false;
       }
       if (area && (s!==area.sheet || r<area.r1 || r>area.r2 || c<area.c1 || c>area.c2)) return false;
+      if (authorChoice && '='+author.trim()!==authorChoice) return false;
       if (!terms.length) return true;
       const address = colName(c) + (r+1);
       const text = [info.sheets[s].name,address,author.trim() || 'Unknown author',date.replace('T',' '),comment || ''].join(' ').toLowerCase();
@@ -10034,6 +10043,7 @@
   }
   $('reviewFind').oninput = () => listChanges(0,visibleChanges[reviewChoice.selectedIndex]);
   $('reviewInRange').onchange = $('reviewFind').oninput;
+  $('reviewBy').onchange = $('reviewFind').oninput;
   $('reviewFrom').oninput = $('reviewThrough').oninput = $('reviewFind').oninput;
   $('reviewClear').onclick = () => {
     resetReviewFilters();
