@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Follow link](calc/README.md#workbook-links) opens a visible destination from the formula bar.
 - [Workbook links](calc/README.md#workbook-links) jump to local cells and ranges from the grid.
 - [Compare several formulas](calc/README.md#what-if-tables) against one series of trial values.
 - [Two-input grids](calc/README.md#what-if-tables) compare a row and a column of values.
