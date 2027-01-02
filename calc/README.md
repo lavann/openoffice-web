@@ -1490,6 +1490,12 @@ Choose **Contours (Sobel)** to show edges based on changes in brightness.
 Change sensitivity from 1% to 200% and use **Invert the result** for
 light edges on a dark background. Flat regions produce no contours.
 
+### Picture relief
+
+Choose **Relief** and set the light direction in degrees. The angle runs
+clockwise from the right. Turning the angle by 180° reverses highlights
+and shadows. Areas with constant brightness stay neutral grey.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one
