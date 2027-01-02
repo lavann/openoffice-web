@@ -3075,6 +3075,54 @@ impl<'a> Ctx<'a> {
         solve_annuity_return(initial, rate_at, evaluate)
     }
 
+    // Evaluate the model with substitute references. The workbook and
+    // dependency graph stay intact, including on error or manual recalc.
+    fn table_operation(&self,args:&[Expr])->Result<Arg,u16>{
+        use crate::formula::{rewrite,Moved,SAME_SHEET};
+        if !matches!(args.len(),3|5){return Err(err::ILLEGAL_PARAMETER);}
+        let address=|arg:&Expr|->Result<CRef,u16>{
+            let Expr::Ref(cell)=arg else{return Err(err::ILLEGAL_PARAMETER)};
+            let reference=self.range(arg)?;
+            if reference.sheet!=self.sheet{return Err(err::ILLEGAL_PARAMETER);}
+            Ok(CRef{sheet:SAME_SHEET,..*cell})
+        };
+        let model=address(&args[0])?;
+        let Some(Cell::Formula(id))=self.wb.cell(self.sheet,model.row,model.col) else{return Err(err::ILLEGAL_PARAMETER)};
+        let formula=&self.wb.formulas[*id as usize];
+        let mut inputs=Vec::new();
+        for pair in args[1..].chunks_exact(2){
+            let input=address(&pair[0])?;
+            let value=address(&pair[1])?;
+            if inputs.iter().any(|(p,_,_):&(CRef,CRef,bool)|p.row==input.row && p.col==input.col){
+                return Err(err::ILLEGAL_PARAMETER);
+            }
+            inputs.push((input,value,false));
+        }
+        // Reject indirect, range and recursive models rather than evaluate
+        // a cached intermediate result under the wrong assumptions.
+        let mut safe=formula.src.is_none() && !formula.expr.has_unsupported();
+        formula.expr.walk(&mut |node|match node{
+            Expr::Name(_)|Expr::Range(..)|Expr::RangeOp(..)|Expr::Array(_)=>safe=false,
+            Expr::Func(f,_) if !matches!(f,F::Sum|F::Product|F::Average|F::Min|F::Max|F::Abs|F::Round|F::If)=>safe=false,
+            Expr::Ref(r) if (r.sheet!=SAME_SHEET && r.sheet!=self.sheet as i32) ||
+                matches!(self.wb.cell(self.sheet,r.row,r.col),Some(Cell::Formula(_)))=>safe=false,
+            _=>{}
+        });
+        if !safe{return Err(err::ILLEGAL_PARAMETER);}
+        let expression=rewrite(&formula.expr,&mut |r,_|{
+            for (input,value,used) in &mut inputs {
+                if r.row==input.row && r.col==input.col{
+                    *used=true;
+                    return Moved::To(*value,*value);
+                }
+            }
+            Moved::Same
+        }).ok_or(err::ILLEGAL_PARAMETER)?;
+        if inputs.iter().any(|(_,_,used)|!*used){return Err(err::ILLEGAL_PARAMETER);}
+        let trial=Ctx{wb:self.wb,sheet:self.sheet,row:model.row,col:model.col};
+        Ok(Arg::V(trial.val(&expression)))
+    }
+
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {
         use F::*;
         // Preserve duplicate references in unions. A cell in two input areas
@@ -3151,6 +3199,7 @@ impl<'a> Ctx<'a> {
             return self.call(f, &expanded);
         }
         match f {
+            Table=>self.table_operation(a),
             Subtotal => self.subtotal(a),
             Complex | ImReal | Imaginary | ImAbs | ImArgument | ImConjugate | ImCos | ImCosh | ImCot
             | ImCsc | ImCsch | ImDiv | ImExp | ImLn | ImLog10 | ImLog2 | ImPower | ImProduct | ImSec

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [What-if formulas](calc/README.md#what-if-tables) recalculate one or two direct inputs using TABLE.
 - [Empty Excel cells](calc/README.md#excel-cell-formatting) can keep input formatting without a value.
 - [Excel cell borders](calc/README.md#excel-cell-formatting) preserve solid and double lines by edge.
 - [Excel currency amounts](calc/README.md#excel-number-formats) retain their leading currency symbol.

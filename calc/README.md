@@ -279,6 +279,20 @@ italic and underline. Each action uses the selection at the time you
 pressed the key. Undo and redo step through the individual changes.
 Save and Excel export wait for queued formatting to finish.
 
+## What-if tables
+
+Use `=TABLE(C1;A1;E2)` to try the value in E2 instead of A1 in the
+formula at C1. For two inputs, use `=TABLE(C1;A1;E2;B1;F1)`.
+The original model stays intact. Changes to the input series or the
+model recalculate the results. ODS stores these formulas as
+`MULTIPLE.OPERATIONS`. Choose **Values only** to send a result to Excel.
+
+Use one worksheet and a model with direct cell references and arithmetic.
+SUM, PRODUCT, AVERAGE, MIN, MAX, ABS, ROUND and IF can use direct inputs.
+Other functions, ranges, named inputs, intermediate formulas and nested
+tables are outside this implementation. Check the model if a formula
+returns a parameter error.
+
 ## Excel number formats
 
 **Cells → Category** lets you choose a fixed number of decimal places
