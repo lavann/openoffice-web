@@ -25,8 +25,14 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Review a fill in any of four directions, with adjusted formulas and one-step undo. | [Record a fill](calc/README.md#record-a-fill) |
-| Calc | Track a normal copy and paste, including adjusted formulas and repeated destinations. | [Record a copy](calc/README.md#record-a-copy) |
+| Calc | Track Paste Special results, including arithmetic, links, transposed cells and skipped blanks. | [Record Paste Special](calc/README.md#record-paste-special) |
+
+### 2 January 2027 · Reviewing copied and filled cells
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Review a fill in any of four directions, with adjusted formulas and one-step undo. | [#588](https://github.com/lavann/openoffice-web/pull/588) |
+| Calc | Track a normal copy and paste, including adjusted formulas and repeated destinations. | [#587](https://github.com/lavann/openoffice-web/pull/587) |
 
 ### 2 January 2027 · Reviewing cleared cells
 

@@ -4652,7 +4652,11 @@
         // Announce completion only after restoring the final selection and
         // focus. An early success can overwrite a newly typed destination.
         const start = performance.now();
-        const { result, text } = checked ? await proposed(2,preview)
+        const now=new Date();
+        const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+        const { result, text } = entryRecorder!==null
+          ? await send('wb_record_special',enc.encode([entryRecorder,stamp,mask,preview || ''].join('\0')),Number(checked),...coords)
+          : checked ? await proposed(2,preview)
           : await send('wb_paste_special_rows',enc.encode(mask),...coords);
         if (result < 0) throw new Error(text);
         if (version !== documentVersion || owner !== sheet) return;
@@ -10024,7 +10028,7 @@
     event.preventDefault();
     if (!readOnlyFile && !info.recordBlocked) {
       setEntryRecorder($('entryAuthor').value.trim());
-      say('Recording cell entries, normal copies, directional fills, text pastes and clears.');
+      say('Recording cell entries, copies, directional fills, pasted contents and clears.');
     }
     $('recordDialog').close();
     scroller.focus();
