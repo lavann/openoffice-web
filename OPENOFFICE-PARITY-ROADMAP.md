@@ -21,14 +21,14 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Drawing tools and navigation
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Remove a drawing with confirmation and restore it with Undo. | [Remove a drawing](calc/README.md#remove-a-drawing) |
-| Calc | Search for worksheet drawings in Navigator and jump to the cell under a drawing’s upper left corner. | [Find drawings](calc/README.md#find-drawings) |
-| Calc | Flip a picture horizontally or vertically with a preview and undo. | [Mirror a picture](calc/README.md#mirror-a-picture) |
-| Calc | Draw straight horizontal, vertical or diagonal worksheet lines with a chosen stroke. | [Straight lines](calc/README.md#straight-lines) |
+| Calc | Remove a drawing with confirmation and restore it with Undo. | [#621](https://github.com/lavann/openoffice-web/pull/621) |
+| Calc | Search for worksheet drawings in Navigator and jump to the cell under a drawing’s upper left corner. | [#620](https://github.com/lavann/openoffice-web/pull/620) |
+| Calc | Flip a picture horizontally or vertically with a preview and undo. | [#619](https://github.com/lavann/openoffice-web/pull/619) |
+| Calc | Draw straight horizontal, vertical or diagonal worksheet lines with a chosen stroke. | [#618](https://github.com/lavann/openoffice-web/pull/618) |
 
 ### 2 January 2027 · Drawing properties and placement
 
