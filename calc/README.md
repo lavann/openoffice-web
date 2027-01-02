@@ -1478,6 +1478,12 @@ Choose **Sharpen** to accentuate a detail. The strength can range from
 0% to 200%. Start with a small adjustment. A high setting can make
 image noise more visible.
 
+### Remove noise
+
+Choose **Remove noise** to reduce speckles. Each colour channel uses
+the median of its visible neighbours and the original pixel. This works
+best on single-pixel noise. It can also remove very fine detail.
+
 ## Choose pivot page fields
 
 Select a two-axis report and choose **Pivots → Page fields**. Add one
