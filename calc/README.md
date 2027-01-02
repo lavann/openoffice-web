@@ -2647,6 +2647,10 @@ The dialog works in read-only workbooks and requires no connection.
 
 ## Search offline help
 
+**Recording help** and **Review help** open the guide at the relevant
+topic without dropping your review selection, filters or author name.
+Search for **Include formulas** to compare the expressions behind results.
+
 Press **F1** in the grid or choose **Help** in the Workbook card if your
 browser reserves F1. Type words or a shortcut, such as **F8**. Matches
 expand as you type. Press **Down** to focus the first topic and **Escape**

@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Open offline guidance from Review or Record entries without losing the filters or the author field. | [Offline help](calc/README.md#search-offline-help) |
 | Calc | Spot pending review cells on the grid and hear the review state when moving between cells. | [Review markers](calc/README.md#review-tracked-cell-changes) |
 | Calc | Choose an exact author in Review, including changes with no recorded author. | [Filter by author](calc/README.md#review-tracked-cell-changes) |
 | Calc | See which calculation engine is running and check the software licence from Help. | [About Calc](calc/README.md#about-calc) |

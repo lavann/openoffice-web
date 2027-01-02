@@ -2824,6 +2824,13 @@
     helpQuery.focus();
   }
   $('calcHelp').onclick=$('viewHelp').onclick=openCalcHelp;
+  function reviewHelp(query) {
+    openCalcHelp();
+    helpQuery.value=query;
+    filterHelp();
+  }
+  $('recordHelp').onclick=()=>reviewHelp('Record entries');
+  $('reviewHelp').onclick=()=>reviewHelp('Pending changes');
   $('helpDone').onclick=()=>helpDialog.close();
   let engineDigest;
   $('aboutCalc').onclick=async()=>{

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-vLnynzjUZANfnStaoqR37kIB1LKzjglFbq8RZjZbRiU=' 'wasm-unsafe-eval'; style-src 'sha256-4Ja31Y1MxqO8Ko01eHvWNdAbO6vAAT72hkOb37SowMM='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-eXOPkXBFmYxMugwISt9cuoZydjwon/eyMiyg+VqAOis=' 'wasm-unsafe-eval'; style-src 'sha256-4Ja31Y1MxqO8Ko01eHvWNdAbO6vAAT72hkOb37SowMM='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2331,6 +2331,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     <label>Author (optional) <input id="entryAuthor" maxlength="128" autocomplete="off"></label>
     <p>Save as ODS to keep the history. Recording turns off when you open another workbook.</p>
     <footer><button type="button" id="recordCancel">Cancel</button>
+      <button type="button" id="recordHelp" aria-haspopup="dialog">Recording help</button>
       <button type="submit" class="primary" id="recordStart">Start recording</button></footer>
   </form>
 </dialog>
@@ -2363,6 +2364,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
   </div>
   <p id="reviewStatus" role="status"></p>
   <footer><button type="button" id="reviewClose">Close</button>
+    <button type="button" id="reviewHelp" aria-haspopup="dialog">Review help</button>
     <button type="button" id="reviewLocate">Show cell</button>
     <button type="button" id="reviewReject">Reject</button>
     <button type="button" id="reviewAccept" class="primary">Accept</button></footer>
@@ -2510,6 +2512,10 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <p>Use <strong>Open read-only</strong> to inspect a file. <strong>Edit a copy</strong> starts an unsaved document. <strong>Download original</strong> gives you the source bytes.</p>
       <p><strong>File → Versions</strong> lists earlier versions stored inside an ODS file. To share the current workbook without its earlier snapshots use <strong>Download without versions</strong>. Comments and tracked changes can remain. Recovery copies are separate.</p>
       <p>On the website, the left chevron takes you back to Hart Office. Save first. Use the arrows on the right to scroll the toolbar.</p>
+      <p><strong>Record entries</strong> in Review tracks individual typed values, including replacements and blanks. Stop recording before entering formulas or editing validated cells. Paste, formatting and structural edits are outside this mode. Save as ODS. Opening a file starts with recording off.</p>
+      <p><strong>Pending changes</strong> have purple corners. Search by author, comment, date or cell. Choose an exact author or limit review to the selected range. Show cell takes you there without deciding. Review comments are separate from ordinary cell notes.</p>
+      <p>For a sequence such as 1 → 8 → 9, <strong>Reject latest</strong> restores 8. <strong>Accept chain</strong> keeps 9 and accepts the earlier steps too. Group decisions apply to matching cells. Check the count first. Undo restores the group together.</p>
+      <p>If saving stops after you replaced a pending value, choose <strong>Record next change</strong> to keep both steps, or undo the edit before reviewing. Use Edit a copy to make decisions in a read-only file.</p>
     </details>
     <details>
       <summary>Move to a cell or find a sheet</summary>
@@ -2525,6 +2531,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
     </details>
     <details>
       <summary>Recalculate and compare saved formulas</summary>
+      <p>In the stored version dialog, compare a selection against a snapshot or local workbook. Choose <strong>Include formulas</strong> to catch different expressions with the same result. Select a difference address to inspect the current cell. Formatting is excluded.</p>
       <p>In manual mode press <kbd>F9</kbd> to update results. Review results appears if loading reveals different values. Check the saved and calculated results before using <kbd>Ctrl+Shift+F9</kbd> to recalculate all formulas. Save a copy to keep the updated results.</p>
     </details>
     <details>
@@ -9553,6 +9560,13 @@ function calcPreviewPdf(container, options={}) {
     helpQuery.focus();
   }
   $('calcHelp').onclick=$('viewHelp').onclick=openCalcHelp;
+  function reviewHelp(query) {
+    openCalcHelp();
+    helpQuery.value=query;
+    filterHelp();
+  }
+  $('recordHelp').onclick=()=>reviewHelp('Record entries');
+  $('reviewHelp').onclick=()=>reviewHelp('Pending changes');
   $('helpDone').onclick=()=>helpDialog.close();
   let engineDigest;
   $('aboutCalc').onclick=async()=>{
