@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Named inputs](calc/README.md#what-if-tables) can supply the formula, variable and trial values for a what-if table.
 - [What-if ranges](calc/README.md#what-if-tables) include sums, products, averages and limits in trial results.
 - [What-if models](calc/README.md#what-if-tables) can include intermediate scalar calculations.
 - [Keep text only](calc/README.md#workbook-links) removes a local link without losing its label.

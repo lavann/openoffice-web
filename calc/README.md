@@ -335,7 +335,13 @@ AVERAGE, MIN and MAX can also take ranges of up to 256 cells each.
 Keep the changing input outside a range. For example, with A1 as the
 input, use `A1+SUM(A2:A3)`. OpenOffice 4.1.17 returns Err:504 for a
 trial against `SUM(A1:A3)`.
-Deep or highly repetitive formulas, other functions, named inputs
+OpenOffice also returned Err:504 for `SUM(A1:A2)*B1` when varying B1,
+even with a name for the fixed range. Hart Office computed the sum.
+In native comparisons, putting the fixed range below that input or
+listing its cells separately avoided the error.
+The dialog accepts workbook names on this sheet and inserts their
+current addresses. Names in the model formula remain live. Deep or
+highly repetitive formulas, other functions, multi-sheet ranges
 and nested tables are outside this implementation. Check the model
 if a formula returns a parameter error.
 

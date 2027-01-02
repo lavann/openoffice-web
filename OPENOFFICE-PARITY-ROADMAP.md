@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Choose workbook names for a what-if model, its inputs and the series to compare. | [What-if tables](calc/README.md#what-if-tables) |
 | Calc | Include sums, averages and other range calculations in a what-if model. | [What-if tables](calc/README.md#what-if-tables) |
 | Calc | Try assumptions in models that use intermediate calculations on the same sheet. | [What-if tables](calc/README.md#what-if-tables) |
 
