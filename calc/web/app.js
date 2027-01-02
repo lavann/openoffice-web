@@ -5925,6 +5925,9 @@
       note += ` ${int(check.replacedFormulas)} unavailable Excel formulas were imported with their stored values where available.`;
     }
     if (/\.ots$/i.test(file.name)) note += ' Save creates a separate ODS workbook.';
+    if (xlsx && info.sheets.some(tab=>tab.excelVeryHidden)) {
+      note += ' Excel very hidden sheets open hidden here. ODS keeps them as ordinary hidden sheets.';
+    }
     if (xlsx) note += ' Save this working copy as ODS.';
     if (versionNotice) note+=' '+versionNotice;
     say(`Opened ${file.name}: ${int(info.cells)} cells and ${int(info.formulas)} formulas in ${ms(took)}.${note}`, !!check.differing);
@@ -6098,7 +6101,8 @@
   $('excelCopy').onclick = async () => {
     await finishEdit();
     $('excelValues').checked = false;
-    $('excelStatus').textContent = '';
+    $('excelStatus').textContent = info.sheets[0]?.hiddenTab ?
+      'This copy marks the first sheet as hidden. OpenOffice 4.1.17 may show it when opening the Excel file. Use ODS to keep it hidden in OpenOffice.' : '';
     excelDialog.showModal();
   };
   $('excelCancel').onclick = () => excelDialog.close();

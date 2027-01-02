@@ -163,7 +163,8 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
     let mut types=format!(r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{TYPE}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="{TYPE}.styles+xml"/>"#);
     let root=format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#);
     let mut links=format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#);
-    let mut book=format!(r#"<workbook xmlns="{NS}" xmlns:r="{REL}"><sheets>"#);
+    let active=wb.sheets.iter().position(|sh|!sh.tab_hidden).ok_or("Keep at least one visible worksheet.")?;
+    let mut book=format!(r#"<workbook xmlns="{NS}" xmlns:r="{REL}"><bookViews><workbookView activeTab="{active}"/></bookViews><sheets>"#);
     let mut total=0;
     for (i,sh) in wb.sheets.iter().enumerate(){
         if sh.protected || sh.scenario.is_some(){return Err("Keep protected sheets and saved scenarios in ODS.".into());}
@@ -178,7 +179,8 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
         files.push((format!("xl/{path}"),body));
         write!(types,r#"<Override PartName="/xl/{path}" ContentType="{TYPE}.worksheet+xml"/>"#).unwrap();
         write!(links,r#"<Relationship Id="rId{n}" Type="{REL}/worksheet" Target="{path}"/>"#).unwrap();
-        write!(book,r#"<sheet name="{}" sheetId="{n}" r:id="rId{n}"/>"#,esc(&sh.name)).unwrap();
+        let state=if !sh.tab_hidden {""} else if sh.excel_very_hidden {r#" state="veryHidden""#} else {r#" state="hidden""#};
+        write!(book,r#"<sheet name="{}" sheetId="{n}"{state} r:id="rId{n}"/>"#,esc(&sh.name)).unwrap();
     }
     book.push_str("</sheets>");
     if !wb.names.is_empty(){
@@ -202,6 +204,36 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_sheet_states_do_not_change_order_or_break_hidden_references() {
+        let mut wb=Workbook::new();
+        wb.add_sheet("Summary").unwrap();
+        wb.add_sheet("Private").unwrap();
+        wb.set_input(0,0,0,"6").unwrap();
+        wb.set_input(2,0,0,"7").unwrap();
+        wb.set_input(1,0,0,"=Sheet1.A1*Private.A1").unwrap();
+        wb.set_tab_hidden(0,true).unwrap();
+        wb.set_tab_hidden(2,true).unwrap();
+        wb.sheets[2].excel_very_hidden=true;
+        for values in [false,true] {
+            let file=export(&wb,values).unwrap();
+            let (loaded,_)=crate::xlsx::load(&file).unwrap();
+            let mut imported=loaded.wb;
+            assert!(imported.sheets[0].tab_hidden && !imported.sheets[1].tab_hidden);
+            assert!(imported.sheets[2].tab_hidden && imported.sheets[2].excel_very_hidden);
+            assert!(matches!(imported.value_at(1,0,0),Value::Num(n) if n==42.));
+            assert!(imported.set_tab_hidden(1,true).is_err());
+            imported.set_tab_hidden(0,false).unwrap();
+            imported.undo().unwrap();
+            let ods=crate::ods::try_save(&imported).unwrap();
+            let back=crate::ods::load(&ods).unwrap().wb;
+            assert!(back.sheets[0].tab_hidden && back.sheets[2].tab_hidden);
+            assert!(!back.sheets[2].excel_very_hidden);
+        }
+        wb.sheets[1].tab_hidden=true;
+        assert!(export(&wb,true).is_err());
+    }
+
     #[test]
     fn xlsx_export_recovers_live_formulas_and_literal_text() {
         let mut wb=Workbook::new();

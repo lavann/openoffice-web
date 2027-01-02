@@ -873,7 +873,15 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
                     .map(|(_, value)| xml::unescape(value)).ok_or("An Excel sheet has no package relationship.")?;
                 let part = parts.get(id.as_ref()).ok_or("An Excel sheet part is missing.")?;
                 if part.kind == "worksheet" {
-                    sheets.push((wb.add_sheet(&name)?, part));
+                    let index=wb.add_sheet(&name)?;
+                    let sh=&mut wb.sheets[index as usize];
+                    match xml::attr(attrs,"state").as_deref() {
+                        None | Some("visible")=>{},
+                        Some("hidden")=>sh.tab_hidden=true,
+                        Some("veryHidden")=>{sh.tab_hidden=true;sh.excel_very_hidden=true;}
+                        _=>return Err("This workbook uses an unknown worksheet visibility setting.".into()),
+                    }
+                    sheets.push((index, part));
                 }
             }
             "definedName" => {
@@ -887,6 +895,9 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
         }
     }
     if sheets.is_empty() { return Err("The Excel workbook contains no worksheets.".into()); }
+    if wb.sheets.iter().all(|s|s.tab_hidden) {
+        return Err("The Excel workbook has no visible worksheet.".into());
+    }
     for (name, expression) in names {
         let (first, last) = match wb.compile(&convert_formula(&expression), false) {
             Ok(Expr::Ref(cell)) => (cell, cell),
