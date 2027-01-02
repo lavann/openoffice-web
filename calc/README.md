@@ -1280,6 +1280,14 @@ translated formulas, against the destination rules. A Stop failure or
 cancelled warning leaves every destination unchanged. The keyboard
 commands Ctrl+D and Ctrl+R still copy down or right.
 
+## Cancel a transfer
+
+After **Cut** or **Copy**, press **Escape** in the grid or choose
+**Cancel cut** or **Cancel copy** under Clipboard. This ends the
+pending worksheet transfer. It leaves the original cells in place
+and does not erase the system clipboard. Pasting clipboard text
+later will not move the old source or bring its formatting along.
+
 ## Paste special
 
 Copy a block with **Ctrl+C**. Move to the destination and use
