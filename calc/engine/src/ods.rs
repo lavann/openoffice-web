@@ -1269,6 +1269,9 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                 if let Some(rule)=wb.saved_entry_rules.get_mut(&id) {
                     std::rc::Rc::make_mut(rule).base=Some((a.sheet as u16,a.row,a.col));
                 }
+                if let Some(rule)=wb.exchange_rules.get_mut(&id) {
+                    std::rc::Rc::make_mut(rule).base=Some((a.sheet as u16,a.row,a.col));
+                }
             }
         }
     }

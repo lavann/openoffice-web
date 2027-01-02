@@ -1212,8 +1212,9 @@
     <p>Rows excluded by a filter remain hidden in the copy. The original filter controls stay in ODS.</p>
     <p>Keep the original for drawings, charts, custom styles, filters,
       review history and other advanced features.</p>
-    <label><input type="checkbox" id="excelValidation"> Include validation for fixed limits, simple lists, fixed ranges and workbook names</label>
-    <p>Other rules can stop this export. Clear Include validation to make a copy without rules.</p>
+    <label><input type="checkbox" id="excelValidation"> Include validation for fixed limits, lists, workbook names and supported local formulas</label>
+    <p>Other rules can stop this export. Clear Include validation to make a copy without rules.
+      OpenOffice 4.1.17 may lose custom validation when it converts XLSX to ODS.</p>
     <label><input type="checkbox" id="excelNotes" aria-describedby="excelNoteHint"> Include cell notes and author names, including on hidden sheets</label>
     <p id="excelNoteHint">The Excel file includes the authors even if a reader hides them. OpenOffice 4.1.17 may display the notes without their authors.</p>
     <label><input type="checkbox" id="excelValues"> Values only — replace formulas with current results in the copy</label>

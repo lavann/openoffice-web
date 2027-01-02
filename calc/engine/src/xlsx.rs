@@ -577,6 +577,13 @@ fn validation_operand(wb: &Workbook, source: &str) -> Option<String> {
 
 fn validation_condition(wb: &Workbook, attrs: &str, first: &str, last: &str) -> Option<String> {
     let kind = xml::attr(attrs, "type")?;
+    if kind=="custom" {
+        let raw=convert_formula(first.trim().trim_start_matches('='));
+        let expr=wb.compile(&raw,false).ok()?;
+        if expr.is_volatile() || expr.has_unsupported(){return None;}
+        let condition=wb.validation_formula_text(&raw,false,0,0).ok()?;
+        return Some(format!("is-true-formula({condition})"));
+    }
     if kind == "list" {
         let first = first.trim();
         if let Some(list) = first.strip_prefix('"').and_then(|value| value.strip_suffix('"')) {
