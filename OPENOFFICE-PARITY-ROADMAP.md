@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Track Paste Special results, including arithmetic, links, transposed cells and skipped blanks. | [Record Paste Special](calc/README.md#record-paste-special) |
+| Calc | Record typed values under validation rules, with a chance to decline warnings before an edit. | [Record validated values](calc/README.md#record-validated-values) |
+
+### 2 January 2027 · Reviewing Paste Special results
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Track Paste Special results, including arithmetic, links, transposed cells and skipped blanks. | [#589](https://github.com/lavann/openoffice-web/pull/589) |
 
 ### 2 January 2027 · Reviewing copied and filled cells
 

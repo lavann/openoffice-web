@@ -3594,6 +3594,20 @@ impl Workbook {
         if sheets.len()<2 || sheets.len()>self.sheets.len() || sheets.windows(2).any(|w|w[0]>=w[1]) {
             return Err("Select at least two distinct sheets in tab order.".into());
         }
+        self.entry_advice(sheets,row,col,text)
+    }
+
+    /// Recording a validated value uses the same trial and alerts as a
+    /// grouped entry, without weakening the group command's selection rule.
+    pub(crate) fn recorded_advice(&self,sheet:u16,row:u32,col:u32,text:&str)
+        ->Result<Vec<(bool,String,String)>,String>
+    {
+        self.entry_advice(&[sheet],row,col,text)
+    }
+
+    fn entry_advice(&self,sheets:&[u16],row:u32,col:u32,text:&str)
+        ->Result<Vec<(bool,String,String)>,String>
+    {
         let mut trial=None;
         let mut advice=Vec::new();
         for &sheet in sheets {

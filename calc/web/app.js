@@ -3380,6 +3380,45 @@
     applyEdit(text,r,c,move,null,true,preview.text);
   }
 
+  async function recordCheckedEntry(text,r,c,move,stamp) {
+    const version=documentVersion, owner=sheet, entry=editCell, author=entryRecorder;
+    const current=()=>editing && entry===editCell && version===documentVersion &&
+      owner===sheet && author===entryRecorder && markedSheets.size<=1 &&
+      (editor.hidden ? fbar.value : editor.value)===text;
+    const submit=accepted=>send('wb_record_checked',
+      enc.encode([accepted,author,stamp,text].join('\0')),owner,r,c);
+    if (text.startsWith('=')) {
+      say('Stop recording before entering a formula in a validated cell.',true);
+      endEdit();
+      return;
+    }
+    const preview=await submit('');
+    if (!current()) return;
+    if (preview.result<0) {
+      say(preview.text,true);
+      endEdit();
+      return;
+    }
+    for (const [warning,title,message] of JSON.parse(preview.text)) {
+      const yes=await askValidation({title,advice:warning?'warning':'information'},message);
+      if (!current()) return;
+      if (!yes) {
+        say('Entry cancelled. No change was recorded.');
+        endEdit();
+        return;
+      }
+    }
+    const reply=await submit(preview.text);
+    if (version!==documentVersion || owner!==sheet) return;
+    if (reply.result<0) {
+      say(reply.text,true);
+      endEdit();
+      return;
+    }
+    applyEdit(text,r,c,move,null,false);
+    say('Recorded '+colName(c)+(r+1)+'. Recalculated '+int(reply.result)+' formulas.');
+  }
+
   // Commits the editor after resolving any validation alert.
   function finishEdit(move) {
     if (validationDecision) return validationDecision;
@@ -3389,12 +3428,16 @@
     const changed = text !== editInitial && !(editInitial === null && text === '');
     const validate = changed || editTouched;
     if (changed && entryRecorder!==null) {
-      if (markedSheets.size>1 || cellDetails(r,c).validation) {
-        say('Recording supports one unvalidated cell at a time. Press Escape, then stop recording to edit here.',true);
+      if (markedSheets.size>1) {
+        say('Recording supports one sheet at a time. Press Escape, then stop recording to edit here.',true);
         return;
       }
       const now=new Date();
       const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      if (cellDetails(r,c).validation) {
+        validationDecision=recordCheckedEntry(text,r,c,move,stamp).finally(()=>{validationDecision=null;});
+        return validationDecision;
+      }
       const version=documentVersion;
       const payload=enc.encode([entryRecorder,stamp,text].join('\0'));
       validationDecision=send('wb_record_value',payload,sheet,r,c).then(reply=>{

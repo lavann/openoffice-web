@@ -1942,6 +1942,44 @@ pub unsafe extern "C" fn wb_fill_sheets(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,
     }))
 }
 
+fn entry_alerts(alerts:&[(bool,String,String)])->String {
+    let mut json=String::from("[");
+    for (warning,title,message) in alerts {
+        if json.len()>1 {json.push(',');}
+        json.push_str(if *warning {"[true,"} else {"[false,"});
+        json_string(title,&mut json);
+        json.push(',');
+        json_string(message,&mut json);
+        json.push(']');
+    }
+    json.push(']');
+    json
+}
+
+/// # Safety
+/// The input contains the exact prior alert reply (empty for preview),
+/// followed by author, date and typed text separated by NUL.
+#[no_mangle]
+pub unsafe extern "C" fn wb_record_checked(sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(WB.with(|w| {
+        let mut parts=input(ptr,len).splitn(4,'\0');
+        let (Some(accepted),Some(author),Some(stamp),Some(text))=(parts.next(),parts.next(),parts.next(),parts.next()) else {
+            return Err("Missing recording confirmation.".into());
+        };
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid sheet.")?;
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        let alerts=wb.recorded_advice(sheet,row,col,text)?;
+        let json=entry_alerts(&alerts);
+        if accepted.is_empty() {
+            out(json.into_bytes());
+            return Ok(alerts.len());
+        }
+        if accepted!=json {return Err("The validation alerts changed. Enter the value again.".into());}
+        wb.record_value(sheet,row,col,text,author,stamp)
+    }))
+}
+
 /// # Safety
 /// The input buffer must contain len readable bytes of UTF-8.
 /// An empty confirmation requests a preview. Confirmations are the exact
@@ -1955,16 +1993,7 @@ pub unsafe extern "C" fn wb_group_decision(row:u32,col:u32,ptr:*const u8,len:usi
         let mut wb=w.borrow_mut();
         sync_now(&mut wb);
         let alerts=wb.group_advice(&sheets,row,col,text)?;
-        let mut json=String::from("[");
-        for (warning,title,message) in &alerts {
-            if json.len()>1 {json.push(',');}
-            json.push_str(if *warning {"[true,"} else {"[false,"});
-            json_string(title,&mut json);
-            json.push(',');
-            json_string(message,&mut json);
-            json.push(']');
-        }
-        json.push(']');
+        let json=entry_alerts(&alerts);
         if accepted.is_empty() {
             out(json.into_bytes());
             return Ok(alerts.len());
