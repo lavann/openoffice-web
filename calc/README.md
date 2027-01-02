@@ -1452,6 +1452,15 @@ Lines stay attached to the page. Reopened lines can be used as
 templates. Editing a saved line in place, arrowheads and dashes are
 outside this workflow.
 
+### Find drawings
+
+Press **F5** and type part of the title, object name or shape type.
+Choose a destination in **Drawings** to visit the cell at the upper
+left of its bounding box. Navigator uses the current position, including
+unsaved adjustments. It skips hidden sheets. This also works in a
+read-only workbook. The drawing itself remains anchored to the page.
+Read-only navigation omits chart destinations that open editing tools.
+
 ## Move pictures with their cells
 
 An image anchored to a cell follows insertions and deletions in the

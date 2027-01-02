@@ -155,7 +155,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | S | View | Return to the normal worksheet view after viewing manual breaks. | `index.html#pageView` | `NormalViewMode` |
 | P | View | Redraw the grid with Ctrl+Shift+R or View. Browsers may reserve the shortcut. | `index.html#redrawSheet` | `Repaint` |
 | M | View | Split window controls | — | `SplitWindow` |
-| P | View | Search sheets, workbook names, database ranges, images, charts, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
+| P | View | Search sheets, names, database ranges, images, page drawings, charts, pivot reports and sources, comments and print ranges. More object types and docking remain. | `app.js#openNavigator` | `Navigator` |
 | P | View | Hide or restore optional toolbar groups in this tab. File and Workbook remain visible | `index.html#toolGroups` | `AvailableToolbars` |
 | P | Drawing | Adjust colours in Edit image | `index.html#toneFields` | `ColorSettings` |
 | M | View | Sidebar, toolbar layout and preferences | — | `Sidebar` `Config` `ConfigureDialog` `OptionsTreeDialog` |
