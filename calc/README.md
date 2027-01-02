@@ -359,10 +359,11 @@ if a formula returns a parameter error.
 ## Formatted values
 
 Select a numeric cell or press **Ctrl+Alt+I** for **Cell details**.
-If the saved number format changes how the result looks, the grid
-description and details include the formatted value. For example, a
-number may include a currency sign or a thousands separator. The
-underlying result and formula are still available. Temporary overlays
+The grid announces one amount using the saved number format. For
+example, a price displayed as $625.125 no longer has a second, rounded
+amount in front of it. **Cell details** separates **Formatted value**
+from **Stored number** when they differ. The formula is still available.
+Temporary overlays
 and conditional styles can differ from the saved base format.
 
 ## Excel number formats

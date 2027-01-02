@@ -21,6 +21,12 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
+### Next release
+
+| App | What you can do | Details |
+| --- | --- | --- |
+| Calc | Hear one formatted amount in the grid and inspect its stored value separately. | [Formatted values](calc/README.md#formatted-values) |
+
 ### 2 January 2027 · Templates, accessible values and clipboard controls
 
 | App | What you can do | PR |
