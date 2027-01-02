@@ -2893,6 +2893,11 @@ another or [start recording](#record-cell-entries) before the first edit.
 
 ## Inputs on protected sheets
 
+Choose **Mark inputs** on a protected sheet to outline editable cells
+in green. The dashed outlines are a viewing aid. They do not change
+cell formats or appear in printed output. Select the button again to
+hide the outlines. Opening another workbook resets this choice.
+
 Press **Tab** on a protected sheet to visit the next visible unlocked
 input, working from left to right and then down the rows. **Shift+Tab**
 moves backwards. At either end, navigation wraps to the other end.

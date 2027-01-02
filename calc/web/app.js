@@ -1033,6 +1033,7 @@
     $('manageTabs').textContent=info.structureProtected?'Sheets (locked)…':'Sheets…';
     $('manageTabs').title=info.structureProtected?'Workbook structure protected':'Show or hide sheets';
     $('manageTabs').hidden=false;
+    $('markInputs').hidden=!!readOnlyFile || !info.sheets[sheet].protected || !info.sheets[sheet].unlocked?.length;
     $('areaRefresh').hidden = !display?.sheets[sheet]?.links?.length;
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
@@ -1868,6 +1869,14 @@
           if (appearance.borderRight) borders.push([appearance.borderRight, x + width, y, x + width, y + height]);
           if (appearance.borderBottom) borders.push([appearance.borderBottom, x + width, y + height, x, y + height]);
           if (appearance.borderLeft) borders.push([appearance.borderLeft, x, y + height, x, y]);
+          if(markInputs && info.sheets[sheet].protected && !cellLocked(anchorRow,anchorCol) && width>8 && height>8){
+            ctx.save();
+            ctx.strokeStyle='#08764e';
+            ctx.lineWidth=1;
+            ctx.setLineDash([4,2]);
+            ctx.strokeRect(x+1.5,y+1.5,width-3,height-3);
+            ctx.restore();
+          }
           if (invalid?.has(key) && width > 4 && height > 4) {
             ctx.lineWidth = 2;
             ctx.strokeStyle = '#d93025';
@@ -2046,6 +2055,16 @@
 
   // Keep the physical focus on the scrolling grid. Expose just the active
   // cell to assistive technologies, even for a million-row worksheet.
+  let markInputs=false;
+  $('markInputs').onclick=()=>{
+    if($('markInputs').hidden)return;
+    markInputs=!markInputs;
+    $('markInputs').setAttribute('aria-pressed',String(markInputs));
+    requestDraw();
+    say(markInputs?'Editable inputs have dashed outlines. Tab moves to the next input.':'Input outlines hidden.');
+    scroller.focus();
+  };
+
   function cellLocked(r = sel.r, c = sel.c) {
     if (readOnlyFile) return true;
     const current = info?.sheets[sheet];
@@ -5592,6 +5611,8 @@
     rememberSource(null);
     forgetTransfer();
     markInvalid = false;
+    markInputs=false;
+    $('markInputs').setAttribute('aria-pressed','false');
     invalidRanges.clear();
     $('markInvalid').setAttribute('aria-pressed', 'false');
     widths.clear();
