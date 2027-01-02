@@ -2402,6 +2402,10 @@ same result even if one uses a different formula or a constant. The
 report includes those differences and shows both formulas alongside
 the values. Switching modes clears the old comparison.
 
+Choose a cell address in the report to close Versions and focus the cell
+in the current workbook. The report leaves hidden cells hidden. Show the
+row or column first if you need to visit one of them.
+
 Calc compares the expressions it can read, as shown in the formula bar.
 Equivalent expressions with different spellings may differ. This does
 not compare original XML, formats or review history. If either workbook
