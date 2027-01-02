@@ -25,6 +25,11 @@ first save requests a file destination or downloads a new copy. Reload
 retains template mode. Ordinary **Open**, New and recovery use spreadsheet
 mode. Local recovery snapshots remain ODS workbooks.
 
+While editing a template, choose **Download ODS** to make a separate
+workbook with the current data and formulas. The download leaves the
+template open and keeps its edits, history and Save destination. Check
+the contents before sharing. Save the template separately to keep edits.
+
 ## Close the current workbook
 
 Choose **File → Close**. **Keep open** is selected by default. If
