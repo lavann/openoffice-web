@@ -2183,6 +2183,14 @@ impl Workbook {
     }
 
     pub fn review_edits(&mut self, indices:&[usize], accept:bool)->Result<usize,String>{
+        self.decide_edits(indices,accept,accept)
+    }
+
+    pub fn reject_chains(&mut self, indices:&[usize])->Result<usize,String>{
+        self.decide_edits(indices,false,true)
+    }
+
+    fn decide_edits(&mut self,indices:&[usize],accept:bool,all_steps:bool)->Result<usize,String>{
         self.check_review_references()?;
         if indices.is_empty() || indices.len()>self.tracked_edits.len() {
             return Err("Select pending changes to review.".into());
@@ -2199,7 +2207,16 @@ impl Workbook {
             if !accept {
                 let record=&self.tracked_edits[index];
                 let (sheet,row,col)=(record.sheet,record.row,record.col);
-                let previous=record.previous.clone();
+                // Restore only once per cell. Do not install intermediate
+                // formulas or add their results to the undo history.
+                let mut first=record;
+                if all_steps {
+                    while let Some(i)=first.preceding {
+                        if self.tracked_edits[i].accepted.is_some(){break;}
+                        first=&self.tracked_edits[i];
+                    }
+                }
+                let previous=first.previous.clone();
                 self.record(sheet,row,col);
                 self.restore_snapshot(sheet,row,col,previous);
                 self.pending.push((sheet,row,col));
@@ -2208,7 +2225,8 @@ impl Workbook {
             while let Some(i) = cursor {
                 let item = &mut self.tracked_edits[i];
                 decisions.push((i, item.accepted.replace(accept)));
-                cursor = if accept { item.preceding } else { None };
+                cursor = if all_steps { item.preceding } else { None };
+                if cursor.is_some_and(|j|self.tracked_edits[j].accepted.is_some()){break;}
             }
         }
         let changes = std::mem::take(&mut self.current);

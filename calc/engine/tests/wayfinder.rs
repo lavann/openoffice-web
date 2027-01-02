@@ -5371,6 +5371,29 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn rejecting_chains_restores_first_formula_and_does_not_touch_unselected_cells() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T05:40:00";
+    set(&mut wb,"A1","4");
+    set(&mut wb,"B1","=A1*2");
+    set(&mut wb,"C1","=B1+1");
+    for (col,value) in [(1,"=A1*4"),(1,"7"),(0,"5")] {
+        wb.record_value(0,0,col,value,"Sample",stamp).unwrap();
+    }
+    assert!(wb.reject_chains(&[1,0]).is_err());
+    assert_eq!(show(&wb,"C1"),"8");
+    wb.reject_chains(&[1]).unwrap();
+    assert_eq!(show(&wb,"C1"),"11");
+    assert!(wb.review_edit(0,false).is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"8");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"C1"),"11");
+    wb.review_edit(2,false).unwrap();
+    assert_eq!(show(&wb,"C1"),"9");
+}
+
+#[test]
 fn manual_review_link_recalculates_a_previous_formula_off_sheet() {
     let mut wb=Workbook::new();
     let stamp="2027-01-02T05:22:00";

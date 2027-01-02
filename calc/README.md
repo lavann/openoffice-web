@@ -2282,6 +2282,16 @@ accepts all earlier steps in that cell, including steps that would not
 match the current filters. If a target cannot be reviewed, the group
 is left unchanged. Read-only workbooks offer inspection only.
 
+### Reject all steps
+
+When a match has linked changes, choose **Reject all steps in matches**.
+Check the listed addresses. The command restores each matching cell to
+its value or formula before the earliest pending edit. It includes earlier
+steps by other authors even if the filter excludes those authors. A cell
+with just one pending step also returns to its original contents. Undo
+reverses the decision for the whole selection. To go back only one step
+per cell, use **Reject latest** or **Reject matches** instead.
+
 ### Review comments
 
 In **Review → Changes**, choose a pending edit, then **Add comment**
