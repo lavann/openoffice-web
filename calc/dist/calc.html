@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-pHZuPPz8mOa5QuT4WTQ75/SOCRFFVsUpMdQYE06HAew=' 'wasm-unsafe-eval'; style-src 'sha256-n6BF8AGxITGrEuQziKcEHsxnftXQh9k2it9LEYY9RuY='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SqTvKPNGnLRmSGzNX0EsfVUwKkn2K24zklL1jo6AOFM=' 'wasm-unsafe-eval'; style-src 'sha256-n6BF8AGxITGrEuQziKcEHsxnftXQh9k2it9LEYY9RuY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2585,6 +2585,8 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
       <option value="invert">Invert colours</option>
       <option value="tone">Adjust colours</option>
       <option value="crop">Crop</option>
+      <option value="mirrorX">Flip horizontally</option>
+      <option value="mirrorY">Flip vertically</option>
       <option value="solar">Solarization</option>
       <option value="sepia">Aging (sepia)</option>
       <option value="mosaic">Mosaic</option>
@@ -18105,6 +18107,8 @@ function calcPreviewPdf(container, options={}) {
   }
 
   const pictureOptions={
+    mirrorX:{full:true,help:'Exchange the left and right sides of the embedded picture. The frame stays in place.'},
+    mirrorY:{full:true,help:'Exchange the top and bottom of the embedded picture. The frame stays in place.'},
     crop:{help:'Hide margins while keeping the full image in your file. This is not redaction. The preview assumes 96 pixels per inch.'},
     tone:{help:'Choose a display mode. Transparency runs from 0% (opaque) to 100% (invisible). Set brightness, contrast and channels from −100% to 100%, and gamma from 10% to 1,000%.'},
     relief:{label:'Light direction (degrees)',min:0,max:359,initial:315,full:true,
@@ -18245,6 +18249,19 @@ function calcPreviewPdf(container, options={}) {
 
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
+    if (mode==='mirrorX' || mode==='mirrorY') {
+      const horizontal=mode==='mirrorX';
+      const columns=horizontal ? Math.floor(width/2) : width;
+      const rows=horizontal ? height : Math.floor(height/2);
+      for(let y=0;y<rows;y++) for(let x=0;x<columns;x++) {
+        const a=(y*width+x)*4;
+        const b=(horizontal ? y*width+width-1-x : (height-1-y)*width+x)*4;
+        for(let k=0;k<4;k++){
+          const value=pixels[a+k];pixels[a+k]=pixels[b+k];pixels[b+k]=value;
+        }
+      }
+      return;
+    }
     if (mode==='sobel' || mode==='relief') return pictureContours(pixels,width,height,amount,flip,mode);
     if (mode==='median') return removePictureNoise(pixels,width,height);
     if (mode==='smooth' || mode==='sharp') return pictureDetail(pixels,mode,amount,width,height);
