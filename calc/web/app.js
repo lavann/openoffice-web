@@ -1161,6 +1161,7 @@
     $('consolidate').disabled = info.sheets[sheet].protected;
     $('solver').disabled = info.sheets[sheet].protected;
     $('goalSeek').disabled = info.sheets[sheet].protected;
+    $('whatIf').disabled=!!readOnlyFile || info.sheets[sheet].protected;
     $('insertChart').disabled = info.sheets[sheet].protected;
     $('charts').hidden = !chartObjects(sheet).length;
     $('undo').disabled = !info.undo;
@@ -10063,6 +10064,120 @@
     if (findDialog.open) return;
     findRequest++;
     if (!editing && document.activeElement !== nameBox) scroller.focus();
+  };
+
+  const whatDialog=$('whatDialog');
+  let whatPlan=null,whatRequest=0;
+  function discardTable() {
+    whatRequest++;
+    whatPlan=null;
+    $('whatResults').hidden=true;
+    $('whatResults').replaceChildren();
+    $('whatError').textContent=$('whatStatus').textContent='';
+    $('whatApply').disabled=true;
+    $('whatPreview').disabled=false;
+  }
+  $('whatIf').onclick=async()=>{
+    const version=documentVersion;
+    await finishEdit();
+    if(editing || version!==documentVersion || whatDialog.open)return;
+    discardTable();
+    $('whatForm').reset();
+    const {r1,c1,r2,c2}=box(),start=colName(c1)+(r1+1);
+    if(r1===r2 && c1===c2)$('whatModel').value=start;
+    else $('whatSeries').value=start+':'+colName(c2)+(r2+1);
+    whatDialog.showModal();
+    $($('whatModel').value?'whatInput':'whatModel').focus();
+  };
+  $('whatCancel').onclick=()=>whatDialog.close();
+  $('whatForm').oninput=discardTable;
+  whatDialog.onclose=()=>{
+    if(whatDialog.open)return;
+    discardTable();
+    if(document.activeElement===$('whatIf') || document.activeElement===document.body)scroller.focus();
+  };
+  function whatRange(id,single) {
+    const raw=$(id).value.trim();
+    if(!/^\$?[a-z]{1,3}\$?[1-9]\d*(?::\$?[a-z]{1,3}\$?[1-9]\d*)?$/i.test(raw))throw new Error('Enter cell addresses on this sheet.');
+    const area=localRange(raw);
+    if(single && area.width*area.height!==1)throw new Error('Choose a single cell for the formula and input.');
+    return area;
+  }
+  function whatAddress(area){return '$'+colName(area.c)+'$'+(area.r+1);}
+  function whatTable(model,variable,series) {
+    const {r,c,height,width}=series;
+    if(height*width<2 || (height!==1 && width!==1)) throw new Error('Choose a row or column of at least two numbers.');
+    const down=height>1;
+    return {r:r+Number(!down),c:c+Number(down),height,width,sources:[series],entry:(i,j)=>{
+      const source=down?'$'+colName(c)+(r+i+1):colName(c+j)+'$'+(r+1);
+      return '=TABLE('+whatAddress(model)+';'+whatAddress(variable)+';'+source+')';
+    }};
+  }
+  $('whatForm').onsubmit=async event=>{
+    event.preventDefault();
+    discardTable();
+    const owner=sheet,version=documentVersion,request=whatRequest;
+    const current=()=>whatDialog.open && owner===sheet && version===documentVersion && request===whatRequest;
+    $('whatPreview').disabled=true;
+    try {
+      const model=whatRange('whatModel',true),variable=whatRange('whatInput',true);
+      const plan=whatTable(model,variable,whatRange('whatSeries',false));
+      const {height,width,r,c}=plan;
+      if(height*width>1000 || r+height>MAX_ROW || c+width>MAX_COL)throw new Error('Choose up to 1,000 results inside this sheet.');
+      const trials=[];
+      for(const range of plan.sources){
+        const batch=new Map();
+        await screenCells(owner,range.r,range.c,range.height,range.width,batch);
+        if(!current())return;
+        const inputs=[];
+        for(let y=0;y<range.height;y++)for(let x=0;x<range.width;x++){
+          const value=batch.get((range.r+y)*MAX_COL+range.c+x);
+          if(value?.kind!=='n'||value.raw==='')throw new Error('Trial values must be numbers with no gaps.');
+          inputs.push(value.raw);
+        }
+        trials.push(inputs);
+      }
+      const rows=[];
+      for(let i=0;i<height;i++){
+        const line=[];
+        for(let j=0;j<width;j++){
+          if(mergeAt(r+i,c+j) || cellDetails(r+i,c+j).validation)throw new Error('Choose result cells without merges or validation rules.');
+          if(!rowHeight(r+i) || columnEdges[c+j+1]===columnEdges[c+j])throw new Error('Show all result rows and columns first.');
+          line.push(plan.entry(i,j));
+        }
+        rows.push(line.join('\t'));
+      }
+      const data=enc.encode(rows.join('\n'));
+      const preview=await send('wb_table_preview',data.slice(),owner,r,c);
+      if(!current())return;
+      if(preview.result<0)throw new Error(preview.text);
+      const values=JSON.parse(preview.text),table=document.createElement('table');
+      const header=table.createTHead().insertRow();
+      for(const label of ['Trial value','Result']){
+        const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
+      }
+      const body=table.createTBody();
+      values.forEach((value,i)=>{
+        const row=body.insertRow();
+        row.insertCell().textContent=trials[0][i];
+        row.insertCell().textContent=value;
+      });
+      $('whatResults').append(table);
+      $('whatResults').hidden=false;
+      $('whatStatus').textContent='Insert '+values.length+' formulas in '+colName(c)+(r+1)+':'+colName(c+width-1)+(r+height)+'.';
+      whatPlan={current,data,owner,r,c};
+      $('whatApply').disabled=false;
+    }catch(error){if(current())$('whatError').textContent=error.message;}
+    finally{if(current())$('whatPreview').disabled=false;}
+  };
+  $('whatApply').onclick=async()=>{
+    const plan=whatPlan;
+    if(!plan?.current() || $('whatApply').disabled)return;
+    $('whatApply').disabled=true;
+    const count=await run('Inserted what-if table',()=>send('wb_paste',plan.data,plan.owner,plan.r,plan.c));
+    if(!plan.current())return;
+    if(count>=0) whatDialog.close();
+    else {discardTable();$('whatError').textContent=$('msg').textContent;}
   };
 
   const goalDialog = $('goalDialog');
