@@ -21,14 +21,14 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Review tools and offline help
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Open offline guidance from Review or Record entries without losing the filters or the author field. | [Offline help](calc/README.md#search-offline-help) |
-| Calc | Spot pending review cells on the grid and hear the review state when moving between cells. | [Review markers](calc/README.md#review-tracked-cell-changes) |
-| Calc | Choose an exact author in Review, including changes with no recorded author. | [Filter by author](calc/README.md#review-tracked-cell-changes) |
-| Calc | See which calculation engine is running and check the software licence from Help. | [About Calc](calc/README.md#about-calc) |
+| Calc | Open offline guidance from Review or Record entries without losing the filters or the author field. | [#580](https://github.com/lavann/openoffice-web/pull/580) |
+| Calc | Spot pending review cells on the grid and hear the review state when moving between cells. | [#579](https://github.com/lavann/openoffice-web/pull/579) |
+| Calc | Choose an exact author in Review, including changes with no recorded author. | [#578](https://github.com/lavann/openoffice-web/pull/578) |
+| Calc | See which calculation engine is running and check the software licence from Help. | [#577](https://github.com/lavann/openoffice-web/pull/577) |
 
 ### 2 January 2027 · Inspecting formula differences
 
