@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Recording status](calc/README.md#recording-status) shows the author and lets you stop recording.
 - [Record validated values](calc/README.md#record-validated-values) with a separate decision on warnings.
 - [Record Paste Special](calc/README.md#record-paste-special) for values, links and arithmetic.
 - [Record directional fills](calc/README.md#record-a-fill) with their translated cell references.

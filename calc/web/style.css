@@ -678,6 +678,14 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
 #matchSettings { margin-top: 12px; border: 1px solid #d9e3dd; border-radius: 9px; padding: 10px 12px; }
 #matchSettings summary { cursor: pointer; font-weight: 650; color: #196247; }
 #matchSettings label { margin-top: 10px; }
+#recordingStatus:not([hidden]) {
+  flex:none; max-width:min(16rem,42vw); white-space:nowrap; overflow:hidden;
+  text-overflow:ellipsis; font:inherit; font-weight:600; padding:2px 7px;
+  background:#fff0ed; border-color:#ce9588; color:#842e1a;
+}
+#recordingStatus:hover { text-decoration:underline; }
+#status:has(#recordingStatus:not([hidden])) { flex-wrap:wrap; gap:4px 8px; }
+#status:has(#recordingStatus:not([hidden])) #msg { flex:1 1 120px; overflow-wrap:anywhere; }
 #manualIndicator:not([hidden]) { font-weight:600; color:#674719; background:#fff4d6; border-radius:4px; padding:3px 6px; }
 #manualIndicator[data-pending] { color:#7a2f11; background:#ffe1c4; }
 #recalculate[data-pending] { color:#793212; background:#fff0cd; border-color:#d6af78; }

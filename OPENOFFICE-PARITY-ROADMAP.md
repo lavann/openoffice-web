@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | See the recording author and stop recording from the status bar. | [Recording status](calc/README.md#recording-status) |
 | Calc | Record typed values under validation rules, with a chance to decline warnings before an edit. | [Record validated values](calc/README.md#record-validated-values) |
 
 ### 2 January 2027 · Reviewing Paste Special results

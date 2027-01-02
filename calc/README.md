@@ -2102,6 +2102,14 @@ Stop recording to type a formula in a validated cell or edit several sheets at o
 Matrix formulas and expressions that cannot be parsed are outside this mode.
 Protected or unsupported change histories cannot be extended here.
 
+### Recording status
+
+When recording is on, the status bar shows **Recording** and the author
+you entered. Select that button to stop. On narrow screens, hover over
+the shortened label or use its accessible name to read the full author.
+If the status bar is hidden, use **Review → Stop recording**.
+Stopping keeps the changes you already recorded.
+
 ### Record validated values
 
 Type a value in a validated cell with **Record entries** on. A Stop alert
