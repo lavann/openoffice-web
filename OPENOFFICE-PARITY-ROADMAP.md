@@ -21,14 +21,14 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Protected forms and read-only access
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Jump to a specific editable cell within a protected range by typing its full address in Inputs. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
-| Calc | Find a protected form’s inputs in read-only mode before choosing Edit a copy. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
-| Calc | See which inputs an editable copy will allow while reviewing a protected form read-only. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
-| Calc | Send a protected Excel form with editable input cells and locked formulas. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
+| Calc | Jump to a specific editable cell within a protected range by typing its full address in Inputs. | [#676](https://github.com/lavann/openoffice-web/pull/676) |
+| Calc | Find a protected form’s inputs in read-only mode before choosing Edit a copy. | [#675](https://github.com/lavann/openoffice-web/pull/675) |
+| Calc | See which inputs an editable copy will allow while reviewing a protected form read-only. | [#674](https://github.com/lavann/openoffice-web/pull/674) |
+| Calc | Send a protected Excel form with editable input cells and locked formulas. | [#673](https://github.com/lavann/openoffice-web/pull/673) |
 
 ### 2 January 2027 · Input cells on protected sheets
 
