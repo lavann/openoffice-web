@@ -10953,6 +10953,8 @@
   }
 
   const pictureOptions={
+    relief:{label:'Light direction (degrees)',min:0,max:359,initial:315,full:true,
+      help:'Set the angle clockwise from the right. Use 0° for right, 90° for below, 180° for left or 270° for above.'},
     sobel:{label:'Sensitivity (%)',min:1,max:200,initial:100,full:true,flip:true,
       help:'Show changes in brightness as dark contours. Invert the result for light contours.'},
     median:{full:true,help:'Replace isolated speckles with the median colour of nearby visible pixels.'},
@@ -11059,6 +11061,7 @@
   }
 
   function pictureContours(pixels,width,height,amount,flip,mode) {
+    const angle=amount*Math.PI/180,lightX=Math.cos(angle),lightY=Math.sin(angle);
     const luma=new Uint8Array(width*height);
     for(let i=0;i<luma.length;i++) {
       const p=i*4;
@@ -11076,6 +11079,11 @@
       const west=sample(x-1,y,mid),east=sample(x+1,y,mid);
       const sw=sample(x-1,y+1,mid),s=sample(x,y+1,mid),se=sample(x+1,y+1,mid);
       const dx=ne+2*east+se-nw-2*west-sw,dy=sw+2*s+se-nw-2*n-ne;
+      if (mode==='relief') {
+        const shade=128-(dx*lightX+dy*lightY)/8;
+        pixels[target]=pixels[target+1]=pixels[target+2]=shade;
+        continue;
+      }
       const edge=Math.min(255,Math.sqrt(dx*dx+dy*dy)*amount/100);
       pixels[target]=pixels[target+1]=pixels[target+2]=flip?edge:255-edge;
     }
@@ -11083,7 +11091,7 @@
 
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
-    if (mode==='sobel') return pictureContours(pixels,width,height,amount,flip,mode);
+    if (mode==='sobel' || mode==='relief') return pictureContours(pixels,width,height,amount,flip,mode);
     if (mode==='median') return removePictureNoise(pixels,width,height);
     if (mode==='smooth' || mode==='sharp') return pictureDetail(pixels,mode,amount,width,height);
     if (mode==='pop') {
