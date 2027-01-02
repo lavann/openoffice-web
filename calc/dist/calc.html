@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-8H7ZhG3ezDQ07celhIlmfc9aYdusGkU8LheCAgByCEQ=' 'wasm-unsafe-eval'; style-src 'sha256-7vXgnexl5q4M45UFW/Vby7h2lOWQAB8GouIXQKF2s9A='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-GaUVwpyWkSvzIkFr/9oIc7SCLNSRtlX09gi0SPGiU48=' 'wasm-unsafe-eval'; style-src 'sha256-7vXgnexl5q4M45UFW/Vby7h2lOWQAB8GouIXQKF2s9A='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2524,7 +2524,7 @@ body.dragover #gridwrap { outline: 3px dashed #1a73e8; outline-offset: -6px; }
       <p><strong>Record entries</strong> in Review tracks typed cells, supported formulas, text pastes, normal copies, Paste Special, directional fills and Delete or Backspace. Clearing a selection includes hidden cells. Each operation can record up to 10,000 cells. Rejecting a formula change restores the expression and recalculates it. Typed values still have to pass validation or an explicit override. Stop recording for formulas in validated cells and cuts. Save as ODS. Opening a file starts with recording off.</p>
       <p><strong>Pending changes</strong> have purple corners. Search by author, comment, date or cell. Choose an exact author or limit review to the selected range. Show cell takes you there without deciding. Review comments are separate from ordinary cell notes.</p>
       <p>For a sequence such as 1 → 8 → 9, <strong>Reject latest</strong> restores 8. <strong>Accept chain</strong> keeps 9 and accepts the earlier steps too. Group decisions apply to matching cells. Check the count first. Undo restores the group together.</p>
-      <p>If saving stops after you replaced a pending value or formula, choose <strong>Record next change</strong> to keep both steps, or undo the edit before reviewing. A previous formula uses current inputs. Use Edit a copy to make decisions in a read-only file.</p>
+      <p>An orange square marks an unrecorded edit. Select <strong>Unrecorded edits only</strong> to find these cells. Choose <strong>Record next change</strong> to keep both steps, or undo the edit before reviewing. A previous formula uses current inputs. Use Edit a copy to make decisions in a read-only file.</p>
     </details>
     <details>
       <summary>Move to a cell or find a sheet</summary>
@@ -7757,8 +7757,8 @@ function calcPreviewPdf(container, options={}) {
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
     pendingCells.clear();
-    for (const [,s,r,c,author] of info.changes || []) {
-      if (s===sheet) pendingCells.set(r*MAX_COL+c,author.trim());
+    for (const [,s,r,c,author,,,,,later] of info.changes || []) {
+      if (s===sheet) pendingCells.set(r*MAX_COL+c,{author:author.trim(),unrecorded:later!=null});
     }
     for (const id of ['reviewChanges','viewReview']) {
       $(id).hidden = !pending;
@@ -8597,15 +8597,21 @@ function calcPreviewPdf(container, options={}) {
             ctx.fillStyle = '#c3482b';
             ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
           }
-          if (pendingCells.has(anchorRow*MAX_COL+anchorCol) && $('reviewMarks').checked && width>10 && height>10) {
+          const pending=pendingCells.get(anchorRow*MAX_COL+anchorCol);
+          if (pending && $('reviewMarks').checked && width>10 && height>10) {
             // Cell notes already use the top-right corner.
-            ctx.fillStyle='#7442b5';
-            ctx.beginPath();
-            ctx.moveTo(x+2,y+2);
-            ctx.lineTo(x+9,y+2);
-            ctx.lineTo(x+2,y+9);
-            ctx.closePath();
-            ctx.fill();
+            if (pending.unrecorded) {
+              ctx.fillStyle='#a2440d';
+              ctx.fillRect(x+2,y+2,7,7);
+            } else {
+              ctx.fillStyle='#7442b5';
+              ctx.beginPath();
+              ctx.moveTo(x+2,y+2);
+              ctx.lineTo(x+9,y+2);
+              ctx.lineTo(x+2,y+9);
+              ctx.closePath();
+              ctx.fill();
+            }
           }
         }
       }
@@ -8914,7 +8920,10 @@ function calcPreviewPdf(container, options={}) {
     if (autoHeading(r,c)) label.push('AutoFilter heading. Alt+Down to choose a value');
     if (comment) label.push('Comment ' + comment);
     const reviewer=pendingCells.get(r*MAX_COL+c);
-    if (reviewer!==undefined) label.push('Pending change'+(reviewer?' by '+reviewer:''));
+    if (reviewer) {
+      label.push('Pending change'+(reviewer.author?' by '+reviewer.author:''));
+      if (reviewer.unrecorded) label.push('Unrecorded edit. Review before saving');
+    }
     const images=anchoredImageLabels(r,c);
     for (const image of images) label.push(image);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {

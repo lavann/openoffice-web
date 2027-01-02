@@ -2176,9 +2176,12 @@ Open an ODS workbook with pending cell edits. **Review → Changes**
 shows the sheet, cell, author, date, previous value and current entry.
 
 Pending edits have a purple triangle at the top left of visible cells.
+If you replace or clear a pending value without recording it, the
+triangle changes to an orange square. The active cell description
+announces the unrecorded edit. Review the replacement before saving.
 Ordinary cell notes retain their separate marker at the top right.
 Uncheck **Mark pending cells on the grid** in Changes to hide the
-triangles for this view. Filters narrow the list only. The active cell's
+markers for this view. Filters narrow the list only. The active cell's
 accessible label includes its pending status and author when available,
 even if the visual markers are off.
 

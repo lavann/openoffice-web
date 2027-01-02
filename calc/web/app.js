@@ -1011,8 +1011,8 @@
     $('areaRefresh').disabled = info.sheets[sheet].protected;
     const pending = info.changes?.length || 0;
     pendingCells.clear();
-    for (const [,s,r,c,author] of info.changes || []) {
-      if (s===sheet) pendingCells.set(r*MAX_COL+c,author.trim());
+    for (const [,s,r,c,author,,,,,later] of info.changes || []) {
+      if (s===sheet) pendingCells.set(r*MAX_COL+c,{author:author.trim(),unrecorded:later!=null});
     }
     for (const id of ['reviewChanges','viewReview']) {
       $(id).hidden = !pending;
@@ -1851,15 +1851,21 @@
             ctx.fillStyle = '#c3482b';
             ctx.fillRect(xAt(endCol) - 6, y + 1, 5, 5);
           }
-          if (pendingCells.has(anchorRow*MAX_COL+anchorCol) && $('reviewMarks').checked && width>10 && height>10) {
+          const pending=pendingCells.get(anchorRow*MAX_COL+anchorCol);
+          if (pending && $('reviewMarks').checked && width>10 && height>10) {
             // Cell notes already use the top-right corner.
-            ctx.fillStyle='#7442b5';
-            ctx.beginPath();
-            ctx.moveTo(x+2,y+2);
-            ctx.lineTo(x+9,y+2);
-            ctx.lineTo(x+2,y+9);
-            ctx.closePath();
-            ctx.fill();
+            if (pending.unrecorded) {
+              ctx.fillStyle='#a2440d';
+              ctx.fillRect(x+2,y+2,7,7);
+            } else {
+              ctx.fillStyle='#7442b5';
+              ctx.beginPath();
+              ctx.moveTo(x+2,y+2);
+              ctx.lineTo(x+9,y+2);
+              ctx.lineTo(x+2,y+9);
+              ctx.closePath();
+              ctx.fill();
+            }
           }
         }
       }
@@ -2168,7 +2174,10 @@
     if (autoHeading(r,c)) label.push('AutoFilter heading. Alt+Down to choose a value');
     if (comment) label.push('Comment ' + comment);
     const reviewer=pendingCells.get(r*MAX_COL+c);
-    if (reviewer!==undefined) label.push('Pending change'+(reviewer?' by '+reviewer:''));
+    if (reviewer) {
+      label.push('Pending change'+(reviewer.author?' by '+reviewer.author:''));
+      if (reviewer.unrecorded) label.push('Unrecorded edit. Review before saving');
+    }
     const images=anchoredImageLabels(r,c);
     for (const image of images) label.push(image);
     if (validation?.showHelp && (validation.helpTitle || validation.helpText)) {

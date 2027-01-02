@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Review markers](calc/README.md#review-tracked-cell-changes) distinguish later unrecorded edits by shape and spoken description.
 - [Resolve a blocked save](calc/README.md#resolve-a-blocked-save) by opening unrecorded edits from the status message.
 - [Find unrecorded edits](calc/README.md#find-unrecorded-edits) in the pending changes list.
 - [Record next change](calc/README.md#record-the-next-change) can link supported formula replacements to pending cells.
