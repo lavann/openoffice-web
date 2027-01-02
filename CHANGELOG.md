@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Move or resize a saved drawing](calc/README.md#saved-drawing-geometry) without replacing its style or title.
 - [Drawing properties](calc/README.md#drawing-properties) for editing and reusing shapes.
 - [Worksheet drawings](calc/README.md#worksheet-drawings) with rectangle and ellipse previews.
 - [Crop an embedded picture](calc/README.md#crop-a-picture) and restore the full original after saving.

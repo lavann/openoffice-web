@@ -1418,6 +1418,17 @@ A saved shape marked **(template)** supplies its basic geometry and
 colours for a new drawing. The original stays in place. Check the preview
 when copying a shape with unsupported features.
 
+### Saved drawing geometry
+
+Select a named **(saved)** rectangle or ellipse in **Drawing → Shape**.
+Edit its position and dimensions, then choose **Apply changes**.
+The drawing keeps its original title, style and child elements. To change
+the appearance in a separate drawing, choose **Use as template**.
+
+This works for unrotated page drawings with a unique name on the
+worksheet. Protected shapes and ambiguous names cannot be changed.
+Cell-anchored shapes, grouped drawings and lines are outside this edit.
+
 ## Move pictures with their cells
 
 An image anchored to a cell follows insertions and deletions in the
