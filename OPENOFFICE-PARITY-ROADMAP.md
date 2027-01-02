@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep supported custom validation formulas in an Excel copy and convert them back into Calc rules. | [Custom validation](calc/README.md#custom-excel-validation) |
+| Calc | Keep single and multiple worksheet print ranges when exchanging Excel files. | [Excel print areas](calc/README.md#excel-print-areas) |
+
+### 2 January 2027 · Custom validation in Excel files
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep supported custom validation formulas in an Excel copy and convert them back into Calc rules. | [#632](https://github.com/lavann/openoffice-web/pull/632) |
 
 ### 2 January 2027 · Excel validation and drop-downs
 

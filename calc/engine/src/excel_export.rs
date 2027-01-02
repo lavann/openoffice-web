@@ -70,6 +70,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 
 #[derive(Default)]
 struct Layout {
+    print:Vec<[u32;4]>,
     rules:String,
     notes:std::collections::BTreeMap<(u32,u32),(String,String)>,
     // Zero width denotes an unspecified width, independent of visibility.
@@ -94,6 +95,11 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("P",&[s,r,c,last,edge]) if r<=last && c<=edge && last<1_048_576 && edge<1024=>{
+                let sh=sheets.get_mut(s as usize).ok_or("Invalid print worksheet.")?;
+                if sh.print.len()>=256{return Err("Use up to 256 print areas per worksheet.".into());}
+                sh.print.push([r,c,last,edge]);
+            }
             ("C",&[s,c,w,hidden]) if c<1024 && w<=8192 && hidden<=1=>{
                 let sh=sheets.get_mut(s as usize).ok_or("Invalid layout worksheet.")?;
                 sh.columns.insert(c,(w,hidden!=0));
@@ -110,6 +116,14 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
     }
     // The engine-only export can still carry explicit user heights.
     for (s,sh) in sheets.iter_mut().enumerate() {
+        if sh.print.is_empty(){
+            if let Some(Some(area))=wb.print_areas.get(&(s as u16)){
+                sh.print.push([area.r1,area.c1,area.r2,area.c2]);
+                if let Some(extra)=wb.extra_print_areas.get(&(s as u16)){
+                    for a in extra {sh.print.push([a.r1,a.c1,a.r2,a.c2]);}
+                }
+            }
+        }
         if sh.rows.is_empty() {
             sh.rows=wb.heights.iter().filter(|((owner,_),_)|*owner as usize==s)
                 .map(|(&(_,r),&h)|(r,r+1,h*100,wb.override_row_hidden(s as u16,r)==Some(true))).collect();
@@ -523,8 +537,16 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
         write!(book,r#"<sheet name="{}" sheetId="{n}"{state} r:id="rId{n}"/>"#,esc(&sh.name)).unwrap();
     }
     book.push_str("</sheets>");
-    if !wb.names.is_empty(){
+    if !wb.names.is_empty() || layout.iter().any(|sh|!sh.print.is_empty()){
         book.push_str("<definedNames>");
+        for (sheet,settings) in layout.iter().enumerate(){
+            if settings.print.is_empty(){continue;}
+            let owner=quoted(&wb.sheets[sheet].name);
+            let ranges=settings.print.iter().map(|&[r,c,last,edge]|{
+                format!("{}${}${}:${}${}",owner,formula::col_name(c),r+1,formula::col_name(edge),last+1)
+            }).collect::<Vec<_>>().join(",");
+            write!(book,r#"<definedName name="_xlnm.Print_Area" localSheetId="{sheet}">{}</definedName>"#,esc(&ranges)).unwrap();
+        }
         for (label,a) in &wb.names {
             let absolute=|r,c|format!("{}{}{}{}","$",formula::col_name(c),"$",r+1);
             let reference=format!("{}{}:{}",quoted(&wb.sheets[a.sheet as usize].name),absolute(a.r1,a.c1),absolute(a.r2,a.c2));
@@ -544,6 +566,29 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sheet_print_names_keep_order_and_quoted_separators(){
+        use crate::workbook::Area;
+        let mut wb=Workbook::new();
+        wb.rename_sheet(0,"Sales, O'Brien").unwrap();
+        wb.add_sheet("Other").unwrap();
+        wb.set_input(0,0,0,"42").unwrap();
+        let first=Area{sheet:0,r1:5,c1:3,r2:6,c2:5};
+        let second=Area{sheet:0,r1:0,c1:0,r2:2,c2:1};
+        wb.set_print_areas(0,&[first,second]).unwrap();
+        wb.set_print_area(1,Some(Area{sheet:1,..second})).unwrap();
+        let data=export(&wb,false).unwrap();
+        let mut copy=crate::xlsx::load(&data).unwrap().0.wb;
+        assert!(copy.print_areas.get(&0).copied().flatten()==Some(first));
+        assert!(copy.extra_print_areas[&0]==[second]);
+        assert_eq!(copy.print_areas[&1].unwrap().sheet,1);
+        copy.set_print_areas(0,&[]).unwrap();
+        let file=export(&copy,true).unwrap();
+        let again=crate::xlsx::load(&file).unwrap().0.wb;
+        assert!(!again.print_areas.contains_key(&0));
+        assert_eq!(again.print_areas[&1].unwrap().sheet,1);
+    }
+
     #[test]
     fn excel_predicate_rebases_a_fragmented_selection_without_executing_unknown_functions(){
         use crate::workbook::{Area,ValidationRule};

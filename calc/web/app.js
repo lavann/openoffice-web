@@ -6107,6 +6107,9 @@
     const lines=[];
     for(let owner=0;owner<info.sheets.length;owner++) {
       const changes=info.lineOps.filter(op=>op[0]===owner);
+      for (const {r1,c1,r2,c2} of savedPrintAreas(owner)) {
+        lines.push(['P',owner,r1,c1,r2,c2].join(','));
+      }
       for(let col=0;col<MAX_COL;col++) {
         const original=originalIndex(col,false,false,changes);
         const hidden=isHiddenColumn(owner,col,original);
