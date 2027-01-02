@@ -9874,6 +9874,16 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
 }
 
 fn save_package(wb: &mut Workbook, original: &Original, template: bool, omit_history: bool) -> Result<Vec<u8>, String> {
+    // A pending record stores the previous value. Its current value is the
+    // sheet cell itself. Replacing it without a linked record rewrites history.
+    for edit in wb.tracked_edits.iter().filter(|e| e.accepted.is_none()) {
+        if wb.sheets.get(edit.sheet as usize).is_none()
+            || wb.line_ops().iter().any(|op| op.sheet == edit.sheet)
+            || wb.input_text(edit.sheet, edit.row, edit.col) != edit.original
+        {
+            return Err("A later edit affects a pending tracked change. Undo the later edit, then accept or reject the pending change before editing again. Your edits remain open.".into());
+        }
+    }
     let moved = wb.structure_changed();
     if moved && wb.unreadable_formulas() > 0 {
         // Their references cannot be updated, so the saved file would calculate wrongly.

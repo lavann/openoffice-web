@@ -2081,16 +2081,22 @@ or validations. Automatic updates, DDE and remote URL retrieval stay off.
 
 ## Review tracked cell changes
 
-> **Keep the original file and avoid editing cells with a pending change.**
-> If the pending edit changed 1 to 8 and you enter 9, saving and reopening in
-> Hart Office Calc can show a single change from 1 to 9. Reject then
-> restores 1, skipping 8. Use OpenOffice if you need to keep both edits.
+> **Resolve pending changes before editing those cells.** Keep the original
+> and use OpenOffice when you need both edits recorded separately.
 
 Open an ODS workbook with pending cell edits. **Review → Changes**
 shows the sheet, cell, author, date, previous value and current entry.
 **Accept** keeps the current entry. **Reject** restores the previous
 value and recalculates dependent cells. Each decision can be undone
 or redone and is saved with the original ODS change record.
+
+If the pending edit changed 1 to 8 and you enter 9, Calc cannot store
+the extra step in the change history. For changes listed in Review, Calc
+stops the ODS save and keeps your edits open. Undo the later edit,
+accept or reject the pending change, then reapply your edit and save.
+Resolve pending changes on a sheet before inserting or deleting rows
+or columns there. The same check applies to ODS recovery copies,
+version exports and spreadsheet templates.
 
 This reviews independent, existing cell changes. Protected histories,
 linked edits to the same cell, earlier formulas and structural changes
