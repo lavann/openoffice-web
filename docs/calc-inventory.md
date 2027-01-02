@@ -181,7 +181,7 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Data | Pick a value, empty or nonempty from a headed table. Alt+Down on an active header changes the condition. Combine distinct columns with AND. Other combinations open in Analyse. | `index.html#autoFilter` | `DataFilterAutoFilter` |
 | P | Data | Hide or show buttons on the active grid filter without clearing conditions. Unfiltered imported ranges are separate. | `index.html#filterButtons` | `DataFilterHideAutoFilter` |
 | P | Data | Load a named or explicit criteria rectangle with matching headings, numeric limits and text comparisons. Choose a named output cell. Conditions are a snapshot. | `index.html#advancedFilter` | `DataFilterSpecialFilter` |
-| P | Data | Preview several direct models against one input series or a single model against two. Indirect dependencies remain open. | `index.html#whatIf` | `TableOperationDialog` |
+| P | Data | Preview one or two series with intermediate scalar calculations. Range-based and nested models remain open. | `index.html#whatIf` | `TableOperationDialog` |
 | M | Data | Currency conversion | — | `EuroConverter` |
 | P | Review | Toggle passwordless ODS workbook structure protection. Existing keyed protection stays read-only. | `index.html#protectStructure` | `ToolProtectionDocument` |
 | P | Review | Toggle protection on individual passwordless sheets and define editable input cells in Format Cells. Keyed documents remain outside the editor. | `index.html#protectTab` | `Protect` |

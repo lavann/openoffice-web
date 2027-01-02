@@ -3078,7 +3078,7 @@ impl<'a> Ctx<'a> {
     // Evaluate the model with substitute references. The workbook and
     // dependency graph stay intact, including on error or manual recalc.
     fn table_operation(&self,args:&[Expr])->Result<Arg,u16>{
-        use crate::formula::{rewrite,Moved,SAME_SHEET};
+        use crate::formula::SAME_SHEET;
         if !matches!(args.len(),3|5){return Err(err::ILLEGAL_PARAMETER);}
         let address=|arg:&Expr|->Result<CRef,u16>{
             let Expr::Ref(cell)=arg else{return Err(err::ILLEGAL_PARAMETER)};
@@ -3098,29 +3098,45 @@ impl<'a> Ctx<'a> {
             }
             inputs.push((input,value,false));
         }
-        // Reject indirect, range and recursive models rather than evaluate
-        // a cached intermediate result under the wrong assumptions.
-        let mut safe=formula.src.is_none() && !formula.expr.has_unsupported();
-        formula.expr.walk(&mut |node|match node{
-            Expr::Name(_)|Expr::Range(..)|Expr::RangeOp(..)|Expr::Array(_)=>safe=false,
-            Expr::Func(f,_) if !matches!(f,F::Sum|F::Product|F::Average|F::Min|F::Max|F::Abs|F::Round|F::If)=>safe=false,
-            Expr::Ref(r) if (r.sheet!=SAME_SHEET && r.sheet!=self.sheet as i32) ||
-                matches!(self.wb.cell(self.sheet,r.row,r.col),Some(Cell::Formula(_)))=>safe=false,
-            _=>{}
-        });
-        if !safe{return Err(err::ILLEGAL_PARAMETER);}
-        let expression=rewrite(&formula.expr,&mut |r,_|{
-            for (input,value,used) in &mut inputs {
-                if r.row==input.row && r.col==input.col{
-                    *used=true;
-                    return Moved::To(*value,*value);
-                }
-            }
-            Moved::Same
-        }).ok_or(err::ILLEGAL_PARAMETER)?;
+        if formula.src.is_some(){return Err(err::ILLEGAL_PARAMETER);}
+        let mut budget=4096;
+        let expression=self.table_expression(&formula.expr,&mut inputs,&mut budget,0)?;
         if inputs.iter().any(|(_,_,used)|!*used){return Err(err::ILLEGAL_PARAMETER);}
         let trial=Ctx{wb:self.wb,sheet:self.sheet,row:model.row,col:model.col};
         Ok(Arg::V(trial.val(&expression)))
+    }
+
+    // Expand only position-independent scalar models. Both the depth
+    // and total work are bounded so cycles and repeated fan-out fail closed.
+    fn table_expression(&self,e:&Expr,inputs:&mut [(CRef,CRef,bool)],budget:&mut usize,depth:u8)->Result<Expr,u16>{
+        use crate::formula::SAME_SHEET;
+        use Expr::{Ref,Num,Str,Missing,Paren,Neg,Plus,Percent,Bin,Func};
+        if *budget==0 || depth>=48{return Err(err::ILLEGAL_PARAMETER);}
+        *budget-=1;
+        let next=|child:&Expr,inputs:&mut [(CRef,CRef,bool)],budget:&mut usize|
+            self.table_expression(child,inputs,budget,depth+1);
+        Ok(match e{
+            Ref(r)=>{
+                if r.sheet!=SAME_SHEET && r.sheet!=self.sheet as i32{return Err(err::ILLEGAL_PARAMETER);}
+                if let Some((_,value,used))=inputs.iter_mut().find(|(i,_,_)|i.row==r.row && i.col==r.col){
+                    *used=true;
+                    Ref(*value)
+                }else if let Some(Cell::Formula(id))=self.wb.cell(self.sheet,r.row,r.col){
+                    let child=&self.wb.formulas[*id as usize];
+                    if child.src.is_some(){return Err(err::ILLEGAL_PARAMETER);}
+                    next(&child.expr,inputs,budget)?
+                }else{Ref(*r)}
+            }
+            Num(_)|Str(_)|Expr::Err(_)|Missing=>e.clone(),
+            Paren(x)=>Paren(Box::new(next(x,inputs,budget)?)),
+            Neg(x)=>Neg(Box::new(next(x,inputs,budget)?)),
+            Plus(x)=>Plus(Box::new(next(x,inputs,budget)?)),
+            Percent(x)=>Percent(Box::new(next(x,inputs,budget)?)),
+            Bin(op,l,r)=>Bin(*op,Box::new(next(l,inputs,budget)?),Box::new(next(r,inputs,budget)?)),
+            Func(f,args) if matches!(f,F::Sum|F::Product|F::Average|F::Min|F::Max|F::Abs|F::Round|F::If)=>
+                Func(*f,args.iter().map(|arg|next(arg,inputs,budget)).collect::<Result<_,_>>()?),
+            _=>return Err(err::ILLEGAL_PARAMETER),
+        })
     }
 
     fn call(&self, f: F, a: &[Expr]) -> Result<Arg, u16> {

@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Remove a workbook link and leave its display text in the cell. | [Workbook links](calc/README.md#workbook-links) |
-| Calc | Follow the selected cell’s internal link from the formula bar. | [Workbook links](calc/README.md#workbook-links) |
-| Calc | Insert, edit and follow links to visible cells and ranges in the same workbook. | [Workbook links](calc/README.md#workbook-links) |
+| Calc | Try assumptions in models that use intermediate calculations on the same sheet. | [What-if tables](calc/README.md#what-if-tables) |
+
+### 2 January 2027 · Links within a workbook
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Remove a workbook link and leave its display text in the cell. | [#659](https://github.com/lavann/openoffice-web/pull/659) |
+| Calc | Follow the selected cell’s internal link from the formula bar. | [#658](https://github.com/lavann/openoffice-web/pull/658) |
+| Calc | Insert, edit and follow links to visible cells and ranges in the same workbook. | [#657](https://github.com/lavann/openoffice-web/pull/657) |
 
 ### 2 January 2027 · Live what-if tables
 
