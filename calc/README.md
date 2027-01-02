@@ -351,6 +351,15 @@ highly repetitive formulas, other functions, multi-sheet ranges
 and nested tables are outside this implementation. Check the model
 if a formula returns a parameter error.
 
+## Formatted values
+
+Select a numeric cell or press **Ctrl+Alt+I** for **Cell details**.
+If the saved number format changes how the result looks, the grid
+description and details include the formatted value. For example, a
+number may include a currency sign or a thousands separator. The
+underlying result and formula are still available. Temporary overlays
+and conditional styles can differ from the saved base format.
+
 ## Excel number formats
 
 **Cells → Category** lets you choose a fixed number of decimal places
