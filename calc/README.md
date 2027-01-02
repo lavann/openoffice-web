@@ -289,6 +289,12 @@ Use up to 1,000 visible, empty result cells without merges or validation
 rules. Undo removes the complete table. The preview leaves the input
 cell and undo history unchanged.
 
+To compare two inputs, put the first series in E2:E4 and the second in
+F1:H1. Leave F2:H4 empty. Enter the first input and E2:E4, tick
+**Compare a second input** and enter the second input and F1:H1.
+Preview shows the combinations with each trial value as a heading.
+Changing a heading or the model updates the linked results.
+
 Use `=TABLE(C1;A1;E2)` to try the value in E2 instead of A1 in the
 formula at C1. For two inputs, use `=TABLE(C1;A1;E2;B1;F1)`.
 The original model stays intact. Changes to the input series or the

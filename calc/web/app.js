@@ -10077,12 +10077,22 @@
     $('whatApply').disabled=true;
     $('whatPreview').disabled=false;
   }
+  const singleHint=$('whatHint').textContent;
+  function whatMode() {
+    const two=$('whatTwo').checked;
+    $('whatAcross').hidden=$('whatAcross').disabled=!two;
+    $('whatHint').textContent=two?
+      'Place trial values down a column and across the top of an empty grid. For example, use E2:E4 and F1:H1.':singleHint;
+    discardTable();
+  }
+  $('whatTwo').onchange=whatMode;
   $('whatIf').onclick=async()=>{
     const version=documentVersion;
     await finishEdit();
     if(editing || version!==documentVersion || whatDialog.open)return;
     discardTable();
     $('whatForm').reset();
+    whatMode();
     const {r1,c1,r2,c2}=box(),start=colName(c1)+(r1+1);
     if(r1===r2 && c1===c2)$('whatModel').value=start;
     else $('whatSeries').value=start+':'+colName(c2)+(r2+1);
@@ -10106,6 +10116,15 @@
   function whatAddress(area){return '$'+colName(area.c)+'$'+(area.r+1);}
   function whatTable(model,variable,series) {
     const {r,c,height,width}=series;
+    if($('whatTwo').checked){
+      const second=whatRange('whatRowInput',true),top=whatRange('whatTop',false);
+      if(second.r===variable.r && second.c===variable.c)throw new Error('Choose two different input cells.');
+      if(height<2 || width!==1 || top.height!==1 || top.width<2 ||
+         top.r+1!==r || top.c!==c+1)throw new Error('The column and row must border the same grid, for example E2:E4 and F1:H1.');
+      return {r,c:c+1,height,width:top.width,sources:[series,top],entry:(i,j)=>
+        '=TABLE('+whatAddress(model)+';'+whatAddress(variable)+';$'+colName(c)+(r+i+1)+
+        ';'+whatAddress(second)+';'+colName(top.c+j)+'$'+(top.r+1)+')'};
+    }
     if(height*width<2 || (height!==1 && width!==1)) throw new Error('Choose a row or column of at least two numbers.');
     const down=height>1;
     return {r:r+Number(!down),c:c+Number(down),height,width,sources:[series],entry:(i,j)=>{
@@ -10153,15 +10172,18 @@
       if(preview.result<0)throw new Error(preview.text);
       const values=JSON.parse(preview.text),table=document.createElement('table');
       const header=table.createTHead().insertRow();
-      for(const label of ['Trial value','Result']){
+      const matrix=trials.length===2;
+      const headers=matrix?[whatAddress(variable)+' / '+whatAddress(whatRange('whatRowInput',true)),...trials[1]]:['Trial value','Result'];
+      for(const label of headers){
         const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
       }
       const body=table.createTBody();
-      values.forEach((value,i)=>{
-        const row=body.insertRow();
-        row.insertCell().textContent=trials[0][i];
-        row.insertCell().textContent=value;
-      });
+      const span=matrix?width:1;
+      for(let i=0;i<values.length;i+=span){
+        const row=body.insertRow(),th=document.createElement('th');
+        th.scope='row';th.textContent=trials[0][i/span];row.append(th);
+        for(let j=0;j<span;j++)row.insertCell().textContent=values[i+j];
+      }
       $('whatResults').append(table);
       $('whatResults').hidden=false;
       $('whatStatus').textContent='Insert '+values.length+' formulas in '+colName(c)+(r+1)+':'+colName(c+width-1)+(r+height)+'.';
