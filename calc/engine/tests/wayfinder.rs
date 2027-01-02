@@ -5262,6 +5262,52 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
 }
 
 #[test]
+fn linked_review_exposes_one_value_at_a_time_and_roundtrips_decisions() {
+    let sheet = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="9"/></table:table-row>"#);
+    let history = r#"<table:tracked-changes>
+        <table:cell-content-change table:id="ct1">
+        <table:cell-address table:table="0" table:row="0" table:column="0"/>
+        <table:previous><table:change-track-table-cell office:value-type="float" office:value="1"/></table:previous>
+        </table:cell-content-change>
+        <table:cell-content-change table:id="ct2">
+        <table:cell-address table:table="0" table:row="0" table:column="0"/>
+        <table:previous table:id="ct1"><table:change-track-table-cell office:value-type="float" office:value="8"/></table:previous>
+        </table:cell-content-change></table:tracked-changes>"#;
+    let xml = sheet.replace("<office:spreadsheet>", &format!("<office:spreadsheet>{history}"));
+    let original = ods::Original { package: package(&xml), sheets: 1 };
+    let mut wb = ods::load(&original.package).unwrap().wb;
+    set(&mut wb, "C1", "=A1*5+24");
+    assert!(wb.review_edit(0, false).is_err());
+    wb.review_edit(1, false).unwrap();
+    assert_eq!(show(&wb, "C1"), "64");
+    let saved = ods::save_patched(&mut wb, &original).unwrap();
+    let mut reopened = ods::load(&saved).unwrap().wb;
+    reopened.review_edit(0, false).unwrap();
+    assert_eq!(show(&reopened, "C1"), "29");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb, "C1"), "69");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb, "C1"), "64");
+    wb.undo().unwrap();
+    wb.review_edit(1, true).unwrap();
+    assert!(wb.review_edit(0, false).is_err());
+    let accepted = ods::save_patched(&mut wb, &original).unwrap();
+    let mut copy = ods::load(&accepted).unwrap().wb;
+    assert!(copy.review_edit(0, false).is_err());
+    assert_eq!(show(&copy, "C1"), "69");
+    wb.undo().unwrap();
+    wb.review_edit(1, false).unwrap();
+    wb.review_edit(0, false).unwrap();
+    assert_eq!(show(&wb, "C1"), "29");
+    for link in ["",r#" table:id="ct2""#,r#" table:id="missing""#] {
+        let invalid = xml.replace(r#"<table:previous table:id="ct1">"#,&format!("<table:previous{link}>"));
+        let mut copy = ods::load(&package(&invalid)).unwrap().wb;
+        assert!(copy.review_edit(0, false).is_err());
+        assert!(copy.review_edit(1, true).is_err());
+    }
+}
+
+#[test]
 fn pending_review_does_not_absorb_a_later_edit_on_save() {
     let sheet = sheet_xml(r#"<table:table-row><table:table-cell office:value-type="float" office:value="8"/></table:table-row>"#);
     let history = r#"<table:tracked-changes><table:cell-content-change table:id="ct1">

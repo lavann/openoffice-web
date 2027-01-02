@@ -711,13 +711,14 @@ pub extern "C" fn wb_info() {
             s.push_str(",\"changes\":[");
             let mut comma=false;
             for (i,change) in wb.tracked_edits.iter().enumerate() {
-                if change.accepted.is_some(){continue;}
+                if !wb.reviewable(change){continue;}
                 if comma {s.push(',');}
                 comma=true;
                 s.push_str(&format!("[{i},{},{},{},",change.sheet,change.row,change.col));
                 let old=change.previous.as_ref().map(|c|wb.display_cell(c).0).unwrap_or_default();
                 for field in [&change.author,&change.date,&old] {json_string(field,&mut s);s.push(',');}
                 json_string(&change.original,&mut s);
+                if change.preceding.is_some() { s.push_str(",true"); }
                 s.push(']');
             }
             s.push(']');

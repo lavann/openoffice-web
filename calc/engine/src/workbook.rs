@@ -1321,7 +1321,7 @@ enum Step {
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
-    Review { index: usize, before: Option<bool>, changes: Vec<Change> },
+    Review { decisions: Vec<(usize, Option<bool>)>, changes: Vec<Change> },
     Scenario { flags: Vec<(u16,bool)>, changes: Vec<Change> },
     SheetProtection(u16, bool, Option<Vec<Area>>),
     StructureProtection(bool),
@@ -1488,6 +1488,8 @@ pub struct Picture {
 }
 
 pub(crate) struct TrackedEdit {
+    pub preceding: Option<usize>,
+    pub following: Option<usize>,
     pub id: String,
     pub sheet: u16,
     pub row: u32,
@@ -1953,12 +1955,19 @@ impl Workbook {
         Ok(self.finish_changes(Step::Cells))
     }
 
+    // Only the newest unresolved entry in a cell's history represents
+    // the sheet value. Rejecting it exposes the preceding entry.
+    pub(crate) fn reviewable(&self, edit: &TrackedEdit) -> bool {
+        edit.accepted.is_none() && edit.following.is_none_or(|next|
+            self.tracked_edits[next].accepted == Some(false))
+    }
+
     pub fn review_edit(&mut self, index: usize, accept: bool) -> Result<usize,String> {
         let record = self.tracked_edits.get(index).ok_or("No such pending change.")?;
         let (sheet,row,col) = (record.sheet,record.row,record.col);
         self.check_editable(sheet,row,col)?;
         self.check_array_edit(Area{sheet,r1:row,c1:col,r2:row,c2:col})?;
-        if record.accepted.is_some() || self.line_ops.iter().any(|op| op.sheet == sheet)
+        if !self.reviewable(record) || self.line_ops.iter().any(|op| op.sheet == sheet)
             || self.input_text(sheet,row,col) != record.original {
             return Err("The cell has already changed. Undo later edits before reviewing it.".into());
         }
@@ -1968,9 +1977,15 @@ impl Workbook {
             self.store(sheet,row,col,previous);
             self.pending.push((sheet,row,col));
         }
-        self.tracked_edits[index].accepted = Some(accept);
+        let mut decisions = Vec::new();
+        let mut cursor = Some(index);
+        while let Some(i) = cursor {
+            let item = &mut self.tracked_edits[i];
+            decisions.push((i, item.accepted.replace(accept)));
+            cursor = if accept { item.preceding } else { None };
+        }
         let changes = std::mem::take(&mut self.current);
-        self.undo.push(Step::Review {index, before:None, changes});
+        self.undo.push(Step::Review {decisions, changes});
         self.redo.clear();
         if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
         Ok(self.recalc())
@@ -2765,7 +2780,11 @@ impl Workbook {
     }
 
     pub fn input_text(&self, sheet: u16, row: u32, col: u32) -> String {
-        match self.cell(sheet, row, col) {
+        self.cell_input_text(sheet, self.cell(sheet, row, col))
+    }
+
+    pub(crate) fn cell_input_text(&self, sheet: u16, cell: Option<&Cell>) -> String {
+        match cell {
             None => String::new(),
             Some(Cell::Num(n, fmt)) => match fmt {
                 Fmt::General | Fmt::Currency => n.to_string(),
@@ -5896,10 +5915,12 @@ impl Workbook {
                 };
                 (Step::Frame {key,before:previous},0)
             }
-            Step::Review { index, before, changes } => {
-                let old = std::mem::replace(&mut self.tracked_edits[index].accepted, before);
+            Step::Review { mut decisions, changes } => {
+                for (index, before) in &mut decisions {
+                    std::mem::swap(&mut self.tracked_edits[*index].accepted, before);
+                }
                 let inverse = self.apply(changes);
-                (Step::Review { index, before: old, changes: inverse }, self.recalc())
+                (Step::Review { decisions, changes: inverse }, self.recalc())
             }
             Step::Scenario { mut flags, changes } => {
                 for (index, state) in &mut flags {

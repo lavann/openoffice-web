@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Get a warning before an ODS save would overwrite an independent pending cell change. Undo the later edit, resolve the change and save again. | [Review tracked cell changes](calc/README.md#review-tracked-cell-changes) |
+| Calc | Review a sequence of imported edits to the same cell. Reject the latest step or accept the whole chain. | [Review tracked cell changes](calc/README.md#review-tracked-cell-changes) |
+
+### 2 January 2027 · Safer saves during review
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Protect an independent pending change from being overwritten when you save an ODS file. Undo a conflicting edit, resolve the original change and save again. | [#562](https://github.com/lavann/openoffice-web/pull/562) |
 
 ### 1 January 2027 · Worksheet view and offline help
 

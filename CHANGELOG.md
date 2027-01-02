@@ -7,6 +7,10 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ## 2027-01-02
 
+### Added
+
+- [Review linked ODS cell edits](calc/README.md#review-tracked-cell-changes) from the latest step back, or accept the chain as one decision.
+
 ### Fixed
 
 - [Protect pending cell changes when saving ODS](calc/README.md#review-tracked-cell-changes). If a later edit would replace the value under review, Calc keeps the workbook open and explains how to save safely.
