@@ -2,6 +2,7 @@
 use crate::eval::{result_fmt, Ctx};
 use crate::formula::{self, CRef, Expr, MAX_COL, MAX_ROW};
 use crate::value::{self, Fmt, Value};
+use crate::workbook::Snap;
 use crate::workbook::{areas_overlap, Area, Cell, ChartChanges, ChartKind, ChartOptions, ChartScale, ChartSeries, ChartSeriesLayout, ChartSeriesRange, CriteriaPattern, FCell, FilterClause, FilterCriteria, FilterJoin, FilterOperator, FilterOutput, GridFilter, ImportedFilter, IterationSettings, LineOp, NativeArray, PivotPageEdit, RowOutline, SubtotalSettings, ValidationAlert, ValidationRule, Workbook, MAX_NATIVE_ARRAY_CELLS};
 use crate::xml::{self, Ev, Reader};
 use crate::zip;
@@ -272,7 +273,17 @@ pub fn load(bytes: &[u8]) -> Result<Loaded, String> {
     Ok(loaded)
 }
 
-// Review independent values and unambiguous, chronological same-cell chains.
+// Check the formula origin against the numeric address of its history record.
+fn review_origin(wb:&Workbook,address:&str,at:(u16,u32,u32))->bool {
+    let Some((name,cell))=address.rsplit_once('.') else {return false};
+    let name=name.trim_start_matches('$');
+    let name=name.strip_prefix('\'').and_then(|s|s.strip_suffix('\'')).map_or_else(
+        ||name.to_owned(),|s|s.replace("''","'"));
+    let Some((col,row,_))=formula::parse_cell(cell) else {return false};
+    wb.sheet_index(&name)==Some(at.0) && (row,col)==(at.1,at.2)
+}
+
+// Review scalar values, formulas and unambiguous chronological chains.
 // Protected histories and structural dependencies stay in the source XML.
 fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
     let mut reader=Reader::new(xml_text);
@@ -299,7 +310,7 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                 let mut date=String::new();
                 let mut comment=None;
                 let mut at=None;
-                let mut previous=None;
+                let mut previous=Snap::Empty;
                 let mut value_seen=false;
                 let mut link = None;
                 let mut saw_previous = false;
@@ -330,11 +341,13 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                             link = xml::attr(attrs,"table:id").map(|v| v.into_owned());
                         }
                         Ev::Start{name:"table:change-track-table-cell",attrs,empty}=>{
-                            if value_seen || xml::attr(attrs,"table:formula").is_some() {return Ok(());}
+                            if value_seen || xml::attr(attrs,"table:number-matrix-columns-spanned").is_some()
+                                || xml::attr(attrs,"table:number-matrix-rows-spanned").is_some() {return Ok(());}
                             value_seen=true;
                             let mut cell=CellAttrs::default();
                             for (k,v) in xml::attrs(attrs) {
                                 match k {
+                                    "table:formula"=>cell.formula=Some(v),
                                     "office:value-type"=>cell.kind=Some(v),
                                     "office:value"=>cell.value=Some(v),
                                     "office:date-value"=>cell.date=Some(v),
@@ -347,7 +360,18 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                             if !matches!(cell.kind,None|Some("float"|"percentage"|"currency"|"boolean"|"string"|"time"|"date")) {return Ok(());}
                             let text=if empty {String::new()} else {read_cell_text(&mut reader)?};
                             previous=match build(&cell,text,wb.null_date) {
-                                Ok(Some(Data::Value(v)))=>Some(v), Ok(None)=>None, _=>return Ok(())
+                                Ok(Some(Data::Value(v)))=>Snap::Value(v),
+                                Ok(None)=>Snap::Empty,
+                                Ok(Some(Data::Formula{body,odf,fmt,..}))=>{
+                                    let (Some(coord),Some(address))=(at,xml::attr(attrs,"table:cell-address")) else {return Ok(())};
+                                    if !odf || !review_origin(wb,&address,coord) {return Ok(());}
+                                    let Ok(expr)=wb.compile(&body,true) else {return Ok(())};
+                                    let mut opaque=false;
+                                    expr.walk(&mut |node|opaque|=matches!(node,Expr::Unsupported(_)));
+                                    if opaque {return Ok(());}
+                                    Snap::Formula{expr,src:None,fmt}
+                                }
+                                Err(_)=>return Ok(()),
                             };
                         }
                         Ev::Start{name,..} if name.starts_with("table:")=>return Ok(()),
@@ -362,14 +386,14 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                     (Some(i), Some(ref parent)) if records[i].id == *parent => {
                         let next = records.len();
                         records[i].following = Some(next);
-                        records[i].original = wb.cell_input_text(sheet, previous.as_ref());
+                        records[i].original = wb.review_text(sheet,&previous,false);
                         records[i].original_cell = previous.clone();
                     }
                     _ => return Ok(()),
                 }
                 records.push(crate::workbook::TrackedEdit {preceding,following:None,id:id.into_owned(),sheet,row,col,author,date,previous,
                     comment,comment_edit:None,
-                    appended:false,original_cell:wb.cell(sheet,row,col).cloned(),
+                    appended:false,original_cell:wb.snapshot(sheet,row,col),
                     original:wb.input_text(sheet,row,col),accepted:None});
             }
             Ev::Start{name,..} if found && name.starts_with("table:")=>return Ok(()),
@@ -406,8 +430,9 @@ fn append_review_step(wb:&Workbook,edit:&crate::workbook::TrackedEdit,out:&mut S
     }
     out.push_str("><table:change-track-table-cell");
     match &edit.previous {
-        None=>out.push_str("/>"),
-        Some(cell)=>{
+        Snap::Empty=>out.push_str("/>"),
+        Snap::Formula{..}=>return Err("Cannot save a formula as the previous value.".into()),
+        Snap::Value(cell)=>{
             match cell {
                 Cell::Num(n,fmt)=>write_value(&Value::Num(*n),*fmt,wb.null_date,false,out),
                 Cell::Text(s)=>write_value(&Value::Text(s.clone()),Fmt::General,wb.null_date,false,out),
@@ -10007,6 +10032,7 @@ pub fn save_patched_as(wb: &mut Workbook, original: &Original, template: bool) -
 }
 
 fn check_pending_values(wb:&Workbook)->Result<(),String>{
+    wb.check_review_references()?;
     // A pending record stores the previous value. Its current value is the
     // sheet cell itself. Replacing it without a linked record rewrites history.
     for edit in wb.tracked_edits.iter().filter(|e| wb.reviewable(e)) {
