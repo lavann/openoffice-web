@@ -2057,6 +2057,8 @@
 
   // Keep the physical focus on the scrolling grid. Expose just the active
   // cell to assistive technologies, even for a million-row worksheet.
+  const parseColumn = value => Array.from(value).reduce((column, letter) => column * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+
   $('viewInputs').onclick=$('browseInputs').onclick=async()=>{
     const owner=sheet,version=documentVersion;
     await finishEdit();
@@ -2103,7 +2105,15 @@
     find.value='';
     find.oninput=()=>{
       const query=find.value.trim().replaceAll('$','').toUpperCase();
-      filtered=items.filter(item=>item.title.includes(query)||item.first.includes(query));
+      const exact=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(query);
+      if(exact){
+        const c=parseColumn(exact[1]),r=Number(exact[2])-1;
+        filtered=[];
+        if(c<MAX_COL && r<MAX_ROW && W(c) && rowHeight(r) && !sheetCellLocked(r,c)){
+          const merge=mergeAt(r,c);
+          if(!merge || (merge.r===r && merge.c===c))filtered.push({r,c,title:query,first:query});
+        }
+      }else filtered=items.filter(item=>item.title.includes(query)||item.first.includes(query));
       start=0;render();
     };
     find.onkeydown=e=>{if(e.key==='ArrowDown' && list.length){e.preventDefault();list.focus();}};
@@ -2820,7 +2830,6 @@
     const named = info.namedRangeIndex.get(address);
     if (named) { await jumpToName(named); return; }
     const match = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/.exec(address);
-    const parseColumn = value => Array.from(value).reduce((column, letter) => column * 26 + letter.charCodeAt(0) - 64, 0) - 1;
     if (match) {
       const c = parseColumn(match[1]), r = Number(match[2]) - 1;
       const c2 = parseColumn(match[3] || match[1]), r2 = Number(match[4] || match[2]) - 1;

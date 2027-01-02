@@ -113,6 +113,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [Inputs](calc/README.md#inputs-on-protected-sheets) now jumps to the exact cell when you enter its address inside a longer range.
 - [Cell protection](calc/README.md#inputs-on-protected-sheets) is reported separately from read-only workbook access.
 - [OpenOffice calculation mode](calc/README.md#workbook-calculation) matches the first-sheet range exception for one-input what-if tables.
 - [Formatted amounts](calc/README.md#formatted-values) no longer have a second numeric preview in the grid description.
