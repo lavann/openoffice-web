@@ -1210,8 +1210,10 @@
       supported formulas, workbook range names, merged cells, column widths,
       row heights, hidden columns and rows, and basic number formats.</p>
     <p>Rows excluded by a filter remain hidden in the copy. The original filter controls stay in ODS.</p>
-    <p>Keep the original for drawings, charts, custom styles, comments, filters,
+    <p>Keep the original for drawings, charts, custom styles, filters,
       validation, review history and other advanced features.</p>
+    <label><input type="checkbox" id="excelNotes" aria-describedby="excelNoteHint"> Include cell notes and author names, including on hidden sheets</label>
+    <p id="excelNoteHint">The Excel file includes the authors even if a reader hides them. OpenOffice 4.1.17 may display the notes without their authors.</p>
     <label><input type="checkbox" id="excelValues"> Values only — replace formulas with current results in the copy</label>
     <p id="excelStatus" role="status"></p>
     <footer><button id="excelCancel" type="button">Cancel</button>

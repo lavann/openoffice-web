@@ -2415,6 +2415,19 @@ fn write_plain_database_range(wb: &Workbook, area: Area, attrs: &str, out: &mut 
     out.push_str("/>");
 }
 
+/// The generated ODS becomes the source for future edits. Keep its
+/// original note anchors for navigation, transfers and separate exports.
+pub(crate) fn adopt_excel_notes(wb:&mut Workbook){
+    for (key,note) in std::mem::take(&mut wb.imported_notes) {
+        let (sheet,r,c)=((key>>32) as u16,(key&0xfffff) as u32,((key>>20)&0xfff) as u32);
+        let mut raw=String::new();
+        write_comment(&note.text,Some(&note.author),&mut raw);
+        let sh=&mut wb.sheets[sheet as usize];
+        sh.saved_notes.insert(key,std::rc::Rc::new(crate::workbook::SavedNote{key,text:note.text,xml:raw}));
+        sh.imported_notes.push(Area{sheet,r1:r,r2:r,c1:c,c2:c});
+    }
+}
+
 fn write_comment(text: &str, author: Option<&str>, out: &mut String) {
     if !text.is_empty() || author.is_some() {
         out.push_str("<office:annotation>");

@@ -70,6 +70,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 
 #[derive(Default)]
 struct Layout {
+    notes:std::collections::BTreeMap<(u32,u32),(String,String)>,
     // Zero width denotes an unspecified width, independent of visibility.
     columns:std::collections::BTreeMap<u32,(u32,bool)>,
     rows:Vec<(u32,u32,u32,bool)>,
@@ -115,6 +116,85 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         }
     }
     Ok(sheets)
+}
+
+fn author(raw:&str)->Result<String,String>{
+    let mut reader=xml::Reader::new(raw);
+    let mut value=String::new();
+    let mut reading=false;
+    while let Some(ev)=reader.next()? {
+        match ev {
+            xml::Ev::Start{name:"dc:creator",empty,..}=>reading=!empty,
+            xml::Ev::End{name:"dc:creator"}=>break,
+            xml::Ev::Text(t) if reading=>value.push_str(&xml::unescape(t)),
+            xml::Ev::CData(t) if reading=>value.push_str(t),
+            _=>{}
+        }
+    }
+    Ok(value)
+}
+
+fn collect_notes(wb:&Workbook,sheets:&mut [Layout])->Result<(),String>{
+    for (index,sh) in wb.sheets.iter().enumerate() {
+        let owner=index as u16;
+        let notes=&mut sheets[index].notes;
+        for area in &sh.imported_notes {
+            if !area.is_cell(){return Err("Repeated notes need the original ODS. Clear Include notes to continue.".into());}
+            let Some((r,c))=wb.note_anchor(owner,area.r1,area.c1) else {continue};
+            let note=sh.saved_notes.get(&crate::workbook::cell_key(owner,area.r1,area.c1)).ok_or("Missing source note.")?;
+            if notes.insert((r,c),(author(&note.xml)?,note.text.clone())).is_some(){
+                return Err("Overlapping notes need the original ODS.".into());
+            }
+        }
+    }
+    for (&key,note) in &wb.imported_notes {
+        let owner=(key>>32) as usize;
+        sheets[owner].notes.insert(((key&0xfffff) as u32,((key>>20)&0xfff) as u32),(note.author.clone(),note.text.clone()));
+    }
+    for (&key,edit) in &wb.comments {
+        let notes=&mut sheets[(key>>32) as usize].notes;
+        let at=((key&0xfffff) as u32,((key>>20)&0xfff) as u32);
+        let prior=notes.remove(&at);
+        if edit.text.is_empty(){continue;}
+        let by=if let Some(src)=&edit.source {author(&src.xml)?}
+            else if edit.preserve_metadata {prior.map(|v|v.0).unwrap_or_default()}
+            else {String::new()};
+        notes.insert(at,(by,edit.text.clone()));
+    }
+    let mut total=0usize;
+    for sh in sheets {
+        if sh.notes.len()>10_000 {return Err("Export at most 10,000 notes on each Excel sheet.".into());}
+        for (name,text) in sh.notes.values(){
+            total+=name.len()+text.len();
+            if total>16<<20 || text.encode_utf16().count()>32767 || name.encode_utf16().count()>255 {
+                return Err("Note or author too long for Excel. Keep the original ODS.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn note_parts(n:usize,layout:&Layout,types:&mut String,files:&mut Vec<(String,String)>){
+    let mut authors=std::collections::HashMap::new();
+    let mut names=String::new();
+    let mut list=String::new();
+    let mut drawing=String::from(r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>"##);
+    for (i,(&(r,c),(by,text))) in layout.notes.iter().enumerate() {
+        let next=authors.len();
+        let id=*authors.entry(by).or_insert_with(||{
+            write!(names,"<author>{}</author>",esc(by)).unwrap();
+            next
+        });
+        write!(list,r#"<comment ref="{}" authorId="{id}"><text><t xml:space="preserve">{}</t></text></comment>"#,addr(r,c),esc(text)).unwrap();
+        let x=c+1;
+        let y=r.min(1_048_570);
+        write!(drawing,r##"<v:shape id="_x0000_s{}" type="#_x0000_t202" style="position:absolute;width:108pt;height:60pt;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div/></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{x}, 2, {y}, 2, {}, 2, {}, 2</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{r}</x:Row><x:Column>{c}</x:Column></x:ClientData></v:shape>"##,1025+i,x+2,y+4).unwrap();
+    }
+    drawing.push_str("</xml>");
+    write!(types,r#"<Override PartName="/xl/comments{n}.xml" ContentType="{TYPE}.comments+xml"/><Override PartName="/xl/drawings/vmlDrawing{n}.vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>"#).unwrap();
+    files.push((format!("xl/comments{n}.xml"),format!(r#"<comments xmlns="{NS}"><authors>{names}</authors><commentList>{list}</commentList></comments>"#)));
+    files.push((format!("xl/drawings/vmlDrawing{n}.vml"),drawing));
+    files.push((format!("xl/worksheets/_rels/sheet{n}.xml.rels"),format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="notes" Type="{REL}/comments" Target="../comments{n}.xml"/><Relationship Id="vml" Type="{REL}/vmlDrawing" Target="../drawings/vmlDrawing{n}.vml"/></Relationships>"#)));
 }
 
 fn row_start(out:&mut String,row:u32,layout:Option<(u32,bool)>,empty:bool)->Result<(),String>{
@@ -232,6 +312,9 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         for m in merges {write!(out,r#"<mergeCell ref="{}:{}"/>"#,addr(m.r1,m.c1),addr(m.r2,m.c2)).unwrap();}
         out.push_str("</mergeCells>");
     }
+    if !layout.notes.is_empty(){
+        write!(out,r#"<legacyDrawing xmlns:r="{REL}" r:id="vml"/>"#).unwrap();
+    }
     out.push_str("</worksheet>");
     Ok(out)
 }
@@ -242,7 +325,9 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
 
 pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result<Vec<u8>,String>{
     if wb.cell_count()>1_000_000 || wb.sheets.len()>255 {return Err("Export up to one million populated cells and 255 sheets.".into());}
-    let layout=layouts(wb,records)?;
+    let include_notes=records.starts_with("N\n");
+    let mut layout=layouts(wb,records.strip_prefix("N\n").unwrap_or(records))?;
+    if include_notes {collect_notes(wb,&mut layout)?;}
     if !values_only && !wb.native_arrays.is_empty(){return Err("Matrix formulas need values-only export.".into());}
     let mut files=Vec::new();
     let mut types=format!(r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="{TYPE}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="{TYPE}.styles+xml"/>"#);
@@ -259,6 +344,7 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
         let n=i+1;
         let path=format!("worksheets/sheet{n}.xml");
         let body=worksheet(wb,i as u16,values_only,&layout[i])?;
+        if !layout[i].notes.is_empty(){note_parts(n,&layout[i],&mut types,&mut files);}
         total+=body.len();
         if total>160*1024*1024 {return Err("This workbook is too large for an Excel copy.".into());}
         files.push((format!("xl/{path}"),body));
@@ -289,6 +375,33 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_classic_notes_are_opt_in_and_preserve_blank_cells_and_edits(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"=6*7").unwrap();
+        wb.comment(0,0,0,"calculated\namount & <value>").unwrap();
+        wb.comment(0,2,1,"blank").unwrap();
+        let plain=export(&wb,false).unwrap();
+        assert!(!zip::Zip::open(&plain).unwrap().names().any(|p|p.contains("comments")));
+        for flat in [false,true] {
+            let annotated=with_layout(&wb,flat,"N\n").unwrap();
+            let mut copy=crate::xlsx::load(&annotated).unwrap().0.wb;
+            assert_eq!(copy.imported_notes.len(),2);
+            assert_eq!(copy.imported_notes[&0].text,"calculated\namount & <value>");
+            copy.imported_notes.get_mut(&0).unwrap().author="A & B".into();
+            crate::ods::adopt_excel_notes(&mut copy);
+            assert_eq!(copy.navigation_notes().0.len(),2);
+            copy.comment(0,0,0,"updated").unwrap();
+            copy.comment(0,2,1,"").unwrap();
+            let changed=with_layout(&copy,flat,"N\n").unwrap();
+            let final_book=crate::xlsx::load(&changed).unwrap().0.wb;
+            assert_eq!(final_book.imported_notes.len(),1);
+            assert_eq!(final_book.imported_notes[&0].author,"A & B");
+            assert_eq!(final_book.imported_notes[&0].text,"updated");
+            assert!(matches!(final_book.value_at(0,0,0),Value::Num(n) if n==42.));
+        }
+    }
+
     #[test]
     fn excel_rows_merge_cell_and_layout_streams_without_duplicates() {
         let mut book=Workbook::new();
