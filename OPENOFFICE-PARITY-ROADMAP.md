@@ -25,10 +25,16 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Sharpen local contrast without changing an image’s size. | [Sharpen a picture](calc/README.md#sharpen-a-picture) |
-| Calc | Smooth a picture with an adjustable strength and preview. | [Smooth a picture](calc/README.md#smooth-a-picture) |
-| Calc | Cycle picture colours by frequency with a pop art preview. | [Pop art](calc/README.md#pop-art) |
-| Calc | Posterize a picture by choosing how many colours to keep. | [Posterize](calc/README.md#posterize) |
+| Calc | Suppress isolated speckles while retaining sharp picture boundaries. | [Remove noise](calc/README.md#remove-noise) |
+
+### 2 January 2027 · Palette and detail controls
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Sharpen local contrast without changing an image’s size. | [#607](https://github.com/lavann/openoffice-web/pull/607) |
+| Calc | Smooth a picture with an adjustable strength and preview. | [#606](https://github.com/lavann/openoffice-web/pull/606) |
+| Calc | Cycle picture colours by frequency with a pop art preview. | [#605](https://github.com/lavann/openoffice-web/pull/605) |
+| Calc | Posterize a picture by choosing how many colours to keep. | [#604](https://github.com/lavann/openoffice-web/pull/604) |
 
 ### 2 January 2027 · Mosaic, sepia and solarization
 

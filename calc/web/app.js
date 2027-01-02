@@ -10953,6 +10953,7 @@
   }
 
   const pictureOptions={
+    median:{full:true,help:'Replace isolated speckles with the median colour of nearby visible pixels.'},
     sharp:{label:'Strength (%)',min:0,max:200,initial:50,full:true,
       help:'Emphasise differences between each pixel and its neighbours. Higher settings can amplify noise.'},
     smooth:{label:'Strength (%)',min:0,max:100,initial:100,full:true,
@@ -11034,8 +11035,30 @@
     }
   }
 
+  function removePictureNoise(data,width,height) {
+    const src=data.slice(),values=new Uint8Array(9);
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+      const index=(y*width+x)*4;
+      if (!src[index+3]) continue;
+      for(let c=0;c<3;c++) {
+        let n=0;
+        for(let row=Math.max(0,y-1);row<=Math.min(height-1,y+1);row++) {
+          for(let col=Math.max(0,x-1);col<=Math.min(width-1,x+1);col++) {
+            const at=4*(row*width+col);
+            if (!src[at+3]) continue;
+            let j=n++;
+            while(j && values[j-1]>src[at+c]) {values[j]=values[j-1];j--;}
+            values[j]=src[at+c];
+          }
+        }
+        data[index+c]=(values[(n-1)>>1]+values[n>>1])/2;
+      }
+    }
+  }
+
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
+    if (mode==='median') return removePictureNoise(pixels,width,height);
     if (mode==='smooth' || mode==='sharp') return pictureDetail(pixels,mode,amount,width,height);
     if (mode==='pop') {
       const rgb=i=>(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
