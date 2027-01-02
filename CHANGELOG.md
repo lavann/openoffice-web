@@ -108,6 +108,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Fixed
 
+- [OpenOffice calculation mode](calc/README.md#workbook-calculation) matches the first-sheet range exception for one-input what-if tables.
 - [Formatted amounts](calc/README.md#formatted-values) no longer have a second numeric preview in the grid description.
 - [Rapid formatting](calc/README.md#rapid-formatting) keeps each shortcut when changes arrive together.
 - [Excel results](calc/README.md#excel-results) can be refreshed before download so a values-only copy cannot freeze a pending result.

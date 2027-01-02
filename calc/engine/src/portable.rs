@@ -10,13 +10,24 @@ fn convertible(f: F) -> bool {
     matches!(f, F::BesselK | F::OddFPrice | F::OddFYield)
 }
 
-pub(crate) fn needs_copy(wb: &Workbook) -> bool {
-    wb.formulas.iter().any(|f| {
-        let mut found = false;
-        f.expr.walk(&mut |e| found |= matches!(e, Expr::Func(kind, _) if convertible(*kind)));
-        found && matches!(wb.cell(f.sheet, f.row, f.col), Some(Cell::Formula(i))
-            if std::ptr::eq(&wb.formulas[*i as usize], f))
-    })
+pub(crate) fn profile_features(wb: &Workbook) -> (bool,bool) {
+    let (mut copy,mut tables)=(false,false);
+    for f in &wb.formulas {
+        let (mut convertible_call,mut table)=(false,false);
+        f.expr.walk(&mut |e| {
+            if let Expr::Func(kind,args)=e {
+                convertible_call |= convertible(*kind);
+                table |= *kind==F::Table && args.len()==3 && f.sheet==0;
+            }
+        });
+        if (convertible_call || table) && matches!(wb.cell(f.sheet, f.row, f.col), Some(Cell::Formula(i))
+            if std::ptr::eq(&wb.formulas[*i as usize], f)) {
+            copy |= convertible_call;
+            tables |= table;
+            if copy && tables {break;}
+        }
+    }
+    (copy,tables)
 }
 
 struct CopyBuilder<'a> {

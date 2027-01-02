@@ -1190,8 +1190,12 @@
       first-coupon prices and yields. OpenOffice 4.1.17 uses an older approximation
       and returns <strong>#VALUE!</strong> for ODDFPRICE and ODDFYIELD.
       Dependent cells will also recalculate.</p>
-    <p>Save keeps the original formulas and remembers this choice in the ODS.
-      Use OpenOffice copy to share the Hart Office results as live calculations.</p>
+    <p id="profileTable" hidden>On the first worksheet, OpenOffice 4.1.17 returns Err:504 for a
+      one-input TABLE model using a multi-cell aggregate range that includes A1.
+      Hart Office calculates the result when the trial input is outside the range.</p>
+    <p>Save keeps the original formulas and remembers this choice in the ODS.</p>
+    <p id="profileCopy" hidden>OpenOffice copy translates supported financial and engineering formulas.
+      It does not translate TABLE formulas.</p>
     <footer><button type="button" id="profileCancel">Cancel</button>
       <button type="submit" id="profileApply" class="primary">Apply and recalculate</button></footer>
   </form>

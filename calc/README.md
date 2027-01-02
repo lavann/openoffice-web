@@ -127,7 +127,8 @@ expressions** to match text patterns. ODS saves the workbook choices.
 
 ## Workbook calculation
 
-When a workbook contains BESSELK, ODDFPRICE or ODDFYIELD, open
+When a workbook contains BESSELK, ODDFPRICE, ODDFYIELD or a one-input
+TABLE formula on its first sheet, open
 **Compatibility → Calculation** to choose how the workbook recalculates.
 The button shows **OpenOffice 4.1.17** when that setting is active.
 
@@ -137,6 +138,11 @@ The button shows **OpenOffice 4.1.17** when that setting is active.
   native `#VALUE!` result for valid ODDFPRICE and ODDFYIELD calls. Other
   formulas can depend on these results. This setting is selected when the
   ODS generator identifies that exact version, unless a saved choice overrides it.
+
+On the first worksheet, the OpenOffice profile also reproduces Err:504
+for a one-input TABLE model whose aggregate uses a multi-cell range
+including A1. A direct A1 reference, a range on a later sheet, and
+a table with two inputs do not trigger this additional rule.
 
 Changing the setting recalculates the workbook. Undo and redo also restore
 the setting. Ordinary Save keeps the formulas and stores a changed setting
@@ -347,7 +353,8 @@ Keep the changing input outside a range. For example, with A1 as the
 input, use `A1+SUM(A2:A3)`. OpenOffice 4.1.17 returns Err:504 for a
 trial against `SUM(A1:A3)`.
 OpenOffice also returned Err:504 for `SUM(A1:A2)*B1` when varying B1,
-even with a name for the fixed range. Hart Office computed the sum.
+even with a name for the fixed range. Use the [calculation profile](#workbook-calculation)
+to compare that behaviour with the Hart Office result.
 In native comparisons, putting the fixed range below that input or
 listing its cells separately avoided the error.
 The dialog accepts workbook names on this sheet and inserts their

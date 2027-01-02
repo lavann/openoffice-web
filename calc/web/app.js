@@ -1059,7 +1059,7 @@
     $('recalculate').title = calculationPending ? 'Update all formulas. Automatic calculation is off.' : 'Recalculate every formula (Ctrl+Shift+F9)';
     if (info.iteration) $('calcSettings').setAttribute('aria-description', 'Iteration enabled');
     else $('calcSettings').removeAttribute('aria-description');
-    $('calculationProfile').hidden = !info.portableCopy && !info.openOffice417;
+    $('calculationProfile').hidden = !info.portableCopy && !info.tableProfile && !info.openOffice417;
     $('calculationProfile').textContent = info.openOffice417 ? 'OpenOffice 4.1.17…' : 'Calculation…';
     $('compatibleCopy').hidden = !info.portableCopy;
     $('captureScenario').disabled = info.structureProtected || info.sheets[sheet].protected;
@@ -6120,6 +6120,8 @@
   $('calculationProfile').onclick = async () => {
     await finishEdit();
     $('profileChoice').value = info.openOffice417 ? '417' : 'hart';
+    $('profileTable').hidden=!info.tableProfile;
+    $('profileCopy').hidden=!info.portableCopy;
     profileDialog.showModal();
   };
   $('profileCancel').onclick = () => profileDialog.close();

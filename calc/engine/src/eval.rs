@@ -3153,6 +3153,14 @@ impl<'a> Ctx<'a> {
                         }
                         let area=self.range(arg)?;
                         if area.sheet!=self.sheet{return Err(err::ILLEGAL_PARAMETER);}
+                        // In 4.1.17, a one-input table treats the document
+                        // origin like a second input for multi-cell ranges.
+                        // A scalar reference, or a range on a later sheet,
+                        // does not trigger the compatibility error.
+                        if self.wb.openoffice_417 && inputs.len()==1 && area.sheet==0
+                            && !area.is_cell() && area.contains(0,0) {
+                            return Err(err::ILLEGAL_PARAMETER);
+                        }
                         // Calc returns Err:504 when a trial substitutes a member
                         // of a multi-cell range instead of a scalar reference.
                         if inputs.iter().any(|(input,_,_)|area.contains(input.row,input.col)){
