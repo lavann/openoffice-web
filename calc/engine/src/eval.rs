@@ -3133,7 +3133,32 @@ impl<'a> Ctx<'a> {
             Plus(x)=>Plus(Box::new(next(x,inputs,budget)?)),
             Percent(x)=>Percent(Box::new(next(x,inputs,budget)?)),
             Bin(op,l,r)=>Bin(*op,Box::new(next(l,inputs,budget)?),Box::new(next(r,inputs,budget)?)),
-            Func(f,args) if matches!(f,F::Sum|F::Product|F::Average|F::Min|F::Max|F::Abs|F::Round|F::If)=>
+            Func(f,args) if matches!(f,F::Sum|F::Product|F::Average|F::Min|F::Max)=>{
+                let mut expanded=Vec::new();
+                for arg in args {
+                    if let Expr::Range(a,b)=arg {
+                        if a.sheet!=b.sheet || (a.sheet!=SAME_SHEET && a.sheet!=self.sheet as i32) {
+                            return Err(err::ILLEGAL_PARAMETER);
+                        }
+                        let area=self.range(arg)?;
+                        // Calc returns Err:504 when a trial substitutes a member
+                        // of a multi-cell range instead of a scalar reference.
+                        if inputs.iter().any(|(input,_,_)|area.contains(input.row,input.col)){
+                            return Err(err::ILLEGAL_PARAMETER);
+                        }
+                        let count=u64::from(area.r2-area.r1+1)*u64::from(area.c2-area.c1+1);
+                        if count>256 || count>*budget as u64 {return Err(err::ILLEGAL_PARAMETER);}
+                        for row in area.r1..=area.r2 {
+                            for col in area.c1..=area.c2 {
+                                let cell=Ref(CRef{sheet:SAME_SHEET,row,col,flags:0});
+                                expanded.push(next(&cell,inputs,budget)?);
+                            }
+                        }
+                    }else{expanded.push(next(arg,inputs,budget)?);}
+                }
+                Func(*f,expanded)
+            }
+            Func(f,args) if matches!(f,F::Abs|F::Round|F::If)=>
                 Func(*f,args.iter().map(|arg|next(arg,inputs,budget)).collect::<Result<_,_>>()?),
             _=>return Err(err::ILLEGAL_PARAMETER),
         })
