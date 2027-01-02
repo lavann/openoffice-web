@@ -4830,7 +4830,7 @@ fn inserted_charts(wb: &Workbook) -> Result<Vec<ChartPart>, String> {
 /// Only replace the requested graphic properties. Keep the rest of the
 /// template including parent, border, wrap, shadow and accessibility data.
 fn apply_picture_tones(content:String,styles:&str,wb:&Workbook)->Result<String,String>{
-    if wb.picture_tones.is_empty(){return Ok(content);}
+    if wb.picture_tones.is_empty() && wb.picture_crops.is_empty(){return Ok(content);}
     let templates=style_templates(&[styles,&content],"graphic")?;
     let mut rd=Reader::new(&content);
     let mut output=String::with_capacity(content.len());
@@ -4851,7 +4851,7 @@ fn apply_picture_tones(content:String,styles:&str,wb:&Workbook)->Result<String,S
                     if name=="draw:image" {
                         if let Some(href)=xml::attr(attrs,"xlink:href"){
                             let path=href.strip_prefix("./").unwrap_or(&href);
-                            if wb.picture_tones.contains_key(path){member=Some(path.to_string());}
+                            if wb.picture_tones.contains_key(path) || wb.picture_crops.contains_key(path){member=Some(path.to_string());}
                         }
                     }
                     if !empty {rd.skip()?;}
@@ -4863,7 +4863,8 @@ fn apply_picture_tones(content:String,styles:&str,wb:&Workbook)->Result<String,S
         }
         let Some(path)=member else {continue};
         if !found.insert(path.clone()){return Err("Picture appears in several frames.".into());}
-        let values=wb.picture_tones[&path];
+        let tone=wb.picture_tones.get(&path);
+        let crop=wb.picture_crops.get(&path);
         let name=loop {
             number+=1;
             let n=format!("HartPictureTone{number}");
@@ -4897,10 +4898,19 @@ fn apply_picture_tones(content:String,styles:&str,wb:&Workbook)->Result<String,S
             }
         }
         added.push_str(&body[..from]);
-        start_tag("style:graphic-properties",original,&|k|keys.contains(&k) ||
-            values[6]>=0 && matches!(k,"draw:color-mode"|"draw:image-opacity"),&mut added);
-        for (k,v) in keys.iter().zip(values){attr(k,&format!("{v}%"),&mut added);}
-        if values[6]>=0 {
+        start_tag("style:graphic-properties",original,&|k|
+            crop.is_some() && matches!(k,"fo:clip"|"xmlns:fo") ||
+            tone.is_some_and(|values|keys.contains(&k) ||
+            values[6]>=0 && matches!(k,"draw:color-mode"|"draw:image-opacity")),&mut added);
+        if let Some([top,right,bottom,left])=crop {
+            attr("xmlns:fo","urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",&mut added);
+            let mm=|v:&u32|format!("{}mm",*v as f64/100.0);
+            attr("fo:clip",&format!("rect({}, {}, {}, {})",mm(top),mm(right),mm(bottom),mm(left)),&mut added);
+        }
+        if let Some(values)=tone {
+            for (k,v) in keys.iter().zip(values){attr(k,&format!("{v}%"),&mut added);}
+        }
+        if let Some(values)=tone.filter(|v|v[6]>=0) {
             let mode=["standard","greyscale","mono","watermark"][values[6] as usize];
             attr("draw:color-mode",mode,&mut added);
             attr("draw:image-opacity",&format!("{}%",100-values[7]),&mut added);
@@ -4914,7 +4924,9 @@ fn apply_picture_tones(content:String,styles:&str,wb:&Workbook)->Result<String,S
         output.push('>');
         copied=end;
     }
-    if found.len()!=wb.picture_tones.len(){return Err("Could not locate an adjusted picture. Undo its adjustment.".into());}
+    if wb.picture_tones.keys().chain(wb.picture_crops.keys()).any(|p|!found.contains(p)){
+        return Err("Could not locate an adjusted picture. Undo its adjustment.".into());
+    }
     output.push_str(&content[copied..]);
     if let Some(end)=output.find("</office:automatic-styles>"){
         output.insert_str(end,&added);

@@ -5090,6 +5090,33 @@ fn chart_position_and_size_follow_undo_and_patch_saves() {
 }
 
 #[test]
+fn crop_keeps_colour_settings_and_bitmap_bytes_in_the_same_frame() {
+    let mut wb=Workbook::new();
+    let path="Pictures/HartImage1.png";
+    let png=b"\x89PNG\r\n\x1a\nimage";
+    wb.insert_picture(0,1,1,4000,2000,png,&[]).unwrap();
+    assert!(wb.set_picture_crop(0,path,[0,0,0,100001],None).is_err());
+    wb.set_picture_appearance(0,path,[0,0,0,0,0,100,1,23],None).unwrap();
+    wb.set_picture_crop(0,path,[100,300,200,500],None).unwrap();
+    let check=|data:&[u8]|{
+        let z=zip::Zip::open(data).unwrap();
+        assert_eq!(z.read(path,200).unwrap().unwrap(),png);
+        let xml=String::from_utf8(z.read("content.xml",300000).unwrap().unwrap()).unwrap();
+        assert!(xml.contains("draw:image-opacity=\"77%\""));
+        xml
+    };
+    let file=ods::try_save(&wb).unwrap();
+    assert!(check(&file).contains("fo:clip=\"rect(1mm, 3mm, 2mm, 5mm)\""));
+    wb.undo().unwrap();
+    assert!(!check(&ods::try_save(&wb).unwrap()).contains("fo:clip="));
+    wb.redo().unwrap();
+    let original=ods::Original{package:ods::try_save(&wb).unwrap(),sheets:1};
+    let mut copy=ods::load(&original.package).unwrap().wb;
+    copy.set_picture_crop(0,path,[0;4],Some(&original)).unwrap();
+    assert!(check(&ods::save_patched(&mut copy,&original).unwrap()).contains("fo:clip=\"rect(0mm, 0mm, 0mm, 0mm)\""));
+}
+
+#[test]
 fn picture_mode_and_transparency_are_separate_from_colour_and_image_bytes() {
     let mut wb=Workbook::new();
     let path="Pictures/HartImage1.png";

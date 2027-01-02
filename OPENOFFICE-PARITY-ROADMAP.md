@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Crop a picture from four sides and reset it after saving, with the source image intact. | [Crop a picture](calc/README.md#crop-a-picture) |
 | Calc | Choose greyscale, black and white or watermark display and set picture transparency. | [Picture mode and transparency](calc/README.md#picture-mode-and-transparency) |
 
 ### 2 January 2027 · Adjustable picture colours
