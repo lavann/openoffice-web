@@ -9845,6 +9845,7 @@
 
   const reviewDialog = $('reviewDialog'), reviewChoice = $('reviewChoice');
   let visibleChanges = [];
+  let reviewScope = null;
   function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
     if (!records.length) {
@@ -9853,7 +9854,10 @@
       return;
     }
     const terms = $('reviewFind').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    visibleChanges = !terms.length ? records : records.filter(([,s,r,c,author,date]) => {
+    const area = $('reviewInRange').checked ? reviewScope : null;
+    visibleChanges = records.filter(([,s,r,c,author,date]) => {
+      if (area && (s!==area.sheet || r<area.r1 || r>area.r2 || c<area.c1 || c>area.c2)) return false;
+      if (!terms.length) return true;
       const address = colName(c) + (r+1);
       const text = [info.sheets[s].name,address,author.trim() || 'Unknown author',date.replace('T',' ')].join(' ').toLowerCase();
       return terms.every(term => text.includes(term));
@@ -9861,7 +9865,7 @@
     reviewChoice.replaceChildren(...visibleChanges.map(([id,s,r,c]) =>
       new Option(info.sheets[s].name + ' · ' + colName(c) + (r + 1), String(id))));
     const empty = visibleChanges.length === 0;
-    $('reviewCount').textContent = empty ? 'No matching changes. Clear the search to see all pending cells.' :
+    $('reviewCount').textContent = empty ? 'No matching changes. Clear the filters to see all pending cells.' :
       visibleChanges.length + ' of ' + records.length + ' pending cells';
     reviewChoice.disabled = empty;
     $('reviewValues').hidden = empty;
@@ -9877,6 +9881,7 @@
     reviewChoice.onchange();
   }
   $('reviewFind').oninput = () => listChanges(0,visibleChanges[reviewChoice.selectedIndex]);
+  $('reviewInRange').onchange = $('reviewFind').oninput;
   reviewDialog.addEventListener('close',()=>{visibleChanges=[];});
   reviewChoice.onchange = () => {
     const [,s,,,author,date,previous,current,linked,later] = visibleChanges[reviewChoice.selectedIndex];
@@ -9900,7 +9905,12 @@
     if (!info.changes?.length) return;
     $('reviewAuthor').value = '';
     $('reviewFind').value = '';
-    $('reviewFind').disabled = false;
+    reviewScope = {sheet, ...box()};
+    const {r1,c1,r2,c2} = reviewScope;
+    const start = colName(c1)+(r1+1), end = colName(c2)+(r2+1);
+    $('reviewScopeLabel').textContent = 'Only '+info.sheets[sheet].name+' · '+start+(start===end ? '' : ':'+end);
+    $('reviewInRange').checked = false;
+    $('reviewFind').disabled = $('reviewInRange').disabled = false;
     listChanges();
     reviewDialog.showModal();
   };
@@ -9912,9 +9922,9 @@
     const now=new Date();
     const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
     const data=enc.encode([$('reviewAuthor').value.trim(),stamp].join('\0'));
-    $('reviewFind').disabled=reviewChoice.disabled=$('reviewRecord').disabled=true;
+    $('reviewFind').disabled=$('reviewInRange').disabled=reviewChoice.disabled=$('reviewRecord').disabled=true;
     const result=await run('Recorded next change',()=>send('wb_record_link',data,id));
-    $('reviewFind').disabled=reviewChoice.disabled=false;
+    $('reviewFind').disabled=$('reviewInRange').disabled=reviewChoice.disabled=false;
     if (!reviewDialog.open) return;
     if (result < 0) {
       reviewChoice.onchange();
@@ -9926,9 +9936,9 @@
   async function decideChange(accept) {
     const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);
     const selected = visibleChanges[index];
-    $('reviewFind').disabled = reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
+    $('reviewFind').disabled = $('reviewInRange').disabled = reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
     const result = await run(accept ? 'Accepted cell change' : 'Rejected cell change', () => call('wb_review', id, Number(accept)));
-    $('reviewFind').disabled = reviewChoice.disabled = false;
+    $('reviewFind').disabled = $('reviewInRange').disabled = reviewChoice.disabled = false;
     if (!reviewDialog.open) return;
     if (result >= 0) {
       listChanges(index,selected);
