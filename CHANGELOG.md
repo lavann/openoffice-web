@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Edit an image](calc/README.md#edit-an-image) with a preview, colour inversion and undo.
 - [Undo and redo from buttons](calc/README.md#undo-and-redo-from-buttons) after reviewing changes.
 - [Reject all steps](calc/README.md#reject-all-steps) for matching cells, including earlier pending formulas.
 - [Recording authors](calc/README.md#recording-authors) have distinct labels for ongoing recording and a later replacement.

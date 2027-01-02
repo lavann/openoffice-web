@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Undo or redo from toolbar, paging, sheet tab and status buttons after review. | [Undo and redo](calc/README.md#undo-and-redo-from-buttons) |
+| Calc | Invert an embedded picture with a side-by-side preview, then undo or save the result. | [Edit an image](calc/README.md#edit-an-image) |
+
+### 2 January 2027 · Keyboard undo from toolbar buttons
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Undo or redo from toolbar, paging, sheet tab and status buttons after review. | [#599](https://github.com/lavann/openoffice-web/pull/599) |
 
 ### 2 January 2027 · Rejecting linked changes
 

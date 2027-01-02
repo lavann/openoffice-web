@@ -3924,12 +3924,29 @@ fn insert_picture_data(sheet:u32,row:u32,col:u32,width:u32,height:u32,data:&[u8]
 }
 
 /// # Safety
+/// Input contains a UTF-8 package path, one NUL, then the encoded bitmap.
+#[no_mangle]
+pub unsafe extern "C" fn wb_replace_picture(sheet:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(ORIGINAL.with(|slot|{
+        let payload=std::slice::from_raw_parts(ptr,len);
+        let split=payload.iter().position(|b|*b==0).ok_or("Missing image data.")?;
+        let path=std::str::from_utf8(&payload[..split]).map_err(|_|"Invalid image name.")?;
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid sheet.")?;
+        WB.with(|w|w.borrow_mut().replace_picture(sheet,path,&payload[split+1..],slot.borrow().as_ref()))
+    }))
+}
+
+/// # Safety
 /// The UTF-8 picture path occupies len readable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wb_picture(ptr:*const u8,len:usize) -> i32 {
     let path=input(ptr,len);
     if !path.starts_with("Pictures/") || path.contains(['\\',':']) || path.split('/').any(|p|matches!(p,""|"."|"..")) {return 0;}
-    let data=WB.with(|w|w.borrow().pictures.values().find(|p|p.path==path).map(|p|p.bytes.to_vec()))
+    let data=WB.with(|w|{
+        let wb=w.borrow();
+        wb.raster_edits.get(path).map(|b|b.to_vec())
+            .or_else(||wb.pictures.values().find(|p|p.path==path).map(|p|p.bytes.to_vec()))
+    })
         .or_else(||ORIGINAL.with(|slot|{
             let src=slot.borrow();
             zip::Zip::open(&src.as_ref()?.package).ok()?.read(path,8<<20).ok().flatten()

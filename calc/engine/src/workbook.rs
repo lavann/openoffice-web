@@ -1320,6 +1320,7 @@ enum Step {
     Filter { sheet: u16, before: Option<GridFilter> },
     FilterOutput { changes: Vec<Change>, before: Vec<FilterOutput> },
     Picture { key:u64, previous:Option<Picture> },
+    Raster { path:String, previous:Option<Rc<[u8]>> },
     Frame { key: (u16,String), before: Option<[u32;4]> },
     Review { decisions: Vec<(usize, Option<bool>)>, changes: Vec<Change> },
     ChangeComment { index: usize, before: Option<String> },
@@ -1688,6 +1689,7 @@ pub struct Workbook {
     pub print_areas: BTreeMap<u16, Option<Area>>,
     pub(crate) extra_print_areas: BTreeMap<u16,Vec<Area>>,
     pub pictures: BTreeMap<u64,Picture>,
+    pub(crate) raster_edits: BTreeMap<String,Rc<[u8]>>,
     pub frame_edits: BTreeMap<(u16,String),[u32;4]>,
     pub pane_edits: BTreeMap<u16, (u32, u32)>,
     pub column_visibility: FxMap<(u16,u32),bool>,
@@ -1849,6 +1851,7 @@ impl Workbook {
             print_areas: BTreeMap::new(),
             extra_print_areas: BTreeMap::new(),
             pictures: BTreeMap::new(),
+            raster_edits: BTreeMap::new(),
             frame_edits: BTreeMap::new(),
             pane_edits: BTreeMap::new(),
             column_visibility: FxMap::default(),
@@ -5713,6 +5716,35 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn replace_picture(&mut self,sheet:u16,path:&str,bytes:&[u8],source:Option<&crate::ods::Original>)->Result<usize,String> {
+        self.check_editable(sheet,0,0)?;
+        if !path.starts_with("Pictures/") || path[9..].contains(['/',':','\\','\0']) || bytes.len()>8<<20 {
+            return Err("Choose a local picture up to 8 MiB.".into());
+        }
+        let kind=|b:&[u8]| if b.starts_with(b"\x89PNG\r\n\x1a\n"){1}
+            else if b.starts_with(&[255,216,255]){2} else {0};
+        if kind(bytes)==0 {return Err("Use PNG or JPEG data.".into());}
+        let step=if let Some((&key,pic))=self.pictures.iter().find(|(_,p)|p.path==path) {
+            if key>>32!=sheet as u64 || kind(bytes)!=kind(&pic.bytes) {return Err("Picture type or sheet changed.".into());}
+            if pic.bytes.as_ref()==bytes {return Ok(0);}
+            let mut next=pic.clone();
+            next.bytes=Rc::from(bytes);
+            Step::Picture{key,previous:self.pictures.insert(key,next)}
+        } else {
+            let src=source.ok_or("No such picture.")?;
+            let original=crate::ods::unique_picture(src,sheet,path)?;
+            if kind(bytes)!=kind(&original) {return Err("Keep the original picture format.".into());}
+            if bytes==self.raster_edits.get(path).map_or(original.as_slice(),|b|b.as_ref()){return Ok(0);}
+            let previous=if bytes==original {self.raster_edits.remove(path)}
+                else {self.raster_edits.insert(path.to_string(),Rc::from(bytes))};
+            Step::Raster{path:path.to_string(),previous}
+        };
+        self.undo.push(step);
+        if self.undo.len()>MAX_UNDO_STEPS {self.undo.drop_oldest();}
+        self.redo.clear();
+        Ok(0)
+    }
+
     // A pane change is a view setting. Undoing the first edit restores the
     // document's original settings, including ordinary non-frozen splits.
     // Positions and sizes use hundredths of a millimetre, as in the native view.
@@ -6186,6 +6218,13 @@ impl Workbook {
                     None=>self.pictures.remove(&key),
                 };
                 (Step::Picture {key,previous:current},0)
+            }
+            Step::Raster {path,previous} => {
+                let current=match previous {
+                    Some(data)=>self.raster_edits.insert(path.clone(),data),
+                    None=>self.raster_edits.remove(&path),
+                };
+                (Step::Raster {path,previous:current},0)
             }
             Step::Frame { key,before } => {
                 let previous=match before {
