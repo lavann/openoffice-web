@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Keep formatted blank cells empty and ready for input in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
 | Calc | Keep coloured borders on individual cell edges when exchanging Excel files. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
 
 ### 2 January 2027 · Excel amounts and cell alignment

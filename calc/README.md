@@ -299,8 +299,13 @@ Excel copies keep font names, point sizes, bold, italic, single and double
 underlines, strikeout, RGB text colours
 and solid backgrounds on populated cells, including
 formulas and their values-only copies. Calc uses the saved base style.
-Conditional highlighting, theme colours, gradients and empty styled
-cells are outside this conversion. Keep the ODS for those details.
+Explicitly formatted empty cells stay empty. For example, a highlighted
+input box can be filled later without changing the count of non-empty
+cells. The export checks up to one million saved style positions and
+one million populated or newly formatted positions. Whole-row and
+whole-column default formatting of blanks, conditional highlighting,
+theme colours and gradients are outside this conversion. Keep the ODS
+for those details.
 The copy uses the first font family. The reader may substitute a font
 that is missing on the destination device.
 Accounting underlines and different formatting within one cell are omitted.

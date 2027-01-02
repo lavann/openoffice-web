@@ -6151,6 +6151,17 @@
     const data=new DataView(reply.bytes.buffer,reply.bytes.byteOffset,reply.bytes.byteLength);
     const names=new Map(), ids=new Map();
     const changes=info.sheets.map((_,index)=>info.lineOps.filter(op=>op[0]===index));
+    function indexFor(name) {
+      if(!names.has(name)){
+        const record=excelLook(display.catalog.resolve(name));
+        if(record!==null && !ids.has(record)){
+          ids.set(record,ids.size);
+          lines.push(record);
+        }
+        names.set(name,ids.get(record));
+      }
+      return names.get(name);
+    }
     // Visit occupied cells in column order. A large repeated style requires
     // a single definition and a run per contiguous group of rows.
     let run;
@@ -6172,15 +6183,7 @@
         }
       }
       if(!name) continue;
-      if(!names.has(name)){
-        const record=excelLook(display.catalog.resolve(name));
-        if(record!==null && !ids.has(record)){
-          ids.set(record,ids.size);
-          lines.push(record);
-        }
-        names.set(name,ids.get(record));
-      }
-      const id=names.get(name);
+      const id=indexFor(name);
       if(id===undefined)continue;
       if(run && run[1]===owner && run[2]===col && run[4]===row && run[5]===id){
         run[4]++;
@@ -6190,6 +6193,23 @@
       }
     }
     if(run) lines.push(run.join(','));
+    // Keep explicitly styled blanks from an opened file in rectangular
+    // runs. The engine skips occupied cells and current formatting edits.
+    for (const [owner,saved] of display.sheets.entries()) {
+      if(!changes[owner])continue;
+      for (const row of saved.rows || []) {
+        if(!row.cells.length)continue;
+        const y=mapSpan(row.start,row.end,true,changes[owner]);
+        if(!y)continue;
+        for(const cell of row.cells){
+          if(!cell.style)continue;
+          const id=indexFor(cell.style);
+          if(id===undefined)continue;
+          const x=mapSpan(cell.start,cell.end,false,changes[owner]);
+          if(x)lines.push(['Z',owner,...y,...x,id].join(','));
+        }
+      }
+    }
   }
   async function excelLayout(version) {
     const lines=[];

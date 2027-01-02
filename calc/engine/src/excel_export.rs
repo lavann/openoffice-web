@@ -164,6 +164,7 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
     if records.len()>16<<20 {return Err("Too many Excel layout records.".into());}
     let mut count=0u32;
     let mut cells=0usize;
+    let mut saved=0u64;
     let mut colours=std::collections::BTreeMap::new();
     let mut borders=std::collections::BTreeMap::new();
     let mut fonts=std::collections::BTreeMap::new();
@@ -244,6 +245,16 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
                     styles.fills.len() as u32+1
                 });
                 styles.looks.push(CellLooks{fill:index,..Default::default()});
+            }
+            ("Z",&[s,r,end,c,right,id]) if r<end && end<=1_048_576 && c<right && right<=1024 && (id as usize)<styles.looks.len()=>{
+                let target=sheets.get_mut(s as usize).ok_or("Invalid Excel style worksheet.")?;
+                saved+=u64::from(end-r)*u64::from(right-c);
+                if saved>1_000_000{return Err("Too many saved cell styles for an Excel copy.".into());}
+                for row in r..end {for col in c..right {
+                    if wb.cell(s as u16,row,col).is_none() && wb.style_origin(s as u16,row,col).is_none(){
+                        target.appearance.insert((row,col),id);
+                    }
+                }}
             }
             ("X",&[s,c,start,end,id]) if c<1024 && start<end && end<=1_048_576 && (id as usize)<styles.looks.len()=>{
                 let sheet=sheets.get_mut(s as usize).ok_or("Invalid Excel style worksheet.")?;
@@ -621,7 +632,10 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout,styles:&mut 
     out.push_str("<sheetData>");
     let mut cells=Vec::new();
     for (c,column) in sh.cols.iter().enumerate() {
-        for (&r,cell) in column.rows.iter().zip(&column.cells) {cells.push((r,c as u32,cell));}
+        for (&r,cell) in column.rows.iter().zip(&column.cells) {cells.push((r,c as u32,Some(cell)));}
+    }
+    for &(r,c) in layout.appearance.keys(){
+        if sh.get(r,c).is_none(){cells.push((r,c,None));}
     }
     cells.sort_unstable_by_key(|&(r,c,_)|(r,c));
     let mut rows=layout.rows.iter().flat_map(|&(start,end,height,hidden)|
@@ -637,6 +651,11 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout,styles:&mut 
             row_start(&mut out,r,props,false)?;
             last=Some(r);
         }
+        let Some(cell)=cell else{
+            let style=styles.index(0,layout.appearance.get(&(r,c)))?;
+            write!(out,r#"<c r="{}" s="{style}"/>"#,addr(r,c)).unwrap();
+            continue;
+        };
         let (fmt,body)=match cell {
             Cell::Num(_,fmt)=>(*fmt,None),
             Cell::Formula(id)=>{
@@ -823,6 +842,19 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_empty_styles_do_not_manufacture_cell_values(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"42").unwrap();
+        let bytes=with_layout(&wb,false,"F,1193046\nZ,0,0,2,0,2,0").unwrap();
+        let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+        assert_eq!(copy.cell_count(),1);
+        assert!(copy.cell(0,1,1).is_none());
+        assert_eq!(copy.imported_cell_styles.len(),3);
+        assert!(!copy.imported_cell_styles.contains_key(&0));
+        assert!(with_layout(&wb,false,"F,0\nZ,0,0,1048576,0,1024,0").is_err());
+    }
+
     #[test]
     fn excel_edges_reuse_a_border_and_preserve_colour(){
         let mut wb=Workbook::new();
