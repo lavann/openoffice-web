@@ -336,7 +336,18 @@
     rowMetricsDisplay = display;
     rowMetricsSheet = sheet;
     rowMetricsOps = signature;
-    let boundaries = [0, ...(display?.sheets[sheet]?.rowStyles || []).flatMap(run => [run.start, run.end])];
+    const boundaries=rowBoundaries(sheet,rowOps,visibility,outlines,heights,filter);
+    let offset = 0;
+    rowMetrics = boundaries.map((row, i) => {
+      const height=heightAt(row);
+      const segment = { row, height, offset };
+      offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
+      return segment;
+    });
+  }
+
+  function rowBoundaries(owner,rowOps,visibility,outlines,heights,filter) {
+    let boundaries = [0, ...(display?.sheets[owner]?.rowStyles || []).flatMap(run => [run.start, run.end])];
     for (const [, , at, count, insert] of rowOps) {
       boundaries = boundaries.map(row => row < at ? row : insert ? row + count : Math.max(at, row - count));
       boundaries.push(at);
@@ -353,14 +364,7 @@
         if (matches[index] !== matches[index - 1]) boundaries.push(start + index);
       }
     }
-    boundaries = [...new Set([0, ...boundaries])].filter(row => row < MAX_ROW).sort((a, b) => a - b);
-    let offset = 0;
-    rowMetrics = boundaries.map((row, i) => {
-      const height=heightAt(row);
-      const segment = { row, height, offset };
-      offset += ((boundaries[i + 1] ?? MAX_ROW) - row) * height;
-      return segment;
-    });
+    return [...new Set([0, ...boundaries])].filter(row => row < MAX_ROW).sort((a, b) => a - b);
   }
 
   let columnVisibility = new Map();
@@ -6111,6 +6115,18 @@
         const pixels=width>0?Math.max(1,Math.min(8192,Math.round(width))):0;
         lines.push(['C',owner,col,pixels,Number(hidden)].join(','));
       }
+      const {visibility,outlines,filter,heights,heightAt}=worksheetRows(owner,changes);
+      const starts=rowBoundaries(owner,changes.filter(op=>op[1]),visibility,outlines,heights,filter);
+      for (let i=0;i<starts.length;i++) {
+        const row=starts[i],end=starts[i+1]??MAX_ROW;
+        const base=originalIndex(row,true,true,changes);
+        const size=heights.get(row)??display?.rowHeightAt(owner,base,true);
+        const hidden=heightAt(row)===0;
+        if (size==null && !hidden) continue;
+        const h=size>0?Math.min(819200,Math.max(1,Math.round(size*100))):0;
+        lines.push(['R',owner,row,end,h,Number(hidden)].join(','));
+        if (lines.length>550000) throw new Error('Too many layout changes for an Excel copy. Keep the ODS file.');
+      }
     }
     return enc.encode(lines.join('\n'));
   }
@@ -6142,6 +6158,8 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       excelDialog.close();
       say('Downloaded Excel copy ' + link.download + '.');
+    } catch (error) {
+      if (version===documentVersion && excelDialog.open) $('excelStatus').textContent=error.message;
     } finally {
       button.disabled = false;
     }

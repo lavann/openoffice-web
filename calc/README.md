@@ -166,6 +166,15 @@ OpenOffice 4.1.17 showed a hidden first tab in the XLSX comparison,
 even with the second tab selected. It kept a later tab hidden and
 respected the first tab’s visibility in ODS. Choose ODS for that workflow.
 
+## Excel row layout
+
+Both Excel download modes preserve explicit row heights and hidden rows,
+including empty rows and rows on inactive worksheets. Rows hidden by
+filters or outlines become hidden rows in the copy. Use **Show rows** to
+reveal them. The filter and outline controls remain in the ODS original.
+Heights are capped at 409 points. The download supports up to two million
+explicitly sized or hidden rows across the workbook within the XML limits.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns
