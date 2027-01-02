@@ -6114,7 +6114,7 @@
       const page=sheetPageSetup(owner);
       if (page?.supported) {
         lines.push(['S',owner,['a4','letter','legal'].indexOf(page.paper),Number(page.landscape),
-          ...page.margins.map(n=>Math.round(n*10)),page.scale,Number(page.across)].join(','));
+          ...page.margins.map(n=>Math.round(n*10)),page.scale,Number(page.across),...page.fitAxes].join(','));
       }
       if (titles.columns) lines.push(['T',owner,0,...titles.columns].join(','));
       if (titles.rows) lines.push(['T',owner,1,...titles.rows].join(','));

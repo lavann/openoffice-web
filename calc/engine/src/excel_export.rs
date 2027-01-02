@@ -98,8 +98,13 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
-            ("S",&[s,paper,landscape,l,r,t,b,scale,across]) if landscape<=1 && across<=1 && (10..=400).contains(&scale)=>{
-                let page=crate::workbook::PageSetup{paper,landscape:landscape!=0,margins:[l,r,t,b],scale,fit_pages:0,fit_axes:[0,0],across:across!=0};
+            ("S",&[s,paper,landscape,l,r,t,b,scale,across,ref limits @ ..]) if landscape<=1 && across<=1 && (10..=400).contains(&scale)=>{
+                let fit_axes=match limits {
+                    []=>[0,0],
+                    &[x,y] if x<=1000 && y<=1000 && (x+y==0 || scale==100)=>[x,y],
+                    _=>return Err("Invalid page width or height limit.".into()),
+                };
+                let page=crate::workbook::PageSetup{paper,landscape:landscape!=0,margins:[l,r,t,b],scale,fit_pages:0,fit_axes,across:across!=0};
                 let (w,h)=page.size().ok_or("Unsupported paper size.")?;
                 if l.saturating_add(r)>=w || t.saturating_add(b)>=h{return Err("Margins leave no printable area.".into());}
                 sheets.get_mut(s as usize).ok_or("Invalid page worksheet.")?.paper=Some(page);
@@ -418,8 +423,13 @@ fn row_start(out:&mut String,row:u32,layout:Option<(u32,bool)>,empty:bool)->Resu
 fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<String,String>{
     let sh=&wb.sheets[sheet as usize];
     let mut out=format!(r#"<worksheet xmlns="{NS}">"#);
-    if let Some(colour)=sh.tab_color {
-        write!(out,r#"<sheetPr><tabColor rgb="FF{colour:06X}"/></sheetPr>"#).unwrap();
+    let setup=sh.layout_edit.or(layout.paper);
+    let fit=setup.is_some_and(|page|page.fit_axes!=[0,0]);
+    if sh.tab_color.is_some() || fit {
+        out.push_str("<sheetPr>");
+        if let Some(colour)=sh.tab_color {write!(out,r#"<tabColor rgb="FF{colour:06X}"/>"#).unwrap();}
+        if fit{out.push_str(r#"<pageSetUpPr fitToPage="1"/>"#);}
+        out.push_str("</sheetPr>");
     }
     let (down,across)=wb.pane_edits.get(&sheet).copied().unwrap_or((sh.frozen_rows,sh.frozen_columns));
     if down+across>0 {
@@ -516,13 +526,19 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         out.push_str("</mergeCells>");
     }
     out.push_str(&layout.rules);
-    if let Some(page)=sh.layout_edit.or(layout.paper) {
+    if let Some(page)=setup {
         let [l,r,t,b]=page.margins.map(|n|n as f64/254.);
         let paper=[9,1,5][page.paper as usize];
         let orientation=if page.landscape{"landscape"}else{"portrait"};
         let order=if page.across{"overThenDown"}else{"downThenOver"};
         write!(out,r#"<pageMargins left="{l:.6}" right="{r:.6}" top="{t:.6}" bottom="{b:.6}" header="0" footer="0"/>"#).unwrap();
-        write!(out,r#"<pageSetup paperSize="{paper}" orientation="{orientation}" pageOrder="{order}" scale="{}"/>"#,page.scale).unwrap();
+        write!(out,r#"<pageSetup paperSize="{paper}" orientation="{orientation}" pageOrder="{order}" "#).unwrap();
+        if fit {
+            let [wide,tall]=page.fit_axes;
+            write!(out,r#"fitToWidth="{wide}" fitToHeight="{tall}"/>"#).unwrap();
+        } else {
+            write!(out,r#"scale="{}"/>"#,page.scale).unwrap();
+        }
     }
     for (tag,rows,max) in [("rowBreaks",1,16383),("colBreaks",0,1048575)] {
         let breaks=&layout.breaks[rows];
@@ -621,6 +637,20 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_fit_limits_keep_automatic_axes_and_colour(){
+        let mut wb=Workbook::new();
+        wb.sheets[0].tab_color=Some(0x11abce);
+        for (x,y) in [(1,0),(0,2),(3,4),(0,0)]{
+            let bytes=with_layout(&wb,false,&format!("S,0,0,0,100,100,100,100,100,0,{x},{y}")).unwrap();
+            let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+            assert_eq!(copy.sheets[0].tab_color,Some(0x11abce));
+            assert_eq!(copy.sheets[0].layout_edit.unwrap().fit_axes,[x,y]);
+        }
+        assert!(with_layout(&wb,false,"S,0,0,0,0,0,0,0,80,0,0,1").is_err());
+        assert!(with_layout(&wb,false,"S,0,0,0,0,0,0,0,100,0,1001,0").is_err());
+    }
+
     #[test]
     fn excel_paper_settings_respect_sheet_margins_and_limits(){
         let mut wb=Workbook::new();

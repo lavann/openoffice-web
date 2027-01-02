@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Fit an Excel worksheet to a chosen number of pages wide or tall and leave the other axis automatic. | [Excel paper settings](calc/README.md#excel-paper-settings) |
 | Calc | Carry paper size, orientation, margins, print order and scale into an Excel copy. | [Excel paper settings](calc/README.md#excel-paper-settings) |
 
 ### 2 January 2027 · Excel print ranges and page breaks
