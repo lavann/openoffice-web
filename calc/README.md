@@ -255,6 +255,14 @@ in the original application. Calc declines conversion when it detects
 these restrictions, including a protected Excel sheet in a workbook
 with unlocked or formula-hiding cell styles.
 
+## Excel results
+
+When manual calculation has pending changes, choose **Update results**
+in the Excel dialog before downloading. This updates the workbook and
+keeps manual mode and your export choices in place. It applies to both
+formula copies and values-only copies, where the recipient cannot
+recalculate an old result. Cancel to keep working without recalculation.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

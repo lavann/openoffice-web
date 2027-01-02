@@ -1221,6 +1221,10 @@
     <p id="excelNoteHint">The Excel file includes the authors even if a reader hides them. OpenOffice 4.1.17 may display the notes without their authors.</p>
     <label><input type="checkbox" id="excelBands"> Include printed headers and footers from all sheets, including hidden sheets</label>
     <label><input type="checkbox" id="excelValues"> Values only — replace formulas with current results in the copy</label>
+    <div id="excelPending" hidden>
+      <p id="excelPendingHint">Some formulas need recalculation before download. Updating results keeps manual calculation on.</p>
+      <button type="button" id="excelUpdate" aria-describedby="excelPendingHint">Update results</button>
+    </div>
     <p id="excelStatus" role="status"></p>
     <footer><button id="excelCancel" type="button">Cancel</button>
       <button id="excelDownload" class="primary">Download .xlsx</button></footer>
