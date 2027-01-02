@@ -19,6 +19,12 @@ a separate .ods document, including the correct document type in the
 package and manifest. Use Template to export another .ots copy. There
 is no managed template library.
 
+To revise the template itself, choose **Edit template** and select
+an OTS file. **Save OTS** and **Save as** now write templates. The
+first save requests a file destination or downloads a new copy. Reload
+retains template mode. Ordinary **Open**, New and recovery use spreadsheet
+mode. Local recovery snapshots remain ODS workbooks.
+
 ## Close the current workbook
 
 Choose **File → Close**. **Keep open** is selected by default. If

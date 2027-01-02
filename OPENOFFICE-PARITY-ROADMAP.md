@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Choose workbook names for a what-if model, its inputs and the series to compare. | [What-if tables](calc/README.md#what-if-tables) |
-| Calc | Include sums, averages and other range calculations in a what-if model. | [What-if tables](calc/README.md#what-if-tables) |
-| Calc | Try assumptions in models that use intermediate calculations on the same sheet. | [What-if tables](calc/README.md#what-if-tables) |
+| Calc | Open an OTS for editing and save a revised template while ordinary Open still creates an ODS working copy. | [Edit templates](calc/README.md#create-and-use-a-spreadsheet-template) |
+
+### 2 January 2027 · What-if model calculations
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Choose workbook names for a what-if model, its inputs and the series to compare. | [#662](https://github.com/lavann/openoffice-web/pull/662) |
+| Calc | Include sums, averages and other range calculations in a what-if model. | [#661](https://github.com/lavann/openoffice-web/pull/661) |
+| Calc | Try assumptions in models that use intermediate calculations on the same sheet. | [#660](https://github.com/lavann/openoffice-web/pull/660) |
 
 ### 2 January 2027 · Links within a workbook
 
