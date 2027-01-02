@@ -5262,6 +5262,41 @@ fn only_explicitly_unlocked_sheet_inputs_accept_edits() {
 }
 
 #[test]
+fn matching_decisions_are_atomic_even_if_one_target_has_an_unrecorded_edit() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T03:00:00";
+    set(&mut wb,"A1","1");
+    set(&mut wb,"B1","2");
+    set(&mut wb,"C1","=A1+B1");
+    wb.record_value(0,0,0,"4","Reviewer",stamp).unwrap();
+    wb.record_value(0,0,0,"8","Reviewer",stamp).unwrap();
+    wb.record_value(0,0,1,"6","Reviewer",stamp).unwrap();
+    assert!(wb.review_edits(&[1,1],false).is_err());
+    assert!(wb.review_edits(&[1,0],false).is_err());
+    assert!(wb.review_edits(&[1,20],false).is_err());
+    set(&mut wb,"B1","12");
+    assert!(wb.review_edits(&[1,2],false).is_err());
+    assert_eq!(show(&wb,"C1"),"20");
+    wb.undo().unwrap();
+    wb.review_edits(&[1,2],false).unwrap();
+    assert_eq!(show(&wb,"C1"),"6");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"14");
+    wb.redo().unwrap();
+    assert_eq!(show(&wb,"C1"),"6");
+    wb.review_edit(0,false).unwrap();
+    assert_eq!(show(&wb,"C1"),"3");
+    wb.undo().unwrap();
+    wb.undo().unwrap();
+    wb.review_edits(&[1,2],true).unwrap();
+    assert!(wb.review_edit(0,false).is_err());
+    assert_eq!(show(&wb,"C1"),"14");
+    wb.undo().unwrap();
+    wb.review_edits(&[1,2],false).unwrap();
+    assert_eq!(show(&wb,"C1"),"6");
+}
+
+#[test]
 fn review_comments_follow_their_own_record_and_survive_decisions() {
     let mut wb=Workbook::new();
     set(&mut wb,"A1","4");

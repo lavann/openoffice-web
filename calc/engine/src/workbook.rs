@@ -2076,6 +2076,10 @@ impl Workbook {
     }
 
     pub fn review_edit(&mut self, index: usize, accept: bool) -> Result<usize,String> {
+        self.review_edits(&[index],accept)
+    }
+
+    fn check_review_target(&self, index:usize)->Result<(),String> {
         let record = self.tracked_edits.get(index).ok_or("No such pending change.")?;
         let (sheet,row,col) = (record.sheet,record.row,record.col);
         self.check_editable(sheet,row,col)?;
@@ -2084,18 +2088,36 @@ impl Workbook {
             || self.input_text(sheet,row,col) != record.original {
             return Err("The cell has already changed. Undo later edits before reviewing it.".into());
         }
-        let previous = record.previous.clone();
-        if !accept {
-            self.record(sheet,row,col);
-            self.store(sheet,row,col,previous);
-            self.pending.push((sheet,row,col));
+        Ok(())
+    }
+
+    pub fn review_edits(&mut self, indices:&[usize], accept:bool)->Result<usize,String>{
+        if indices.is_empty() || indices.len()>self.tracked_edits.len() {
+            return Err("Select pending changes to review.".into());
+        }
+        // Resolve the complete selection before mutating anything. Rejecting
+        // a step may expose an older change that was not in the selection.
+        let mut seen=std::collections::HashSet::new();
+        for &index in indices {
+            self.check_review_target(index)?;
+            if !seen.insert(index) {return Err("A pending change was selected twice.".into());}
         }
         let mut decisions = Vec::new();
-        let mut cursor = Some(index);
-        while let Some(i) = cursor {
-            let item = &mut self.tracked_edits[i];
-            decisions.push((i, item.accepted.replace(accept)));
-            cursor = if accept { item.preceding } else { None };
+        for &index in indices {
+            if !accept {
+                let record=&self.tracked_edits[index];
+                let (sheet,row,col)=(record.sheet,record.row,record.col);
+                let previous=record.previous.clone();
+                self.record(sheet,row,col);
+                self.store(sheet,row,col,previous);
+                self.pending.push((sheet,row,col));
+            }
+            let mut cursor = Some(index);
+            while let Some(i) = cursor {
+                let item = &mut self.tracked_edits[i];
+                decisions.push((i, item.accepted.replace(accept)));
+                cursor = if accept { item.preceding } else { None };
+            }
         }
         let changes = std::mem::take(&mut self.current);
         self.undo.push(Step::Review {decisions, changes});
