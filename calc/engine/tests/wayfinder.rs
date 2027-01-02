@@ -5111,6 +5111,31 @@ fn worksheet_lines_need_length_and_export_ordered_endpoints() {
 }
 
 #[test]
+fn removing_a_named_shape_preserves_the_move_underneath_and_revives_on_undo() {
+    let make=|attrs:&str|{
+        let xml=sheet_xml(&format!(r##"<table:shapes><draw:rect draw:name="Safe" {attrs} svg:x="1mm" svg:y="1mm" svg:width="10mm" svg:height="10mm"><svg:title>First</svg:title></draw:rect><draw:ellipse draw:name="Other" svg:x="12mm" svg:y="1mm" svg:width="10mm" svg:height="12mm"/></table:shapes><table:table-row><table:table-cell/></table:table-row>"##));
+        ods::Original{package:package(&xml),sheets:1}
+    };
+    let original=make("");
+    let mut wb=ods::load(&original.package).unwrap().wb;
+    assert!(wb.remove_page_shape(0,0,"Safe",Some(&make("draw:id=\"ref1\""))).is_err());
+    assert!(wb.remove_page_shape(0,0,"Safe",Some(&make("draw:protected=\"true\""))).is_err());
+    let xml=|book:&mut Workbook|{
+        let file=ods::save_patched(book,&original).unwrap();
+        String::from_utf8(zip::Zip::open(&file).unwrap().read("content.xml",200000).unwrap().unwrap()).unwrap()
+    };
+    wb.move_page_shape(0,"Safe",[200,300,500,700],&original).unwrap();
+    wb.remove_page_shape(0,0,"Safe",Some(&original)).unwrap();
+    let saved=xml(&mut wb);
+    assert!(saved.contains("Other") && !saved.contains("<draw:rect") && !saved.contains("First"));
+    assert!(wb.move_page_shape(0,"Safe",[200,300,500,700],&original).is_err());
+    wb.undo().unwrap();
+    assert!(xml(&mut wb).contains("svg:height=\"7mm\""));
+    wb.redo().unwrap();
+    assert_eq!(saved,xml(&mut wb));
+}
+
+#[test]
 fn saved_shape_geometry_requires_a_unique_unprotected_target_and_preserves_children() {
     let make=|extra:&str,repeat:bool|{
         let frame=format!(r##"<draw:rect draw:name="Area" {extra} svg:x="1mm" svg:y="1mm" svg:width="10mm" svg:height="10mm"><svg:title>Keep this</svg:title><text:p>Original text</text:p></draw:rect>"##);

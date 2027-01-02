@@ -1483,6 +1483,10 @@ pub(crate) struct ChartChanges {
     pub value_scale: Option<ChartScale>,
 }
 
+/// An area of zero width and height is never a valid saved shape move.
+/// Keep removal in the same undo slot so a previous move can be restored.
+pub(crate) const REMOVED_SHAPE:[u32;4]=[0;4];
+
 #[derive(Clone,PartialEq)]
 pub struct PageShape {
     pub sheet:u16,
@@ -5709,6 +5713,28 @@ impl Workbook {
         Ok(0)
     }
 
+    pub fn remove_page_shape(&mut self,sheet:u16,id:u32,name:&str,source:Option<&crate::ods::Original>)->Result<usize,String>{
+        self.check_editable(sheet,0,0)?;
+        let step=if id>0 {
+            let shape=self.page_shapes.get(&id).ok_or("Drawing no longer available.")?;
+            if shape.sheet!=sheet || !name.is_empty(){return Err("Choose a drawing on this sheet.".into());}
+            Step::PageShape{id,before:self.page_shapes.remove(&id)}
+        } else {
+            let key=(sheet,name.to_owned());
+            if name.is_empty() || self.shape_positions.get(&key)==Some(&REMOVED_SHAPE){
+                return Err("Choose a named drawing that is still on this sheet.".into());
+            }
+            let original=source.ok_or("No original drawing.")?;
+            crate::ods::check_shape_position(original,key.clone(),REMOVED_SHAPE)?;
+            let before=self.shape_positions.insert(key.clone(),REMOVED_SHAPE);
+            Step::ShapePosition{key,before}
+        };
+        self.undo.push(step);
+        if self.undo.len()>MAX_UNDO_STEPS{self.undo.drop_oldest();}
+        self.redo.clear();
+        Ok(0)
+    }
+
     pub fn move_page_shape(&mut self,sheet:u16,name:&str,geometry:[u32;4],source:&crate::ods::Original)->Result<usize,String>{
         self.check_editable(sheet,0,0)?;
         let [x,y,w,h]=geometry;
@@ -5717,6 +5743,7 @@ impl Workbook {
             return Err("Check the drawing name, dimensions and position.".into());
         }
         let key=(sheet,name.to_owned());
+        if self.shape_positions.get(&key)==Some(&REMOVED_SHAPE){return Err("The drawing was removed.".into());}
         if self.shape_positions.get(&key)==Some(&geometry){return Ok(0);}
         crate::ods::check_shape_position(source,key.clone(),geometry)?;
         let before=self.shape_positions.insert(key.clone(),geometry);

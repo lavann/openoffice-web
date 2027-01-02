@@ -10968,7 +10968,10 @@
   const shapeColour=n=>'#'+n.toString(16).padStart(6,'0');
   function worksheetShapes(owner=sheet) {
     const positions=new Map((info.shapePositions || []).filter(([i])=>i===owner).map(([,name,rect])=>[name,rect]));
-    const stored=(display?.sheets[owner]?.shapes || []).map(item=>{
+    const stored=(display?.sheets[owner]?.shapes || []).filter(item=>{
+      const rect=positions.get(item.name);
+      return !rect || rect[2]>0 || rect[3]>0;
+    }).map(item=>{
       const values=positions.get(item.name);
       return values ? {...item,geometry:values.map(n=>n*mmToPixel/100)} : item;
     });
@@ -11040,7 +11043,7 @@
       for (const control of ['shapeKind','shapeTitle','shapeFill','shapeStroke','shapeWeight']) $(control).disabled=!!savedName;
       $('shapeHeading').textContent=savedName?'Move or resize a drawing':id?'Edit a shape':'Draw a shape';
       submit.textContent=(id || savedName)?'Apply changes':'Insert shape';
-      $('shapeCopy').disabled=!id && !savedName;
+      $('removeShape').disabled=$('shapeCopy').disabled=!id && !savedName;
       $('shapeContext').textContent=savedName?'The original title and style will stay in place. Use as template to create a separate drawing.':
         copy?'New copy at the current cell. The original stays in place.':'';
       if (copy) atCell();
@@ -11061,6 +11064,24 @@
     }
     choice.onchange=choose;
     $('shapeCopy').onclick=()=>{choice.value='';target(0,true);};
+    $('removeShape').onclick=async()=>{
+      if ((!savedName && !editingId) || readOnlyFile || !dialog.open) return;
+      const confirm=$('removeDrawingDialog'),id=editingId,name=savedName;
+      $('removeDrawingText').textContent=info.sheets[owner].name+' · '+choice.selectedOptions[0].text;
+      confirm.returnValue='cancel';
+      const remove=await new Promise(resolve=>{
+        confirm.onclose=()=>resolve(confirm.returnValue==='remove');
+        confirm.showModal();
+      });
+      if (!remove || !dialog.open || version!==documentVersion || sheet!==owner ||
+          editingId!==id || savedName!==name || readOnlyFile) return;
+      const result=await send('wb_remove_shape',enc.encode(name),owner,id);
+      if (result.result<0) {issues.textContent=result.text;return;}
+      if (version!==documentVersion || sheet!==owner) return;
+      await refresh();
+      if (dialog.open) dialog.close();
+      say('Removed drawing.');
+    };
     function show() {
       issues.textContent='';
       const context=preview.getContext('2d');
@@ -11089,7 +11110,7 @@
     dialog.onclose=()=>{
       if (dialog.open) return;
       form.oninput=form.onsubmit=null;
-      choice.onchange=$('shapeCopy').onclick=null;
+      choice.onchange=$('shapeCopy').onclick=$('removeShape').onclick=null;
       $('shapeAlign').onclick=null;
       if (version===documentVersion && !editing && [document.body,$('insertShape')].includes(document.activeElement)) scroller.focus();
     };

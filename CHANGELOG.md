@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Remove drawings](calc/README.md#remove-a-drawing) with a confirmation showing the selected object.
 - [Find worksheet drawings](calc/README.md#find-drawings) by title or type in Navigator.
 - [Mirror pictures](calc/README.md#mirror-a-picture) on either axis with a before-and-after preview.
 - [Straight worksheet lines](calc/README.md#straight-lines) with a chosen direction, colour and weight.

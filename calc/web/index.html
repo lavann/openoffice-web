@@ -1407,6 +1407,7 @@
     <div id="shapePicker" hidden>
       <label>Drawing on this sheet <select id="shapeChoice"></select></label>
       <button type="button" id="shapeCopy">Use as template</button>
+      <button type="button" id="removeShape" aria-haspopup="dialog">Remove…</button>
     </div>
     <p id="shapeContext" role="status" aria-live="polite"></p>
     <div class="shapeOptions">
@@ -1445,6 +1446,15 @@
     <p id="shapeIssue" role="alert" class="form-error"></p>
     <footer><button type="button" id="shapeCancel">Cancel</button>
       <button type="submit" id="shapeApply" class="primary">Insert shape</button></footer>
+  </form>
+</dialog>
+<dialog class="author" id="removeDrawingDialog" aria-labelledby="removeDrawingTitle">
+  <form method="dialog">
+    <h2 id="removeDrawingTitle">Remove drawing?</h2>
+    <p id="removeDrawingText"></p>
+    <p>Cell contents will stay in place. Undo restores the drawing.</p>
+    <footer><button value="cancel" id="removeDrawingCancel" autofocus>Cancel</button>
+      <button value="remove" id="removeDrawingApply">Remove drawing</button></footer>
   </form>
 </dialog>
 <dialog class="author" id="filterPictureDialog" aria-labelledby="filterPictureHeading">

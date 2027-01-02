@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Remove a drawing with confirmation and restore it with Undo. | [Remove a drawing](calc/README.md#remove-a-drawing) |
 | Calc | Search for worksheet drawings in Navigator and jump to the cell under a drawing’s upper left corner. | [Find drawings](calc/README.md#find-drawings) |
 | Calc | Flip a picture horizontally or vertically with a preview and undo. | [Mirror a picture](calc/README.md#mirror-a-picture) |
 | Calc | Draw straight horizontal, vertical or diagonal worksheet lines with a chosen stroke. | [Straight lines](calc/README.md#straight-lines) |

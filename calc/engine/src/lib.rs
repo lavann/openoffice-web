@@ -3956,6 +3956,17 @@ fn insert_picture_data(sheet:u32,row:u32,col:u32,width:u32,height:u32,data:&[u8]
 }
 
 /// # Safety
+/// The input is empty for new shapes and a UTF-8 name for saved shapes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_remove_shape(sheet:u32,id:u32,ptr:*const u8,len:usize)->i32 {
+    count_or_error(ORIGINAL.with(|slot|{
+        let sheet=u16::try_from(sheet).map_err(|_|"Invalid worksheet.")?;
+        let name=if len==0 {""} else {input(ptr,len)};
+        WB.with(|book|book.borrow_mut().remove_page_shape(sheet,id,name,slot.borrow().as_ref()))
+    }))
+}
+
+/// # Safety
 /// The input holds the UTF-8 name of an existing page shape.
 #[no_mangle]
 pub unsafe extern "C" fn wb_move_page_shape(sheet:u32,x:u32,y:u32,w:u32,h:u32,ptr:*const u8,len:usize)->i32 {
