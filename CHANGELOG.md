@@ -11,6 +11,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 - [Editable ranges](calc/README.md#inputs-on-protected-sheets) can be searched and opened from the Inputs dialog.
 - [Mark inputs](calc/README.md#inputs-on-protected-sheets) outlines editable cells on a protected worksheet.
+- [Protected Excel copies](calc/README.md#excel-sheet-protection) preserve the separate editable input cells.
 - [Excel input cells](calc/README.md#excel-sheet-protection) remain editable on protected sheets after opening and saving as ODS.
 - [Formatted values](calc/README.md#formatted-values) appear in Cell details and the accessible grid description.
 - [Cancel a transfer](calc/README.md#cancel-a-transfer) ends a pending cut or copy with Escape or a button.

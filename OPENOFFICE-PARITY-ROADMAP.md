@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Find an editable range on a protected sheet and jump to its first visible input. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
-| Calc | Highlight editable inputs on a protected worksheet without changing the printed form. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
-| Calc | Edit explicitly unlocked cells in a protected Excel worksheet and keep the protection when saving ODS. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
+| Calc | Send a protected Excel form with editable input cells and locked formulas. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
+
+### 2 January 2027 · Input cells on protected sheets
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Find an editable range on a protected sheet and jump to its first visible input. | [#672](https://github.com/lavann/openoffice-web/pull/672) |
+| Calc | Highlight editable inputs on a protected worksheet without changing the printed form. | [#671](https://github.com/lavann/openoffice-web/pull/671) |
+| Calc | Edit explicitly unlocked cells in a protected Excel worksheet and keep the protection when saving ODS. | [#670](https://github.com/lavann/openoffice-web/pull/670) |
 
 ### 2 January 2027 · Formatted values and calculation compatibility
 

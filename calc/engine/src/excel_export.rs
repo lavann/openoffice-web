@@ -83,8 +83,9 @@ struct Layout {
     rows:Vec<(u32,u32,u32,bool)>,
 }
 
-#[derive(Default)]
+#[derive(Default,Clone)]
 struct CellLooks {
+    unlocked:bool,
     border:u32,
     number:Option<u32>,
     alignment:Option<[u32;4]>,
@@ -113,6 +114,7 @@ impl ExcelStyles {
         let number=item.number.unwrap_or([0,14,21,22,10][base]);
         write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1" fontId="{}" applyFont="1""#,item.fill,item.font).unwrap();
         if item.border>0 {write!(self.xml,r#" borderId="{}" applyBorder="1""#,item.border).unwrap();}
+        if item.unlocked{self.xml.push_str(r#" applyProtection="1""#);}
         if let Some([x,y,flags,degrees])=item.alignment {
             self.xml.push_str(r#" applyAlignment="1"><alignment"#);
             if x!=0 {write!(self.xml,r#" horizontal="{}""#,["general","left","center","right","justify"][x as usize]).unwrap();}
@@ -120,8 +122,11 @@ impl ExcelStyles {
             if flags&1!=0 {self.xml.push_str(r#" wrapText="1""#);}
             if flags&2!=0 {self.xml.push_str(r#" shrinkToFit="1""#);}
             if degrees!=0 {write!(self.xml,r#" textRotation="{degrees}""#).unwrap();}
-            self.xml.push_str("/></xf>");
-        } else {self.xml.push_str("/>");}
+            self.xml.push_str("/>");
+        }else if item.unlocked {self.xml.push('>');}
+        if item.unlocked{self.xml.push_str(r#"<protection locked="0" hidden="0"/>"#);}
+        if item.unlocked || item.alignment.is_some(){self.xml.push_str("</xf>");}
+        else{self.xml.push_str("/>");}
         self.formats.insert((base,id),index);
         Ok(index)
     }
@@ -779,11 +784,34 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
     let mut book=format!(r#"<workbook xmlns="{NS}" xmlns:r="{REL}">"#);
     if wb.structure_protected {book.push_str(r#"<workbookProtection lockStructure="1"/>"#);}
     write!(book,r#"<bookViews><workbookView activeTab="{active}"/></bookViews><sheets>"#).unwrap();
+    let mut editable_styles=std::collections::BTreeMap::new();
+    let mut input_count=0u64;
     let mut total=0;
     for (i,sh) in wb.sheets.iter().enumerate(){
-        if sh.scenario.is_some() || sh.protection_fixed || sh.protection_key.is_some() ||
-            (sh.protected && (!sh.input_areas().is_empty() || !sh.unlocked.is_empty())) {
-            return Err("Keep password-bound sheets, editable exceptions and saved scenarios in ODS.".into());
+        if sh.scenario.is_some() || sh.protection_fixed || sh.protection_key.is_some() {
+            return Err("Keep password-bound sheets and saved scenarios in ODS.".into());
+        }
+        // Only project the active input areas. A shared source style must
+        // never unlock other cells that happen to have the same appearance.
+        if sh.protected {
+            for area in sh.input_areas() {
+                if area.sheet as usize!=i || area.r1>area.r2 || area.c1>area.c2 ||
+                    area.r2>=formula::MAX_ROW || area.c2>=formula::MAX_COL {
+                    return Err("Invalid editable area in this sheet.".into());
+                }
+                input_count+=u64::from(area.r2-area.r1+1)*u64::from(area.c2-area.c1+1);
+                if input_count>100_000{return Err("Export up to 100,000 editable inputs per workbook.".into());}
+                for r in area.r1..=area.r2 {for c in area.c1..=area.c2{
+                    let original=layout[i].appearance.get(&(r,c)).copied();
+                    let id=*editable_styles.entry(original).or_insert_with(||{
+                        let mut item=original.map(|n|styles.looks[n as usize].clone()).unwrap_or_default();
+                        item.unlocked=true;
+                        styles.looks.push(item);
+                        (styles.looks.len()-1) as u32
+                    });
+                    layout[i].appearance.insert((r,c),id);
+                }}
+            }
         }
         if sh.name.encode_utf16().count()>31 || sh.name.contains(['[',']',':','*','?','/','\\']) || sh.name.starts_with('\'') || sh.name.ends_with('\'') {
             return Err("Use sheet names valid in Excel, up to 31 characters.".into());
@@ -995,10 +1023,32 @@ mod tests {
         back.set_sheet_protection(0,false).unwrap();
         back.set_input(0,0,0,"12").unwrap();
         wb.sheets[0].unlocked.push(crate::workbook::Area{sheet:0,r1:0,r2:0,c1:0,c2:0});
-        assert!(export(&wb,false).is_err());
+        let mut inputs=crate::xlsx::load(&export(&wb,false).unwrap()).unwrap().0.wb;
+        inputs.set_input(0,0,0,"12").unwrap();
+        assert!(inputs.set_input(0,0,1,"13").is_err());
         wb.sheets[0].unlocked.clear();
         wb.sheets[0].protection_fixed=true;
         assert!(export(&wb,true).is_err());
+    }
+
+    #[test]
+    fn input_exceptions_do_not_unlock_other_cells_with_the_same_style(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"5").unwrap();
+        wb.set_input(0,1,0,"=A1*4").unwrap();
+        wb.sheets[0].unlocked.push(crate::workbook::Area{sheet:0,r1:0,r2:0,c1:0,c2:1});
+        wb.set_sheet_protection(0,true).unwrap();
+        for flat in [true,false]{
+            let bytes=with_layout(&wb,flat,"F,1193046\nX,0,0,0,2,0").unwrap();
+            let mut copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+            assert_eq!(copy.sheets[0].input_areas().len(),1);
+            copy.set_input(0,0,0,"6").unwrap();
+            copy.set_input(0,0,1,"3").unwrap();
+            assert!(copy.set_input(0,1,0,"1").is_err());
+            assert!(copy.set_input(0,0,2,"2").is_err());
+        }
+        wb.sheets[0].unlocked[0].r2=100_000;
+        assert!(export(&wb,false).is_err());
     }
 
     #[test]

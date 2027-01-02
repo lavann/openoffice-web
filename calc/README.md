@@ -269,8 +269,10 @@ accidental edits. Other sheets stay editable. Excel and ODS copies keep
 this setting. Anyone who can open the file can remove this simple lock.
 On import, explicitly unlocked Excel input cells remain editable on an
 otherwise protected sheet. Tab moves between inputs, including formatted
-blanks. Save the working copy as ODS to keep those permissions. Excel
-export of protected input areas is not yet supported.
+blanks. Saving as ODS and downloading an Excel copy both preserve
+the input areas of a protected worksheet. An Excel copy can contain
+up to 100,000 such cells across the workbook. Protection is a guard
+against accidental changes. It does not encrypt or conceal content.
 
 Keep password-bound protection, formula-hiding styles, inherited row
 and column permissions and special range permissions in the original
