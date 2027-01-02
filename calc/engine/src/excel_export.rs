@@ -70,6 +70,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 
 #[derive(Default)]
 struct Layout {
+    appearance:std::collections::BTreeMap<(u32,u32),u32>,
     bands:[String;6],
     paper:Option<crate::workbook::PageSetup>,
     print:Vec<[u32;4]>,
@@ -82,7 +83,45 @@ struct Layout {
     rows:Vec<(u32,u32,u32,bool)>,
 }
 
-fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
+#[derive(Default)]
+struct CellLooks {
+    fill:u32,
+}
+
+#[derive(Default)]
+struct ExcelStyles {
+    looks:Vec<CellLooks>,
+    fills:Vec<u32>,
+    formats:std::collections::BTreeMap<(usize,u32),usize>,
+    xml:String,
+}
+
+impl ExcelStyles {
+    fn index(&mut self,base:usize,id:Option<&u32>)->Result<usize,String>{
+        let Some(&id)=id else{return Ok(base)};
+        if let Some(&index)=self.formats.get(&(base,id)){return Ok(index);}
+        let item=self.looks.get(id as usize).ok_or("Unknown Excel style.")?;
+        let index=self.formats.len()+5;
+        if index>=64000{return Err("Too many different Excel cell formats.".into());}
+        let number=[0,14,21,22,10][base];
+        write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1"/>"#,item.fill).unwrap();
+        self.formats.insert((base,id),index);
+        Ok(index)
+    }
+
+    fn document(&self)->String{
+        let mut fills=String::new();
+        for colour in &self.fills {
+            write!(fills,r#"<fill><patternFill patternType="solid"><fgColor rgb="FF{colour:06X}"/><bgColor indexed="64"/></patternFill></fill>"#).unwrap();
+        }
+        let fill_count=self.fills.len()+2;
+        let xf_count=self.formats.len()+5;
+        let xfs=&self.xml;
+        format!(r#"<styleSheet xmlns="{NS}"><fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/>{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#)
+    }
+}
+
+fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout>,String>{
     let mut sheets:Vec<Layout>=wb.sheets.iter().map(|_|Layout::default()).collect();
     for (&(s,c),&pixels) in &wb.widths {
         if let Some(sh)=sheets.get_mut(s as usize) {sh.columns.insert(c,(pixels,false));}
@@ -95,6 +134,8 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
     }
     if records.len()>16<<20 {return Err("Too many Excel layout records.".into());}
     let mut count=0u32;
+    let mut cells=0usize;
+    let mut colours=std::collections::BTreeMap::new();
     for line in records.lines() {
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
         if kind=="H" {
@@ -109,6 +150,19 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         }
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("F",&[fill]) if fill<=0xffffff && styles.looks.len()<64000=>{
+                let index=*colours.entry(fill).or_insert_with(||{
+                    styles.fills.push(fill);
+                    styles.fills.len() as u32+1
+                });
+                styles.looks.push(CellLooks{fill:index});
+            }
+            ("X",&[s,c,start,end,id]) if c<1024 && start<end && end<=1_048_576 && (id as usize)<styles.looks.len()=>{
+                let sheet=sheets.get_mut(s as usize).ok_or("Invalid Excel style worksheet.")?;
+                cells+=(end-start) as usize;
+                if cells>1_000_000{return Err("Too many styled Excel cells.".into());}
+                for row in start..end{sheet.appearance.insert((row,c),id);}
+            }
             ("S",&[s,paper,landscape,l,r,t,b,scale,across,ref limits @ ..]) if landscape<=1 && across<=1 && (10..=400).contains(&scale)=>{
                 let fit_axes=match limits {
                     []=>[0,0],
@@ -444,7 +498,7 @@ fn printed_line(fields:&[String])->Result<String,String>{
     Ok(esc(&line))
 }
 
-fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<String,String>{
+fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout,styles:&mut ExcelStyles)->Result<String,String>{
     let sh=&wb.sheets[sheet as usize];
     let mut out=format!(r#"<worksheet xmlns="{NS}">"#);
     let setup=sh.layout_edit.or(layout.paper);
@@ -509,6 +563,7 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
             _=>(Fmt::General,None),
         };
         let style=match fmt {Fmt::Date=>1,Fmt::Time=>2,Fmt::DateTime=>3,Fmt::Percent=>4,_=>0};
+        let style=styles.index(style,layout.appearance.get(&(r,c)))?;
         let value=wb.cell_value(cell);
         let kind=match &value {
             Value::Text(_) if body.is_some()=>"str",Value::Text(_)=>"inlineStr",
@@ -601,7 +656,8 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
     let include_notes=records.starts_with("N\n");
     let records=records.strip_prefix("N\n").unwrap_or(records);
     let include_validation=records.starts_with("V\n");
-    let mut layout=layouts(wb,records.strip_prefix("V\n").unwrap_or(records))?;
+    let mut styles=ExcelStyles::default();
+    let mut layout=layouts(wb,records.strip_prefix("V\n").unwrap_or(records),&mut styles)?;
     if include_validation{
         for (i,sh) in layout.iter_mut().enumerate(){sh.rules=validation_export(wb,i as u16)?;}
     }
@@ -627,7 +683,7 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
         }
         let n=i+1;
         let path=format!("worksheets/sheet{n}.xml");
-        let body=worksheet(wb,i as u16,values_only,&layout[i])?;
+        let body=worksheet(wb,i as u16,values_only,&layout[i],&mut styles)?;
         if !layout[i].notes.is_empty(){note_parts(n,&layout[i],&mut types,&mut files);}
         total+=body.len();
         if total>160*1024*1024 {return Err("This workbook is too large for an Excel copy.".into());}
@@ -670,7 +726,7 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
     book.push_str("<calcPr calcId=\"0\" fullCalcOnLoad=\"1\"/></workbook>");
     links.push_str("</Relationships>");
     types.push_str("</Types>");
-    let styles=format!(r#"<styleSheet xmlns="{NS}"><fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#);
+    let styles=styles.document();
     files.extend([("[Content_Types].xml".into(),types),("_rels/.rels".into(),root),
         ("xl/workbook.xml".into(),book),("xl/_rels/workbook.xml.rels".into(),links),("xl/styles.xml".into(),styles)]);
     Ok(zip::write(&files.iter().map(|(path,data)|(path.as_str(),data.as_bytes(),false)).collect::<Vec<_>>()))
@@ -679,6 +735,24 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_solid_backgrounds_share_styles_and_keep_formulas(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"21").unwrap();
+        wb.set_input(0,1,0,"=A1*2").unwrap();
+        for flat in [false,true] {
+            let bytes=with_layout(&wb,flat,"F,1193046\nX,0,0,0,2,0").unwrap();
+            let copy=crate::xlsx::load(&bytes).unwrap().0.wb;
+            let ids=&copy.imported_cell_styles;
+            assert_eq!(ids.len(),2);
+            assert_eq!(ids[&0],ids[&1]);
+            let look=copy.imported_appearances[ids[&0]].as_ref().unwrap();
+            assert_eq!(look.background.as_deref(),Some("#123456"));
+        }
+        assert!(with_layout(&wb,false,"X,0,0,0,1,0").is_err());
+        assert!(with_layout(&wb,false,"F,16777216").is_err());
+    }
+
     #[test]
     fn pending_calculations_cannot_be_frozen_in_an_excel_copy(){
         let mut wb=Workbook::new();

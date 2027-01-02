@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel cell formatting](calc/README.md#excel-cell-formatting) keeps solid cell backgrounds.
 - [Excel export choices](calc/README.md#excel-export-choices) separate optional content from values-only downloads.
 - [Excel sheet protection](calc/README.md#excel-sheet-protection) retains passwordless locks on whole worksheets.
 - [Excel structure protection](calc/README.md#excel-structure-protection) keeps passwordless tab protection across file types.

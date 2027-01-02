@@ -23,7 +23,7 @@ async function createEngine(binary) {
       result = wasm[name](...args);
     }
     if ((name === 'wb_picture' || name === 'wb_save' || name === 'wb_template_copy' || name === 'wb_compatible_copy' || name === 'wb_xlsx' || name === 'wb_layout_xlsx' || name === 'wb_export_table' || name === 'wb_export_pivot' || name === 'wb_export_chart') && result) return { result, bytes: bytes().slice(), revision:wasm.wb_revision() };
-    if (name === 'wb_version_part' || name === 'wb_current_copy' ||
+    if (name === 'wb_excel_style_cells' || name === 'wb_version_part' || name === 'wb_current_copy' ||
         name === 'wb_versioned_copy' || name === 'wb_exclude_version')
       return result ? { result, bytes: bytes().slice() } : { result, text: text() };
     if ((name === 'wb_display_xml' || name === 'wb_chart_xml') && !result) return { result, text: '' };
