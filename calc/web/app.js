@@ -5518,6 +5518,7 @@
   let templateName='';
   function templateMode(name='') {
     templateName=name;
+    $('templateWorkbook').hidden=!name;
     $('save').textContent=name?'Save OTS':'Save';
     $('saveAs').title=name?'Save as a new OTS template (Ctrl+Shift+S)':'Save as a new ODS file (Ctrl+Shift+S)';
   }
@@ -6370,6 +6371,28 @@
     } finally {
       button.disabled = false;
     }
+  };
+
+  $('templateWorkbook').onclick=async()=>{
+    const version=documentVersion,button=$('templateWorkbook');
+    if(button.disabled || !templateName || readOnlyFile)return;
+    await formatQueue;
+    if(version!==documentVersion)return;
+    await finishEdit();
+    if(editing || version!==documentVersion || !templateName || button.disabled)return;
+    button.disabled=true;
+    try{
+      const {result,text,bytes}=await call('wb_save');
+      if(version!==documentVersion)return;
+      if(!result)return say('Workbook not created. '+text,true);
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([bytes],{type:MIME}));
+      link.download=templateName.replace(/\.ots$/i,'')+'-copy.ods';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      say('Downloaded '+link.download+'. Save OTS still targets the template. '+versionNotice);
+    }catch(error){if(version===documentVersion)say(error.message,true);}
+    finally{button.disabled=false;}
   };
 
   $('templateCopy').onclick=async()=>{

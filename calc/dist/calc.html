@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-euacqUxBc7nmO0qt0WhyafzczDwv5B9nynNN73M9AAw=' 'wasm-unsafe-eval'; style-src 'sha256-sRr6j65Wq7vhSvaSmWS/M/bRuUI0DIiL/4GBmIHQ150='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-SOnD5joheEzTIeBx4r0xxFW7U8Mslyghm7RDdikTKCo=' 'wasm-unsafe-eval'; style-src 'sha256-sRr6j65Wq7vhSvaSmWS/M/bRuUI0DIiL/4GBmIHQ150='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -1193,6 +1193,7 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
         <button type="button" id="recover" title="Browse local recovery copies">Recovery…</button>
         <button type="button" id="templateCopy" title="Download spreadsheet template (.ots)" aria-label="Download spreadsheet template (.ots)"><span>Template</span><span>OTS</span></button>
         <button type="button" id="editTemplate" title="Open a local template for editing">Edit template…</button>
+        <button type="button" id="templateWorkbook" hidden title="Download an ODS copy without leaving the template">Download ODS</button>
         <button id="printCells" type="button" title="Print preview (Ctrl+P)">Print…</button></div>
       <div class="tool-row">
         <button id="openingResults" type="button" aria-haspopup="dialog" hidden>Review results…</button>
@@ -12581,6 +12582,7 @@ function calcPreviewPdf(container, options={}) {
   let templateName='';
   function templateMode(name='') {
     templateName=name;
+    $('templateWorkbook').hidden=!name;
     $('save').textContent=name?'Save OTS':'Save';
     $('saveAs').title=name?'Save as a new OTS template (Ctrl+Shift+S)':'Save as a new ODS file (Ctrl+Shift+S)';
   }
@@ -13433,6 +13435,28 @@ function calcPreviewPdf(container, options={}) {
     } finally {
       button.disabled = false;
     }
+  };
+
+  $('templateWorkbook').onclick=async()=>{
+    const version=documentVersion,button=$('templateWorkbook');
+    if(button.disabled || !templateName || readOnlyFile)return;
+    await formatQueue;
+    if(version!==documentVersion)return;
+    await finishEdit();
+    if(editing || version!==documentVersion || !templateName || button.disabled)return;
+    button.disabled=true;
+    try{
+      const {result,text,bytes}=await call('wb_save');
+      if(version!==documentVersion)return;
+      if(!result)return say('Workbook not created. '+text,true);
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([bytes],{type:MIME}));
+      link.download=templateName.replace(/\.ots$/i,'')+'-copy.ods';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      say('Downloaded '+link.download+'. Save OTS still targets the template. '+versionNotice);
+    }catch(error){if(version===documentVersion)say(error.message,true);}
+    finally{button.disabled=false;}
   };
 
   $('templateCopy').onclick=async()=>{

@@ -10,6 +10,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 ### Added
 
 - [Formatted values](calc/README.md#formatted-values) appear in Cell details and the accessible grid description.
+- [Download ODS](calc/README.md#create-and-use-a-spreadsheet-template) makes a workbook without leaving template editing.
 - [Edit template](calc/README.md#create-and-use-a-spreadsheet-template) opens a local OTS for a template save.
 - [Named inputs](calc/README.md#what-if-tables) can supply the formula, variable and trial values for a what-if table.
 - [What-if ranges](calc/README.md#what-if-tables) include sums, products, averages and limits in trial results.

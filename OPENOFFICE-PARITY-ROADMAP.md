@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Download a workbook from an edited template without changing the template’s Save destination. | [Template copies](calc/README.md#create-and-use-a-spreadsheet-template) |
 | Calc | Read the saved number format alongside the cell result in the accessible grid and Cell details. | [Formatted values](calc/README.md#formatted-values) |
 | Calc | Open an OTS for editing and save a revised template while ordinary Open still creates an ODS working copy. | [Edit templates](calc/README.md#create-and-use-a-spreadsheet-template) |
 
