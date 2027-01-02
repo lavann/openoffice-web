@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel page breaks](calc/README.md#excel-page-breaks) keep manual row and column boundaries.
 - [Excel print headings](calc/README.md#excel-print-headings) repeat selected rows and columns.
 - [Excel print areas](calc/README.md#excel-print-areas) carry multiple worksheet ranges in the saved order.
 - [Custom Excel validation](calc/README.md#custom-excel-validation) keeps supported local formula rules.

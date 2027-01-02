@@ -706,6 +706,7 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
     let mut saw_row = false;
     let mut inside_columns = false;
     let mut sheet_properties=false;
+    let mut breaks=None;
     let mut saw_view = false;
     let mut primary_view = false;
     while let Some(event) = reader.next()? {
@@ -717,8 +718,20 @@ fn read_sheet(text: &str, wb: &mut Workbook, sheet: u16, strings: &[String], sty
                 primary_view = false;
             }
             if matches!(event,Ev::End{name} if tag(name)=="sheetPr"){sheet_properties=false;}
+            if matches!(event,Ev::End{name} if matches!(tag(name),"rowBreaks"|"colBreaks")){breaks=None;}
             continue;
         };
+        if matches!(tag(name),"rowBreaks"|"colBreaks") && !empty {breaks=Some(tag(name)=="rowBreaks");}
+        if let Some(rows)=breaks.filter(|_|tag(name)=="brk") {
+            let axis=if rows{MAX_ROW}else{MAX_COL};
+            let across=if rows{MAX_COL}else{MAX_ROW};
+            if matches!(xml::attr(attrs,"man").as_deref(),Some("1"|"true")) &&
+                integer(attrs,"min").unwrap_or(0)==0 && integer(attrs,"max").is_none_or(|n|n>=across-1) {
+                if let Some(pos)=integer(attrs,"id").filter(|n|*n>0 && *n<axis){
+                    wb.page_breaks.insert((sheet,rows,pos),true);
+                }
+            }
+        }
         if tag(name)=="sheetPr" {sheet_properties=!empty;}
         if sheet_properties && tag(name)=="tabColor" && xml::attr(attrs,"tint").is_none() {
             if let Some(colour)=rgb_colour(attrs) {

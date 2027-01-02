@@ -200,6 +200,14 @@ first row and column A on each printed page. A single contiguous band
 per axis is supported. Headings are separate from the print area and
 frozen panes.
 
+## Excel page breaks
+
+**Print → Page breaks** lets you insert and remove manual breaks before
+the current row or column. Full-width row breaks and full-height column
+breaks travel with the Excel copy. Automatic breaks and breaks across
+part of a sheet are outside this workflow. The copy supports up to
+1,026 manual breaks per axis on each worksheet.
+
 ## Excel column layout
 
 Excel copies include saved and edited widths, including empty columns

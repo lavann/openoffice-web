@@ -6113,6 +6113,22 @@
       const titles=printTitlesFor(owner,changes);
       if (titles.columns) lines.push(['T',owner,0,...titles.columns].join(','));
       if (titles.rows) lines.push(['T',owner,1,...titles.rows].join(','));
+      // Keep the displayed manual breaks after a structural change. The
+      // engine also applies explicit insertions and removals at current indexes.
+      const saved=display?.sheets[owner];
+      for (const rows of [true,false]) {
+        const runs=rows?saved?.rowStyles:saved?.columns;
+        let count=0;
+        for (const run of runs||[]) {
+          if (!display.pageBreakBefore(owner,run.start,rows)) continue;
+          for(let p=run.start;p<run.end;p++) {
+            const moved=mapSpan(p,p+1,rows,changes);
+            if (!moved || !moved[0] || !printBreakBefore(owner,moved[0],rows,changes)) continue;
+            if (++count>1026) throw new Error('Use at most 1,026 manual page breaks per axis.');
+            lines.push(['B',owner,Number(rows),moved[0]].join(','));
+          }
+        }
+      }
       for(let col=0;col<MAX_COL;col++) {
         const original=originalIndex(col,false,false,changes);
         const hidden=isHiddenColumn(owner,col,original);
