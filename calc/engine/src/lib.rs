@@ -195,6 +195,11 @@ pub unsafe extern "C" fn wb_load_xlsx(ptr: *const u8, len: usize) -> i32 {
                 || loaded.wb.sheets.iter().any(|sheet| !sheet.imported_merges.is_empty()) {
                 let package = ods::save(&loaded.wb);
                 let sheets = loaded.wb.sheets.len();
+                // Later edits are patched against this generated ODS package.
+                for sheet in &mut loaded.wb.sheets {
+                    sheet.original_tab_hidden=sheet.tab_hidden;
+                    sheet.original_tab_color=sheet.tab_color;
+                }
                 loaded.wb.imported_cell_styles.clear();
                 loaded.wb.imported_appearances.clear();
                 loaded.wb.imported_hidden_columns.clear();
@@ -606,6 +611,7 @@ pub extern "C" fn wb_info() {
             }
             if let Some(color) = sh.tab_color { s.push_str(&format!(",\"tabColor\":\"#{color:06x}\"")); }
             if sh.tab_hidden { s.push_str(",\"hiddenTab\":true"); }
+            if sh.tab_hidden && sh.excel_very_hidden {s.push_str(",\"excelVeryHidden\":true");}
             if sh.protection_fixed || sh.protection_key.is_some() { s.push_str(",\"protectionFixed\":true"); }
             if sh.protected && !sh.input_areas().is_empty() {
                 s.push_str(",\"unlocked\":[");

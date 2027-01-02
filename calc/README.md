@@ -150,6 +150,22 @@ Export checks the converted results before downloading. It refuses
 unstable inputs, protected or array destinations, workbooks using SHEETS()
 without a reference, and more than 200 converted calls.
 
+## Hidden Excel sheets
+
+Hidden worksheets stay out of the tab strip. Their values remain available
+to formulas. Use **Sheets** to show one, or Undo to reverse the decision.
+Excel copies preserve the hidden state even with **Values only**.
+
+An Excel **very hidden** sheet opens as a hidden tab that you can show in
+Calc. An Excel download from this session keeps the original distinction
+while the sheet is hidden. Saving to ODS and reopening keeps only ordinary
+hidden tabs. Hiding sheets does not restrict access to their data. A file
+with no visible worksheet cannot be opened.
+
+OpenOffice 4.1.17 showed a hidden first tab in the XLSX comparison,
+even with the second tab selected. It kept a later tab hidden and
+respected the first tab’s visibility in ODS. Choose ODS for that workflow.
+
 ## Download an Excel copy
 
 Choose **Workbook → Excel…** to download an XLSX file without changing
