@@ -10117,7 +10117,7 @@
     for (const id of ['reviewFind','reviewInRange','reviewUnrecorded','reviewBy','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
     $('reviewLocate').disabled = busy || !visibleChanges.length;
     $('changeComment').disabled = busy;
-    $('reviewGroupAccept').disabled = $('reviewGroupReject').disabled = busy;
+    $('reviewChains').disabled = $('reviewGroupAccept').disabled = $('reviewGroupReject').disabled = busy;
   }
   function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
@@ -10159,6 +10159,7 @@
       new Option(info.sheets[s].name + ' · ' + colName(c) + (r + 1), String(id))));
     const empty = visibleChanges.length === 0;
     $('reviewAll').hidden = !!readOnlyFile || visibleChanges.length < 2;
+    $('reviewChains').hidden = !!readOnlyFile || !visibleChanges.some(item=>item[8]);
     $('reviewCount').textContent = invalid ? 'Enter a valid date or clear the filters.' :
       reversed ? 'The end date must be on or after the start date.' :
       empty ? 'No matching changes. Clear the filters to see all pending cells.' :
@@ -10228,13 +10229,13 @@
     reviewDialog.showModal();
   }
   let batchSelection=null;
-  function reviewMatches(accept) {
-    if (readOnlyFile || visibleChanges.length<2 || reviewChoice.disabled) return;
+  function reviewMatches(accept,chains=false) {
+    if (readOnlyFile || visibleChanges.length<(chains?1:2) || reviewChoice.disabled) return;
     const items=visibleChanges.slice();
     const count=items.length;
     const hasLinks=items.some(item=>item[8]);
     const blocked=items.some(item=>info.sheets[item[1]].protected || item[9]!=null);
-    batchSelection={items,accept,version:documentVersion};
+    batchSelection={items,accept,chains,version:documentVersion};
     $('batchTitle').textContent=(accept?'Accept':'Reject')+' changes in '+count+' cells?';
     $('batchSummary').textContent=(accept ?
       'Keep the current values.'+(hasLinks?' For linked cells, this also accepts earlier pending steps, even when their details do not match the filter.':'') :
@@ -10243,23 +10244,30 @@
     const shown=items.slice(0,8).map(([,s,r,c])=>info.sheets[s].name+' · '+colName(c)+(r+1));
     $('batchAddresses').textContent=shown.join(', ')+(count>8?' and '+(count-8)+' more.':'');
     $('batchApply').textContent=(accept?'Accept':'Reject')+' in '+count+' cells';
+    if (chains) {
+      const scope=count===1?'1 cell':count+' cells';
+      $('batchTitle').textContent='Reject all pending steps in '+scope+'?';
+      $('batchSummary').textContent='Restore the original value or formula in each matching cell. This also rejects earlier pending steps outside the filter. Undo reverses the whole decision.';
+      $('batchApply').textContent='Reject all steps in '+scope;
+    }
     $('batchApply').disabled=blocked;
     $('batchError').textContent=blocked?'The selection includes a protected sheet or an unrecorded edit. Resolve it or narrow the filters.':'';
     $('reviewBatch').showModal();
   }
   $('reviewGroupAccept').onclick=()=>reviewMatches(true);
   $('reviewGroupReject').onclick=()=>reviewMatches(false);
+  $('reviewChains').onclick=()=>reviewMatches(false,true);
   $('batchCancel').onclick=()=>$('reviewBatch').close();
   $('reviewBatch').onclose=()=>{batchSelection=null;};
   $('batchApply').onclick=async()=>{
     if (!batchSelection || $('batchApply').disabled || readOnlyFile) return;
-    const {items,accept,version}=batchSelection;
+    const {items,accept,chains,version}=batchSelection;
     if (version!==documentVersion) return;
     const data=enc.encode(items.map(item=>item[0]).join(','));
     $('batchApply').disabled=$('batchCancel').disabled=true;
     try {
       const result=await run((accept?'Accepted':'Rejected')+' changes in '+items.length+' cells',
-        ()=>send('wb_review_edits',data,Number(accept)));
+        ()=>send('wb_review_edits',data,chains?2:Number(accept)));
       if (version!==documentVersion) return;
       if (result<0) {
         $('batchError').textContent=msg.textContent;

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Reject all steps](calc/README.md#reject-all-steps) for matching cells, including earlier pending formulas.
 - [Recording authors](calc/README.md#recording-authors) have distinct labels for ongoing recording and a later replacement.
 - [Review markers](calc/README.md#review-tracked-cell-changes) distinguish later unrecorded edits by shape and spoken description.
 - [Resolve a blocked save](calc/README.md#resolve-a-blocked-save) by opening unrecorded edits from the status message.

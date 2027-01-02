@@ -2876,7 +2876,11 @@ pub extern "C" fn wb_review(index:u32,accept:u32)->i32 {
 pub unsafe extern "C" fn wb_review_edits(accept:u32,ptr:*const u8,len:usize)->i32 {
     let indices=input(ptr,len).split(',').map(str::parse::<usize>).collect::<Result<Vec<_>,_>>();
     let Ok(indices)=indices else {return count_or_error(Err("Invalid review selection.".into()))};
-    count_or_error(WB.with(|wb|wb.borrow_mut().review_edits(&indices,accept!=0)))
+    count_or_error(WB.with(|wb|match accept {
+        0|1=>wb.borrow_mut().review_edits(&indices,accept==1),
+        2=>wb.borrow_mut().reject_chains(&indices),
+        _=>Err("Invalid review decision.".into()),
+    }))
 }
 
 /// # Safety

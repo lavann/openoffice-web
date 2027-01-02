@@ -25,11 +25,17 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Distinguish the recording author from the author of a one-off change in keyboard and assistive workflows. | [Recording authors](calc/README.md#recording-authors) |
-| Calc | Spot a later unrecorded edit by its square corner or hear it in the active cell description. | [Review markers](calc/README.md#review-tracked-cell-changes) |
-| Calc | Jump from a blocked save to the pending cells that need attention. | [Resolve a blocked save](calc/README.md#resolve-a-blocked-save) |
-| Calc | Find unrecorded edits that block saving, including cells cleared since the last change. | [Find unrecorded edits](calc/README.md#find-unrecorded-edits) |
-| Calc | Record a later formula change on a pending cell and recover the previous expression. | [Record the next change](calc/README.md#record-the-next-change) |
+| Calc | Reject every pending step in matching cells, with confirmation and one undo. | [Reject all steps](calc/README.md#reject-all-steps) |
+
+### 2 January 2027 · Finding and resolving unrecorded edits
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Distinguish the recording author from the author of a one-off change in keyboard and assistive workflows. | [#596](https://github.com/lavann/openoffice-web/pull/596) |
+| Calc | Spot a later unrecorded edit by its square corner or hear it in the active cell description. | [#595](https://github.com/lavann/openoffice-web/pull/595) |
+| Calc | Jump from a blocked save to the pending cells that need attention. | [#594](https://github.com/lavann/openoffice-web/pull/594) |
+| Calc | Find unrecorded edits that block saving, including cells cleared since the last change. | [#593](https://github.com/lavann/openoffice-web/pull/593) |
+| Calc | Record a later formula change on a pending cell and recover the previous expression. | [#592](https://github.com/lavann/openoffice-web/pull/592) |
 
 ### 2 January 2027 · Validation and recording status
 
