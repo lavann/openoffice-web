@@ -119,6 +119,28 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
     Ok(sheets)
 }
 
+fn temporal_limit(wb:&Workbook,domain:&str,raw:&str)->Option<String>{
+    if let Ok(number)=raw.parse::<f64>() {
+        if !number.is_finite(){return None;}
+        return match domain {
+            "date"=>{
+                let mut n=number+(wb.null_date-value::NULL_DATE_1899) as f64;
+                if n<61.0 {n-=1.0;}
+                (1.0..=2958465.).contains(&n).then(||n.to_string())
+            }
+            "time"=>(0.0..1.).contains(&number).then(||number.to_string()),
+            _=>None,
+        };
+    }
+    let expr=wb.compile(raw,true).ok()?;
+    let Expr::Func(f,args)=&expr else{return None;};
+    if formula::func_name(*f)!=if domain=="date" {"DATE"} else {"TIME"} ||
+        args.len()!=3 || !args.iter().all(|v|matches!(v,Expr::Num(n) if n.is_finite() && *n>=0. && n.fract()==0.)) {return None;}
+    let mut translated=String::new();
+    expression(wb,&expr,&mut translated).ok()?;
+    Some(translated)
+}
+
 fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
     use crate::workbook::{Area,ValidationRule,ValidationAlert,ValidationListDisplay,NumericValidationComparison::*};
     let all=Area{sheet,r1:0,c1:0,r2:1_048_575,c2:1023};
@@ -155,14 +177,20 @@ fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
                 let kind=match prefix.trim(){
                     "cell-content-is-whole-number()"=>"whole",
                     "cell-content-is-decimal-number()"=>"decimal",
+                    "cell-content-is-date()"=>"date",
+                    "cell-content-is-time()"=>"time",
                     _=>return Err(unsupported()),
                 };
                 (kind,rest.to_string())
             };
-            let (cmp,a,b)=ValidationRule::fixed_comparison(&test).ok_or_else(unsupported)?;
+            let temporal=matches!(domain,"date"|"time");
+            let (cmp,a,b)=if temporal {ValidationRule::comparison_parts(&test)}
+                else {ValidationRule::fixed_comparison(&test)}.ok_or_else(unsupported)?;
             let op=match cmp {Between=>"between",Outside=>"notBetween",Equal=>"equal",Different=>"notEqual",
                 Less=>"lessThan",AtMost=>"lessThanOrEqual",Greater=>"greaterThan",AtLeast=>"greaterThanOrEqual"};
-            (domain,op,a.to_owned(),b.to_owned())
+            let translate=|s:&str|if temporal && !s.is_empty(){temporal_limit(wb,domain,s).ok_or_else(unsupported)}
+                else {Ok(s.to_owned())};
+            (domain,op,translate(a)?,translate(b)?)
         };
         if rule.title.encode_utf16().count()>32 || rule.help_title.encode_utf16().count()>32 ||
             rule.message.encode_utf16().count()>225 || rule.help_text.encode_utf16().count()>255{return Err(unsupported());}
@@ -452,6 +480,23 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn temporal_validation_keeps_calendar_and_clock_expressions_in_excel(){
+        use crate::workbook::Area;
+        let mut wb=Workbook::new();
+        let a=Area{sheet:0,r1:0,r2:0,c1:0,c2:0};
+        wb.set_validation(a,"cell-content-is-date() and cell-content-is-between(DATE(2024;2;29);DATE(2024;3;2))").unwrap();
+        wb.set_validation(Area{c1:1,c2:1,..a},"cell-content-is-time() and cell-content()>=TIME(9;5;10)").unwrap();
+        let bytes=with_layout(&wb,false,"V\n").unwrap();
+        let parts=zip::Zip::open(&bytes).unwrap();
+        let text=String::from_utf8(parts.read("xl/worksheets/sheet1.xml",100000).unwrap().unwrap()).unwrap();
+        assert!(text.contains("DATE(2024,2,29)") && text.contains("TIME(9,5,10)"));
+        assert_eq!(crate::xlsx::load(&bytes).unwrap().0.wb.validations.len(),2);
+        assert_eq!(temporal_limit(&wb,"time","0.5").unwrap(),"0.5");
+        assert!(temporal_limit(&wb,"time","1.1").is_none());
+        assert!(temporal_limit(&wb,"date","TIME(1;2;3)").is_none());
+    }
+
     #[test]
     fn validation_copy_handles_fixed_rules_and_refuses_ambiguous_literal_lists(){
         use crate::workbook::{Area,ValidationRule,ValidationAlert};

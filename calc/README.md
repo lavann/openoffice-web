@@ -204,6 +204,13 @@ or clear the option to omit all validation from the copy. Unsorted
 literal lists must fit in 255 characters and cannot contain a comma,
 blank item or line break. Each sheet supports 100,000 validated cells.
 
+### Date and time validation in Excel
+
+**Include validation** also exports fixed date and time comparisons.
+Dates and times entered in the validation dialog remain calendar and
+clock expressions in Excel. A numeric date limit is adjusted for the
+working file's calendar origin. Times stay fractions of a day.
+
 ## Excel notes
 
 In **Workbook → Excel**, select **Include cell notes and author names**
