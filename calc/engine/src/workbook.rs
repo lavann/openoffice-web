@@ -427,6 +427,8 @@ pub(crate) struct ImportedFont {
     pub points: f64,
     pub bold: bool,
     pub italic: bool,
+    pub underline:u8,
+    pub strike:bool,
     pub foreground: Option<String>,
 }
 

@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Preserve single and double underlining and strikeout in both Excel and ODS. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
 | Calc | Keep font families, sizes, bold, italic and text colours in an Excel copy. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
 | Calc | Keep solid background colours on populated cells in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
 

@@ -2896,6 +2896,11 @@ fn write_imported_cell_styles(wb: &Workbook, out: &mut String) {
             attr("fo:font-size", &format!("{}pt", font.points), out);
             if font.bold { attr("fo:font-weight", "bold", out); }
             if font.italic { attr("fo:font-style", "italic", out); }
+            if font.underline>0 {
+                attr("style:text-underline-style","solid",out);
+                attr("style:text-underline-type",if font.underline==2{"double"}else{"single"},out);
+            }
+            if font.strike {attr("style:text-line-through-style","solid",out);}
             if let Some(foreground) = &font.foreground { attr("fo:color", foreground, out); }
             out.push_str("/>");
         }
