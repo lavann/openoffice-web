@@ -31,6 +31,23 @@ fn table_operation_recalculates_with_new_assumptions_and_leaves_model_untouched(
     assert!(matches!(copy.cell_value(copy.cell(0,1,7).unwrap()),Value::Err(_)));
 }
 
+#[test]
+fn multiple_operations_preview_rejects_occupied_cells_and_preserves_undo(){
+    let mut wb=Workbook::new();
+    for (a,v) in [("A1","2"),("B1","10"),("C1","=A1*B1+1"),("E2","3"),("E3","4")] {
+        set(&mut wb,a,v);
+    }
+    let formulas="=TABLE($C$1;$A$1;$E2)\n=TABLE($C$1;$A$1;$E3)";
+    assert_eq!(wb.preview_table(0,1,5,formulas).unwrap(),[31.,41.]);
+    assert_eq!(show(&wb,"F2"),"");
+    assert_eq!(show(&wb,"C1"),"21");
+    assert!(wb.preview_table(0,0,0,formulas).is_err());
+    assert!(wb.preview_table(0,1,5,"=TABLE(C1;D1;E2)").is_err());
+    assert!(wb.preview_table(0,1,5,"=SUM(A1:B1)").is_err());
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"E3"),"");
+}
+
 fn at(a: &str) -> (u32, u32) {
     let (c, r, _) = parse_cell(a).expect("cell address");
     (r, c)

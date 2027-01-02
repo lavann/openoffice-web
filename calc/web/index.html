@@ -159,6 +159,7 @@
         <button id="insertChart" type="button">Insert chart</button>
         <button id="solver" type="button">Solver</button>
         <button id="goalSeek" type="button" title="Find an input for a target result">Goal Seek</button>
+        <button id="whatIf" type="button" aria-haspopup="dialog">What-if table…</button>
         <button id="charts" type="button" hidden>Charts</button>
       </div>
     </div>
@@ -1399,6 +1400,26 @@
     <p role="status" id="combineStatus"></p>
     <footer><button type="button" id="combineCancel">Cancel</button>
       <button id="combineApply" class="primary">Consolidate</button></footer>
+  </form>
+</dialog>
+<dialog id="whatDialog" class="author" aria-labelledby="whatTitle">
+  <form id="whatForm">
+    <h2 id="whatTitle">What-if table</h2>
+    <p>Try different values in a formula without changing the original inputs. Use cells on this sheet.</p>
+    <div class="whatFields">
+      <label>Formula cell<input id="whatModel" placeholder="C1" required autocomplete="off"></label>
+      <label>Input cell<input id="whatInput" placeholder="A1" required autocomplete="off"></label>
+      <label>Trial values<input id="whatSeries" placeholder="E2:E4" required autocomplete="off"></label>
+    </div>
+    <p id="whatHint">Results go to the right of a column of values, or below a row. Choose an empty result area.</p>
+    <div id="whatResults" role="region" aria-label="What-if results" hidden tabindex="0"></div>
+    <p id="whatStatus" role="status"></p>
+    <p id="whatError" class="form-error" role="alert"></p>
+    <footer>
+      <button type="button" id="whatCancel">Cancel</button>
+      <button id="whatPreview" type="submit">Preview</button>
+      <button type="button" id="whatApply" class="primary" disabled>Insert formulas</button>
+    </footer>
   </form>
 </dialog>
 <dialog id="goalDialog" class="author" aria-labelledby="goalTitle">

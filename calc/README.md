@@ -281,6 +281,14 @@ Save and Excel export wait for queued formatting to finish.
 
 ## What-if tables
 
+Select a column of numeric values such as E2:E4 and choose **What-if
+table**. Enter the cell containing your model formula and the input cell
+it uses. Preview the results and choose **Insert formulas**. Calc writes
+beside the trial values. A horizontal series puts results below it.
+Use up to 1,000 visible, empty result cells without merges or validation
+rules. Undo removes the complete table. The preview leaves the input
+cell and undo history unchanged.
+
 Use `=TABLE(C1;A1;E2)` to try the value in E2 instead of A1 in the
 formula at C1. For two inputs, use `=TABLE(C1;A1;E2;B1;F1)`.
 The original model stays intact. Changes to the input series or the

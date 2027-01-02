@@ -5051,6 +5051,46 @@ impl Workbook {
         best.ok_or_else(||"No feasible combination. Nothing changed.".into())
     }
 
+    /// Preview an entire generated table off the live workbook. The same
+    /// expressions go through the ordinary group paste and undo on commit.
+    pub fn preview_table(&self,sheet:u16,r:u32,c:u32,plan:&str)->Result<Vec<f64>,String>{
+        if self.calculation_pending(){return Err("Recalculate the workbook before trying new inputs.".into());}
+        if self.cell_count()>250_000 || self.formulas.len()>250_000 || plan.len()>262_144 {
+            return Err("Use a smaller workbook or table for this preview.".into());
+        }
+        let mut trial=self.calculation_copy();
+        let mut positions=Vec::new();
+        let mut width=None;
+        for (dy,line) in plan.split('\n').enumerate(){
+            for (dx,text) in line.split('\t').enumerate(){
+                let row=r.saturating_add(dy as u32);
+                let col=c.saturating_add(dx as u32);
+                if row>=MAX_ROW || col>=MAX_COL || positions.len()>=1000 ||
+                    !text.starts_with("=TABLE(") || !text.ends_with(')'){
+                    return Err("Choose up to 1,000 table results inside the sheet.".into());
+                }
+                self.check_editable(sheet,row,col)?;
+                if self.cell(sheet,row,col).is_some(){return Err("The result area must be empty.".into());}
+                trial.set_deferred(sheet,row,col,text)?;
+                positions.push((row,col));
+            }
+            let count=line.split('\t').count();
+            if width.replace(count).is_some_and(|n|n!=count){return Err("Use a rectangular table.".into());}
+        }
+        trial.finish_edit();
+        positions.into_iter().map(|(row,col)|{
+            if let Some(Cell::Formula(id))=trial.cell(sheet,row,col){
+                let formula=&trial.formulas[*id as usize];
+                if matches!(formula.expr,Expr::Func(formula::F::Table,_)){
+                    if let Value::Num(value)=formula.value{
+                        if value.is_finite(){return Ok(value);}
+                    }
+                }
+            }
+            Err(format!("No numeric result at {}{}. Check the model and its direct input references.",formula::col_name(col),row+1))
+        }).collect()
+    }
+
     // Goal Seek works on calculation state only. Trials must not consume an undo
     // step, disturb the random stream, or change a workbook that the user cancels.
     pub fn goal_seek(&self, formula: Area, variable: Area, target: f64) -> Result<(f64, f64), String> {

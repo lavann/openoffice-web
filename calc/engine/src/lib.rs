@@ -3010,6 +3010,17 @@ pub extern "C" fn wb_solve(sheet:u32,r:u32,c:u32,r1:u32,c1:u32,r2:u32,c2:u32,cr:
     }))
 }
 
+/// # Safety
+/// Input contains len bytes of tab-separated TABLE formulas.
+#[no_mangle]
+pub unsafe extern "C" fn wb_table_preview(sheet:u32,row:u32,col:u32,ptr:*const u8,len:usize)->i32{
+    count_or_error(WB.with(|w|{
+        let values=w.borrow().preview_table(sheet as u16,row,col,input(ptr,len))?;
+        out(format!("{values:?}").into_bytes());
+        Ok(values.len())
+    }))
+}
+
 #[no_mangle]
 pub extern "C" fn wb_goal_seek(sheet: u32, r: u32, c: u32, vr: u32, vc: u32, target: f64) -> i32 {
     count_or_error(WB.with(|w| {
