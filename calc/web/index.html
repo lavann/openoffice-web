@@ -1239,8 +1239,8 @@
 <dialog class="author" id="recordDialog" aria-labelledby="recordTitle">
   <form id="recordForm">
     <h2 id="recordTitle">Record cell entries</h2>
-    <p>Track individual values typed into the grid or formula bar. Undo restores the value and its review record together.</p>
-    <p>Bulk edits, paste, formatting and structural changes are not recorded. Stop recording to enter formulas, edit validated cells or edit several sheets together.</p>
+    <p>Track individual values and supported formulas typed into the grid or formula bar. Undo restores the entry and its review record together.</p>
+    <p>Bulk edits, paste, formatting and structural changes are not recorded. Stop recording to edit validated cells or edit several sheets together.</p>
     <label>Author (optional) <input id="entryAuthor" maxlength="128" autocomplete="off"></label>
     <p>Save as ODS to keep the history. Recording turns off when you open another workbook.</p>
     <footer><button type="button" id="recordCancel">Cancel</button>
@@ -1425,7 +1425,7 @@
       <p>Use <strong>Open read-only</strong> to inspect a file. <strong>Edit a copy</strong> starts an unsaved document. <strong>Download original</strong> gives you the source bytes.</p>
       <p><strong>File → Versions</strong> lists earlier versions stored inside an ODS file. To share the current workbook without its earlier snapshots use <strong>Download without versions</strong>. Comments and tracked changes can remain. Recovery copies are separate.</p>
       <p>On the website, the left chevron takes you back to Hart Office. Save first. Use the arrows on the right to scroll the toolbar.</p>
-      <p><strong>Record entries</strong> in Review tracks individual typed values, including replacements and blanks. Stop recording before entering formulas or editing validated cells. Paste, formatting and structural edits are outside this mode. Save as ODS. Opening a file starts with recording off.</p>
+      <p><strong>Record entries</strong> in Review tracks individual values, blanks and supported formulas. Rejecting a recorded formula change restores the earlier expression and recalculates it. Stop recording before editing validated cells. Paste, formatting and structural edits are outside this mode. Save as ODS. Opening a file starts with recording off.</p>
       <p><strong>Pending changes</strong> have purple corners. Search by author, comment, date or cell. Choose an exact author or limit review to the selected range. Show cell takes you there without deciding. Review comments are separate from ordinary cell notes.</p>
       <p>For a sequence such as 1 → 8 → 9, <strong>Reject latest</strong> restores 8. <strong>Accept chain</strong> keeps 9 and accepts the earlier steps too. Group decisions apply to matching cells. Check the count first. Undo restores the group together.</p>
       <p>If saving stops after you replaced a pending value, choose <strong>Record next change</strong> to keep both steps, or undo the edit before reviewing. Use Edit a copy to make decisions in a read-only file.</p>

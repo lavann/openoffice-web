@@ -366,9 +366,7 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                                     let (Some(coord),Some(address))=(at,xml::attr(attrs,"table:cell-address")) else {return Ok(())};
                                     if !odf || !review_origin(wb,&address,coord) {return Ok(());}
                                     let Ok(expr)=wb.compile(&body,true) else {return Ok(())};
-                                    let mut opaque=false;
-                                    expr.walk(&mut |node|opaque|=matches!(node,Expr::Unsupported(_)));
-                                    if opaque {return Ok(());}
+                                    if !Workbook::review_formula_supported(&expr) {return Ok(());}
                                     Snap::Formula{expr,src:None,fmt}
                                 }
                                 Err(_)=>return Ok(()),
@@ -392,6 +390,7 @@ fn load_tracked_edits(xml_text:&str,wb:&mut Workbook)->Result<(),String> {
                     _ => return Ok(()),
                 }
                 records.push(crate::workbook::TrackedEdit {preceding,following:None,id:id.into_owned(),sheet,row,col,author,date,previous,
+                    previous_result:None,
                     comment,comment_edit:None,
                     appended:false,original_cell:wb.snapshot(sheet,row,col),
                     original:wb.input_text(sheet,row,col),accepted:None});
@@ -431,7 +430,18 @@ fn append_review_step(wb:&Workbook,edit:&crate::workbook::TrackedEdit,out:&mut S
     out.push_str("><table:change-track-table-cell");
     match &edit.previous {
         Snap::Empty=>out.push_str("/>"),
-        Snap::Formula{..}=>return Err("Cannot save a formula as the previous value.".into()),
+        Snap::Formula{expr,src:None,fmt}=>{
+            let cached=edit.previous_result.as_ref().ok_or("No result for the previous formula.")?;
+            let name=&wb.sheets.get(edit.sheet as usize).ok_or("Missing formula worksheet.")?.name;
+            let mut body=String::new();
+            formula::print(expr,true,&|i|wb.sheets.get(i as usize).map(|s|s.name.clone()).unwrap_or_default(),&mut body);
+            attr("xmlns:of","urn:oasis:names:tc:opendocument:xmlns:of:1.2",out);
+            attr("table:cell-address",&format!("'{}'.{}{}",name.replace('\'',"''"),formula::col_name(edit.col),edit.row+1),out);
+            attr("table:formula",&format!("of:={body}"),out);
+            write_value(cached,*fmt,wb.null_date,false,out);
+            out.push_str("</table:change-track-table-cell>");
+        }
+        Snap::Formula{..}=>return Err("Cannot save an unreadable formula in change history.".into()),
         Snap::Value(cell)=>{
             match cell {
                 Cell::Num(n,fmt)=>write_value(&Value::Num(*n),*fmt,wb.null_date,false,out),

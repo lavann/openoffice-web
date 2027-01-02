@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Recover an earlier formula from a tracked change and recalculate when its inputs change. | [Review tracked cell changes](calc/README.md#review-tracked-cell-changes) |
+| Calc | Record a formula replacement and review the earlier expression after saving and reopening. | [Record formulas](calc/README.md#record-cell-entries) |
+
+### 2 January 2027 · Restoring earlier formulas
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Recover an earlier formula from a tracked change and recalculate when its inputs change. | [#583](https://github.com/lavann/openoffice-web/pull/583) |
 
 ### 2 January 2027 · Review tools and offline help
 
@@ -180,8 +186,8 @@ comparison. See the [Apache OpenOffice product description](https://www.openoffi
 
 ### Open Calc work · Automatic change recording
 
-Formula, bulk and structural changes remain open. [Record entries](calc/README.md#record-cell-entries)
-tracks ordinary single-cell input. [Record next change](calc/README.md#record-the-next-change)
+Matrix, bulk and structural changes remain open. [Record entries](calc/README.md#record-cell-entries)
+tracks single-cell values and formulas. [Record next change](calc/README.md#record-the-next-change)
 is also available for a pending replacement when recording is off.
 
 To verify a fix, record a change from 1 to 8, then edit the same cell to 9.

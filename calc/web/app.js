@@ -1015,7 +1015,7 @@
     }
     $('recordEntries').disabled=!!info.recordBlocked;
     $('recordEntries').title=info.recordBlocked ? 'Protected or unsupported change history' :
-      'Record single-cell values typed into the grid or formula bar in this workbook';
+      'Record single-cell values and formulas typed into the grid or formula bar in this workbook';
     const manual = Boolean(info.manualCalculation);
     const calculationPending = Boolean(info.calculationPending);
     const indicator = $('manualIndicator');

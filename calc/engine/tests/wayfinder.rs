@@ -5371,13 +5371,61 @@ fn review_comments_follow_their_own_record_and_survive_decisions() {
 }
 
 #[test]
+fn recorded_formulas_keep_prior_expression_and_result_when_live_slots_are_reused() {
+    let mut wb=Workbook::new();
+    let stamp="2027-01-02T04:30:00";
+    set(&mut wb,"A1","4");
+    set(&mut wb,"B1","=A1*7");
+    set(&mut wb,"C1","=B1+3");
+    wb.record_value(0,0,1,"=A1*8","First",stamp).unwrap();
+    wb.record_value(0,0,1,"20","Second",stamp).unwrap();
+    assert_eq!(show(&wb,"C1"),"23");
+    wb.undo().unwrap();
+    assert_eq!(show(&wb,"C1"),"35");
+    wb.redo().unwrap();
+    set(&mut wb,"D1","=1+1");
+    let bytes=ods::try_save(&wb).unwrap();
+    let xml=String::from_utf8(zip::Zip::open(&bytes).unwrap().read("content.xml",1<<20).unwrap().unwrap()).unwrap();
+    assert!(xml.contains("of:=[.A1]*7") && xml.contains("of:=[.A1]*8"));
+    assert!(xml.contains("office:value=\"28\"") && xml.contains("office:value=\"32\""));
+    assert_eq!(xml.matches("table:previous table:id=").count(),1);
+    let mut back=ods::load(&bytes).unwrap().wb;
+    back.review_edit(1,false).unwrap();
+    assert_eq!(back.input_text(0,0,1),"=A1*8");
+    set(&mut back,"A1","5");
+    assert_eq!(show(&back,"C1"),"43");
+    back.review_edit(0,false).unwrap();
+    assert_eq!(show(&back,"C1"),"38");
+    assert_eq!(show(&back,"D1"),"2");
+}
+
+#[test]
+fn recording_formulas_restores_a_blank_and_preserves_quoted_sheet_names() {
+    let mut wb=Workbook::new();
+    wb.rename_sheet(0,"Joe's work").unwrap();
+    let original=ods::Original{package:ods::try_save(&wb).unwrap(),sheets:1};
+    let mut sheet=ods::load(&original.package).unwrap().wb;
+    let stamp="2027-01-02T04:31:00";
+    sheet.record_value(0,0,0,"=1+1","Test",stamp).unwrap();
+    assert_eq!(show(&sheet,"A1"),"2");
+    sheet.record_value(0,0,0,"=3+4","Test",stamp).unwrap();
+    let bytes=ods::save_patched(&mut sheet,&original).unwrap();
+    let mut back=ods::load(&bytes).unwrap().wb;
+    assert_eq!(show(&back,"A1"),"7");
+    back.review_edit(1,false).unwrap();
+    assert_eq!(show(&back,"A1"),"2");
+    back.review_edit(0,false).unwrap();
+    assert_eq!(show(&back,"A1"),"");
+}
+
+#[test]
 fn record_value_history_is_atomic_and_survives_new_and_existing_ods() {
     let mut wb = Workbook::new();
     let stamp="2027-01-02T02:00:00";
     set(&mut wb,"A1","4");
     set(&mut wb,"B1","=A1*7");
-    assert!(wb.record_value(0,0,1,"3","Test",stamp).is_err());
-    assert!(wb.record_value(0,0,0,"=1+1","Test",stamp).is_err());
+    assert!(wb.record_value(0,0,1,"=1+(","Test",stamp).is_err());
+    assert!(wb.record_value(0,0,0,"=2+(","Test",stamp).is_err());
     assert!(wb.record_value(0,0,0,"7","Test","bad").is_err());
     assert_eq!(show(&wb,"B1"),"28");
     wb.record_value(0,0,0,"8","A & B",stamp).unwrap();
