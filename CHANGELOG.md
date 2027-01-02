@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Picture mosaics](calc/README.md#picture-mosaic) with adjustable tiles.
 - [Age a picture](calc/README.md#age-a-picture) with a warm sepia preview.
 - [Solarization](calc/README.md#solarization) with a live threshold preview.
 - [Edit an image](calc/README.md#edit-an-image) with a preview, colour inversion and undo.

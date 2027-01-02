@@ -10953,6 +10953,8 @@
   }
 
   const pictureOptions={
+    mosaic:{label:'Tile width (pixels)',min:1,max:1024,initial:8,tiles:true,
+      help:'Set each tile size in original image pixels. Transparent areas stay transparent.'},
     sepia:{label:'Aging (%)',min:0,max:100,initial:50,
       help:'Add a warm brown tone. Choose 0% for the original image or 100% for full sepia.'},
     invert:{help:'Reverse each colour channel. Transparency stays unchanged.'},
@@ -10961,6 +10963,24 @@
   };
   function pictureEffect(pixels,mode,amount,flip,width,height) {
     if (!pictureOptions[mode]) throw new Error('Choose an image effect.');
+    if (mode==='mosaic') {
+      const tileHeight=$('effectHeight').valueAsNumber;
+      if (!(amount>=1 && tileHeight>=1)) throw new Error('Enter positive tile dimensions.');
+      for (let y=0;y<height;y+=tileHeight) for (let x=0;x<width;x+=amount) {
+        const endX=Math.min(width,x+amount),endY=Math.min(height,y+tileHeight);
+        let r=0,g=0,b=0,weight=0;
+        for (let v=y;v<endY;v++) for (let u=x;u<endX;u++) {
+          const at=4*(v*width+u),alpha=pixels[at+3];
+          r+=pixels[at]*alpha;g+=pixels[at+1]*alpha;b+=pixels[at+2]*alpha;weight+=alpha;
+        }
+        if (!weight) continue;
+        for (let v=y;v<endY;v++) for (let u=x;u<endX;u++) {
+          const at=4*(v*width+u);
+          pixels[at]=r/weight;pixels[at+1]=g/weight;pixels[at+2]=b/weight;
+        }
+      }
+      return;
+    }
     for (let i=0; i<pixels.length; i+=4) {
       if (mode==='sepia') {
         const r=pixels[i],g=pixels[i+1],b=pixels[i+2],fraction=amount/100;
@@ -11006,6 +11026,12 @@
       out.width=Math.max(1,Math.round(bitmap.width*scale));
       out.height=Math.max(1,Math.round(bitmap.height*scale));
       const ctx=out.getContext('2d');
+      if (canvas && scale<1 && mode && pictureOptions[mode].tiles) {
+        const full=draw(null,mode);
+        ctx.drawImage(full,0,0,out.width,out.height);
+        full.width=full.height=1;
+        return out;
+      }
       ctx.drawImage(bitmap,0,0,out.width,out.height);
       if (mode) {
         const image=ctx.getImageData(0,0,out.width,out.height);
@@ -11018,7 +11044,7 @@
       apply.disabled=true;
       if (!bitmap || busy) return;
       try {
-        if (!$('effectAmount').validity.valid) throw new Error('Enter a whole number within the allowed range.');
+        if (!form.checkValidity()) throw new Error('Enter a whole number within the allowed range.');
         draw($('filterPreview'),effect.value);
         error.textContent='';
         apply.disabled=false;
@@ -11052,6 +11078,8 @@
       const config=pictureOptions[effect.value],amount=$('effectAmount');
       $('pictureEffectHelp').textContent=config.help;
       $('pictureSettings').hidden=!config.label;
+      $('effectHeightLabel').hidden=$('effectHeight').disabled=!config.tiles;
+      $('effectHeight').value=8;
       $('effectFlipLabel').hidden=!config.flip;
       $('effectFlip').checked=false;
       $('effectAmountLabel').textContent=config.label || '';
@@ -11062,7 +11090,7 @@
       amount.required=!!config.label;
       preview();
     };
-    $('effectAmount').oninput=$('effectFlip').onchange=preview;
+    $('effectHeight').oninput=$('effectAmount').oninput=$('effectFlip').onchange=preview;
     effect.onchange();
     $('filterImageCancel').onclick=()=>dialog.close();
     dialog.onclose=()=>{
@@ -11070,7 +11098,7 @@
       generation++;
       bitmap?.close();bitmap=null;
       form.onsubmit=choice.onchange=effect.onchange=null;
-      $('effectAmount').oninput=$('effectFlip').onchange=null;
+      $('effectHeight').oninput=$('effectAmount').oninput=$('effectFlip').onchange=null;
       if (version===documentVersion && !editing &&
           [document.body,$('pictureFilter')].includes(document.activeElement)) scroller.focus();
     };
@@ -11079,7 +11107,7 @@
       if (busy || apply.disabled || !bitmap || !valid(generation)) return;
       const g=generation,path=pictures[choice.selectedIndex].path;
       busy=choice.disabled=effect.disabled=apply.disabled=true;
-      $('effectAmount').readOnly=$('effectFlip').disabled=true;
+      $('effectHeight').readOnly=$('effectAmount').readOnly=$('effectFlip').disabled=true;
       try {
         const output=draw(null,effect.value);
         const blob=await new Promise(resolve=>output.toBlob(resolve,mime,0.95));
@@ -11095,10 +11123,10 @@
       } catch(e) {if(valid(g)) error.textContent=e.message;}
       finally {if (valid(g)) {
         busy=choice.disabled=effect.disabled=apply.disabled=false;
-        $('effectAmount').readOnly=$('effectFlip').disabled=false;
+        $('effectHeight').readOnly=$('effectAmount').readOnly=$('effectFlip').disabled=false;
       }}
     };
-    $('effectAmount').readOnly=$('effectFlip').disabled=false;
+    $('effectHeight').readOnly=$('effectAmount').readOnly=$('effectFlip').disabled=false;
     choice.disabled=effect.disabled=false;
     dialog.showModal();
     load();
