@@ -3526,6 +3526,26 @@ pub unsafe extern "C" fn wb_copy_masked_cells(
     }))
 }
 
+/// Record a normal copy, including the source visibility mask.
+/// # Safety
+/// The caller supplies a readable UTF-8 buffer of len bytes.
+#[no_mangle]
+pub unsafe extern "C" fn wb_record_copy(
+    sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,to_sheet:u32,dr1:u32,dc1:u32,dr2:u32,dc2:u32,
+    ptr:*const u8,len:usize,
+)->i32{
+    let mut parts=input(ptr,len).splitn(3,'\0');
+    let (Some(author),Some(stamp),Some(mask))=(parts.next(),parts.next(),parts.next()) else {
+        return count_or_error(Err("Missing recording details.".into()));
+    };
+    count_or_error(WB.with(|w|{
+        let mut wb=w.borrow_mut();
+        sync_now(&mut wb);
+        wb.record_copy(area(sheet,r1,c1,r2,c2),area(to_sheet,dr1,dc1,dr2,dc2),
+            (!mask.is_empty()).then_some(mask),author,stamp)
+    }))
+}
+
 /// Copies or moves a block of cells. Relative references are adjusted as in OpenOffice.
 #[no_mangle]
 pub extern "C" fn wb_autofill(sheet:u32,r1:u32,c1:u32,r2:u32,c2:u32,vertical:u32,offset:i32,copy:u32)->i32 {

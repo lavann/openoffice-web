@@ -4667,6 +4667,11 @@
   $('pasteCancel').onclick = () => pasteDialog.close();
   document.addEventListener('copy', e => copyOut(e, false));
   document.addEventListener('cut', e => copyOut(e, true));
+  function recordCopy(author,coordinates,mask='') {
+    const now=new Date();
+    const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
+    return send('wb_record_copy',enc.encode([author,stamp,mask].join('\0')),...coordinates);
+  }
   document.addEventListener('paste', async e => {
     if (readOnlyFile) {
       // A query changes the dialog, never the sheet. Let the browser
@@ -4682,8 +4687,8 @@
     if (!text) return;
     const b = box();
     const recorder=entryRecorder, pasteVersion=documentVersion, pasteOwner=sheet;
-    if (recorder!==null && clip?.text===text) {
-      say('Stop recording before moving or copying cells inside the workbook.',true);
+    if (recorder!==null && clip?.cut && clip.text===text) {
+      say('Stop recording before moving cells inside the workbook.',true);
       return;
     }
     // Check custom rules on the complete proposed rectangle. A sum or
@@ -4729,6 +4734,8 @@
         const visibleMove=from.cut && destinationRows ? coordinates.slice(0,9) : null;
         commitCopy = async () => {
           if (!current()) return;
+          if (recorder!==entryRecorder) return say('Recording mode changed. Paste again.',true);
+          if (recorder!==null) return run('Recorded copy',()=>recordCopy(recorder,coordinates,from.rowMask));
           const result = await run(from.cut ? 'Moved' : 'Pasted', () =>
             visibleMove ? send('wb_visible_move',new Uint8Array(),2,...visibleMove) : from.rowMask
             ? send('wb_copy_masked_cells', enc.encode(from.rowMask), ...coordinates)

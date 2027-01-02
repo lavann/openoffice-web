@@ -7590,6 +7590,97 @@ impl Workbook {
         Ok(changes)
     }
 
+    /// Let the normal copy path own reference translation, formatting and
+    /// validation. Retain only the changed cell contents in review history.
+    pub fn record_copy(&mut self,src:Area,dst:Area,mask:Option<&str>,author:&str,stamp:&str)->Result<usize,String>{
+        let first=self.next_review_number(author,stamp)?;
+        for area in [src,dst] {
+            if area.sheet as usize>=self.sheets.len() || area.r1>area.r2 || area.c1>area.c2
+                || area.r2>=MAX_ROW || area.c2>=MAX_COL {
+                return Err("Select a source and destination inside the workbook.".into());
+            }
+        }
+        if self.structure_changed() || !self.range_cuts.is_empty() || !self.cell_shifts.is_empty()
+            || !self.original_titles.is_empty() || self.filter_outputs.iter().any(|o|o.automatic) {
+            return Err("Record copies before structural edits or automatic filter output.".into());
+        }
+        self.check_array_edit(src)?;
+        let chosen=mask.map(|m|Self::selected_copy_rows(src,m)).transpose()?;
+        let h=chosen.as_ref().map_or(src.r2-src.r1+1,|r|r.len() as u32);
+        if h==0 {return Ok(0);}
+        let w=src.c2-src.c1+1;
+        let dh=dst.r2-dst.r1+1;
+        let dw=dst.c2-dst.c1+1;
+        let targets=self.paste_rows(dst.sheet,dst.r1,dst.r2,h)?;
+        let rows=targets.as_ref().map_or(if dh%h==0 {dh} else {h},|r|r.len() as u32);
+        let cols=if dw%w==0 {dw} else {w};
+        let size=u64::from(rows)*u64::from(cols);
+        if size==0 {return Ok(0);}
+        if size>10_000 || self.tracked_edits.len()+size as usize>10_000
+            || first.checked_add(size as u32-1).is_none()
+            || dst.r1+rows>MAX_ROW || dst.c1+cols>MAX_COL {
+            return Err("Choose a smaller range within the sheet and review limit of 10,000 cells.".into());
+        }
+        let parents:FxMap<_,_>=self.tracked_edits.iter().enumerate()
+            .filter(|(_,item)|item.sheet==dst.sheet && self.reviewable(item))
+            .map(|(i,e)|(cell_key(dst.sheet,e.row,e.col),i)).collect();
+        let sheet=dst.sheet;
+        let mut before=Vec::with_capacity(size as usize);
+        for y in 0..rows {
+            let row=targets.as_ref().map_or(dst.r1+y,|r|r[y as usize]);
+            let from=src.r1+chosen.as_ref().map_or(y%h,|r|r[(y%h) as usize]);
+            for x in 0..cols {
+                let col=dst.c1+x;
+                for (s,r,c) in [(src.sheet,from,src.c1+x%w),(sheet,row,col)] {
+                    if let Some(Cell::Formula(id))=self.cell(s,r,c) {
+                        let f=&self.formulas[*id as usize];
+                        if f.src.is_some() || !Self::review_formula_supported(&f.expr) {
+                            return Err("A formula in the copy cannot be recorded safely.".into());
+                        }
+                    }
+                }
+                let parent=parents.get(&cell_key(sheet,row,col)).copied();
+                let input=self.input_text(sheet,row,col);
+                if parent.is_some_and(|i|self.tracked_edits[i].original!=input) {
+                    return Err("Record or undo pending edits before copying here.".into());
+                }
+                let old=self.snapshot(sheet,row,col);
+                let value=matches!(old,Snap::Formula{..}).then(||self.value_at(sheet,row,col));
+                before.push((row,col,input,old,value,parent));
+            }
+        }
+        let revision=self.revision();
+        let count=match mask {
+            Some(m)=>self.copy_masked_range(src,dst,m)?,
+            None=>self.copy_range(src,dst)?,
+        };
+        if self.revision()==revision {return Ok(count);}
+        let mut links=Vec::new();
+        for (row,col,input,previous,previous_result,parent) in before {
+            let original=self.input_text(sheet,row,col);
+            if input==original {continue;}
+            let original_cell=self.snapshot(sheet,row,col);
+            let index=self.tracked_edits.len();
+            let prior=parent.and_then(|i|self.tracked_edits[i].following.replace(index));
+            self.last_change_id+=1;
+            self.tracked_edits.push(TrackedEdit{
+                comment:Some(String::new()),comment_edit:None,appended:true,original_cell,
+                preceding:parent,following:None,id:format!("ct{}",self.last_change_id),
+                sheet,row,col,author:author.into(),date:stamp.into(),previous,previous_result,original,accepted:None,
+            });
+            links.push(Step::RecordLink{parent,prior,removed:None});
+        }
+        if !links.is_empty() {
+            // Keep the commit's revision. Undo the history entries first,
+            // then the copy including any note and validation changes.
+            if let Some((rev,step))=self.undo.entries.pop() {
+                links.insert(0,step);
+                self.undo.entries.push((rev,Step::Group(links)));
+            }
+        }
+        Ok(count)
+    }
+
     pub fn copy_range(&mut self, src: Area, dst: Area) -> Result<usize, String> {
         let mut matrices = Vec::new();
         for block in &self.native_arrays {
