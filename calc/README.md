@@ -274,10 +274,13 @@ features transfer?** for file limitations.
 
 ## Excel cell formatting
 
-Excel copies keep solid RGB backgrounds on populated cells, including
+Excel copies keep font names, point sizes, bold, italic, RGB text colours
+and solid backgrounds on populated cells, including
 formulas and their values-only copies. Calc uses the saved base style.
 Conditional highlighting, theme colours, gradients and empty styled
 cells are outside this conversion. Keep the ODS for those details.
+The copy uses the first font family. The reader may substitute a font
+that is missing on the destination device.
 
 ## Excel column layout
 
