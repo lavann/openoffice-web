@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-5P+rP66GtqN8rnq6ytBkHRDLNjdz7Bb3bU3MvsC8fsU=' 'wasm-unsafe-eval'; style-src 'sha256-RrUa6g/9r943Zk+rEOnav7E7hLqVZS8k+dGWzbI7ekk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src blob:; script-src 'sha256-FIbp7hrhdXbydQr2jK1r3DSvjWnvqlqkoZo1lRBD0rA=' 'wasm-unsafe-eval'; style-src 'sha256-RrUa6g/9r943Zk+rEOnav7E7hLqVZS8k+dGWzbI7ekk='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calc</title>
 <style>* { box-sizing: border-box; }
@@ -2550,7 +2550,7 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
     <h2 id="whatTitle">What-if table</h2>
     <p>Try different values in a formula without changing the original inputs. Use cells on this sheet.</p>
     <div class="whatFields">
-      <label>Formula cell<input id="whatModel" placeholder="C1" required autocomplete="off"></label>
+      <label>Formula cells<input id="whatModel" placeholder="C1 or C1:D1" required autocomplete="off"></label>
       <label>Input cell<input id="whatInput" placeholder="A1" required autocomplete="off"></label>
       <label>Trial values<input id="whatSeries" placeholder="E2:E4" required autocomplete="off"></label>
     </div>
@@ -2562,7 +2562,7 @@ fieldset.shapeOptions { padding:10px; border:1px solid #c5d5cc; border-radius:8p
         <label>Row of values<input id="whatTop" placeholder="F1:H1" required autocomplete="off"></label>
       </div>
     </fieldset>
-    <p id="whatHint">Results go to the right of a column of values, or below a row. Choose an empty result area.</p>
+    <p id="whatHint">Use one formula or a row of formulas with a column of trial values. For a row of trials, use one formula or a column of formulas. Results go beside the values or below them.</p>
     <div id="whatResults" role="region" aria-label="What-if results" hidden tabindex="0"></div>
     <p id="whatStatus" role="status"></p>
     <p id="whatError" class="form-error" role="alert"></p>
@@ -17166,9 +17166,15 @@ function calcPreviewPdf(container, options={}) {
     }
     if(height*width<2 || (height!==1 && width!==1)) throw new Error('Choose a row or column of at least two numbers.');
     const down=height>1;
-    return {r:r+Number(!down),c:c+Number(down),height,width,sources:[series],entry:(i,j)=>{
+    if((down && model.height!==1) || (!down && model.width!==1)){
+      throw new Error('Arrange formula cells across a row for a column of trials, or down a column for a row of trials.');
+    }
+    const count=down?model.width:model.height;
+    const address=index=>whatAddress({r:model.r+(down?0:index),c:model.c+(down?index:0)});
+    return {r:r+Number(!down),c:c+Number(down),height:down?height:count,width:down?count:width,
+      down,count,address,sources:[series],entry:(i,j)=>{
       const source=down?'$'+colName(c)+(r+i+1):colName(c+j)+'$'+(r+1);
-      return '=TABLE('+whatAddress(model)+';'+whatAddress(variable)+';'+source+')';
+      return '=TABLE('+address(down?j:i)+';'+whatAddress(variable)+';'+source+')';
     }};
   }
   $('whatForm').onsubmit=async event=>{
@@ -17178,7 +17184,7 @@ function calcPreviewPdf(container, options={}) {
     const current=()=>whatDialog.open && owner===sheet && version===documentVersion && request===whatRequest;
     $('whatPreview').disabled=true;
     try {
-      const model=whatRange('whatModel',true),variable=whatRange('whatInput',true);
+      const model=whatRange('whatModel',$('whatTwo').checked),variable=whatRange('whatInput',true);
       const plan=whatTable(model,variable,whatRange('whatSeries',false));
       const {height,width,r,c}=plan;
       if(height*width>1000 || r+height>MAX_ROW || c+width>MAX_COL)throw new Error('Choose up to 1,000 results inside this sheet.');
@@ -17212,16 +17218,20 @@ function calcPreviewPdf(container, options={}) {
       const values=JSON.parse(preview.text),table=document.createElement('table');
       const header=table.createTHead().insertRow();
       const matrix=trials.length===2;
-      const headers=matrix?[whatAddress(variable)+' / '+whatAddress(whatRange('whatRowInput',true)),...trials[1]]:['Trial value','Result'];
+      const headers=matrix?[whatAddress(variable)+' / '+whatAddress(whatRange('whatRowInput',true)),...trials[1]]:
+        ['Trial value',...Array.from({length:plan.count},(_,i)=>plan.count===1?'Result':plan.address(i))];
       for(const label of headers){
         const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
       }
       const body=table.createTBody();
-      const span=matrix?width:1;
-      for(let i=0;i<values.length;i+=span){
+      const span=matrix?width:plan.count;
+      for(let i=0;i<trials[0].length;i++){
         const row=body.insertRow(),th=document.createElement('th');
-        th.scope='row';th.textContent=trials[0][i/span];row.append(th);
-        for(let j=0;j<span;j++)row.insertCell().textContent=values[i+j];
+        th.scope='row';th.textContent=trials[0][i];row.append(th);
+        for(let j=0;j<span;j++){
+          const index=matrix || plan.down?i*span+j:j*width+i;
+          row.insertCell().textContent=values[index];
+        }
       }
       $('whatResults').append(table);
       $('whatResults').hidden=false;

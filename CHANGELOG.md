@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Compare several formulas](calc/README.md#what-if-tables) against one series of trial values.
 - [Two-input grids](calc/README.md#what-if-tables) compare a row and a column of values.
 - [What-if tables](calc/README.md#what-if-tables) preview and insert an entire series in one action.
 - [What-if formulas](calc/README.md#what-if-tables) recalculate one or two direct inputs using TABLE.

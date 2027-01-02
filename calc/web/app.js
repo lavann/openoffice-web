@@ -10127,9 +10127,15 @@
     }
     if(height*width<2 || (height!==1 && width!==1)) throw new Error('Choose a row or column of at least two numbers.');
     const down=height>1;
-    return {r:r+Number(!down),c:c+Number(down),height,width,sources:[series],entry:(i,j)=>{
+    if((down && model.height!==1) || (!down && model.width!==1)){
+      throw new Error('Arrange formula cells across a row for a column of trials, or down a column for a row of trials.');
+    }
+    const count=down?model.width:model.height;
+    const address=index=>whatAddress({r:model.r+(down?0:index),c:model.c+(down?index:0)});
+    return {r:r+Number(!down),c:c+Number(down),height:down?height:count,width:down?count:width,
+      down,count,address,sources:[series],entry:(i,j)=>{
       const source=down?'$'+colName(c)+(r+i+1):colName(c+j)+'$'+(r+1);
-      return '=TABLE('+whatAddress(model)+';'+whatAddress(variable)+';'+source+')';
+      return '=TABLE('+address(down?j:i)+';'+whatAddress(variable)+';'+source+')';
     }};
   }
   $('whatForm').onsubmit=async event=>{
@@ -10139,7 +10145,7 @@
     const current=()=>whatDialog.open && owner===sheet && version===documentVersion && request===whatRequest;
     $('whatPreview').disabled=true;
     try {
-      const model=whatRange('whatModel',true),variable=whatRange('whatInput',true);
+      const model=whatRange('whatModel',$('whatTwo').checked),variable=whatRange('whatInput',true);
       const plan=whatTable(model,variable,whatRange('whatSeries',false));
       const {height,width,r,c}=plan;
       if(height*width>1000 || r+height>MAX_ROW || c+width>MAX_COL)throw new Error('Choose up to 1,000 results inside this sheet.');
@@ -10173,16 +10179,20 @@
       const values=JSON.parse(preview.text),table=document.createElement('table');
       const header=table.createTHead().insertRow();
       const matrix=trials.length===2;
-      const headers=matrix?[whatAddress(variable)+' / '+whatAddress(whatRange('whatRowInput',true)),...trials[1]]:['Trial value','Result'];
+      const headers=matrix?[whatAddress(variable)+' / '+whatAddress(whatRange('whatRowInput',true)),...trials[1]]:
+        ['Trial value',...Array.from({length:plan.count},(_,i)=>plan.count===1?'Result':plan.address(i))];
       for(const label of headers){
         const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
       }
       const body=table.createTBody();
-      const span=matrix?width:1;
-      for(let i=0;i<values.length;i+=span){
+      const span=matrix?width:plan.count;
+      for(let i=0;i<trials[0].length;i++){
         const row=body.insertRow(),th=document.createElement('th');
-        th.scope='row';th.textContent=trials[0][i/span];row.append(th);
-        for(let j=0;j<span;j++)row.insertCell().textContent=values[i+j];
+        th.scope='row';th.textContent=trials[0][i];row.append(th);
+        for(let j=0;j<span;j++){
+          const index=matrix || plan.down?i*span+j:j*width+i;
+          row.insertCell().textContent=values[index];
+        }
       }
       $('whatResults').append(table);
       $('whatResults').hidden=false;
