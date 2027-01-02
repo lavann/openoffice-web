@@ -25,7 +25,13 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Include classic cell notes and their authors when downloading an Excel copy. | [Excel notes](calc/README.md#excel-notes) |
+| Calc | Include fixed number, text length and drop-down rules in an Excel copy. | [Excel validation](calc/README.md#excel-validation) |
+
+### 2 January 2027 · Excel notes and authors
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Include classic cell notes and their authors when downloading an Excel copy. | [#628](https://github.com/lavann/openoffice-web/pull/628) |
 
 ### 2 January 2027 · Blank rows and Excel row layout
 

@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel validation](calc/README.md#excel-validation) exports fixed numbers, text length and simple lists on request.
 - [Excel cell notes](calc/README.md#excel-notes) and their authors can be included on request.
 - [Blank planning rows](calc/README.md#blank-rows-below-the-data) retain height and visibility past the last populated cell.
 - [Excel row layout](calc/README.md#excel-row-layout) keeps heights and visibility on empty and populated rows.

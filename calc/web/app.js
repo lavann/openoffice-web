@@ -6128,7 +6128,7 @@
         if (lines.length>550000) throw new Error('Too many layout changes for an Excel copy. Keep the ODS file.');
       }
     }
-    return enc.encode(($('excelNotes').checked?'N\n':'')+lines.join('\n'));
+    return enc.encode(($('excelNotes').checked?'N\n':'')+($('excelValidation').checked?'V\n':'')+lines.join('\n'));
   }
 
   const excelDialog = $('excelDialog');
@@ -6136,6 +6136,7 @@
     await finishEdit();
     $('excelValues').checked = false;
     $('excelNotes').checked = false;
+    $('excelValidation').checked = false;
     $('excelStatus').textContent = info.sheets[0]?.hiddenTab ?
       'This copy marks the first sheet as hidden. OpenOffice 4.1.17 may show it when opening the Excel file. Use ODS to keep it hidden in OpenOffice.' : '';
     excelDialog.showModal();

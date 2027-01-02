@@ -961,8 +961,20 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                                             definition.condition=rule.strip_prefix("of:").or_else(||rule.strip_prefix("oooc:"))
                                                 .unwrap_or(rule.as_ref()).to_owned();
                                             definition.allow_empty=matches!(xml::attr(attrs,"table:allow-empty-cell").as_deref(),Some("true"|"1"));
+                                            definition.alert=crate::workbook::ValidationAlert::Disabled;
+                                            definition.list_display=match xml::attr(attrs,"table:display-list").as_deref(){
+                                                Some("no")=>crate::workbook::ValidationListDisplay::Hidden,
+                                                Some("sorted-ascending")=>crate::workbook::ValidationListDisplay::Sorted,
+                                                _=>crate::workbook::ValidationListDisplay::Unsorted,
+                                            };
+                                            let mut exchange=true;
                                             while let Some(child)=rd.next()? {
                                                 match child {
+                                                    Ev::Start{name:"table:help-message",attrs,empty}=>{
+                                                        definition.show_help=matches!(xml::attr(attrs,"table:display").as_deref(),Some("true"|"1"));
+                                                        definition.help_title=xml::attr(attrs,"table:title").unwrap_or_default().into_owned();
+                                                        if !empty {definition.help_text=read_cell_text(&mut rd)?;}
+                                                    }
                                                     Ev::Start{name:"table:error-message",attrs,empty} => {
                                                         let enabled=matches!(xml::attr(attrs,"table:display").as_deref(),Some("true"|"1"));
                                                         let alert=match xml::attr(attrs,"table:message-type").as_deref() {
@@ -971,6 +983,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                                                             Some("information") => Some(crate::workbook::ValidationAlert::Information),
                                                             _ => None,
                                                         };
+                                                        if enabled && alert.is_none(){exchange=false;}
                                                         if let Some(mode)=alert.filter(|_|enabled) {
                                                             definition.alert=mode;
                                                             definition.title=xml::attr(attrs,"table:title").unwrap_or_default().into_owned();
@@ -983,6 +996,7 @@ fn parse_content(text: &str, styles:&str, profile:bool) -> Result<Loaded, String
                                                     _=>{}
                                                 }
                                             }
+                                            if exchange {wb.exchange_rules.insert(id.to_string(),definition.into());}
                                             continue;
                                         }
                                     }
@@ -1569,6 +1583,22 @@ fn address(wb: &Workbook, a: &Area, out: &mut String) {
     out.push_str(&format!("$'{}'.${}${}", name.replace('\'', "''"), formula::col_name(a.c1), a.r1 + 1));
     if !a.is_cell() {
         out.push_str(&format!(":.${}${}", formula::col_name(a.c2), a.r2 + 1));
+    }
+}
+
+pub(crate) fn adopt_excel_rules(wb:&mut Workbook) {
+    let mut names=HashMap::new();
+    for (key,rule) in std::mem::take(&mut wb.validations) {
+        let (sheet,r,c)=((key>>32) as u16,(key&0xfffff) as u32,((key>>20)&0xfff) as u32);
+        let id=names.entry(std::rc::Rc::as_ptr(&rule)).or_insert_with(||{
+            let name=validation_name(&rule);
+            wb.exchange_rules.insert(name.clone(),rule.clone());
+            if rule.alert!=crate::workbook::ValidationAlert::Disabled {
+                wb.saved_entry_rules.insert(name.clone(),rule.clone());
+            }
+            std::rc::Rc::<str>::from(name)
+        });
+        wb.sheets[sheet as usize].validity_spans.push((Area{sheet,r1:r,c1:c,r2:r,c2:c},id.clone()));
     }
 }
 

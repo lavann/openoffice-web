@@ -70,6 +70,7 @@ fn expression(wb:&Workbook,e:&Expr,out:&mut String)->Result<(),String>{
 
 #[derive(Default)]
 struct Layout {
+    rules:String,
     notes:std::collections::BTreeMap<(u32,u32),(String,String)>,
     // Zero width denotes an unspecified width, independent of visibility.
     columns:std::collections::BTreeMap<u32,(u32,bool)>,
@@ -116,6 +117,76 @@ fn layouts(wb:&Workbook,records:&str)->Result<Vec<Layout>,String>{
         }
     }
     Ok(sheets)
+}
+
+fn validation_export(wb:&Workbook,sheet:u16)->Result<String,String>{
+    use crate::workbook::{Area,ValidationRule,ValidationAlert,ValidationListDisplay,NumericValidationComparison::*};
+    let all=Area{sheet,r1:0,c1:0,r2:1_048_575,c2:1023};
+    let rules=wb.transfer_rules(all,None).map_err(|_|"Excel copies support up to 100,000 validated cells per sheet.")?;
+    if rules.is_empty(){return Ok(String::new());}
+    let mut grouped=std::collections::BTreeMap::new();
+    for (&key,assignment) in &rules {
+        let row=(key&0xfffff) as u32;
+        let col=((key>>20)&0xfff) as u32;
+        let rule=match &assignment.original_name {
+            Some(name)=>wb.exchange_rules.get(name.as_ref()).ok_or("A saved validation cannot be translated to Excel.")?,
+            None=>assignment,
+        };
+        grouped.entry(rule).or_insert_with(Vec::new).push((row,col));
+    }
+    let mut body=String::new();
+    let mut count=0;
+    for (rule,mut cells) in grouped {
+        cells.sort_unstable();
+        let unsupported=||format!("Check validation on {}.{} or clear Include validation before downloading.",
+            wb.sheets[sheet as usize].name,addr(cells[0].0,cells[0].1));
+        let (kind,op,first,last)=if let Some(choices)=rule.fixed_choices(){
+            if choices.contains([',','\r','\n']) || choices.split('\0').any(str::is_empty)
+                || rule.list_display==ValidationListDisplay::Sorted {return Err(unsupported());}
+            let text=choices.replace('"',"\"\"").replace('\0',",");
+            if text.encode_utf16().count()>255 {return Err(unsupported());}
+            ("list","",format!("\"{text}\""),String::new())
+        }else{
+            let condition=rule.condition.trim();
+            let (domain,test)=if let Some(suffix)=condition.strip_prefix("cell-content-text-length"){
+                ("textLength",format!("cell-content{suffix}"))
+            }else{
+                let (prefix,rest)=condition.split_once(" and ").ok_or_else(unsupported)?;
+                let kind=match prefix.trim(){
+                    "cell-content-is-whole-number()"=>"whole",
+                    "cell-content-is-decimal-number()"=>"decimal",
+                    _=>return Err(unsupported()),
+                };
+                (kind,rest.to_string())
+            };
+            let (cmp,a,b)=ValidationRule::fixed_comparison(&test).ok_or_else(unsupported)?;
+            let op=match cmp {Between=>"between",Outside=>"notBetween",Equal=>"equal",Different=>"notEqual",
+                Less=>"lessThan",AtMost=>"lessThanOrEqual",Greater=>"greaterThan",AtLeast=>"greaterThanOrEqual"};
+            (domain,op,a.to_owned(),b.to_owned())
+        };
+        if rule.title.encode_utf16().count()>32 || rule.help_title.encode_utf16().count()>32 ||
+            rule.message.encode_utf16().count()>225 || rule.help_text.encode_utf16().count()>255{return Err(unsupported());}
+        let mut head=format!(r#"<dataValidation type="{kind}""#);
+        if !op.is_empty(){write!(head,r#" operator="{op}""#).unwrap();}
+        if rule.allow_empty {head.push_str(r#" allowBlank="1""#);}
+        if kind=="list" && rule.list_display==ValidationListDisplay::Hidden {head.push_str(r#" showDropDown="1""#);}
+        if rule.show_help {head.push_str(r#" showInputMessage="1""#);}
+        if rule.alert!=ValidationAlert::Disabled {
+            write!(head,r#" showErrorMessage="1" errorStyle="{}""#,rule.alert.symbol()).unwrap();
+        }
+        for (name,value) in [("errorTitle",&rule.title),("error",&rule.message),("promptTitle",&rule.help_title),("prompt",&rule.help_text)] {
+            if !value.is_empty(){write!(head," {name}=\"{}\"",esc(value)).unwrap();}
+        }
+        for group in cells.chunks(256) {
+            let refs=group.iter().map(|&(r,c)|addr(r,c)).collect::<Vec<_>>().join(" ");
+            write!(body,r#"{head} sqref="{refs}"><formula1>{}</formula1>"#,esc(&first)).unwrap();
+            if !last.is_empty(){write!(body,"<formula2>{}</formula2>",esc(&last)).unwrap();}
+            body.push_str("</dataValidation>");
+            count+=1;
+            if count>65534 || body.len()>16<<20 {return Err("Too many rules for an Excel copy.".into());}
+        }
+    }
+    Ok(format!(r#"<dataValidations count="{count}">{body}</dataValidations>"#))
 }
 
 fn author(raw:&str)->Result<String,String>{
@@ -312,6 +383,7 @@ fn worksheet(wb:&Workbook,sheet:u16,values_only:bool,layout:&Layout)->Result<Str
         for m in merges {write!(out,r#"<mergeCell ref="{}:{}"/>"#,addr(m.r1,m.c1),addr(m.r2,m.c2)).unwrap();}
         out.push_str("</mergeCells>");
     }
+    out.push_str(&layout.rules);
     if !layout.notes.is_empty(){
         write!(out,r#"<legacyDrawing xmlns:r="{REL}" r:id="vml"/>"#).unwrap();
     }
@@ -326,7 +398,12 @@ pub fn export(wb:&Workbook, values_only:bool) -> Result<Vec<u8>,String>{
 pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result<Vec<u8>,String>{
     if wb.cell_count()>1_000_000 || wb.sheets.len()>255 {return Err("Export up to one million populated cells and 255 sheets.".into());}
     let include_notes=records.starts_with("N\n");
-    let mut layout=layouts(wb,records.strip_prefix("N\n").unwrap_or(records))?;
+    let records=records.strip_prefix("N\n").unwrap_or(records);
+    let include_validation=records.starts_with("V\n");
+    let mut layout=layouts(wb,records.strip_prefix("V\n").unwrap_or(records))?;
+    if include_validation{
+        for (i,sh) in layout.iter_mut().enumerate(){sh.rules=validation_export(wb,i as u16)?;}
+    }
     if include_notes {collect_notes(wb,&mut layout)?;}
     if !values_only && !wb.native_arrays.is_empty(){return Err("Matrix formulas need values-only export.".into());}
     let mut files=Vec::new();
@@ -375,6 +452,39 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validation_copy_handles_fixed_rules_and_refuses_ambiguous_literal_lists(){
+        use crate::workbook::{Area,ValidationRule,ValidationAlert};
+        let mut wb=Workbook::new();
+        let cells=Area{sheet:0,r1:0,r2:2,c1:1,c2:1};
+        let mut rule=ValidationRule::reference(None);
+        rule.condition="cell-content-is-whole-number() and cell-content-is-between(1,10)".into();
+        rule.alert=ValidationAlert::Warning;
+        rule.message="Choose 1 & up".into();
+        rule.help_title="Score".into();
+        rule.help_text="Enter a value".into();
+        rule.show_help=true;
+        wb.set_validation_rule(cells,rule).unwrap();
+        let file=with_layout(&wb,false,"V\n").unwrap();
+        let mut back=crate::xlsx::load(&file).unwrap().0.wb;
+        let saved=&back.validations[&crate::workbook::cell_key(0,2,1)];
+        assert_eq!(saved.alert.symbol(),"warning");
+        assert_eq!(saved.message,"Choose 1 & up");
+        assert_eq!(saved.help_title,"Score");
+        assert!(saved.show_help && saved.allow_empty);
+        crate::ods::adopt_excel_rules(&mut back);
+        assert!(with_layout(&back,false,"N\nV\n").is_ok());
+        let file=crate::ods::try_save(&wb).unwrap();
+        let mut reopened=crate::ods::load(&file).unwrap().wb;
+        let excel=with_layout(&reopened,true,"V\n").unwrap();
+        let loaded=crate::xlsx::load(&excel).unwrap().0.wb;
+        assert_eq!(loaded.validations.len(),3);
+        assert_eq!(loaded.validations.values().next().unwrap().help_text,"Enter a value");
+        reopened.set_validation(cells,"cell-content-is-in-list(\"a,b\";\"c\")").unwrap();
+        assert!(with_layout(&reopened,false,"V\n").is_err());
+        assert!(export(&reopened,false).is_ok());
+    }
+
     #[test]
     fn excel_classic_notes_are_opt_in_and_preserve_blank_cells_and_edits(){
         let mut wb=Workbook::new();
