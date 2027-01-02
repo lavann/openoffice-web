@@ -279,6 +279,15 @@ italic and underline. Each action uses the selection at the time you
 pressed the key. Undo and redo step through the individual changes.
 Save and Excel export wait for queued formatting to finish.
 
+## Excel number formats
+
+**Cells → Category** lets you choose a fixed number of decimal places
+for numbers, grouped numbers and percentages. Excel copies preserve
+these formats without rounding the stored value. For example, 0.125
+can appear as 12.5%. Readers can use local decimal and grouping separators.
+Complex multi-section formats, scale factors and embedded labels are
+outside this conversion.
+
 ## Excel cell formatting
 
 Excel copies keep font names, point sizes, bold, italic, single and double

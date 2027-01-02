@@ -2862,9 +2862,17 @@ fn write_imported_cell_styles(wb: &Workbook, out: &mut String) {
     }).collect();
     for (index, format) in styles {
         let appearance = wb.imported_appearances[index].as_ref().expect("an imported cell style");
+        let custom=format!("ow_excel_num_{index}_{format}");
+        if let Some((places,group,percent))=appearance.precision{
+            let tag=if percent{"percentage-style"}else{"number-style"};
+            let unit=if percent{"<number:text>%</number:text>"}else{""};
+            out.push_str(&format!(r#"<number:{tag} style:name="{custom}"><number:number number:min-integer-digits="1" number:decimal-places="{places}" number:grouping="{group}"/>{unit}</number:{tag}>"#));
+        }
         out.push_str(r#"<style:style style:family="table-cell" style:parent-style-name="Default""#);
         attr("style:name", &format!("ow_excel_{index}_{format}"), out);
-        if format != "general" {
+        if appearance.precision.is_some(){
+            attr("style:data-style-name",&custom,out);
+        } else if format != "general" {
             attr("style:data-style-name", &format!("owN_{format}"), out);
         }
         out.push('>');

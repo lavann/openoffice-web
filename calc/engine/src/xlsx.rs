@@ -252,6 +252,17 @@ fn shared_strings(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<Ve
     Ok(strings)
 }
 
+fn number_precision(code:&str)->Option<(u8,bool,bool)> {
+    let percent=code.ends_with('%');
+    let pattern=code.strip_suffix('%').unwrap_or(code);
+    let (whole,places)=pattern.split_once('.').unwrap_or((pattern,""));
+    if places.len()>20 || !places.bytes().all(|c|c==b'0') || pattern.ends_with('.') {return None;}
+    match whole {
+        "0"|"#,##0"=>Some((places.len() as u8,whole.contains(','),percent)),
+        _=>None,
+    }
+}
+
 fn basic_format(code: &str) -> Fmt {
     let mut plain = String::new();
     let mut quoted = false;
@@ -336,6 +347,7 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let mut reader = Reader::new(&text);
     let mut custom = HashMap::new();
     let mut cell_formats = Vec::new();
+    let mut precision=HashMap::new();
     let mut style_ids = Vec::new();
     let mut fonts = Vec::new();
     let mut fills = Vec::new();
@@ -366,6 +378,7 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                 "numFmt" => {
                     if let (Some(id), Some(code)) = (integer(attrs, "numFmtId"), xml::attr(attrs, "formatCode")) {
                         custom.insert(id, basic_format(&code));
+                        precision.insert(id,number_precision(&code));
                     }
                 }
                 "fonts" => inside_fonts = !empty,
@@ -390,6 +403,11 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                         None
                     };
                     style_ids.push((
+                        precision.get(&id).copied().unwrap_or_else(||match id {
+                            // Built-in 10 already uses the two-place ODS percentage style.
+                            1..=4|9=>Some((if id%2==0 {2} else {0},matches!(id,3|4),id>=9)),
+                            _=>None,
+                        }),
                         integer(attrs, "fontId").filter(|_| enabled(attrs, "applyFont")),
                         integer(attrs, "fillId").filter(|_| enabled(attrs, "applyFill")),
                         alignment,
@@ -415,11 +433,11 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let (normal_font, normal_fill) = base_fonts.get(normal_style as usize).copied().unwrap_or_default();
     let digit_width = fonts.get(normal_font as usize).map_or_else(|| normal_digit_width("", 11.0),
         |font| normal_digit_width(&font.name, font.points));
-    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((font, fill, alignment), &format)| {
+    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((precision,font, fill, alignment), &format)| {
         let font = font.filter(|&id| id != normal_font).and_then(|id| fonts.get(id as usize)).cloned();
         let background = fill.filter(|&id| id != normal_fill).and_then(|id| fills.get(id as usize)).cloned().flatten();
-        (font.is_some() || background.is_some() || alignment.is_some())
-            .then_some(ImportedAppearance { font, background, alignment, format })
+        (precision.is_some() || font.is_some() || background.is_some() || alignment.is_some())
+            .then_some(ImportedAppearance { precision,font, background, alignment, format })
     }).collect();
     Ok(SheetStyles { cell_permissions,cell_formats, appearances, digit_width })
 }
