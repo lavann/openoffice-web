@@ -1206,21 +1206,30 @@
 <dialog class="author" id="excelDialog" aria-labelledby="excelTitle">
   <form id="excelForm">
     <h2 id="excelTitle">Download an Excel copy</h2>
-    <p>Your working copy stays in ODS. The Excel file contains cell data,
-      supported formulas, workbook range names, merged cells, column widths,
-      row heights, hidden columns and rows, print ranges, manual page breaks, paper settings
-      (percentage or width and height limits), repeated print headings
-      and basic number formats. The file includes simple passwordless locks on tabs and whole sheets.</p>
-    <p>Rows excluded by a filter remain hidden in the copy. The original filter controls stay in ODS.</p>
-    <p>Keep the original for drawings, charts, custom styles, filters,
-      review history and other advanced features.</p>
-    <label><input type="checkbox" id="excelValidation"> Include validation for fixed limits, lists, workbook names and supported local formulas</label>
-    <p>Other rules can stop this export. Clear Include validation to make a copy without rules.
-      OpenOffice 4.1.17 may lose custom validation when it converts XLSX to ODS.</p>
-    <label><input type="checkbox" id="excelNotes" aria-describedby="excelNoteHint"> Include cell notes and author names, including on hidden sheets</label>
-    <p id="excelNoteHint">The Excel file includes the authors even if a reader hides them. OpenOffice 4.1.17 may display the notes without their authors.</p>
-    <label><input type="checkbox" id="excelBands"> Include printed headers and footers from all sheets, including hidden sheets</label>
-    <label><input type="checkbox" id="excelValues"> Values only — replace formulas with current results in the copy</label>
+    <p>Your working copy stays in ODS. The Excel file includes hidden sheets and filtered rows. Check them before sharing.</p>
+    <fieldset>
+      <legend>Optional content</legend>
+      <label><input type="checkbox" id="excelValidation" aria-describedby="excelRuleHint"> Include validation rules</label>
+      <p id="excelRuleHint">Fixed limits, lists, workbook names and supported local formulas. Other rules can stop the export.</p>
+      <label><input type="checkbox" id="excelNotes" aria-describedby="excelNoteHint"> Include cell notes and author names</label>
+      <p id="excelNoteHint">Includes hidden sheets. Author names stay in the file even when a reader hides them.</p>
+      <label><input type="checkbox" id="excelBands"> Include printed headers and footers from all sheets</label>
+    </fieldset>
+    <fieldset>
+      <legend>Formulas</legend>
+      <label><input type="checkbox" id="excelValues" aria-describedby="excelValueHint"> Values only</label>
+      <p id="excelValueHint">Replace formulas with current results in the Excel copy.</p>
+    </fieldset>
+    <details>
+      <summary>Which features transfer?</summary>
+      <p>The copy includes cell data, supported formulas, workbook range names, merged cells, column widths,
+        row heights, hidden columns and rows, print ranges, manual page breaks, paper settings
+        (percentage or width and height limits), repeated print headings, basic number formats
+        and simple passwordless locks on tabs and whole sheets.</p>
+      <p>Rows excluded by a filter stay hidden. Keep the original for drawings, charts, custom styles,
+        filter controls, review history and other advanced features.</p>
+      <p>OpenOffice 4.1.17 may hide note authors and lose custom validation when converting XLSX to ODS.</p>
+    </details>
     <div id="excelPending" hidden>
       <p id="excelPendingHint">Some formulas need recalculation before download. Updating results keeps manual calculation on.</p>
       <button type="button" id="excelUpdate" aria-describedby="excelPendingHint">Update results</button>

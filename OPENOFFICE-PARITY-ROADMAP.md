@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Update pending results before downloading an Excel copy without switching off manual calculation. | [Excel results](calc/README.md#excel-results) |
-| Calc | Keep a whole worksheet locked without a password in Excel and ODS copies. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
-| Calc | Keep workbook tabs protected without a password when moving between Excel and ODS. | [Excel structure protection](calc/README.md#excel-structure-protection) |
+| Calc | Review which details to share and choose whether to keep formulas in separate Excel export controls. | [Excel export choices](calc/README.md#excel-export-choices) |
+
+### 2 January 2027 · Excel protection and current results
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Update pending results before downloading an Excel copy without switching off manual calculation. | [#641](https://github.com/lavann/openoffice-web/pull/641) |
+| Calc | Keep a whole worksheet locked without a password in Excel and ODS copies. | [#640](https://github.com/lavann/openoffice-web/pull/640) |
+| Calc | Carry a passwordless workbook structure lock in Hart Office. Use ODS for this lock in OpenOffice. | [#639](https://github.com/lavann/openoffice-web/pull/639) |
 
 ### 2 January 2027 · Excel page settings and printed fields
 
