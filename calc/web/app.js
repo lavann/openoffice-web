@@ -2129,7 +2129,12 @@
   };
 
   function cellLocked(r = sel.r, c = sel.c) {
-    if (readOnlyFile) return true;
+    return !!readOnlyFile || sheetCellLocked(r,c);
+  }
+
+  // Inspection should describe the document's own permissions even when
+  // this session makes the whole file read-only.
+  function sheetCellLocked(r=sel.r,c=sel.c) {
     const current = info?.sheets[sheet];
     if (!current?.protected) return false;
     const runs = current.unlocked || [];
@@ -2317,7 +2322,7 @@
     if (validation) label.push('Validation ' + (validation.message || validation.rule));
     const locked=cellLocked();
     if (readOnlyFile) label.push('Read-only');
-    else if (locked) label.push('Locked');
+    if (info.sheets[sheet].protected) label.push(sheetCellLocked()?'Locked':'Unlocked input');
     const description=speechText(label);
     const id = 'cell-' + sheet + '-' + r + '-' + c;
     // Chromium and AT-SPI may retain the physical indices of a reused
@@ -2458,7 +2463,8 @@
       if (validation.showHelp && (validation.helpTitle || validation.helpText)) add('Guidance',speechText([validation.helpTitle,validation.helpText]));
       add('Validation',validation.message || validation.rule);
     }
-    if (info.sheets[owner].protected) add('Protection',cellLocked()?'Locked':'Unlocked');
+    if (readOnlyFile) add('Workbook access','Read-only');
+    if (info.sheets[owner].protected) add('Protection',sheetCellLocked()?'Locked':'Unlocked input');
     clearTimeout(speechTimer);
     cellInfo.showModal();
   }
@@ -2732,7 +2738,8 @@
     agg.title = '';
     if (single) {
       agg.textContent = info ? `${int(info.cells)} cells \u00b7 ${int(info.formulas)} formulas` : '';
-      if (info?.sheets[sheet]?.protected) agg.textContent = (cellLocked() ? 'Locked cell' : 'Unlocked input') + ' · ' + agg.textContent;
+      if (info?.sheets[sheet]?.protected) agg.textContent = (readOnlyFile?'Read-only · ':'')+
+        (sheetCellLocked()?'Locked cell':'Unlocked input')+' · '+agg.textContent;
     } else {
       call('wb_stat', sheet, r1, c1, r2, c2).then(({ text }) => {
         if (request !== activeRequest) return;

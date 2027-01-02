@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | See which inputs an editable copy will allow while reviewing a protected form read-only. | [Protected inputs](calc/README.md#inputs-on-protected-sheets) |
 | Calc | Send a protected Excel form with editable input cells and locked formulas. | [Excel sheet protection](calc/README.md#excel-sheet-protection) |
 
 ### 2 January 2027 · Input cells on protected sheets
