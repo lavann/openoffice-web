@@ -2422,6 +2422,9 @@ read-only toolbar. Filter by author, date or range and choose **Show cell**
 to inspect a value. Accept, reject and recording remain unavailable.
 Choose **Edit a copy** if you need to make a decision.
 
+Paste a query into **Find changes**, **Find** or the Help search box.
+Pasting into worksheet cells stays disabled in read-only mode.
+
 This setting applies to the current workbook in this tab. It does not
 change file permissions or sheet protection. **New**, ordinary **Open**
 and dropping a replacement file use the normal editing mode. A failed
