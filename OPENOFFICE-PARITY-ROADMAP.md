@@ -21,11 +21,11 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Excel export choices
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Review which details to share and choose whether to keep formulas in separate Excel export controls. | [Excel export choices](calc/README.md#excel-export-choices) |
+| Calc | Review which details to share and choose whether to keep formulas in separate Excel export controls. | [#642](https://github.com/lavann/openoffice-web/pull/642) |
 
 ### 2 January 2027 · Excel protection and current results
 
