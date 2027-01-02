@@ -21,11 +21,11 @@ that are awaiting a live check. Dated releases have been checked on the
 [public site](https://office.harten.io/). Each link leads to the change or
 its instructions. For older milestones, see the [build log](docs/build-log.md).
 
-### Next release
+### 2 January 2027 · Read-only search
 
-| App | What you can do | Details |
+| App | What you can do | PR |
 | --- | --- | --- |
-| Calc | Paste a query into search boxes in a read-only workbook while keeping the sheet protected from paste. | [Read-only search](calc/README.md#open-read-only) |
+| Calc | Paste text into search fields in a read-only workbook while keeping worksheet paste disabled. | [#570](https://github.com/lavann/openoffice-web/pull/570) |
 
 ### 2 January 2027 · Read-only review
 
