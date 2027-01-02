@@ -9846,6 +9846,13 @@
   const reviewDialog = $('reviewDialog'), reviewChoice = $('reviewChoice');
   let visibleChanges = [];
   let reviewScope = null;
+  function resetReviewFilters() {
+    $('reviewFrom').value = $('reviewThrough').value = $('reviewFind').value = '';
+    $('reviewInRange').checked = false;
+  }
+  function lockReviewFilters(busy) {
+    for (const id of ['reviewFind','reviewInRange','reviewFrom','reviewThrough','reviewClear']) $(id).disabled = busy;
+  }
   function listChanges(preferred = 0, keep = null) {
     const records = info.changes || [];
     if (!records.length) {
@@ -9855,7 +9862,17 @@
     }
     const terms = $('reviewFind').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const area = $('reviewInRange').checked ? reviewScope : null;
+    const start = $('reviewFrom').value, end = $('reviewThrough').value;
+    const invalid = !$('reviewFrom').validity.valid || !$('reviewThrough').validity.valid;
+    const reversed = start && end && start > end;
     visibleChanges = records.filter(([,s,r,c,author,date]) => {
+      if (invalid || reversed) return false;
+      if (start || end) {
+        // Use the civil date in the change record, independent of this browser's time zone.
+        const day = date.slice(0,10);
+        if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) ||
+            new Date(day).toISOString().slice(0,10)!==day || (start && day<start) || (end && day>end)) return false;
+      }
       if (area && (s!==area.sheet || r<area.r1 || r>area.r2 || c<area.c1 || c>area.c2)) return false;
       if (!terms.length) return true;
       const address = colName(c) + (r+1);
@@ -9865,7 +9882,9 @@
     reviewChoice.replaceChildren(...visibleChanges.map(([id,s,r,c]) =>
       new Option(info.sheets[s].name + ' · ' + colName(c) + (r + 1), String(id))));
     const empty = visibleChanges.length === 0;
-    $('reviewCount').textContent = empty ? 'No matching changes. Clear the filters to see all pending cells.' :
+    $('reviewCount').textContent = invalid ? 'Enter a valid date or clear the filters.' :
+      reversed ? 'The end date must be on or after the start date.' :
+      empty ? 'No matching changes. Clear the filters to see all pending cells.' :
       visibleChanges.length + ' of ' + records.length + ' pending cells';
     reviewChoice.disabled = empty;
     $('reviewValues').hidden = empty;
@@ -9882,6 +9901,12 @@
   }
   $('reviewFind').oninput = () => listChanges(0,visibleChanges[reviewChoice.selectedIndex]);
   $('reviewInRange').onchange = $('reviewFind').oninput;
+  $('reviewFrom').oninput = $('reviewThrough').oninput = $('reviewFind').oninput;
+  $('reviewClear').onclick = () => {
+    resetReviewFilters();
+    $('reviewFind').oninput();
+    $('reviewFind').focus();
+  };
   reviewDialog.addEventListener('close',()=>{visibleChanges=[];});
   reviewChoice.onchange = () => {
     const [,s,,,author,date,previous,current,linked,later] = visibleChanges[reviewChoice.selectedIndex];
@@ -9904,13 +9929,12 @@
     await finishEdit();
     if (!info.changes?.length) return;
     $('reviewAuthor').value = '';
-    $('reviewFind').value = '';
+    resetReviewFilters();
     reviewScope = {sheet, ...box()};
     const {r1,c1,r2,c2} = reviewScope;
     const start = colName(c1)+(r1+1), end = colName(c2)+(r2+1);
     $('reviewScopeLabel').textContent = 'Only '+info.sheets[sheet].name+' · '+start+(start===end ? '' : ':'+end);
-    $('reviewInRange').checked = false;
-    $('reviewFind').disabled = $('reviewInRange').disabled = false;
+    lockReviewFilters(false);
     listChanges();
     reviewDialog.showModal();
   };
@@ -9922,9 +9946,11 @@
     const now=new Date();
     const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19);
     const data=enc.encode([$('reviewAuthor').value.trim(),stamp].join('\0'));
-    $('reviewFind').disabled=$('reviewInRange').disabled=reviewChoice.disabled=$('reviewRecord').disabled=true;
+    lockReviewFilters(true);
+    reviewChoice.disabled=$('reviewRecord').disabled=true;
     const result=await run('Recorded next change',()=>send('wb_record_link',data,id));
-    $('reviewFind').disabled=$('reviewInRange').disabled=reviewChoice.disabled=false;
+    lockReviewFilters(false);
+    reviewChoice.disabled=false;
     if (!reviewDialog.open) return;
     if (result < 0) {
       reviewChoice.onchange();
@@ -9936,9 +9962,11 @@
   async function decideChange(accept) {
     const index = reviewChoice.selectedIndex, id = Number(reviewChoice.value);
     const selected = visibleChanges[index];
-    $('reviewFind').disabled = $('reviewInRange').disabled = reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
+    lockReviewFilters(true);
+    reviewChoice.disabled = $('reviewAccept').disabled = $('reviewReject').disabled = true;
     const result = await run(accept ? 'Accepted cell change' : 'Rejected cell change', () => call('wb_review', id, Number(accept)));
-    $('reviewFind').disabled = $('reviewInRange').disabled = reviewChoice.disabled = false;
+    lockReviewFilters(false);
+    reviewChoice.disabled = false;
     if (!reviewDialog.open) return;
     if (result >= 0) {
       listChanges(index,selected);

@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Limit pending changes by their recorded dates, including both endpoints. | [Review dates](calc/README.md#review-tracked-cell-changes) |
 | Calc | Review pending changes within the selected cells on the active sheet. | [Review a selection](calc/README.md#review-tracked-cell-changes) |
 | Calc | Narrow pending changes by cell, sheet, author or date before making a review decision. | [Find changes](calc/README.md#review-tracked-cell-changes) |
 

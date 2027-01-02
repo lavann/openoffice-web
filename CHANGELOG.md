@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Filter reviewed cells by date](calc/README.md#review-tracked-cell-changes), with optional start and end dates.
 - [Limit review to the selected cells](calc/README.md#review-tracked-cell-changes) and combine the range with search terms.
 - [Find pending changes](calc/README.md#review-tracked-cell-changes) by cell, sheet, author and date in the review dialog.
 - [Record the next change](calc/README.md#record-the-next-change) to a pending cell value and keep the previous step in the saved ODS history.

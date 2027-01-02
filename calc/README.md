@@ -2097,6 +2097,11 @@ Check **Only** beside the sheet name and address. This limits review to
 that rectangle on the active sheet, even with other sheets marked.
 The selection filter and search work together.
 
+**From** and **Through** include the dates you enter. Leave either end
+blank for an open interval. Calc uses the day written in each record.
+Changes without a usable date appear only when both dates are blank.
+**Clear filters** shows the whole list again.
+
 **Accept** keeps the current entry. **Reject** restores the previous
 value and recalculates dependent cells. Each decision can be undone
 or redone and is saved with the original ODS change record.
