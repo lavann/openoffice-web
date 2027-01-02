@@ -25,9 +25,15 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Keep pound, dollar, euro and yen amounts with their chosen decimal places in Excel copies. | [Excel number formats](calc/README.md#excel-number-formats) |
-| Calc | Keep fixed decimal places, thousands separators and percentage precision in Excel files. | [Excel number formats](calc/README.md#excel-number-formats) |
-| Calc | Keep cell alignment, wrapping, shrink-to-fit and supported rotation angles in Excel copies. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
+| Calc | Keep coloured borders on individual cell edges when exchanging Excel files. | [Excel cell formatting](calc/README.md#excel-cell-formatting) |
+
+### 2 January 2027 · Excel amounts and cell alignment
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Keep pound, dollar, euro and yen amounts with their chosen decimal places in Excel copies. | [#650](https://github.com/lavann/openoffice-web/pull/650) |
+| Calc | Keep fixed decimal places, thousands separators and percentage precision in Excel files. | [#649](https://github.com/lavann/openoffice-web/pull/649) |
+| Calc | Keep cell alignment, wrapping, shrink-to-fit and supported rotation angles in Excel copies. | [#648](https://github.com/lavann/openoffice-web/pull/648) |
 
 ### 2 January 2027 · Excel cell styles and rapid formatting
 
