@@ -10133,6 +10133,17 @@
     issue.textContent='';
     $('linkForm').oninput=()=>{issue.textContent='';};
     $('linkCancel').onclick=()=>dialog.close();
+    const remove=$('linkRemove');
+    remove.hidden=!editable || !link;
+    remove.onclick=async()=>{
+      if(!current() || !editable || !link)return;
+      const label=(link[2]??('#'+link[1])).replaceAll('""','"');
+      dialog.close();
+      // Preserve strings that the input parser would otherwise recognise
+      // as a number, date or formula.
+      startEdit(label?"'"+label:'',false);
+      await finishEdit();
+    };
     $('linkGo').onclick=async()=>{
       if(!current())return;
       try{

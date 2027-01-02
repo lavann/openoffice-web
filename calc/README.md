@@ -291,6 +291,10 @@ Select a linked cell to reveal **Follow link** beside the formula bar.
 It shows the target address and works in a read-only document. Missing
 or hidden destinations have no direct action.
 
+To remove a link, select the linked cell, open **Link** and choose
+**Keep text only**. Calc keeps the saved label as literal text even
+if it looks like a number or a formula. Undo restores the link.
+
 The link uses a literal HYPERLINK formula with a destination inside
 this workbook. Check the address after moving or renaming a target.
 Protected and read-only cells permit navigation only. The dialog does
