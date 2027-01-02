@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Keep drop-down lists connected to fixed cell ranges and workbook names in Excel copies. | [Drop-down sources](calc/README.md#excel-drop-down-sources) |
 | Calc | Keep date and time validation limits in an Excel download. | [Date and time validation](calc/README.md#date-and-time-validation-in-excel) |
 | Calc | Include fixed number, text length and drop-down rules in an Excel copy. | [Excel validation](calc/README.md#excel-validation) |
 
