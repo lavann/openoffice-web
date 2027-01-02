@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Drawing properties](calc/README.md#drawing-properties) for editing and reusing shapes.
 - [Worksheet drawings](calc/README.md#worksheet-drawings) with rectangle and ellipse previews.
 - [Crop an embedded picture](calc/README.md#crop-a-picture) and restore the full original after saving.
 - [Picture mode and transparency](calc/README.md#picture-mode-and-transparency) stay adjustable after reopening.

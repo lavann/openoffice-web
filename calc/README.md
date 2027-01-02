@@ -1407,6 +1407,17 @@ The browser displays simple, unrotated ODS page rectangles and ellipses.
 Complex paths, grouped drawings and precise stacking with other objects
 remain outside this view.
 
+### Drawing properties
+
+Choose **Drawing → Shape** and select an object in **Drawing on this
+sheet**. For shapes added since opening the workbook, **Apply changes**
+updates the selected shape. Undo reverses the edit. **Use as template**
+starts a separate drawing at the active cell.
+
+A saved shape marked **(template)** supplies its basic geometry and
+colours for a new drawing. The original stays in place. Check the preview
+when copying a shape with unsupported features.
+
 ## Move pictures with their cells
 
 An image anchored to a cell follows insertions and deletions in the
