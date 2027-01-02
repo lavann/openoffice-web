@@ -25,10 +25,16 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
-| Calc | Jump from a filtered change to its worksheet cell without deciding the change. | [Show cell](calc/README.md#review-tracked-cell-changes) |
-| Calc | Limit pending changes by their recorded dates, including both endpoints. | [Review dates](calc/README.md#review-tracked-cell-changes) |
-| Calc | Review pending changes within the selected cells on the active sheet. | [Review a selection](calc/README.md#review-tracked-cell-changes) |
-| Calc | Narrow pending changes by cell, sheet, author or date before making a review decision. | [Find changes](calc/README.md#review-tracked-cell-changes) |
+| Calc | Inspect pending changes, search or show their cells in read-only workbooks, keeping decisions disabled. | [Read-only review](calc/README.md#open-read-only) |
+
+### 2 January 2027 · Finding changes
+
+| App | What you can do | PR |
+| --- | --- | --- |
+| Calc | Jump from a filtered change to its worksheet cell without deciding the change. | [#568](https://github.com/lavann/openoffice-web/pull/568) |
+| Calc | Limit pending changes by their recorded dates, including both endpoints. | [#567](https://github.com/lavann/openoffice-web/pull/567) |
+| Calc | Review pending changes within the selected cells on the active sheet. | [#566](https://github.com/lavann/openoffice-web/pull/566) |
+| Calc | Narrow pending changes by cell, sheet, author or date before making a review decision. | [#565](https://github.com/lavann/openoffice-web/pull/565) |
 
 ### 2 January 2027 · Recording a replacement value
 
