@@ -35,6 +35,7 @@
       <div class="tool-row">
         <button id="viewFind" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+F">Find…</button>
         <button id="viewPrint" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+P">Print…</button>
+        <button id="viewLink" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">Link…</button>
         <button id="viewReview" type="button" aria-haspopup="dialog" hidden>Changes…</button>
         <button id="editCopy" type="button">Edit a copy</button>
         <button id="viewHelp" type="button" aria-haspopup="dialog" aria-keyshortcuts="F1">Help…</button>
@@ -165,6 +166,7 @@
     </div>
     <div class="tool-card" role="group" aria-labelledby="linkLabel">
       <span class="tool-label" id="linkLabel">Linked data</span>
+      <div class="tool-row"><button id="workbookLink" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">Link…</button></div>
       <div class="tool-row"><button type="button" id="areaRefresh" hidden>Refresh range…</button></div>
     </div>
     <div class="tool-card" role="group" aria-labelledby="reviewLabel">
@@ -1400,6 +1402,21 @@
     <p role="status" id="combineStatus"></p>
     <footer><button type="button" id="combineCancel">Cancel</button>
       <button id="combineApply" class="primary">Consolidate</button></footer>
+  </form>
+</dialog>
+<dialog id="linkDialog" class="author" aria-labelledby="linkTitle">
+  <form id="linkForm">
+    <h2 id="linkTitle">Workbook link <small id="linkCell"></small></h2>
+    <p>Link to a cell, range or workbook name. Only destinations in this workbook are available.</p>
+    <label>Destination<input id="linkDestination" placeholder="Sheet2.B4 or A1:C5" autocomplete="off" required></label>
+    <label>Text to display<input id="linkText" autocomplete="off" maxlength="1024" placeholder="Use the destination"></label>
+    <p id="linkNotice"></p>
+    <p class="form-error" role="alert" id="linkIssue"></p>
+    <footer>
+      <button id="linkCancel" type="button">Cancel</button>
+      <button id="linkGo" type="button">Go to destination</button>
+      <button id="linkSave" class="primary" type="submit">Insert link</button>
+    </footer>
   </form>
 </dialog>
 <dialog id="whatDialog" class="author" aria-labelledby="whatTitle">

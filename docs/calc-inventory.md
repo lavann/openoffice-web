@@ -11,8 +11,8 @@ The original 80 examples cover important journeys. They do not cover every menu,
 | State | Commands | How to read the result |
 | --- | ---: | --- |
 | S | 91 | Supported for the stated task. An equivalent user action exists. Other options and shortcut fidelity need separate checks. |
-| P | 211 | Partial. A relevant route exists with known differences or limited evidence. |
-| M | 324 | Missing or unconfirmed. No equivalent route was identified in this pass. |
+| P | 212 | Partial. A relevant route exists with known differences or limited evidence. |
+| M | 323 | Missing or unconfirmed. No equivalent route was identified in this pass. |
 | B | 24 | Blocked as stated by the offline or browser boundary. Local equivalents still need a decision. |
 
 These counts measure command coverage. They cannot establish a percentage of product parity. The count includes 143 drawing and Fontwork presets. They share planning rows below. One unsafe save could affect more workbooks than all those presets together. Close data-loss risks first.
@@ -201,7 +201,8 @@ Markers name a file in [calc/web](../calc/web) and an ID or symbol to find in it
 | P | Workbook | Inspect, open, download and compare stored ODS versions. Export a copy adding one snapshot or excluding one or all. In-place changes and automatic versioning remain open | `index.html#versions` | `VersionDialog` |
 | M | Workbook | Save all open workbooks | — | `SaveAll` |
 | P | Workbook | Preview selected worksheet sections in the tab and download a local HTML snapshot. Basic formatting only. | `index.html#previewWeb` | `WebHtml` |
-| M | Workbook | Hyperlinks and linked local sources | — | `HyperlinkDialog` `InsertExternalDataSource` |
+| P | Workbook | Insert, edit and follow literal links within the current workbook. | `index.html#workbookLink` | `HyperlinkDialog` |
+| M | Workbook | Linked local sources | — | `InsertExternalDataSource` |
 | M | Workbook | Local macro authoring and events | — | `BasicBreak` `MacroDialog` `MacroOrganizer?TabId:short=1` `MacroRecorder` `ScriptOrganizer` `TableEvents` |
 | P | Help | Search local help topics and keyboard shortcuts with F1 or Help. Limited English topics. | `index.html#calcHelp` | `HelpIndex` |
 | P | Help | Inspect worksheet and toolbar controls by hover or keyboard focus. Modal controls and full topic coverage remain open. | `index.html#extendedHelp` | `ExtendedHelp` |
