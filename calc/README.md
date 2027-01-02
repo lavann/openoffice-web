@@ -2239,6 +2239,15 @@ editor. Resolve pending formula steps before renaming a sheet or moving
 rows, columns or cell ranges. If necessary, undo those structural edits
 before reviewing or saving.
 
+### Find unrecorded edits
+
+If saving stops because you edited a cell with a pending change, choose
+**Review → Changes → Unrecorded edits only**. This includes cells you
+cleared. You can still narrow the list by author, date, selection or text.
+Use **Record next change** to keep a replacement. It then leaves the
+filtered list. Choose **Clear filters** to see all pending cells again.
+Recording a replacement adds a step and leaves it pending for review.
+
 ### Review matches
 
 With two or more matching cells, choose **Accept matches** or

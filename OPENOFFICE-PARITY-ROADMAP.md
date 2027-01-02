@@ -25,6 +25,7 @@ its instructions. For older milestones, see the [build log](docs/build-log.md).
 
 | App | What you can do | Details |
 | --- | --- | --- |
+| Calc | Find unrecorded edits that block saving, including cells cleared since the last change. | [Find unrecorded edits](calc/README.md#find-unrecorded-edits) |
 | Calc | Record a later formula change on a pending cell and recover the previous expression. | [Record the next change](calc/README.md#record-the-next-change) |
 
 ### 2 January 2027 · Validation and recording status
