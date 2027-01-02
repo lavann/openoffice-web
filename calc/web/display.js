@@ -707,6 +707,16 @@ const CalcDisplay = (() => {
       get hasTextConditions() { return hasTextConditions || catalog.conditional; },
       get hasFormulaConditions() { return hasFormulaConditions || catalog.conditional; },
       get hasFittedCells() { return hasFittedCells || catalog.fitted; },
+      excelNumber(name) {
+        const f=formats.get(name);
+        if(!f || f.rules.length || f.ink)return null;
+        const [n,suffix]=f.terms;
+        if(n?.type!=='number' || !n.explicitDecimals || n.integers!==1 || n.factor!==1 ||
+           n.embedded.length || (n.minDecimals!==undefined && n.minDecimals!==n.decimals))return null;
+        const percent=f.type==='percentage-style' && f.terms.length===2 && suffix.type==='text' && suffix.text==='%';
+        if(!percent && (f.type!=='number-style' || f.terms.length!==1))return null;
+        return [n.decimals,Number(n.group),Number(percent)];
+      },
       precision(name) {
         const fmt = formats.get(catalog.resolve(name).format);
         const part = fmt?.terms.find(t => t.type === 'number');

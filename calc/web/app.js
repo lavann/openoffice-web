@@ -6122,7 +6122,8 @@
     const degrees=(Math.round(style.rotation||0)%360+360)%360;
     const angle=degrees<=90?degrees:degrees>=270?450-degrees:0;
     const aligned=x||y||flow||angle;
-    if(!font && fill===null && !aligned)return null;
+    const number=display.excelNumber(style.format);
+    if(!font && fill===null && !aligned && !number)return null;
     let result='F,'+(fill??0xffffffff);
     if(font) {
       const points=Math.round((style.size || 11*96/72)*75);
@@ -6130,6 +6131,7 @@
       result+='\n'+['G',points,flags,ink??0xffffffff,face||'Arial'].join(',');
     }
     if(aligned)result+='\n'+['A',x,y,flow,angle].join(',');
+    if(number)result+='\nD,'+number.join(',');
     return result;
   }
   async function excelCellStyles(lines,version) {

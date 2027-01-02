@@ -85,6 +85,7 @@ struct Layout {
 
 #[derive(Default)]
 struct CellLooks {
+    number:Option<u32>,
     alignment:Option<[u32;4]>,
     fill:u32,
     font:u32,
@@ -92,6 +93,7 @@ struct CellLooks {
 
 #[derive(Default)]
 struct ExcelStyles {
+    numbers:Vec<String>,
     fonts:Vec<String>,
     looks:Vec<CellLooks>,
     fills:Vec<u32>,
@@ -106,7 +108,7 @@ impl ExcelStyles {
         let item=self.looks.get(id as usize).ok_or("Unknown Excel style.")?;
         let index=self.formats.len()+5;
         if index>=64000{return Err("Too many different Excel cell formats.".into());}
-        let number=[0,14,21,22,10][base];
+        let number=item.number.unwrap_or([0,14,21,22,10][base]);
         write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1" fontId="{}" applyFont="1""#,item.fill,item.font).unwrap();
         if let Some([x,y,flags,degrees])=item.alignment {
             self.xml.push_str(r#" applyAlignment="1"><alignment"#);
@@ -131,7 +133,15 @@ impl ExcelStyles {
         let fonts=self.fonts.concat();
         let xf_count=self.formats.len()+5;
         let xfs=&self.xml;
-        format!(r#"<styleSheet xmlns="{NS}"><fonts count="{font_count}"><font><sz val="11"/><name val="Arial"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/>{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#)
+        let mut numbers=String::new();
+        if !self.numbers.is_empty(){
+            write!(numbers,r#"<numFmts count="{}">"#,self.numbers.len()).unwrap();
+            for (i,code) in self.numbers.iter().enumerate(){
+                write!(numbers,r#"<numFmt numFmtId="{}" formatCode="{}"/>"#,164+i,esc(code)).unwrap();
+            }
+            numbers.push_str("</numFmts>");
+        }
+        format!(r#"<styleSheet xmlns="{NS}">{numbers}<fonts count="{font_count}"><font><sz val="11"/><name val="Arial"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/>{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#)
     }
 }
 
@@ -189,6 +199,17 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
         }
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("D",&[places,group,percent]) if places<=20 && group<=1 && percent<=1=>{
+                let item=styles.looks.last_mut().ok_or("Missing Excel number style.")?;
+                let mut code=if group==1{"#,##0"}else{"0"}.to_owned();
+                if places>0 {code.push('.');code.push_str(&"0".repeat(places as usize));}
+                if percent==1 {code.push('%');}
+                let index=styles.numbers.iter().position(|x|*x==code).unwrap_or_else(||{
+                    styles.numbers.push(code);
+                    styles.numbers.len()-1
+                });
+                item.number=Some(164+index as u32);
+            }
             ("A",&[x,y,flags,angle]) if x<=4 && y<=3 && flags<=3 && angle<=180=>{
                 let item=styles.looks.last_mut().ok_or("Missing Excel cell style.")?;
                 item.alignment=Some([x,y,flags,angle]);
@@ -779,6 +800,23 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_decimal_places_keep_formula_results_and_underlying_numbers(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"1234.56789").unwrap();
+        wb.set_input(0,1,0,"=1/8").unwrap();
+        let records="F,1193046\nD,3,1,0\nX,0,0,0,1,0\nF,4294967295\nD,1,0,1\nX,0,0,1,2,1";
+        for fixed in [true,false]{
+            let copy=crate::xlsx::load(&with_layout(&wb,fixed,records).unwrap()).unwrap().0.wb;
+            for (r,want) in [(0,(3,true,false)),(1,(1,false,true))]{
+                let look=copy.imported_appearances[copy.imported_cell_styles[&r]].as_ref().unwrap();
+                assert_eq!(look.precision,Some(want));
+            }
+            assert!(matches!(copy.cell(0,0,0),Some(Cell::Num(n,_)) if *n==1234.56789));
+        }
+        assert!(with_layout(&wb,false,"F,0\nD,21,1,0").is_err());
+    }
+
     #[test]
     fn excel_text_layout_preserves_justification_and_downward_angles(){
         let mut wb=Workbook::new();
