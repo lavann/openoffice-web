@@ -375,7 +375,7 @@ fn populate_table(book: &mut Workbook, sheet: u16, data: &str) -> Result<(), Str
 }
 
 /// Sparse positions and style sources for the local Excel export dialog.
-/// Two little-endian cell keys per populated cell. The all-ones source
+/// Two little-endian cell keys per populated or edited cell. The all-ones source
 /// marks a cleared style. Edited style names already travel in wb_info.
 #[no_mangle]
 pub extern "C" fn wb_excel_style_cells()->i32{
@@ -392,6 +392,13 @@ pub extern "C" fn wb_excel_style_cells()->i32{
                     data.extend_from_slice(&source.to_le_bytes());
                 }
             }
+        }
+        for (key,_) in wb.formatted_cells(){
+            let (s,r,c)=((key>>32) as u16,(key&0xfffff) as u32,((key>>20)&0xfff) as u32);
+            if wb.cell(s,r,c).is_some(){continue;}
+            if data.len()>=16_000_000{out(b"Export up to one million populated or formatted cells.".to_vec());return 0;}
+            data.extend_from_slice(&key.to_le_bytes());
+            data.extend_from_slice(&key.to_le_bytes());
         }
         out(data);
         1
