@@ -2896,8 +2896,11 @@ fn write_imported_cell_styles(wb: &Workbook, out: &mut String) {
         }
         out.push('>');
         let alignment = appearance.alignment.as_ref();
-        if appearance.background.is_some() || alignment.is_some() {
+        if appearance.background.is_some() || alignment.is_some() || appearance.borders.iter().any(Option::is_some) {
             out.push_str("<style:table-cell-properties");
+            for (side,line) in ["left","right","top","bottom"].iter().zip(&appearance.borders) {
+                if let Some(line)=line{attr(&format!("fo:border-{side}"),line,out);}
+            }
             if let Some(background) = &appearance.background {
                 attr("fo:background-color", background, out);
             }

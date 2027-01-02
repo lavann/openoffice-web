@@ -85,6 +85,7 @@ struct Layout {
 
 #[derive(Default)]
 struct CellLooks {
+    border:u32,
     number:Option<u32>,
     alignment:Option<[u32;4]>,
     fill:u32,
@@ -93,6 +94,7 @@ struct CellLooks {
 
 #[derive(Default)]
 struct ExcelStyles {
+    borders:Vec<String>,
     numbers:Vec<String>,
     fonts:Vec<String>,
     looks:Vec<CellLooks>,
@@ -110,6 +112,7 @@ impl ExcelStyles {
         if index>=64000{return Err("Too many different Excel cell formats.".into());}
         let number=item.number.unwrap_or([0,14,21,22,10][base]);
         write!(self.xml,r#"<xf numFmtId="{number}" xfId="0" applyNumberFormat="1" fillId="{}" applyFill="1" fontId="{}" applyFont="1""#,item.fill,item.font).unwrap();
+        if item.border>0 {write!(self.xml,r#" borderId="{}" applyBorder="1""#,item.border).unwrap();}
         if let Some([x,y,flags,degrees])=item.alignment {
             self.xml.push_str(r#" applyAlignment="1"><alignment"#);
             if x!=0 {write!(self.xml,r#" horizontal="{}""#,["general","left","center","right","justify"][x as usize]).unwrap();}
@@ -141,7 +144,9 @@ impl ExcelStyles {
             }
             numbers.push_str("</numFmts>");
         }
-        format!(r#"<styleSheet xmlns="{NS}">{numbers}<fonts count="{font_count}"><font><sz val="11"/><name val="Arial"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/>{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#)
+        let border_count=self.borders.len()+1;
+        let borders=self.borders.concat();
+        format!(r#"<styleSheet xmlns="{NS}">{numbers}<fonts count="{font_count}"><font><sz val="11"/><name val="Arial"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="{border_count}"><border/>{borders}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="21" xfId="0" applyNumberFormat="1"/><xf numFmtId="22" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" xfId="0" applyNumberFormat="1"/>{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#)
     }
 }
 
@@ -160,6 +165,7 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
     let mut count=0u32;
     let mut cells=0usize;
     let mut colours=std::collections::BTreeMap::new();
+    let mut borders=std::collections::BTreeMap::new();
     let mut fonts=std::collections::BTreeMap::new();
     for line in records.lines() {
         let (kind,record)=line.split_once(',').ok_or("Missing layout type.")?;
@@ -199,6 +205,22 @@ fn layouts(wb:&Workbook,records:&str,styles:&mut ExcelStyles)->Result<Vec<Layout
         }
         let fields=record.split(',').map(str::parse::<u32>).collect::<Result<Vec<_>,_>>().map_err(|_|"Invalid layout number.")?;
         match (kind,fields.as_slice()) {
+            ("J",sides) if sides.len()==8=>{
+                let item=styles.looks.last_mut().ok_or("Missing Excel border style.")?;
+                let mut xml=String::from("<border>");
+                for (name,edge) in ["left","right","top","bottom"].into_iter().zip(sides.chunks_exact(2)){
+                    let style=["","thin","medium","thick","double"].get(edge[0] as usize).ok_or("Invalid border line.")?;
+                    let rgb=edge[1];
+                    if rgb>0xffffff{return Err("Invalid border colour.".into());}
+                    if style.is_empty(){write!(xml,"<{name}/>").unwrap();}
+                    else {write!(xml,r#"<{name} style="{style}"><color rgb="FF{rgb:06X}"/></{name}>"#).unwrap();}
+                }
+                xml.push_str("<diagonal/></border>");
+                item.border=*borders.entry(xml.clone()).or_insert_with(||{
+                    styles.borders.push(xml);
+                    styles.borders.len() as u32
+                });
+            }
             ("D",&[places,group,kind]) if places<=20 && group<=1 && kind<=5=>{
                 let item=styles.looks.last_mut().ok_or("Missing Excel number style.")?;
                 let mut code=if group==1{"#,##0"}else{"0"}.to_owned();
@@ -801,6 +823,23 @@ pub(crate) fn with_layout(wb:&Workbook, values_only:bool,records:&str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn excel_edges_reuse_a_border_and_preserve_colour(){
+        let mut wb=Workbook::new();
+        wb.set_input(0,0,0,"Sales").unwrap();
+        wb.set_input(0,1,0,"=7*6").unwrap();
+        let spec="F,4294967295\nJ,1,1193046,0,0,3,0,4,16711680\nX,0,0,0,2,0";
+        let copy=crate::xlsx::load(&with_layout(&wb,false,spec).unwrap()).unwrap().0.wb;
+        for key in [0,1] {
+            let look=copy.imported_appearances[copy.imported_cell_styles[&key]].as_ref().unwrap();
+            assert_eq!(look.borders[0].as_deref(),Some("0.75pt solid #123456"));
+            assert!(look.borders[1].is_none());
+            assert_eq!(look.borders[2].as_deref(),Some("2.25pt solid #000000"));
+            assert_eq!(look.borders[3].as_deref(),Some("2.25pt double #ff0000"));
+        }
+        assert!(with_layout(&wb,true,"F,0\nJ,1,0,0,0,0,0,7,0").is_err());
+    }
+
     #[test]
     fn currency_format_round_trips_without_changing_the_numeric_value(){
         let mut wb=Workbook::new();

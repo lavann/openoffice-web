@@ -305,6 +305,12 @@ The copy uses the first font family. The reader may substitute a font
 that is missing on the destination device.
 Accounting underlines and different formatting within one cell are omitted.
 
+Solid and double borders transfer separately on each side. Solid lines
+use the nearest thin, medium or thick Excel width. Missing RGB colours
+use black. Diagonal, dashed and theme-specific lines are not reproduced.
+OpenOffice measured a thin Excel edge as 0.35 mm and the corresponding
+ODS edge as 0.26 mm, with matching colour and placement.
+
 Horizontal and vertical alignment, wrap and shrink-to-fit settings
 also transfer. Excel supports up to 90° of rotation in either direction.
 An angle such as 330° becomes −30°. Text at angles strictly between

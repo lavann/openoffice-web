@@ -6123,7 +6123,9 @@
     const angle=degrees<=90?degrees:degrees>=270?450-degrees:0;
     const aligned=x||y||flow||angle;
     const number=display.excelNumber(style.format);
-    if(!font && fill===null && !aligned && !number)return null;
+    const sides=['Left','Right','Top','Bottom'].map(side=>style['border'+side]);
+    const edged=sides.some(side=>side?.width>0);
+    if(!font && fill===null && !aligned && !number && !edged)return null;
     let result='F,'+(fill??0xffffffff);
     if(font) {
       const points=Math.round((style.size || 11*96/72)*75);
@@ -6132,6 +6134,14 @@
     }
     if(aligned)result+='\n'+['A',x,y,flow,angle].join(',');
     if(number)result+='\nD,'+number.join(',');
+    if(edged) {
+      const edges=sides.flatMap(side=>{
+        if(!side || !side.width)return [0,0];
+        const line=side.strokes.length>1?4:side.width>=2.5?3:side.width>=1.5?2:1;
+        return [line,parseInt(side.ink.slice(1),16)];
+      });
+      result+='\nJ,'+edges.join(',');
+    }
     return result;
   }
   async function excelCellStyles(lines,version) {

@@ -302,6 +302,37 @@ fn basic_format(code: &str) -> Fmt {
     }
 }
 
+fn cell_border(reader:&mut Reader<'_>,empty:bool)->Result<[Option<String>;4],String>{
+    let mut sides:[Option<String>;4]=Default::default();
+    if empty{return Ok(sides);}
+    let mut edge=None;
+    while let Some(event)=reader.next()? {
+        match event {
+            Ev::Start{name,attrs,empty}=>{
+                if let Some(i)=["left","right","top","bottom"].iter().position(|side|*side==tag(name)){
+                    let line=match xml::attr(attrs,"style").as_deref(){
+                        Some("thin")=>Some("0.75pt solid"),
+                        Some("medium")=>Some("1.5pt solid"),
+                        Some("thick")=>Some("2.25pt solid"),
+                        Some("double")=>Some("2.25pt double"),
+                        _=>None,
+                    };
+                    if let Some(stroke)=line{sides[i]=Some(format!("{stroke} #000000"));}
+                    edge=line.filter(|_|!empty).map(|stroke|(i,stroke));
+                }else if tag(name)=="color" {
+                    if let (Some((i,line)),Some(rgb))=(edge,rgb_colour(attrs)){
+                        sides[i]=Some(format!("{line} {rgb}"));
+                    }
+                }
+            }
+            Ev::End{name} if tag(name)=="border"=>return Ok(sides),
+            Ev::End{name} if matches!(tag(name),"left"|"right"|"top"|"bottom")=>edge=None,
+            _=>{}
+        }
+    }
+    Err("An Excel border is incomplete.".into())
+}
+
 fn cell_alignment(reader: &mut Reader<'_>, empty: bool) -> Result<Option<ImportedAlignment>, String> {
     if empty {
         return Ok(None);
@@ -362,6 +393,8 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let mut fonts = Vec::new();
     let mut fills = Vec::new();
     let mut base_fonts = Vec::new();
+    let mut borders=Vec::new();
+    let mut inside_borders=false;
     let mut normal_style = 0;
     let mut inside_fonts = false;
     let mut inside_fills = false;
@@ -404,6 +437,8 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                     normal_style = integer(attrs, "xfId").unwrap_or(0);
                 }
                 "cellXfs" => cell_styles = !empty,
+                "borders"=>inside_borders=!empty,
+                "border" if inside_borders=>borders.push(cell_border(&mut reader,empty)?),
                 "xf" if cell_styles => {
                     let id = integer(attrs, "numFmtId").unwrap_or(0);
                     let alignment = if enabled(attrs, "applyAlignment") {
@@ -413,6 +448,7 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                         None
                     };
                     style_ids.push((
+                        integer(attrs,"borderId").filter(|_|enabled(attrs,"applyBorder")),
                         precision.get(&id).copied().unwrap_or_else(||match id {
                             // Built-in 10 already uses the two-place ODS percentage style.
                             1..=4|9=>Some((if id%2==0 {2} else {0},matches!(id,3|4),id>=9,None)),
@@ -434,6 +470,7 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
                 _ => {}
             },
             Ev::End { name } if tag(name) == "cellXfs" => cell_styles = false,
+            Ev::End { name } if tag(name) == "borders"=>inside_borders=false,
             Ev::End { name } if tag(name) == "cellStyleXfs" => base_styles = false,
             Ev::End { name } if tag(name) == "fonts" => inside_fonts = false,
             Ev::End { name } if tag(name) == "fills" => inside_fills = false,
@@ -443,11 +480,12 @@ fn styles(package: &Zip<'_>, parts: &HashMap<String, Part>) -> Result<SheetStyle
     let (normal_font, normal_fill) = base_fonts.get(normal_style as usize).copied().unwrap_or_default();
     let digit_width = fonts.get(normal_font as usize).map_or_else(|| normal_digit_width("", 11.0),
         |font| normal_digit_width(&font.name, font.points));
-    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((precision,font, fill, alignment), &format)| {
+    let appearances = style_ids.into_iter().zip(&cell_formats).map(|((border,precision,font, fill, alignment), &format)| {
+        let borders=border.and_then(|i|borders.get(i as usize)).cloned().unwrap_or_default();
         let font = font.filter(|&id| id != normal_font).and_then(|id| fonts.get(id as usize)).cloned();
         let background = fill.filter(|&id| id != normal_fill).and_then(|id| fills.get(id as usize)).cloned().flatten();
-        (precision.is_some() || font.is_some() || background.is_some() || alignment.is_some())
-            .then_some(ImportedAppearance { precision,font, background, alignment, format })
+        (borders.iter().any(Option::is_some) || precision.is_some() || font.is_some() || background.is_some() || alignment.is_some())
+            .then_some(ImportedAppearance { borders,precision,font, background, alignment, format })
     }).collect();
     Ok(SheetStyles { cell_permissions,cell_formats, appearances, digit_width })
 }

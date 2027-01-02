@@ -9,6 +9,7 @@ The [build log](docs/build-log.md) keeps the original prompts, timings and inter
 
 ### Added
 
+- [Excel cell borders](calc/README.md#excel-cell-formatting) preserve solid and double lines by edge.
 - [Excel currency amounts](calc/README.md#excel-number-formats) retain their leading currency symbol.
 - [Excel number formats](calc/README.md#excel-number-formats) retain fixed decimals, grouping and percentage precision.
 - [Excel text layout](calc/README.md#excel-cell-formatting) keeps alignment, wrap, shrink-to-fit and supported rotations.
