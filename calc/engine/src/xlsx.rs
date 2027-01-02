@@ -1036,6 +1036,15 @@ pub fn load(bytes: &[u8]) -> Result<(Loaded, usize), String> {
             "workbookPr" if matches!(xml::attr(attrs, "date1904").as_deref(), Some("true" | "1")) => {
                 wb.null_date = value::days_from_civil(1904, 1, 1);
             }
+            "workbookProtection" => {
+                for (key,raw) in xml::attrs(attrs) {
+                    match (key,xml::unescape(raw).as_ref()) {
+                        ("lockStructure","1"|"true")=>wb.structure_protected=true,
+                        ("lockStructure"|"lockWindows"|"lockRevision","0"|"false")=>{},
+                        _=>return Err("This Excel workbook uses protection that cannot be preserved. Open it in the original application.".into()),
+                    }
+                }
+            }
             "sheet" => {
                 let name = xml::attr(attrs, "name").ok_or("An Excel sheet has no name.")?;
                 let id = xml::attrs(attrs).find(|(name, _)| tag(name) == "id")
