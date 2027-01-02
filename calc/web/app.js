@@ -6292,7 +6292,9 @@
     if(!font && fill===null && !aligned && !number && !edged)return null;
     let result='F,'+(fill??0xffffffff);
     if(font) {
-      const points=Math.round((style.size || 11*96/72)*75);
+      // Use Calc's displayed size for a partial font. Excel's Normal
+      // font is separate and determines column-width units.
+      const points=style.size ? Math.round(style.size*75) : 1000;
       if(/[\x00-\x1f]/.test(face))throw new Error('Unsupported characters in this font name.');
       result+='\n'+['G',points,flags,ink??0xffffffff,face||'Arial'].join(',');
     }
